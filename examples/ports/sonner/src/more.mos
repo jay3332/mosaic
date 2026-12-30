@@ -2,6 +2,10 @@
 
 import basic.{Page, frame, near}
 import state.{toast}
+import std.drawing.{Point}
+import std.input.{Key, Modifiers}
+import std.test.{Found, TestClock}
+import std.ui.{Button}
 import toast.{Action}
 import toaster.{Hotkey, Toaster}
 

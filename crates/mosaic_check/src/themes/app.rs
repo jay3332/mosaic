@@ -64,10 +64,7 @@ impl<'a> Checker<'a> {
         let Some(light) = self.usual_theme() else {
             return;
         };
-        let dark = match self.is_strict() {
-            true => self.theme_form(light, true),
-            false => self.std_theme("BaseDark").unwrap_or(light),
-        };
+        let dark = self.theme_form(light, true);
         let terminal = self.std_theme("TerminalTheme");
         let terminal_dark = terminal.map(|terminal| self.theme_form(terminal, true));
         self.program.usual = Usual {
@@ -75,12 +72,13 @@ impl<'a> Checker<'a> {
             dark,
             terminal: terminal.unwrap_or(light),
             terminal_dark: terminal_dark.unwrap_or(light),
+            contrast_themes: None,
         };
     }
 
     /// The theme of a program that names none.
     pub fn usual_theme(&self) -> Option<ThemeId> {
-        self.std_theme(if self.is_strict() { "Plain" } else { "Base" })
+        self.std_theme("Plain")
     }
 
     fn app_themes(&mut self, id: OtherId) -> Option<AppThemes> {

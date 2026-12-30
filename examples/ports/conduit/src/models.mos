@@ -1,5 +1,7 @@
 //! What the program knows about people, articles and comments. How the server writes these things is in `replies.mos`.
 
+import std.time.{Instant}
+
 /// The name of an account. Names, slugs and tokens have types of their own, so that none can stand where another belongs.
 export struct Username { text: string }
 

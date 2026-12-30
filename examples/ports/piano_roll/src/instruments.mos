@@ -1,6 +1,7 @@
 //! The names of General MIDI: 128 instruments in 16 groups, the kits of drums, and the drums on the keys of a kit.
 
 import patch.{Patch}
+import std.style.{IconData}
 
 export struct Category {
   name: string

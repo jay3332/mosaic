@@ -1,6 +1,7 @@
 //! Makes the rows from a file.
 
 import flatjson.{FlatJson, Range, Row, Value}
+import std.binary.{Bytes}
 import tokens.{Lexer, Token}
 
 /// Why a file isn't JSON.

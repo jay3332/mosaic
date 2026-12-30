@@ -78,7 +78,8 @@ impl Scene {
         out
     }
 
-    /// The same as values, to leave out some lines or to give them another form.
+    /// The same as values, to leave out some lines or to give them another form. Texts that are only there to measure
+    /// words have no line.
     pub fn dump_lines(
         &self,
         node: NodeId,
@@ -92,6 +93,9 @@ impl Scene {
         let modal = front(self);
         let mut work = vec![(from, 0)];
         while let Some((ix, depth)) = work.pop() {
+            if self.only_measures(ix) {
+                continue;
+            }
             let called = name(self.nodes.id(ix));
             let closed = called.as_ref().is_some_and(|called| called.closed);
             let mut line = self.dump_line(ix, depth, called, &tree);
@@ -177,6 +181,16 @@ impl Scene {
                 events.filter(|event| !is_none(event)).collect()
             },
         }
+    }
+
+    /// Whether a text is only there for the width of its words, like that of `WholeWords` in the library: nobody sees or
+    /// hears it, and it has no height.
+    fn only_measures(&self, ix: u32) -> bool {
+        self.nodes[ix].kind == NodeKind::Text
+            && crate::look::yes(&self.value(ix, PropId::Hidden))
+            && self.geometry().is_shown(ix, When::Now)
+            && self.geometry().window_rect(ix, When::Now).height <= 0.0
+            && self.geometry().pose(ix, When::Now).opacity <= 0.0
     }
 
     /// Whether a view is behind a modal layer, and the outermost one there. The window itself is behind and in front.

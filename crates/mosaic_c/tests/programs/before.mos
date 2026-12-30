@@ -1,5 +1,7 @@
 //! The button or the gesture of a phone closes what is open, and then shows the page before. `before.txt` is what the person does.
 
+import std.ui.{Dialog}
+
 component Place {
   property name: string
   property next: string

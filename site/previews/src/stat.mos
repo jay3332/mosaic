@@ -1,6 +1,8 @@
 //! paint 354 fit
 //! wide 612 fit
 
+import std.ui.{Stat}
+
 export component Preview {
   Grid(columns: .fit(min: 130px), gap: space.xl) {
     Stat(label: "Books lent today", value: "318", change: "+12%", tone: .success)

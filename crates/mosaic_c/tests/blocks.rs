@@ -433,7 +433,7 @@ void hub_twice(void (*f)(void *a, void *b), void *with) { f(with, with); }
 #[test]
 fn a_block_of_c_that_keeps_and_calls() {
     let source = r#"
-import std.tasks.{first}
+import std.binary.{Bytes} import std.tasks.{first}
 
 extern c "./hubs.h" {
   type Hub = "hub *" close: hub_close cancel: hub_stop

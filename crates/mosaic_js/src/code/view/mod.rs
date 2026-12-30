@@ -461,6 +461,9 @@ impl<'p> Gen<'p> {
         if has_many {
             args.push(js::Expr::Bool(true));
         }
+        if has_many || html.starts_with("<!") {
+            self.uses(Part::SEVERAL);
+        }
         let value = self.call("template", args, Span::default());
         self.count += 1;
         let item = Item {

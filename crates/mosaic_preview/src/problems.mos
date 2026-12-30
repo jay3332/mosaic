@@ -1,5 +1,7 @@
 //! What lies over a program until its mistakes are corrected. `shown.rs` shows it, and hears what is printed here.
 
+import std.ui.{Button, IconButton}
+
 /// A line of code, or of marks below one.
 struct Line {
   /// The number of the line.

@@ -1,4 +1,4 @@
-// without WATCH, ASYNC, TASKS, SETTLE, MOUNT, FIRST, SHARED, PLACES, LAYER, FOCUS, GROUP, ROUTER, DEV
+// without WATCH, ASYNC, TASKS, SETTLE, MOUNT, FIRST, SHARED, PLACES, SPRING, COLLAPSE, MOTIONS, LAYER, STACK, MODAL, DISMISS, POINTER, FOCUS, GROUP, ROUTER, DEV
 // Programs that use little: what is left out must not be missing.
 import * as m from 'mosaic';
 import { same, test } from './check.js';

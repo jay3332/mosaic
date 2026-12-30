@@ -777,6 +777,7 @@ pub fn sample() -> Sample {
         terminal_dark_theme: ThemeId(0),
         follows_text_size: false,
         size_themes: 0,
+        contrast_themes: None,
         fidelity: Fidelity::Balanced,
         optimize: Optimize::Balanced,
         windows: vec![Window {

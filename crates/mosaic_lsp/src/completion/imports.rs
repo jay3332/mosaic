@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_check::library::{Home, MODULES, Public, name_in};
+use mosaic_check::library::{Home, MODULES, Public};
 use mosaic_check::{Project, add_import};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::{Ident, Item, ItemKind};
@@ -15,8 +15,7 @@ use crate::fuzzy;
 
 /// The parts that an import can go on with after `before`.
 pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
-    let is_small = project.has_small_prelude();
-    if is_small && matches!(before, [std] if *std == "std") {
+    if matches!(before, [std] if *std == "std") {
         let modules = MODULES.iter().map(|module| {
             let mut entry = Entry::new(module.name, Kind::Module, 0);
             entry.docs = Some(module.about.to_owned());
@@ -27,9 +26,6 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
     // Whether a path is a module, or only a folder of some.
     let mut found: BTreeMap<String, (bool, Option<FileId>)> = BTreeMap::new();
     for file in project.files().filter(|file| *file != own) {
-        if is_small && project.is_std(file) {
-            continue;
-        }
         let Some(path) = project.path_from(file, own) else {
             continue;
         };
@@ -48,12 +44,8 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
             *entry = (true, Some(file));
         }
     }
-    if before.is_empty() && is_small {
+    if before.is_empty() {
         found.entry("std".into()).or_default();
-    } else if before.is_empty() {
-        for name in ["json", "url"] {
-            found.entry(name.into()).or_insert((true, None));
-        }
     }
     let entries = found.into_iter().map(|(name, (is_module, file))| {
         let kind = if is_module {
@@ -80,8 +72,7 @@ pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<E
             given.extend(names.filter(|name| name.span != at).map(|name| name.name));
         }
     }
-    let public = MODULES.iter().find(|module| module.path() == path);
-    if let Some(public) = public.filter(|_| project.has_small_prelude()) {
+    if let Some(public) = MODULES.iter().find(|module| module.path() == path) {
         let mut entries = names_of_public(project, public);
         entries.retain(|entry| !given.contains(&Symbol::new(&entry.label)));
         return entries;
@@ -112,7 +103,7 @@ fn names_of_public(project: &Project, public: &Public) -> Vec<Entry> {
             // Another module can have something else with this name.
             match project.home(name, file) {
                 Some(Home::Module(of)) if of == public.name => {
-                    items.insert(name_in(of, name), item);
+                    items.insert(name, item);
                 }
                 _ => {
                     items.entry(name).or_insert(item);
@@ -203,13 +194,13 @@ pub struct Found<'a> {
     pub path: String,
 }
 
-/// Names of other modules that aren't known in this one, or that are only known because `everywhere` has them, for something else.
+/// Names of other modules that aren't known in this one.
 pub fn elsewhere<'a>(
     project: &'a Project,
     own: FileId,
     typed: &str,
     wanted: Wanted,
-    (known, everywhere): (&HashSet<Symbol>, &HashSet<Symbol>),
+    known: &HashSet<Symbol>,
 ) -> Vec<Found<'a>> {
     let mut found = Vec::new();
     for file in project.files() {
@@ -220,12 +211,8 @@ pub fn elsewhere<'a>(
         }
         let mut path = None;
         for (name, item) in exported(project, file) {
-            let is_free = !known.contains(&name.name)
-                || project.is_std(file) && everywhere.contains(&name.name);
-            if !is_free
-                || !wanted.accepts(item)
-                || fuzzy::score(typed, name.name.as_str()).is_none()
-            {
+            let fits = wanted.accepts(item) && !known.contains(&name.name);
+            if !fits || fuzzy::score(typed, name.name.as_str()).is_none() {
                 continue;
             }
             let path = path.get_or_insert_with(|| project.path_from(file, own));

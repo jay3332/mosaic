@@ -1,5 +1,8 @@
 //! Works in the background that stop the program.
 
+import std.threads.{in_background}
+import std.ui.{Button}
+
 component Stops {
   async func start() {
     let work = spawn in_background(() => fail(1))

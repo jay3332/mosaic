@@ -1,6 +1,8 @@
 //! The colors of the roll. Everything else has the colors of the library.
 
-export theme Studio {
+import std.ui.{Base}
+
+export theme Studio: Base {
   look {
     hue = 266.0
     accent_hue = 271.0

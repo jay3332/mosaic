@@ -1,5 +1,8 @@
 // A `let` of a view keeps what the views were updated with last, also for handlers, function values and tasks.
 
+import std.test.{TestClock}
+import std.ui.{Button}
+
 type Small = int where self < 10
 
 component Refill {

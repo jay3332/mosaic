@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{CodeField}
+
 export component Preview {
   state code = "1234"
   CodeField("Code from the message", value: bind code, hint: "It is good for ten minutes.")

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
-use mosaic_check::library::{Home, homes, name_in};
+use mosaic_check::library::{Home, homes};
 
 use crate::answer::Answer;
 use crate::declarations::{Declaration, Kind, PartKind, first_sentence};
@@ -219,13 +219,14 @@ impl<'a> Docs<'a> {
         areas
     }
 
-    /// The themes with their tokens. Those of the library that only change others are left out.
+    /// The themes with their tokens. Those of the library that only change `Base` are left out.
     fn themes(&self) -> Vec<&'a Declaration> {
         let mut themes = Vec::new();
         for page in &self.library.pages {
             let is_theme = |d: &&Declaration| d.kind == Kind::Theme;
             let found = page.declarations.iter().filter(is_theme);
-            themes.extend(found.filter(|theme| page.package.is_some() || theme.of.is_none()));
+            let has_own = |theme: &&Declaration| theme.of.as_deref().is_none_or(|of| of == "Plain");
+            themes.extend(found.filter(|theme| page.package.is_some() || has_own(theme)));
         }
         themes
     }
@@ -246,7 +247,8 @@ impl<'a> Docs<'a> {
             out.push_str(&table(&rows, style, 2));
         }
         out.push_str(&format!(
-            "\n{} shows how one is made\n",
+            "\nthose of Base come with {}, and with everything else of std.ui\n{} shows how one is made\n",
+            style.name("import std.ui.{Base}"),
             style.name("mosaic docs color.accent")
         ));
         out
@@ -327,9 +329,9 @@ impl<'a> Docs<'a> {
         out
     }
 
-    /// How a file gets to know something of the library, if it doesn't know all of it.
+    /// How a file gets to know something of the library.
     fn how_to_reach(&self, page: &Page) -> Option<String> {
-        if !self.library.project.has_small_prelude() || page.package.is_some() {
+        if page.package.is_some() {
             return None;
         }
         // Functions of some modules are shown with the module in front: `json.encode`.
@@ -338,23 +340,20 @@ impl<'a> Docs<'a> {
             return Some("known without an import".to_owned());
         }
         let is_added = page.declarations.iter().all(|d| d.kind == Kind::Extend);
-        if let Some(import) = page.import.filter(|_| is_added) {
+        if let Some(import) = page.import.as_deref().filter(|_| is_added) {
             return Some(format!("import std.{}", bare(import)));
         }
-        let module = bare(before);
         let homes = self.homes(page, name);
         if homes
             .iter()
-            .any(|home| matches!(home, Home::Module(of) if *of == module))
+            .any(|home| matches!(home, Home::Module(of) if *of == before))
         {
-            return Some(format!("import std.{module}"));
+            return Some(format!("import std.{before}"));
         }
         let ways = homes.iter().map(|home| match home {
             Home::Prelude => "known without an import".to_owned(),
             Home::Behind => format!("known after `consume {name}`"),
-            Home::Module(module) => {
-                format!("import std.{module}.{{{}}}", name_in(module, name))
-            }
+            Home::Module(module) => format!("import std.{module}.{{{name}}}"),
         });
         let ways: Vec<String> = ways.collect();
         (!ways.is_empty()).then(|| ways.join(", or "))
@@ -467,7 +466,7 @@ impl<'a> Docs<'a> {
         let own = pages.filter(|page| page.package.is_some());
         own.flat_map(|page| &page.declarations).any(|d| {
             let file = self.library.sources().file(d.file);
-            file.text.contains("import scene3d")
+            file.text.contains("import std.scene3d")
         })
     }
 
@@ -530,8 +529,8 @@ impl<'a> Docs<'a> {
         if let Some(package) = &page.package {
             add("package", package.as_str().into());
         }
-        if let Some(import) = page.import {
-            add("import", import.into());
+        if let Some(import) = &page.import {
+            add("import", import.as_str().into());
         }
         match library.part(topic) {
             Some((declaration, part)) => {

@@ -56,6 +56,7 @@ component Main {
     Button(on click => asks = true) { "Ask" }
   }
 }
+import std.ui.{Base, Button}
 "#;
 
 /// Two components have the same view as their root, and each hears of the side that it uses, also of a view that takes the place of the first one.
@@ -88,6 +89,7 @@ component Inner {
   }
   watch self.height { print("high ${(self.height / 1px).round()}") }
 }
+import std.ui.{Button}
 "#;
 
 /// The first focus goes into a component, and keys that nobody uses scroll. What is `inert` gets nothing.
@@ -116,6 +118,7 @@ component Main {
     }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// A view that is found by its `id` can be the root of another component, which has a choice of roots.
@@ -137,6 +140,7 @@ component Either {
     Box(id: "either", focusable: true) { Text("narrow") }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// A finger on what can be dragged scrolls nothing, wherever the handler is written. What is said to assistive technology takes no room.
@@ -157,6 +161,7 @@ component Handle {
   event drag(d: Drag)
   Box(id: "given", height: 100px, on drag(d) => drag(d))
 }
+import std.input.{Drag}
 "#;
 
 /// A field without a ring has none, though another element in it has the focus.
@@ -196,6 +201,7 @@ component Pair {
     Box(size: 100%, label: "over", background: #00ff00)
   }
 }
+import std.style.{gradient}
 "#;
 
 /// An icon without a thickness of its own has that of its data. A gradient is there in a grid whose columns fit in a limited width, whether anything is in it or not.
@@ -220,6 +226,8 @@ component Main {
     Button(on click => rows = 1 - rows) { "Rows" }
   }
 }
+import std.style.{IconData, Stop}
+import std.ui.{Button}
 "##;
 
 /// Only addresses that `Address` reads are links, whether they are known when the program is built or not.
@@ -232,6 +240,35 @@ component Main {
     for place in places key place { Row(href: place) { place } }
   }
 }
+"#;
+
+/// What these views show is in their grounds and shadows, and a system that forces its own colors on a page takes both away.
+const FORCED: &str = r#"
+component Main {
+  state on = false
+  state way = 2
+  state part = 25
+  state tint: Color? = #dc2626
+  // The options of `Segments` begin at whole pixels.
+  Column(pad: 19px, gap: 12px) {
+    Switch(label: "Sounds", value: bind on, hide_label: true)
+    Progress(label: "Loading", value: 25%)
+    Slider(label: "Volume", value: bind part, hide_label: true)
+    Segments(label: "Way", options: [1, 2, 3], name: n => "$n", value: way, on change(to) => way = to)
+    Tabs(label: "Parts", options: ["One", "Two"], name: n => n, value: "One", on change(_) {}) { Text("Part") }
+    Row(gap: 12px) {
+      Button(active: true, on click {}) { "Bold" }
+      Button(active: false, on click {}) { "Italic" }
+    }
+    Row(gap: 12px) {
+      Box(role: .button, label: "Here", selected: true, size: 40px, on click {})
+      Box(role: .button, label: "There", selected: false, size: 40px, on click {})
+    }
+    Divider()
+    ColorField(label: "Tint", value: tint, swatches: [("Red", #dc2626), ("Blue", #2563eb)], on change(to) => tint = to)
+  }
+}
+import std.ui.{Button, ColorField, Divider, Progress, Segments, Slider, Switch, Tabs}
 "#;
 
 #[test]
@@ -250,6 +287,7 @@ fn rules_between_the_parts() {
         ("fingers", FINGERS),
         ("links", LINKS),
         ("keys", KEYS),
+        ("forced", FORCED),
     ] {
         let source = format!(
             "{source}\napp Seams {{\n  title = \"Seams\"\n  window Main(width: 400px, height: 600px) {{ Main() }}\n}}\n"
@@ -278,6 +316,12 @@ fn rules_between_the_parts() {
                 // Nothing about themes is in programs that don't set one for a part.
                 assert!(
                     name == "themes" || !file.text.contains("data-theme"),
+                    "{name}: {}",
+                    file.path
+                );
+                // Nor about controls that a program doesn't have. Only a release build knows that no `Button` stays pressed.
+                assert!(
+                    name == "forced" || kind == "dev" || !file.text.contains("forced-colors"),
                     "{name}: {}",
                     file.path
                 );

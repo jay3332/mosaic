@@ -1,3 +1,6 @@
+import std.drawing.{Point}
+import std.ui.{Button}
+
 // Chapter 13, "Wheel and scrolling": a `Scroll` tells once that its content is smaller and that this has moved it, and nothing when nothing has changed.
 // The sizes aren't whole pixels.
 component App {

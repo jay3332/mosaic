@@ -34,12 +34,13 @@ export const setFocused = (target, isGone) => {
 };
 /** Tab also goes to links in something that is disabled. */
 export const onFocusIn = e => {
-  if (placing._moves || isBehind(e.target)) return;                                                                 //?LAYER
+  if (placing._moves) return;                                                                                         //?STACK
+  if (isBehind(e.target)) return;                                                                                     //?MODAL
   isDisabled(e.target) ? e.target.blur() : setFocused(e.target);
 };
 /** When the window loses the keyboard, the view keeps it. */
 export const onFocusOut = e => {
-  if (placing._moves) return;                                                                                       //?LAYER
+  if (placing._moves) return;                                                                                       //?STACK
   // It is still there, but not `focusable` any more, and Chromium tells of that at once. The turn may give the focus to something in it, and then it hears nothing.
   if (now._busy && !e.relatedTarget && isHere(e.target) && !isDisabled(e.target)) return void (focusing._lost = e.target);   //?SOMETIMES
   // In a turn, it is because the view was removed.
@@ -49,7 +50,7 @@ export const onFocusOut = e => {
 export const checkFocus = () => {
   const [el] = focusing._nodes;
   if (el && (!isHere(el) || isDisabled(el)
-    || isBehind(el)                                                                                                 //?LAYER
+    || isBehind(el)                                                                                                 //?MODAL
     || focusing._lost === el && document.activeElement !== el                                                       //?SOMETIMES
   )) setFocused(undefined, true), el.blur();
   focusing._lost = undefined;                                                                                       //?SOMETIMES
@@ -58,7 +59,7 @@ export const checkFocus = () => {
 export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
 /** What can have the focus in some elements, in order, if it can be seen. */
 export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]')
-  && !isBehind(el)                                                                                                  //?LAYER
+  && !isBehind(el)                                                                                                  //?MODAL
 );
 /** Where Tab stops in some elements, which may be inside of each other: those with a `tab_index` above 0 come first. */
 export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }))
@@ -139,7 +140,7 @@ export const onKeyDown = e => {
   if (!at || at === document.body) {
     // Without a focus it is for the layer in front, or the root of the program.
     at = top._root?._n;
-    at = frontLayer() || at;                                                                                        //?LAYER
+    at = frontLayer() || at;                                                                                        //?DISMISS
     while (at && at.nodeType !== 1) at = at.nextSibling;
   }
   const nodes = reached(at);
@@ -178,7 +179,7 @@ export const keyPlace = () => {
   const el = document.activeElement;
   if (el && el !== document.body) return el;
   let at = top._root?._n;
-  at = frontLayer() || at;                                                                                            //?LAYER
+  at = frontLayer() || at;                                                                                            //?DISMISS
   while (at && at.nodeType !== 1) at = at.nextSibling;
   return at;
 };
@@ -212,7 +213,7 @@ export const checkKeys = () => {
 export const onKeyUp = e => releaseKeys(h => h._at === (e.code || e.key) || e.key === 'Meta' && isApple());
 /** `focusin` and `focusout`. On the way from one view to another, nothing has the focus for a moment. */
 export const onKeysMoved = e => {
-  if (placing._moves) return;                                                                                         //?LAYER
+  if (placing._moves) return;                                                                                         //?STACK
   if (e.type === 'focusin' || !e.relatedTarget) checkKeys();
 };
 /** `blur` of the window: another one hears of what happens to the keys now. */
@@ -236,9 +237,9 @@ export const defaultKey = e => {
     if (clicks) return e.repeat || el.click(), true;
   }
   if (key === 4 && goOut(el)) return true;                                                                            //?GROUP
-  if (key === 4) return dismissTop();                                                                               //?LAYER
+  if (key === 4) return dismissTop();                                                                               //?DISMISS
   if (key === 2) prepareTab();                                                                                      //?GROUP
-  if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?LAYER
+  if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?MODAL
   if (moveInGroup(el, key)) return true;                                                                            //?GROUP
   // More is up, and where the line goes on.
   if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 - isMirrored(el) ? el._more : el._less), true;   //?STEPS

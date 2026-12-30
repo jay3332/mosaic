@@ -1,5 +1,7 @@
 //! Members that only this module knows. `private_user.mos` uses the others.
 
+import std.json
+
 /// How often something was used, and a word that nobody else reads.
 export struct Token {
   id: int

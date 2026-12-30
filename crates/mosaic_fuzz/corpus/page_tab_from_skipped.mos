@@ -1,5 +1,7 @@
 // Tab began again at the first stop when a view had the focus that it leaves out.
 
+import std.ui.{Button}
+
 component App {
   Column {
     Column(focus_group: .horizontal) {

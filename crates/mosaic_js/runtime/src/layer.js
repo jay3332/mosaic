@@ -8,6 +8,7 @@ import { focusNear, setFocused, stopsIn } from './focus.js';
 import { caretBox } from './field.js';
 import { play } from './motion.js';
 import { sizeOf } from './scroll.js';
+import { appendWall, focusOfPage, guests, holdPage, isOnTop, isOutside } from './part.js';
 
 /** The layers that are shown, the last in front. */
 export const layers = [];
@@ -27,29 +28,39 @@ export const placeAll = () => {
  * removed together with it.
  */
 export const openLayer = (o, el, at, shown, hidden) => {
-  let back;
+  let back;                                                                                       //?STACK
   el._layer = at;
-  at._point = pointed._at;
+  at._point = pointed._at;                                      //?POINTER
   now._first.push([0, () => {
     if (!el.isConnected) return;
-    back = document.activeElement;
+    back = document.activeElement;                                                                //?STACK
+    if (back === document.body) back = focusOfPage();             //?GUEST
+    at._home = back;                                              //?GUEST
+    if (at._wall) appendWall(el, at._wall);                       //?GUEST
     // Layers inside of it were ready before it, and are in front of it.
-    const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];
-    [el, ...inside].forEach((n, i) => { n._layer._nr = numbers[i] });
+    const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];   //?STACK
+    [el, ...inside].forEach((n, i) => { n._layer._nr = numbers[i] });                             //?STACK
     layers.push(el);
-    orderLayers();
+    orderLayers();                                                                                //?STACK
+    if (!at._shown) el.showPopover();
     shown?.();
     placeLayer(el);
     (placing._sizes ||= new ResizeObserver(placeLayers)).observe(el);
     if (!placing._runs) placeAll();
   }]);
   undo(o, () => {
-    const i = layers.indexOf(el), focus = document.activeElement;
+    const focus = document.activeElement;                                                         //?STACK
+    const i = layers.indexOf(el);
     if (i < 0) return;
     layers.splice(i, 1);
     placing._sizes.unobserve(el);
     hidden?.();
-    if (back?.isConnected && (el.contains(focus) || focus === document.body)) back.focus({ preventScroll: true });
+    holdPage();                                                   //?GUEST
+    back = at._home;                                              //?GUEST
+    // The page can open one of another element from this one, and close this one first.   //?GUEST
+    for (const { _layer: on } of layers) if (el.contains(on._home)) on._home = back;   //?GUEST
+    if (focus === document.body && focusOfPage() !== focus) return;   //?GUEST
+    if (back?.isConnected && (el.contains(focus) || focus === document.body)) back.focus({ preventScroll: true });   //?STACK
   });
 };
 /**
@@ -70,7 +81,9 @@ export const orderLayers = changed => {
   late.forEach(el => {
     nodes(el).forEach(n => n.showPopover());
     // The browser moves the focus into a dialog each time. Only the first time is meant, and not behind another one.
-    if (!el._layer._shown && !isBehind(document.activeElement)) focus = document.activeElement;
+    let isMeant = !el._layer._shown;
+    isMeant &&= !isBehind(document.activeElement);                                                //?MODAL
+    if (isMeant) focus = document.activeElement;
     el._layer._shown = true;
   });
   if (!placing._moves) return;
@@ -87,9 +100,16 @@ export const addWall = (el, at) => {
   el.setAttribute('aria-modal', true);
   document.body.append(wall);
 };
+/** An element was moved in the page, and the browser has closed its layers. It shows them again, as if they were new. */
+export const showMoved = root => {
+  const moved = layers.filter(el => root.contains(el) && !el.matches(':popover-open'));
+  moved.forEach(el => { el._layer._shown = false });
+  if (moved[0]) orderLayers();
+};
 /** What a modal layer needs while it is shown. */
 export const guard = el => {
   on('focusin', keepInside);
+  holdPage();                                                     //?GUEST
   watchBack(el);
 };
 /** The same for one with `modal: true`, which is a `<dialog>`. */
@@ -120,6 +140,7 @@ export const setModal = (el, at, is) => {
     return;
   }
   at._modal = false;
+  holdPage();                                                     //?GUEST
   at._wall.remove();
   at._wall = undefined;
   at._back?.destroy();
@@ -131,6 +152,7 @@ export const watchBack = el => {
   const watcher = el._layer._back = new CloseWatcher();
   watcher.onclose = () => {
     if (!layers.includes(el)) return;
+    if (!isOnTop(el)) return watchBack(el);                       //?GUEST
     dismissTop();
     if (layers.includes(el)) watchBack(el);
   };
@@ -187,6 +209,8 @@ export const onPointed = e => {
 export const onClickOutside = e => {
   if (!e.detail) return;
   if (press._over) return;                                      //?PRESS
+  // Nothing of the page is beside the wall, so this is in front of it.   //?GUEST
+  if (frontLayers()[0] && isOutside(e)) return;                 //?GUEST
   // The browser gives the click to what is around both ends of the press, so that doesn't say where it ended.
   const end = document.elementFromPoint?.(e.clientX, e.clientY) || e.target;
   let closed = false;
@@ -201,7 +225,7 @@ export const onClickOutside = e => {
 /** Puts layers where they belong: at the end of a turn, when the window or their size changes, and before each frame if they are beside something. */
 export const placeLayers = () => layers.forEach(placeLayer);
 export const placeLayer = el => {
-  const { _anchor: anchor, _gap: gap, _point: point } = el._layer, { clientWidth: w, clientHeight: h } = document.documentElement, set = (name, value) => {
+  const { _anchor: anchor, _gap: gap } = el._layer, { clientWidth: w, clientHeight: h } = document.documentElement, set = (name, value) => {
     if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
   };
   let { left, right, top, bottom, width, height } = el.parentNode.getBoundingClientRect(), flipped = false;
@@ -211,7 +235,7 @@ export const placeLayer = el => {
   set('--aw', beside ? width + 'px' : '');
   set('--ah', beside ? height + 'px' : '');
   const [wide, tall] = sizeOf(el), mirrored = isMirrored(el.parentNode);
-  if (anchor === 14) left = right = point.x, top = bottom = point.y;
+  if (anchor === 14) left = right = el._layer._point.x, top = bottom = el._layer._point.y;                              //?POINTER
   if (mirrored) [left, right] = [w - right, w - left];
   // Along an axis, `from` and `to` are the edges of the parent. In the window: middle, start, end. With the parent: start, end, center. Beside it: after, before.
   const place = (how, from, to, length, limit) => {
@@ -227,6 +251,7 @@ export const placeLayer = el => {
   set('left', (mirrored ? w - wide - start : start) + 'px');
   set('top', place(y, top, bottom, tall, h) + 'px');
   el.toggleAttribute('data-flipped', flipped);
+  if (el._layer._modal) holdPage();                             //?GUEST
 };
 
 // `hover_only`: a block that is there only while the pointer rests on what it is attached to, or while that has the focus because somebody has brought it there.
@@ -263,6 +288,7 @@ export const onHint = e => {
   if (moves && !hints._kept) return;
   hints._kept = points && isOnHint(e);
   if (hints._kept) return on('pointermove', onHint);
+  if (guests._focuses && type === 'focusin') hints._left = e.target;                                                //?GUEST
   // In a turn it is the program that moves the focus, or a layer that comes or goes. And nobody has moved it when the window gets the keyboard back.
   const inside = points || type === 'focusin' && !now._busy && e.target !== hints._left && e.target.matches(':focus-visible'),
     node = inside ? nearest(e.target, n => n._hint) : type === 'pointerout' && e.relatedTarget ? hints._on : null;

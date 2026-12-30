@@ -2,6 +2,7 @@
 component Page {
   Box(padding: 16px, margin: 8px, background_color: #ffffff, border_radius: 8px, display: "flex", z_index: 2, box_shadow: shadow.md, font_weight: 700, text_color: #000000, cursor: "pointer") { "a" }
 }
+import std.ui.{Base}
 >> component.unknown_argument 2:7 `padding`: `Box` has no property `padding`
 >>   fix (certain): use `pad`: 2:7 `padding` -> `pad`
 >> component.unknown_argument 2:22 `margin`: `Box` has no property `margin`
@@ -68,20 +69,21 @@ component More { Text("a", text_align: .left, overflow: .hidden, weight: .bold, 
 
 ## where the lines of a text stand, and buttons of gamepads
 import std.gamepad.{PadButton}
+import std.ui.{Heading}
 component Page { Column { Text("a", align: .center); Heading("b", align: .end) } }
 func a() -> List<PadButton> = [.start, .cross, .l1, .dpad_up]
->> component.unknown_argument 2:37 `align`: `Text` has no property `align`
->>   fix (likely): use `text_align`: 2:37 `align` -> `text_align`
->> component.unknown_argument 2:67 `align`: `Heading` has no property `align`
->>   fix (likely): use `text_align`: 2:67 `align` -> `text_align`
->> type.unknown_implied 3:33 `start`: `PadButton` has nothing named `.start`
->>   fix (likely): use `.menu`: 3:33 `start` -> `menu`
->> type.unknown_implied 3:41 `cross`: `PadButton` has nothing named `.cross`
->>   fix (likely): use `.south`: 3:41 `cross` -> `south`
->> type.unknown_implied 3:49 `l1`: `PadButton` has nothing named `.l1`
->>   fix (likely): use `.left_shoulder`: 3:49 `l1` -> `left_shoulder`
->> type.unknown_implied 3:54 `dpad_up`: `PadButton` has nothing named `.dpad_up`
->>   fix (likely): use `.up`: 3:54 `dpad_up` -> `up`
+>> component.unknown_argument 3:37 `align`: `Text` has no property `align`
+>>   fix (likely): use `text_align`: 3:37 `align` -> `text_align`
+>> component.unknown_argument 3:67 `align`: `Heading` has no property `align`
+>>   fix (likely): use `text_align`: 3:67 `align` -> `text_align`
+>> type.unknown_implied 4:33 `start`: `PadButton` has nothing named `.start`
+>>   fix (likely): use `.menu`: 4:33 `start` -> `menu`
+>> type.unknown_implied 4:41 `cross`: `PadButton` has nothing named `.cross`
+>>   fix (likely): use `.south`: 4:41 `cross` -> `south`
+>> type.unknown_implied 4:49 `l1`: `PadButton` has nothing named `.l1`
+>>   fix (likely): use `.left_shoulder`: 4:49 `l1` -> `left_shoulder`
+>> type.unknown_implied 4:54 `dpad_up`: `PadButton` has nothing named `.dpad_up`
+>>   fix (likely): use `.up`: 4:54 `dpad_up` -> `up`
 
 ## colors in all forms
 component Page {
@@ -101,6 +103,8 @@ component Page {
     Box(background: raw oklch(0.5 0.2 30))
   }
 }
+import std.style.{rgb}
+import std.ui.{Base}
 >> name.unknown 6:25 `rgba`: there is no name `rgba` here
 >>   fix (certain): use `rgb`: 6:25 `rgba` -> `rgb`, 6:41 `0.5` -> `50%`
 >> name.unknown 7:25 `hsl`: there is no name `hsl` here
@@ -131,6 +135,7 @@ component Page { Column { if hovered { Text("a") }; Text(if pressed { "b" } else
 
 ## the pointer in code
 component Page { state n = 0; computed is_big = hovered && n > 1; Button("a $is_big", on click => { if pressed { n += 1 } }) }
+import std.ui.{Button}
 >> style.condition 1:49 `hovered`: `hovered` is only known in the condition of a `when`
 >>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 1:104 `pressed`: `pressed` is only known in the condition of a `when`
@@ -146,6 +151,7 @@ component Page {
     when screen.width < 100px { set pad = space.sm },
   ) { "a" }
 }
+import std.ui.{Base}
 >> type.operator 4:10 `window.width < 600`: `<` can't compare a `px` with an `int`
 >>   fix (likely): give the number the unit `px`: 4:28 `` -> `px`
 >> name.unknown 6:10 `width`: there is no name `width` here
@@ -167,14 +173,16 @@ component Page {
     Button("a", on click => open = !open)
   }
 }
+import std.style.{ease, ease_out}
+import std.ui.{Button}
 >> type.mismatch 5:18 `200ms`: this is a `Duration`, and a `Motions` is expected
->>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   note: how something moves comes from the theme: `motion.settle`, `motion.enter`, `motion.exit`, `motion.quick`, `motion.page`
 >>   fix (likely): write `raw ease(200ms)`: 5:18 `200ms` -> `raw ease(200ms)`
 >> type.mismatch 6:18 `true`: this is a `bool`, and a `Motions` is expected
->>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   note: how something moves comes from the theme: `motion.settle`, `motion.enter`, `motion.exit`, `motion.quick`, `motion.page`
 >>   fix (likely): write `motion.quick`: 6:18 `true` -> `motion.quick`
 >> type.mismatch 7:18 `"ease-in-out 0.2s"`: this is a `string`, and a `Motions` is expected
->>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   note: how something moves comes from the theme: `motion.settle`, `motion.enter`, `motion.exit`, `motion.quick`, `motion.page`
 >> warning style.literal 8:18 `ease(200ms)`: this motion is written out, so no theme can change it
 >>   note: the nearest token is `motion.enter`
 >>   fix (likely): use `motion.enter`: 8:18 `ease(200ms)` -> `motion.enter`
@@ -196,6 +204,7 @@ component Page {
     Box(border_left: color.line)
   }
 }
+import std.ui.{Base}
 >> type.mismatch 3:17 `1px`: this is a `px`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `color.line`: 3:17 `1px` -> `color.line`
@@ -218,6 +227,7 @@ const wide = space.md
 service s { computed c = color.accent; func f() -> px = space.sm }
 func g() -> px = space.md
 component Page { consume s; state p = space.md; Box(pad: g() + p) { "${wide}" } }
+import std.ui.{Base}
 >> token.no_theme 1:20 `md`: `md` is a token, and a constant has its value before there is a theme
 >>   note: components, templates and functions that they call can use tokens
 >> token.no_theme 2:32 `accent`: `accent` is a token, and a service belongs to no place on the screen, so it has no theme
@@ -229,6 +239,7 @@ component Page { consume s; state p = space.md; Box(pad: g() + p) { "${wide}" } 
 
 ## a token that is given a value
 component Page { Button("a", on click => { color.accent = #ff0000; look.dark = true }) }
+import std.ui.{Button}
 >> assign.target 1:44 `color.accent`: `color.accent` gets its value from the theme, and nothing else can change it
 >>   note: another theme can have another value, `theme Mine { color { accent = … } }`, and `theme: Mine` shows a view with it
 >> assign.target 1:68 `look.dark`: `look.dark` gets its value from the theme, and nothing else can change it
@@ -236,6 +247,7 @@ component Page { Button("a", on click => { color.accent = #ff0000; look.dark = t
 
 ## raw in other places
 component Page { state n = 3; Box(width: raw 3px, pad: raw space.sm, on click => print(raw "a"), label: raw "x") }
+import std.ui.{Base}
 >> warning name.unused 1:24 `n`: nothing in `Page` uses the state `n`
 >>   fix (likely): remove it: 1:18 `state n = 3` -> ``
 >> warning access.small_view 1:46 `3px`: this is only 3px wide, and controls need at least 24px
@@ -243,19 +255,21 @@ component Page { state n = 3; Box(width: raw 3px, pad: raw space.sm, on click =>
 >>   fix (likely): make it large enough: 1:46 `3px` -> `24px`
 
 ## a misspelled token
-theme Mine { color { acent = #aa0000; brand = #aa0000 }; space { medium = 12px } }
+theme Mine: Base { color { acent = #aa0000; brand = #aa0000 }; space { medium = 12px } }
 app A { theme = Mine; window Main { Box(background: color.brand) } }
->> warning name.unused 1:22 `acent`: this is a new token, and nothing uses `color.acent`
+import std.ui.{Base}
+>> warning name.unused 1:28 `acent`: this is a new token, and nothing uses `color.acent`
 >>   note: `color.accent` is another one
->>   fix (likely): use `accent`: 1:22 `acent` -> `accent`
->> warning name.unused 1:22 `acent`: nothing in this program uses the token `color.acent`
->> warning name.unused 1:66 `medium`: this is a new token, and nothing uses `space.medium`
+>>   fix (likely): use `accent`: 1:28 `acent` -> `accent`
+>> warning name.unused 1:28 `acent`: nothing in this program uses the token `color.acent`
+>> warning name.unused 1:72 `medium`: this is a new token, and nothing uses `space.medium`
 >>   note: `space.md` is another one
->>   fix (likely): use `md`: 1:66 `medium` -> `md`
->> warning name.unused 1:66 `medium`: nothing in this program uses the token `space.medium`
+>>   fix (likely): use `md`: 1:72 `medium` -> `md`
+>> warning name.unused 1:72 `medium`: nothing in this program uses the token `space.medium`
 
 ## a link with href
 component Page { Column { Link("a", href: "/x"); Link("a", to: "/x"); Link("a", url: "/x") } }
+import std.ui.{Link}
 >> component.unknown_argument 1:60 `to`: `Link` has no property `to`
 >>   fix (certain): use `href`: 1:60 `to` -> `href`
 >> component.unknown_argument 1:81 `url`: `Link` has no property `url`
@@ -288,6 +302,8 @@ draw Mark(tint: Color) {
   }
 }
 component Page { Mark(tint: color.accent) }
+import std.drawing.{Canvas, Size, Stroke}
+import std.ui.{Base}
 >> type.unknown_member 3:12 `beginPath`: `Canvas` has no member `beginPath`
 >>   note: a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.
 >> call.arguments 4:12 `arc`: none of these values fits what `arc` takes
@@ -304,11 +320,12 @@ component Page { Mark(tint: color.accent) }
 >>   note: a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.
 
 ## tokens with other names
-theme Mine {
+theme Mine: Base {
   color { surfce = if look.dark { #222222 } else { #fafafa }; accennt = #aa0000; brand = #112233; primary = #112233 }
   space { mdd = 3px; medium = 12px }
 }
 app A { theme = Mine; window Main { Text("a", color: color.brand) } }
+import std.ui.{Base}
 >> warning name.unused 2:11 `surfce`: this is a new token, and nothing uses `color.surfce`
 >>   note: `color.surface` is another one
 >>   fix (likely): use `surface`: 2:11 `surfce` -> `surface`
@@ -350,7 +367,8 @@ explore InviteRow { across width in [320px, 768px] }
 
 ## fonts
 component Page { Column { Text("a", font: "Inter"); Text("b", font: 14px); Text("c", font: 700); Text("d", font: "bold"); Text("e", font: "14px Inter"); Text("f", font: font.title.bold) } }
-theme A { font { body = "Inter"; code = 12px } }
+theme A: Base { font { body = "Inter"; code = 12px } }
+import std.ui.{Base}
 >> type.mismatch 1:43 `"Inter"`: this is a `string`, and a `Font` is expected
 >>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
 >>   fix (likely): write `font.body.with(family: "Inter")`: 1:43 `"Inter"` -> `font.body.with(family: "Inter")`
@@ -364,16 +382,18 @@ theme A { font { body = "Inter"; code = 12px } }
 >>   fix (likely): use `font.body.bold`: 1:114 `"bold"` -> `font.body.bold`
 >> type.mismatch 1:139 `"14px Inter"`: this is a `string`, and a `Font` is expected
 >>   fix (likely): write `font.body.with(size: 14px, family: "Inter")`: 1:139 `"14px Inter"` -> `font.body.with(size: 14px, family: "Inter")`
->> type.mismatch 2:25 `"Inter"`: this is a `string`, and a `Font` is expected
+>> type.mismatch 2:31 `"Inter"`: this is a `string`, and a `Font` is expected
 >>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
->>   fix (likely): write `Font(family: "Inter")`: 2:25 `"Inter"` -> `Font(family: "Inter")`
->> type.mismatch 2:41 `12px`: this is a `px`, and a `Font` is expected
+>>   fix (likely): write `Font(family: "Inter")`: 2:31 `"Inter"` -> `Font(family: "Inter")`
+>> type.mismatch 2:47 `12px`: this is a `px`, and a `Font` is expected
 >>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
->>   fix (likely): write `Font(size: 12px)`: 2:41 `12px` -> `Font(size: 12px)`
+>>   fix (likely): write `Font(size: 12px)`: 2:47 `12px` -> `Font(size: 12px)`
 
 ## a theme as a provider
-theme Sea { look { hue = 200.0 } }
+theme Sea: Base { look { hue = 200.0 } }
 component Page { Column { Sea { "a" }; Theme(Sea) { "b" }; Theme(theme: Sea) { "c" }; Column(theme: Sea) { "d" } } }
+import std.ui.{Base}
+import std.style.{Theme}
 >> call.not_callable 2:27 `Sea`: `Sea` is a `Theme`, not a function
 >>   note: a view takes its theme as an argument, and gives it to everything inside: `Column(theme: Sea) { … }`
 >> call.not_callable 2:40 `Theme`: `Theme` can't be called
@@ -391,6 +411,8 @@ draw Mark(tint: Color) {
   }
 }
 component Page { Mark(tint: color.accent) }
+import std.drawing.{Canvas, Size}
+import std.ui.{Base}
 >> type.unknown_member 3:12 `beginPath`: `Canvas` has no member `beginPath`
 >>   note: a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.
 >> type.unknown_member 4:12 `moveTo`: `Canvas` has no member `moveTo`
@@ -408,6 +430,7 @@ draw Sea(time: float) {
   func pixel(at: Point, size: Size) -> Color { let x = at.x / size.width; return vec4(x, 0.5, 0.2, 1.0) }
 }
 component Page { Column { Sky(time: 1.0); Sea(time: 2.0) } }
+import std.drawing.{Point, Size}
 >> call.not_callable 2:82 `Color`: `Color` can't be called
 >>   note: a color is written out, `#cc2827`, or made from numbers: `rgb(204, 40, 39)` from 0 to 255, and `oklch(0.6, 0.15, 30.0)`
 >> name.unknown 5:82 `vec4`: there is no name `vec4` here
@@ -437,6 +460,7 @@ export theme Sea { colour { deep = #001122 } color { primary = #112233 } }
 component Page { let theme = use_theme(); Box(background: theme.color.accent) { "a" } }
 component Other { consume theme; Box(background: theme.color.accent) { "a" } }
 component More { Box(background: theme.color.accent, pad: Base.space.md) { "a" } }
+import std.ui.{Base}
 >> name.unknown 1:30 `use_theme`: there is no name `use_theme` here
 >>   note: a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.
 >> name.unknown 2:27 `theme`: there is no service or context `theme` here
@@ -447,22 +471,24 @@ component More { Box(background: theme.color.accent, pad: Base.space.md) { "a" }
 >>   note: a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.
 
 ## a widened token
-theme Sea { color { accent: Paint = #112233 } space { md = 3 } font { body = 14px } radius { md = "4px" } motion { quick = 100ms } shadow { md = none } }
+theme Sea: Base { color { accent: Paint = #112233 } space { md = 3 } font { body = 14px } radius { md = "4px" } motion { quick = 100ms } shadow { md = none } }
 app X { theme = Sea; window Main { "a" } }
->> type.mismatch 1:29 `Paint`: `color.accent` is a `Color`, and a theme can't change that
+import std.style.{Paint}
+import std.ui.{Base}
+>> type.mismatch 1:35 `Paint`: `color.accent` is a `Color`, and a theme can't change that
 >>   theme.mos `accent`: declared here
->> type.mismatch 1:60 `3`: this is an `int`, and a `px` is expected
->>   fix (likely): give it the unit `px`: 1:61 `` -> `px`
->> type.mismatch 1:78 `14px`: this is a `px`, and a `Font` is expected
+>> type.mismatch 1:66 `3`: this is an `int`, and a `px` is expected
+>>   fix (likely): give it the unit `px`: 1:67 `` -> `px`
+>> type.mismatch 1:84 `14px`: this is a `px`, and a `Font` is expected
 >>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
->>   fix (likely): write `Font(size: 14px)`: 1:78 `14px` -> `Font(size: 14px)`
->> type.mismatch 1:99 `"4px"`: this is a `string`, and a `px` is expected
->>   fix (certain): write it without quotes: 1:99 `"4px"` -> `4px`
->> type.mismatch 1:124 `100ms`: this is a `Duration`, and a `Motion` is expected
->>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
->>   fix (likely): write `ease(100ms)`: 1:124 `100ms` -> `ease(100ms)`
->> type.mismatch 1:146 `none`: a `Shadow` is always there, so it can't be `none`
->>   fix (certain): use `.off`: 1:146 `none` -> `.off`
+>>   fix (likely): write `Font(size: 14px)`: 1:84 `14px` -> `Font(size: 14px)`
+>> type.mismatch 1:105 `"4px"`: this is a `string`, and a `px` is expected
+>>   fix (certain): write it without quotes: 1:105 `"4px"` -> `4px`
+>> type.mismatch 1:130 `100ms`: this is a `Duration`, and a `Motion` is expected
+>>   note: how something moves comes from the theme: `motion.settle`, `motion.enter`, `motion.exit`, `motion.quick`, `motion.page`
+>>   fix (likely): write `ease(100ms)`: 1:130 `100ms` -> `ease(100ms)`, 3:24 `` -> `, ease`
+>> type.mismatch 1:152 `none`: a `Shadow` is always there, so it can't be `none`
+>>   fix (certain): use `.off`: 1:152 `none` -> `.off`
 
 ## finding views in a test
 component P { state n = 0; Button("Add", id: "add", on click => n += 1) }
@@ -476,6 +502,7 @@ test "a" {
   expect v.children.count == 1
   v.getByText("Add").click()
 }
+import std.ui.{Button}
 >> type.mismatch 4:10 `"#add"`: this is a `string`, and a `Role` is expected
 >>   note: a role is what a view is for, such as `.button`, and `by_id("add")` finds the view with this `id`
 >> type.mismatch 5:10 `"Add"`: this is a `string`, and a `Role` is expected
@@ -494,14 +521,18 @@ test "a" {
 ## a draw without a size
 draw Dot(tint: Color) { func paint(canvas: Canvas) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
 component Page { Dot(tint: color.accent) }
+import std.drawing.{Canvas, Point}
+import std.ui.{Base}
 >> layout.function 1:30 `paint`: `Dot` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
->>   fix (likely): give it these parameters: 1:50 `` -> `, size: Size`
+>>   fix (likely): give it these parameters: 1:50 `` -> `, size: Size`, 3:34 `` -> `, Size`
 
 ## a draw with a wrong parameter
 draw Dot(tint: Color) { func paint(canvas: Canvas, size: px) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
 draw Dash(tint: Color) { func draw(canvas: Canvas, size: Size) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
 layout Two { func arrange(children: Children, limits: Limits) { } }
 component Page { Column { Dot(tint: color.accent); Dash(tint: color.accent); Two { "a" } } }
+import std.drawing.{Canvas, Children, Limits, Point, Size}
+import std.ui.{Base}
 >> layout.function 1:30 `paint`: `Dot` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
 >>   fix (likely): give it these parameters: 1:58 `px` -> `Size`
 >> layout.function 2:6 `Dash`: `Dash` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
@@ -513,6 +544,9 @@ draw A(tint: Color) { func pixel(at: Point) -> Color = tint }
 draw B(tint: Color) { func pixel() -> Color = tint }
 draw C(tint: Color) { func pixel(at: float2, size: Size) -> Color = tint }
 component Page { Column { A(tint: color.accent); B(tint: color.accent); C(tint: color.accent) } }
+import std.drawing.{Point, Size}
+import std.num.{float2}
+import std.ui.{Base}
 >> layout.function 1:28 `pixel`: `A` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
 >>   fix (likely): give it these parameters: 1:43 `` -> `, size: Size`
 >> layout.function 2:28 `pixel`: `B` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
@@ -525,6 +559,7 @@ func add(a: int, b: int) -> int = a + b
 test "e" { let x = add(1, 2); x == 3 }
 test "f" { add(1, 2) == 3 }
 component P { state n = 0; Button("a", on click => { n == 3 }) }
+import std.ui.{Button}
 >> warning statement.unused 2:31 `x == 3`: nothing uses this value, and making it does nothing else
 >>   fix (likely): expect it: 2:31 `` -> `expect `
 >> warning statement.unused 3:12 `add(1, 2) == 3`: nothing uses this value, and making it does nothing else
@@ -546,10 +581,11 @@ component Page { Text(format("a", "b")) }
 
 ## themes that are compared
 component Other { state t = Base.light; Column(theme: t) { Button("a", on click => t = if t == Base.light { Base.dark } else { Base.light }) } }
-theme Sea { color { line = light_dark(#ffffff, #000000) } }
+theme Sea: Base { color { line = light_dark(#ffffff, #000000) } }
+import std.ui.{Base, Button}
 >> type.not_equatable 1:91 `t == Base.light`: two values of type `Theme` can't be compared with `==`
 >>   note: a `state` can remember which one was chosen, and `look.dark` tells whether the theme of a view is dark
->> name.unknown 2:28 `light_dark`: there is no name `light_dark` here
+>> name.unknown 2:34 `light_dark`: there is no name `light_dark` here
 >>   note: `look.dark` tells whether the theme is dark: `if look.dark { #ffffff } else { #000000 }`.
 
 ## window settings that don't fit
@@ -568,6 +604,7 @@ component Home { Link("a", to: "/user/3") }
 component User { property id: string; Text(id) }
 component Num { property n: int; Text("$n") }
 component Lost { property path: string; Text(path) }
+import std.ui.{Link}
 >> type.conversion 1:95 `int`: a text doesn't always hold an `int`
 >>   note: `int.parse(route.n)` gives an `int?`, which is `none` for other texts
 >>   fix (likely): use `none` where there is no such number: 1:95 `int(route.n)` -> `int.parse(route.n)`
@@ -588,6 +625,7 @@ component User { property id: string; Text(id) }
 
 ## links to other places
 component Page { Column { Link("a", url: "/x"); Link("a", destination: "/x"); Box(background: .red); Box(border: .blue); Box(background: color.accent / 50%); Box(background: color.accent * 0.5) } }
+import std.ui.{Link}
 >> component.unknown_argument 1:37 `url`: `Link` has no property `url`
 >>   fix (certain): use `href`: 1:37 `url` -> `href`
 >> component.unknown_argument 1:59 `destination`: `Link` has no property `destination`
@@ -605,6 +643,7 @@ template Loud for Box { set pad = space.lg }
 template Calm(gap: px = space.sm) for Box { set pad = gap }
 component Page { Box(use: Loud, template: Calm(gap: space.md)) { "a" } }
 component Other { Box(style: Loud, class_name: Calm) { "a" } }
+import std.ui.{Base}
 >> component.unknown_argument 3:22 `use`: `Box` has no property `use`
 >>   fix (certain): write `use Loud`: 3:22 `use: Loud` -> `use Loud`
 >> component.unknown_argument 3:33 `template`: `Box` has no property `template`
@@ -617,6 +656,8 @@ component Other { Box(style: Loud, class_name: Calm) { "a" } }
 ## distances and corners in a list
 component Page { Box(pad: (8px, 16px), radius: [8px, 8px, 0px, 0px], border: (1px, color.line)) { "a" } }
 component Other { Box(pad: Insets(8px, 16px), radius: Corners(8px)) { "a" } }
+import std.style.{Corners, Insets}
+import std.ui.{Base}
 >> type.mismatch 1:27 `(8px, 16px)`: this is a `(px, px)`, and an `Insets` is expected
 >>   note: `Insets.xy(x: …, y: …)` has one distance for the start and end, and one for the top and bottom
 >>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 1:27 `(8px, 16px)` -> `Insets.xy(x: 16px, y: 8px)`
@@ -636,12 +677,15 @@ component Other { Box(pad: Insets(8px, 16px), radius: Corners(8px)) { "a" } }
 struct Edge { é: (px, px) }
 component Card { property around: Insets; "a" }
 component Page { state edge = Edge(é: (space.md, space.md)); Card(around: (edge).é) }
+import std.style.{Insets}
+import std.ui.{Base}
 >> type.mismatch 3:76 `(edge).é`: this is a `(px, px)`, and an `Insets` is expected
 
 ## the pointer comes and leaves
 component Page { state is_on = false; Box(on hover(h) => is_on = h) { Text("a", color: if is_on { color.accent } else { color.text }) } }
 component Other { Box(on enter => print("a"), on leave => print("b")) { "a" } }
 component More { state name = ""; TextField(value: bind name, label: "Name", on enter => print("a")) }
+import std.ui.{TextField}
 >> event.unknown 2:26 `enter`: neither `Box` nor views in general have an event `enter`
 >>   note: here it is written as `hover(inside)`
 >>   note: `on hover(inside) => …` runs when the pointer comes, with `true`, and when it leaves, with `false`.
@@ -653,6 +697,7 @@ component More { state name = ""; TextField(value: bind name, label: "Name", on 
 
 ## tokens like members
 component Page { Column(gap: .md, pad: .lg, radius: .lg, shadow: .md, background: .accent) { Text("a", font: .title, color: .muted); Text("b", color: .primary, font: .headline); Box(animate: .spring, border: .accent) { "a" } } }
+import std.ui.{Base}
 >> type.unknown_implied 1:31 `md`: `px` has nothing named `.md`
 >>   fix (likely): use `space.md`: 1:30 `.md` -> `space.md`
 >> type.unknown_implied 1:41 `lg`: `Insets` has nothing named `.lg`
@@ -679,6 +724,7 @@ component Page { Column(gap: .md, pad: .lg, radius: .lg, shadow: .md, background
 
 ## tokens as texts
 component Page { Column(gap: "md", pad: "lg", radius: "lg", shadow: "md", background: "accent") { Text("a", font: "title", color: "muted"); Box(animate: "spring", border: "1px solid red") { "a" } } }
+import std.ui.{Base}
 >> type.mismatch 1:30 `"md"`: this is a `string`, and a `px` is expected
 >>   fix (likely): use `space.md`: 1:30 `"md"` -> `space.md`
 >> type.mismatch 1:41 `"lg"`: this is a `string`, and an `Insets` is expected
@@ -700,6 +746,7 @@ component Page { Column(gap: "md", pad: "lg", radius: "lg", shadow: "md", backgr
 
 ## tokens without their group
 component Page { Column(gap: md, pad: lg, radius: full, background: accent) { Text("a", font: title, color: muted) } }
+import std.ui.{Base}
 >> name.unknown 1:30 `md`: there is no name `md` here
 >>   fix (likely): use `space.md`: 1:30 `md` -> `space.md`
 >> name.unknown 1:39 `lg`: there is no name `lg` here
@@ -719,10 +766,11 @@ const main: Color = .accent
 struct S { tint: Color = .accent }
 service store { state c: Color = .accent }
 func f() -> Color = .accent
-theme Sea { color { line = .accent; mine = accent; other: Color = "accent" } }
+theme Sea: Base { color { line = .accent; mine = accent; other: Color = "accent" } }
 component Page { Box(background: f()) { "a" } }
+import std.ui.{Base}
 >> type.unknown 1:15 `accent`: nothing here says which type `.accent` belongs to
->>   fix (likely): write `Tone.accent`: 1:14 `` -> `Tone`
+>>   fix (likely): write `Tone.accent`: 1:14 `` -> `Tone`, 8:20 `` -> `, Tone`
 >> type.unknown_implied 2:22 `accent`: `Color` has nothing named `.accent`
 >>   note: it has `.black`, `.clear`, `.from_channels`, `.parse` and `.white`
 >> type.unknown_implied 3:27 `accent`: `Color` has nothing named `.accent`
@@ -731,11 +779,11 @@ component Page { Box(background: f()) { "a" } }
 >>   note: it has `.black`, `.clear`, `.from_channels`, `.parse` and `.white`
 >> type.unknown_implied 5:22 `accent`: `Color` has nothing named `.accent`
 >>   fix (certain): use `color.accent`: 5:21 `.accent` -> `color.accent`
->> type.unknown_implied 6:29 `accent`: `Color` has nothing named `.accent`
->>   fix (certain): use `color.accent`: 6:28 `.accent` -> `color.accent`
->> name.unknown 6:44 `accent`: there is no name `accent` here
->> type.mismatch 6:67 `"accent"`: this is a `string`, and a `Color` is expected
->>   fix (certain): use `color.accent`: 6:67 `"accent"` -> `color.accent`
+>> type.unknown_implied 6:35 `accent`: `Color` has nothing named `.accent`
+>>   fix (certain): use `color.accent`: 6:34 `.accent` -> `color.accent`
+>> name.unknown 6:50 `accent`: there is no name `accent` here
+>> type.mismatch 6:73 `"accent"`: this is a `string`, and a `Color` is expected
+>>   fix (certain): use `color.accent`: 6:73 `"accent"` -> `color.accent`
 
 ## the weight of a font by name
 component Page { Column { Text("a", font: font.body.with(weight: .bold)); Text("a", font: font.body.with(weight: "bold")); Text("a", font: font.body.with(weight: bold)) } }
@@ -749,6 +797,8 @@ component Page { Column { Text("a", font: font.body.with(weight: .bold)); Text("
 
 ## shadows and borders with other values
 component Page { Column { Box(shadow: Shadow(0px, 1px, 2px, #00000033)) { "a" }; Box(border: Border(1px, .solid, color.line)) { "a" }; Box(border: Border(color.line, "solid", 3, 4)) { "a" } } }
+import std.style.{Shadow}
+import std.ui.{Base}
 >> type.mismatch 1:46 `0px`: this is a `px`, and a `List<ShadowLayer>` is expected
 >> call.arguments 1:51 `1px, 2px, #00000033`: `Shadow` takes 1 argument, and is given 4
 >>   note: its parameters: `layers: List<ShadowLayer>`
@@ -792,6 +842,7 @@ app Notes {
   route "*" => Home()
 }
 component Home { Button("a", on click => navigate("/")) }
+import std.ui.{Base, Button}
 >> app.setting 3:3 `themes`: an app has no setting `themes`
 >>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once`, `run`, `camera_reason`, `location_reason` and `microphone_reason`
 >> app.setting 4:3 `name`: an app has no setting `name`
@@ -876,6 +927,7 @@ component Page {
 ## a drawing as a background
 draw Waves() { func pixel(at: Point, size: Size) -> Color { return #ffffff } }
 component Card { Box(background: Waves(), width: 100px, height: 100px) }
+import std.drawing.{Point, Size}
 >> type.mismatch 2:34 `Waves()`: this is a `View`, and a `Paint` is expected
 >>   note: a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves(); Text(title) }`
 
@@ -921,6 +973,7 @@ func names(xs: List<int>) -> List<int> {
   print("${xs.length()}")
   return xs.revrsed()
 }
+import std.ui.{Button}
 >> type.unknown_member 2:51 `nam`: `User` has no member `nam`
 >>   fix (likely): use `name`: 2:51 `nam()` -> `name`
 >> type.unknown_member 2:75 `on_don`: `User` has no member `on_don`
@@ -933,9 +986,9 @@ func names(xs: List<int>) -> List<int> {
 ## colors made as members of the type
 func colors() -> List<Color> = [Color.rgb(1, 2, 3), Color.oklch(0.5, 0.1, 20.0)]
 >> type.unknown_member 1:39 `rgb`: `Color` has no member `rgb`
->>   fix (certain): use `rgb` alone: 1:33 `Color.` -> ``
+>>   fix (certain): use `rgb` alone: 1:33 `Color.` -> ``, 1:1 `` -> `import std.style.{rgb}\n\n`
 >> type.unknown_member 1:59 `oklch`: `Color` has no member `oklch`
->>   fix (certain): use `oklch` alone: 1:53 `Color.` -> ``
+>>   fix (certain): use `oklch` alone: 1:53 `Color.` -> ``, 1:1 `` -> `import std.style.{oklch}\n\n`
 
 ## patterns that look into a struct
 struct User { name: string, age: int }
@@ -980,6 +1033,7 @@ func l(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => -x.day)
 func m(xs: List<Sale>) -> List<Sale> = xs.sorted(x => -x.name).take(2)
 func n(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => -x.amount)
 func o(xs: List<Sale>) -> List<Sale> = xs.sorted_with((a, b) => a.day > b.day)
+import std.time.{Date}
 >> call.unknown_name 2:66 `descending`: `sorted` has no parameter `descending`
 >>   note: it puts the smallest first, and `reversed()` turns a list around
 >>   fix (likely): use `reversed()` after it: 2:64 `, descending: true` -> ``, 2:83 `` -> `.reversed()`
@@ -1044,6 +1098,7 @@ component Page {
   state n = 0
   Button("a", on click { func more() { n += 1 }; more() })
 }
+import std.ui.{Button}
 >> syntax.local_function 4:5 `func`: a function inside a function is a value with its own copy of `self`, so it can't change it
 >>   3:17 `read`: `self` belongs to this function
 >>   note: a `mutating func` beside this one can change it
@@ -1078,6 +1133,7 @@ component Page {
   computed choices: List<string?> = [none].concat(ids.map(id => id))
   Select(options: choices, value: bind chosen, label: "Who", name: id => id ?? "Everybody")
 }
+import std.ui.{Select}
 >> type.mismatch 1:81 `ids`: this is a `List<string>`, and a `List<string?>` is expected
 >>   note: only a value itself is converted, not what is inside of it
 >>   fix (likely): convert each item: 1:81 `ids` -> `ids.map(x => x)`

@@ -1,6 +1,8 @@
 // Chapter 10, "Conditions in styles": `self.hovered`, `self.pressed` and `self.focused` ask about everything in the root view, so the outer card knows of
 // the inner one, and not the other way round.
 
+import std.ui.{Button}
+
 component Card {
   property name: string
   property children: View

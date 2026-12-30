@@ -163,6 +163,7 @@ impl Runtime {
             reduced_motion: is_on("reduced_motion", look.reduced_motion),
             can_hover: is_on("can_hover", look.can_hover),
             text_size: look.text_size,
+            high_contrast: look.high_contrast,
             rtl: match given("direction") {
                 Some(Value::Enum(direction, _)) => Some(direction == 1),
                 _ => look.rtl,
@@ -427,6 +428,28 @@ impl Runtime {
         }
     }
 
+    /// The same if the program asks for no clock, so that only motion takes time.
+    pub(crate) fn pass_without_clock(&mut self, window: u32, by: f64) -> Result<(), Trap> {
+        self.pass(by)?;
+        self.need_frames(&[window]);
+        self.run_until_idle()
+    }
+
+    /// Whether something in the program asks for a clock.
+    pub(crate) fn has_clock(&self) -> bool {
+        self.clock_service.is_some()
+    }
+
+    /// From now on, motion in a window takes time, also if a test has rendered it without.
+    pub(crate) fn let_move(&mut self, window: u32) {
+        self.scene_of(window).set_still(false);
+        self.windows[window as usize].is_moving = true;
+        if self.has_test() {
+            // Without a clock it goes by the time of the runtime.
+            let _ = self.clock_of(window);
+        }
+    }
+
     /// Lets time pass until nothing moves in a window of a test but what repeats forever.
     pub(crate) fn settle_window(&mut self, window: u32) -> Result<(), Trap> {
         self.leave_test()?;
@@ -641,6 +664,13 @@ impl Runtime {
             Rc::ptr_eq(&own, clock).then_some(next)
         });
         frames.chain(timer).reduce(f64::min)
+    }
+
+    /// In how many ms something happens by itself in a window of a test.
+    pub(crate) fn next_moment_in(&mut self, window: u32) -> Option<f64> {
+        let clock = self.clock_of(window).ok()??;
+        let next = self.next_moment(&clock)?;
+        Some(next - self.time_of(Some(&clock)))
     }
 
     /// The service that tells the time, if the program has one.

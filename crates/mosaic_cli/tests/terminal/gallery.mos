@@ -1,6 +1,19 @@
 //! Every component of `std/ui`, for looking at them in a terminal. Ctrl and a letter choose a page, because plain ones are
 //! for the fields.
 
+import std.binary.{Bytes}
+import std.input.{Command, Shortcut}
+import std.time.{Date, Time}
+import std.ui.{
+  Avatar, Badge, Breadcrumbs, Button, Calendar, Callout, Card, CardButton, Chart, Checkbox, Code, Combobox,
+  CommandPalette, Countdown, DateField, DetailLayout, Dialog, Disclosure, Divider, Donut, Dot, DropZone,
+  EmptyState, ErrorNote, Heading, IconButton, Keys, Link, ListBox, ListRow, MenuButton, MenuItem, MenuLine,
+  NumberField, Pagination, Photo, PhotoViewer, Popover, Progress, RadioGroup, Rating, RowGroup, RowList,
+  SearchField, Segments, Select, SelectionBar, Series, Sheet, Skeleton, Slider, Sparkline, Spinner, SplitPane,
+  Stat, Steps, Switch, Table, TableColumn, Tabs, TextArea, TextField, TileList, TimeField, Timeline,
+  TimelineItem, Toasts, Tone, Tooltip, Tree, TreeItem, toasts,
+}
+
 app Gallery {
   title = "Gallery"
   window Main(width: 960px, height: 640px) { App() }

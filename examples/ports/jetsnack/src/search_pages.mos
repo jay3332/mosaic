@@ -9,6 +9,8 @@ import pictures.{SnackPicture}
 import places.{address_of}
 import search_repo.{SearchCategory, search_categories}
 import snacks.{Snack, count_text, format_price}
+import std.drawing.{Children, Limits, Size}
+import std.ui.{Divider, Heading, IconButton}
 
 export component SearchCategories {
   Scroll(fill: true, pad_bottom: space.md) {

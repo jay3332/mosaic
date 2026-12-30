@@ -135,3 +135,22 @@ pub unsafe extern "C" fn mos_secrets_set(op: *mut Op, name: TextRef, value: Text
 pub unsafe extern "C" fn mos_secrets_remove(op: *mut Op, name: TextRef) {
     ask(op, name, Ask::Remove);
 }
+
+/// `random.fresh`. It is here because nobody else may read what it gives.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_random_fresh(bytes: i32) -> TextRef {
+    let bytes = usize::try_from(bytes).unwrap_or(0);
+    #[cfg(not(target_family = "wasm"))]
+    let secret = mosaic_secrets::fresh(bytes)
+        .unwrap_or_else(|| crate::stop::stop("panic", "the system gives no random numbers"));
+    #[cfg(target_family = "wasm")]
+    let secret = {
+        let data: Vec<u8> = (0..bytes.div_ceil(8))
+            .flat_map(|_| crate::front::web::random().to_le_bytes())
+            .take(bytes)
+            .collect();
+        mosaic_secrets::in_address(&data)
+    };
+    keep(&secret);
+    give_new(&secret)
+}

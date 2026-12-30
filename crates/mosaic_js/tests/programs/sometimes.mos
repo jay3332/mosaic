@@ -1,5 +1,7 @@
 //! Components that show nothing at first, or one of several things. What is around them has the size that the others give it.
 
+import std.ui.{Button}
+
 component Problem {
   property text: string
   if text != "" {

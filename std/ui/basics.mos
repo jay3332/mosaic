@@ -481,11 +481,11 @@ export component CardButton {
     checked: if let on = active { on } else { .unset },
     when hovered && !disabled {
       set background = color.surface_raised.covered(color.hover)
-      set border = Border(color.line_strong.faded(50%))
+      set border = Border(color.line_strong.faded(if look.high_contrast { 100% } else { 50% }))
     },
     when pressed && !disabled {
       set background = color.surface_raised.covered(color.press)
-      set border = Border(color.line_strong.faded(50%))
+      set border = Border(color.line_strong.faded(if look.high_contrast { 100% } else { 50% }))
       set shadow = .off
     },
     // 2px in all, so that nothing in it moves.
@@ -691,6 +691,58 @@ export component ErrorNote {
   }
 }
 
+/// Whether there is a digit in a text. A number that breaks is read as another one, so what holds such a text needs more care with its width:
+/// `max_width: if has_number(name) { 100% } else { .auto }`.
+export func has_number(text: Words) -> bool = text.chars().any(c => c.is_digit())
+
+/// Lets what is in it get as narrow as the longest word of a text, and breaks only a word that is longer than `most`. The view in it needs
+/// `min_width: 0px`.
+///
+/// It does what `min_width: min(font.small.longest_word(name), 160px)` does. But on a page, the browser finds that width by itself, so the
+/// view is there before the script runs.
+///
+/// A number that breaks is read as another one. So in a text with a digit, in a `Row`, a word breaks only where the whole `Row` has no room for
+/// it.
+///
+/// ```mosaic
+/// WholeWords(name, face: font.small, most: 160px) { Text(name, font: font.small, min_width: 0px) }
+/// ```
+export component WholeWords {
+  /// The words that are in it.
+  property text: Words
+  /// The font that they have.
+  property face: Font
+  /// A word that is longer than this can break.
+  property most: px
+  /// One view.
+  property children: View
+  consume system
+  computed is_number = has_number(text)
+
+  if system.platform() == "web" {
+    // With a least width of its own it can get narrower than its content, which still counts for the `Row`.
+    Box(min_width: if is_number { 0px } else { .auto }) {
+      children
+      // Nobody sees or hears this, and it has no height. It only keeps the place as wide as its longest word.
+      Text(
+        text,
+        font: face.with(line: 0px),
+        max_width: if is_number { .auto } else { most },
+        height: 0px,
+        hidden: true,
+        opacity: 0%,
+      )
+    }
+  } else if is_number {
+    Box(min_width: 0px) {
+      children
+      Box(width: face.longest_word(text), max_width: 100%)
+    }
+  } else {
+    Box(min_width: min(face.longest_word(text), most)) { children }
+  }
+}
+
 /// A number that matters, with its name and how it changed.
 export component Stat {
   /// What the number counts.
@@ -703,16 +755,14 @@ export component Stat {
   property tone: Tone = .neutral
   /// What the number is compared with, or what it is for, such as "$5,279 the week before".
   property note: Words = ""
-  /// A number is hard to read in two lines, so only a word that is too long for a phone breaks.
-  computed longest = font.title.numeric.longest_word(value)
-  Column(gap: space.xxs, align: .start) {
+  // A number that breaks is read as another one. So what stands beside it gets narrower first, and it breaks only where it would stick out.
+  Column(gap: space.xxs, align: .start, max_width: 100%) {
     Text(label, font: font.small, color: color.text_muted)
     Flow(align_self: .stretch, gap: space.sm, line_gap: 0px, align: .baseline) {
-      Text(value, font: font.title.numeric, min_width: min(longest, 240px))
+      Text(value, font: font.title.numeric)
       if change != "" {
         Text(
           change,
-          min_width: min(font.label.numeric.longest_word(change), 120px),
           font: font.label.numeric,
           color: match tone {
             case neutral => color.text_muted

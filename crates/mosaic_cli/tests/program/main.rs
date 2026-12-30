@@ -14,6 +14,7 @@ mod find;
 mod languages;
 #[path = "../../../../ci/left_out.rs"]
 mod left_out;
+mod listening;
 mod live;
 mod lsp;
 mod prove;

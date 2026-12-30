@@ -213,6 +213,10 @@ The members of other types that convert to $B$ aren't considered. Where a `Paint
 
 #example[
 ```mosaic
+import std.drawing.{Point}
+import std.input.{Direction}
+import std.style.{Extent}
+
 const start: Point? = .zero
 const shape: Extent = .length(20px)
 func is_vertical(way: Direction) -> bool = way in [.up, .down]
@@ -357,6 +361,9 @@ Both operands are evaluated once, the left one first. An integer literal beside 
 
 #example[
 ```mosaic
+import std.drawing.{Point}
+import std.num.{float3}
+
 func middle(a: Point, b: Point) -> Point = (a + b) * 0.5
 func lit(color: float3, light: float3) -> float3 = color * light + 0.1 * color
 ```
@@ -487,6 +494,10 @@ It leaves in the same way as `return` (#sec("statements-leaving")), so `defer`s 
 
 #example[
 ```mosaic
+import std.http.{HttpError}
+import std.json
+import std.json.{JsonError}
+
 enum LoadError { case http(HttpError), case format(JsonError) }
 
 async func load(url: string) -> Result<List<int>, LoadError> needs { http } {

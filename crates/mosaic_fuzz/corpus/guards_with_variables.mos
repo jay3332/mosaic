@@ -1,3 +1,6 @@
+import std.json
+import std.ui.{Button}
+
 // The guard of an arm in a view has variables of its own.
 func same<T>(value: T) -> T = value
 

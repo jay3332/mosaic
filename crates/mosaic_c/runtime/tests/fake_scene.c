@@ -841,6 +841,7 @@ double mos_random_float(void) {
   x = x * 1664525 + 1013904223;
   return x / 4294967296.0;
 }
+mos_str mos_random_fresh(int32_t bytes) { return MOS_UNUSED(bytes), mos_str_ascii("fresh", 5); }
 mos_str mos_storage_get(mos_str key) {
   const mos_str *found = mos_dict_get(dict(&storage), key);
   return found ? mos_str_keep(*found) : NULL;
@@ -948,6 +949,9 @@ void mos_http_open(mos_op *op, int32_t line, const mos_request *r) { MOS_UNUSED(
 bool mos_http_is_there(int32_t line) { MOS_UNUSED(line); return false; }
 void mos_http_hear(mos_op *op, int32_t line, double timeout) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(timeout); }
 void mos_http_close(int32_t line) { MOS_UNUSED(line); }
+int32_t mos_door_open(mos_str path, mos_str language, mos_str text) { return MOS_UNUSED(path), MOS_UNUSED(language), MOS_UNUSED(text), 0; }
+void mos_door_hear(mos_op *op, int32_t port) { MOS_UNUSED(op), MOS_UNUSED(port); }
+void mos_door_close(int32_t port) { MOS_UNUSED(port); }
 void mos_location_allowed(mos_op *op, bool is_exact, mos_str reason) { MOS_UNUSED(op), MOS_UNUSED(is_exact), MOS_UNUSED(reason); }
 void mos_location_measured(mos_op *op, bool is_exact, double since) { MOS_UNUSED(op), MOS_UNUSED(is_exact), MOS_UNUSED(since); }
 int32_t mos_http_left(int32_t line) { MOS_UNUSED(line); return 0; }

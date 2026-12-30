@@ -377,8 +377,8 @@ impl Test {
         mosaic_ir::style::Constant::new(e)?;
         let stroke = || float(Part::IconStroke.of(e)) > 0.0;
         Some(match self {
-            Self::None => false,
-            Self::Some => true,
+            Self::None => is_no_length(e),
+            Self::Some => !is_no_length(e),
             Self::True => value::boolean(e),
             Self::False => !value::boolean(e),
             Self::Positive => float(e) > 0.0,
@@ -533,7 +533,6 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
         return Some(Test::None);
     }
     let is_constant = mosaic_ir::style::Constant::new(inner).is_some();
-    let is_number = |e: &Expr| matches!(e.kind, ExprKind::Const(mosaic_ir::Const::Float(_)));
     let positive = |test: bool| if test { Test::Positive } else { Test::Zero };
     Some(match kinds {
         Kinds::Extent => match &inner.kind {
@@ -582,7 +581,7 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
         Kinds::Positive => positive(float(inner) > 0.0),
         Kinds::Many if value::int(inner) > 1 => Test::Many,
         Kinds::Many => Test::One,
-        Kinds::Optional if is_number(inner) && float(inner).is_nan() => Test::None,
+        Kinds::Optional if is_no_length(inner) => Test::None,
         Kinds::Optional => Test::Some,
         Kinds::Color if value::rgba(inner) & 0xff == 0 => Test::Clear,
         Kinds::Color => Test::Seen,
@@ -594,6 +593,11 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
             }
         }
     })
+}
+
+/// Whether a constant says that a limit isn't a length, but a percentage, the size of the content or nothing.
+fn is_no_length(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Const(mosaic_ir::Const::Float(length)) if length.is_nan())
 }
 
 /// The case of `Extent` that a number is.
@@ -662,5 +666,25 @@ pub fn each_result<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e Expr)) {
             each_result(inner, f);
         }
         _ => f(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mosaic_ir::builder::float;
+
+    use super::*;
+
+    /// The style sheet has a class for a limit that is a length. The script may not set it where the limit is `.auto` or a percentage, which would
+    /// make the limit 0.
+    #[test]
+    fn a_limit_that_is_no_length_is_none() {
+        for (length, is_there) in [(f64::NAN, false), (0.0, true), (90.0, true)] {
+            let limit = float(length);
+            assert_eq!(Test::Some.holds(&limit), Some(is_there), "{length}");
+            assert_eq!(Test::None.holds(&limit), Some(!is_there), "{length}");
+            let wanted = if is_there { Test::Some } else { Test::None };
+            assert_eq!(test(Kinds::Optional, &limit), Some(wanted), "{length}");
+        }
     }
 }

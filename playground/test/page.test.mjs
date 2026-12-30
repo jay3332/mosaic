@@ -75,6 +75,7 @@ const counter = (word = 'now') => `export component App {
   state count = 0
   Button(on click { count += 1; print("${word} $count") }, width: 300px, height: 100px) { "Count" }
 }
+import std.ui.{Button}
 `;
 /** The color in the middle of the program, from 0 to 255 for red. @param {any} page */
 const middle = async page => {
@@ -88,7 +89,7 @@ const middle = async page => {
   await other.close();
   return red;
 };
-const wrong = 'export component App {\n  Column(widht: 320px) {\n    Text("a", color: #777777)\n    Text("b", colr: color.text)\n  }\n}\n';
+const wrong = 'export component App {\n  Column(widht: 320px) {\n    Text("a", color: #777777)\n    Text("b", colr: color.text, pad: space.sm)\n  }\n}\nimport std.ui.{Base}\n';
 
 test('there is a program to begin with, in color, and nothing is wrong with it', options, async () => {
   const page = await visit();
@@ -168,7 +169,7 @@ test('a fix says what it changes, does it, and can be undone', options, async ()
 });
 
 test('all certain fixes at once, in one step for undo', options, async () => {
-  const page = await visit(), text = 'export component App {\n  state n = 0\n  Column {\n    Button("a", on click => n++)\n    Button("b", on click => n--)\n  }\n}\n';
+  const page = await visit(), text = 'export component App {\n  state n = 0\n  Column {\n    Button("a", on click => n++)\n    Button("b", on click => n--)\n  }\n}\nimport std.ui.{Button}\n';
   await paste(page, text);
   await page.waitForSelector('#fix-all:not([hidden])');
   assert.equal(await page.textContent('#fix-all'), 'Fix all 2');
@@ -386,6 +387,17 @@ test('broken links are said to be broken', options, async () => {
   }
 });
 
+test('a program from an old link gets its imports', options, async () => {
+  const page = await visit({ hash: `#${await pack('export component App {\n  Button(on click => {}) { "Go" }\n}\n')}`, isReady: false });
+  await page.waitForSelector('#notice:not([hidden])');
+  assert.match(await page.textContent('#notice'), /older Mosaic/);
+  await page.click('#notice button:text("Make it fit")');
+  await wait(page, 'No problems');
+  assert.match(await textOf(page), /^import std\.ui\.\{Button\}\n/);
+  assert.ok(await page.isHidden('#notice'));
+  await page.done();
+});
+
 test('light and dark', options, async () => {
   const page = await visit({ colorScheme: 'dark' });
   const light = () => page.evaluate(() => {
@@ -532,7 +544,7 @@ test('programs run in the page, and say things', running, async () => {
 
 test('a program that stops says why and where', running, async () => {
   const page = await visit();
-  await paste(page, 'export component App {\n  state list = [1, 2]\n  Button(on click { print("${list[7]}") }, width: 300px, height: 100px) { "Stop" }\n}\n');
+  await paste(page, 'export component App {\n  state list = [1, 2]\n  Button(on click { print("${list[7]}") }, width: 300px, height: 100px) { "Stop" }\n}\nimport std.ui.{Button}\n');
   await page.waitForTimeout(900);
   await program(page);
   await press(page);
@@ -649,7 +661,7 @@ export component App {
 
 test('an address cannot look like another one', running, async () => {
   const page = await visit(), long = `https://github.com:${'mosaic-'.repeat(20)}@example.com:1/evil`;
-  await paste(page, `export component App {\n  consume window\n  Column {\n    Button(on click => window.open_url("${long}"), width: 300px, height: 100px) { "Go" }\n  }\n}\n`);
+  await paste(page, `export component App {\n  consume window\n  Column {\n    Button(on click => window.open_url("${long}"), width: 300px, height: 100px) { "Go" }\n  }\n}\nimport std.ui.{Button}\n`);
   await page.waitForTimeout(900);
   await program(page);
   await press(page);
@@ -659,7 +671,7 @@ test('an address cannot look like another one', running, async () => {
 
 test('long texts, a full memory and copying', running, async () => {
   const page = await visit(), run = async text => {
-    await paste(page, `func long(times: int) -> string {\n  var text = "a"\n  for _ in 0..<times { text = "$text$text" }\n  return text\n}\nexport component App {\n${text}\n}\n`);
+    await paste(page, `func long(times: int) -> string {\n  var text = "a"\n  for _ in 0..<times { text = "$text$text" }\n  return text\n}\nexport component App {\n${text}\n}\nimport std.ui.{Button}\n`);
     await page.waitForTimeout(900);
     await program(page);
     await press(page);
@@ -695,7 +707,7 @@ test('a program that says very much stops nobody', running, async () => {
 
 test('a loop that never ends is stopped, and the page goes on', running, async () => {
   const page = await visit();
-  await paste(page, 'export component App {\n  state n = 0\n  Button(on click { while n >= 0 { n = 1 } }, width: 300px, height: 100px) { "Never" }\n}\n');
+  await paste(page, 'export component App {\n  state n = 0\n  Button(on click { while n >= 0 { n = 1 } }, width: 300px, height: 100px) { "Never" }\n}\nimport std.ui.{Button}\n');
   await page.waitForTimeout(900);
   await program(page);
   await press(page);

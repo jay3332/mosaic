@@ -163,28 +163,34 @@ impl Pictures {
         color: u32,
         is_covered: impl Fn(&IRect) -> bool,
     ) -> Option<f32> {
-        let away = (crate::present::RING.1 + crate::present::RING.0 / 2.0) * self.scale;
-        let away = away.round() as i32;
+        let (wide, gap) = crate::present::RING;
+        let gap = (gap * self.scale).round() as i32;
+        let across = gap + 1..=gap + crate::place::thickness(wide * self.scale) as i32;
         let (x, y) = middle(edges);
-        let places = [
-            (x, edges.top.saturating_sub(away)),
-            (x, edges.bottom.saturating_add(away - 1)),
-            (edges.left.saturating_sub(away), y),
-            (edges.right.saturating_add(away - 1), y),
-        ];
-        let mut all: Vec<f32> = places
-            .into_iter()
-            .filter(|&(x, y)| {
-                let place = pixel(x, y);
-                clip.contains(&place)
-                    && self.without.bounds().contains(&place)
-                    && !is_covered(&place)
-            })
-            .map(|(x, y)| {
+        let seen = |(x, y): (i32, i32)| {
+            let place = pixel(x, y);
+            let is_seen = clip.contains(&place)
+                && self.without.bounds().contains(&place)
+                && !is_covered(&place);
+            is_seen.then(|| {
                 let behind = flat(self.without.get(x, y));
                 contrast(over(color, behind), behind)
             })
-            .collect();
+        };
+        let places = |away: i32| {
+            [
+                (x, edges.top.saturating_sub(away)),
+                (x, edges.bottom.saturating_add(away - 1)),
+                (edges.left.saturating_sub(away), y),
+                (edges.right.saturating_add(away - 1), y),
+            ]
+        };
+        // On each side the best of its thickness: a ring on a hairline is still seen beside it.
+        let best = |side: usize| {
+            let all = across.clone().filter_map(|away| seen(places(away)[side]));
+            all.max_by(f32::total_cmp)
+        };
+        let mut all: Vec<f32> = (0..4).filter_map(best).collect();
         median(&mut all)
     }
 
@@ -374,12 +380,30 @@ pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures) -> Option<Vec<Found>
 
 /// The contrast of an icon, or nothing in it if too little can be seen. Nothing at all if only marks can tell.
 fn icon(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Option<Sample>> {
-    let area = sight.visible_box(n, &sight.own_box(n));
+    let own = sight.own_box(n);
+    // Around the area that is painted for it, there is nothing.
+    let side = own.width.min(own.height) * 0.75;
+    let (x, y) = ((own.width - side) / 2.0, (own.height - side) / 2.0);
+    let area = without_rim(sight, n, sight.visible_box(n, &Rect::new(x, y, side, side)));
     let mut samples = Vec::new();
     if !is_shaded(sight, n, &area) && !sight.is_unknown(n, &area) {
         pictures.collect(&area, &mut samples)?;
     }
     Some(low(&mut samples))
+}
+
+/// An area without the pixels at its edges, if something is scaled or turned: it covers those only in part, so their color is between two others.
+fn without_rim(sight: &Sight<'_>, n: usize, area: IRect) -> IRect {
+    let found = &sight.all[n].found;
+    if found.m.is_none() && found.turn.is_none() {
+        return area;
+    }
+    IRect {
+        left: area.left.saturating_add(1),
+        top: area.top.saturating_add(1),
+        right: area.right.saturating_sub(1),
+        bottom: area.bottom.saturating_sub(1),
+    }
 }
 
 /// Whether enough of a drawing is clearly different from its corner, which nothing is drawn on most of the time.
@@ -463,9 +487,12 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
     let own = sight.visible_box(n, &sight.own_box(n));
     for line in 0..paragraph.lines().len() {
         for run in paragraph.runs(line) {
+            if run.is_blank() {
+                continue;
+            }
             let r = band(&run);
             let r = Rect::new(r.x + x, r.y + y, r.width, r.height);
-            let mut area = sight.visible_box(n, &r);
+            let mut area = without_rim(sight, n, sight.visible_box(n, &r));
             if is_cut {
                 area = area.intersect(&own);
             }

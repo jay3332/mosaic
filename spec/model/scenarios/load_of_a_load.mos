@@ -1,3 +1,5 @@
+import std.test.{TestClock}
+
 /// The mail follows the user. It is loaded once for nobody, and it can use a value that is declared after it.
 component App {
   consume clock

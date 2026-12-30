@@ -3,6 +3,9 @@
 import cover.{Cover}
 import deck.{deck}
 import music.{Song}
+import std.drawing.{Canvas, Rect, Size}
+import std.num.{clamp}
+import std.ui.{Badge, IconButton, ListRow, RowList, Sheet, Slider}
 
 draw Bars(levels: List<float>, done: Ratio, tint: Color, rest: Color) {
   func paint(canvas: Canvas, size: Size) {

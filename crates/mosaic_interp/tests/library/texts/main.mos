@@ -1,7 +1,8 @@
 //! Folders of texts, which `markdown.files` reads. `files.txt` has all of them.
 
-import markdown
-import markdown.{File}
+import std.markdown
+import std.markdown.{Document as File}
+import std.time.{Date}
 
 struct Post {
   day: Date? = none

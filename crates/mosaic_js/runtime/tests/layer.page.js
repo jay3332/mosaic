@@ -568,7 +568,10 @@ test('Scroll: Tab gets to one that goes sideways while there is more to see', ()
   a.tabIndex = -1, a.firstChild.style.width = '500px', look('Tab'), same(said(a)[0], '-1');
   // The rows of a table are a part of it, and its titles, which move along, are no second stop.
   const [head, rows] = page(`<div role=table aria-label=Bills>${box('', `<div role=row>${inner}</div>`).replace('class=Sx', 'class=Sx tabindex=-1')}${box('', `<div role=row>${inner}</div>`)}</div>`).querySelectorAll('.Sx');
-  look('Tab'), same([head, rows].map(said), [['-1', null, null], ['0', 'rowgroup', 'Bills']]);
+  look('Tab'), same([head, rows].map(said), [['-1', 'rowgroup', null], ['0', 'rowgroup', 'Bills']]);
+  // The same in one that arrow keys go through.
+  const [line] = page(`<div role=grid aria-label=Bills>${box('', `<div role=row>${inner}</div>`)}</div>`).querySelectorAll('.Sx');
+  look('Tab'), same(said(line), ['0', 'rowgroup', 'Bills']);
 });
 test('Scroll: keys move one that goes sideways while there is more to see, also without the focus', async () => {
   const [el] = page('<div><div class=Sx style="width:100px;overflow:auto hidden"><p style="margin:0;height:9px;width:500px"></p></div></div>').querySelectorAll('.Sx');

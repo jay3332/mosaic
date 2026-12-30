@@ -1,5 +1,7 @@
 //! Who is signed in.
 
+import std.json
+
 /// Somebody who has signed in.
 export struct Person {
   name: string

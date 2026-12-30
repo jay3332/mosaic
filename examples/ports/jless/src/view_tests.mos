@@ -2,6 +2,10 @@
 
 import main.{Main}
 import parser.{parse}
+import std.binary.{Bytes}
+import std.drawing.{Point}
+import std.files.{File, FileError}
+import std.test.{TestClipboard}
 import view.{JsonView}
 
 const small: string = "{ \"a\": [1, 2, { \"b\": null }], \"text\": \"x\\ty\" }"

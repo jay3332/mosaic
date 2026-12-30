@@ -78,10 +78,10 @@ struct Track { id: int64, title: string }
 struct Failure { message: string }
 async func fetch_tracks(album: int64) -> Result<List<Track>, Failure> = .ok([Track(id: album, title: \"One\")])
 component TrackRow { property track: Track; event play(); Button(track.title, on click => play()) }
-component ErrorNote { property message: string; event retry(); Button(message, on click => retry()) }
 service analytics { func log(event: string, about: string) { print(\"$event: $about\") } }
 struct Session { id: int; func close() needs { } { print(\"closed $id\") } }
 service audio { func open_session() -> Session = Session(1) }
+import std.ui.{Button}
 ",
     ),
     (
@@ -106,12 +106,15 @@ struct Product {
   price: int
   const sample = Product(\"Tea\", 3)
 }
+import std.http.{HttpError}
+import std.json.{JsonError}
 ",
     ),
     (
         "component PayButton {",
         "
-enum Pay { case open, case paid }",
+enum Pay { case open, case paid }
+import std.ui.{Button}",
     ),
     (
         "test \"searches once",
@@ -122,15 +125,17 @@ component SearchBox {
   TextField(label: \"Search\", value: bind query)
   watch query needs { clock } { await clock.sleep(300ms); search(query) }
 }
-component InviteRow { \"Ana\" }",
+component InviteRow { \"Ana\" }
+import std.ui.{TextField}",
     ),
     (
         "app Notes {",
         "
-theme Studio { look { radius_scale = 0.5 } }
+theme Studio: Base { look { radius_scale = 0.5 } }
 theme StudioDark: Studio { look { dark = true } }
 component NoteList { \"All notes\" }
-component NoteEditor { property id: string; \"Note $id\" }",
+component NoteEditor { property id: string; \"Note $id\" }
+import std.ui.{Base}",
     ),
 ];
 

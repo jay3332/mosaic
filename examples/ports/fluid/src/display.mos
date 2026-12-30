@@ -5,6 +5,8 @@ import field.{Field, Raster}
 import light.{Light}
 import settings.{Settings}
 import shaders
+import std.binary.{Bytes}
+import std.style.{rgb}
 import sunrays.{sunrays}
 
 /// The light of each pixel of a picture as large as `grid`, without the background.

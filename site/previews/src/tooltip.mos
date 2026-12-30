@@ -1,5 +1,8 @@
 //! paint 200 76 --steps 'hover button:Send; wait 1s'
 
+import std.input.{Shortcut}
+import std.ui.{Button, Tooltip}
+
 export component Preview {
   state sent = false
   Row(justify: .center) {

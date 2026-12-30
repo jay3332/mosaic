@@ -30,6 +30,8 @@ component Page {
   state last = "none"
   Box(label: "Card", width: 90px, use Swipe(threshold: 60px, on end(d) => last = d.name)) { Text(last) }
 }
+import std.drawing.{Point}
+import std.input.{Direction, claim}
 
 ## everything that a gesture can have
 gesture Hold(delay: Duration = 500ms, first: int, second: int = first + 1) {
@@ -72,6 +74,8 @@ component Page {
     Text("$n ${at.x}")
   }
 }
+import std.drawing.{Point}
+import std.input.{claim}
 
 ## a gesture with a value that is bound
 gesture Slide(value: float) {
@@ -104,11 +108,14 @@ component Page {
 }
 component Card { property children: View
   Box { children } }
+import std.drawing.{Canvas, Size}
+import std.ui.{Base}
 
 ## no phase
 gesture None() { event done()
   func finish() { done() } }
 gesture Empty(at: Point) {}
+import std.drawing.{Point}
 >> gesture.phase 1:9 `None`: `None` has no phase, so it never reacts to anything
 >>   note: its handlers stand in a phase: `when idle { on pointer_down(p) { … } }`
 >> warning name.unused 2:8 `finish`: nothing in `None` uses the function `finish`
@@ -272,6 +279,7 @@ component Pad {
 }
 func take() needs { } { claim() }
 const nothing = claim()
+import std.input.{claim}
 >> gesture.claim 2:40 `claim`: `claim` takes a press for a gesture, and this isn't in one
 >>   note: a `gesture` has handlers that can, and `use` attaches it to a view
 >> gesture.claim 4:25 `claim`: `claim` takes a press for a gesture, and this isn't in one
@@ -290,6 +298,7 @@ func act(f: () -> void) needs { } { f() }
 component Pad {
   Box(label: "Pad", on pointer_down => act(claim))
 }
+import std.input.{claim}
 >> gesture.claim 3:31 `claim`: `claim` can only be called, and isn't a value
 >>   fix (certain): call it in a lambda: 3:31 `claim` -> `() => claim()`
 >> gesture.claim 4:53 `claim`: `claim` can only be called, and isn't a value
@@ -314,6 +323,7 @@ func act(f: () -> void) needs { } { f() }
 component Pad {
   Box(label: "Pad", use Hold([]))
 }
+import std.input.{claim}
 >> gesture.claim 3:23 `claim`: `claim` can only be called, and isn't a value
 >>   fix (certain): call it: 3:28 `` -> `()`
 >> gesture.claim 4:51 `claim`: `claim` can only be called, and isn't a value
@@ -338,6 +348,7 @@ gesture Hold() {
   func tell() -> int { done(); return 3 }
   when idle { on pointer_down => if taken > told { done() } }
 }
+import std.input.{claim}
 >> effect.not_pure 4:20 `take`: `take` has effects, so it can't be called in pure code
 >>   note: `take` claims a press
 >>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
@@ -398,6 +409,7 @@ component Page {
     Text("$n")
   }
 }
+import std.input.{claim}
 >> component.missing_property 10:25 `Hold`: `Hold` also needs `delay: Duration`
 >>   1:14 `delay`: declared here
 >> event.unhandled 10:25 `Hold`: nothing here handles the event `done` of `Hold`
@@ -460,6 +472,7 @@ component Page {
 }
 const plain = Plain
 func make() -> View = Plain()
+import std.input.{claim}
 >> call.not_callable 4:5 `Plain`: `Plain` is a gesture, so it can't be called
 >>   note: `use Plain` among the arguments of a view attaches it
 >> text.children 5:31 `Plain`: a gesture does nothing for a `Span`, which has no box of its own
@@ -509,3 +522,4 @@ component Page {
   state scale = 1.0
   Box(label: "Map", use Zoom(bind scale))
 }
+import std.input.{claim}

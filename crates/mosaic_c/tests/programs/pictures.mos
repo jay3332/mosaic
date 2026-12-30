@@ -1,6 +1,10 @@
 //! Pictures that nothing but a view or a drawing has. They stay as long as something shows them, also in a view that is leaving. Drawings
 //! are sharp in every size.
 
+import std.drawing.{Canvas, Rect, Size, Sprite}
+import std.style.{curve}
+import std.ui.{Button}
+
 func away(to: px) -> Transition { return Transition(opacity: 100%, offset_x: to, motion: curve(4000ms, 0.0, 0.0, 1.0, 1.0)) }
 
 func made(n: int) -> image {

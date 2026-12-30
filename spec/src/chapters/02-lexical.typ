@@ -121,6 +121,8 @@ Where a word could be read as a keyword and as a name, the productions in #sec("
 
 #example[Contextual keywords as names.
 ```mosaic
+import std.ui.{Button}
+
 component Player {
   state state = "idle"
   computed key = state.count

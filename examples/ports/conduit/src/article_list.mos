@@ -7,6 +7,7 @@ import optimistic.{Optimistic}
 import people.{Byline}
 import places.{Place}
 import session.{session}
+import std.ui.{EmptyState, Heading, Pagination}
 import waiting.{Loaded}
 
 /// The articles of a shelf. Another shelf loads its own, and an answer that comes too late is dropped.

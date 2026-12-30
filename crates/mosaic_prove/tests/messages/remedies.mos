@@ -33,3 +33,4 @@ component Long {
     for name in names { Text(name, overflow: .ellipsis) }
   }
 }
+import std.ui.{Base}

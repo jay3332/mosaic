@@ -5,7 +5,8 @@ use mosaic_base::Symbol;
 use mosaic_ir::builder::{Builder, boolean, color, float, int, make, string};
 use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue, Widths};
 use mosaic_ir::{
-    CellId, Code, Expr, ExprKind, Program, Sides, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
+    App, CellId, Code, Expr, ExprKind, Fidelity, Optimize, Program, Sides, Theme, ThemeId, Token,
+    TokenId, Ty, TypeTable,
 };
 use mosaic_js::css::{Count, Css, Meaning, Options, Played, Sheet, Target, ViewCss, ViewId};
 
@@ -49,6 +50,80 @@ fn program<const N: usize>(tokens: &[(&str, [Expr; N])]) -> Program {
         });
     }
     program
+}
+
+/// Pages have other colors for people who want more contrast: only those that differ, after the ones for the dark.
+#[test]
+fn more_contrast_changes_only_what_differs() {
+    let tokens = [
+        ("color.text", colors([0x1122_33ff, 0xffff_ffff])),
+        ("color.line", colors([0xff00_00ff, 0x00ff_00ff])),
+        ("color.accent", colors([0x0000_ff80, 0x0000_ff80])),
+    ];
+    let mut both = program(&tokens);
+    let mut more: Vec<Theme> = both.themes.iter().cloned().collect();
+    // Another line in the light, and another accent in the dark.
+    more[0].values[TokenId(1)] = color(0x1100_00ff);
+    more[1].values[TokenId(2)] = color(0x0000_99ff);
+    more.into_iter().for_each(|theme| {
+        both.themes.push(theme);
+    });
+    both.app = Some(App {
+        name: Symbol::new("Demo"),
+        id: String::new(),
+        title: String::new(),
+        titles: Vec::new(),
+        version: String::new(),
+        icon: None,
+        targets: Vec::new(),
+        theme: ThemeId(0),
+        dark_theme: ThemeId(1),
+        terminal_theme: ThemeId(0),
+        terminal_dark_theme: ThemeId(0),
+        follows_text_size: false,
+        size_themes: 0,
+        contrast_themes: Some(2),
+        fidelity: Fidelity::Balanced,
+        optimize: Optimize::Balanced,
+        windows: Vec::new(),
+        routes: Vec::new(),
+        files: Vec::new(),
+        own_answer: None,
+        site: None,
+        schemes: Vec::new(),
+        file_types: Vec::new(),
+        once: None,
+        reasons: Vec::new(),
+        provides: Vec::new(),
+        contexts: Vec::new(),
+        on_stop: None,
+        is_command: false,
+        span: Default::default(),
+    });
+    let options = Options {
+        is_readable: true,
+        ..Options::default()
+    };
+    let text = sheet(&both, options, &colored());
+    assert_eq!(
+        own(&text),
+        r#":root { --color-accent: #0000ff80; --color-line: red; --color-text: #123; color-scheme: light dark; }
+@media(prefers-color-scheme:dark) {
+  :root { --color-accent: #0000ff80; --color-line: #0f0; --color-text: #fff; }
+}
+@media(prefers-contrast:more) {
+  :root { --color-line: #100; }
+}
+@media(prefers-contrast:more) and (prefers-color-scheme:dark) {
+  :root { --color-accent: #009; --color-line: #0f0; }
+}
+body { color: var(--color-text); }
+.view { background: var(--color-line); }
+@media(hover:hover) {
+  .view:hover { background: var(--color-accent); }
+}
+"#
+    );
 }
 
 /// The point that a view turns around can come from a theme, and the direction of text is known there too.

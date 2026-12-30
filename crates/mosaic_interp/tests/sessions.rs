@@ -46,6 +46,7 @@ component App {
     Button(on click => names.push("c")) { "New" }
   }
 }
+import std.ui.{Button}
 "#;
 
 fn setup(component: &str) -> Setup {
@@ -275,6 +276,7 @@ component App {
     Button(on click => shares = 0) { "None" }
   }
 }
+import std.ui.{Button}
 "#;
     let mut session = start(source, setup("App"));
     assert_eq!(session.snapshot().cell("App", "part").unwrap().shown, "4");
@@ -506,6 +508,7 @@ component App {
     Button(label: "clear", on click => entries = []) { "-" }
   }
 }
+import std.ui.{Button}
 "#;
 
 #[test]
@@ -625,6 +628,7 @@ component App {
     Button(on click => row += 1) { "Next" }
   }
 }
+import std.ui.{Button}
 "#;
     let mut session = start(source, setup("App"));
     act(&mut session, "click \"Go\"");
@@ -692,6 +696,7 @@ component App {
     for one in all { Text(one) }
   }
 }
+import std.ui.{Button}
 "#;
 
 #[test]
@@ -770,6 +775,7 @@ app Main {
 component App {
   Box(pad: 20px) { Button(on click { }) { "Hello" } }
 }
+import std.ui.{Button}
 "#;
     let mut session = start(source, Setup::default());
     let count = |session: &mut Session, wanted: u32| {
@@ -815,6 +821,7 @@ component Line {
   state clicks = 0
   Text("$name $clicks")
 }
+import std.ui.{Button}
 "#;
 
 /// Tools find views first, and use them later by their numbers.
@@ -1063,7 +1070,7 @@ component App {
 #[test]
 fn tokens_change_under_way() {
     let source = r#"
-theme Light {
+theme Light: Base {
   look { dark = false }
   font { body = Font(size: 15px, line: 21px, weight: 400) }
   control { high = 32px, square = control.high }
@@ -1078,6 +1085,7 @@ component Told {
 component App {
   Column { Told(name: "all"); Column(theme: Small) { Told(name: "part") } }
 }
+import std.ui.{Base}
 "#;
     let checked = mosaic_check::check(&Project::single("main.mos", source));
     let wrong = checked.diagnostics.iter().filter(|d| d.is_error());

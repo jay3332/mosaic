@@ -1,5 +1,8 @@
 //! What touches what.
 
+import std.drawing.{Point, Rect, Size}
+import std.num.{Random, clamp}
+
 /// A shape that can touch others. It is a rectangle with something round about it: `core` and everything that is nearer to it than `reach`.
 /// A [Rect] has a `reach` of 0, and the `core` of a [Circle] is its center.
 export trait Shape {

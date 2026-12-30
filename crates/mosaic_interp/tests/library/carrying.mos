@@ -1,5 +1,11 @@
 //! Views that carry something to another place: `carry`, `grip`, and `on drop` with what it takes.
 
+import std.drawing.{Point}
+import std.files.{File}
+import std.input.{DropItem, Modifiers}
+import std.test.{TestClock}
+import std.ui.{Button, Grip}
+
 enum Stage { case todo, case done }
 
 struct Task {

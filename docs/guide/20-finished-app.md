@@ -11,6 +11,8 @@ What a book is, and what can be done with books. No file but this one knows how 
 ```mosaic src/library.mos
 //! The books of the reader, and what can be done with them.
 
+import std.num.{clamp}
+
 /// A book on the list.
 export struct Book {
   id: string
@@ -66,6 +68,7 @@ export service library {
 //! The first screen: all books, and a form for a new one.
 
 import library.{Book, is_finished, library, progress}
+import std.ui.{Badge, Button, Dialog, EmptyState, Link, NumberField, Page, Progress, TextField}
 
 /// All books of the reader.
 export component Shelf {
@@ -153,6 +156,7 @@ test "a new book is on the list" {
 //! The second screen: one book, and how far it is read.
 
 import library.{Book, is_finished, library, progress}
+import std.ui.{Button, Link, Page, Progress, Slider, toasts}
 
 /// The page of a book, or a word that it isn't there.
 export component BookPage {
@@ -215,8 +219,9 @@ component BookDetails {
 
 import book_page.{BookPage}
 import shelf.{Shelf}
+import std.ui.{Base, Toasts}
 
-theme Paper {
+theme Paper: Base {
   look {
     hue = 75.0
     accent_hue = 40.0

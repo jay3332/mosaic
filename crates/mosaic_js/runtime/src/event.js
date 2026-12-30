@@ -50,7 +50,7 @@ export const followLink = (link, isElsewhere) => {
 };
 export const onClick = e => {
   // A pointer doesn't reach it, but assistive technology may.
-  if (isBehind(e.target)) return e.preventDefault();            //?LAYER
+  if (isBehind(e.target)) return e.preventDefault();            //?MODAL
   if (clickCarried(e)) return;                                  //?CARRY
   const n = nearest(isDisabled(e.target) ? null : e.target, n => n._click
     || isLink(n)                                                //?LINK
@@ -358,20 +358,29 @@ export const turned = el => {
   return el._layer || !el.parentElement ? own : turned(el.parentElement).multiply(own);
 };
 export const modifiers = e => ({ $shift: e.shiftKey, $control: e.ctrlKey, $alt: e.altKey, $meta: e.metaKey });
-/** The std's `Pointer`. A click by a key or assistive technology is in the middle. */
+/** Where an event is: itself, or the middle of the view for a click by a key or assistive technology. */
+export const spotOf = (e, el) => {
+  if (e.pointerType !== '' && (e.type !== 'click' || e.detail)) return e;
+  const r = el.getBoundingClientRect();
+  return { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+};
+export const inWindow = e => ({ $x: e.clientX, $y: e.clientY });
+export const viewSizeOf = el => {
+  const [width, height] = sizeOf(el);
+  return { $width: width, $height: height };
+};
+/** The std's `Pointer`. */
 export const pointer = (e, el) => {
-  const r = el.getBoundingClientRect(), [width, height] = sizeOf(el), click = e.type === 'click',
-    at = e.pointerType === '' || click && !e.detail ? { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 } : e;
   return {
-    $position: placeOf(at, el),
-    $window_position: { $x: at.clientX, $y: at.clientY },         //?$window_position
-    $view_size: { $width: width, $height: height },               //?$view_size
+    $position: placeOf(spotOf(e, el), el),                        //?$position
+    $window_position: inWindow(spotOf(e, el)),                    //?$window_position
+    $view_size: viewSizeOf(el),                                   //?$view_size
     // The menu key gives a `contextmenu` without a pointer or without a button.
     $kind: e._kind || { touch: 1, pen: 2 }[e.pointerType] || (e.type === 'contextmenu' && (e.button < 0 || e.pointerType === '') ? 3 : 0),
-    $button: [0, 2, 1][e.button] || 0,
-    $pressure: e.pressure || (click ? 1 : 0),                     //?$pressure
-    $modifiers: modifiers(e),
-    $id: e.pointerId || 0,
+    $button: [0, 2, 1][e.button] || 0,                            //?$button
+    $pressure: e.pressure || +(e.type === 'click'),               //?$pressure
+    $modifiers: modifiers(e),                                     //?$modifiers
+    $id: e.pointerId || 0,                                        //?$id
     $clicks: clicksOf(e),                                         //?$clicks
   };
 };

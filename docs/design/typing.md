@@ -20,6 +20,8 @@ The new words are few: the events `text`, `paste` and `cut`, the arguments `sele
 The smallest editor, with input methods, words, lines, double clicks, the handles of phones, cut and paste, and a screen reader that can read it:
 
 ```mosaic
+import std.input.{EditedText}
+
 component Note {
   state note = EditedText("Hello")
   Text(
@@ -40,6 +42,9 @@ These are written first. The rules come from them.
 Colors, line numbers, undo, and proposals at the caret, also without a mouse.
 
 ```mosaic
+import std.input.{Command, EditedText, History, Shortcut, TextRange}
+import std.ui.{Base}
+
 component CodeEditor {
   property name: string
   state history = History(EditedText())
@@ -118,6 +123,9 @@ component CodeEditor {
 One string, and marks that say from where to where something is bold. `Story` is ordinary code, and stands [below](#7-undo-that-belongs-to-the-program).
 
 ```mosaic
+import std.input.{Command, History, Shortcut, TextRange}
+import std.ui.{Base}
+
 component StoryEditor {
   state story = History(Story())
   computed body = story.value.body
@@ -172,6 +180,8 @@ component StoryEditor {
 There is no text to have a caret in, only cells. So the program draws, says where the cursor is, and gets what is typed.
 
 ```mosaic
+import std.ui.{Base}
+
 component Terminal {
   consume shell
 
@@ -248,6 +258,9 @@ Typing on a chosen cell begins to edit it. This is `CellGrid` of `examples/apps/
 A text on a board is a real `TextInput` that lies where the text will be. It needs no caret of its own.
 
 ```mosaic
+import std.drawing.{Point}
+import std.input.{Command, History, Shortcut}
+
 component Board {
   state board = History(Drawing())
   state chosen: string? = none
@@ -410,6 +423,9 @@ Column(label: "Letter", selection: bind letter.selection, on text(more, over) =>
 12. The start and the end of everything, for Control Home, Control End and "select all", are in the first and the last item. A `lazy` column makes those two for it.
 
 ```mosaic
+import std.input.{Command, EditedText, ScrollPosition, Shortcut}
+import std.ui.{SearchField}
+
 /// Goes through what is found, while the focus stays where it is.
 component Finder {
   state content = EditedText("one\ntwo")
@@ -549,6 +565,8 @@ TextField(
 `TextInput`, `TextField`, `TextArea` and `SearchField` get `selection: TextRange? = none` and `on selection_change(selection)`. A chat in which one can name somebody:
 
 ```mosaic
+import std.input.{TextRange}
+
 component Compose {
   property people: List<Person>
   event send(text: string)
@@ -609,6 +627,9 @@ With `secure`, places count the dots, and `selection` tells nothing about the te
 **What for.** A shortcut stands in three places today: a handler for `key`, `keys: "⌘S"` in a menu, and `keys: "⌘S"` in a tooltip. They can contradict each other. `drawing_board` writes them for each system by hand, and `notes` shows ⌘ on Windows too. And no handler hears every key of a window (21).
 
 ```mosaic
+import std.input.{Command, Shortcut}
+import std.markdown.{Document}
+
 component Page {
   state doc = Document()
   computed save =
@@ -664,6 +685,8 @@ component Page {
 12. If a text field has the focus and it, or something around it, has a handler for `blur`, those hear `blur` and then `focus` before the command runs, and the command is looked for again. Otherwise "Save" would store what a `TimeField` had before. The focus never leaves the field.
 
 ```mosaic
+import std.input.{Command, Shortcut}
+
 component Inbox {
   property mails: List<Mail>
   event archive(mail: Mail)
@@ -703,6 +726,9 @@ Six programs have written a history: `sheet`, `sketch`, `orca`, `sqlime`, `piano
 This is all of `std/core/editing.mos`, except `Shortcut.label`, which is intrinsic, because only the runtime knows the system. It is checked, with 40 questions. The rule of `moved` was compared with a model for 200,000 random edits.
 
 ```mosaic
+import std.input.{Key, NamedKey}
+import std.style.{IconData}
+
 /// Characters of a text: from `start` up to `end`, which isn't one of them. If both are the same, it is a caret.
 export struct TextRange {
   start: int = 0
@@ -859,6 +885,8 @@ export struct Command {
 This is the `Story` of the rich text editor, checked too:
 
 ```mosaic
+import std.input.{EditedText, TextRange}
+
 export enum Look {
   case bold
   case italic

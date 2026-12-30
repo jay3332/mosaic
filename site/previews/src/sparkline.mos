@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{ListRow, RowList, Sparkline}
+
 struct River {
   name: string
   gauge: string

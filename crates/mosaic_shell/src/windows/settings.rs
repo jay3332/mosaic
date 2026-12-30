@@ -3,6 +3,7 @@
 use std::ptr::null_mut;
 
 use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOW, GetSysColor};
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -14,10 +15,16 @@ use super::{from_wide, wide};
 use crate::event::{Appearance, text_scale};
 
 pub(super) fn appearance() -> Appearance {
+    let high_contrast = has_high_contrast();
     Appearance {
-        dark: is_dark(),
+        // A contrast theme has colors of its own, whatever apps should be otherwise.
+        dark: if high_contrast {
+            has_dark_windows()
+        } else {
+            is_dark()
+        },
         reduced_motion: parameter::<i32>(SPI_GETCLIENTAREAANIMATION) == Some(0),
-        high_contrast: has_high_contrast(),
+        high_contrast,
         language: language().unwrap_or_else(|| "en".into()),
         accent: accent(),
         // In percent, and not there until somebody changes it.
@@ -57,6 +64,12 @@ fn has_high_contrast() -> bool {
     let ok =
         unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, (&raw mut contrast).cast(), 0) };
     ok != 0 && contrast.dwFlags & HCF_HIGHCONTRASTON != 0
+}
+
+fn has_dark_windows() -> bool {
+    // SAFETY: it only gives a color, with red in the lowest byte.
+    let [red, green, blue, _] = unsafe { GetSysColor(COLOR_WINDOW) }.to_le_bytes();
+    u32::from(red) * 3 + u32::from(green) * 6 + u32::from(blue) < 128 * 10
 }
 
 fn is_dark() -> bool {

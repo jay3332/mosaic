@@ -106,6 +106,7 @@ export component App {
     |
   }
 }
+import std.ui.{Button}
 `;
 
 // ---- Completion

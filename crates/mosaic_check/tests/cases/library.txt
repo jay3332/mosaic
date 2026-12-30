@@ -70,7 +70,7 @@ func d(s: string) -> int = int.parse(s) ?? 0
 struct Track { title: string, seconds: float, artist: string? = none }
 enum Repeat { case off, case one, case all }
 struct Settings { repeat: Repeat, tracks: List<Track>, volume: Map<string, int> }
-import json
+import std.json
 func save(s: Settings) -> string = json.encode(s, pretty: true)
 func load(text: string) -> Settings? = json.decode<Settings>(text).value
 func tracks(text: string) -> List<Track> {
@@ -81,7 +81,7 @@ func tracks(text: string) -> List<Track> {
 }
 
 ## json with names that become one
-import json
+import std.json
 struct Address { line2: string, line_2: string }
 enum Way { case by_car case byCar case on_foot(from_a: int, fromA: int) }
 struct Order { id: int, to: List<Address?> }
@@ -103,7 +103,7 @@ func f(ways: Map<string, Way>) -> string = json.encode(ways, names: .camel)
 >>   note: rename one of them, or leave out `names`
 
 ## what a struct doesn't know, in JSON
-import json
+import std.json
 struct One { rest: json.Rest = json.Rest(), line2: string }
 struct Two { all: json.Rest, id: int, more: json.Rest }
 struct Page<T> { item: T, rest: json.Rest }
@@ -147,7 +147,7 @@ func f(a: int, b: int) -> int = wrapping_add(a, b)
 >>   fix (likely): call it on the `int`: 1:33 `wrapping_add(a, b)` -> `a.wrapping_add(b)`
 
 ## json of something that has none
-import json
+import std.json
 struct Button2 { title: string, action: () -> void }
 func save(b: Button2) -> string = json.encode(b)
 func load(text: string) -> Button2? = json.decode<Button2>(text).value
@@ -157,7 +157,7 @@ func load(text: string) -> Button2? = json.decode<Button2>(text).value
 >>   note: a type has `Codable` when all its parts do; functions, views and handles don't
 
 ## keys of a map in JSON
-import json
+import std.json
 enum E { case a(int)  case b }
 enum Way { case up  case down }
 type Name = string where self != ""
@@ -192,7 +192,7 @@ func j(m: Map<int, float>) -> string = i(m)
 >>   note: a list of pairs can have any keys: `map.entries` is one, and `Map.from(pairs)` makes a map of it again
 
 ## json without a type
-import json
+import std.json
 func load(text: string) -> int {
   let value = json.decode(text)
   return 1
@@ -294,9 +294,10 @@ import std.hash.{sha256}
 func a() -> string = hash.sha256("abc").hex()
 func b(text: string) -> string = sha256(text).hex()
 func c(data: Bytes) -> string = hash.md5(data).hex()
+import std.binary.{Bytes}
 >> type.mismatch 3:34 `"abc"`: this is a `string`, and a `List<uint8>` is expected
 >>   fix (likely): take its bytes: 3:34 `"abc"` -> `"abc".to_bytes()`
 >> type.mismatch 4:41 `text`: this is a `string`, and a `List<uint8>` is expected
 >>   fix (likely): take its bytes: 4:41 `text` -> `text.to_bytes()`
->> import.unknown_item 5:38 `md5`: the module `hash` has no item `md5`
+>> import.unknown_item 5:38 `md5`: the module `std.hash` has no item `md5`
 >>   fix (likely): use `sha256`: 5:38 `md5` -> `sha256`

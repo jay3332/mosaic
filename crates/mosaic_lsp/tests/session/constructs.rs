@@ -50,6 +50,9 @@ explore Pay {
   across self.width in [320px, 640px]
   judge contrast && balance
 }
+import std.drawing.{Canvas, Point, Size, Stroke}
+import std.input.{claim}
+import std.ui.{Button}
 "##;
 
 /// A session with the text above, which is right.

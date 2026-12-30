@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// The calls that something waits for are cancelled from the last to the first. If the last one stops, the first one doesn't end any more.
 component App {
   consume clock

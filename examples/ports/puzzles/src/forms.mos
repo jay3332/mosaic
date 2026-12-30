@@ -1,6 +1,7 @@
 //! The dialogs of all games. They only know lists of settings.
 
 import frame.settings.{Setting}
+import std.ui.{Button, Callout, Dialog, Segments, Select, Switch, TextField, toasts}
 
 /// Shows settings, whatever they are for.
 component SettingFields {

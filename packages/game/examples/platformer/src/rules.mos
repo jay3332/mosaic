@@ -4,6 +4,7 @@ import game.{Input, play, script}
 import game.replay.{Replay}
 import game.rules.{breaks, shortest}
 import levels.{levels}
+import std.json
 import world.{Move, World}
 
 /// A way through a level without losing a life, or `none`.

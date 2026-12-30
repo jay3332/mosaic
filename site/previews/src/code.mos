@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Code}
+
 const script = """
   tar -czf photos.tar.gz photos/
   cp photos.tar.gz /mnt/backup/

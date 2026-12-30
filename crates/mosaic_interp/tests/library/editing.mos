@@ -1,5 +1,7 @@
 //! Parts of a text, a text with a selection, and what can be undone.
 
+import std.input.{Command, EditedText, History, Key, Modifiers, Shortcut, TextRange}
+
 /// Writes a text letter by letter behind what is there, as somebody does who types.
 func typed(history: History<EditedText>, more: string) -> History<EditedText> {
   var now = history

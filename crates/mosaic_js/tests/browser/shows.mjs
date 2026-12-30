@@ -17,6 +17,8 @@ const KEYS = {
   enter: 'Enter', tab: 'Tab', space: 'Space', escape: 'Escape', backspace: 'Backspace', delete: 'Delete', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft',
   right: 'ArrowRight', home: 'Home', end: 'End', page_up: 'PageUp', page_down: 'PageDown', shift: 'Shift', control: 'Control', alt: 'Alt', meta: 'Meta',
 };
+/** ARIA has no value for them, so it is their description. */
+const DESCRIBED = ['image', 'group', 'column_header'];
 const STATES = ['checked', 'selected', 'expanded', 'disabled', 'level', 'pressed', 'multiselectable'];
 
 /** `click button "Save" 2` as `[verb, words]`, where texts in quotes are `{ text }`. */
@@ -57,7 +59,7 @@ const treeOf = async page => {
   const boxOf = id => ask(id, `function () { return (${BOX_OF})(this) }`);
   /** Chromium tells the first two to assistive technology, but not here. */
   const attributes = async id => await ask(id, `function () {
-    return { current: this.ariaCurrent, text: this.ariaValueText, isSaid: !!(this.parentNode?.closest?.('.away')) };
+    return { isText: !!this.matches?.('.tx'), current: this.ariaCurrent, text: this.ariaValueText || this.dataset?.value, isSaid: !!(this.parentNode?.closest?.('.away')) };
   }`) || {};
   const textOf = id => ask(id, TEXT_OF);
   /** All items, in the order of the tree: `{ id, role, name, value, states }`. What is described only by its value has that as its description. */
@@ -68,7 +70,7 @@ const treeOf = async page => {
       const kind = n.role?.value, role = kind in ROLES ? ROLES[kind] : kind;
       if (!n.ignored && role) {
         const all = Object.fromEntries((n.properties || []).map(p => [p.name, p.value.value]));
-        if (role === 'image' || role === 'group') all.valuetext = n.description?.value;
+        if (DESCRIBED.includes(role)) all.valuetext = n.description?.value;
         out.push({ id: n.backendDOMNodeId, role, name: n.name?.value || '', value: String(all.valuetext || (n.value?.value ?? '')), states: Object.fromEntries(STATES.filter(s => s in all).map(s => [s, String(all[s])])) });
       }
       n.childIds?.forEach(id => visit(byId.get(id)));
@@ -100,7 +102,7 @@ const treeByElements = page => {
         if (of('current') && of('current') !== 'false') states.selected = 'true';
         // Nothing else can have a role.
         if (!/^(DIV|SPAN|P|I|BR)$/.test(n.tagName) || n.hasAttribute('role')) {
-          const value = of('valuetext') ?? of('valuenow') ?? (/^(INPUT|TEXTAREA)$/.test(n.tagName) ? n.value : '');
+          const value = of('valuetext') ?? (n.dataset.value || of('valuenow')) ?? (/^(INPUT|TEXTAREA)$/.test(n.tagName) ? n.value : '');
           if (getComputedStyle(n).visibility === 'visible') all.push(n), out.push([n, value, states, boxOf(n), of('description') || '', of('label') || of('labelledby') ? '' : n.textContent]);
         }
         n.childNodes.forEach(c => visit(c, isDisabled));
@@ -121,11 +123,11 @@ const treeByElements = page => {
       const [kind, label] = said.shift(), role = kind in ROLES ? ROLES[kind] : kind;
       // Engines don't agree on these. Safari gives a cell no name, and Firefox a row all that is in it.
       const name = UNNAMED.includes(role) && content ? '' : role === 'cell' && content ? label || content : label;
-      return { id, box, role, name, value: role === 'image' || role === 'group' ? about : value, states };
+      return { id, box, role, name, value: DESCRIBED.includes(role) ? about : value, states };
     }).filter(({ role }) => role);
   };
   return {
-    items, boxOf: id => page.evaluate(id => { const { x, y, width, height } = seen[id].getBoundingClientRect(); return [x, y, width, height] }, id), attributes: id => page.evaluate(`id => ({ isSaid: !!seen[id].closest(".away") })`, id),
+    items, boxOf: id => page.evaluate(id => { const { x, y, width, height } = seen[id].getBoundingClientRect(); return [x, y, width, height] }, id), attributes: id => page.evaluate(`id => ({ isText: seen[id].matches(".tx"), isSaid: !!seen[id].closest(".away") })`, id),
     textOf: id => page.evaluate(`id => (${TEXT_OF}).call(seen[id])`, id),
     reach: id => page.evaluate(id => seen[id].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }), id), focus: id => page.evaluate(id => seen[id].focus(), id),
   };
@@ -191,8 +193,9 @@ const session = async (browser, address, [width, height]) => {
     await rest();
     const all = [];
     let last = 0;
-    for (const { id, box, role, name, value, states } of await items()) {
-      const about = await attributes(id);
+    for (const { id, box, role: kind, name, value, states } of await items()) {
+      // The name of a `Text` stands for its words, which is what ARIA has only for pictures.
+      const about = await attributes(id), role = kind === 'image' && about.isText ? 'text' : kind;
       // What appears in a page that was there already is said, which begins with a text that nobody sees. A page that opens says nothing by itself.
       if (about.isSaid && isLater) continue;
       const at = box || await boxOf(id), text = role === 'text' ? await textOf(id) : 0;

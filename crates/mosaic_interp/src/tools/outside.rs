@@ -20,6 +20,10 @@ pub(super) enum Outside {
     Epoch(f64),
     UtcOffset(f64),
     Random(f64),
+    /// A new secret.
+    Fresh(Option<String>),
+    /// The port of a door.
+    Door(Option<u16>),
     Started(Result<(), Trap>),
     /// The answer to an operation, at a call of `finished` with this number.
     Finished(u64, u64, Answer),
@@ -115,6 +119,22 @@ impl Platform for Recorder {
         let random = self.inner.random();
         self.note(Outside::Random(random));
         random
+    }
+
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        let secret = self.inner.secret(bytes);
+        self.note(Outside::Fresh(secret.clone()));
+        secret
+    }
+
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        let port = self.inner.open_door(path, language, text);
+        self.note(Outside::Door(port));
+        port
+    }
+
+    fn close_door(&mut self, port: i32) {
+        self.inner.close_door(port);
     }
 
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
@@ -364,6 +384,14 @@ impl Platform for Player {
 
     fn random(&mut self) -> f64 {
         answer!(self, "a random number", Random).unwrap_or_default()
+    }
+
+    fn secret(&mut self, _: usize) -> Option<String> {
+        answer!(self, "a new secret", Fresh).flatten()
+    }
+
+    fn open_door(&mut self, _: &str, _: &str, _: &str) -> Option<u16> {
+        answer!(self, "a port", Door).flatten()
     }
 
     fn start(&mut self, _: OperationId, _: Request) -> Result<(), Trap> {

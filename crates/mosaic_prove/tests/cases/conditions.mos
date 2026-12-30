@@ -1,5 +1,8 @@
 //! Views that depend on something.
 
+import std.test.{fits}
+import std.ui.{Base}
+
 enum Status { case active, case paused, case failed(reason: string) }
 
 component Card {

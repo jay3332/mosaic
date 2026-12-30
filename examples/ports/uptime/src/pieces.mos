@@ -1,6 +1,8 @@
 //! Small parts that several screens share.
 
 import status.{Status}
+import std.style.{IconData}
+import std.ui.{Button, Dialog, IconButton, Menu}
 import tags.{Label}
 import texts
 import wording.{percent}

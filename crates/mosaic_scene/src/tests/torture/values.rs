@@ -320,6 +320,7 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
                 },
                 weight: pick(r, &[400, 700, 0]),
                 tracking: pick(r, &[0.0, 0.0, 1.5]),
+                words: pick(r, &[0.0, 0.0, 2.5]),
                 italic: one_in(r, 4),
                 tabular: one_in(r, 4),
                 ligatures: !one_in(r, 4),

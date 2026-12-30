@@ -403,6 +403,18 @@ impl Platform for AtPrompt {
         self.system.random()
     }
 
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        self.system.secret(bytes)
+    }
+
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        self.system.open_door(path, language, text)
+    }
+
+    fn close_door(&mut self, port: i32) {
+        self.system.close_door(port);
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         if request == Request::ReadInput {
             self.input.start(id);

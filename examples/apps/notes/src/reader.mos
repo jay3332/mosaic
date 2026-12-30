@@ -1,6 +1,7 @@
 //! A note as it is read: blocks one below the other, with what was searched for marked.
 
 import markup.{blocks, pieces, toggled}
+import std.ui.{Checkbox, Code, Divider}
 
 /// What was typed into the search. Words that fit are marked wherever text is shown.
 export context searched: string = ""

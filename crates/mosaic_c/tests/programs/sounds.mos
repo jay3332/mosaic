@@ -1,5 +1,6 @@
 // What `sound.rs` hears. Its recordings are levels that never change, so that every sample says what plays.
 import std.media.{Media, player, sounds}
+import std.ui.{Button}
 
 const songs = [asset("quarter.wav"), asset("half.wav")]
 const beep = asset("beep.wav")

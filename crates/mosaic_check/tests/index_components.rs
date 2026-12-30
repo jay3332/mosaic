@@ -45,6 +45,7 @@ component Page {
     Button(on click { shown.push("c") }) { "More" }
   }
 }
+import std.ui.{Button}
 "#;
 
 fn asked() -> Asked {

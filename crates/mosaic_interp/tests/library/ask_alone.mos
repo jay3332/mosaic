@@ -1,6 +1,7 @@
 //! `cli.show` without an app: nothing but the test names the view that shows it.
 
 import std.cli.{CliView, TestCli, cli}
+import std.ui.{Button}
 
 async func pick(names: List<string>) -> string? needs { cli } = await cli.show<string>(answer => Column {
   for name in names key name { Button(name, on click => answer(name)) }

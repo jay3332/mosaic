@@ -1,6 +1,7 @@
 //! What others can do with the types and the service of `private.mos`.
 
 import private_members.{Light, Note, Page, Pair, Token, session}
+import std.json
 
 service Counting for session {
   state calls = 0

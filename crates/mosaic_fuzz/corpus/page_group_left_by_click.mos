@@ -1,5 +1,7 @@
 // A page forgot which item of a focus group had the focus last when a click took it away.
 
+import std.ui.{Button}
+
 component App {
   Column {
     Column(focus_group: .both) {

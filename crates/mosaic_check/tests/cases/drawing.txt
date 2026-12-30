@@ -12,6 +12,8 @@ component Page {
   state value = 0.5
   Ring(value, tint: color.accent, width: 48px, height: 48px, label: "Progress")
 }
+import std.drawing.{Canvas, Size, Stroke}
+import std.ui.{Base}
 
 ## columns of different heights
 layout Masonry(columns: int, gap: px) {
@@ -30,6 +32,8 @@ component Page {
   property titles: List<string>
   Masonry(columns: 2, gap: space.sm) { for title in titles key title { Text(title) } }
 }
+import std.drawing.{Children, Limits, Size}
+import std.ui.{Base}
 
 ## a layout whose helper places
 layout Steps(by: px) {
@@ -40,6 +44,7 @@ layout Steps(by: px) {
   func step(child: Child, i: int) { child.place(x: by * i, y: by * i) }
 }
 component Page { Steps(by: 4px) { "a"; "b" } }
+import std.drawing.{Child, Children, Limits, Size}
 
 ## the own size of a drawing, of a layout and of a gesture
 draw Dot {
@@ -52,6 +57,7 @@ gesture Edge {
   when idle { on pointer_down(p) { if p.position.x > self.width - 8px { reached() } } }
 }
 component Page { Column { Dot(size: 20px); Wide { "a" } } }
+import std.drawing.{Canvas, Child, Limits, Point, Size}
 >> layout.no_component 2:76 `self.width`: a drawing has no `self.width`
 >>   note: `paint(canvas, size)` and `pixel(at, size)` get the size, as in `size.width`, and can give it to other functions
 >>   fix (likely): use `area.width`: 2:76 `self.width` -> `area.width`
@@ -76,6 +82,8 @@ draw Aurora(time: Duration, low: Color, high: Color) {
 component Page {
   Aurora(time: 2s, low: color.accent, high: color.surface, height: 200px)
 }
+import std.drawing.{Point, Size}
+import std.ui.{Base}
 
 ## an effect
 draw Waves(time: float) {
@@ -86,6 +94,7 @@ draw Waves(time: float) {
   func amount(at: Point, size: Size) -> Ratio = if at.y > size.height - 4px { 50% } else { 0% }
 }
 component Page { Waves(time: 0.5, width: 100px, height: 100px) }
+import std.drawing.{Point, Size}
 
 ## an effect that uses its function as a value
 draw Itself {
@@ -95,6 +104,7 @@ draw Itself {
   }
 }
 component Page { Itself(width: 100px, height: 100px) }
+import std.drawing.{Point, Size}
 >> warning name.unused 3:9 `again`: nothing uses the name `again`
 >>   fix (likely): use `_` where a value isn't needed: 3:9 `again` -> `_`
 >> gpu.unsupported 3:17 `pixel`: a function value can't be used on a graphics card
@@ -109,6 +119,7 @@ draw Soft(far: px) {
   }
 }
 component Page { Soft(far: 2px, width: 100px, height: 100px) }
+import std.drawing.{Point, Size}
 
 ## what is behind an effect is kept
 draw Kept(time: float) {
@@ -121,6 +132,7 @@ draw Kept(time: float) {
   }
 }
 component Page { Kept(time: 1.0, width: 100px, height: 100px) }
+import std.drawing.{Point, Size}
 >> gpu.unsupported 3:17 `behind`: the picture behind an effect can't be kept
 >>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
 >> gpu.unsupported 4:17 `behind`: the picture behind an effect can't be kept
@@ -139,6 +151,7 @@ draw Returned(time: float) {
   func pixel(at: Point, size: Size, behind: Layer) -> Color = behind
 }
 component Page { Column { Given(time: 1.0); Returned(time: 1.0) } }
+import std.drawing.{Point, Size}
 >> gpu.unsupported 3:68 `behind`: the picture behind an effect can't be kept
 >>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
 >> type.mismatch 6:63 `behind`: this is the picture behind the effect, and a `Color` is expected
@@ -159,6 +172,7 @@ draw Glass(tint: Color) {
   func tinted(behind: Layer, at: Point) -> Color = blurred(behind, at, by: 2px).mix(tint, 10%)
 }
 component Page { Glass(tint: #ffffff, height: 40px, label: "Glass") }
+import std.drawing.{Point, Size}
 
 ## a function that helps an effect keeps what is behind
 func keeps(behind: Layer, at: Point) -> Color {
@@ -167,6 +181,7 @@ func keeps(behind: Layer, at: Point) -> Color {
 }
 func same<T>(value: T) -> T = value
 func passes(behind: Layer, at: Point) -> Color = same(behind).at(at)
+import std.drawing.{Point}
 >> gpu.unsupported 2:15 `behind`: the picture behind an effect can't be kept
 >>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
 >> gpu.unsupported 6:55 `behind`: the picture behind an effect can't be kept
@@ -187,6 +202,7 @@ draw Swapped(time: float) {
 draw Painted(time: float) {
   func paint(canvas: Canvas, size: Size, behind: Layer) { canvas.fill_circle(size.center, 4px, behind.at(size.center)) }
 }
+import std.drawing.{Canvas, Point, Size}
 >> type.not_a_type 1:24 `Layer`: `Layer` is only a type for the picture behind an effect
 >>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
 >>   note: for a view, use the type `View`
@@ -231,6 +247,7 @@ draw Third(time: float) {
 draw Named(time: float) {
   func color(at: Point, size: Size) -> Color = #ff0000
 }
+import std.drawing.{Point, Size}
 >> layout.function 2:8 `pixel`: `NoColor` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
 >> warning statement.unused 2:39 `at - at`: nothing uses this value, and making it does nothing else
 >> layout.function 5:8 `pixel`: `Channels` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
@@ -250,6 +267,7 @@ draw Helped(time: float) {
   func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, 4px, pixel(size.center, size)) }
   func pixel(at: Point, size: Size) -> Color = #ff0000
 }
+import std.drawing.{Canvas, Point, Size}
 >> warning name.unused 3:8 `pixel`: nothing in `Both` uses the function `pixel`
 >>   note: a `draw` is painted by one of `paint` and `pixel`: with both, by `paint`
 >>   fix (likely): remove it: 3:3 `func pixel(at: Point, size: Size) -> Color = #ff0000…` -> ``
@@ -285,6 +303,7 @@ component Page {
     Loop(level: 1); Again(level: 1); Words(name: "a"); Shapes(shape: .line); Lists(levels: [1.0])
   }
 }
+import std.drawing.{Point, Size}
 >> gpu.unsupported 4:3 `while left > 1 { left = left / 2 }`: `while` can't be used on a graphics card
 >>   9:68 `rounds(level)`: called from here
 >>   note: A loop that never ends would hang the screen. `for i in 0..<100` with `break` says how often it runs at most.
@@ -312,6 +331,7 @@ component Page {
   property sky: image
   Ground(skin: Skin(sky, bumps: image.values([0.5, 1], width: 2)), sky: sky, night: true, size: 10px)
 }
+import std.drawing.{Point, Size}
 
 ## pictures outside of a shader
 func light(of: image) -> float = float(of.value(0.5, 0.5))
@@ -330,6 +350,8 @@ component Page {
   }
 }
 test "a picture" { expect light(image.pixels([0, 0, 0, 255], width: 1)) == 0.0 }
+import std.drawing.{Canvas, Rect, Size}
+import std.ui.{Button}
 >> gpu.unsupported 4:102 `of.at(0.0, 0.0)`: pictures can only be read in `pixel`
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 9:20 `twice(sky)`: pictures can only be read in `pixel`
@@ -366,6 +388,7 @@ component Page {
     Lit(sky, size: 10px)
   }
 }
+import std.drawing.{Point, Size}
 >> gpu.unsupported 17:23 `any(sky)`: pictures can only be read in `pixel`
 >>   5:55 `self.value(0.1, 0.2)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
@@ -399,6 +422,7 @@ component Page {
   }
 }
 test "in a test" { let page = render Show(x: image.pixels([0, 0, 0, 255], width: 1)); print(page.text) }
+import std.ui.{Button}
 >> gpu.unsupported 11:5 `shown(sky)`: pictures can only be read in `pixel`
 >>   2:55 `self.value(0.1, 0.2)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
@@ -442,6 +466,8 @@ component Page {
     Summed(sky, size: 9px)
   }
 }
+import std.drawing.{Point, Size}
+import std.ui.{Button}
 >> gpu.unsupported 11:23 `light`: pictures can only be read in `pixel`
 >>   1:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
@@ -480,7 +506,7 @@ component Page { Column { Lamp(level: 1.0); Lamp(); Any(3); Any(sample); Any(sam
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
 ## pictures read where nothing is called
-import json
+import std.json
 const sample: image = image.pixels([0, 0, 0, 255], width: 1)
 func light(of: image) -> float = float(of.value(0.5, 0.5))
 struct Seen { name: string, level: float = light(sample) }
@@ -526,7 +552,7 @@ test "with" with { lamp: Real(at: light(sample)) } { let page = render Page("", 
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
 ## a default that reads a picture, for one of the types that a text is decoded into
-import json
+import std.json
 const sample: image = image.pixels([0, 0, 0, 255], width: 1)
 func light(of: image) -> float = float(of.value(0.5, 0.5))
 struct Seen { name: string, level: float = light(sample) }
@@ -549,7 +575,7 @@ component Page {
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
 ## a condition that reads a picture, for types that a text is decoded into
-import json
+import std.json
 const sample: image = image.pixels([0, 0, 0, 255], width: 1)
 func light(of: image) -> float = float(of.value(0.5, 0.5))
 type Level = float where self >= light(sample)
@@ -590,6 +616,7 @@ component Page {
   property sky: image
   Column { Same(sky, other: sky, size: 9px); Made(0.5, size: 9px); Many(sky, b: sky, c: sky, d: sky, e: sky, size: 9px) }
 }
+import std.drawing.{Point, Size}
 >> gpu.unsupported 2:51 `one == other`: comparing pictures, or lists of any length, can't be used on a graphics card
 >>   note: It only knows where they are.
 >> gpu.unsupported 5:58 `"https://example.com/a.png"`: text can't be used on a graphics card
@@ -604,6 +631,7 @@ func sum(m: Many) -> float = m.a.a + m.h.h
 draw Much(a: Many, b: Many, c: Many, d: Many) {
   func pixel(at: Point, size: Size) -> Color = if sum(a) + sum(b) + sum(c) + sum(d) > 1.0 { #ff0000 } else { #00ff00 }
 }
+import std.drawing.{Point, Size}
 >> gpu.unsupported 5:8 `pixel`: `Much.pixel` as a shader can't be used on a graphics card
 >>   note: It reads 256 numbers besides its arguments, and there is room for 49. A color or an integer takes two.
 
@@ -644,6 +672,7 @@ draw Shaded(on_seen: () -> void) {
 component Page {
   Row2(on_placed: i => {}) { Told(on_painted: () => {}) }
 }
+import std.drawing.{Canvas, Children, Limits, Point, Size}
 >> effect.not_pure 4:44 `on_painted`: this calls a function value that can have effects, which pure code can't do
 >>   note: a `draw` only paints, and does it again whenever something that it uses has changed
 >> needs.missing 8:17 `save`: `save` needs `random`, and `note` doesn't have it
@@ -675,6 +704,7 @@ draw Deep(top: Layer) {
 draw Below(time: float) {
   func pixel(at: Point, size: Size, behind: Layer) -> Color = Color.from_channels(behind.depth, 0, 0, 255)
 }
+import std.drawing.{Canvas, Point, Size}
 >> layout.function 7:8 `pixel`: `Below` needs `func pixel(at: Point, size: Size, behind: Layer) -> Color`, and this one is different
 >>   note: `Layer` is a type of the program here, and not the one of the library: give the type another name
 
@@ -685,6 +715,7 @@ layout Own() {
   func arrange(children: Children, limits: Limits) -> Size { return Size(1) }
 }
 draw Dots() { func paint(canvas: Canvas, size: Size) { } }
+import std.drawing.{Children, Limits}
 >> layout.function 4:8 `arrange`: `Own` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
 >>   note: `Size` is a type of the program here, and not the one of the library: give the type another name
 >> layout.function 6:20 `paint`: `Dots` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
@@ -698,6 +729,8 @@ draw Library(level: int) {
   func pixel(at: Point, size: Size) -> Color = shade(level)
   func shade(level: int) -> Color = Color.from_channels(level.pow(2), 0, 0, 255)
 }
+import std.drawing.{Point, Size}
+import std.ui.{Base}
 >> gpu.unsupported 6:57 `level.pow(2)`: text can't be used on a graphics card
 >>   5:48 `shade(level)`: called from here
 >>   note: It has no memory for texts, and nothing that could show them.
@@ -714,6 +747,7 @@ layout Turned(gap: px) {
 draw Spot(tint: Color) {
   func pixel(size: Size, at: Point) -> Color = if at.x < size.width / 2 { tint } else { #ff0000 }
 }
+import std.drawing.{Children, Limits, Point, Size}
 >> layout.function 2:8 `arrange`: `Turned` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
 >>   fix (certain): put them in this order: 2:16 `limits: Limits` -> `children: Children`, 2:32 `children: Children` -> `limits: Limits`
 >> layout.function 5:8 `pixel`: `Spot` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
@@ -728,6 +762,8 @@ draw Ring(progress: Percent, tint: Color) {
 }
 type Percent = int where 0 <= it && it <= 100
 component Page { Ring(progress: 40, tint: color.accent, width: 48px, height: 48px, label: "Progress") }
+import std.drawing.{Canvas, Size, Stroke}
+import std.ui.{Base}
 >> name.unknown 7:31 `it`: there is no name `it` here
 >>   fix (certain): use `self`: 7:31 `it` -> `self`, 7:37 `it` -> `self`
 
@@ -740,6 +776,7 @@ draw Dots(levels: List<float>, on_painted: () -> void, scale: (float) -> px) {
     canvas.fill_circle(size.center, 1px * doubled.count, #ff0000)
   }
 }
+import std.drawing.{Canvas, Point, Size}
 >> effect.not_pure 5:26 `map`: this lambda has effects, so it can't run in pure code
 >>   note: it calls a function value that can have effects
 >>   note: a `draw` only paints, and does it again whenever something that it uses has changed
@@ -756,6 +793,8 @@ draw Glow(center: Point = Point(0px, 0px), light: float3 = float3(0.0, 1.0, 0.0)
     return Color.rgb(1, 2, 3)
   }
 }
+import std.drawing.{Point, Size}
+import std.num.{float3}
 >> name.unknown 3:16 `distance`: there is no name `distance` here
 >>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
 >>   fix (likely): call it on the `Point`: 3:16 `distance(at, center)` -> `at.distance(center)`
@@ -779,7 +818,7 @@ draw Glow(center: Point = Point(0px, 0px), light: float3 = float3(0.0, 1.0, 0.0)
 >> name.unknown 7:20 `vec4`: there is no name `vec4` here
 >>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
 >> type.unknown_member 8:18 `rgb`: `Color` has no member `rgb`
->>   fix (certain): use `rgb` alone: 8:12 `Color.` -> ``
+>>   fix (certain): use `rgb` alone: 8:12 `Color.` -> ``, 12:24 `` -> `\nimport std.style.{rgb}`
 
 ## words of shaders that stand for something else
 func walk(xs: List<int>) -> int {
@@ -797,5 +836,6 @@ func faded(a: Color, by: flot) -> Color = a
 draw Glow {
   func pixel(at: Point, size: Size) -> Color = faded(#ff0000, by: 0.5)
 }
+import std.drawing.{Point, Size}
 >> name.unknown 1:26 `flot`: there is no type `flot` here
 >>   fix (likely): use `float`: 1:26 `flot` -> `float`

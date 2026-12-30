@@ -39,6 +39,7 @@ pub(super) struct Facts {
     pub has_exit: bool,
     takes_text: bool,
     can_be_empty: bool,
+    is_live: bool,
 }
 
 /// What is in a view, whatever is between them.
@@ -229,6 +230,7 @@ impl Facts {
             has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
             takes_text,
             can_be_empty: node.kind == NodeKind::Text && can_be_empty(program, node, layer, style),
+            is_live: is_set(PropId::Live),
             events,
         }
     }
@@ -290,6 +292,8 @@ pub(in crate::code) struct Element {
     pub can_be_empty: bool,
     /// Keys pick up something here: 1, 2 if it only has the focus for that, or 3 if only some uses of its component let it have the focus.
     pub picks: u8,
+    /// What is in it is read by itself, whatever name it has.
+    is_read_apart: bool,
     /// It is an `Image` whose picture can move.
     pub is_live: bool,
     is_pressed: bool,
@@ -337,6 +341,20 @@ impl Element {
         words.collect()
     }
 
+    /// The role of a view that has a name and none of its own, because ARIA forbids a name for a plain element. That of a text stands for its words, as it does for
+    /// a picture.
+    pub fn role_with_name(&self, kind: NodeKind) -> Option<&'static str> {
+        use NodeKind as K;
+        let has_own = self.role.is_some() || self.sets_role || self.sets_click;
+        match kind {
+            _ if has_own || !matches!(self.tag, "" | "div") => None,
+            K::Text if !self.is_read_apart => Some("img"),
+            K::Span | K::TextInput | K::Image | K::Icon => None,
+            K::Canvas | K::Platform | K::SceneView => None,
+            _ => Some("group"),
+        }
+    }
+
     /// Whether it can ever have the focus.
     pub fn can_have_focus(&self) -> bool {
         self.takes_focus || self.is_stop || matches!(self.tag, "a" | "button")
@@ -361,6 +379,7 @@ impl Element {
             sets_role: facts.role_changes,
             is_grid: facts.is_focus_group,
             sets_click: facts.events.contains(EventId::Click) && !has_click,
+            is_read_apart: facts.is_live || inside.has_focus,
             ..Self::default()
         };
         let is_grid = facts.is_focus_group;
@@ -571,7 +590,7 @@ impl Element {
 fn has_selected(role: Option<&str>) -> bool {
     matches!(
         role,
-        Some("option" | "tab" | "row" | "gridcell" | "columnheader" | "treeitem" | "cell")
+        Some("option" | "tab" | "row" | "gridcell" | "columnheader" | "treeitem")
     )
 }
 

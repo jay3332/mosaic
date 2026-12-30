@@ -1,5 +1,8 @@
 //! Parts of apps, right and wrong, with the answers that a person would give.
 
+import std.test.{accessible, fits}
+import std.ui.{Avatar, Button}
+
 /// The header of a chat: long names are cut.
 component ChatHeader {
   property name: string

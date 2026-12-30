@@ -1,5 +1,7 @@
 //! Whether somebody looks at the window: `window.visible` and `window.active`, for components and services, and `hide` and `show` in tests.
 
+import std.ui.{Button}
+
 /// Hears whether anybody looks at the program at all.
 service audience {
   state log: List<string> = []

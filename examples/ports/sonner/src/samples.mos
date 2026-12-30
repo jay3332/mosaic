@@ -1,6 +1,7 @@
 //! The buttons of the demo page, each with the few lines that show its toast.
 
 import state.{Ending, toast}
+import std.ui.{Button, Heading}
 import toast.{Action}
 
 /// Buttons that belong together.

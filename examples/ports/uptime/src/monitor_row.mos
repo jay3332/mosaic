@@ -7,6 +7,9 @@ import monitoring.{monitoring}
 import pieces.{TagChip, UptimePill}
 import places.{Place, go}
 import setup.{BarPlace}
+import std.drawing.{Point}
+import std.input.{Key, claim}
+import std.style.{Tristate}
 import tags.{labels}
 import texts
 import tree.{Line}
@@ -91,6 +94,7 @@ export component MonitorRow {
 
   // This box stays where it is, so that the way of the pointer can be measured in it
   Box(
+    role: .list_item,
     width: .fill,
     z: if held == none { 0 } else { 1 },
     use Lift(

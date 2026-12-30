@@ -1,5 +1,6 @@
 // What a screen reader is told that isn't on the screen: `window.announce`.
 
+import std.test.{TestClock}
 import std.ui.{Button}
 
 service mail {

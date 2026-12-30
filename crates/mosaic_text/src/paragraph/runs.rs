@@ -60,6 +60,15 @@ impl<'a> GlyphRun<'a> {
             before: u32::MAX,
         }
     }
+
+    /// Whether there are only spaces in it, so that nobody sees its color.
+    pub fn is_blank(&self) -> bool {
+        let is_space = |glyph: &Glyph| {
+            let char = self.chars.get(glyph.cluster as usize);
+            char.is_some_and(|char| char.get().is_whitespace())
+        };
+        self.glyphs.iter().all(is_space)
+    }
 }
 
 /// Glyphs of a run, from left to right. See [`GlyphRun::glyphs`].

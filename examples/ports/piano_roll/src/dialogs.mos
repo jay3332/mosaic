@@ -12,6 +12,7 @@ import note_editing.{VelocityChange}
 import numbers.{read_number, read_whole}
 import scales.{KeySignature, key_names, scales}
 import signatures.{denominators}
+import std.ui.{Button, Dialog, NumberField, RadioGroup, Select, TextField}
 import track_dialogs.{ColorDialog, TrackDialog}
 
 /// The dialog that is open, if there is one.

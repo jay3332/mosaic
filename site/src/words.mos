@@ -3,6 +3,8 @@
 import content.{Kind, Words, plain}
 import floor.{laptop}
 import sizes.{sizes}
+import std.style.{Overflow}
+import std.ui.{Button}
 import theme.{ink}
 
 /// The color of a word in a program.

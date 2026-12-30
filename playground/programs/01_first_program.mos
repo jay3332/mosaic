@@ -1,5 +1,7 @@
 //! A text that says hello to whoever writes a name.
 
+import std.ui.{TextField}
+
 // Change something: mistakes show up below while you type.
 export component App {
   state name = "world"

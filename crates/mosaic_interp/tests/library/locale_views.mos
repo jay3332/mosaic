@@ -1,3 +1,7 @@
+import std.locale.{Locale}
+import std.time.{Date, Time}
+import std.ui.{Button}
+
 component Price {
   property value: float
   Text(value.money("EUR"))

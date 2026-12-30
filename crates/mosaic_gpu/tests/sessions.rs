@@ -127,7 +127,9 @@ component App {
     )
     Button(on click { on = !on }) { \"Change\" }
   }
-}";
+}
+import std.drawing.{Point, Size}
+import std.ui.{Button}";
     let mut session = start(source, Size::new(160.0, 160.0), 2.0);
     let first = session.picture();
     check(&gpu, &mut session, "values");
@@ -178,7 +180,10 @@ component App {
     }
     Button(on click { on = !on }) { \"Change\" }
   }
-}";
+}
+import std.binary.{Bytes}
+import std.drawing.{Point, Size}
+import std.ui.{Button}";
     let mut session = start(source, Size::new(170.0, 170.0), 2.0);
     let first = session.picture();
     check(&gpu, &mut session, "pictures");
@@ -220,7 +225,8 @@ component App {
     Shown(image.values([], width: 4), size: 30px)
     Shown(image.values(wide, width: 80000), size: 30px)
   }
-}";
+}
+import std.drawing.{Point, Size}";
     let mut session = start(source, Size::new(60.0, 120.0), 1.0);
     check(&gpu, &mut session, "missing");
     let [_, card] = both(&gpu, &mut session);
@@ -241,7 +247,8 @@ draw Broken(parts: int) {
 }
 component App {
   Broken(parts: 2, width: 60px, height: 20px)
-}";
+}
+import std.drawing.{Point, Size}";
     let mut session = start(source, Size::new(100.0, 60.0), 1.0);
     gpu.with_renderer(|r| r.watch(true)).unwrap();
     let scene = session.scene();

@@ -24,7 +24,7 @@ impl Scene {
         self.system != System::Apple && !cfg!(target_family = "wasm")
     }
 
-    fn has_role(&self, ix: u32, role: Role) -> bool {
+    pub(super) fn has_role(&self, ix: u32, role: Role) -> bool {
         matches!(self.value(ix, PropId::Role), Value::Enum(is) if is == role as u8)
     }
 
