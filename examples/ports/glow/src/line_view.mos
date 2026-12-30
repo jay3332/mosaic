@@ -67,7 +67,7 @@ component PieceView {
   } else if is_file {
     Text(
       kept(piece.text),
-      width: cell_width() * cells(piece.text),
+      min_width: cell_width() * cells(piece.text),
       color: palette.ink(style.ink),
       font: font_of(style),
       underline: style.is_underlined,
@@ -82,7 +82,7 @@ component PieceView {
   } else {
     Text(
       kept(piece.text),
-      width: cell_width() * cells(piece.text),
+      min_width: cell_width() * cells(piece.text),
       color: palette.ink(style.ink),
       background: palette.background(style.ink),
       font: font_of(style),
