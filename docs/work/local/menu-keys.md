@@ -1,7 +1,7 @@
 # The keyboard in the menu bar
 
-Status: working
-Updated: 2026-12-30 07:54 UTC
+Status: working: the command is built and tried, the tests in Rust and the code for macOS and iPads are not compiled yet
+Updated: 2026-12-30 08:28 UTC
 Paths: std/ui/overlays.mos, crates/mosaic_scene/src/input/menu_bar.rs, crates/mosaic_scene/src/input/focus.rs, crates/mosaic_rt/src/front, crates/mosaic_preview/src/window.rs, crates/mosaic_shell/src/menus.rs, crates/mosaic_shell/src/apple, crates/mosaic_js/runtime/src/focus.js, docs/design/menus.md
 
 The open points of [menus](menus.md), and what using a `MenuBar` with only a keyboard, with large text and at 320 px showed. The rules, and what Windows, GTK, Qt and the ARIA practices do, are in [the design](../../design/menus.md#the-keyboard-in-the-row).
@@ -19,15 +19,22 @@ What else was found, and is repaired:
 - Right on an entry in a menu inside another did nothing. It leads to the next menu. Right also goes into an inner menu that the pointer has opened.
 - A letter on a title did nothing. It opens the next menu that begins with it.
 - A command that can't be chosen looked in every menu like one that can. It is pale now, as with `disabled: true`.
-- At 320 px and with large text, titles were cut off. They go on in a second row.
+- At 320 px and with large text, titles had no room. They go on in a second row.
 - Assistive technology didn't hear that a title opens a menu (`HasPopup`, `aria-haspopup`), nor its key.
-- `focus.back()` gave the keyboard to a field that somebody had left with a press beside it. Now nothing has it, as before. This is in the scene, on pages and in the specification.
+- `focus.back()` gave the keyboard to a field that somebody had left with a press beside it. Now nothing has it, as before the press on the menu. This is in the scene, on pages and in the specification.
 
 ## How it was tested
 
-- Tests are written for all of it but the bar of an iPad: in `std/ui/overlays.mos`, `mosaic_scene` (`tests/input/menu_bar.rs`), `mosaic_rt`, `mosaic_shell` (one on a real Mac) and `mosaic_js`.
+- [Run 52709224683](https://github.com/jay3332/mosaic/actions/runs/52709224683) built the command for Linux at 7f72caa38. With it, in `mosaic try` at 320 px: F10, Escape, F10 twice, Alt+E, Escape twice, and F10 and Alt+F behind a dialog. Each went where the design says. The tests in `crates/mosaic_interp/tests/library/focus.mos` pass, and a page built with it has `aria-haspopup=menu` on titles.
+- The 16 tests of the menus in `std/ui/overlays.mos` pass, run from a copy with an older command.
+- Pictures looked at: 320 and 900 px, text in usual and double size, dark, and from right to left. `mosaic audit` found nothing, before the last changes.
 
 ## Not confirmed
+
+- **The tests in Rust are written, but nobody has compiled or run them**: `mosaic_scene` (`tests/input/menu_bar.rs`, `tests/kit.rs`), `mosaic_rt` (`front/keys.rs`), `mosaic_interp` (`codec/tests.rs`), `mosaic_js` (`tests/pages.rs`) and `mosaic_shell` (`menus.rs`, `tests/macos.rs`).
+- **The code for macOS and iPads isn't compiled.** That is all of *Behind a dialog*.
+- Alt alone in a real window on Windows and Linux. `mosaic try` can't hold a key, so only tests that haven't run cover it.
+- `focus.back()` on a page, in a browser, and what a screen reader says.
 
 ## Questions
 
