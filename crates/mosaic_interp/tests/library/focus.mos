@@ -160,7 +160,9 @@ component Finder {
 component Library {
   state closes = false
   state has_finder = true
+  consume focus
   Column {
+    Button(on click => focus.clear()) { "Nothing" }
     Button(on click => closes = true) { "First" }
     Button(on click => print("second")) { "Second" }
     if has_finder { Finder(closes: closes, on close => has_finder = false) }
@@ -176,6 +178,11 @@ test "back to where the focus was" {
   expect view.find(.text_field, "Find").focused
   view.press(.escape)
   expect view.find(.button, "Second").focused
+  // What had it before nothing had it doesn't get it again.
+  view.find(.button, "Nothing").click()
+  view.find(.text_field, "Find").focus()
+  view.press(.escape)
+  expect !view.find(.text_field, "Find").focused && !view.find(.button, "Second").focused
   view.find(.button, "First").click()
   view.find(.text_field, "Find").focus()
   view.press(.escape)

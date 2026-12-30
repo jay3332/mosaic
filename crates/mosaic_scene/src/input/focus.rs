@@ -34,8 +34,8 @@ pub(super) struct Focus {
     known: Vec<NodeId>,
     /// Which item of a focus group had the focus last.
     pub last: Vec<(NodeId, NodeId)>,
-    /// What had it lately, the last one at the end.
-    past: Vec<NodeId>,
+    /// What had it lately, the last one at the end. `None` where it was taken away, as by a press beside everything.
+    past: Vec<Option<NodeId>>,
     /// Has to be scrolled into view.
     pub reveal: Option<NodeId>,
     /// The window doesn't have the keyboard.
@@ -85,6 +85,7 @@ impl Scene {
     }
 
     /// Gives the focus back to what had it last outside of a view, if that view or something in it has it now, or nothing has. The view can be gone.
+    /// If it was taken away before it came into the view, nothing has it after this either.
     pub fn focus_back(&mut self, from: Option<NodeId>) {
         let around = from.and_then(|id| self.there(id));
         let is_inside =
@@ -92,24 +93,29 @@ impl Scene {
         if !self.focused_ix().is_none_or(is_inside) {
             return;
         }
-        // Nothing had it when a key led to a bar of menus.
-        if let Some(around) = around.filter(|&around| self.came_from_nothing(around)) {
-            self.give_focus(None, false);
-            // Menus that close don't give it to their titles.
-            let mut entered = std::mem::take(&mut self.input.focus.entered);
-            entered.retain(|entered| {
-                let layer = self.nodes.find(entered.layer);
-                !layer.is_some_and(|layer| self.contains(around, layer))
-            });
-            self.input.focus.entered = entered;
-            return;
-        }
-        let past = self.input.focus.past.iter().rev();
-        let before = past
-            .filter_map(|&id| self.there(id))
-            .find(|&ix| !is_inside(ix) && self.can_focus(ix));
-        if let Some(ix) = before {
-            self.focus(Some(self.nodes.id(ix)), false);
+        let mut past = self.input.focus.past.iter().rev();
+        let before = past.find_map(|&id| {
+            let Some(id) = id else { return Some(None) };
+            let ix = self.there(id)?;
+            (!is_inside(ix) && self.can_focus(ix)).then_some(Some(id))
+        });
+        // Nothing had it either when a key led to a bar of menus at the start.
+        let is_first = || around.is_some_and(|around| self.came_from_nothing(around));
+        match before {
+            Some(Some(id)) => self.focus(Some(id), false),
+            None if !is_first() => {}
+            _ => {
+                self.focus(None, false);
+                // Layers that close don't give it back to what is around them.
+                let mut entered = std::mem::take(&mut self.input.focus.entered);
+                entered.retain(|entered| {
+                    let layer = self.nodes.find(entered.layer);
+                    !around
+                        .zip(layer)
+                        .is_some_and(|(around, layer)| self.contains(around, layer))
+                });
+                self.input.focus.entered = entered;
+            }
         }
     }
 
@@ -213,12 +219,12 @@ impl Scene {
         {
             edit::focused(self, ix, false);
         }
+        let past = &mut self.input.focus.past;
+        past.push(is);
+        if past.len() > MOST_PAST {
+            past.remove(0);
+        }
         if let Some(ix) = to {
-            let past = &mut self.input.focus.past;
-            past.extend(is);
-            if past.len() > MOST_PAST {
-                past.remove(0);
-            }
             self.input.focus.place = None;
             self.remember_item(ix);
             if self.is_text_input(ix) {
