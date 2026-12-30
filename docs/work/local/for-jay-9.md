@@ -88,3 +88,24 @@ It has stopped, and these were still open. Without an answer the recommendation 
 | H | The exit code after a panic: 1 or 70? | 70, so that scripts can tell a mistake in the program from an error that it reports |
 
 Somebody has to listen to the sounds once on each real system, and to look at the menu bar on a Mac.
+
+## To look at: how menus and settings are written
+
+Asked for by you, built, and in `local/six-together`. A `Command` says once what something is called, which keys it has and what it does. Buttons, menus and the palette show it:
+
+```mosaic
+component Main {
+  state notes: List<Note> = []
+  state is_choosing = false
+  let create = Command("New note", keys: Shortcut("n"), run: () => notes.push(Note()))
+  let choose = Command("Settings…", keys: Shortcut(","), run: () => is_choosing = true)
+
+  MenuBar(menus: [BarMenu("File", [create])], settings: choose)
+  NoteList(notes)
+  SettingsDialog(bind open: is_choosing)
+}
+```
+
+On a Mac the menus stand in the bar of the system, and *Settings…* in the program's own menu. On Windows, Linux and pages they are a row in the window. *Undo*, *Copy* and the others of *Edit* are there without a word. A window of its own for the settings is in work. The reasons are in `docs/design/menus.md`.
+
+If you would write it in another way, say so before the first release, because it is hard to change later. And please look at it once on a real Mac.
