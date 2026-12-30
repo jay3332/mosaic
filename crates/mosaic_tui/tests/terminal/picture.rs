@@ -196,53 +196,13 @@ pub fn draw(screen: &Emulator, palette: &Palette) -> Pixmap {
 
 /// Blocks and dots, which terminals draw themselves so that they meet.
 fn draw_block(painter: &mut impl Painter, c: char, x: f32, y: f32, color: Paint) -> bool {
-    let mut part = |left: f32, top: f32, right: f32, bottom: f32| {
-        painter.fill_rect(
-            Rect::new(
-                x + left * WIDTH,
-                y + top * HEIGHT,
-                (right - left) * WIDTH,
-                (bottom - top) * HEIGHT,
-            ),
-            color,
-        );
+    let Some(parts) = mosaic_tui::block(c) else {
+        return false;
     };
-    let n = c as u32;
-    match n {
-        0x2580 => part(0.0, 0.0, 1.0, 0.5),
-        0x2581..=0x2588 => part(0.0, 1.0 - (n - 0x2580) as f32 / 8.0, 1.0, 1.0),
-        0x2589..=0x258F => part(0.0, 0.0, (0x2590 - n) as f32 / 8.0, 1.0),
-        0x2590 => part(0.5, 0.0, 1.0, 1.0),
-        0x2594 => part(0.0, 0.0, 1.0, 0.125),
-        0x2595 => part(0.875, 0.0, 1.0, 1.0),
-        0x2596..=0x259F => {
-            // Top left, top right, bottom left, bottom right.
-            const PARTS: [u8; 10] = [4, 8, 1, 13, 9, 7, 11, 2, 6, 14];
-            let bits = PARTS[(n - 0x2596) as usize];
-            for k in (0..4).filter(|k| bits >> k & 1 != 0) {
-                let (left, top) = ((k % 2) as f32 / 2.0, (k / 2) as f32 / 2.0);
-                part(left, top, left + 0.5, top + 0.5);
-            }
-        }
-        0x2800..=0x28FF => {
-            const DOTS: [(f32, f32); 8] = [
-                (0.0, 0.0),
-                (0.0, 1.0),
-                (0.0, 2.0),
-                (1.0, 0.0),
-                (1.0, 1.0),
-                (1.0, 2.0),
-                (0.0, 3.0),
-                (1.0, 3.0),
-            ];
-            for (k, (left, top)) in DOTS.iter().enumerate() {
-                if (n - 0x2800) >> k & 1 != 0 {
-                    let (left, top) = (0.15 + left * 0.5, 0.06 + top * 0.25);
-                    part(left, top, left + 0.22, top + 0.1);
-                }
-            }
-        }
-        _ => return false,
+    for [left, top, right, bottom] in parts {
+        let (width, height) = ((right - left) * WIDTH, (bottom - top) * HEIGHT);
+        let place = Rect::new(x + left * WIDTH, y + top * HEIGHT, width, height);
+        painter.fill_rect(place, color);
     }
     true
 }

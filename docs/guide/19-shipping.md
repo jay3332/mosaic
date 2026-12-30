@@ -64,7 +64,7 @@ If you must know on what you are running, `system.platform()` says so. You need 
 
 ## In a terminal
 
-Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors and lines stay, shadows go away. A terminal also has a theme of its own, `terminal_theme`: see [chapter 8](08-look.md#your-own-theme). If your program can be used with the keyboard alone, it is ready for this.
+Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors and lines stay, shadows go away. A terminal also has a theme of its own, `terminal_theme`: see [chapter 8](08-look.md#your-own-theme). If your program can be used with the keyboard alone, it is ready for this. `mosaic render --terminal` and `mosaic tree --terminal` show it as it is there. A program with `targets { terminal }`, or one for the command line, is always shown like that.
 
 ## On a small device
 

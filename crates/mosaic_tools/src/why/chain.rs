@@ -147,9 +147,9 @@ pub(super) struct Looker<'a> {
 impl<'a> Looker<'a> {
     pub fn new(workspace: &'a Workspace, stage: &'a mut Stage) -> Self {
         let program = stage.session().program().clone();
-        let around = &stage.play().around;
+        let play = stage.play();
         let stacks = mosaic_ir::stacks::Stacks::of(&program);
-        let window = mosaic_ir::stacks::Window::new(around.terminal, around.dark);
+        let window = mosaic_ir::stacks::Window::new(play.is_in_cells(), play.around.dark);
         let theme = stacks.top(stacks.window(window));
         Self {
             workspace,

@@ -102,8 +102,8 @@ pub use notes::Notes;
 pub(crate) use notes::stop_text;
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
-pub use script::Play;
 pub(crate) use script::Script;
+pub use script::{Play, is_only_in_cells};
 pub use seen::{Seen, Sight};
 pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
@@ -303,7 +303,12 @@ impl Stage {
     }
 
     /// The picture of what is shown of the window of the session, all of it or down to a height in px.
-    fn picture(&mut self, scale: f32, down_to: Option<f32>) -> Pixmap {
+    pub(crate) fn picture(&mut self, scale: f32, down_to: Option<f32>) -> Pixmap {
+        if self.play.is_in_cells() {
+            // Its own pixels are those of a window with one for each px.
+            let height = down_to.unwrap_or(self.size().1);
+            return render::in_cells(&mut self.session, height, scale);
+        }
         self.session.rescale(scale);
         let part = self.part();
         let (_, height) = self.size();
@@ -774,7 +779,8 @@ fn around(moment: &Moment) -> Surroundings {
 }
 
 fn start(play: &Play) -> Result<Session, Failure> {
-    let mut platform = Box::new(Offstage::new(&play.around));
+    let in_cells = play.is_in_cells();
+    let mut platform = Box::new(Offstage::new(&play.around, in_cells));
     platform.assets = play.places.clone();
     let usual = Options::default();
     let counts = play.counts.then(|| -> IsOwn {
@@ -786,13 +792,20 @@ fn start(play: &Play) -> Result<Session, Failure> {
         counts,
         traces: play.traces,
         stack_limit: STACK_LIMIT,
-        fonts: OwnFonts::among(&play.places).with(usual.fonts.clone()),
+        fonts: match in_cells {
+            true => Rc::new(render::terminal_fonts),
+            false => OwnFonts::among(&play.places).with(usual.fonts.clone()),
+        },
         ..usual
     };
     if let Subject::Test { .. } = play.subject {
         return tested::run(play, options);
     }
-    let session = Session::start(play.program.clone(), platform, play.setup.clone(), options);
+    let mut setup = play.setup.clone();
+    if in_cells {
+        setup.scale = 1.0;
+    }
+    let session = Session::start(play.program.clone(), platform, setup, options);
     session.map_err(|wrong| Failure::usage(wrong.to_string()))
 }
 
