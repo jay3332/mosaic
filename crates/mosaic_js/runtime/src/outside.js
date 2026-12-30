@@ -1,5 +1,6 @@
 // What the services have in tests in place of the outside: storage, files and the clipboard are in memory, and nobody answers.
 import { joinBytes, noBytes } from './bytes.js';
+import { methods } from './service.js';
 import { stop } from './stop.js';
 import { task, wait, wake } from './task.js';
 import { fromBytes, toBytes } from './text.js';
@@ -131,7 +132,7 @@ export function* testCopy(text) {
   inside._copied = text;
   return yield later(true);
 }
-export const testSend = request => stop('test.outside', `${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
+export const testSend = request => stop('test.outside', `${methods[request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
 export const testOpen = (line, request) => testSend(request);
 export const testSocket = (line, url) => stop('test.outside', `a socket for ${url} needs the network, which isn't there. Give \`socket\` a service that answers itself, for example with \`with { socket: TestSocket() }\``);
 export const testLanguage = () => 'en-US';

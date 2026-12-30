@@ -158,9 +158,11 @@ unsafe extern "C" fn take_header(
 }
 
 /// Called about once in a second while nothing comes, and much more often otherwise.
-unsafe extern "C" fn goes_on(taken: *mut Taken<'_>, _: i64, _: i64, _: i64, _: i64) -> c_int {
+unsafe extern "C" fn goes_on(taken: *mut Taken<'_>, _: i64, _: i64, _: i64, sent: i64) -> c_int {
     // SAFETY: what was given with XFERINFODATA.
-    unsafe { (*taken).taker.is_over().into() }
+    let taker = unsafe { &mut *(*taken).taker };
+    taker.sent(sent.max(0) as u64);
+    taker.is_over().into()
 }
 
 fn c_string(text: &str) -> CString {

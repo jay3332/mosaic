@@ -93,6 +93,8 @@ unsafe extern "C" {
         most: usize,
     );
     fn next_part(request: u32, line: i32, timeout: f64);
+    /// How many bytes of the body have left that is sent with this `line`. Asked before `send`, so that it counts them.
+    fn left_of(line: i32) -> i32;
     fn close_answer(line: i32);
     fn fetch_picture(number: u32, url: *const u8, length: usize);
     /// Shows or hides the keyboard, and tells it about the field.
@@ -257,10 +259,15 @@ pub(crate) fn http_send(op: *mut Op, line: i32, call: &Call) {
 
 /// Answers that come in parts.
 pub(crate) mod flow {
-    use super::{Call, Op, PAGE, Waiting, close_answer, http_send, next_part, wait_for, with};
+    use super::{
+        Call, Op, PAGE, Waiting, close_answer, http_send, left_of, next_part, wait_for, with,
+    };
 
     pub(crate) fn open(op: *mut Op, line: i32, call: Call) {
-        close(line);
+        // After a redirect. But the page keeps what it counts for a new one.
+        if is_there(line) {
+            close(line);
+        }
         PAGE.lines.borrow_mut().push(line);
         http_send(op, line, &call);
     }
@@ -277,11 +284,14 @@ pub(crate) mod flow {
         }
     }
 
+    pub(crate) fn left(line: i32) -> i32 {
+        page!(left_of(line))
+    }
+
     pub(crate) fn close(line: i32) {
-        if is_there(line) {
-            PAGE.lines.borrow_mut().retain(|other| *other != line);
-            page!(close_answer(line));
-        }
+        PAGE.lines.borrow_mut().retain(|other| *other != line);
+        // It can also know one that was never opened, from `left`.
+        page!(close_answer(line));
     }
 }
 

@@ -89,6 +89,12 @@ pub trait Platform: Any {
         let _ = line;
     }
 
+    /// How many bytes of the body of the [`Request::Http`] with this number have left.
+    fn http_left(&mut self, line: i32) -> i32 {
+        let _ = line;
+        0
+    }
+
     /// Changes the title of a window.
     fn set_title(&mut self, window: u32, title: &str) {
         let _ = (window, title);

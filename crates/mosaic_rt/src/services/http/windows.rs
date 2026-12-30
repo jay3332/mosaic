@@ -11,6 +11,9 @@ use windows_sys::Win32::Networking::WinHttp::*;
 use super::{Call, Reply, Taker};
 use crate::ops::HttpProblem;
 
+/// How much of a large body is sent at once.
+const PIECE: usize = 64 << 10;
+
 /// A handle that is closed when nothing needs it any more.
 struct Handle(*mut c_void);
 
@@ -91,7 +94,9 @@ unsafe extern "system" fn told(
     }
     let number = match what {
         // SAFETY: `about` is a number then.
-        WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE => unsafe { *about.cast::<u32>() },
+        WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE | WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE => unsafe {
+            *about.cast::<u32>()
+        },
         WINHTTP_CALLBACK_STATUS_READ_COMPLETE => length,
         // SAFETY: `about` is a result then.
         WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => unsafe {
@@ -145,6 +150,7 @@ impl Request {
                         | WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE
                         | WINHTTP_CALLBACK_FLAG_DATA_AVAILABLE
                         | WINHTTP_CALLBACK_FLAG_READ_COMPLETE
+                        | WINHTTP_CALLBACK_FLAG_WRITE_COMPLETE
                         | WINHTTP_CALLBACK_FLAG_REQUEST_ERROR
                         // The bits are the same, and this one has no other name here.
                         | WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING,
@@ -303,18 +309,42 @@ pub(super) fn send(call: &Call, taker: &mut dyn Taker) -> Result<(), HttpProblem
         };
         let context = request.listen(to)?;
         let handle = request.handle();
+        // What goes with the request itself can be sent again by WinHTTP, for a proxy that asks who this is. But nobody is told how much of it has left.
+        let with_it = if call.in_parts && call.body.len() > PIECE {
+            0
+        } else {
+            length
+        };
         check(WinHttpSendRequest(
             handle,
             ptr::null(),
             0,
             call.body.as_ptr().cast(),
-            length,
+            with_it,
             length,
             context,
         ))?;
         let sent = WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE;
         if request.wait(sent, taker)?.is_none() {
             return Ok(());
+        }
+        let mut sent = with_it as usize;
+        taker.sent(sent as u64);
+        while sent < call.body.len() {
+            let piece = &call.body[sent..call.body.len().min(sent + PIECE)];
+            check(WinHttpWriteData(
+                handle,
+                piece.as_ptr().cast(),
+                piece.len() as u32,
+                ptr::null_mut(),
+            ))?;
+            let written = WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE;
+            match request.wait(written, taker)? {
+                Some(0) => return Err(HttpProblem::Offline),
+                Some(count) => sent += count,
+                None => return Ok(()),
+            }
+            taker.sent(sent as u64);
         }
         check(WinHttpReceiveResponse(handle, ptr::null_mut()))?;
         let has_head = WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE;

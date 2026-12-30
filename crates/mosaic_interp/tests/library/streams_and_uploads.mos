@@ -1,0 +1,385 @@
+//! Event streams that connect again, and bodies that are large, with a server that the tests play themselves.
+
+import std.http.{Body, HttpError, Request, Response, ServerEvent, Transfer}
+import std.test.{TestClock, TestHttp}
+
+func said(result: Result<Response, HttpError>) -> string = match result {
+  case ok(answer) => "ok ${answer.status}, ${answer.bytes.count} bytes"
+  case error(.status(code, body)) => "status $code: $body"
+  case error(e) => "${e.message}"
+}
+
+/// Pauses that are as short as they can be.
+service Least for random {
+  func float() -> float = 0.0
+}
+
+component Stream {
+  property request: Request
+  event got(line: string)
+  consume http, clock, random
+  mount {
+    let end = await http.subscribe(
+      request,
+      event: e => got("${e.id} [${e.data}]"),
+      problem: why => got(if let why = why { "${why.message}" } else { "back" }),
+    )
+    got("end: ${said(end)}")
+  }
+}
+
+component Page {
+  property request: Request = Request("http://a.example/x", timeout: 60s, max_size: 40b)
+  state lines: List<string> = []
+  state asks = true
+  Column {
+    if asks { Stream(request: request, on got(line) => lines.push(line)) }
+    Button("Stop", on click { asks = false })
+    for line in lines { Text(line) }
+  }
+}
+
+func after_stop(text: string) -> List<string> = text.split("\n").slice(1)
+
+/// How long it takes until the server is asked once more.
+func pause_of(asked: () -> int, advance: (Duration) -> void) -> Duration needs {} {
+  let before = asked()
+  var time = 0ms
+  while asked() == before && time < 2h {
+    let step = if time < 2s { 50ms } else if time < 2min { 1s } else { 1min }
+    advance(step)
+    time += step
+  }
+  return time
+}
+
+test "a stream goes on where it was" {
+  let (server, clock) = (TestHttp(), TestClock())
+  let view = render Page() with { http: server, clock, random: Least() }
+  expect server.requests.first?.headers == ["Accept": "text/event-stream"]
+  server.arrive("id: 1\ndata: a\n\nid: 2\ndata: not finished")
+  server.drop()
+  expect after_stop(view.text) == ["1 [a]", "No internet connection"]
+  clock.advance(999ms)
+  expect server.requests.count == 1
+  clock.advance(1ms)
+  // Only an event that was finished counts.
+  expect server.requests.count == 2 && server.requests.last?.headers["Last-Event-ID"] == "1"
+  expect after_stop(view.text).last == "back"
+  // The `id` is still there for an event without one, and nothing of the old answer is.
+  server.arrive("\ndata: b\n\nid\n\n")
+  expect after_stop(view.text).slice(3) == ["1 [b]"]
+  // The server ends the answer, which is no problem.
+  server.finish()
+  clock.advance(1s)
+  expect server.requests.count == 3 && !server.requests[2].headers.contains("Last-Event-ID")
+  expect after_stop(view.text).count == 4
+}
+
+test "a program can begin where it was" {
+  let server = TestHttp()
+  let request = Request("http://a.example/x", headers: ["last-event-id": "7", "X-A": "b"])
+  let _ = render Page(request: request) with { http: server, clock: TestClock(), random: Least() }
+  expect server.requests.first?.headers == ["X-A": "b", "Last-Event-ID": "7", "Accept": "text/event-stream"]
+}
+
+test "a server that closes at once is asked less and less often" {
+  let (server, clock) = (TestHttp(), TestClock())
+  let view = render Page() with { http: server, clock, random: Least() }
+  var pauses: List<Duration> = []
+  for _ in 0..<7 {
+    server.finish()
+    pauses.push(pause_of(() => server.requests.count, clock.advance))
+  }
+  expect pauses == [1s, 2s, 4s, 8s, 16s, 30s, 30s]
+  expect after_stop(view.text).slice(0, 3)
+    == [
+      "the server has closed the connection without an event",
+      "back",
+      "the server has closed the connection without an event",
+    ]
+  // With an event, or after a while, it begins with the short pause.
+  server.arrive("data: a\n\n")
+  server.drop()
+  expect pause_of(() => server.requests.count, clock.advance) == 1s
+  server.finish()
+  expect pause_of(() => server.requests.count, clock.advance) == 2s
+  clock.advance(10s)
+  server.drop()
+  expect pause_of(() => server.requests.count, clock.advance) == 1s
+}
+
+test "the server says how long the pause is" {
+  let all = [
+    ("5000", [5s, 10s, 20s, 30s, 30s]),
+    ("0", [100ms, 200ms, 400ms]),
+    ("60000", [1min, 1min]),
+    ("99999999999999999999", [1h, 1h]),
+    ("5s", [1s, 2s]),
+    ("", [1s, 2s]),
+  ]
+  for (retry, wanted) in all {
+    let (server, clock) = (TestHttp(), TestClock())
+    let _ = render Page() with { http: server, clock, random: Least() }
+    server.arrive("retry: $retry\n\n")
+    var pauses: List<Duration> = []
+    for _ in wanted {
+      server.finish()
+      pauses.push(pause_of(() => server.requests.count, clock.advance))
+    }
+    expect pauses == wanted
+  }
+}
+
+test "a server that has too much to do says when to come back" {
+  // The clock begins on 1 January 1970, which was a Thursday.
+  let all = [
+    ("20", 20s),
+    ("0", 1s),
+    ("999999", 1h),
+    ("Thu, 01 Jan 1970 00:05:00 GMT", 5min),
+    ("Wed, 31 Dec 1969 00:00:00 GMT", 1s),
+    ("Fri, 01 Jan 2100 00:00:00 GMT", 1h),
+    ("soon", 1s),
+    ("Thu, 41 Jan 1970 00:05:00 GMT", 1s),
+    ("-5", 1s),
+  ]
+  for (after, wanted) in all {
+    for status in [429, 503] {
+      let (server, clock) = (TestHttp(), TestClock())
+      server.refuse(status, headers: ["Retry-After": after])
+      let view = render Page() with { http: server, clock, random: Least() }
+      expect pause_of(() => server.requests.count, clock.advance) == wanted
+      expect after_stop(view.text) == ["The server answered with an error ($status)", "back"]
+    }
+  }
+}
+
+test "a pause is up to half as much longer" {
+  let clock = TestClock()
+  let server = TestHttp()
+  let _ = render Page() with { http: server, clock }
+  for least in [1s, 2s, 4s, 8s] {
+    server.finish()
+    let pause = pause_of(() => server.requests.count, clock.advance)
+    expect pause >= least && pause <= least * 1.5 + 1s
+  }
+}
+
+test "silence is no problem" {
+  let (server, clock) = (TestHttp(), TestClock())
+  let view = render Page() with { http: server, clock, random: Least() }
+  server.arrive("id: 1\ndata: a\n\n")
+  for count in 2..4 {
+    server.drop(.timeout)
+    expect pause_of(() => server.requests.count, clock.advance) == 100ms
+    expect server.requests.count == count && server.requests.last?.headers["Last-Event-ID"] == "1"
+  }
+  expect after_stop(view.text) == ["1 [a]"]
+}
+
+test "some answers are the last ones" {
+  let too_large = "an event is larger than the `max_size` of the request"
+  let html = "the server has answered with `text/html` and not with `text/event-stream`"
+  let all: List<(int, Map<string, string>, string)> = [
+    (204, [:], "end: ok 204, 0 bytes"),
+    (400, [:], "end: status 400: "),
+    (404, ["Retry-After": "5"], "end: status 404: "),
+    (200, ["Content-Type": "text/html"], "end: $html"),
+  ]
+  for (status, headers, wanted) in all {
+    let (server, clock) = (TestHttp(), TestClock())
+    server.refuse(status, headers: headers)
+    let view = render Page() with { http: server, clock, random: Least() }
+    clock.advance(2h)
+    expect after_stop(view.text) == [wanted] && server.requests.count == 1
+  }
+  let (server, clock) = (TestHttp(headers: ["Content-Type": "text/event-stream; charset=utf-8"]), TestClock())
+  let view = render Page() with { http: server, clock, random: Least() }
+  server.arrive("data: a\n\ndata: ${"x".repeated(41)}")
+  clock.advance(2h)
+  expect after_stop(view.text) == [" [a]", "end: $too_large"]
+  expect !server.is_open && server.requests.count == 1
+}
+
+test "others are asked again" {
+  for status in [408, 429, 500, 502, 503] {
+    let (server, clock) = (TestHttp(), TestClock())
+    server.refuse(status)
+    let view = render Page() with { http: server, clock, random: Least() }
+    clock.advance(1s)
+    expect after_stop(view.text) == ["The server answered with an error ($status)", "back"]
+    expect server.is_open
+  }
+}
+
+test "only what changes nothing is asked again" {
+  let all = [
+    (
+      Request("http://a.example/x", method: .post, body: .text("a")),
+      "`http.events` sends any request, but once",
+    ),
+    (Request("http://a.example/x", method: .head), "`http.events` sends any request, but once"),
+    (Request("http://a.example/x", body: .text("a")), "can't have a body"),
+    (Request("a.example/x"), "the address must begin with https:// or http://"),
+    (Request("ftp://a.example/x"), "the address must begin with https:// or http://"),
+    (Request("http://a.example/x", headers: ["Host": "b"]), "a program can't set the header `host`"),
+  ]
+  for (request, wanted) in all {
+    let (server, clock) = (TestHttp(), TestClock())
+    let view = render Page(request: request) with { http: server, clock, random: Least() }
+    clock.advance(1h)
+    let lines = after_stop(view.text)
+    expect lines.count == 1 && lines[0].contains(wanted) && server.requests.is_empty
+  }
+}
+
+test "a stop ends the connection and the pause" {
+  let (server, clock) = (TestHttp(), TestClock())
+  let view = render Page() with { http: server, clock, random: Least() }
+  server.arrive("data: a\n\n")
+  view.find(.button, "Stop").click()
+  expect !server.is_open
+  clock.advance(1h)
+  expect server.requests.count == 1 && after_stop(view.text) == [" [a]"]
+
+  let (other, time) = (TestHttp(), TestClock())
+  let second = render Page() with { http: other, clock: time, random: Least() }
+  other.drop()
+  time.advance(500ms)
+  second.find(.button, "Stop").click()
+  time.advance(1h)
+  expect other.requests.count == 1 && after_stop(second.text) == ["No internet connection"]
+}
+
+/// Fails twice, then gives everything at once, as services in tests do.
+service Whole for http {
+  state asked: List<string> = []
+  async func send(request: Request) -> Result<Response, HttpError> {
+    asked.push(request.headers["Last-Event-ID"] ?? "-")
+    return match asked.count {
+      case 1 => .error(.offline)
+      case 2 => .error(.status(503, body: "full"))
+      case 3 => .ok(Response(200, body: .text("id: 5\ndata: a\n\n")))
+      case _ => .error(.status(410, body: "gone"))
+    }
+  }
+}
+
+test "a service that answers itself" {
+  let (server, clock) = (Whole(), TestClock())
+  let view = render Page() with { http: server, clock, random: Least() }
+  clock.advance(10s)
+  expect after_stop(view.text)
+    == [
+      "No internet connection",
+      "The server answered with an error (503)",
+      "back",
+      "5 [a]",
+      "end: status 410: gone",
+    ]
+  expect server.asked == ["-", "-", "-", "5"]
+}
+
+component Sends {
+  property request: Request
+  event got(line: string)
+  consume http, clock
+  mount {
+    let end = await http.upload(request, sent: t => got(about(t)))
+    got("end: ${said(end)}")
+  }
+}
+
+func about(part: Transfer) -> string {
+  let share = if let share = part.share { "${(share / 1%).rounded(to: 1)}%" } else { "?" }
+  return "${part.done / 1b} of ${(part.total ?? -1b) / 1b}, $share"
+}
+
+component Upload {
+  property request: Request
+  state lines: List<string> = []
+  state asks = true
+  Column {
+    if asks { Sends(request: request, on got(line) => lines.push(line)) }
+    Button("Stop", on click { asks = false })
+    for line in lines { Text(line) }
+  }
+}
+
+func upload_of(body: Body) -> Request =
+  Request("http://a.example/x", method: .post, body: body, max_size: 40b)
+
+test "what has been sent is told" {
+  let server = TestHttp()
+  let request = upload_of(.text("0123456789"))
+  let view = render Upload(request) with { http: server, clock: TestClock() }
+  expect after_stop(view.text) == ["0 of 10, 0%"]
+  server.take(4b)
+  // It never goes back, and never too far.
+  server.take(3b)
+  expect after_stop(view.text) == ["0 of 10, 0%", "4 of 10, 40%"]
+  server.take(1mb)
+  expect after_stop(view.text).slice(2) == ["10 of 10, 100%"]
+  server.arrive("tha")
+  server.arrive("nks")
+  server.finish()
+  expect after_stop(view.text).last == "end: ok 200, 6 bytes"
+  expect server.requests.map(r => "${r.text} ${r.headers["Content-Type"] ?? "-"}")
+    == ["0123456789 text/plain;charset=UTF-8"]
+}
+
+test "an upload is a request like others" {
+  let form = TestHttp()
+  let _ = render Upload(upload_of(.form([("a", .text("ä b")), ("c", .bytes([1, 2]))]))) with {
+    http: form,
+    clock: TestClock(),
+  }
+  expect form.requests.first?.headers["Content-Type"]?.starts_with("multipart/form-data; boundary=") == true
+  expect form.requests.first?.text.contains("name=\"c\"; filename=\"c\"") == true
+
+  let none_there = TestHttp()
+  let empty = render Upload(upload_of(.empty)) with { http: none_there, clock: TestClock() }
+  none_there.finish()
+  expect after_stop(empty.text) == ["0 of 0, 100%", "end: ok 200, 0 bytes"]
+  expect none_there.requests.first?.headers == [:]
+
+  let wrong = render Upload(Request("http://a.example/x", body: .text("a"))) with {
+    http: TestHttp(),
+    clock: TestClock(),
+  }
+  expect after_stop(wrong.text).last?.contains("can't have a body") == true
+}
+
+test "an upload can fail" {
+  let refuses = TestHttp(status: 413)
+  let view = render Upload(upload_of(.text("0123456789"))) with { http: refuses, clock: TestClock() }
+  refuses.take(4b)
+  refuses.arrive("too large")
+  refuses.finish()
+  expect after_stop(view.text).last == "end: status 413: too large"
+
+  let breaks = TestHttp()
+  let other = render Upload(upload_of(.text("0123456789"))) with { http: breaks, clock: TestClock() }
+  breaks.take(4b)
+  breaks.drop()
+  expect after_stop(other.text)
+    == ["0 of 10, 0%", "4 of 10, 40%", "4 of 10, 40%", "end: No internet connection"]
+
+  let talks = TestHttp()
+  let long = render Upload(upload_of(.text("a"))) with { http: talks, clock: TestClock() }
+  talks.arrive("x".repeated(41))
+  expect after_stop(long.text).last == "end: the answer is larger than the `max_size` of the request"
+  expect !talks.is_open
+}
+
+test "after a stop, an upload says nothing more" {
+  let server = TestHttp()
+  let view = render Upload(upload_of(.text("0123456789"))) with { http: server, clock: TestClock() }
+  server.take(4b)
+  view.find(.button, "Stop").click()
+  expect !server.is_open
+  server.take(8b)
+  server.finish()
+  expect after_stop(view.text) == ["0 of 10, 0%", "4 of 10, 40%"]
+}

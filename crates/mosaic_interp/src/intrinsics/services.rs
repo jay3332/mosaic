@@ -125,6 +125,13 @@ pub(super) const TABLE: &Table = &[
         }),
     ),
     (
+        "http.left",
+        Now(|cx, a| {
+            let left = cx.platform().http_left(a[0].as_int() as i32);
+            Ok(Value::Int(left.into()))
+        }),
+    ),
+    (
         "http.new_line",
         Now(|cx, _| {
             let lines = &mut cx.runtime.http_lines;

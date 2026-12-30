@@ -36,6 +36,10 @@ struct State {
     end: Option<Result<(), HttpProblem>>,
     waiting: Option<Waiting>,
     is_closed: bool,
+    /// How many bytes of the body of the request have left.
+    sent: u64,
+    #[cfg(target_os = "android")]
+    count: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
     /// Ends the loading at once.
     #[cfg(target_os = "android")]
     stop: Option<Box<dyn FnOnce() + Send>>,
@@ -45,21 +49,28 @@ struct State {
 struct Waiting {
     ticket: Ticket,
     for_head: bool,
+    limit: Option<Duration>,
     /// When the silence is too long.
     until: Option<Instant>,
 }
 
+impl Waiting {
+    /// It isn't silent now.
+    fn begin(&mut self) {
+        self.until = self.limit.and_then(|time| Instant::now().checked_add(time));
+    }
+}
+
 impl State {
     fn wait(&mut self, ticket: Ticket, for_head: bool, timeout: f64) {
-        let timeout = Duration::try_from_secs_f64(timeout.max(0.0) / 1000.0);
-        let until = timeout
-            .ok()
-            .and_then(|time| Instant::now().checked_add(time));
-        self.waiting = Some(Waiting {
+        let mut waiting = Waiting {
             ticket,
             for_head,
-            until,
-        });
+            limit: Duration::try_from_secs_f64(timeout.max(0.0) / 1000.0).ok(),
+            until: None,
+        };
+        waiting.begin();
+        self.waiting = Some(waiting);
     }
 
     /// Gives the program what it waits for, if that is there.
@@ -166,6 +177,21 @@ impl Taker for &Flow {
         state.is_closed
     }
 
+    fn sent(&mut self, count: u64) {
+        let mut state = self.state();
+        if count > state.sent {
+            state.sent = count;
+            if let Some(waiting) = &mut state.waiting {
+                waiting.begin();
+            }
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    fn on_count(&mut self, count: Arc<dyn Fn() -> u64 + Send + Sync>) {
+        self.state().count = Some(count);
+    }
+
     #[cfg(target_os = "android")]
     fn on_close(&mut self, stop: Box<dyn FnOnce() + Send>) {
         self.state().stop = Some(stop);
@@ -205,6 +231,21 @@ pub(super) fn hear(op: *mut Op, line: i32, timeout: f64) {
     ask(line, with(|rt| rt.ops.add(op)), timeout);
 }
 
+pub(super) fn left(line: i32) -> i32 {
+    let Some(flow) = flows(|flows| flows.get(&line).cloned()) else {
+        return 0;
+    };
+    let state = flow.state();
+    let sent = state.sent;
+    #[cfg(target_os = "android")]
+    let sent = {
+        let count = state.count.clone();
+        drop(state);
+        count.map_or(0, |count| count()).max(sent)
+    };
+    i32::try_from(sent).unwrap_or(i32::MAX)
+}
+
 pub(super) fn close(line: i32) {
     if let Some(flow) = flows(|flows| flows.remove(&line)) {
         flow.close();
@@ -237,7 +278,8 @@ mod tests {
         let address = format!("http://{}/a", listener.local_addr().unwrap());
         let thread = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            assert!(asked(&mut stream).starts_with("GET /a HTTP/1.1\r\n"));
+            let head = asked(&mut stream);
+            assert!(head.contains(" /a HTTP/1.1\r\n"), "{head}");
             answer(stream);
         });
         (address, thread)
@@ -257,13 +299,17 @@ mod tests {
 
     impl Asks {
         fn new(address: &str, timeout: f64) -> Self {
+            Self::with_body(address, timeout, Vec::new())
+        }
+
+        fn with_body(address: &str, timeout: f64, body: Vec<u8>) -> Self {
             let alone = ops::ALONE.lock().unwrap_or_else(PoisonError::into_inner);
             let line = super::super::mos_http_line();
             let call = Call {
                 url: address.to_owned(),
-                method: "GET",
+                method: if body.is_empty() { "GET" } else { "POST" },
                 headers: Vec::new(),
-                body: Vec::new(),
+                body,
                 timeout,
                 redirects: false,
                 most: 0,
@@ -479,6 +525,48 @@ mod tests {
         }
         drop(asks);
         server.join().unwrap();
+    }
+
+    /// The server takes it slowly, and the program may be silent for less time than all of it takes.
+    #[test]
+    fn what_has_left() {
+        const ALL: usize = 48 << 20;
+        let (address, server) = server(|mut stream| {
+            let mut some = vec![0; 1 << 20];
+            for _ in 0..ALL >> 20 {
+                stream.read_exact(&mut some).unwrap();
+                thread::sleep(Duration::from_millis(40));
+            }
+            write(&mut stream, HEAD);
+            write(&mut stream, "thanks");
+        });
+        let mut asks = Asks::with_body(&address, 1500.0, vec![b'x'; ALL]);
+        let mut seen = vec![left(asks.line)];
+        let head = loop {
+            let arrivals = ops::arrivals().into_iter();
+            let mut answers = arrivals.filter_map(|arrival| match arrival {
+                Arrival::Answer(ticket, answer) if ticket == asks.ticket => Some(answer),
+                _ => None,
+            });
+            if let Some(answer) = answers.next() {
+                break answer;
+            }
+            if seen.last() != Some(&left(asks.line)) {
+                seen.push(left(asks.line));
+            }
+            thread::sleep(Duration::from_millis(5));
+        };
+        assert!(
+            matches!(&head, Answer::Http(Ok(head)) if head.status == 200),
+            "{head:?}"
+        );
+        assert_eq!(asks.text(6), "thanks");
+        assert_eq!(left(asks.line), ALL as i32);
+        assert!(seen.is_sorted() && seen.len() > 5, "{seen:?}");
+        server.join().unwrap();
+        let line = asks.line;
+        drop(asks);
+        assert_eq!(left(line), 0);
     }
 
     #[test]
