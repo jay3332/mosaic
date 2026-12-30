@@ -5,13 +5,15 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use mosaic_interp::platform::HttpFailure;
 
 /// Written behind everything else on the error output of `curl`, with the address that has answered.
 const MARK: &str = "mosaic-url:";
+/// The same with how many bytes of the body were sent.
+pub(super) const MARK_SENT: &str = "mosaic-sent:";
 
 /// What is sent.
 #[derive(Clone, Debug)]
@@ -26,6 +28,8 @@ pub(super) struct Call {
     pub redirects: bool,
     /// How many bytes of the answer are wanted, after it was unpacked. The rest isn't loaded.
     pub most: usize,
+    /// Whether the error output says how much of the body has left: parts of the whole in percent, each behind `\r`, and the number at the end.
+    pub counts: bool,
 }
 
 /// What comes back.
@@ -40,7 +44,7 @@ pub(super) struct Reply {
     pub took: Duration,
 }
 
-/// A call that is under way, which can be given up.
+/// A call that is under way, which can be given up. It has the files that `curl` needs, and they are gone when it is.
 #[derive(Clone, Debug, Default)]
 pub(super) struct UnderWay(Arc<Mutex<State>>);
 
@@ -48,16 +52,62 @@ pub(super) struct UnderWay(Arc<Mutex<State>>);
 struct State {
     is_over: bool,
     child: Option<Child>,
+    files: Vec<Private>,
 }
 
 impl UnderWay {
-    /// Nobody waits for it any more.
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Nobody waits for it any more. Afterwards, nothing of it is left on the disk: the program may end right after this, without waiting for
+    /// other threads.
     pub fn give_up(&self) {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state();
         state.is_over = true;
-        if let Some(child) = &mut state.child {
+        if let Some(mut child) = state.child.take() {
             let _ = child.kill();
+            // On Windows, its files can't be removed before it is gone.
+            let _ = child.wait();
         }
+        state.files.clear();
+    }
+
+    /// Makes a file for `curl`.
+    pub fn file(&self, content: &[u8]) -> io::Result<PathBuf> {
+        let mut state = self.state();
+        if state.is_over {
+            return Err(io::Error::other("nobody waits for this any more"));
+        }
+        let (file, mut open) = Private::new()?;
+        let path = file.0.clone();
+        state.files.push(file);
+        drop(state);
+        open.write_all(content)?;
+        Ok(path)
+    }
+
+    fn keep(&self, child: Child) {
+        self.state().child = Some(child);
+        if self.state().is_over {
+            self.give_up();
+        }
+    }
+
+    /// Where its files are.
+    #[cfg(test)]
+    pub fn files(&self) -> Vec<PathBuf> {
+        self.state()
+            .files
+            .iter()
+            .map(|file| file.0.clone())
+            .collect()
+    }
+
+    /// The code of `curl`, which has closed its outputs. None if it was given up.
+    pub fn code(&self) -> io::Result<Option<i32>> {
+        let child = self.state().child.take();
+        child.map_or(Ok(None), |mut child| Ok(child.wait()?.code()))
     }
 }
 
@@ -90,9 +140,12 @@ impl Call {
 
     /// The options for `curl`. It reads them from its input, because everybody on this computer can see the arguments of a program.
     fn options(&self, head: &Path, body: Option<&Path>) -> String {
-        let mut out = String::from(
-            "silent\nshow-error\nno-buffer\ncompressed\ngloboff\nsuppress-connect-headers\n",
-        );
+        let mut out =
+            String::from("show-error\nno-buffer\ncompressed\ngloboff\nsuppress-connect-headers\n");
+        out.push_str(match self.counts {
+            true => "progress-bar\n",
+            false => "silent\n",
+        });
         if self.redirects {
             out.push_str("location\nmax-redirs = 20\n");
         }
@@ -105,9 +158,13 @@ impl Call {
         option("proto-redir", "=http,https");
         // Not in front of the body: what a server sends as headers behind it would be a part of it.
         option("dump-header", &head.display().to_string());
+        let sent = match self.counts {
+            true => format!("{MARK_SENT}%{{size_upload}}\\n"),
+            false => String::new(),
+        };
         option(
             "write-out",
-            &format!("%{{stderr}}{MARK}%{{url_effective}}\\n"),
+            &format!("%{{stderr}}{MARK}%{{url_effective}}\\n{sent}"),
         );
         if self.timeout.is_finite() {
             let seconds = self.timeout.clamp(1.0, 1e9) / 1000.0;
@@ -141,11 +198,12 @@ impl Call {
     }
 }
 
-/// A file for `curl`, which nobody else can read, and which is gone afterwards.
-pub(super) struct Private(pub PathBuf);
+/// A file that nobody else can read, and which is gone afterwards.
+#[derive(Debug)]
+struct Private(PathBuf);
 
 impl Private {
-    pub fn new(content: &[u8]) -> io::Result<Self> {
+    fn new() -> io::Result<(Self, File)> {
         use std::hash::BuildHasher;
         let secret = std::hash::RandomState::new().hash_one(std::process::id());
         let path = std::env::temp_dir().join(format!("mosaic-{secret:016x}"));
@@ -153,10 +211,8 @@ impl Private {
         options.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&path)?;
-        let made = Self(path);
-        file.write_all(content)?;
-        Ok(made)
+        let file = options.open(&path)?;
+        Ok((Self(path), file))
     }
 }
 
@@ -211,7 +267,10 @@ pub(super) fn failure(code: Option<i32>, told: &str) -> HttpFailure {
 /// `curl: (35) Something` as `Something`.
 fn reason(told: &str) -> String {
     let mut lines = told.lines().filter(|line| !line.starts_with(MARK));
-    let line = lines.next().unwrap_or("the request failed").trim();
+    // The bar of an upload can stand in front of it.
+    let said = lines.clone().find(|line| line.starts_with("curl: "));
+    let line = said.or_else(|| lines.next());
+    let line = line.unwrap_or("the request failed").trim();
     let line = line.strip_prefix("curl: ").unwrap_or(line);
     match line
         .strip_prefix('(')
@@ -232,19 +291,19 @@ struct Done {
     code: Option<i32>,
 }
 
-/// Starts `curl`, and hands it to `keep`. Gives its outputs.
+/// Starts `curl`, which writes the heads of the answers into the file `head`. Gives its outputs.
 pub(super) fn start(
     call: &Call,
-    head: &Private,
-    keep: impl FnOnce(Child),
-) -> Result<(Option<ChildStdout>, Option<ChildStderr>, Option<Private>), HttpFailure> {
+    head: &Path,
+    under_way: &UnderWay,
+) -> Result<(Option<ChildStdout>, Option<ChildStderr>), HttpFailure> {
     if let Some(problem) = call.problem() {
         return Err(HttpFailure::Other(problem.to_owned()));
     }
     let begin = || -> io::Result<_> {
         let body = match &call.body[..] {
             [] => None,
-            content => Some(Private::new(content)?),
+            content => Some(under_way.file(content)?),
         };
         let child = Command::new("curl")
             // Not what the person has set for typing it: this has to come first.
@@ -257,26 +316,18 @@ pub(super) fn start(
     };
     let (mut child, body) = begin().map_err(|why| not_started(&why))?;
     let (input, output, told) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-    keep(child);
+    under_way.keep(child);
     if let Some(mut input) = input {
         // If it is gone, its other outputs say why.
-        let options = call.options(&head.0, body.as_ref().map(|body| &*body.0));
+        let options = call.options(head, body.as_deref());
         let _ = input.write_all(options.as_bytes());
     }
-    Ok((output, told, body))
+    Ok((output, told))
 }
 
 fn run(call: &Call, under_way: &UnderWay) -> Result<Done, HttpFailure> {
-    let head = Private::new(&[]).map_err(|why| not_started(&why))?;
-    let state = || under_way.0.lock().unwrap_or_else(PoisonError::into_inner);
-    // The body is needed until the end.
-    let (output, told, _body) = start(call, &head, |mut child| {
-        let mut state = state();
-        if state.is_over {
-            let _ = child.kill();
-        }
-        state.child = Some(child);
-    })?;
+    let head = under_way.file(&[]).map_err(|why| not_started(&why))?;
+    let (output, told) = start(call, &head, under_way)?;
     let wait = || -> io::Result<Done> {
         let mut all = Vec::new();
         if let Some(output) = output {
@@ -288,20 +339,19 @@ fn run(call: &Call, under_way: &UnderWay) -> Result<Done, HttpFailure> {
         if let Some(mut told) = told {
             told.read_to_end(&mut words)?;
         }
-        let child = state().child.take();
-        let code = match child {
-            Some(mut child) => child.wait()?.code(),
-            None => None,
-        };
+        let code = under_way.code()?;
         // Bytes, because a server can send anything.
         Ok(Done {
-            head: String::from_utf8_lossy(&fs::read(&head.0)?).into_owned(),
+            head: String::from_utf8_lossy(&fs::read(&head)?).into_owned(),
             body: all,
             told: String::from_utf8_lossy(&words).into_owned(),
             code,
         })
     };
-    wait().map_err(|why| not_started(&why))
+    let done = wait();
+    // Whoever has asked may still keep the call for a while.
+    under_way.state().files.clear();
+    done.map_err(|why| not_started(&why))
 }
 
 /// Of several answers, as with a redirect, the last one counts. What a server adds behind the body counts nowhere.
@@ -347,6 +397,7 @@ mod tests {
             timeout: 20_000.0,
             redirects: true,
             most: 1_000_000,
+            counts: false,
         }
     }
 

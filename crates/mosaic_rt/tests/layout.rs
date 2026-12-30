@@ -226,6 +226,14 @@ fn structs_are_the_same_in_c() {
     );
     same!(
         out,
+        abi::TextRange,
+        "mos_text_range",
+        start,
+        end,
+        caret_first
+    );
+    same!(
+        out,
         abi::File,
         "mos_file",
         path,
@@ -327,6 +335,25 @@ fn structs_are_the_same_in_c() {
         text,
         data
     );
+    same!(
+        out,
+        abi::PadNews,
+        "mos_pad_news",
+        what,
+        pad,
+        code,
+        name,
+        can_rumble
+    );
+    same!(
+        out,
+        abi::PadState,
+        "mos_pad_state",
+        sticks = "left_x",
+        triggers = "left_trigger",
+        held
+    );
+    same!(out, abi::SecretTold, "mos_secret_told", what, text);
     same!(out, abi::Converted, "mos_converted", what, width, why, data);
     same!(out, abi::FileError, "mos_file_error", tag, failed);
     same!(

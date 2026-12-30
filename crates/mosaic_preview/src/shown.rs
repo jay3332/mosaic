@@ -508,6 +508,14 @@ impl Shown {
         self.look_for_stop(now);
     }
 
+    /// Shows a place in the program.
+    pub fn open_place(&mut self, address: &str, now: f64) {
+        if let Some(program) = &mut self.program {
+            program.open_place(address);
+        }
+        self.look_for_stop(now);
+    }
+
     /// Lets everything go on that has waited until now.
     pub fn pass(&mut self, now: f64) {
         self.all().for_each(|one| one.pass(now));

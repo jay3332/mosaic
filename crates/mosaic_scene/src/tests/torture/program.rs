@@ -721,7 +721,7 @@ impl Host for Program {
             "{event:?} for {node:?}, which is gone"
         );
         self.hear(scene, node, event, data);
-        if let EventData::Text(text) = data
+        if let EventData::Text(text) | EventData::Edited { text, .. } = data
             && event == EventId::Change
         {
             // Programs take most of what is typed, some of it changed.

@@ -4,8 +4,9 @@
 mod card;
 mod device;
 mod library;
+mod line;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{error, fmt};
 
 use mosaic_base::progress::{self, What};
@@ -15,6 +16,7 @@ use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, Window, intrinsics, mo
 pub use card::Card;
 pub use device::{ForDevice, translate_for_device};
 pub use library::{Front, Library};
+pub use line::Line;
 
 use crate::context::{Linked, Options, Renderer};
 use crate::driver::{self, Build, Built, Compiler, Links};
@@ -423,6 +425,26 @@ fn written(program: &Program, sources: &SourceMap, options: &Options, roots: Roo
     output
 }
 
+/// The library for a program that is linked without a C compiler: without anything for graphics cards.
+///
+/// # Errors
+///
+/// When it isn't there and can't be built.
+pub fn library(whole: &Whole) -> Result<PathBuf, Error> {
+    let Options {
+        target, optimize, ..
+    } = *whole.options;
+    let (fronts, cache) = (whole.fronts, whole.cache);
+    (whole.library).get(
+        target,
+        optimize,
+        fronts,
+        library::Has::default(),
+        whole.options,
+        cache,
+    )
+}
+
 /// Leaves what the program uses, and improves it.
 fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Result<Program, Error> {
     // Who doesn't say the platform compares programs, and may look at everything that is exported.
@@ -481,18 +503,16 @@ pub fn link_with(output: &Output, whole: &Whole, compiler: &Compiler) -> Result<
         _ if whole.options.develop => Optimize::Balanced,
         level => level,
     };
-    let (has_card, has_kernels) = (output.card.is_some(), output.kernels);
-    let library = (whole.library).get(
-        target,
-        level,
-        whole.fronts,
-        (has_card, has_kernels),
-        whole.options,
-        whole.cache,
-    )?;
+    let has = library::Has {
+        card: output.card.is_some(),
+        kernels: output.kernels,
+        space: output.space,
+    };
+    let library =
+        (whole.library).get(target, level, whole.fronts, has, whole.options, whole.cache)?;
     let mut link = vec![library.to_string_lossy().into_owned()];
     link.extend_from_slice(whole.link);
-    link.extend(library::needs(target.system, has_card || has_kernels).map(str::to_owned));
+    link.extend(library::needs(target.system, has.card || has.kernels).map(str::to_owned));
     let options = Options {
         page: target.system == System::Wasm,
         ..whole.options.clone()

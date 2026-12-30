@@ -1,7 +1,9 @@
 //! What a program says when it stops, and warnings.
 
+use std::borrow::Cow;
 use std::ffi::c_char;
 use std::fmt::Write;
+use std::sync::OnceLock;
 
 use crate::abi::{App, c_text};
 
@@ -9,7 +11,19 @@ use crate::abi::{App, c_text};
 #[cfg(not(target_family = "wasm"))]
 pub(crate) const STOPPED: i32 = 70;
 
+/// Takes out what the service `secrets` keeps. Set by its first use, so that nothing of it is in other programs.
+pub(crate) static HIDE: OnceLock<fn(&str) -> String> = OnceLock::new();
+
+/// A text as it may leave the program.
+pub(crate) fn told(text: &str) -> Cow<'_, str> {
+    match HIDE.get() {
+        Some(hide) => Cow::Owned(hide(text)),
+        None => Cow::Borrowed(text),
+    }
+}
+
 fn say(line: &str) {
+    let line = &*told(line);
     #[cfg(not(any(target_family = "wasm", target_os = "android")))]
     {
         use std::io::Write;
@@ -72,7 +86,7 @@ fn end_with(code: &str, text: &str) -> ! {
     crate::front::leave();
     say(text);
     #[cfg(feature = "embed")]
-    crate::embed::stopped(code, text);
+    crate::embed::stopped(code, &told(text));
     #[cfg(feature = "kernels")]
     crate::kernels::close();
     #[cfg(not(target_family = "wasm"))]

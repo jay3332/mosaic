@@ -2,6 +2,7 @@
 
 mod computed;
 mod folders;
+mod models;
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};

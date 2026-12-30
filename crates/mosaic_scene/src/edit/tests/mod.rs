@@ -7,6 +7,7 @@ mod compose;
 mod keys;
 mod pointer;
 mod random;
+mod selection;
 mod texts;
 mod time;
 mod window;

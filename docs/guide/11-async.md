@@ -219,8 +219,57 @@ test "shows an answer while it is written" {
 
 - `http.events` is for *server-sent events*, which most services of this kind have. `http.lines` gives one line after the other, for those that send a piece of JSON in each. `http.parts` gives the bytes as they come.
 - `await http.download(Request(url), to: "films/cat.mp4", received: t => progress = t.share)` writes a file, and says how far it is. `t.share` is `none` if the server doesn't say how much there will be. The file is there when all of it has come.
+- `await http.upload(request, sent: t => progress = t.share)` does the same for something large that is sent. It gives the whole answer, as `http.send` does. On the web, another server has to answer an `OPTIONS` request for it first, so take `http.send` where nobody looks at the bar.
 - When the component goes away, the connection is closed, and nothing is called any more.
 - `timeout` is the longest silence here. An answer may take an hour, as long as something comes every 30 seconds.
+
+### Events that never end
+
+`http.events` asks once, which is right for a question to a bot. News, prices or the state of a delivery go on for as long as somebody looks, and connections break. `http.subscribe` connects again, and tells the server which event was the last one, so that it can go on behind it:
+
+```mosaic
+import std.http.{HttpError, Request}
+import std.test.{TestClock, TestHttp}
+
+component News {
+  consume http, clock, random
+  state news: List<string> = []
+  state trouble: HttpError? = none
+
+  mount {
+    let result = await http.subscribe(
+      Request("https://news.example/live"),
+      event: e => news.push(e.data),
+      problem: why => trouble = why,
+    )
+    if let .error(e) = result { trouble = e }
+  }
+
+  Column(gap: space.sm) {
+    if let trouble = trouble { Text(trouble.message, color: color.danger) }
+    for line in news { Text(line) }
+  }
+}
+
+test "goes on after a break" {
+  let server = TestHttp()
+  let clock = TestClock()
+  let view = render News() with { http: server, clock }
+  server.arrive("id: 7\ndata: Rain\n\n")
+  server.drop()
+  expect view.text.contains("No internet connection")
+  clock.advance(2s)
+  expect server.requests.last?.headers["Last-Event-ID"] == "7"
+  server.arrive("data: Sun\n\n")
+  expect view.text == "Rain\nSun"
+}
+```
+
+- The pauses get longer, from 1 second to 30, or are as long as the server wants them. So a server that is gone isn't asked all the time.
+- It ends when the server says so: with the status 204, or with an error such as 404. All others can get better.
+- `problem` is for people: it gets the error, and `none` when the connection is there again.
+- After 30 seconds of silence, it connects again without a word. If your server is often silent for longer, let it send a line with `:` now and then, or write `Request(url, timeout: 10min)`.
+- It only takes `.get`, because it asks again and again.
 
 ## Stay connected
 
@@ -276,6 +325,62 @@ test "what is written without a connection arrives later" {
 - `next` gives the next message, and `none` when it is over for good because the server doesn't want to go on. `socket.problem` says why.
 - Who this is belongs into `hello`, the first message of every connection: `Socket(url, hello: "token $token")`. An address ends up in the logs of servers.
 - For bytes there are `send_bytes` and `next_bytes`. A browser doesn't notice when a server is gone without a word, so a server should send something now and then.
+
+## Read a text aloud
+
+`speech.say` reads a text with a voice of the system, and is over with its last word. Here it reads one step of a recipe after the other, for somebody whose hands are in the dough:
+
+```mosaic
+import std.speech.{speech}
+import std.test.{TestSpeech}
+
+const steps = ["Peel the onions", "Heat the oil", "Wait until they are golden"]
+
+component Recipe {
+  state reads = false
+  Column {
+    Button(if reads { "Stop" } else { "Read to me" }, on click => reads = !reads)
+    if reads { Reader() }
+  }
+}
+
+component Reader {
+  consume speech
+  state step = 0
+  state note = ""
+  Column {
+    Text(steps[step])
+    if note != "" { Text(note) }
+  }
+
+  mount {
+    for (i, text) in steps.enumerated() {
+      step = i
+      if let .error(problem) = await speech.say(text, language: "en") {
+        note = "${problem.message}"
+        return
+      }
+    }
+  }
+}
+
+test "it reads step by step, and stops at once" {
+  let speech = TestSpeech(waits: true)
+  let view = render Recipe() with { speech }
+  view.find(.button, "Read to me").click()
+  expect speech.now == "Peel the onions"
+  speech.finish()
+  expect speech.now == "Heat the oil"
+  view.find(.button, "Stop").click()
+  expect speech.now == none
+}
+```
+
+- The voice stops with its component, also in the middle of a word. So a component that is there as long as it reads needs nothing else for its "Stop".
+- `language` is the one of the text. Without it, the text is in the language of your program. A French word needs `language: "fr"`, or a voice reads it as if it were English.
+- Not every device can do it: some have no voice for a language, a Linux needs speech-dispatcher, and a browser only reads after somebody has pressed something on the page. `problem.message` says it to people.
+- A second `say` waits for the first.
+- It isn't for screen readers. Whoever uses one hears your program already, and would hear two voices at once. [For everybody](09-input.md#for-everybody) says what helps them.
 
 ## Where the device is
 

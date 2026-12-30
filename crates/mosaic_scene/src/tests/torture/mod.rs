@@ -298,6 +298,10 @@ impl Stage {
         let mut frames = 0;
         let mut reduced = false;
         loop {
+            if self.scene.scrolls_at_edge() {
+                // What is held there scrolls until the end, however long the list is, and by 100ms in each frame at most.
+                self.input(Input::DragOver(None));
+            }
             self.now += 700.0;
             let frame = self.frame()?;
             // A finger that will be there for long enough in some billion years isn't worth waiting for.
@@ -624,6 +628,10 @@ impl Stage {
             1 => Input::Paste(text),
             2 => Input::Select(from, to),
             3 => Input::Replace { from, to, text },
+            4 if one_in(r, 2) => {
+                Input::PasteItems(vec![DropItem::Picture([0; 4].into()), DropItem::Text(text)])
+            }
+            4 => Input::PasteItems(vec![DropItem::Picture([0; 4].into())]),
             _ => Input::Compose {
                 text,
                 over: one_in(r, 3).then(|| (r.below(8), r.below(8))),
@@ -846,6 +854,14 @@ fn case(seed: u64) -> Result<usize, String> {
         "seed {seed}, steps {steps:?}\n{}\n{what}",
         log.join("\n")
     ))
+}
+
+/// Something from another program was held at the edge of a long list when everything should come to rest.
+#[test]
+fn a_drag_at_an_edge_ends_before_the_rest() {
+    if let Err(what) = case(22774) {
+        panic!("{what}");
+    }
 }
 
 #[test]

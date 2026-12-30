@@ -1,8 +1,9 @@
 //! Which conditions of refinement types could stop the program, for the ways in which they are written.
 
+use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,
-    stops::{can_stop, value_can_stop},
+    stops::{can_stop, cell_can_stop, value_can_stop},
     *,
 };
 
@@ -140,4 +141,36 @@ fn values_of_views() {
     // The statements of a function count one by one.
     assert!(!stops(of_half, &nothing));
     assert!(stops(of_share, &nothing));
+}
+
+/// The value of a service is computed by whoever provides it, and the default of a property in the component.
+#[test]
+fn values_from_elsewhere() {
+    let mut b = Builder::new();
+    let store = b.program.services.push(Service {
+        name: "store".into(),
+        span: Span::default(),
+        is_library: false,
+        methods: vec![],
+        cells: vec![("count".into(), T::INT), ("share".into(), T::INT)],
+        default: None,
+    });
+    let own = b.component("Store");
+    let count = b.state(own, "count", int(1));
+    let share = b.code(|_| binary(BinaryOp::Div, int(10), cell(count, T::INT)));
+    let share = b.cell(own, "share", T::INT, CellKind::Computed(share));
+    b.program.comps[own].implements = Some(Implements {
+        service: store,
+        methods: vec![],
+        cells: vec![count, share],
+    });
+    let page = b.component("Page");
+    let [count, share] =
+        [0, 1].map(|at| b.cell(page, "of_store", T::INT, CellKind::Service(store, at)));
+    let safe = b.prop(page, "safe", T::INT, Some(cell(count, T::INT)));
+    let unsafe_one = b.prop(page, "part", T::INT, Some(cell(share, T::INT)));
+    let program = b.finish();
+    let stops = |cell: CellId| cell_can_stop(&program, page, cell, &|_| false);
+    assert_eq!([count, safe].map(stops), [false, false]);
+    assert_eq!([share, unsafe_one].map(stops), [true, true]);
 }

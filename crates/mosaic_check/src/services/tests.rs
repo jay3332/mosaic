@@ -210,7 +210,14 @@ fn what_is_taken_over_from_the_library_stays_its_own() {
             _ => None,
         })
         .collect();
-    assert_eq!(taken, ["clipboard.read_text"]);
+    assert_eq!(
+        taken,
+        [
+            "clipboard.read_text",
+            "clipboard.read_picture",
+            "clipboard.write_picture"
+        ]
+    );
 }
 
 #[test]

@@ -3,8 +3,9 @@
 import { now, turn, undo } from './tree.js';
 import { spot, choose } from './block.js';
 import { waits } from './task.js';
-import { nearest, isHere, isMirrored, on, press } from './event.js';
+import { nearest, isHere, isMirrored, noteMouse, on, press } from './event.js';
 import { setFocused, stopsIn } from './focus.js';
+import { caretBox } from './field.js';
 import { play } from './motion.js';
 import { sizeOf } from './scroll.js';
 
@@ -22,7 +23,8 @@ export const placeAll = () => {
 };
 /**
  * Shows a new layer. `at` is `{ _anchor, _gap, _dismiss, _z }`: a number of the std's `Anchor`, px, a handler or nothing, and an integer or nothing. The program
- * changes it when they change, and calls `orderLayers` for `_z`. `o` is the owner that is removed together with it.
+ * changes it when they change, and calls `orderLayers` for `_z`. For `.caret`, `_caret` is true, and `_anchor` is that of `.below`. `o` is the owner that is
+ * removed together with it.
  */
 export const openLayer = (o, el, at, shown, hidden) => {
   let back;
@@ -202,6 +204,7 @@ export const placeLayer = el => {
     if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
   };
   let { left, right, top, bottom, width, height } = el.parentNode.getBoundingClientRect(), flipped = false;
+  if (el._layer._caret) ({ left, right, top, bottom } = caretBox(el.parentNode) || { left, right, top, bottom });      //?CARET
   // Percentages are of the parent, or else of what the style sheet says.
   const beside = isBeside(el._layer);
   set('--aw', beside ? width + 'px' : '');
@@ -237,6 +240,7 @@ export const hintNear = (up, at, make) => {
 };
 /** For `pointerover`, `pointerout`, `focusin`, `focusout` and `pointerdown` on the document. */
 export const onHint = e => {
+  if (e.type === 'pointerover') noteMouse(e);
   const inside = e.type === 'pointerover' && e.pointerType !== 'touch' || e.type === 'focusin' && e.target.matches(':focus-visible'),
     node = inside ? nearest(e.target, n => n._hint) : e.type === 'pointerout' && e.relatedTarget ? hints._on : null;
   if (node === hints._on) return;

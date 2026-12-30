@@ -11,11 +11,12 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Idx, Span, Symbol};
-use mosaic_ir::outside::FromOutside;
+use mosaic_ir::outside::{FromOutside, place_of_message};
+use mosaic_ir::stops::{args_can_stop, before_call, cell_can_stop, value_can_stop};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     CellId, CellKind, Code, CompId, Component, ContextId, Expr, ExprKind, FuncBody, FuncId,
-    LoadText, Program, ServiceId, Ty,
+    LoadText, Program, ServiceId, Ty, TyId,
 };
 
 use super::background::cells_of_test_clock;
@@ -68,6 +69,10 @@ impl Facts {
                 match &e.kind {
                     ExprKind::CallService(service, i, _) => {
                         self.1.called.insert((*service, *i));
+                        if place_of_message(self.0, e).is_some() {
+                            let all = PLACE.iter();
+                            (self.1.called).extend(all.filter_map(|what| what.find(self.0)));
+                        }
                     }
                     ExprKind::ServiceCell(service, i) => {
                         self.1.read.insert((*service, *i));
@@ -111,7 +116,7 @@ impl Facts {
     }
 }
 
-/// What `view.open` and `view.open_files` in a test call in the program, the first one that it has.
+/// What `view.open` and others in a test call in the program, the first one that it has.
 pub(super) fn opens(program: &Program, id: FuncId) -> Option<&'static [FromOutside]> {
     let FuncBody::Intrinsic(name) = &program.funcs[id].body else {
         return None;
@@ -119,10 +124,13 @@ pub(super) fn opens(program: &Program, id: FuncId) -> Option<&'static [FromOutsi
     opened_by(&mosaic_ir::intrinsics::normalized(name.as_str()))
 }
 
+/// What tells the program that somebody wants to see a place in it.
+pub(super) const PLACE: [FromOutside; 2] = [FromOutside::Arrive, FromOutside::Push];
+
 /// The same for the name of the library function.
 pub(super) fn opened_by(name: &str) -> Option<&'static [FromOutside]> {
     match name {
-        "testview.open" => Some(&[FromOutside::Arrive, FromOutside::Push]),
+        "testview.open" | "testnotifications.lead" => Some(&PLACE),
         "testview.open_files" => Some(&[FromOutside::ArriveFiles]),
         _ => None,
     }
@@ -374,7 +382,10 @@ impl<'p> Gen<'p> {
                 let count = rest.iter().rposition(Option::is_some).map_or(0, |i| i + 1);
                 let rest = rest[..count].iter_mut();
                 args.extend(rest.map(|arg| arg.take().unwrap_or(js::Expr::Undefined)));
-                let load = self.call("load", args, cell.span);
+                let mut load = self.call("load", args, cell.span);
+                if let Some(args) = self.args_apart(comp, call, text) {
+                    load = self.call("withArgs", vec![load, args], cell.span);
+                }
                 self.declare_functions();
                 let js::Expr::Member(var, ..) = cells.read(id) else {
                     unreachable!("it has a variable from the beginning");
@@ -548,13 +559,7 @@ impl<'p> Gen<'p> {
             self.apart(|g| g.with_code(Some(comp), call, |g| g.steps(&call.expr)));
         stmts.push(Stmt::new(Js::Return(Some(steps))));
         let func = js::Func::arrow(Vec::new(), stmts).into();
-        // Functions and views never count as changed.
-        let is_compared = |id: &CellId| {
-            let ty = self.program.comps[comp].cells[*id].ty;
-            !matches!(self.types.get(ty), Ty::Func { .. }) && !is_view(self.program, ty)
-        };
-        let inputs: Vec<CellId> = text.inputs.iter().copied().filter(is_compared).collect();
-        let (mut values, same) = self.inputs(&inputs);
+        let (mut values, same) = self.inputs(comp, &text.inputs);
         if let Some(size) = self.body.cells.size()
             && call.needs_size
         {
@@ -563,22 +568,64 @@ impl<'p> Gen<'p> {
         (func, js::Func::giving(Vec::new(), values).into(), same)
     }
 
-    /// The values of cells for a `watch` or `load`: one, or a list, and a function that compares them where `===` doesn't do.
-    pub(super) fn inputs(&mut self, cells: &[CellId]) -> (js::Expr, Option<js::Expr>) {
+    /// A function that evaluates the arguments of the call of an `async computed` and nothing else, if they could stop the program.
+    fn args_apart(&mut self, comp: CompId, call: &'p Code, text: &LoadText) -> Option<js::Expr> {
+        let is_safe = |e: &Expr| self.facts.is_safe(e);
+        if !args_can_stop(self.program, comp, &call.expr, &text.inputs, &is_safe) {
+            return None;
+        }
+        let (mut stmts, values) = self.apart(|g| {
+            g.with_code(Some(comp), call, |g| {
+                let (before, args) = before_call(&call.expr);
+                before.into_iter().for_each(|stmt| g.stmt(stmt));
+                let parts: Vec<_> = args.iter().map(|arg| (arg, Want::Read)).collect();
+                g.values(&parts)
+            })
+        });
+        stmts.push(Stmt::new(Js::Return(Some(js::Expr::Array(values)))));
+        Some(js::Func::arrow(Vec::new(), stmts).into())
+    }
+
+    /// Notes that a `watch` may have to be put off, if this value could stop the program.
+    pub(super) fn may_put_off(&mut self, comp: CompId, value: &Expr) {
+        let is_safe = |e: &Expr| self.facts.is_safe(e);
+        if value_can_stop(self.program, comp, value, &is_safe, &|_| false) {
+            self.uses(crate::runtime::Part::OFF);
+        }
+    }
+
+    /// The values of the inputs of an `async computed`: one, or a list, and a function that compares them where `===` doesn't do.
+    fn inputs(&mut self, comp: CompId, cells: &[CellId]) -> (js::Expr, Option<js::Expr>) {
         let mut values = Vec::with_capacity(cells.len());
         for id in cells {
             let (value, ty) = (self.body.cells.read(*id), self.body.cells.ty(*id));
-            values.push((self.own(value, ty, Held::Read, Want::Keep), ty));
+            // Functions and views never count as changed, only whether there is one.
+            let is_compared =
+                !matches!(self.types.get(ty), Ty::Func { .. }) && !is_view(self.program, ty);
+            let can_stop = cell_can_stop(self.program, comp, *id, &|e| self.facts.is_safe(e));
+            if !is_compared && !can_stop {
+                continue;
+            }
+            let mut value = self.own(value, ty, Held::Read, Want::Keep);
+            if can_stop {
+                let read = js::Func::giving(Vec::new(), value).into();
+                let tried = self.call("tried", vec![read], Span::default());
+                value = js::Expr::call(tried, Vec::new(), Span::default());
+            }
+            if !is_compared {
+                value = js::Expr::binary(Binary::Eq, value, self.of_runtime("noValue"));
+            }
+            values.push((value, is_compared.then_some((ty, can_stop))));
         }
         if values.len() == 1 {
-            let (value, ty) = values.pop().expect("one");
-            return (value, self.same(ty));
+            let (value, how) = values.pop().expect("one");
+            return (value, self.same_input(how));
         }
         let [a, b] = [self.var("a"), self.var("b")];
         let mut tests = Vec::new();
-        for (i, (_, ty)) in values.iter().enumerate() {
+        for (i, (_, how)) in values.iter().enumerate() {
             let [x, y] = [a, b].map(|x| js::Expr::from(x).index(js::Expr::int(i as i64)));
-            tests.push(Some(match self.same(*ty) {
+            tests.push(Some(match self.same_input(*how) {
                 Some(same) => js::Expr::call(same, vec![x, y], Span::default()),
                 None => js::Expr::binary(Binary::Eq, x, y),
             }));
@@ -587,6 +634,16 @@ impl<'p> Gen<'p> {
         let same = js::Func::giving(vec![a, b], test).into();
         let values = values.into_iter().map(|(value, _)| value).collect();
         (js::Expr::Array(values), Some(same))
+    }
+
+    /// How to compare the values of an input of this type, which may have none, where `===` doesn't do.
+    fn same_input(&mut self, how: Option<(TyId, bool)>) -> Option<js::Expr> {
+        let (ty, can_stop) = how?;
+        let same = self.same(ty)?;
+        Some(match can_stop {
+            true => self.call("orNone", vec![same], Span::default()),
+            false => same,
+        })
     }
 
     /// Cells that a code reads, also through functions, without going into computed ones.
@@ -639,6 +696,7 @@ impl<'p> Gen<'p> {
             self.out.push(Stmt::expr(mount));
         }
         for watch in &of.watches {
+            self.may_put_off(comp, &watch.value.expr);
             let (mut stmts, value) = self.apart(|g| g.code(Some(comp), &watch.value, Want::Keep));
             stmts.push(Stmt::new(Js::Return(Some(value))));
             let read = js::Func::arrow(Vec::new(), stmts).into();

@@ -84,6 +84,36 @@ test('pointer events: all listening views from the inside out, and the pressed o
   same(taken(), [['b', 'down', 10], ['a', 'down', 10], 'b move', 'b up', 'a up'].flatMap(x => x === 'b move' ? ['b move'] : [x]));
   await input('move', 400, 400), await frames(), same(taken(), []);
 });
+test('hover: views that move under a mouse that stays', async () => {
+  listen();
+  let a, b, top;
+  page(`<div><div id=top style="width:100px;height:60px"></div><div id=a ${size}></div><div id=b ${size}></div></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), top = find('#top');
+    for (const n of [top, a, b]) n._hover = inside => { log.push(n.id + ' ' + inside) }, n._move = say('move');
+  });
+  const until = async words => { for (let i = 0; i < 100 && log.length < words.length; i++) await pause(20); same(taken(), words) };
+  await input('move', ...middle(a)), await frames(2), same(taken(), ['a true', 'move']);
+  // Browsers look again after a frame, and nothing says that the mouse has moved.
+  top.style.height = '10px', await until(['a false', 'b true']);
+  b.remove(), await until([]), top.style.height = '60px', await until(['a true']);
+  // What is gone hears nothing.
+  a.style.transform = 'translateX(300px)', await until(['a false']);
+});
+test('hover: a view that moves away from the mouse comes to rest', async () => {
+  listen();
+  let top, next;
+  await input('move', 700, 500);
+  page(`<div><div id=top style="width:100px;height:32px"></div><div id=next ${size}></div></div>`, (o, find) => {
+    top = find('#top'), next = find('#next');
+    top._hover = inside => { log.push('top ' + inside), top.style.height = inside ? '10px' : '32px' };
+  });
+  await input('move', 20, 24), await pause(400);
+  const { length } = taken();
+  same(length > 1 && length < 8, true), await pause(300), same(taken(), []);
+  // As soon as the mouse moves, it is looked for again.
+  await input('move', 20, 4), await pause(300), same([top.style.height, taken().at(-1)], ['10px', 'top true']);
+  await input('move', 700, 500), await pause(100), taken();
+});
 test('hover: each view that is entered or left', async () => {
   listen();
   let a, b;
@@ -527,6 +557,29 @@ test('drop', async () => {
   const go = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
   go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-targeted'), go('dragover', a.firstChild)], [true, false]);
   go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some'], [1, 'a.txt']]], false]);
+});
+test('paste', async () => {
+  listen();
+  let a, b, field;
+  page(`<div id=a><p id=b tabindex=0>x</p><input id=c></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), field = find('#c');
+    a._paste = items => log.push(items.map(i => [i._tag, i._0.$name ?? (i._0.length > 9 ? i._0.length : [...i._0].join(''))]));
+  });
+  const shot = new File([new Uint8Array([1, 2, 3])], 'image.png', { type: 'image/png' }), file = new File(['hi'], 'a.txt');
+  const go = async (el, text, ...files) => {
+    const data = new DataTransfer();
+    files.forEach(file => data.items.add(file)), text && data.setData('text/plain', text);
+    const goes = el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    await pause(50);
+    return [goes, ...taken()];
+  };
+  // Where nothing has the focus, the outermost view hears of it.
+  document.activeElement.blur(), same(await go(document.body, 'some'), [false, [[0, 'some']]]);
+  b.focus(), same(await go(b, '', shot), [false, [[2, '123']]]), same(await go(b, 'cells', shot), [false, [[0, 'cells']]]);
+  same(await go(b, 'a.txt', file, shot), [false, [[1, 'a.txt'], [1, 'image.png']]]), same(await go(b, ''), [true]);
+  // A field takes the text, and nobody else hears of it.
+  field.focus(), same(await go(field, 'secret'), [true]), same(await go(field, 'secret', shot), [true]), same(await go(field, 'a.txt', file), [false, [[1, 'a.txt']]]);
+  same(await go(field, '', shot), [false, [[2, '123']]]), a._paste = undefined, same(await go(field, '', shot), [true]);
 });
 test('surroundings', async () => {
   let o;

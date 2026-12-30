@@ -4,10 +4,14 @@ use std::ffi::c_void;
 use std::ptr;
 
 use mosaic_abi::{EventId, ScrollAlign, ScrollGoal};
-use mosaic_scene::{DropItem, EventData, Modifiers, Point, PointerKind, Size, Str};
+use mosaic_scene::{
+    Drag, DropItem, EventData, Modifiers, Point, Pointer, PointerKind, Size, SpaceHit, Str,
+};
 
 use crate::abi::{self, List, TextRef};
-use crate::core::{give, give_list, give_new, left, mos_free, mos_handles, take};
+use crate::core::{
+    free_bytes, give, give_bytes, give_list, give_new, left, mos_free, mos_handles, take,
+};
 use crate::nodes::{Cx, Listener, Number, Press};
 use crate::runtime::with;
 
@@ -34,6 +38,56 @@ fn modifiers(m: Modifiers) -> abi::Modifiers {
     }
 }
 
+fn pointer(p: &Pointer) -> abi::Pointer {
+    abi::Pointer {
+        position: point(p.position),
+        window_position: point(p.window_position),
+        view_size: size(p.view_size),
+        kind: p.kind as u8,
+        button: p.button as u8,
+        pressure: p.pressure.into(),
+        modifiers: modifiers(p.modifiers),
+        id: p.id,
+        clicks: p.clicks,
+    }
+}
+
+fn drag(d: &Drag) -> abi::Drag {
+    abi::Drag {
+        phase: d.phase as u8,
+        start: point(d.start),
+        position: point(d.position),
+        offset: point(d.offset),
+        delta: point(d.delta),
+        velocity: point(d.velocity),
+        size: size(d.size),
+        claimed: d.claimed,
+    }
+}
+
+fn place(at: [f32; 3]) -> abi::Place {
+    let [x, y, z] = at.map(f64::from);
+    abi::Place { x, y, z }
+}
+
+fn no_hit() -> SpaceHit {
+    SpaceHit {
+        at: [0.0; 3],
+        normal: [0.0; 3],
+        scene_at: [0.0; 3],
+        pointer: Pointer::default(),
+    }
+}
+
+fn hit(hit: &SpaceHit) -> abi::Hit {
+    abi::Hit {
+        at: place(hit.at),
+        scene_at: place(hit.scene_at),
+        normal: place(hit.normal),
+        pointer: pointer(&hit.pointer),
+    }
+}
+
 /// A `File` for the program.
 pub(crate) fn give_file(
     path: &str,
@@ -54,7 +108,7 @@ pub(crate) fn give_file(
     }
 }
 
-/// Things that were dropped, as a list for the program.
+/// Things that were dropped or pasted, as a list for the program.
 pub(crate) fn drop_items(items: &[DropItem]) -> *mut List<abi::DropItem> {
     give_list(items.iter().map(|item| match item {
         DropItem::Text(text) => abi::DropItem {
@@ -75,6 +129,12 @@ pub(crate) fn drop_items(items: &[DropItem]) -> *mut List<abi::DropItem> {
                 ),
             },
         },
+        DropItem::Picture(data) => abi::DropItem {
+            tag: 2,
+            value: abi::DropValue {
+                picture: give_bytes(data),
+            },
+        },
     }))
 }
 
@@ -89,11 +149,13 @@ pub(crate) unsafe fn free_drop_items(list: *mut List<abi::DropItem>) {
             return;
         }
         for item in List::items(list) {
-            if item.tag == 0 {
-                drop(take(item.value.text));
-            } else {
-                drop(take(item.value.file.path));
-                drop(take(item.value.file.name));
+            match item.tag {
+                0 => drop(take(item.value.text)),
+                2 => free_bytes(item.value.picture),
+                _ => {
+                    drop(take(item.value.file.path));
+                    drop(take(item.value.file.name));
+                }
             }
         }
         let size = size_of::<List<u8>>() + (*list).room as usize * size_of::<abi::DropItem>();
@@ -107,35 +169,32 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
         ptr::from_ref(value).cast()
     }
     match data {
-        // `carry` knows which handler that is for. A program with a scene in space isn't built with this yet.
-        EventData::None
-        | EventData::Carried(_)
-        | EventData::Hit(_)
-        | EventData::SpaceDrag(_)
-        | EventData::Zoom(_)
-        | EventData::Seen(_) => f(ptr::null()),
-        EventData::Pointer(p) => f(at(&abi::Pointer {
-            position: point(p.position),
-            window_position: point(p.window_position),
-            view_size: size(p.view_size),
-            kind: p.kind as u8,
-            button: p.button as u8,
-            pressure: p.pressure.into(),
-            modifiers: modifiers(p.modifiers),
-            id: p.id,
-            clicks: p.clicks,
+        // `carry` knows which handler that is for.
+        EventData::None | EventData::Carried(_) => f(ptr::null()),
+        EventData::Pointer(p) => f(at(&pointer(p))),
+        EventData::Hit(at_thing) => f(at(&hit(at_thing))),
+        EventData::SpaceDrag(d) => f(at(&abi::SpaceDrag {
+            pointer: drag(&d.pointer),
+            over: abi::Over {
+                has: d.over.is_some(),
+                // Nobody reads it without `has`.
+                value: hit(&d.over.unwrap_or_else(no_hit)),
+            },
+            began: place(d.began),
+            taken: place(d.taken),
+            eye: place(d.eye),
+            way: place(d.way),
+        })),
+        EventData::Zoom(times) => f(at(&f64::from(*times))),
+        EventData::Seen(seen) => f(at(&abi::Seen {
+            size: size(seen.size),
+            middle: place(seen.around.middle),
+            radius: seen.around.radius.into(),
+            height: seen.around.height.into(),
+            in_scroll: seen.in_scroll,
         })),
         EventData::Hover(inside) => f(at(inside)),
-        EventData::Drag(d) => f(at(&abi::Drag {
-            phase: d.phase as u8,
-            start: point(d.start),
-            position: point(d.position),
-            offset: point(d.offset),
-            delta: point(d.delta),
-            velocity: point(d.velocity),
-            size: size(d.size),
-            claimed: d.claimed,
-        })),
+        EventData::Drag(d) => f(at(&drag(d))),
         EventData::Wheel {
             delta,
             modifiers: keys,
@@ -187,12 +246,20 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
             unsafe { free_drop_items(list) };
             result
         }
-        EventData::Text(text) => {
+        EventData::Text(text) | EventData::Edited { text, .. } => {
             let text: TextRef = give(text.clone());
             let result = f(at(&text));
             // SAFETY: as above.
             drop(unsafe { take(text) });
             result
+        }
+        EventData::Range(range) => {
+            let place = |at: u32| i32::try_from(at).unwrap_or(i32::MAX);
+            f(at(&abi::TextRange {
+                start: place(range.start),
+                end: place(range.end),
+                caret_first: range.caret_first,
+            }))
         }
     }
 }

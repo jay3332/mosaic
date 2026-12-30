@@ -11,7 +11,7 @@ use block2::{Block, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2::{ClassType, DeclaredClass, class, declare_class, msg_send, msg_send_id, mutability};
-use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSString};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSString};
 
 use super::run_loop::on_main;
 use crate::event::{Notice, NotificationEvent, RequestId};
@@ -25,6 +25,9 @@ const FRAMEWORK: &CStr =
 /// What the system calls a click on the notification itself, and on its cross.
 const CLICK: &str = "com.apple.UNNotificationDefaultActionIdentifier";
 const DISMISS: &str = "com.apple.UNNotificationDismissActionIdentifier";
+
+/// The key of the place of a notification, in what the system keeps for the program.
+const PLACE: &str = "mosaic.place";
 
 /// How long the end of the program waits until the last ones are shown.
 #[cfg(target_os = "macos")]
@@ -51,6 +54,8 @@ struct Notes {
     open: Vec<Open>,
     /// What waits until the user has allowed it, by its name, each with the number of its content.
     planning: Vec<(String, u32)>,
+    /// The one that the program was started for, if a scene has told of it.
+    last: String,
 }
 
 impl Notes {
@@ -91,6 +96,7 @@ fn start() {
         contents: 0,
         open: Vec::new(),
         planning: Vec::new(),
+        last: String::new(),
     });
     NOTES.set(Some(notes));
 }
@@ -175,6 +181,46 @@ pub(super) fn finish() {
     }
 }
 
+pub(crate) fn hear_places(_: &mut dyn Backend) {
+    // The system tells the listener that is there when the start of the program is over.
+    start();
+    #[cfg(target_os = "ios")]
+    STARTED_FOR.set(Some(|response| {
+        // SAFETY: a scene has a response of this kind.
+        let (name, action, place) = unsafe { read(response) };
+        with(|notes| notes.last.clone_from(&name));
+        used(&name, &action, place);
+    }));
+}
+
+#[cfg(target_os = "ios")]
+thread_local! {
+    /// What a scene does with the response that the system has opened it for. Only programs that hear of places have the code.
+    pub(super) static STARTED_FOR: std::cell::Cell<Option<fn(&AnyObject)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The name of a notification, what the user did with it, and its place.
+///
+/// # Safety
+/// It must be a `UNNotificationResponse`.
+unsafe fn read(response: &AnyObject) -> (String, String, Option<String>) {
+    // SAFETY: the methods have these types.
+    unsafe {
+        let action: Retained<NSString> = msg_send_id![response, actionIdentifier];
+        let notification: Retained<AnyObject> = msg_send_id![response, notification];
+        let request: Retained<AnyObject> = msg_send_id![&notification, request];
+        let name: Retained<NSString> = msg_send_id![&request, identifier];
+        let content: Retained<AnyObject> = msg_send_id![&request, content];
+        let info: Retained<AnyObject> = msg_send_id![&content, userInfo];
+        let place: Option<Retained<NSObject>> =
+            msg_send_id![&info, objectForKey: &*NSString::from_str(PLACE)];
+        // One that comes from a server can have anything there.
+        let place = place.filter(|place| place.is_kind_of::<NSString>());
+        let place = place.map(|place| Retained::cast::<NSString>(place).to_string());
+        (name.to_string(), action.to_string(), place)
+    }
+}
+
 fn is_open(content: u32) -> bool {
     with(|n| n.open.iter().any(|o| o.content == content)) == Some(true)
 }
@@ -202,7 +248,7 @@ fn answered(content: u32, shown: bool) {
 }
 
 /// The user did something with the notification of this name.
-fn used(name: &str, action: &str) {
+fn used(name: &str, action: &str, place: Option<String>) {
     let request = with(|notes| {
         // Others are from another run, whose program had another idea of their numbers.
         let is_it = |o: &Open| notes.name(o.request, o.content) == name;
@@ -218,6 +264,8 @@ fn used(name: &str, action: &str) {
                 .map_or(NotificationEvent::Clicked, NotificationEvent::Action),
         };
         tell(request, event);
+    } else if let Some(place) = place.filter(|_| action != DISMISS) {
+        reactor::post(Item::Notice(Notice::Place(place)));
     }
 }
 
@@ -249,15 +297,15 @@ declare_class!(
 
         #[method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:)]
         fn did_receive(&self, _: &AnyObject, response: &AnyObject, done: &Block<dyn Fn()>) {
-            // SAFETY: the methods have these types.
-            let (name, action) = unsafe {
-                let action: Retained<NSString> = msg_send_id![response, actionIdentifier];
-                let notification: Retained<AnyObject> = msg_send_id![response, notification];
-                let request: Retained<AnyObject> = msg_send_id![&notification, request];
-                let name: Retained<NSString> = msg_send_id![&request, identifier];
-                (name.to_string(), action.to_string())
-            };
-            on_main(move || used(&name, &action));
+            // SAFETY: the system gives a response.
+            let (name, action, place) = unsafe { read(response) };
+            on_main(move || {
+                // A scene may have been opened for the same one.
+                let is_known = with(|notes| !name.is_empty() && notes.last == name);
+                if is_known != Some(true) {
+                    used(&name, &action, place);
+                }
+            });
             done.call(());
         }
     }
@@ -390,6 +438,14 @@ impl Center {
             let _: () = msg_send![&all, setBody: &*NSString::from_str(&new.text)];
             let _: () =
                 msg_send![&all, setCategoryIdentifier: &*NSString::from_str(&kind.to_string())];
+            if !new.place.is_empty() {
+                let info: Retained<NSObject> = msg_send_id![
+                    class!(NSDictionary),
+                    dictionaryWithObject: &*NSString::from_str(&new.place),
+                    forKey: &*NSString::from_str(PLACE)
+                ];
+                let _: () = msg_send![&all, setUserInfo: &*info];
+            }
             // It refuses less than nothing.
             let trigger: Option<Retained<AnyObject>> = left
                 .map(|left| left.as_secs_f64())

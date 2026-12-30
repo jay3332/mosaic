@@ -44,7 +44,7 @@ use std::sync::atomic::AtomicBool;
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
-use mosaic_scene::{ImageRef, Picture, Ruler, Scene};
+use mosaic_scene::{ImageRef, NamedKey, Picture, Ruler, Scene};
 use mosaic_text::FontDb;
 
 use crate::cells::Facts;
@@ -179,6 +179,8 @@ pub struct Runtime {
     rounds_left: u32,
     /// What the program has begun by itself last, for saying what doesn't come to an end.
     begun: Option<turns::Begun>,
+    /// The first thing that this round has put off.
+    is_put_off: Option<turns::PutOff>,
     /// How many passes over the views there have been.
     pass: u32,
     has_worked: bool,
@@ -204,6 +206,8 @@ pub struct Runtime {
     timers: time::Timers,
     /// What was there at once, and is given to those who wait in a later turn.
     known: VecDeque<(u64, Rc<Task>, Value)>,
+    /// Keys that the program gives its window in the next turn, and whether they repeat. They have numbers as `known`.
+    typed: VecDeque<(u64, Rc<Task>, NamedKey, bool)>,
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, open::Operation>,
 
@@ -444,6 +448,7 @@ impl Runtime {
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
             begun: None,
+            is_put_off: None,
             pass: 0,
             has_worked: false,
             ready: VecDeque::new(),
@@ -458,6 +463,7 @@ impl Runtime {
             numbers: 1,
             timers: time::Timers::default(),
             known: VecDeque::new(),
+            typed: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),
             works: BTreeMap::new(),

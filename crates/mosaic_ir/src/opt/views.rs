@@ -277,9 +277,11 @@ impl Views<'_> {
         self.direction(&mut node.attrs);
         self.carrying(&mut node.attrs, &mut node.handlers);
         self.commands(&mut node.attrs, &mut node.handlers);
+        selection(node);
         // Where nothing is below it, that is the default.
         node.attrs.retain(|attr| {
-            attr.prop != PropId::Disabled || as_bool(&attr.value.expr) != Some(false)
+            !matches!(attr.prop, PropId::Disabled | PropId::EnterSubmits)
+                || as_bool(&attr.value.expr) != Some(false)
         });
         self.rules(&mut node.attrs, &mut node.rules);
         for usage in node
@@ -335,6 +337,19 @@ impl Views<'_> {
         if self.given.is_left_to_right {
             attrs.retain(|attr| attr.prop != PropId::Direction || !self.droppable(&attr.value));
         }
+    }
+}
+
+/// Leaves out a `selection` that is always `none`, and the handler that hears of another one. So a field costs nothing more where nobody
+/// asks for it.
+fn selection(node: &mut Node) {
+    use PropId as P;
+    let is_about =
+        |prop: PropId| matches!(prop, P::SelectionStart | P::SelectionEnd | P::CaretFirst);
+    (node.attrs).retain(|attr| !is_about(attr.prop) || !is_none(&attr.value));
+    if !node.attrs.iter().any(|attr| attr.prop == P::SelectionStart) {
+        let hears = HandlerEvent::Scene(EventId::SelectionChange);
+        node.handlers.retain(|handler| handler.event != hears);
     }
 }
 

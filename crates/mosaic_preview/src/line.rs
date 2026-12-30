@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use mosaic_interp::platform::{Answer, OperationId, Platform, Request, StorageProblem};
+use mosaic_interp::platform::{Answer, OperationId, PadAxes, Platform, Request, StorageProblem};
 use mosaic_interp::tools::{Session, Setup};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Options, Str, Trap};
@@ -152,6 +152,7 @@ impl Program {
             language: show.language(&mosaic_tui::language()),
             // Whoever writes a path in a terminal means it from where they are.
             files_in: Some(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
+            shows_messages: false,
             bell: bell.clone(),
         };
         let system = place.system(&loaded.program, loaded.data, desk.clone());
@@ -235,7 +236,13 @@ impl Program {
         for wish in self.desk.wishes() {
             let runtime = self.session.runtime();
             match wish {
-                Wish::Title(..) | Wish::Close(_) | Wish::Copy(_) | Wish::Sleep(_) => {}
+                Wish::Title(..)
+                | Wish::Close(_)
+                | Wish::Copy(_)
+                | Wish::Sleep(_)
+                | Wish::Message(_)
+                | Wish::TakeBack(_)
+                | Wish::Tap(_) => {}
                 Wish::Open(url) => drop(mosaic_tui::open_url(&url)),
                 Wish::Paste(id) => runtime.finished(id, Answer::Text(None)),
                 Wish::Ask(id, request) => runtime.finished(id, world::refused(&request)),
@@ -429,6 +436,18 @@ impl Platform for AtPrompt {
 
     fn close_http(&mut self, line: i32) {
         self.system.close_http(line);
+    }
+
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        self.system.pad_axes(pad)
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        self.system.rumble(pad, strong, weak, time);
+    }
+
+    fn http_left(&mut self, line: i32) -> i32 {
+        self.system.http_left(line)
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {

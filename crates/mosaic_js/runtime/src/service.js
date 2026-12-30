@@ -1,8 +1,9 @@
 // Services of the platform. What takes time is a generator, used as `yield* send(request)`; cancelling its task stops the operation.
+import { isPng } from './bytes.js';
 import { setContext } from './env.js';
-import { isExternal } from './router.js';
+import { isExternal, isInternal } from './router.js';
 import { wait } from './task.js';
-import { fromBytes } from './text.js';
+import { fromBytes, toBytes } from './text.js';
 import { top, turn } from './tree.js';
 import { share } from './value.js';
 import { unknown } from './watch.js';
@@ -43,10 +44,14 @@ const firstBytes = async (answer, most) => {
   for (const part of parts) all.set(part.subarray(0, most - at), at), at += part.length;
   return all;
 };
+/** By the numbers of the std's `Method`. */
+export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+/** The headers of a request. A browser sends each character as one byte, and refuses others: with one for each byte of UTF-8, it sends UTF-8. */
+export const headersOf = request => [...request.$headers].map(([name, value]) => [name, String.fromCharCode(...toBytes(value))]);
 /** Sends a request of `http`, bytes for bytes. */
 export const askServer = async (request, signal) => fetch(request.$url, {
-  method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method],
-  headers: [...request.$headers],
+  method: methods[request.$method],
+  headers: headersOf(request),
   body: request.$body.length ? request.$body : undefined,
   redirect: request.$redirects ? 'follow' : 'manual',
   signal,
@@ -256,6 +261,22 @@ export function* writeClipboard(text) {
   return !done._tag;
 }
 
+/** The PNG file on the clipboard. There is none if the browser or the person says no, too. */
+export function* readPicture() {
+  const type = 'image/png', result = yield* settled((async () => {
+    const item = (await navigator.clipboard.read()).find(item => item.types.includes(type));
+    return item && new Uint8Array(await (await item.getType(type)).arrayBuffer());
+  })());
+  return result._tag ? undefined : result._0;
+}
+/** The same as `writeClipboard`, for a PNG file. */
+export function* writePicture(data) {
+  if (!isPng(data)) return false;
+  const type = 'image/png', done = yield* settled((async () => navigator.clipboard.write([new ClipboardItem({ [type]: new Blob([data], { type }) })]))());
+  if (done._tag) console.warn(`clipboard.refused: the browser didn't take the picture. It does right after a press: ${done._0.message}`);
+  return !done._tag;
+}
+
 /** Asks whether the page may show notifications, and gives the answer. */
 export function* askToNotify() {
   const pressed = navigator.userActivation?.isActive !== false, answer = yield* settled((async () => Notification.requestPermission())());
@@ -267,12 +288,52 @@ export function* showNotice(title, body) {
   const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!new Notification(title, { body }))());
   return !shown._tag && shown._0;
 }
+/**
+ * A click on a message shows the page, and the place that the message is about. `go` tells the program the place, and is `undefined` if it has none.
+ * `then` comes after it. Gives the message.
+ */
+const leads = (notice, to, go, then) => {
+  notice.onclick = () => {
+    globalThis.focus();
+    if (go && to[0] === '/' && isInternal(to)) turn(go, top._root, to);
+    then?.();
+    notice.close();
+  };
+  return notice;
+};
+/** `showNotice` for a message that leads to a place in the program. */
+export function* noticeTo(title, body, to, go) {
+  const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!leads(new Notification(title, { body }), to, go))());
+  return !shown._tag && shown._0;
+}
+/** `notifications.ask`. Pages have no buttons: only a service worker could show them. Gives -1 for a click, -2 for a message that is gone and -3 for none. */
+export function* askNotice(title, body, to, id, go) {
+  let notice, tell, isOver = false;
+  const take = () => { isOver = true, tell?.(-2) };
+  if (id) withdrawNotice(id), notices.set(id, take);
+  try {
+    const may = yield* settled((async () => await Notification.requestPermission() === 'granted')());
+    if (isOver) return -2;
+    if (may._tag || !may._0) return -3;
+    // Chrome on phones stops here: it only shows messages of a service worker.
+    notice = new Notification(title, { body, tag: id });
+    return yield wait(done => {
+      tell = done;
+      leads(notice, to, go, () => done(-1)).onclose = () => done(-2);
+    });
+  } catch { return -3 } finally {
+    notice?.close();
+    if (notices.get(id) === take) notices.delete(id);
+  }
+}
 /** Messages for later and those that were shown, by their names: a function for each that takes it back. */
 const notices = new Map;
 /** `notifications.withdraw` */
 export const withdrawNotice = id => { notices.get(id)?.(), notices.delete(id) };
 /** `notifications.schedule`, as long as the page is open. `at` is in ms since 1970. Cases of the std's `Scheduled`: 1 while_running, 2 refused */
-export function* planNotice(title, body, at, id) {
+export function* planNotice(title, body, at, id
+  , to, go   //?LEADS
+) {
   let timer, shown, isOver = false;
   withdrawNotice(id), notices.set(id, () => { isOver = true, clearTimeout(timer), shown?.close() });
   const may = yield* settled((async () => await Notification.requestPermission() === 'granted')());
@@ -285,6 +346,7 @@ export function* planNotice(title, body, at, id) {
     // Browsers have no longer timers than 24 days, and a computer may sleep.
     if (left > 0) return timer = setTimeout(look, Math.min(left, 60000));
     try { shown = new Notification(title, { body, tag: id }) } catch { return false }
+    leads(shown, to, go);   //?LEADS
     return true;
   };
   return look() ? 1 : (notices.delete(id), 2);
@@ -369,8 +431,58 @@ export const byPlace = (a, b) => {
 };
 /** `window` */
 export const openUrl = url => { if (isExternal(url)) open(url, '_blank', 'noopener') };
+/** `haptics.tap`, with the number of a case of `Tap`: ms, with pauses in between. A browser only does it once somebody has touched the page, and complains before. */
+export const tapDevice = tap => {
+  if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]][tap]);
+};
+/**
+ * `speech.utter`, with a case of `Spoken`: 0 done, 1 unsupported, 2 refused, 3 no_voice, 4 failed. Browsers end long texts early, so they get single sentences,
+ * and not every browser tells the end.
+ */
+export function* readAloud(text, language) {
+  const voices = globalThis.speechSynthesis;
+  if (!voices) return 1;
+  const how = navigator.userActivation?.hasBeenActive === false ? 2 : yield wait(done => {
+    const said = [], main = tag => tag.split(/[-_]/)[0].toLowerCase().replace(/^no$/, 'nb'),
+      fits = voice => 2 * (voice.lang.replace('_', '-').toLowerCase() === language.toLowerCase()) + voice.default,
+      stop = () => { isOver = true, clearInterval(clock), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel() },
+      end = how => { isOver || (stop(), done(how)) },
+      begin = () => {
+        const all = voices.getVoices();
+        // Some browsers only load them when somebody asks.
+        if (said.length || !all.length && !seconds) return;
+        const voice = all.filter(voice => main(voice.lang) === main(language)).sort((a, b) => fits(b) - fits(a))[0];
+        if (all.length && !voice) return end(3);
+        for (const { segment } of Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(text) : [{ segment: text }]) {
+          const one = new SpeechSynthesisUtterance(segment);
+          one.lang = voice?.lang ?? language, one.voice = voice ?? null;
+          one.onstart = () => { hasBegun = true };
+          one.onend = () => { one === said.at(-1) && end(0) };
+          one.onerror = ({ error }) => end({ 'not-allowed': 2, 'language-unavailable': 3, 'voice-unavailable': 3, canceled: 0, interrupted: 0 }[error] ?? 4);
+          said.push(one);
+        }
+        for (const one of said) voices.speak(one);
+      };
+    let isOver = false, hasBegun = false, seconds = 0;
+    const clock = setInterval(() => {
+      seconds++;
+      said.length ? (hasBegun ? voices.speaking || voices.pending : seconds <= 10) || end(hasBegun ? 0 : 4) : begin();
+    }, 1000);
+    // In a turn of its own, because it may be over at once.
+    voices.addEventListener('voiceschanged', begin), queueMicrotask(() => isOver || begin());
+    return stop;
+  });
+  if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");
+  return how;
+}
 /** Goes on in a turn after this one. */
 export function* nextTurn() { yield wait(queueMicrotask) }
+/** `vault` of the library's `secrets`: whatever a page can read, every script in it can, so there is no place. By the numbers of its `What`, 3 is unsupported. */
+export function* noVault() {
+  console.warn('secrets.unsupported: a page has no place that only it can read, so nothing is kept. Let the server answer with a cookie that has `HttpOnly`');   //?DEV
+  yield* nextTurn();
+  return { $what: 3, $text: '' };
+}
 /** Tasks that wait with `window.closing()`. In a page they never go on: the browser asks the person, in its own words, as long as there is one. */
 export const staying = new Set;
 export const askBefore = e => { e.preventDefault(), e.returnValue = true };

@@ -226,6 +226,9 @@ fn gives(name: &str) -> Option<Gives> {
         | "json.decode"
         | "storage.get"
         | "string.from_bytes"
+        | "vault.get"
+        | "vault.remove"
+        | "vault.set"
         | "wire.open"
         | "wire.receive" => Gives::Any,
         _ => return None,
@@ -718,6 +721,8 @@ impl Visitor for Look<'_> {
             | NodeKind::Lamp
             | NodeKind::Pin
             | NodeKind::Backdrop
+            | NodeKind::Figure
+            | NodeKind::Limb
             | NodeKind::Custom => {}
         }
         walk_node(self, block, node);
@@ -813,6 +818,7 @@ mod tests {
         "Instant",
         "List",
         "Map",
+        "MessageAnswer",
         "NotAwake",
         "Ratio",
         "Rect",
@@ -821,6 +827,7 @@ mod tests {
         "Set",
         "ShareResult",
         "Size",
+        "Spoken",
         "StorageProblem",
         "TextSize",
         "Theme",

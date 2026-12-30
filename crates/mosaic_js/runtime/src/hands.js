@@ -10,16 +10,20 @@ import { placeNodes } from './block.js';
 import { carryAlong, carrying } from './carry.js';
 import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
+import { canScroll, isDisabled, isLink, isMirrored, isNews, nearest, isApple, press } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
+import { selectIn } from './field.js';
+import { pressForPad } from './gamepad.js';
 import { frontLayers, placeLayers, placing } from './layer.js';
 import { lookOver, setFull, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
+import { isInternal } from './router.js';
 import { titleIn } from './service.js';
 
-/** `_view`: the window that a test looks at. `_over`: what the mouse is on. `_time`: how much time has passed, in ms. */
-export const hands = { _view: undefined, _over: undefined, _time: 0 };
+/** `_view`: the window that a test looks at. `_over`: what the mouse is on, and `_at` where it is. `_looks`, `_left`: see `isNews`. `_time`: how much time has
+ * passed, in ms. */
+export const hands = { _view: undefined, _over: undefined, _at: undefined, _looks: 0, _left: undefined, _time: 0 };
 
 /** Names of the std's `Role`, by number. */
 export const ROLES = [
@@ -43,6 +47,16 @@ export const TAGS = {
 /** Those whose name is the text in them. */
 export const NAMED = 'text heading link button checkbox switch radio option tab menu_item tree_item cell column_header'.split(' ');
 
+/** What has changed in the page since everything was at rest: only then is there something to do in a frame without motion. */
+export const mutations = { _seen: undefined, _some: false };
+export const hasChanged = () => {
+  if (!mutations._seen) {
+    mutations._seen = new MutationObserver(() => { mutations._some = true });
+    mutations._seen.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    return true;
+  }
+  return mutations._seen.takeRecords().length > 0 || mutations._some;
+};
 /** Lets the program go on until nothing is left to do, also with what a browser tells it after a frame. */
 export const rest = () => {
   for (let round = 0, old; ; round++) {
@@ -50,6 +64,7 @@ export const rest = () => {
     if (stopped._by) throw stopped._by;
     untilIdle();
     if (endWaits()) untilIdle();
+    document.dispatchEvent(new Event('selectionchange'));
     playNow();
     holdMotion();
     const all = [...document.body.querySelectorAll('*')], measured = all.filter(el => observed._of.has(el)),
@@ -67,7 +82,12 @@ export const rest = () => {
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
     if (sizes === old && !isMoved
       && !now._first.length                                                                                         //?AFTER
-    ) return document.activeElement === document.body || tabGoesOnAt(document.activeElement);
+      && !lookUnderMouse()
+    ) {
+      hasChanged();
+      mutations._some = false;
+      return document.activeElement === document.body || tabGoesOnAt(document.activeElement);
+    }
     old = sizes;
     if (round === 100) stop('turn.endless', 'the program needs one frame after the other, without an end');
   }
@@ -225,7 +245,7 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
     fillWindow(view);
   });
   inside._moves = usual;
-  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves || !nextWait()) rest() }, _next: nextWait };
+  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves || !nextWait() || hasChanged()) rest() }, _next: nextWait };
   waits._after = viewWaits;
   followMedia();
   rest();
@@ -537,13 +557,26 @@ export const dispatch = (target, Kind, type, more) => {
 export const mouse = (type, [x, y, target], more) => dispatch(target, globalThis.PointerEvent, type, {
   clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...more,
 });
-export const moveTo = (at, more) => {
+export const goOnto = at => {
   const old = hands._over, target = at[2];
-  hands._over = target;
-  if (old !== target) {
-    if (old?.isConnected) mouse('pointerout', [at[0], at[1], old], { relatedTarget: target });
-    mouse('pointerover', at, { relatedTarget: old?.isConnected ? old : null });
-  }
+  hands._over = target, hands._at = at;
+  if (old === target) return false;
+  if (old?.isConnected) mouse('pointerout', [at[0], at[1], old], { relatedTarget: target });
+  mouse('pointerover', at, { relatedTarget: old?.isConnected ? old : null });
+  return true;
+};
+/**
+ * After a frame: views may have moved under a mouse that stays where it is, for which `lookUnder` waits for a frame of the browser. While a press is claimed,
+ * the mouse belongs to that view. True if it is on something else.
+ */
+export const lookUnderMouse = () => {
+  if (!hands._at || press._of.get(1)?._owner) return false;
+  const [x, y] = hands._at, el = document.elementFromPoint ? document.elementFromPoint(x, y) : document.elementNearPoint(x, y);
+  return !!el && isNews(hands, el, hands._over) && goOnto([x, y, el]);
+};
+export const moveTo = (at, more) => {
+  hands._looks = 0, hands._left = undefined;
+  goOnto(at);
   mouse('pointermove', at, { button: -1, ...more });
   rest();
 };
@@ -792,6 +825,23 @@ export const nextFromPlace = list => {
   const found = list.slice(first).findIndex(isAfter);
   return found < 0 ? list.length : first + found;
 };
+/** `view.paste(items)`: Ctrl+V while they are on the clipboard. A text that no handler has used goes into the field that has the focus. */
+export const pasteItems = (view, items) => {
+  using(view);
+  rest();
+  const el = document.activeElement || document.body, e = new Event('paste', { bubbles: true, cancelable: true, composed: true });
+  e._items = items;
+  const text = items.some(item => item._tag === 1) ? '' : items.filter(item => !item._tag).map(item => item._0).join('');
+  if (el.dispatchEvent(e) && text && isField(el)) afterKey(el, 0, text, {});
+  rest();
+};
+/** `pad_port.type`, in the window that the test looks at. */
+export function* testPadKey(key, repeated) {
+  return yield wait(done => finish(() => {
+    const front = frontLayers();
+    done(pressForPad(key, repeated, front[0] ? front : [hands._view._el]));
+  }));
+}
 export const pressKey = (view, key, held) => {
   using(view);
   strike(key, key === 3 ? ' ' : '', held);
@@ -818,6 +868,39 @@ export const pressText = (view, text, held) => {
 export const typeText = (view, text) => {
   using(view);
   for (const c of graphemes(text)) strike(...keyFor(c));
+};
+/** Selects in the field with the focus. The caret is at the second place. */
+export const selectText = (view, start, end) => {
+  using(view);
+  const el = document.activeElement;
+  if (isField(el)) selectIn(el, Math.min(start, end), Math.max(start, end), end < start);
+  rest();
+};
+/** Shows a text in the field with the focus as an input method does, in place of what it composed before. `_word` is where that begins, its length and what it stands for. */
+export const composeText = (view, text) => {
+  if (!text) return finishText(view, text);
+  using(view);
+  composeIn(document.activeElement, text);
+  rest();
+};
+/** What is composed becomes this. Without a text, what it stood for is there again. */
+export const finishText = (view, text) => {
+  using(view);
+  const el = document.activeElement;
+  if (!isField(el) || !text && !el._word) return;
+  composeIn(el, text || el._word[2]);
+  if (!text) el.setSelectionRange(el._word[0], el._word[0] + el._word[1]);
+  el._word = undefined;
+  dispatch(el, globalThis.CompositionEvent, 'compositionend', { data: text });
+  rest();
+};
+const composeIn = (el, text) => {
+  if (!isField(el) || el.readOnly || el.disabled) return;
+  const { value, selectionStart: start, selectionEnd: end } = el, word = el._word ||= [start, end - start, value.slice(start, end)], [from, length] = word;
+  el.value = value.slice(0, from) + text + value.slice(from + length);
+  word[1] = text.length;
+  el.setSelectionRange(from + text.length, from + text.length);
+  dispatch(el, globalThis.InputEvent, 'input', { inputType: 'insertCompositionText', data: text, isComposing: true });
 };
 /** Replaces what is in the text field that a view is, or the only one in it. */
 export const typeInto = (el, text) => {
@@ -857,6 +940,16 @@ export const openAddress = (view, address, schemes, go) => {
   turn(go, view._root, '/' + place);
   rest();
   return true;
+};
+/** `notifications.answer(.opened)`, for a message that leads to this place: the window that was opened last shows it. */
+export const leadTo = (to, go) => {
+  if (!hands._view || !go || to[0] !== '/' || !isInternal(to)) return;
+  const view = [...document.body.children].findLast(el => el._shows)._shows, show = () => turn(go, view._root, to);
+  if (now._busy) return show();
+  using(view);
+  rest();
+  show();
+  rest();
 };
 /** `view.open_files(paths)`: the system opens files with the program. */
 export const openPaths = (view, paths, go) => {

@@ -135,6 +135,125 @@ export component App {
 
 `watch` is for things *outside* of the program's own values: keeping, sending, playing a sound. If you want to use it to set another state, a `computed` is almost always better.
 
+## Secrets
+
+`storage` is a plain file, and every program of the same person can read it. A token that a server has given to somebody who has signed in belongs where the system keeps its own passwords. That is what `secrets` is for:
+
+```mosaic
+import std.secrets.{SecretError, secrets}
+
+service account {
+  consume secrets
+  state token: string? = none
+  state problem: SecretError? = none
+
+  async func start() {
+    match await secrets.get("token") {
+      case ok(found) => token = found
+      case error(why) => problem = why
+    }
+  }
+
+  async func signed_in(new: string) {
+    token = new
+    if let .error(why) = await secrets.set("token", new) { problem = why }
+  }
+
+  async func sign_out() {
+    token = none
+    let _ = await secrets.remove("token")
+  }
+}
+
+export component App {
+  consume account
+  mount { await account.start() }
+  Column(pad: space.xl, gap: space.md) {
+    if account.token == none {
+      Button("Sign in", on click => account.signed_in("a token of the server"))
+    } else {
+      Text("You are signed in.")
+      Button("Sign out", on click => account.sign_out())
+    }
+    if account.problem != none { Text("You will have to sign in again next time.") }
+  }
+}
+```
+
+- `get`, `set` and `remove` wait, because the system may ask the person first. All three can fail. `.unsupported` says that there is no safe place, `.locked` that somebody has to unlock it, and `.refused` that the person said no. `.failed(message)` is anything else.
+- **Nothing is written elsewhere** when it fails, and the old text is still there. So say that people have to sign in again next time, as above.
+- It is the keychain on macOS and iOS, the keystore on Android, the keyring of the desktop on Linux, and a file on Windows that only this person can decrypt. On Windows and Linux, other programs of the same person can still get at it. It is safe from other people, and from whoever finds the disk.
+- **A page has no such place**, because every script in it can read whatever the page can. There it is always `.unsupported`. Let your server answer the sign-in with a cookie that has `HttpOnly`, `Secure` and `SameSite`: the browser sends it along, and no script sees it.
+- `mosaic try`, `mosaic why`, `print` and the message of a program that stops show `•••` in its place, also inside of another text such as `"Bearer $token"`. That holds from four characters on, and for shorter ones only where they stand alone. What you compute from it isn't hidden.
+- Names aren't secret, so no address of a person belongs into one. For bytes there is `data.base64()`.
+
+In a test, it is empty and works. `TestSecrets(fails: .unsupported)` of `std.test` is a computer without a place for secrets.
+
+## Take it back
+
+`History<T>` is a value that can go back to what it was. Call `step()` before a change, and `undo()` brings back what was there:
+
+```mosaic
+struct Item {
+  name: string
+  is_done: bool = false
+}
+
+export component Shopping {
+  state items: History<List<Item>> = History([Item("Bread"), Item("Milk"), Item("Apples")])
+  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !items.can_undo, run: () => items.undo())
+  computed redo = Command(
+    "Redo",
+    keys: Shortcut("z", shift: true),
+    more_keys: [Shortcut("y")],
+    disabled: !items.can_redo,
+    run: () => items.redo(),
+  )
+
+  func set_done(at: int, is_done: bool) {
+    items.step()
+    items.value[at].is_done = is_done
+  }
+
+  func clear_done() {
+    items.step()
+    items.value.remove_where(item => item.is_done)
+  }
+
+  Column(pad: space.xl, gap: space.lg, commands: [undo, redo]) {
+    for (i, item) in items.value.enumerated() key item.name {
+      Checkbox(label: item.name, value: item.is_done, on change(v) => set_done(i, v))
+    }
+    Row(gap: space.sm) {
+      Button(command: undo)
+      Button(command: redo)
+      Button(disabled: !items.value.any(item => item.is_done), on click => clear_done()) {
+        "Remove what is done"
+      }
+    }
+  }
+}
+
+test "what was removed comes back" {
+  let view = render Shopping()
+  view.find(.checkbox, "Milk").click()
+  view.find(.button, "Remove what is done").click()
+  expect !view.has(.checkbox, "Milk")
+  view.shortcut("z")
+  expect view.find(.checkbox, "Milk").checked == true
+  view.shortcut("z")
+  expect view.find(.checkbox, "Milk").checked == false
+  expect view.find(.button, "Undo").disabled
+}
+```
+
+- **One step is what a person sees as one change.** "Remove what is done" is one, however many things go. For something that is dragged, call `step()` when it begins, and not for each movement.
+- **What is in one history goes back together.** Leave out what nobody wants to undo, such as which page is open or what is selected.
+- A new change ends what could be redone.
+- To know whether something has to be saved, compare: `items.value != saved`. After an undo back to the saved state, there is nothing to save any more.
+- It keeps 200 steps. They cost little memory, because only what has changed is there twice.
+- A `TextField` has an undo of its own, and Ctrl+Z in it goes to that one first. For a text that your program edits itself, `History<EditedText>` makes one step of each word: `text.step(more, over)`, then `text.value.write(more, over)`.
+
 ## Services that come with Mosaic
 
 | Service | For |
@@ -143,17 +262,24 @@ export component App {
 | `random` | Chance, and names for new things |
 | `http` | Talking to servers |
 | `storage`, `files` | Keeping things |
+| `secrets`, from `std.secrets` | Keeping a [token](#secrets), where the system keeps its own |
 | `clipboard`, `share`, `notifications` | What their names say |
 | `router`, `window`, `focus` | Where in the program you are |
 | `system`, `log` | On what it runs; notes for you |
 | `socket`, from `std.sockets` | A server that [stays connected](11-async.md#stay-connected) |
 | `location`, from `std.location` | [Where the device is](11-async.md#where-the-device-is) |
+| `haptics`, from `std.haptics` | [A tap that a finger feels](09-input.md#a-tap-that-is-felt) |
+| `speech`, from `std.speech` | [Reading a text aloud](11-async.md#read-a-text-aloud) |
+| `gamepad`, from `std.gamepad` | [Gamepads](09-input.md#gamepad), in games and on televisions |
 | `cli`, from `std.cli` | The words, the input and the output of a [program for the command line](21-command-line.md) |
 
 Some of these can fail, and say so:
 
 - `await clipboard.write_text(text)` is `false` when the text isn't in the clipboard afterwards. Browsers allow it only right after a press, so don't wait for something else before it. Say "Copied" only when it is `true`.
-- `await notifications.ask()` asks the person for permission and is `true` when the program has it. Call it first in the handler of the button that turns messages on, because a browser doesn't ask at any other time.
+- `await clipboard.write_picture(data)` does the same with the bytes of a PNG file, and `await clipboard.read_picture()` gives those of the picture that was copied last, or `none`. For Ctrl+V and Command+V there is `on paste(items)`, for which no browser asks the person. A text goes into the field that has the focus, and a picture comes as `case picture(data)`. The cells of a spreadsheet bring both, a text and a picture of themselves, and count as a text: a button with `read_picture()` gets the picture then. The bytes come from another program and can be anything, so read them with `image.decode(data)`, which says what is wrong with them.
+- `await notifications.request()` asks the person for permission and is `true` when the program has it. Call it first in the handler of the button that turns messages on, because a browser doesn't ask at any other time.
+- `await notifications.show("Ann", text: "Hello!", to: "/chats/7")` shows a message, and is `false` when nobody sees it. A click on it brings your program to the front and opens the [page](12-screens.md) in `to`, without any code for that.
+- `await notifications.ask("Tea is ready", buttons: ["5 more minutes"], to: "/timers")` shows one with up to three buttons, and waits for the answer: `.button(0)` for the first button, `.opened` for a click on the message, `.closed` when it is gone, `.refused` when nobody sees it. Some systems show no buttons, so the page in `to` should have the same choice.
 - `await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea")` shows a message later, and `notifications.withdraw("tea")` takes it back. The answer comes at once and says who will do it: `.by_system`, also if your program has ended by then; `.while_running`, so tell people to leave it open; or `.refused`. Phones, Windows and installed programs on a Mac have something for it. On Linux, in browsers and in terminals the program has to run.
 - `storage.problem` is `none` as long as everything can be kept. `if storage.problem != none { Text("Your changes can't be saved on this device.") }` in a view appears and goes by itself.
 

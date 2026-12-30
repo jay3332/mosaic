@@ -24,7 +24,7 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_syntax` | Lexer, parser, tree, formatter | base |
 | `mosaic_ir` | IR, `mono`, `opt`, printer, validator | base, abi |
 | `mosaic_package` | Packages from folders and repositories, versions, `mosaic.lock`, changes of `mosaic.toml` | base, syntax |
-| `mosaic_check` | Names, types, effects, style flattening, dependencies → IR | base, abi, syntax, ir, package, solver |
+| `mosaic_check` | Names, types, effects, style flattening, dependencies → IR | base, abi, syntax, ir, package, solver; 3d without its painter for cards, to read models |
 | `mosaic_solver` | Linear arithmetic decision procedure with models | nothing |
 | `mosaic_prove` | Specs → goals, counterexamples, fixes, state graph, refinement obligations | syntax (tokens, for fixes), ir, layout, interp, solver |
 | `mosaic_layout` | The layout model | abi |
@@ -40,12 +40,15 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_live` | What a running program and a tool say to each other, how they find each other, and who may | base, abi |
 | `mosaic_locale` | Numbers, dates, plural, lists and units as people write them in 118 languages, in Rust and JavaScript | nothing |
 | `mosaic_scene` | Retained tree, style, layout and paint scheduling, animation, hit testing, focus, accessibility tree | abi, layout, text, paint |
-| `mosaic_interp` | Runs IR on a scene | ir, scene |
+| `mosaic_secrets` | Small texts that the system keeps for a program, and taking them out of what others read | base |
+| `mosaic_interp` | Runs IR on a scene | ir, scene, secrets |
 | `mosaic_tui` | Scene → terminal cells, terminal input | scene |
 | `mosaic_shell` | Windows, input, clipboard, GPU presentation per platform | scene |
 | `mosaic_bundle` | Packages for every system. Contains the Java files of `mosaic_shell/android` | image |
 | `mosaic_rt` | C ABI over scene and shell, strings, lists, tasks, services | scene, shell, tui |
 | `mosaic_c` | IR → C, building with the system compiler | ir |
+| `mosaic_low` | IR → a low form with every owner and check written out, for machine code without C | ir, c, locale |
+| `mosaic_cranelift` | The low form → machine code in memory, or a program for the command line, with Cranelift. Only in `mosaic` with the feature `quick` | low, `cranelift-*` |
 | `mosaic_js` | IR → JavaScript, HTML, CSS | ir |
 | `mosaic_watch` | The system tells when files change: inotify, FSEvents, `ReadDirectoryChangesW` | nothing |
 | `mosaic_tools` | What the commands do: render, tree, try, test, build, bind, docs, diff, why, explore, bench | all of the above |

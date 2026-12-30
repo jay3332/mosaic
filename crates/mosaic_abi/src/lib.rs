@@ -13,7 +13,7 @@ mod space;
 pub use address::Address;
 pub use day::Day;
 pub use location::{NoLocation, Place};
-pub use space::{Around, Between, Kept, Met, Pixels, Shot, Space, Spot, Take};
+pub use space::{Around, Between, File, Kept, Met, Pixels, Shot, Space, Spot, Take};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {
@@ -86,6 +86,10 @@ named_enum! {
         Pin = "Pin",
         /// Flat views as large as a scene, behind all things in it.
         Backdrop = "Backdrop",
+        /// A model from a file, with things in it.
+        Figure = "Figure",
+        /// A part of the model that it is in, with what the file has in it.
+        Limb = "Limb",
     }
 }
 
@@ -95,7 +99,13 @@ impl NodeKind {
     pub const fn is_thing(self) -> bool {
         matches!(
             self,
-            Self::Group | Self::Mesh | Self::Lamp | Self::Pin | Self::Backdrop
+            Self::Group
+                | Self::Mesh
+                | Self::Lamp
+                | Self::Pin
+                | Self::Backdrop
+                | Self::Figure
+                | Self::Limb
         )
     }
 
@@ -523,7 +533,7 @@ props! {
     Environment = "environment": Numbers, Paint, animatable;
     /// Which light a lamp gives. Its color is that of its material.
     Beam = "beam": Numbers, Paint, animatable;
-    /// What lies on a mesh, multiplied with the color of its material.
+    /// What lies on a mesh, multiplied with the color of its material. For a figure, the file of the model.
     Picture = "picture": Image, Paint;
     /// The `id` of the thing that the camera goes along with. Its middle counts from there.
     Follow = "follow": Str, Paint;
@@ -531,6 +541,28 @@ props! {
     WheelZooms = "wheel_zooms": Enum, Meaning;
     /// Whether a pin is shown also if something hides its place.
     InFront = "in_front": Numbers, Paint;
+    // Names in these are lists of letters: how many, and the code of each.
+    /// The box around a model while nothing in it moves: the corner with the smallest places, and the other one.
+    Room = "room": Numbers, Paint;
+    /// The clip of a model that runs again and again: how much of it there is, and its name. Without letters none runs.
+    Playing = "playing": Numbers, Paint, animatable;
+    /// The clips that stand still, each with its name and the moment, from 0 to 1.
+    Poses = "poses": Numbers, Paint, animatable;
+    /// The materials of a model that have another color, each with its name.
+    Tints = "tints": Numbers, Paint, animatable;
+    /// The materials of a model that are others, each with its name.
+    Materials = "materials": Numbers, Paint, animatable;
+    /// What the file calls the part of a model.
+    Called = "called": Numbers, Paint;
+    // TextInput
+    /// Where what is selected begins, in characters. Unset, the field keeps the selection itself.
+    SelectionStart = "selection_start": I32, Meaning;
+    /// And where it ends.
+    SelectionEnd = "selection_end": I32, Meaning;
+    /// The caret is at its start.
+    CaretFirst = "caret_first": Bool, Meaning;
+    /// Enter submits a field with many lines, and Shift with Enter begins a new one.
+    EnterSubmits = "enter_submits": Bool, Meaning;
 }
 
 impl PropId {
@@ -548,7 +580,8 @@ impl PropId {
             | Self::Tilt
             | Self::Roll
             | Self::Middle
-            | Self::Distance => Part::Place,
+            | Self::Distance
+            | Self::Poses => Part::Place,
             Self::Width
             | Self::Height
             | Self::MinWidth
@@ -579,10 +612,44 @@ impl PropId {
             | Self::Shadow
             | Self::Color
             | Self::Material
+            | Self::Tints
+            | Self::Materials
             | Self::Environment => Part::Color,
-            Self::Opacity | Self::Blur | Self::BackdropBlur => Part::Opacity,
+            Self::Opacity | Self::Blur | Self::BackdropBlur | Self::Playing => Part::Opacity,
             _ => return None,
         })
+    }
+}
+
+named_enum! {
+    /// What a tap of the device says: `std/core/haptics.mos`.
+    pub enum Tap {
+        /// Another value is chosen.
+        Selection = "selection",
+        /// Something has met something.
+        Impact = "impact",
+        /// It has worked.
+        Success = "success",
+        /// It has worked, but somebody should look.
+        Warning = "warning",
+        /// It hasn't worked.
+        Error = "error",
+    }
+}
+
+named_enum! {
+    /// What became of a text that was to be read aloud: `Spoken` in `std/core/speech.mos`.
+    pub enum Spoken {
+        /// It was read to its end.
+        Done = "done",
+        /// Nothing here can speak.
+        Unsupported = "unsupported",
+        /// The system doesn't want to.
+        Refused = "refused",
+        /// There is no voice for the language.
+        NoVoice = "no_voice",
+        /// Something else is wrong.
+        Failed = "failed",
     }
 }
 
@@ -649,6 +716,10 @@ named_enum! {
         Measure = "measure",
         /// The wheel wants to come closer to what a scene shows, or go away from it.
         WheelZoom = "wheel_zoom",
+        /// Something else is selected in a text field, or its caret is elsewhere. Typing tells it together with [`Self::Change`].
+        SelectionChange = "selection_change",
+        /// Files, a picture or a text were pasted.
+        Paste = "paste",
     }
 }
 
@@ -958,6 +1029,8 @@ named_enum! {
         WindowTopStart = "window_top_start",
         /// Bottom start corner of the window.
         WindowBottomStart = "window_bottom_start",
+        /// Below the line with the caret of the text field that has the focus. Without one, like [`Self::Below`].
+        Caret = "caret",
     }
 }
 

@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use mosaic_base::Idx;
 use mosaic_ir::locale::Directions;
+use mosaic_ir::outside::has_messages_with_places;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Optimize, Program, ServiceId,
@@ -138,10 +139,10 @@ const FOCUS: &str = "color.focus";
 const ALL: [&str; 7] = [ENTER, EXIT, SETTLE, SURFACE, COLOR, FONT, FOCUS];
 
 /// The tokens that the library uses by itself.
-pub(super) fn tokens(program: &Program) -> Vec<TokenId> {
+pub(super) fn tokens(program: &Program) -> Vec<(TokenId, bool)> {
     (program.tokens.iter_enumerated())
         .filter(|(_, token)| ALL.contains(&token.name.as_str()))
-        .map(|(id, _)| id)
+        .map(|(id, _)| (id, false))
         .collect()
 }
 
@@ -314,9 +315,17 @@ impl<'c, 'p> Views<'c, 'p> {
                 "void mcu_run(int width, int height);\n\
                  void mcu_run(int width, int height) { mos_main(&app, width, (char **)(intptr_t)height); }\n",
             ),
-            None => out.push(&format!(
-                "int main(int argc, char **argv) {{ return {main}, argc, argv); }}\n"
-            )),
+            None => {
+                let has_places = !has_tests && !is_command && has_messages_with_places(program);
+                let listen = if has_places {
+                    "mos_notifications_listen(); "
+                } else {
+                    ""
+                };
+                out.push(&format!(
+                    "int main(int argc, char **argv) {{ {listen}return {main}, argc, argv); }}\n"
+                ));
+            }
         }
     }
 

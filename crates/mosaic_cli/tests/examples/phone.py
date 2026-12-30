@@ -16,7 +16,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 # With what a screen reader finds in it.
-PROGRAMS = [("todo", ROOT / "examples/todo.mos", "New item"), ("album", ROOT / "examples/album.mos", None)]
+PROGRAMS = [
+    ("todo", ROOT / "examples/todo.mos", "New item"),
+    ("album", ROOT / "examples/album.mos", None),
+    ("secrets", Path(__file__).parent / "secrets.mos", "All secrets are fine"),
+]
 
 
 def run(*command, **more):
@@ -44,19 +48,21 @@ def on_ios(name, _, out, pictures):
     run("xcrun", "simctl", "bootstatus", device, "-b")
     project = next(out.glob("*/*.xcodeproj"))
     made = out.parent / f"{name}-app"
-    settings = [f"SYMROOT={made}", "CODE_SIGNING_ALLOWED=NO"]
+    # The keychain of the simulator is only there for an app that is signed, if only by this computer.
+    signed = ["CODE_SIGN_STYLE=Manual", "CODE_SIGN_IDENTITY=-"] if name == "secrets" else ["CODE_SIGNING_ALLOWED=NO"]
     # As the store wants it, and for the simulator.
     for sdk in ("iphoneos", "iphonesimulator"):
-        run("xcodebuild", "-quiet", "-project", project, "-alltargets", "-configuration", "Release", "-sdk", sdk, *settings)
+        run("xcodebuild", "-quiet", "-project", project, "-alltargets", "-configuration", "Release", "-sdk", sdk, f"SYMROOT={made}", *(signed if sdk == "iphonesimulator" else ["CODE_SIGNING_ALLOWED=NO"]))
     app = next(made.glob("Release-iphonesimulator/*.app"))
     id = run("plutil", "-extract", "CFBundleIdentifier", "raw", app / "Info.plist").decode().strip()
     run("xcrun", "simctl", "install", device, app)
-    run("xcrun", "simctl", "launch", device, id)
+    said = pictures / f"ios-{name}.log"
+    run("xcrun", "simctl", "launch", f"--stderr={said}", device, id)
     time.sleep(8)
     run("xcrun", "simctl", "io", device, "screenshot", pictures / f"ios-{name}.png")
     there = run("xcrun", "simctl", "spawn", device, "launchctl", "list").decode()
     if f"UIKitApplication:{id}[" not in there:
-        sys.exit(f"{name} has ended by itself")
+        sys.exit(f"{name} has ended by itself\n{said.read_text() if said.exists() else ''}")
     run("xcrun", "simctl", "terminate", device, id)
 
 

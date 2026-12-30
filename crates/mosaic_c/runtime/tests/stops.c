@@ -39,6 +39,11 @@ static bool sleepy(mos_inst *i) { // makes a task ready in each round
   if (++runs <= 100) mos_changed(i, 0, 0);
   return runs <= 100;
 }
+static void missing(mos_inst *i, void *now) { MOS_UNUSED(i), MOS_UNUSED(now), (void)mos_index(3, (uint32_t)zero + 2, MOS_AT(1, 79)); }
+static bool misses(mos_inst *i) { // what it looks at has no value, in each round
+  if (mos_has_value(i, missing, NULL)) return true;
+  return mos_put_off(i, missing), false;
+}
 static void settle(const mos_kind *kind, uint32_t cells) {
   mos_inst *i = mos_frame_new(kind, MOS_FRAME_INST, NULL, 0, 0);
   mos_changed(i, cells, 0);
@@ -127,6 +132,11 @@ static void stop_with(int number) {
     }
     case 43: {
       static const mos_kind kind = {.size = sizeof(mos_inst), .watch = often, .fetch = loads};
+      settle(&kind, 1);
+      break;
+    }
+    case 44: {
+      static const mos_kind kind = {.size = sizeof(mos_inst), .watch = misses};
       settle(&kind, 1);
       break;
     }

@@ -40,10 +40,10 @@ async func main(args: List<string>) -> int needs { cli, socket, clock } {
   }
   let start = clock.now()
   socket.send("drop")
-  // It connects again after 0.5 to 1 s, and says hello again.
+  // It connects again after 0.5 to 1 s, and says hello again. After so many messages, Windows sees only 5 s later that the server is gone.
   cli.print(await socket.next() ?? "over")
   let pause = clock.now() - start
-  cli.print("${pause >= 500ms && pause < 5s}")
+  cli.print(if pause >= 500ms && pause < 20s { "true" } else { "after ${pause / 1ms} ms" })
   socket.send("count")
   cli.print(await socket.next() ?? "over")
   if (await cli.input()).starts_with("leave") { return 0 }

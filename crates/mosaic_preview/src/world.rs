@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use mosaic_interp::platform::{Answer, Located, NoLocation, NotAwake, Request, Sharing};
+use mosaic_interp::platform::{
+    Answer, FileFailure, Located, NoLocation, NotAwake, Request, Sharing,
+};
 use mosaic_interp::{Code, Str};
 use mosaic_ir::Program;
 use mosaic_tools::run::system::{Around, Desk, System};
@@ -20,6 +22,8 @@ pub struct Place {
     pub language: String,
     /// Where the paths of files begin, if not in the folder of the program.
     pub files_in: Option<PathBuf>,
+    /// Whether whoever shows the program shows its messages, too.
+    pub shows_messages: bool,
     /// Rings when something has finished.
     pub bell: Bell,
 }
@@ -36,6 +40,7 @@ impl Place {
             files_in: self.files_in.clone(),
             // The time of a session begins with it.
             ago: 0.0,
+            shows_messages: self.shows_messages,
             wake: Arc::new(move || ring(&bell)),
         };
         System::new(around, program, desk)
@@ -69,6 +74,7 @@ pub fn refused(request: &Request) -> Answer {
             tell::note("A program in a terminal can't ask where to save.");
             Answer::Agreed(false)
         }
+        Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
         Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
         Request::Foreign { function, .. } => {
             Answer::Foreign(Err(function.missing(Code::Unsupported)))

@@ -154,9 +154,21 @@ static const struct {
     {"follow", KIND_STR},
     {"wheel_zooms", KIND_ENUM},
     {"in_front", KIND_NUMBERS},
+    {"room", KIND_NUMBERS},
+    {"playing", KIND_NUMBERS},
+    {"poses", KIND_NUMBERS},
+    {"tints", KIND_NUMBERS},
+    {"materials", KIND_NUMBERS},
+    {"called", KIND_NUMBERS},
+    {"selection_start", KIND_I32},
+    {"selection_end", KIND_I32},
+    {"caret_first", KIND_BOOL},
+    {"enter_submits", KIND_BOOL},
 };
-static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", "SceneView", "Group", "Mesh", "Lamp", "Pin", "Backdrop", 0};
-static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", "key_up", "pull", "shortcut", "has_shortcut", "measure", "wheel_zoom", 0};
+static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", "SceneView", "Group", "Mesh", "Lamp", "Pin", "Backdrop", "Figure", "Limb", 0};
+static const char *const tap_names[] = {"selection", "impact", "success", "warning", "error", 0};
+static const char *const spoken_names[] = {"done", "unsupported", "refused", "no_voice", "failed", 0};
+static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", "key_up", "pull", "shortcut", "has_shortcut", "measure", "wheel_zoom", "selection_change", "paste", 0};
 static const char *const align_names[] = {"start", "center", "end", "stretch", "baseline", "top_start", "top", "top_end", "bottom_start", "bottom", "bottom_end", 0};
 static const char *const justify_names[] = {"start", "center", "end", "between", "around", "evenly", 0};
 static const char *const axis_names[] = {"vertical", "horizontal", "both", 0};
@@ -173,7 +185,7 @@ static const char *const line_names[] = {"solid", "dashed", "dotted", 0};
 static const char *const cursor_names[] = {"auto", "arrow", "pointer", "text", "grab", "grabbing", "crosshair", "move", "resize_horizontal", "resize_vertical", "resize_diagonal_up", "resize_diagonal_down", "not_allowed", "wait", "hidden", 0};
 static const char *const blend_names[] = {"normal", "multiply", "screen", "overlay", "darken", "lighten", "plus", "difference", 0};
 static const char *const fit_names[] = {"cover", "contain", "fill", "natural", 0};
-static const char *const anchor_names[] = {"window", "window_top", "window_bottom", "window_start", "window_end", "window_bottom_end", "window_top_end", "below", "below_end", "below_center", "above", "above_center", "after", "before", "pointer", "window_top_start", "window_bottom_start", 0};
+static const char *const anchor_names[] = {"window", "window_top", "window_bottom", "window_start", "window_end", "window_bottom_end", "window_top_end", "below", "below_end", "below_center", "above", "above_center", "after", "before", "pointer", "window_top_start", "window_bottom_start", "caret", 0};
 static const char *const role_names[] = {"generic", "button", "link", "heading", "text", "image", "text_field", "search_field", "checkbox", "switch", "radio", "radio_group", "slider", "stepper", "progress", "combo_box", "list_box", "option", "list", "list_item", "tree", "tree_item", "table", "table_row", "cell", "column_header", "tab_list", "tab", "tab_panel", "menu", "menu_bar", "menu_item", "dialog", "alert_dialog", "alert", "status", "tooltip", "group", "toolbar", "form", "separator", "main", "navigation", "banner", "footer", "aside", "article", "region", "search", 0};
 static const char *const tristate_names[] = {"unset", "off", "on", "mixed", 0};
 static const char *const live_names[] = {"off", "polite", "assertive", 0};

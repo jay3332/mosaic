@@ -25,8 +25,9 @@ public abstract class MosaicView extends View {
     /** Hears what the component wants from the system. */
     public interface OnAsk {
         /**
-         * @param what "open" with an address, "copy", "share", "title", "close", or "notify" with a title and a text in two lines
-         * @return whether that is done. If not, the first three happen as usual, and the others don't.
+         * @param what "open" with an address, "copy", "share", "tap" with what it says such as "success", "title", "close", or "notify" with a title
+         *     and a text in two lines
+         * @return whether that is done. If not, the first four happen as usual, and the others don't.
          */
         boolean call(String what, String text);
     }

@@ -96,6 +96,9 @@ impl Contents {
     }
 }
 
+/// What programs with voices answer to.
+const VOICES: &str = "android.intent.action.TTS_SERVICE";
+
 fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> Element {
     let mut root = Element::new("manifest")
         .with("versionCode", app.build)
@@ -162,6 +165,13 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
             let name = format!("android.permission.{name}");
             root.push(Element::new("uses-permission").with("name", name));
         }
+    }
+    if app.reads_aloud {
+        let mut intent = Element::new("intent");
+        intent.push(Element::new("action").with("name", VOICES));
+        let mut queries = Element::new("queries");
+        queries.push(intent);
+        root.push(queries);
     }
 
     let mut all = Element::new("application")
@@ -253,6 +263,15 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
             // `mediaPlayback`.
             .with("foregroundServiceType", Value::Flags(2));
         all.push(keeper);
+    }
+    if app.copies_pictures {
+        // `Clipboard.java` gives them to whoever pastes one, and to nobody else.
+        let giver = Element::new("provider")
+            .with("name", "dev.mosaic.Clipboard")
+            .with("exported", false)
+            .with("authorities", format!("{package}.clipboard"))
+            .with("grantUriPermissions", true);
+        all.push(giver);
     }
     root.push(all);
     root
@@ -552,11 +571,25 @@ mod tests {
     }
 
     #[test]
+    fn only_what_reads_aloud_looks_for_voices() {
+        assert!(in_manifest(|app| app.reads_aloud = true)(VOICES));
+        assert!(!in_manifest(|_| ())(VOICES));
+    }
+
+    #[test]
     fn what_shows_messages_can_do_so_at_a_time() {
         let notifications = (Permission::Notifications, String::new());
         let has = in_manifest(|app| app.permissions = vec![notifications]);
         assert!(has("dev.mosaic.Notes$Alarm"));
         assert!(!in_manifest(|_| ())("dev.mosaic.Notes$Alarm"));
+    }
+
+    #[test]
+    fn only_what_copies_pictures_gives_them_to_others() {
+        let texts = ["dev.mosaic.Clipboard", "com.example.todo.clipboard"];
+        let has = in_manifest(|app| app.copies_pictures = true);
+        assert!(texts.iter().all(|text| has(text)));
+        assert!(!in_manifest(|_| ())(texts[0]));
     }
 
     #[test]

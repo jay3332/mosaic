@@ -7,8 +7,8 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Alteration, Answer, LocationCall, OperationId, PictureCall, Platform, Request, SocketCall,
-    StorageProblem,
+    Alteration, Answer, LocationCall, OperationId, PadAxes, PictureCall, Platform, Request,
+    SecretAsk, SocketCall, StorageProblem,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
@@ -58,8 +58,10 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             ("waits for", "the place of the device".to_owned())
         }
         Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
+        Request::Speak { text, language } => ("reads", format!("{text:?} aloud, in {language}")),
         Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
         Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),
+        Request::Question { title, .. } => (asked, format!("with the message {title:?}")),
         Request::Schedule { title, .. } => ("planned", format!("the message {title:?}")),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
@@ -70,11 +72,20 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
             SocketCall::Online => ("waits for", "the network".to_owned()),
         },
+        Request::Pad => ("waits for", "a gamepad".to_owned()),
+        // Never the text itself.
+        Request::Secret(name, ask) => match ask {
+            SecretAsk::Get => (asked, format!("the secret {name:?}")),
+            SecretAsk::Set(_) => ("kept", format!("the secret {name:?}")),
+            SecretAsk::Remove => ("removed", format!("the secret {name:?}")),
+        },
         Request::Picture(PictureCall::Decode { data, .. }) => {
             ("read", format!("a picture of {} bytes", data.len()))
         }
         Request::Picture(PictureCall::Encode { .. }) => ("made", "a PNG file".to_owned()),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
+        Request::ReadPicture => ("read", "the picture on the clipboard".to_owned()),
+        Request::CopyPicture(data) => ("copied", format!("a picture of {} bytes", data.len())),
         Request::ReadInput => ("read", "the input".to_owned()),
         Request::ShowAtPrompt => (asked, "an answer below the prompt".to_owned()),
         Request::Foreign { function, .. } => (
@@ -251,6 +262,18 @@ impl<P: Platform> Platform for Watched<P> {
 
     fn close_http(&mut self, line: i32) {
         self.inner.close_http(line);
+    }
+
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        self.inner.pad_axes(pad)
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        self.inner.rumble(pad, strong, weak, time);
+    }
+
+    fn http_left(&mut self, line: i32) -> i32 {
+        self.inner.http_left(line)
     }
 
     fn close_window(&mut self, window: u32) {

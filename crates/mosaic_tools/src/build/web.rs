@@ -5,9 +5,10 @@ use std::path::Path;
 
 use mosaic_base::json::Json;
 use mosaic_base::progress::{self, What};
-use mosaic_base::{Diagnostic, Symbol};
+use mosaic_base::{Diagnostic, Symbol, obj};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
+use mosaic_image::Format;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::opt::{OptOptions, opt};
@@ -222,6 +223,20 @@ pub fn page(
         };
         files.push((format!("assets/{}", asset.name), read(&from)?));
     }
+    if !options.develop && files.iter().all(|(path, _)| path != MANIFEST) {
+        let icon = app.and_then(|app| app.icon.as_deref()).unwrap_or_default();
+        let place = format!("assets/{icon}");
+        let picture = files.iter().find(|(path, _)| *path == place);
+        let text = app.zip(picture);
+        if let Some(text) = text.and_then(|(app, (_, bytes))| manifest(&app.title, icon, bytes)) {
+            for (path, bytes) in &mut files {
+                if path.ends_with(".html") {
+                    *bytes = with_manifest(&String::from_utf8_lossy(bytes)).into_bytes();
+                }
+            }
+            files.push((MANIFEST.to_owned(), text.into_bytes()));
+        }
+    }
     if let Some(found) = taken(&files, &program) {
         return Ok(Err(vec![found].into()));
     }
@@ -390,6 +405,51 @@ fn with_fonts(page: &str, css: &str) -> String {
     page.replacen(link, &format!("<style>{css}</style>{link}"), 1)
 }
 
+/// What browsers read when somebody installs a page. All servers know what kind of file this name has.
+const MANIFEST: &str = "manifest.json";
+
+/// The least width of an icon with pixels, in the browsers that ask for one.
+const LEAST_ICON: u32 = 192;
+
+/// What a browser needs to install a page as an app: its name and an icon. There is none for an icon that browsers wouldn't take, since the page would only
+/// load a file for nothing. All addresses in it begin where the file is, so it is right for a site in a folder too.
+fn manifest(title: &str, icon: &str, bytes: &[u8]) -> Option<String> {
+    let info = mosaic_image::probe(bytes)?;
+    let (kind, sizes) = match info.format {
+        Format::Svg => ("image/svg+xml", "any".to_owned()),
+        Format::Png if info.width == info.height && info.width >= LEAST_ICON => {
+            ("image/png", format!("{0}x{0}", info.width))
+        }
+        _ => return None,
+    };
+    let icon = obj! {
+        "src" => mosaic_js::asset_address(icon),
+        "sizes" => sizes,
+        "type" => kind,
+    };
+    let all = obj! {
+        "name" => title,
+        "start_url" => ".",
+        "display" => "standalone",
+        "icons" => vec![icon],
+    };
+    Some(all.to_string())
+}
+
+/// Names the manifest after the icon. A page in a folder has a `base` before it.
+fn with_manifest(page: &str) -> String {
+    let icon = page.find("<link rel=icon");
+    let end = icon.and_then(|at| Some(at + page[at..].find('>')? + 1));
+    let Some(at) = end else {
+        return page.to_owned();
+    };
+    format!(
+        "{}<link rel=manifest href={MANIFEST}>{}",
+        &page[..at],
+        &page[at..]
+    )
+}
+
 fn read(place: &Path) -> Result<Vec<u8>, Failure> {
     std::fs::read(place).map_err(|error| {
         Failure::tool(format!(
@@ -402,7 +462,7 @@ fn read(place: &Path) -> Result<Vec<u8>, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use super::path_of_site;
+    use super::{manifest, path_of_site, with_manifest};
 
     #[test]
     fn where_a_site_is_on_its_server() {
@@ -413,5 +473,32 @@ mod tests {
         ] {
             assert_eq!(path_of_site(site), path);
         }
+    }
+    #[test]
+    fn what_makes_a_page_installable() {
+        let drawing = b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>";
+        let found = manifest("Tea \"time\"", "my icon.svg", drawing);
+        let wanted = r#"{"name":"Tea \"time\"","start_url":".","display":"standalone","icons":[{"src":"assets/my icon.svg","sizes":"any","type":"image/svg+xml"}]}"#;
+        assert_eq!(found.as_deref(), Some(wanted));
+        let picture = |width: u32, height: u32| {
+            let data = vec![255; (width * height * 4) as usize];
+            let pixels = mosaic_image::Pixels {
+                width,
+                height,
+                data,
+            };
+            mosaic_image::encode_png(&pixels).expect("a picture")
+        };
+        let found = manifest("Tea", "icon.png", &picture(512, 512));
+        assert!(
+            found.is_some_and(|found| found.contains(r#""sizes":"512x512","type":"image/png""#))
+        );
+        // Too small, not square, and no picture.
+        assert_eq!(manifest("Tea", "icon.png", &picture(64, 64)), None);
+        assert_eq!(manifest("Tea", "icon.png", &picture(512, 200)), None);
+        assert_eq!(manifest("Tea", "icon.png", b"tea"), None);
+        let page = "<base href=/docs/><link rel=icon href=\"assets/a b.svg\"><title>Tea</title>";
+        let wanted = "<base href=/docs/><link rel=icon href=\"assets/a b.svg\"><link rel=manifest href=manifest.json><title>Tea</title>";
+        assert_eq!(with_manifest(page), wanted);
     }
 }

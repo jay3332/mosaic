@@ -158,7 +158,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 32] = [
+pub const MODULES: [Public; 36] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -218,6 +218,18 @@ pub const MODULES: [Public; 32] = [
         about: "What the services `files` and `storage` give",
         files: &[],
         main: "core.services",
+    },
+    Public {
+        name: "gamepad",
+        about: "Gamepads: sticks, buttons, and moving through a program with them",
+        files: &["core.gamepad"],
+        main: "core.gamepad",
+    },
+    Public {
+        name: "haptics",
+        about: "Short taps that a finger feels",
+        files: &["core.haptics"],
+        main: "core.haptics",
     },
     Public {
         name: "hash",
@@ -306,10 +318,22 @@ pub const MODULES: [Public; 32] = [
         main: "ui.scene3d",
     },
     Public {
+        name: "secrets",
+        about: "Small texts that the system keeps safe, such as a token",
+        files: &["core.secrets"],
+        main: "core.secrets",
+    },
+    Public {
         name: "sockets",
         about: "Connections to a server that stay open",
         files: &["core.sockets"],
         main: "core.sockets",
+    },
+    Public {
+        name: "speech",
+        about: "Texts that are read aloud",
+        files: &["core.speech"],
+        main: "core.speech",
     },
     Public {
         name: "style",
@@ -374,7 +398,7 @@ pub const MODULES: [Public; 32] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 37] = [
+const ELSEWHERE: [(&str, &str, &str); 43] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -401,12 +425,18 @@ const ELSEWHERE: [(&str, &str, &str); 37] = [
     ("core.services", "ShareResult", "app"),
     ("core.services", "NotAwake", "app"),
     ("core.services", "Scheduled", "app"),
+    ("core.services", "MessageAnswer", "app"),
     ("core.services", "Leaving", "app"),
     ("core.services", "arrivals", "app"),
     ("core.services", "FileType", "app"),
     ("core.services", "Problem", "app"),
+    ("core.secrets", "TestSecrets", "test"),
     ("core.sockets", "TestSocket", "test"),
     ("core.location", "TestLocation", "test"),
+    ("core.haptics", "TestHaptics", "test"),
+    ("core.speech", "TestSpeech", "test"),
+    ("core.gamepad", "TestGamepad", "test"),
+    ("core.gamepad", "Rumble", "test"),
     ("ui.pickers", "search", "text"),
     ("ui.pickers", "match_score", "text"),
     ("", "Component", "test"),
@@ -428,7 +458,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 53] = [
+const OTHER_WORDS: [(&str, &str); 65] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -450,6 +480,10 @@ const OTHER_WORDS: [(&str, &str); 53] = [
     ("gzip", "compression"),
     ("zlib", "compression"),
     ("crypto", "hash"),
+    ("haptic", "haptics"),
+    ("vibration", "haptics"),
+    ("tts", "speech"),
+    ("voice", "speech"),
     ("args", "cli"),
     ("string", "text"),
     ("strings", "text"),
@@ -457,9 +491,17 @@ const OTHER_WORDS: [(&str, &str); 53] = [
     ("re", "regex"),
     ("net.http", "http"),
     ("fetch", "http"),
+    ("secret", "secrets"),
+    ("keychain", "secrets"),
+    ("keyring", "secrets"),
+    ("keystore", "secrets"),
+    ("credentials", "secrets"),
     ("socket", "sockets"),
     ("websocket", "sockets"),
     ("ws", "sockets"),
+    ("gamepads", "gamepad"),
+    ("controller", "gamepad"),
+    ("joystick", "gamepad"),
     ("canvas", "drawing"),
     ("graphics", "drawing"),
     ("geometry", "drawing"),

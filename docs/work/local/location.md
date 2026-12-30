@@ -2,13 +2,13 @@
 
 Status: working
 Updated:
-Paths: `std/core/location.mos`, `crates/mosaic_base/src/asks.rs`, `crates/mosaic_check/src/apps/reasons.rs`, `crates/mosaic_tools/src/build/{native,library}.rs`, `crates/mosaic_bundle/src/{android,macos}`, `crates/mosaic_abi/src/location.rs`, `crates/mosaic_scene/src/locator.rs`, `crates/mosaic_shell/src/{unix,windows,apple}/location.rs`, `crates/mosaic_shell/android/java/dev/mosaic/Position.java`, `crates/mosaic_interp/src/{platform,intrinsics}/location.rs`, `crates/mosaic_js/runtime/src/location.js`, `crates/mosaic_rt/src/services/location.rs`, chapters 7, 15, 19 and 20, `docs/design/asks-the-system.md`
+Paths: `std/core/location.mos`, `crates/mosaic_base/src/asks.rs`, `crates/mosaic_check/src/apps/reasons.rs`, `crates/mosaic_tools/src/build/{native,library,uses}.rs`, `crates/mosaic_bundle/src/{android,macos}`, `crates/mosaic_abi/src/location.rs`, `crates/mosaic_scene/src/locator.rs`, `crates/mosaic_shell/src/{unix,windows,apple}/location.rs`, `crates/mosaic_shell/android/java/dev/mosaic/Position.java`, `crates/mosaic_interp/src/{platform,intrinsics}/location.rs`, `crates/mosaic_js/runtime/src/location.js`, `crates/mosaic_rt/src/services/location.rs`, chapters 7, 15, 19 and 20, `docs/design/asks-the-system.md`
 
 ## Done
 
 **The reason.** An `app` says it once, as `location_reason`, `camera_reason` or `microphone_reason`, and it can be translated like its title. Nobody declares a permission: the compiler sees that a service is used, on the target that is built. A build for `ios`, `macos` or `android` without the reason is the error `app.reason`, whose fix writes the line. `mosaic run`, tests and pages need none. The table is `ASKS` in `mosaic_base/src/asks.rs`: a service that people are asked for is one entry there.
 
-**`location`** in `std.location`: `now(precision)` once, `follow(precision, moved)` as long as it waits. A `Place` has `latitude`, `longitude`, `accuracy` and `at`. The errors are `.refused`, `.unsupported` and `.unavailable`. `TestLocation` of `std.test` has `move`, `fail` and `is_followed`. `MOS_INTERFACE` is 52. Nothing is measured while no window of the program can be seen.
+**`location`** in `std.location`: `now(precision)` once, `follow(precision, moved)` as long as it waits. A `Place` has `latitude`, `longitude`, `accuracy` and `at`. The errors are `.refused`, `.unsupported` and `.unavailable`. `TestLocation` of `std.test` has `move`, `fail` and `is_followed`. `MOS_INTERFACE` is 55. Nothing is measured while no window of the program can be seen.
 
 **Private.** A recording keeps only the time of an answer and plays 0°/0°. Tools show `•••` for the numbers, and `Place` prints itself as `Place(•••)`. The guide, the documentation of `Place` and the skill say what a program should do with it.
 
@@ -21,7 +21,7 @@ Paths: `std/core/location.mos`, `crates/mosaic_base/src/asks.rs`, `crates/mosaic
 
 ## How it was tested
 
-Nothing of this has been compiled yet. With the command of 30 December and a copy of the library, whose two calls to the system were replaced, the five tests in `tests/library/location.mos` and the program of the guide pass.
+Nothing of this has been compiled yet, neither before nor after the other services were taken in from `local/services`. With the command of 30 December and a copy of the library, whose two calls to the system were replaced, the five tests in `tests/library/location.mos` and the program of the guide pass.
 
 ## Not confirmed
 

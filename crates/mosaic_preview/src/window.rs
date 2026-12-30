@@ -9,14 +9,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use mosaic_interp::platform::{Answer, Located, LocationCall, NotAwake, OperationId, Request};
+use mosaic_interp::platform::{
+    Answer, FileFailure, Located, LocationCall, NotAwake, OperationId, Request,
+};
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
-use mosaic_scene::{Ask, Frame, Input, Locator, Size};
+use mosaic_scene::{Ask, DropItem, Frame, Input, Locator, Size};
 use mosaic_shell::accesskit::TreeUpdate;
 use mosaic_shell::{
-    App, Damage, Dialog, DialogKind, Event, Notice, Options, PixelFormat, PxRect, RequestId, Shell,
-    Shift, Target, WindowId,
+    App, Content, Damage, Dialog, DialogKind, Event, Form, Notice, Options, PixelFormat, PxRect,
+    RequestId, Shell, Shift, Target, WindowId,
 };
 
 use mosaic_text::FontDb;
@@ -27,6 +29,7 @@ use mosaic_tools::{Exit, Failure};
 
 use crate::access::Told;
 use crate::live::Live;
+use crate::messages::Messages;
 use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
@@ -37,8 +40,12 @@ use crate::{Show, fonts, interrupt, keys, tell};
 enum Waiting {
     /// The program reads the clipboard.
     Text(OperationId),
+    /// The program reads the picture on the clipboard.
+    Picture(OperationId),
     /// Somebody pastes into a text field in the window with this number.
     Paste(u32),
+    /// Somebody pastes in this window, where views want files and pictures too. First comes in which forms something is there, and then the best of them.
+    PasteItems(u32),
     Files(OperationId),
     /// Where a file is to be.
     Place(OperationId),
@@ -79,6 +86,7 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         waiting: Vec::new(),
         filling: Vec::new(),
         awake: Vec::new(),
+        messages: Messages::default(),
         is_awake: false,
         locator: Locator::default(),
         renderer: Renderer::new(),
@@ -141,6 +149,7 @@ struct Windows {
     is_awake: bool,
     /// What wants to know where the device is.
     locator: Locator<OperationId>,
+    messages: Messages,
     renderer: Renderer,
     /// Nobody has seen anything yet.
     is_first: bool,
@@ -177,6 +186,7 @@ impl Windows {
                 name: std::env::consts::OS,
                 language,
                 files_in: None,
+                shows_messages: true,
                 bell: self.bell.clone(),
             },
             dog,
@@ -208,6 +218,7 @@ impl Windows {
             self.filling.clear();
             self.awake.clear();
             self.locator.forget(|_| true);
+            self.messages.clear(cx);
         }
         match result {
             Ok(()) => self.arrange(cx),
@@ -425,9 +436,13 @@ impl Windows {
     fn do_ask(&mut self, cx: &mut Shell, window: WindowId, number: u32, ask: Ask) {
         match ask {
             Ask::Copy(text) => cx.write_clipboard(&text),
-            Ask::Paste => {
+            Ask::Paste { items: false } => {
                 let request = cx.read_clipboard();
                 self.waiting.push((request, Waiting::Paste(number)));
+            }
+            Ask::Paste { items: true } => {
+                let request = cx.clipboard_forms();
+                self.waiting.push((request, Waiting::PasteItems(number)));
             }
             Ask::Cursor(cursor) => cx.set_cursor(window, keys::cursor(cursor)),
             Ask::TextInput(state) => {
@@ -449,6 +464,7 @@ impl Windows {
             }
             Wish::Close(number) => self.ask_to_close(cx, number, true),
             Wish::Open(url) => drop(cx.open_url(&url)),
+            Wish::Tap(tap) => mosaic_shell::tap(tap),
             Wish::Copy(text) => cx.write_clipboard(&text),
             Wish::Paste(id) => self.waiting.push((cx.read_clipboard(), Waiting::Text(id))),
             Wish::Ask(id, Request::ChooseFiles { types, many }) => {
@@ -472,6 +488,17 @@ impl Windows {
                 };
                 let request = cx.open_dialog(first, dialog);
                 self.waiting.push((request, Waiting::Files(id)));
+            }
+            Wish::Ask(id, Request::ReadPicture) => {
+                let request = cx.read_clipboard_as(Form::Png);
+                self.waiting.push((request, Waiting::Picture(id)));
+            }
+            Wish::Ask(id, Request::CopyPicture(data)) => {
+                cx.offer_clipboard(vec![Content::Png(data).into()]);
+                let now = cx.now();
+                if let Some(shown) = &mut self.shown {
+                    shown.answer(id, Answer::Agreed(true), now);
+                }
             }
             Wish::Ask(id, Request::ChooseFolder) => {
                 let dialog = Dialog {
@@ -508,6 +535,8 @@ impl Windows {
                     shown.answer(id, Answer::Location(Located::At(place)), now);
                 }
             }
+            Wish::Message(message) => self.messages.show(cx, message),
+            Wish::TakeBack(which) => self.messages.take_back(cx, &which),
             Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
                     kind: DialogKind::Save,
@@ -545,6 +574,8 @@ impl Windows {
                     shown.input(Input::Paste(text), now);
                 }
             }
+            // These get something else than a text: see `pasted`.
+            Waiting::PasteItems(_) | Waiting::Picture(_) => {}
             Waiting::Files(id) => {
                 shown.answer(id, Answer::Files(chosen(paths)), now);
             }
@@ -560,6 +591,46 @@ impl Windows {
                 });
                 shown.answer(id, Answer::Agreed(is_saved), now);
             }
+        }
+    }
+
+    /// In which forms something is on the clipboard, for somebody who pastes.
+    fn found_forms(&mut self, cx: &mut Shell, request: RequestId, forms: &[Form]) {
+        let mut waiting = self.waiting.iter();
+        if let Some(at) = waiting.position(|(other, _)| *other == request) {
+            let (_, what) = self.waiting.swap_remove(at);
+            if let Some(form) = Form::to_paste(forms) {
+                self.waiting.push((cx.read_clipboard_as(form), what));
+            }
+        }
+    }
+
+    /// What was asked for in one form.
+    fn pasted(&mut self, request: RequestId, content: Option<Content>, now: f64) {
+        let at = self.waiting.iter().position(|(other, _)| *other == request);
+        let (Some(at), Some(shown)) = (at, &mut self.shown) else {
+            return;
+        };
+        match (self.waiting.swap_remove(at).1, content) {
+            (Waiting::Picture(id), content) => {
+                let data = match content {
+                    Some(Content::Png(data)) => Ok(data),
+                    _ => Err(FileFailure::NotFound),
+                };
+                shown.answer(id, Answer::Bytes(data), now);
+            }
+            (Waiting::PasteItems(number), Some(content)) if shown.use_window(number) => {
+                let items = match content {
+                    Content::Files(files) => {
+                        chosen(&files).into_iter().map(DropItem::File).collect()
+                    }
+                    Content::Text(text) => vec![DropItem::Text(Str::new(&text))],
+                    Content::Png(data) => vec![DropItem::Picture(data.into())],
+                    Content::Html(_) | Content::Other(..) => return,
+                };
+                shown.input(Input::PasteItems(items), now);
+            }
+            _ => {}
         }
     }
 
@@ -758,6 +829,8 @@ impl App for Windows {
                 }
             }
             Notice::Clipboard(request, text) => self.answered(request, text, &[], now),
+            Notice::ClipboardForms(request, forms) => self.found_forms(cx, request, &forms),
+            Notice::ClipboardContent(request, content) => self.pasted(request, content, now),
             Notice::Dialog(request, paths) => self.answered(request, None, &paths, now),
             Notice::LocationAllowed(answer) => {
                 let answer = answer.map_or_else(Located::Not, |()| Located::Allowed);
@@ -772,6 +845,22 @@ impl App for Windows {
                     if let Some(shown) = &mut self.shown {
                         let located = found.map_or_else(Located::Not, Located::At);
                         shown.answer(asked, Answer::Location(located), now);
+                    }
+                }
+            }
+            Notice::Notification(request, event) => {
+                let first = self.views.first().map(|view| view.window);
+                if let (Some(told), Some(shown)) =
+                    (self.messages.heard(request, event), &mut self.shown)
+                {
+                    if let Some(place) = told.opens {
+                        first.into_iter().for_each(|window| cx.focus_window(window));
+                        if place.starts_with('/') {
+                            shown.open_place(&place, now);
+                        }
+                    }
+                    if let Some((id, answer)) = told.answer {
+                        shown.answer(id, answer, now);
                     }
                 }
             }

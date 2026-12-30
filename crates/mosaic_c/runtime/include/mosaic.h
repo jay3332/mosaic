@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 52 // changes whenever something here changes
+#define MOS_INTERFACE 55 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -126,6 +126,7 @@ typedef struct MOS_ALIASES mos_tracks {
   uint8_t tag; // MOS_TRACKS_…
   union { int32_t count; mos_fit_tracks fit; mos_extents list; } as; // `fit` for both FIT and FILL
 } mos_tracks;
+typedef struct mos_numbers { const float *at; uint32_t count; } mos_numbers; // all numbers in a value, for things in space
 enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST, MOS_TRACKS_FILL };
 
 typedef struct MOS_ALIASES mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrored; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
@@ -145,6 +146,14 @@ typedef struct MOS_ALIASES mos_drag {
   mos_size size;
   bool claimed;
 } mos_drag;
+typedef struct MOS_ALIASES mos_place { double x, y, z; } mos_place; // in space, as `float3`
+typedef struct MOS_ALIASES mos_hit { mos_place at, scene_at, normal; mos_pointer pointer; } mos_hit;
+typedef struct MOS_ALIASES mos_space_drag {
+  mos_drag pointer;
+  struct { mos_hit value; bool has; } over;
+  mos_place began, taken, eye, way;
+} mos_space_drag;
+typedef struct MOS_ALIASES mos_seen { mos_size size; mos_place middle; double radius, height; bool in_scroll; } mos_seen;
 typedef struct MOS_ALIASES mos_wheel { mos_point delta; mos_modifiers modifiers; } mos_wheel;
 typedef struct MOS_ALIASES mos_key { uint8_t named; mos_str text; mos_modifiers modifiers; bool repeated, command; mos_str base; } mos_key;
 enum {
@@ -154,12 +163,13 @@ enum {
 };
 typedef struct MOS_ALIASES mos_scroll_position { mos_point offset; mos_size viewport, content; uint8_t goal; mos_str name; uint8_t align; } mos_scroll_position;
 typedef struct MOS_ALIASES mos_file { mos_str path, name; int64_t size; mos_opt_f64 changed; bool is_folder; } mos_file; // `changed` is in ms since 1970
+typedef struct MOS_ALIASES mos_text_range { int32_t start, end; bool caret_first; } mos_text_range;
 typedef struct MOS_ALIASES mos_pull { double distance; bool let_go; } mos_pull;
 typedef struct MOS_ALIASES mos_drop_item {
   uint8_t tag; // MOS_DROP_…
-  union { mos_str text; mos_file file; } as;
+  union { mos_str text; mos_file file; mos_bytes picture; } as;
 } mos_drop_item;
-enum { MOS_DROP_TEXT, MOS_DROP_FILE };
+enum { MOS_DROP_TEXT, MOS_DROP_FILE, MOS_DROP_PICTURE };
 
 // Styles --------------------------------------------------------------------------------------------------------------
 // Data that needs no work at the start. `mosaic_ir::style` says how attributes are divided into these.
@@ -220,6 +230,8 @@ typedef struct mos_style {
 
 typedef uint32_t mos_node; // 0 is none. Numbers of removed nodes may be used again.
 
+// To be called before a scene in space is made with `mos_node_new`. Only programs that call this have what paints it.
+void mos_space_use(void);
 // A new node inside `parent`, before the node `before` or at the end.
 mos_node mos_node_new(mos_node parent, mos_node before, uint32_t kind, mos_style *style);
 // Another style over those the node has. Gives the number of this layer: 0 is the style that the node was made with, and the next one 1.
@@ -249,10 +261,16 @@ void mos_set_transition(mos_node node, uint32_t slot, const mos_transition *valu
 void mos_set_tracks(mos_node node, uint32_t slot, const mos_tracks *value);
 void mos_set_image(mos_node node, uint32_t slot, mos_image value); // null is none; the node is an owner of its own
 void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
+// Sets a slot to all numbers that mos_number and mos_number_color gave since the last call: for things in space.
+void mos_set_numbers(mos_node node, uint32_t slot);
+void mos_number(float value);
+void mos_number_color(mos_color value); // red, green, blue and alpha from 0 to 1
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
 // `data` depends on the event: mos_pointer for clicks and pointers, bool for hover, mos_drag, mos_wheel, mos_key, mos_size for
-// resize, mos_scroll_position, mos_pull, mos_drop_items for drop, mos_str for change, and null for the rest. True means that a key was used.
+// resize, mos_hit and mos_space_drag for clicks, pointers and drags of things in space, mos_seen for measure, double for wheel_zoom,
+// mos_scroll_position, mos_pull, mos_drop_items for drop and paste, mos_str for change, mos_text_range for selection_change, and
+// null for the rest. True means that a key was used. Typing in a field with a selection is one turn with both, `change` last.
 typedef struct mos_handler {
   uint32_t event; // MOS_ON_…
   bool (*call)(void *cx, const void *data);
@@ -405,6 +423,9 @@ void mos_storage_remove(mos_str key);
 void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
+void mos_clipboard_read_picture(mos_op *op);   // mos_bytes, null is none
+void mos_clipboard_write_picture(mos_op *op, mos_bytes data); // bool
+void mos_takes_paste(void); // a view with `on paste` is there: files and pictures are pasted from now on, and not only text
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 bool mos_window_announce(mos_node inside, mos_str text, bool urgent); // whether a screen reader can be told here
@@ -413,6 +434,8 @@ void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants
 void mos_window_keep_awake(mos_op *op, mos_node inside); // the case of `NotAwake`. The screen stays on as long as this waits
 void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside); // bool: whether it is so now
 void mos_window_open_url(mos_str url);
+void mos_haptics_tap(uint8_t tap); // a case of `Tap`
+void mos_speech_utter(mos_op *op, mos_str text, mos_str language); // the case of `Spoken`, at the end. Nobody hears more once it is dropped
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.
 void mos_focus_to(mos_node inside, const void *instance, mos_str id);
@@ -468,6 +491,7 @@ mos_str mos_days_ago_text(int32_t year, int32_t month, int32_t day, int32_t now_
 
 mos_image mos_image_url(mos_str address);
 mos_image mos_image_bytes(mos_bytes data);
+mos_str mos_about_model(mos_bytes data); // what is in the file of a model, as JSON
 mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue and alpha of each, not multiplied
 mos_image mos_image_values(const mos_list *data, int32_t width); // of `float`: one number for each
 
@@ -488,6 +512,7 @@ void mos_http_open(mos_op *op, int32_t line, const mos_request *request); // mos
 bool mos_http_is_there(int32_t line);                                     // from `mos_http_open` to `mos_http_close`
 void mos_http_hear(mos_op *op, int32_t line, double timeout);             // mos_http_part: the next bytes, or none at the end
 void mos_http_close(int32_t line);
+int32_t mos_http_left(int32_t line); // how many bytes of the request's body have left
 
 // The place of the device. The first asks the person if nobody has yet: 0 is yes, 1 refused, 2 unsupported, 3 unavailable. `reason` is for Android.
 void mos_location_allowed(mos_op *op, bool is_exact, mos_str reason); // int32_t
@@ -510,6 +535,29 @@ void mos_socket_send(mos_op *op, int32_t line, mos_str text);                   
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data);            // nothing, when it has left
 void mos_socket_close(int32_t line);
 void mos_socket_online(mos_op *op); // nothing, when the network is back
+
+// Gamepads, each with a number that stays the same while it is connected.
+typedef struct MOS_ALIASES mos_pad_news {
+  uint8_t what; // came, gone, down, up, unsupported, refused
+  int32_t pad;
+  int32_t code; // the button, or the kind
+  mos_str name;
+  bool can_rumble;
+} mos_pad_news;
+typedef struct MOS_ALIASES mos_pad_state { double left_x, left_y, right_x, right_y, left_trigger, right_trigger; int32_t held; } mos_pad_state;
+void mos_pad_next(mos_op *op); // mos_pad_news. One call at a time, and nothing looks at gamepads before the first one
+void mos_pad_axes(int32_t pad, mos_pad_state *state);
+void mos_pad_rumble(int32_t pad, double strong, double weak, double time);
+void mos_pad_type(mos_op *op, int32_t key, bool repeated); // bool: whether something has used it. 0 to 5: up, down, left, right, enter, escape
+
+// Texts that the system keeps for this program alone.
+typedef struct MOS_ALIASES mos_secret_told {
+  uint8_t what; // done, text, nothing, unsupported, locked, refused, failed
+  mos_str text; // the secret, or why it has failed
+} mos_secret_told;
+void mos_secrets_get(mos_op *op, mos_str name);                // mos_secret_told
+void mos_secrets_set(mos_op *op, mos_str name, mos_str value); // mos_secret_told
+void mos_secrets_remove(mos_op *op, mos_str name);             // mos_secret_told
 
 // Pictures as files and as pixels: four bytes each, red, green, blue and alpha, not multiplied.
 typedef struct MOS_ALIASES mos_converted {
@@ -543,10 +591,17 @@ void mos_files_changed(mos_op *op, mos_str path, bool is_known, int64_t size, do
 void mos_files_choose(mos_op *op, mos_strs types, bool many);     // mos_file_list
 void mos_files_pick(mos_op *op, mos_str name, bool is_folder);    // mos_file_list: a folder, or a place for a file with this name. One or none
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
-void mos_notifications_ask(mos_op *op); // bool
+void mos_notifications_request(mos_op *op); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
 void mos_notifications_schedule(mos_op *op, mos_str title, mos_str text, double at, mos_str id); // the case of `Scheduled`. `at` is in ms since 1970
 void mos_notifications_withdraw(mos_str id);
+// The same with a place in the program, such as `/chats/7`, that a click opens. A program that calls these says so first, in its `main`: the system may have
+// started it for a message.
+void mos_notifications_listen(void);
+void mos_notifications_show_place(mos_op *op, mos_str title, mos_str text, mos_str to); // bool
+void mos_notifications_schedule_place(mos_op *op, mos_str title, mos_str text, double at, mos_str id, mos_str to); // uint8_t
+// Waits for what somebody does with it. int32_t: the number of the button, -1 for a click on the message, -2 when it is gone, -3 when nobody has seen it
+void mos_notifications_question(mos_op *op, mos_str title, mos_str text, mos_strs buttons, mos_str to, mos_str id);
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // uint8_t: shared, copied, cancelled
 
 // Something that runs on another thread, for functions of foreign libraries. Part of a larger block.

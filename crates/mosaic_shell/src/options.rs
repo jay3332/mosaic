@@ -267,6 +267,8 @@ pub struct TextInput {
     pub purpose: Purpose,
     /// Whether Enter starts a new line.
     pub multiline: bool,
+    /// Whether Enter sends what was written all the same, and only Shift with it starts a line. Phones write that on the key.
+    pub enter_submits: bool,
     /// The content around the caret, without the composition: the field's text or, when that is long, the paragraph. Phones need it for
     /// suggestions and autocorrection.
     pub text: String,
@@ -307,6 +309,9 @@ pub struct Notification {
     pub text: String,
     /// The words on its buttons. More than two or three have no room on most systems. Some servers on Linux show none.
     pub actions: Vec<String>,
+    /// What it is about, in the words of the program, such as `/chats/7`. A click on it that no [`NotificationEvent`](crate::NotificationEvent) can tell
+    /// of comes as [`Notice::Place`](crate::Notice::Place) with this: the program has ended meanwhile, or the system has shown it at its time.
+    pub place: String,
 }
 
 /// What a file dialog is for.

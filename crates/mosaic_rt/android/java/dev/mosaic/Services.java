@@ -9,6 +9,8 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -24,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipException;
 
@@ -40,6 +43,8 @@ final class Services implements Application.ActivityLifecycleCallbacks {
     private static int resumed;
     /** Connections whose answers come in parts, by their numbers. Null until there is one. */
     private static final Map<Integer, HttpURLConnection> open = new HashMap<>();
+    /** How many bytes of their bodies have left. */
+    private static final Map<Integer, Integer> sent = new HashMap<>();
     private static int opened;
 
     private Services() {}
@@ -50,6 +55,11 @@ final class Services implements Application.ActivityLifecycleCallbacks {
             app = (Application) Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
             app.registerActivityLifecycleCallbacks(new Services());
         }
+    }
+
+    /** What the user sees of the program, or null. */
+    static Activity activity() {
+        return activity;
     }
 
     /** The folder for the files of the program, which other programs can't read. */
@@ -102,7 +112,16 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                     connection.setDoOutput(true);
                     connection.setFixedLengthStreamingMode(body.length);
                     try (OutputStream out = connection.getOutputStream()) {
-                        out.write(body);
+                        for (int at = 0; at < body.length; ) {
+                            int count = Math.min(body.length - at, 1 << 16);
+                            out.write(body, at, count);
+                            at += count;
+                            synchronized (open) {
+                                if (open.containsKey(number)) {
+                                    sent.put(number, at);
+                                }
+                            }
+                        }
                     }
                 }
                 connection.setReadTimeout(Math.min(timeout, left(end)));
@@ -157,6 +176,14 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         }
     }
 
+    /** How many bytes of the body have left that goes with this number. */
+    static int sent(int number) {
+        synchronized (open) {
+            Integer count = sent.get(number);
+            return count == null ? 0 : count;
+        }
+    }
+
     /** Waits for more of an answer. Nothing at its end. */
     static byte[] next(int number) throws IOException {
         HttpURLConnection connection;
@@ -184,6 +211,7 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         HttpURLConnection connection;
         synchronized (open) {
             connection = open.remove(number);
+            sent.remove(number);
         }
         if (connection != null) {
             connection.disconnect();
@@ -291,6 +319,101 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         }
         manager.notify(id, builder.build());
         return true;
+    }
+
+    /** The voice of the system. Null until a text is read aloud. */
+    private static TextToSpeech voice;
+    /** What the voice said about its start, or 1 as long as it hasn't. */
+    private static volatile int started = 1;
+    /** The number of the text that is read now, less than 0, and how many parts of it are left. */
+    private static int spoken;
+    private static int left;
+    /** A part couldn't be read. */
+    private static boolean failed;
+
+    /**
+     * Begins to read a text aloud. Gives its number, which is less than 0, or why not: a case of Spoken in crates/mosaic_abi/src/lib.rs. Not for the
+     * main thread, on which the voice says that it is ready.
+     */
+    static int speak(String text, String language) throws InterruptedException {
+        if (voice == null) {
+            started = 1;
+            voice = new TextToSpeech(app, how -> started = how);
+            for (int i = 0; i < 200 && started == 1; i++) {
+                Thread.sleep(50);
+            }
+            if (started != TextToSpeech.SUCCESS) {
+                voice.shutdown();
+                voice = null;
+                return 1;
+            }
+            voice.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String id) {}
+
+                @Override
+                public void onDone(String id) {
+                    ended(id, false);
+                }
+
+                @Override
+                @SuppressWarnings("deprecation") // The other one calls it.
+                public void onError(String id) {
+                    ended(id, true);
+                }
+            });
+        }
+        if (voice.setLanguage(Locale.forLanguageTag(language)) < TextToSpeech.LANG_AVAILABLE) {
+            return 3;
+        }
+        List<String> parts = new ArrayList<>();
+        int most = TextToSpeech.getMaxSpeechInputLength() - 1;
+        for (int from = 0; from < text.length(); ) {
+            int to = Math.min(text.length(), from + most);
+            if (to < text.length()) {
+                // Not in the middle of a word, nor of a letter.
+                int space = text.lastIndexOf(' ', to);
+                to = space > from ? space : Character.isHighSurrogate(text.charAt(to - 1)) ? to - 1 : to;
+            }
+            parts.add(text.substring(from, to));
+            from = to;
+        }
+        int number;
+        synchronized (Services.class) {
+            number = --spoken;
+            left = parts.size();
+            failed = false;
+        }
+        // The first one ends what is still being read.
+        int how = TextToSpeech.QUEUE_FLUSH;
+        for (String part : parts) {
+            if (voice.speak(part, how, null, String.valueOf(number)) != TextToSpeech.SUCCESS) {
+                voice.stop();
+                return 4;
+            }
+            how = TextToSpeech.QUEUE_ADD;
+        }
+        return number;
+    }
+
+    private static synchronized void ended(String id, boolean isWrong) {
+        // One that was stopped can still tell its end.
+        if (id.equals(String.valueOf(spoken))) {
+            left--;
+            failed |= isWrong;
+        }
+    }
+
+    /** -1 as long as the text with this number is read, and then a case of Spoken. */
+    static synchronized int spoken(int number) {
+        return number != spoken ? 0 : failed ? 4 : left > 0 ? -1 : 0;
+    }
+
+    /** Nobody wants to hear more of this one. Another one may have begun already. */
+    static synchronized void hush(int number) {
+        if (number == spoken) {
+            voice.stop();
+        }
     }
 
     /** Lets the user send this to someone. */

@@ -3,13 +3,14 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_paint::{Image as Pixels, Pixmap};
 use mosaic_scene::{ImageRef, Picture, Size, Str};
 
 use crate::data::Data;
 use crate::foreign::Name;
-use crate::platform::{Answer, OperationId, Platform, Request, StorageProblem};
+use crate::platform::{Answer, OperationId, PadAxes, Platform, Request, StorageProblem};
 use crate::value::Image;
 use crate::{Code, Trap, Value};
 
@@ -26,8 +27,12 @@ pub(super) enum Outside {
     /// Another reason why values can't be stored than before, or none any more, after as many changes.
     StorageProblem(u64, Option<StorageProblem>),
     Copied(bool),
+    /// How a gamepad is held.
+    Axes(PadAxes),
     Arguments(Vec<Str>),
     IsSo(bool),
+    /// How many bytes of a body have left.
+    Left(i32),
     Name(String),
     Language(String),
     Matches(Result<bool, Trap>),
@@ -142,6 +147,22 @@ impl Platform for Recorder {
         self.inner.close_http(line);
     }
 
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        let axes = self.inner.pad_axes(pad);
+        self.note(Outside::Axes(axes));
+        axes
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        self.inner.rumble(pad, strong, weak, time);
+    }
+
+    fn http_left(&mut self, line: i32) -> i32 {
+        let left = self.inner.http_left(line);
+        self.note(Outside::Left(left));
+        left
+    }
+
     fn stored(&mut self, key: &str) -> Option<Str> {
         let stored = self.inner.stored(key);
         self.note(Outside::Stored(stored.clone()));
@@ -194,6 +215,10 @@ impl Platform for Recorder {
 
     fn close_window(&mut self, window: u32) {
         self.inner.close_window(window);
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.inner.tap(tap);
     }
 
     fn open_url(&mut self, url: &str) {
@@ -373,12 +398,20 @@ impl Platform for Player {
         answer!(self, "the clipboard", Copied).unwrap_or_default()
     }
 
+    fn pad_axes(&mut self, _: i32) -> PadAxes {
+        answer!(self, "a gamepad", Axes).unwrap_or_default()
+    }
+
     fn arguments(&self) -> Vec<Str> {
         answer!(self, "the arguments", Arguments).unwrap_or_default()
     }
 
     fn is_so(&self, _: u32) -> bool {
         answer!(self, "the command line", IsSo).unwrap_or_default()
+    }
+
+    fn http_left(&mut self, _: i32) -> i32 {
+        answer!(self, "how much has left", Left).unwrap_or_default()
     }
 
     fn name(&self) -> &str {

@@ -454,8 +454,9 @@ private nonisolated func stops(_ context: UnsafeMutableRawPointer?, _ code: Unsa
 final class MosaicLoop: NSObject {
   static let shared = MosaicLoop()
 
-  /// Hears what a component wants from the system: "open" with an address, "copy", "share", "title", "close", or "notify" with a title and a text in
-  /// two lines. It says whether that is done. If not, the first three happen as usual, and the others don't.
+  /// Hears what a component wants from the system: "open" with an address, "copy", "share", "tap" with what it says such as
+  /// "success", "title", "close", or "notify" with a title and a text in two lines. It says whether that is done. If not, the first four happen as
+  /// usual, and the others don't.
   var onAsk: (_ what: String, _ text: String) -> Bool = { _, _ in false }
 
   private let views = NSHashTable<MosaicView>.weakObjects()
@@ -519,6 +520,14 @@ final class MosaicLoop: NSObject {
       if let address = URL(string: text) { UIApplication.shared.open(address) }
     case "copy":
       UIPasteboard.general.string = text
+    case "tap":
+      switch text {
+      case "selection": UISelectionFeedbackGenerator().selectionChanged()
+      case "impact": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+      case "warning": UINotificationFeedbackGenerator().notificationOccurred(.warning)
+      default: UINotificationFeedbackGenerator().notificationOccurred(.error)
+      }
     case "share":
       guard let view = views.allObjects.first(where: { $0.window != nil }) else { return }
       var top = view.window?.rootViewController

@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 52;
+pub const INTERFACE: u32 = 55;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -477,6 +477,64 @@ pub struct Drag {
     pub claimed: bool,
 }
 
+/// `mos_numbers`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Numbers {
+    pub at: *const f32,
+    pub count: u32,
+}
+
+/// `mos_place`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+/// `mos_hit`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Hit {
+    pub at: Place,
+    pub scene_at: Place,
+    pub normal: Place,
+    pub pointer: Pointer,
+}
+
+/// A hit, or none.
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Over {
+    pub value: Hit,
+    pub has: bool,
+}
+
+/// `mos_space_drag`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct SpaceDrag {
+    pub pointer: Drag,
+    pub over: Over,
+    pub began: Place,
+    pub taken: Place,
+    pub eye: Place,
+    pub way: Place,
+}
+
+/// `mos_seen`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Seen {
+    pub size: Size,
+    pub middle: Place,
+    pub radius: f64,
+    pub height: f64,
+    pub in_scroll: bool,
+}
+
 /// `mos_wheel`
 #[repr(C)]
 #[allow(missing_docs)]
@@ -509,6 +567,15 @@ pub struct ScrollPosition {
     pub align: u8,
 }
 
+/// `mos_text_range`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct TextRange {
+    pub start: i32,
+    pub end: i32,
+    pub caret_first: bool,
+}
+
 /// `mos_file`
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -536,7 +603,7 @@ pub struct Pull {
 /// `mos_drop_item`
 #[repr(C)]
 pub struct DropItem {
-    /// 0 is text, 1 a file.
+    /// 0 is text, 1 a file, 2 a picture.
     pub tag: u8,
     /// What it is.
     pub value: DropValue,
@@ -550,6 +617,8 @@ pub union DropValue {
     pub text: TextRef,
     /// Tag 1.
     pub file: File,
+    /// Tag 2: a PNG file.
+    pub picture: *mut List<u8>,
 }
 
 /// `mos_prop`
@@ -844,6 +913,36 @@ pub struct Found {
     pub accuracy: f64,
     /// When it was measured, in ms since 1970.
     pub at: f64,
+}
+
+/// `mos_pad_news`
+#[repr(C)]
+pub struct PadNews {
+    /// Came, gone, down, up, unsupported, refused.
+    pub what: u8,
+    pub pad: i32,
+    /// The button, or the kind of the gamepad.
+    pub code: i32,
+    pub name: TextRef,
+    pub can_rumble: bool,
+}
+
+/// `mos_pad_state`
+#[repr(C)]
+#[derive(Default)]
+pub struct PadState {
+    pub sticks: [f64; 4],
+    pub triggers: [f64; 2],
+    pub held: i32,
+}
+
+/// `mos_secret_told`
+#[repr(C)]
+pub struct SecretTold {
+    /// Done, a text, nothing, unsupported, locked, refused, failed.
+    pub what: u8,
+    /// The secret, or why it has failed.
+    pub text: TextRef,
 }
 
 /// `mos_converted`

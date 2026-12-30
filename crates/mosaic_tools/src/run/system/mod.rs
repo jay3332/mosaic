@@ -8,6 +8,8 @@
 mod disk;
 mod files;
 mod http;
+pub mod messages;
+mod pad;
 mod parts;
 mod socket;
 mod storage;
@@ -24,20 +26,25 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use mosaic_abi::Tap;
+use mosaic_gamepad::Pads;
 use mosaic_interp::platform::{
-    Answer, Converted, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform, Request,
-    Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
+    Answer, Chosen, Converted, HttpFailure, HttpResponse, OperationId, PadAxes, PictureFailure,
+    Platform, Request, Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
+use mosaic_secrets::{Owner, Told, Vault};
 use mosaic_socket::News;
+use mosaic_speech::{Spoken, Voice};
 
 pub use self::files::{chosen, chosen_place, save};
 
 use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
+use self::messages::{Message, Questions, Tells, Which};
 use self::parts::Flow;
 use self::socket::{Sockets, told};
 use self::storage::Storage;
@@ -51,6 +58,8 @@ pub enum Wish {
     Close(u32),
     /// An address in the browser.
     Open(String),
+    /// A short tap that a finger feels.
+    Tap(Tap),
     /// Text for the clipboard.
     Copy(String),
     /// The text on the clipboard. The answer is [`Answer::Text`].
@@ -59,6 +68,10 @@ pub enum Wish {
     Ask(OperationId, Request),
     /// Nobody waits any more for this [`Request::KeepAwake`] or [`Request::Location`], so the screen needn't stay on, and nothing has to be measured.
     Sleep(OperationId),
+    /// A message of the system that somebody can click. Only for front ends that show them: [`Around::shows_messages`].
+    Message(Message),
+    /// Takes back such messages. Nobody waits for an answer to them any more.
+    TakeBack(Which),
 }
 
 /// What a thread has found out.
@@ -69,8 +82,14 @@ enum Found {
     File(Done),
     Agreed(bool),
     Socket(News),
+    Pad(mosaic_gamepad::News),
+    Secret(Told),
     Converted(Result<Converted, PictureFailure>),
     Scheduled(Scheduled),
+    Spoken(Spoken),
+    Chosen(Chosen),
+    /// The time of a message that leads somewhere has come.
+    Due(Message),
     /// Somebody else has changed a file.
     Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
@@ -180,12 +199,22 @@ pub struct System {
     files: Option<Sender<Job>>,
     watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
+    /// Pictures that are on their way, with the run that asked for them.
+    pictures: HashMap<(u32, ImageRef), UnderWay>,
     /// Answers that come in parts, by the numbers that the program has for them.
     answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
     sockets: Option<Sockets>,
+    /// Texts that are read aloud.
+    voices: HashMap<OperationId, Voice>,
+    /// None until the program asks for gamepads.
+    pads: Option<Pads>,
+    /// None until the program asks for a secret.
+    vault: Option<Vault>,
     /// Messages for later, each with whether it still is to be shown.
     plans: HashMap<String, Arc<AtomicBool>>,
+    questions: Questions,
+    shows_messages: bool,
     /// Whether the desk was asked for something that it does until nobody waits for it any more.
     is_lasting: bool,
 }
@@ -213,6 +242,8 @@ pub struct Around {
     pub files_in: Option<PathBuf>,
     /// How many ms ago the time of the runtime began.
     pub ago: f64,
+    /// Whether the front end shows messages of the system by itself: [`Wish::Message`].
+    pub shows_messages: bool,
     /// Called on any thread when something has finished.
     pub wake: Wake,
 }
@@ -283,9 +314,15 @@ impl System {
             files: None,
             watch: Watch::new(),
             requests: HashMap::new(),
+            pictures: HashMap::new(),
             answers: HashMap::new(),
             sockets: None,
+            voices: HashMap::new(),
+            pads: None,
+            vault: None,
             plans: HashMap::new(),
+            questions: Questions::default(),
+            shows_messages: around.shows_messages,
             is_lasting: false,
         }
     }
@@ -299,6 +336,18 @@ impl System {
             }));
         }
         self.storage.get_or_insert_default()
+    }
+
+    /// The secrets of a program that is being developed aren't those of the finished one, as with its folder.
+    fn vault(&mut self) -> &mut Vault {
+        self.vault.get_or_insert_with(|| {
+            let app = self.agent.split('/').next().unwrap_or_default();
+            Vault::new(Owner {
+                id: format!("mosaic run {}", self.folder.display()),
+                name: format!("{app} (mosaic run)"),
+                folder: self.folder.clone(),
+            })
+        })
     }
 
     /// Does something on a thread of its own, and hands in what comes out.
@@ -340,24 +389,56 @@ impl System {
         self.watch.wait(&self.files_in, path, given, id, tell);
     }
 
-    /// Shows a message at a time, as long as the program runs. One that is on the screen can't be taken away again here.
-    fn plan(&mut self, id: OperationId, name: &Str, at: f64, title: &str, text: &str) {
-        self.withdraw(name);
-        // Nothing here shows messages on Windows: see `notify`.
-        if cfg!(windows) {
+    /// The name of the program, for messages.
+    fn app(&self) -> String {
+        self.agent.split('/').next().unwrap_or("").to_owned()
+    }
+
+    /// Shows a message and waits for what somebody does with it. Where nobody hears of that, it only waits.
+    fn ask(&mut self, id: OperationId, message: Message) {
+        if !message.id.is_empty() {
+            self.withdraw(&message.id);
+        }
+        self.questions.add(id, &message.id);
+        if self.shows_messages {
+            return self.desk.wish(Wish::Message(message));
+        }
+        let (to_here, wake, app) = (self.to_here.clone(), self.wake.clone(), self.app());
+        thread::spawn(move || {
+            let is_shown = notify(&app, &message.title, &message.text);
+            if !is_shown
+                && to_here
+                    .send((Some(id), Found::Chosen(Chosen::Refused)))
+                    .is_ok()
+            {
+                wake();
+            }
+        });
+    }
+
+    /// Shows a message at a time, as long as the program runs. One that is on the screen and leads nowhere can't be taken away again here.
+    fn plan(&mut self, id: OperationId, at: f64, message: Message) {
+        self.withdraw(&message.id);
+        let is_for_window = self.shows_messages && !message.to.is_empty();
+        // Nothing else here shows messages on Windows: see `notify`.
+        if cfg!(windows) && !is_for_window {
             return self.on_thread(Some(id), || Found::Scheduled(Scheduled::Refused));
         }
         let is_wanted = Arc::new(AtomicBool::new(true));
-        self.plans.insert(name.to_string(), is_wanted.clone());
-        let app = self.agent.split('/').next().unwrap_or("").to_owned();
-        let (title, text) = (title.to_owned(), text.to_owned());
+        self.plans.insert(message.id.clone(), is_wanted.clone());
+        let app = self.app();
+        let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
         thread::spawn(move || {
             while is_wanted.load(Ordering::Relaxed) {
                 let now = UNIX_EPOCH.elapsed().unwrap_or_default();
                 let left = at - now.as_secs_f64() * 1000.0;
                 // Also for a time that is no number.
                 if left <= 0.0 || left.is_nan() {
-                    notify(&app, &title, &text);
+                    if !is_for_window {
+                        notify(&app, &message.title, &message.text);
+                    } else if to_here.send((None, Found::Due(message))).is_ok() {
+                        wake();
+                    }
                     return;
                 }
                 // In steps, because it may be taken back, and because the computer may sleep.
@@ -395,7 +476,7 @@ impl System {
         let _ = files.send(job);
     }
 
-    fn fetch(&self, image: ImageRef, url: &str) {
+    fn fetch(&mut self, image: ImageRef, url: &str) {
         let call = Call {
             method: "GET",
             url: url.to_owned(),
@@ -405,10 +486,13 @@ impl System {
             redirects: true,
             // As for a request of a program that says nothing else.
             most: 100_000_000,
+            counts: false,
         };
         let run = self.desk.0.borrow().run;
+        let under_way = UnderWay::default();
+        self.pictures.insert((run, image), under_way.clone());
         self.on_thread(None, move || {
-            let file = match http::send(&call, &UnderWay::default()) {
+            let file = match http::send(&call, &under_way) {
                 Ok(reply) if (200..300).contains(&reply.status) => Ok(reply.body),
                 Ok(reply) => Err(format!("the server answered with {}", reply.status)),
                 Err(HttpFailure::Offline) => Err("no connection".to_owned()),
@@ -424,7 +508,7 @@ impl System {
     }
 }
 
-/// Another run of the program plans its own messages.
+/// Another run of the program plans its own messages, and nobody waits for answers any more.
 impl Drop for System {
     fn drop(&mut self) {
         for plan in self.plans.values() {
@@ -432,6 +516,14 @@ impl Drop for System {
         }
         for answer in self.answers.values() {
             answer.close();
+        }
+        for call in self.requests.values().chain(self.pictures.values()) {
+            call.give_up();
+        }
+        if !self.voices.is_empty() {
+            self.voices.clear();
+            // The command may end right after its program.
+            mosaic_speech::finish();
         }
     }
 }
@@ -473,6 +565,7 @@ impl Platform for System {
                     timeout,
                     redirects,
                     most,
+                    counts: false,
                 };
                 if !call.has("user-agent") && !self.agent.is_empty() {
                     call.headers.push(("User-Agent".into(), self.agent.clone()));
@@ -480,6 +573,7 @@ impl Platform for System {
                 if line != 0 {
                     self.close_http(line);
                     call.timeout = f64::INFINITY;
+                    call.counts = !call.body.is_empty();
                     match Flow::open(call) {
                         Ok(flow) => {
                             self.answers.insert(line, flow.clone());
@@ -556,6 +650,20 @@ impl Platform for System {
                     .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
                 sockets.start(id, call, &self.agent);
             }
+            Request::Pad => {
+                let pads = (self.pads)
+                    .get_or_insert_with(|| pad::pads(self.to_here.clone(), self.wake.clone()));
+                // `cancel` says when nobody waits any more.
+                pads.next(id.0, || false);
+            }
+            Request::Secret(name, ask) => {
+                let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+                self.vault().ask(&name, ask, move |told| {
+                    if to_here.send((Some(id), Found::Secret(told))).is_ok() {
+                        wake();
+                    }
+                });
+            }
             Request::Picture(call) => {
                 self.on_thread(Some(id), move || Found::Converted(call.work()));
             }
@@ -563,20 +671,68 @@ impl Platform for System {
                 self.is_lasting = true;
                 self.desk.wish(Wish::Ask(id, request));
             }
+            Request::Speak { text, language } => {
+                let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+                let done = move |spoken| {
+                    if to_here.send((Some(id), Found::Spoken(spoken))).is_ok() {
+                        wake();
+                    }
+                };
+                let voice = Voice::new(text.to_string(), language.to_string(), done);
+                self.voices.insert(id, voice);
+            }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
             // The program that shows them needs no permission.
             Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
-            Request::Notify { title, text } => {
-                let app = self.agent.split('/').next().unwrap_or("").to_owned();
+            Request::Notify { title, text, to } if self.shows_messages && !to.is_empty() => {
+                self.desk.wish(Wish::Message(Message {
+                    tells: Tells::Shown(id),
+                    id: String::new(),
+                    title: title.to_string(),
+                    text: text.to_string(),
+                    buttons: Vec::new(),
+                    to: to.to_string(),
+                }));
+            }
+            Request::Notify { title, text, .. } => {
+                let app = self.app();
                 let (title, text) = (title.to_string(), text.to_string());
                 self.on_thread(Some(id), move || Found::Agreed(notify(&app, &title, &text)));
+            }
+            Request::Question {
+                title,
+                text,
+                buttons,
+                to,
+                id: name,
+            } => {
+                let message = Message {
+                    tells: Tells::Chosen(id),
+                    id: name.to_string(),
+                    title: title.to_string(),
+                    text: text.to_string(),
+                    buttons: buttons.iter().map(ToString::to_string).collect(),
+                    to: to.to_string(),
+                };
+                self.ask(id, message);
             }
             Request::Schedule {
                 title,
                 text,
                 at,
                 id: name,
-            } => self.plan(id, &name, at, &title, &text),
+                to,
+            } => {
+                let message = Message {
+                    tells: Tells::Nothing,
+                    id: name.to_string(),
+                    title: title.to_string(),
+                    text: text.to_string(),
+                    buttons: Vec::new(),
+                    to: to.to_string(),
+                };
+                self.plan(id, at, message);
+            }
             request @ (Request::ReadInput
             | Request::ShowAtPrompt
             | Request::ChooseFiles { .. }
@@ -585,6 +741,8 @@ impl Platform for System {
             | Request::SaveAs(..)
             | Request::Share { .. }
             | Request::FullScreen { .. }
+            | Request::ReadPicture
+            | Request::CopyPicture(_)
             | Request::Foreign { .. }) => self.desk.wish(Wish::Ask(id, request)),
         }
         Ok(())
@@ -594,7 +752,16 @@ impl Platform for System {
         while let Ok((id, found)) = self.arrivals.try_recv() {
             let answer = match found {
                 Found::Picture(run, image, file) => {
+                    self.pictures.remove(&(run, image));
                     self.desk.take(run, image, file);
+                    continue;
+                }
+                Found::Due(message) => {
+                    // It may have been taken back on the way here.
+                    let is_wanted = self.plans.get(&message.id);
+                    if is_wanted.is_some_and(|plan| plan.load(Ordering::Relaxed)) {
+                        self.desk.wish(Wish::Message(message));
+                    }
                     continue;
                 }
                 Found::Http(reply) => Answer::Http(reply.map(|reply| {
@@ -617,12 +784,17 @@ impl Platform for System {
                 }
                 Found::Agreed(done) => Answer::Agreed(done),
                 Found::Scheduled(who) => Answer::Scheduled(who),
+                Found::Chosen(what) => Answer::Chosen(what),
                 Found::Changed => Answer::Changed,
                 Found::Socket(news) => Answer::Socket(told(news)),
+                Found::Pad(news) => Answer::Pad(pad::told(news)),
+                Found::Secret(told) => Answer::Secret(told),
                 Found::Converted(made) => Answer::Converted(made),
+                Found::Spoken(how) => Answer::Spoken(how),
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);
+            self.voices.remove(&id);
             return Some((id, answer));
         }
         None
@@ -633,8 +805,15 @@ impl Platform for System {
             under_way.give_up();
         }
         self.watch.cancel(id);
+        self.voices.remove(&id);
+        if let Some(pads) = &self.pads {
+            pads.give_up(id.0);
+        }
         if self.is_lasting {
             self.desk.wish(Wish::Sleep(id));
+        }
+        if self.questions.remove(id) {
+            self.desk.wish(Wish::TakeBack(Which::Of(id)));
         }
     }
 
@@ -644,9 +823,23 @@ impl Platform for System {
         }
     }
 
+    fn http_left(&mut self, line: i32) -> i32 {
+        self.answers.get(&line).map_or(0, |flow| flow.sent())
+    }
+
     fn close_socket(&mut self, line: i32) {
         if let Some(sockets) = &mut self.sockets {
             sockets.close(line);
+        }
+    }
+
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        (self.pads.as_ref()).map_or_else(PadAxes::default, |pads| pad::axes(pads, pad))
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        if let Some(pads) = &self.pads {
+            pads.rumble(pad, strong, weak, time);
         }
     }
 
@@ -677,6 +870,10 @@ impl Platform for System {
         self.desk.wish(Wish::Close(window));
     }
 
+    fn tap(&mut self, tap: Tap) {
+        self.desk.wish(Wish::Tap(tap));
+    }
+
     fn open_url(&mut self, url: &str) {
         self.desk.wish(Wish::Open(url.to_owned()));
     }
@@ -684,6 +881,15 @@ impl Platform for System {
     fn withdraw(&mut self, id: &str) {
         if let Some(plan) = self.plans.remove(id) {
             plan.store(false, Ordering::Relaxed);
+        }
+        if id.is_empty() {
+            return;
+        }
+        for question in self.questions.take(id) {
+            self.on_thread(Some(question), || Found::Chosen(Chosen::Closed));
+        }
+        if self.shows_messages {
+            self.desk.wish(Wish::TakeBack(Which::Named(id.to_owned())));
         }
     }
 
@@ -771,6 +977,7 @@ mod tests {
             folder: folder.path().to_owned(),
             files_in: None,
             ago: 0.0,
+            shows_messages: true,
             wake: Arc::new(|| {}),
         };
         System::new(around, &Program::default(), Desk::default())
@@ -818,6 +1025,36 @@ mod tests {
             .unwrap();
         let missing = Answer::Bytes(Err(FileFailure::NotFound));
         assert_eq!(wait(&mut system), (OperationId(200), missing));
+    }
+
+    /// Somebody else could read what the program has sent, and who it said that it is.
+    #[test]
+    fn nothing_is_left_of_what_is_under_way() {
+        let folder = TestFolder::new(&[]);
+        let mut system = system(&folder);
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Str::new(&format!("http://{}", server.local_addr().unwrap()));
+        let sends = Request::Http {
+            method: "POST",
+            url: url.clone(),
+            headers: Vec::new(),
+            body: b"password".to_vec(),
+            timeout: 20_000.0,
+            redirects: true,
+            most: 1000,
+            line: 0,
+        };
+        system.start(OperationId(1), sends).unwrap();
+        assert!(system.picture(ImageRef(1), &Image::Url(url)).is_none());
+        // It answers neither of them.
+        let _asked = [server.accept().unwrap(), server.accept().unwrap()];
+        let calls = system.requests.values().chain(system.pictures.values());
+        let files: Vec<_> = calls.flat_map(UnderWay::files).collect();
+        // The heads of both answers, and what is sent.
+        assert_eq!(files.len(), 3);
+        assert!(files.iter().all(|file| file.exists()));
+        drop(system);
+        assert!(!files.iter().any(|file| file.exists()));
     }
 
     #[test]

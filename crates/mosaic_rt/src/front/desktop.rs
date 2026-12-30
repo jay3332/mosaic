@@ -8,8 +8,8 @@ use std::cell::{Cell, RefCell};
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
-    App, Damage, Dialog, DialogKind, Event, Metrics, Notice, NotificationEvent, Options,
-    PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
+    App, Content, Damage, Dialog, DialogKind, Event, Form, Metrics, Notice, NotificationEvent,
+    Offer, Options, PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
 };
 
 use super::keys;
@@ -18,15 +18,39 @@ use crate::abi::{self, c_text};
 use crate::ops::{self, Answer, Arrival, NotAwake, Scheduled, Sharing, Ticket, arrive, finish};
 use crate::runtime::{Main, at_work, with};
 use crate::services::later::{Planned, Plans};
+use crate::services::messages::{Heard, Message, Open, Tells};
 use crate::services::{self, Wish, files};
 use crate::turns::{self, Appearance, Turns};
+
+/// What reads and writes more than text on the clipboard.
+struct Paster {
+    forms: fn(&mut Shell) -> RequestId,
+    read: fn(&mut Shell, Form) -> RequestId,
+    offer: fn(&mut Shell, Vec<Offer>),
+}
+
+/// Only programs with pictures on the clipboard, or views with `paste`, have the code.
+static PASTER: Main<Cell<Option<&'static Paster>>> = Main::new(Cell::new(None));
+
+/// The program has one of those.
+pub(crate) fn may_paste() {
+    PASTER.set(Some(&Paster {
+        forms: Shell::clipboard_forms,
+        read: Shell::read_clipboard_as,
+        offer: Shell::offer_clipboard,
+    }));
+}
 
 /// What the answer to a question to the system is for.
 enum Waiting {
     /// `clipboard.read_text`
     Text(Ticket),
+    /// `clipboard.read_picture`
+    Picture(Ticket),
     /// A text field.
     Paste,
+    /// Views that want files and pictures, too. First comes in which forms something is there, and then the best of them.
+    PasteItems,
     Files(Ticket),
     /// Where a file is to be.
     Place(Ticket),
@@ -109,6 +133,32 @@ pub(crate) fn may_plan() {
     }));
 }
 
+/// What shows messages that somebody can click or answer.
+struct Messenger {
+    /// Hears of clicks on those of earlier runs, too.
+    start: fn(&mut Shell),
+    show: fn(&mut Program, &mut Shell, Message),
+    withdraw: fn(&mut Program, &mut Shell, &str),
+    /// Takes those away for which nobody waits any more.
+    look: fn(&mut Program, &mut Shell),
+    /// False for a message that isn't one of these.
+    heard: fn(&mut Program, RequestId, NotificationEvent) -> bool,
+}
+
+/// Only programs that have such messages have the code.
+static MESSENGER: Main<Cell<Option<&'static Messenger>>> = Main::new(Cell::new(None));
+
+/// The program has `notifications.ask`, or messages that lead to a place in it.
+pub(crate) fn may_tell() {
+    MESSENGER.set(Some(&Messenger {
+        start: Shell::hear_places,
+        show: Program::show_message,
+        withdraw: Program::withdraw_message,
+        look: Program::forget_messages,
+        heard: Program::heard,
+    }));
+}
+
 /// The latest time of a message, in ms since 1970, that every system can count to: more than a thousand years from now.
 const LATEST: f64 = 4e13;
 
@@ -147,6 +197,8 @@ struct Program {
     is_awake: bool,
     /// Messages for later that the system doesn't show by itself.
     plans: Plans<RequestId>,
+    /// Those that somebody can click or answer.
+    messages: Open<RequestId>,
     /// End after the first picture, to measure how long it takes.
     once: bool,
     /// Why there is no window.
@@ -323,6 +375,9 @@ impl Program {
         {
             later = Some(later.map_or(at, |other| other.min(at)));
         }
+        if let Some(messenger) = MESSENGER.get() {
+            (messenger.look)(self, cx);
+        }
         for wish in &self.filling {
             later = Some(later.map_or(wish.until, |at| at.min(wish.until)));
         }
@@ -339,6 +394,7 @@ impl Program {
         let notification = mosaic_shell::Notification {
             title: planned.title.clone(),
             text: planned.text.clone(),
+            place: planned.to.clone(),
             ..mosaic_shell::Notification::default()
         };
         let request = cx.plan_notification(&planned.id, at, notification);
@@ -363,6 +419,20 @@ impl Program {
     fn show_due(&mut self, cx: &mut Shell) -> Option<f64> {
         let now = services::clock::since_1970();
         while let Some(planned) = self.plans.take_due(now) {
+            if let Some(messenger) = MESSENGER.get()
+                && !planned.to.is_empty()
+            {
+                let message = Message {
+                    tells: Tells::Nothing,
+                    id: planned.id,
+                    title: planned.title,
+                    text: planned.text,
+                    buttons: Vec::new(),
+                    to: planned.to,
+                };
+                (messenger.show)(self, cx, message);
+                continue;
+            }
             let request = cx.show_notification(mosaic_shell::Notification {
                 title: planned.title,
                 text: planned.text,
@@ -371,6 +441,53 @@ impl Program {
             self.plans.was_shown(planned.id, request);
         }
         self.plans.wait(now).map(|ms| cx.now() + ms)
+    }
+
+    fn show_message(&mut self, cx: &mut Shell, message: Message) {
+        if !message.id.is_empty() {
+            self.take_back(cx, &message.id);
+        }
+        let request = cx.show_notification(mosaic_shell::Notification {
+            title: message.title.clone(),
+            text: message.text.clone(),
+            actions: message.buttons.clone(),
+            place: message.to.clone(),
+        });
+        self.messages.add(request, message);
+    }
+
+    /// Whatever has this name goes away.
+    fn take_back(&mut self, cx: &mut Shell, id: &str) {
+        if let Some(planner) = PLANNER.get() {
+            (planner.withdraw)(self, cx, id);
+        }
+        if let Some(messenger) = MESSENGER.get() {
+            (messenger.withdraw)(self, cx, id);
+        }
+    }
+
+    fn withdraw_message(&mut self, cx: &mut Shell, id: &str) {
+        for (request, message) in self.messages.take(id) {
+            cx.withdraw_notification(request);
+            message.gone();
+        }
+    }
+
+    fn forget_messages(&mut self, cx: &mut Shell) {
+        for request in self.messages.forgotten() {
+            cx.withdraw_notification(request);
+        }
+    }
+
+    fn heard(&mut self, request: RequestId, event: NotificationEvent) -> bool {
+        let what = match event {
+            NotificationEvent::Shown => Heard::Shown,
+            NotificationEvent::Clicked => Heard::Clicked,
+            NotificationEvent::Action(at) => Heard::Button(at as i32),
+            NotificationEvent::Closed => Heard::Closed,
+            _ => Heard::Refused,
+        };
+        self.messages.heard(request, what)
     }
 
     /// Answers the wishes for a full screen for which `answer` knows something.
@@ -410,9 +527,12 @@ impl Program {
     fn answer(&mut self, cx: &mut Shell, window: WindowId, place: usize, ask: Ask) {
         match ask {
             Ask::Copy(text) => cx.write_clipboard(&text),
-            Ask::Paste => {
-                let request = cx.read_clipboard();
-                self.waiting.push((request, place, Waiting::Paste));
+            Ask::Paste { items } => {
+                let paster = PASTER.get().filter(|_| items);
+                self.waiting.push(match paster {
+                    Some(paster) => ((paster.forms)(cx), place, Waiting::PasteItems),
+                    None => (cx.read_clipboard(), place, Waiting::Paste),
+                });
             }
             Ask::Cursor(cursor) => cx.set_cursor(window, keys::cursor(cursor)),
             Ask::TextInput(state) => {
@@ -448,6 +568,7 @@ impl Program {
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
+            Wish::Tap(_) => {}
             Wish::FullScreen { ticket, window, on } => self.fill_screen(cx, ticket, window, on),
             Wish::Copy { ticket, text } => {
                 cx.write_clipboard(&text);
@@ -456,6 +577,18 @@ impl Program {
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
                 self.waiting.push((request, 0, Waiting::Text(ticket)));
+            }
+            Wish::CopyPicture { ticket, data } => {
+                if let Some(paster) = PASTER.get() {
+                    (paster.offer)(cx, vec![Content::Png(data).into()]);
+                }
+                finish(ticket, Answer::Done(true));
+            }
+            Wish::PastePicture(ticket) => {
+                if let Some(paster) = PASTER.get() {
+                    let request = (paster.read)(cx, Form::Png);
+                    self.waiting.push((request, 0, Waiting::Picture(ticket)));
+                }
             }
             Wish::Choose {
                 ticket,
@@ -541,11 +674,12 @@ impl Program {
                     (planner.plan)(self, cx, ticket, planned);
                 }
             }
-            Wish::Withdraw(id) => {
-                if let Some(planner) = PLANNER.get() {
-                    (planner.withdraw)(self, cx, &id);
+            Wish::Message(message) => {
+                if let Some(messenger) = MESSENGER.get() {
+                    (messenger.show)(self, cx, *message);
                 }
             }
+            Wish::Withdraw(id) => self.take_back(cx, &id),
             Wish::Share {
                 ticket,
                 text,
@@ -576,6 +710,8 @@ impl Program {
         };
         let (_, place, what) = self.waiting.swap_remove(at);
         match what {
+            // These get something else than a text: see `pasted`.
+            Waiting::PasteItems | Waiting::Picture(_) => {}
             Waiting::Text(ticket) => finish(ticket, Answer::Text(text)),
             Waiting::Paste => {
                 if let Some(text) = text {
@@ -606,6 +742,46 @@ impl Program {
             },
             Waiting::Notification(ticket) => finish(ticket, Answer::Done(false)),
             Waiting::Plan(ticket, _) => finish(ticket, Answer::Scheduled(Scheduled::Refused)),
+        }
+    }
+
+    /// In which forms something is on the clipboard, for somebody who pastes.
+    fn found_forms(&mut self, cx: &mut Shell, request: RequestId, forms: &[Form]) {
+        let mut waiting = self.waiting.iter();
+        if let Some(at) = waiting.position(|(other, ..)| *other == request) {
+            let (_, place, what) = self.waiting.swap_remove(at);
+            if let (Some(paster), Some(form)) = (PASTER.get(), Form::to_paste(forms)) {
+                self.waiting.push(((paster.read)(cx, form), place, what));
+            }
+        }
+    }
+
+    /// What was asked for in one form.
+    fn pasted(&mut self, request: RequestId, content: Option<Content>) {
+        let mut waiting = self.waiting.iter();
+        let Some(at) = waiting.position(|(other, ..)| *other == request) else {
+            return;
+        };
+        let (_, place, what) = self.waiting.swap_remove(at);
+        if let Waiting::Picture(ticket) = what {
+            let picture = match content {
+                Some(Content::Png(data)) => Some(data),
+                _ => None,
+            };
+            return finish(ticket, Answer::Picture(picture));
+        }
+        match content {
+            Some(Content::Files(paths)) => ops::work("files", move || {
+                arrive(Arrival::Paste(place, files::chosen(&paths)));
+            }),
+            Some(Content::Text(text)) => {
+                turns::input(place, Input::Paste(mosaic_scene::Str::new(&text)));
+            }
+            Some(Content::Png(data)) => {
+                let picture = mosaic_scene::DropItem::Picture(data.into());
+                turns::input(place, Input::PasteItems(vec![picture]));
+            }
+            _ => {}
         }
     }
 
@@ -785,6 +961,9 @@ impl App for Program {
                 Err(error) => crate::stop::warn("platform.window", &error),
             }
         }
+        if let Some(messenger) = MESSENGER.get() {
+            (messenger.start)(cx);
+        }
         super::begin(self.app, cx.appearance().language);
         turns::pass_time(cx.now());
     }
@@ -943,6 +1122,9 @@ impl App for Program {
         if let Notice::Open(addresses) = &notice {
             super::places::arrived(self.app, addresses);
         }
+        if let Notice::Place(place) = &notice {
+            super::places::lead(place);
+        }
         if !self.is_open {
             return;
         }
@@ -969,7 +1151,10 @@ impl App for Program {
                 {
                     cx.focus_window(view.window);
                 }
-                self.notified(request, event);
+                let messenger = MESSENGER.get();
+                if !messenger.is_some_and(|messenger| (messenger.heard)(self, request, event)) {
+                    self.notified(request, event);
+                }
             }
             Notice::LocationAllowed(_) | Notice::Location(_) => {
                 if let Some(find) = FINDER.get() {
@@ -983,19 +1168,16 @@ impl App for Program {
                     mosaic_shell::NotAwake::Refused => NotAwake::Refused,
                 });
             }
-            Notice::Open(_) => {
+            Notice::Open(_) | Notice::Place(_) => {
                 if let Some(view) = self.views.first() {
                     cx.focus_window(view.window);
                 }
                 super::places::show();
             }
-            // Programs have no way to ask for the last five yet.
-            Notice::Resumed
-            | Notice::Sleep
-            | Notice::Wake
-            | Notice::Ending
-            | Notice::ClipboardForms(..)
-            | Notice::ClipboardContent(..) => {}
+            Notice::ClipboardForms(request, forms) => self.found_forms(cx, request, &forms),
+            Notice::ClipboardContent(request, content) => self.pasted(request, content),
+            // Programs have no way to ask for the last three yet.
+            Notice::Resumed | Notice::Sleep | Notice::Wake | Notice::Ending => {}
         }
         self.views
             .iter()
@@ -1132,6 +1314,7 @@ fn run_with(
         filling: Vec::new(),
         is_awake: false,
         plans: Plans::new(),
+        messages: Open::new(),
         once: super::var("MOSAIC_ONCE").is_some(),
         failed: std::rc::Rc::clone(&failed),
     };

@@ -33,6 +33,9 @@ pub(crate) enum Made {
     Picture(Pixmap, Option<Arc<[u8]>>),
     /// More pixels of a drawing, if they could be made.
     Larger(Option<Pixmap>),
+    /// The file of a model in space.
+    #[cfg(feature = "space")]
+    Model(Arc<[u8]>),
     /// It can't be shown.
     Nothing,
 }
@@ -373,6 +376,12 @@ pub(crate) fn came(number: u32, made: Made) {
                 *state = State::There(picture.clone());
                 Some(picture)
             }
+            #[cfg(feature = "space")]
+            (Made::Model(file), state) => {
+                let picture = Picture::of_model(file);
+                *state = State::There(picture.clone());
+                Some(picture)
+            }
             (Made::Larger(pixels), State::There(picture)) => {
                 entry.is_growing = false;
                 let Some(pixels) = pixels else { return };
@@ -429,6 +438,10 @@ fn enlarge(number: u32, file: Arc<[u8]>, size: (u32, u32)) {
 }
 
 fn decode(bytes: &[u8], name: &str) -> Made {
+    #[cfg(feature = "space")]
+    if bytes.starts_with(b"glTF") {
+        return Made::Model(bytes.into());
+    }
     let Some(pixels) = pixels(bytes, name, None) else {
         return Made::Nothing;
     };

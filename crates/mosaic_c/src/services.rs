@@ -275,10 +275,13 @@ pub fn is_test_service(name: &str) -> bool {
     let name = &*mosaic_ir::intrinsics::normalized(name);
     [
         "testclock.",
+        "testgamepad.",
         "testhttp.",
         "testlocation.",
+        "testnotifications.",
         "testrandom.",
         "testsocket.",
+        "testspeech.",
     ]
     .iter()
     .any(|t| name.starts_with(t))
@@ -559,8 +562,12 @@ component App {
             ("files", "read"),
             ("clipboard", "read_text"),
             ("clipboard", "write_text"),
+            ("clipboard", "write_picture"),
         ];
-        assert_eq!(are_functions(source, &asked), [true, true, false, true]);
+        assert_eq!(
+            are_functions(source, &asked),
+            [true, true, false, true, true]
+        );
     }
 
     /// `http` is written in Mosaic and asks `system` for the platform. That needs no instance, so functions outside of components can send requests,

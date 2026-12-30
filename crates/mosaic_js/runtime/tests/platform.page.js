@@ -294,6 +294,8 @@ test('http', async () => {
   same((await result(() => m.send(request('slow', { $timeout: 50 }))))._0._tag, 1);
   same((await result(() => m.send(request('', { $url: 'http://127.0.0.1:1/' }))))._0._tag, 3);
   same((await result(() => m.send(request('200', { $method: 6 }))))._0.$headers.get('x-method'), 'OPTIONS');
+  // The server says each byte of the header as one character.
+  same((await result(() => m.send(request('200', { $headers: new Map([['x-test', '日']]) }))))._0.$body, bytes('\u00e6\u0097\u00a5:'));
 });
 test('http: answers that lead elsewhere', async () => {
   const { _0: there } = await result(() => m.send(request('moved#a')));
@@ -334,6 +336,21 @@ test('http: parts', async () => {
   same(await result(function* () { return (yield* m.openAnswer(m.newAnswer(), request('slow', { $timeout: 50 })))._0._tag }), 1);
   same(await result(function* () { return (yield* m.openAnswer(m.newAnswer(), request('', { $url: 'http://127.0.0.1:1/' })))._0._tag }), 3);
   same(m.hasAnswer(1000), false), m.closeAnswer(1000);
+});
+test('http: how much of a body has left', async () => {
+  const seen = [], sent = (path, more, timeout = 3000) => result(function* () {
+    const id = m.newAnswer(), body = new Uint8Array(2e6).fill(7);
+    seen.push(m.leftOf(id));
+    const head = yield* m.openAnswer(id, request(path, { $method: 1, $body: body, $timeout: timeout, $most: 1e7, ...more })), left = m.leftOf(id);
+    if (head._tag) return m.closeAnswer(id), [head._0._tag, m.counted.size];
+    let count = 0;
+    for (let part; (part = (yield* m.hearAnswer(id, 3000))._0).length;) count += part.length;
+    return m.closeAnswer(id), [head._0.$status, head._0.$url, head._0.$headers.get('x-method'), left, count, m.counted.size];
+  });
+  same(await sent('200'), [200, location.origin + '/echo/200', 'POST', 2e6, 2000002, 0]), same((await sent('404')).slice(0, 1), [404]), same(seen, [0, 0]);
+  // Followed as `fetch` does it, or not at all, and then nothing is known.
+  same((await sent('moved', { $method: 3 })).slice(0, 2), [200, location.origin + '/echo/200?moved']), same((await sent('moved', { $redirects: false })).slice(0, 4), [0, location.origin + '/echo/moved', undefined, 0]);
+  same(await sent('slow', {}, 300), [1, 0]), same(await sent('', { $url: 'http://127.0.0.1:1/' }), [3, 0]), same(await sent('200', { $most: 1000 }), [3, 0]);
 });
 test('http: closing an answer closes its connection', async () => {
   let o, id = m.newAnswer(), parts = 0;
@@ -487,6 +504,8 @@ test('why nothing is stored', async () => {
   m.removeKept('j'), await pause(20), same([seen, said, own.getItem('k'), own.getItem('j')], [[undefined], [], 'v', null]), m.removeKept('k'), await pause(20);
   console.warn = real;
 });
+/** One pixel. */
+const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
 test('clipboard', async () => {
   same([await result(() => m.writeClipboard('copied')), await result(m.readClipboard)], [true, 'copied']);
   // Nobody has pressed anything, and the browser says no.
@@ -497,7 +516,17 @@ test('clipboard', async () => {
   // A page without HTTPS has none.
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
   same([await result(() => m.writeClipboard('more')), said.length], [false, 2]);
+  same([await result(() => m.writePicture(PNG)), said.length, await result(m.readPicture)], [false, 3, undefined]);
   delete navigator.clipboard, console.warn = real, same(navigator.clipboard, own);
+});
+test('a picture on the clipboard', async () => {
+  same([await result(() => m.writePicture(PNG)), await result(m.readClipboard)], [true, '']);
+  // The browser gives a file of its own, with the same pixels.
+  const found = await result(m.readPicture), { width, height } = await createImageBitmap(new Blob([found]));
+  same([m.isPng(found), width, height], [true, 1, 1]);
+  // What isn't one never gets there.
+  same([await result(() => m.writePicture(new Uint8Array([1, 2, 3]))), m.isPng(await result(m.readPicture))], [false, true]);
+  await result(() => m.writeClipboard('copied')), same(await result(m.readPicture), undefined);
 });
 test('permission for notifications', async () => {
   const { Notification: real } = globalThis, { warn } = console, said = [];
@@ -566,6 +595,59 @@ test('where the device is', async () => {
   run(() => m.locateDevice(false, 0)), same(log.splice(0), ['rough']), turn(() => m.kill(o)), await pause(5), same(log.splice(0), ['off']);
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined }), same(await run(m.mayLocate), 2);
   delete navigator.geolocation, delete document.hidden, same(navigator.geolocation, real);
+});
+test('taps that are felt', () => {
+  const felt = [], phone = (vibrate, hasBeenActive) => {
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive } });
+  };
+  phone(ms => felt.push(ms), true);
+  for (const tap of [0, 1, 2, 3, 4]) m.tapDevice(tap);
+  same(felt.splice(0), [10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]]);
+  // Nobody has touched the page, and a browser that has nothing for it.
+  phone(ms => felt.push(ms), false), m.tapDevice(0), phone(undefined, true), m.tapDevice(0), same(felt, []);
+  delete navigator.vibrate, delete navigator.userActivation;
+});
+test('texts that are read aloud', async () => {
+  const log = [], said = [], { warn, setInterval: real } = { warn: console.warn, setInterval }, warned = [];
+  let all = [{ lang: 'en-US', default: true }, { lang: 'fr-CA' }, { lang: 'fr_FR' }], voices, tick;
+  const browser = (more, hasBeenActive = true) => {
+    voices = Object.assign(new EventTarget, { getVoices: () => all, speak: one => { said.push(one), voices.pending = true }, cancel: () => { log.push('cancel'), voices.speaking = voices.pending = false } }, more);
+    Object.defineProperty(globalThis, 'speechSynthesis', { configurable: true, value: more && voices });
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive } });
+  };
+  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } };
+  globalThis.setInterval = (f, ms) => (tick = f, real(() => {}, ms)), console.warn = text => warned.push(text.split(':')[0]);
+  const read = async (text, language) => { const over = result(() => m.readAloud(text, language)); return await pause(5), over };
+  const starts = (text, language) => { const over = result(() => m.readAloud(text, language)); return { over } };
+  try {
+    browser({});
+    // Sentence by sentence, with the voice of the same region.
+    let { over } = starts('One. Two.', 'fr-FR');
+    await pause(5), same(said.map(one => [one.text.trim(), one.lang]), [['One.', 'fr_FR'], ['Two.', 'fr_FR']]);
+    said[0].onstart(), said[0].onend(), said[1].onend(), same(await over, 0);
+    // Another region, and then the one that the person has chosen.
+    said.length = 0, { over } = starts('Hi', 'en-GB'), await pause(5), same(said[0].lang, 'en-US'), said[0].onerror({ error: 'network' }), same(await over, 4);
+    said.length = 0, same([await read('Hallo', 'de'), said], [3, []]);
+    // A browser that never tells the end, and one whose voice doesn't begin.
+    ({ over } = starts('Hi', 'en')), await pause(5), said[0].onstart(), tick(), voices.pending = false, tick(), same(await over, 0);
+    said.length = 0, { over } = starts('Hi', 'en'), await pause(5);
+    for (let i = 0; i < 11; i++) tick();
+    same(await over, 4);
+    // Voices that come later.
+    said.length = 0, all = [], browser({}), { over } = starts('Hi', 'en'), await pause(5), same(said, []);
+    all = [{ lang: 'en-US' }], voices.dispatchEvent(new Event('voiceschanged')), same(said.length, 1), said[0].onerror({ error: 'not-allowed' }), same([await over, warned.splice(0)], [2, ['speech.refused']]);
+    // Nobody wants to hear it any more.
+    said.length = 0, log.length = 0;
+    let o;
+    program(up => { o = child(up), o._n = document.createElement('div'); return o });
+    turn(() => start(o, m.readAloud('A long story', 'en'))), await pause(5), same(said.length, 1), turn(() => m.kill(o)), same(log, ['cancel']);
+    browser({}, false), same([await read('Hi', 'en'), warned.splice(0)], [2, ['speech.refused']]);
+    browser(undefined), same(await read('Hi', 'en'), 1);
+  } finally {
+    globalThis.setInterval = real, console.warn = warn;
+    delete globalThis.speechSynthesis, delete globalThis.SpeechSynthesisUtterance, delete navigator.userActivation;
+  }
 });
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
@@ -799,6 +881,36 @@ test('notifications at a time', async () => {
   m.withdrawNotice('y'), m.withdrawNotice('y'), same(taken(), ['closes d']);
   may = 'denied', same([await plan('f', -5, 'f'), taken()], [2, []]);
   globalThis.Notification = undefined, same(await plan('g', -5, 'g'), 2), globalThis.Notification = real;
+});
+test('notifications that somebody clicks', async () => {
+  const real = globalThis.Notification, all = [], log = [];
+  let may = 'granted';
+  globalThis.Notification = class {
+    static requestPermission() { return Promise.resolve(may) }
+    constructor(title, { body, tag }) { all.push(Object.assign(this, { title, body, tag })) }
+    // Browsers tell of it, whoever closes it.
+    close() { this.isGone || (this.isGone = true, this.onclose?.()) }
+  };
+  const go = (o, place) => log.push(place), taken = () => log.splice(0), shown = async count => (await until(() => all.length === count), all[count - 1]);
+  same([await result(() => m.noticeTo('a', 'text', '/tea', go)), all[0].body], [true, 'text']);
+  all[0].onclick(), same([taken(), all[0].isGone], [['/tea'], true]);
+  // One that leads nowhere, or to another site, only shows the page.
+  for (const [i, to] of ['', '//a.b', 'https://a.b', '#part'].entries()) await result(() => m.noticeTo('a', '', to, go)), all[i + 1].onclick();
+  await result(() => m.noticeTo('a', '', '/tea')), all[5].onclick(), same(taken(), []);
+  // One for later.
+  same(await result(() => m.planNotice('b', '', 0, 'b', '/later', go)), 1), all[6].onclick(), same(taken(), ['/later']);
+  all.length = 0;
+  const ask = (id = '', to = '/tea') => { const answer = result(() => m.askNotice('c', 'text', to, id, go)); answer.then(number => log.push(number)); return answer };
+  // The place comes before the answer.
+  let answer = ask('c');
+  (await shown(1)).onclick(), same([await answer, all[0].tag, all[0].isGone], [-1, 'c', true]), same(taken(), ['/tea', -1]);
+  answer = ask(), (await shown(2)).close(), same(await answer, -2);
+  // Another one takes its place, and it is taken back.
+  answer = ask('d'), await shown(3);
+  const next = ask('d');
+  same(await answer, -2), await shown(4), same(all[2].isGone, true), m.withdrawNotice('d'), same([await next, all[3].isGone], [-2, true]);
+  taken(), may = 'denied', same(await ask(), -3), may = 'granted', globalThis.Notification = undefined, same(await ask(), -3);
+  globalThis.Notification = real;
 });
 
 test('a first screen in the HTML is used, and goes on from there', () => {

@@ -67,6 +67,7 @@ export component App {
 | `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)` | The pointer goes down, moves (pressed or not), goes up |
 | `wheel(w)` | The wheel or a trackpad moves over it |
 | `drop(items: List<DropItem>)` | Files or text are dropped on it. The type has to be there: `on drop(task: Task)` takes a view that carries a `Task` |
+| `paste(items)` | Ctrl+V or Command+V, while the focus is in it or nowhere: files, a picture, or text that isn't for a field |
 | `increment`, `decrement` | One step more or less is wanted, by an arrow key or a screen reader |
 | `focus`, `blur` | The keyboard comes to it or to something inside, or leaves |
 | `appear`, `disappear` | It is on the screen for the first time, or is taken away |
@@ -116,6 +117,40 @@ export component App {
 ![The words "Page 80" above a bar that is a little filled](page-slider.png)
 
 `d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse. `focusable: true` lets the slider have the keyboard: then the keys Up and Right are an `increment`, Down and Left a `decrement`. Where lines begin on the right, Left is the one for more. A screen reader says `role`, `label` and `value_text`.
+
+## A tap that is felt
+
+A phone can give a finger a short tap. Say what has happened, and the phone knows how that feels:
+
+```mosaic
+import std.haptics.{haptics}
+import std.test.{TestHaptics}
+import std.ui.{Button}
+
+component Stars {
+  consume haptics
+  state count = 3
+  func choose(stars: int) {
+    count = stars
+    haptics.tap(.selection)
+  }
+  Row(gap: space.sm) {
+    for n in 1..5 key n { Button("$n", on click => choose(n)) }
+    Text("$count stars")
+  }
+}
+
+test "each star is felt" {
+  let haptics = TestHaptics()
+  let view = render Stars() with { haptics }
+  view.find(.button, "4").click()
+  expect haptics.taps == [.selection]
+}
+```
+
+- `.selection` is for each step of a choice, `.impact` for something that snaps into place or is at its end, and `.success`, `.warning` and `.error` for how something went.
+- Phones have it, a Mac while a finger is on its trackpad, and browsers on Android. Nobody is asked, and elsewhere nothing happens, without a word. So whatever a tap says has to be on the screen, too.
+- Leave it for moments that matter. A phone that taps at everything says nothing.
 
 ## Carrying things
 
@@ -312,11 +347,88 @@ A button in a list has the same shortcut in each row. So if the row itself can h
 
 A letter alone, such as `Shortcut.types("e")`, belongs in a row or a list that can have the focus. In `commands` around everything it runs wherever the focus is, and somebody who talks to the computer, or hits a key by mistake, does something without knowing it. For the whole window take `Shortcut("e")`, or let people turn the letters off.
 
+A text field keeps to itself what is selected in it. A program that works on that, as with a button for bold text, asks for it with `selection`:
+
+```mosaic
+export component Letter {
+  state text = "Dear Ana"
+  state selection = TextRange()
+
+  func bold() {
+    let more = "**${text.slice(selection.start, selection.end)}**"
+    text = "${text.slice(0, selection.start)}$more${text.slice(selection.end)}"
+    selection = selection.after(more)
+  }
+
+  Column(gap: space.md) {
+    TextArea(label: "Letter", value: bind text, selection: bind selection)
+    Button(command: Command("Bold", keys: Shortcut("b"), run: bold))
+  }
+}
+```
+
+The caret is then always where `selection` says, so a function that changes the text says where it goes: `selection.after(more)` is behind what was written. `Layer(anchor: .caret)` opens a list right there, and the focus stays in the field. [`mentions.mos`](../../examples/mentions.mos) names people that way, after an `@`.
+
 - `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 - A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
 - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that. For tiles in rows and columns, take `.both`: then each arrow goes where it points.
 - `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
 - The ring around what has the focus is there for a reason. Don't take it away.
+
+## Gamepad
+
+On a television, or on a computer beside it, somebody has a gamepad in the hands and no keyboard. One line in the first component of a program lets it do what the arrow keys, Enter and Escape do:
+
+```mosaic
+import std.gamepad.{gamepad}
+
+export component Films {
+  consume gamepad
+  state chosen = ""
+
+  mount { await gamepad.as_keys() }
+
+  Column(gap: space.md) {
+    Row(gap: space.md) {
+      for name in ["Tides", "Lanterns", "Salt"] key name { Button(name, on click => chosen = name) }
+    }
+    if chosen != "" { Text("Now playing: $chosen") }
+    for pad in gamepad.pads { Text("${pad.name}: choose with ${pad.sign(.south)}") }
+  }
+}
+```
+
+The cross and the left stick go from view to view, the lowest of the four buttons presses, and the right one goes back. This doesn't come by itself, because in a game the same button jumps. A game calls `as_keys` in its menu, and it ends when the menu goes away.
+
+A game asks how the gamepad is held, once for each picture:
+
+```mosaic
+import std.gamepad.{gamepad}
+
+export component Ship {
+  consume gamepad, clock
+  state at = float2(100, 100)
+  state is_firing = false
+
+  mount {
+    while true {
+      let time = await clock.frame()
+      let pad = gamepad.read()
+      at += pad.left * (300 * (time / 1s))
+      is_firing = pad.holds(.south)
+    }
+  }
+
+  Text("${at.x.round()}, ${at.y.round()}${if is_firing { " fires" } else { "" }}")
+}
+```
+
+- **Buttons have places and no letters**: `.south`, `.east`, `.west` and `.north`, `.left_shoulder`, `.right_trigger`, `.menu` and so on. The lowest one is `A` on one gamepad, `B` on another and `✕` on a third. `pad.sign(.south)` is what this one has.
+- A stick that nobody touches gives exactly 0, though the real one never stands quite still.
+- `await gamepad.listen(press => …)` in a `mount` hears each press, for a program that isn't a game.
+- `gamepad.problem` says why there are none: `.unsupported` in a terminal, and `.refused` if the system doesn't let the program read them, as on Linux for somebody who isn't at the computer itself. A browser shows a gamepad only after somebody has pressed a button of it, so ask for that.
+- `gamepad.rumble(strong: 1, time: 300ms)` shakes those that can. `pad.can_rumble` says which ones, and on a Mac and an iPhone there are none so far.
+- In a test, `TestGamepad` is one: `pad.press(.south)`, `pad.tilt(left: float2(1, 0))`, `pad.connect("DualSense", kind: .playstation)`.
 
 ## For everybody
 
@@ -325,7 +437,7 @@ About one person in six has a disability, and everybody has one sometimes: a bro
 - **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A `Box`, a `Row` or an `IconButton` that has none is a mistake, and the program isn't built. `mosaic tree` finds a `Button` that has none.
 - **Pictures have a `label`,** or say `label: .decorative`.
 - **`role` says what something is,** when it isn't a button: `role: .slider`, `role: .tab`, `role: .list`. Library components have the right ones.
-- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud. What isn't on the screen is said with `window.announce("Moved to Done")`, after `consume window`.
+- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud by a screen reader. What isn't on the screen is said with `window.announce("Moved to Done")`, after `consume window`.
 - **Color is never the only sign.** Beside the red there is a word or an icon.
 - **What works with the pointer works with the keyboard.** `mosaic tree` lists what doesn't.
 

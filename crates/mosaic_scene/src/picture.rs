@@ -24,6 +24,8 @@ pub struct Picture {
     pub numbers: Option<Rc<Numbers>>,
     /// The file that it was made of, if that is a drawing, which has no pixels of its own.
     pub drawing: Option<Arc<[u8]>>,
+    /// The file itself, if that is a model in space. It has no pixels, and only things in space can show it.
+    pub model: Option<Arc<[u8]>>,
     /// The same drawing with more pixels than `image`, for where it is shown larger.
     /// See [`Host::larger_image_wanted`](crate::Host::larger_image_wanted).
     pub larger: Option<Rc<Image>>,
@@ -38,7 +40,17 @@ impl Picture {
             size,
             numbers: None,
             drawing: None,
+            model: None,
             larger: None,
+        }
+    }
+
+    /// A model in space, from the bytes of its file. It is as large as nothing.
+    pub fn of_model(file: Arc<[u8]>) -> Self {
+        Self {
+            size: Size::default(),
+            model: Some(file),
+            ..Self::new(Image::new(Pixmap::new(1, 1)))
         }
     }
 

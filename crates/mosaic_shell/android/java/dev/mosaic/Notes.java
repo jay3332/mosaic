@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -38,6 +39,11 @@ final class Notes extends BroadcastReceiver {
     private static final String SCHEME = "mosaic-notification";
     /** The scheme of the addresses of those at a time: {@code mosaic-planned:name}. They are also their tags. */
     private static final String LATER = "mosaic-planned";
+    /** What an intent brings along for a notification with a place: that, and what {@link #key} gives. */
+    private static final String PLACE = "dev.mosaic.place";
+    private static final String KEY = "dev.mosaic.key";
+    /** How many parts one of those has that wait and are for a time. */
+    private static final int PLANNING = 6;
     /** So that it isn't the answer to another question. */
     private static final int QUESTION = 0x6e6f;
 
@@ -75,16 +81,16 @@ final class Notes extends BroadcastReceiver {
         activity.unregisterReceiver(this);
     }
 
-    void show(int number, String title, String text, String[] actions) {
+    void show(int number, String title, String text, String[] actions, String place) {
         forget(number);
-        if (mustAsk(new Object[] {number, title, text, actions})) {
+        if (mustAsk(new Object[] {number, title, text, actions, place})) {
             return;
         }
         if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) {
             activity.notification(number, REFUSED);
             return;
         }
-        manager.notify(run, number, build(number, title, text, actions));
+        manager.notify(run, number, build(number, title, text, actions, place));
         open.add(number);
         activity.notification(number, SHOWN);
     }
@@ -105,14 +111,17 @@ final class Notes extends BroadcastReceiver {
      * Has the system start {@link Alarm} at a time, in ms since 1970, also when the program has ended by then. The user may allow it only after a
      * while.
      */
-    void plan(int number, String name, long time, String title, String text) {
+    void plan(int number, String name, long time, String title, String text, String place) {
         withdrawPlanned(name);
-        Intent intent = alarm(name).putExtra("title", title).putExtra("text", text);
+        Intent intent = alarm(name).putExtra("title", title).putExtra("text", text).putExtra("activity", activity.getClass().getName());
+        if (!place.isEmpty()) {
+            intent.putExtra(PLACE, place);
+        }
         if (activity.getPackageManager().queryBroadcastReceivers(intent, 0).isEmpty()) {
             activity.notification(number, UNPLANNED);
             return;
         }
-        if (mustAsk(new Object[] {number, name, time, title, text})) {
+        if (mustAsk(new Object[] {number, name, time, title, text, place})) {
             return;
         }
         if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) {
@@ -132,7 +141,7 @@ final class Notes extends BroadcastReceiver {
     void withdrawPlanned(String name) {
         for (int i = waiting.size() - 1; i >= 0; i--) {
             Object[] one = waiting.get(i);
-            if (one[0] != null && name.equals(one[1]) && one.length == 5) {
+            if (one[0] != null && one.length == PLANNING && name.equals(one[1])) {
                 activity.notification((Integer) one[0], REFUSED);
                 one[0] = null;
             }
@@ -165,9 +174,19 @@ final class Notes extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
             Notification.Builder builder = begin(context, intent.getStringExtra("title"), intent.getStringExtra("text"));
-            Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            String place = intent.getStringExtra(PLACE);
+            Intent open;
+            if (place == null) {
+                open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            } else {
+                // Its address makes it another one than that of any other message.
+                open = new Intent(USED, intent.getData()).setClassName(context, intent.getStringExtra("activity"));
+                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                open.putExtra(PLACE, place).putExtra(KEY, key(context));
+            }
             if (open != null) {
-                builder.setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
+                int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+                builder.setContentIntent(PendingIntent.getActivity(context, 0, open, flags));
             }
             NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             manager.notify(intent.getDataString(), 0, builder.build());
@@ -201,10 +220,10 @@ final class Notes extends BroadcastReceiver {
             if (one[0] == null) {
                 continue;
             }
-            if (allowed && one.length == 5) {
-                plan((Integer) one[0], (String) one[1], (Long) one[2], (String) one[3], (String) one[4]);
+            if (allowed && one.length == PLANNING) {
+                plan((Integer) one[0], (String) one[1], (Long) one[2], (String) one[3], (String) one[4], (String) one[5]);
             } else if (allowed) {
-                show((Integer) one[0], (String) one[1], (String) one[2], (String[]) one[3]);
+                show((Integer) one[0], (String) one[1], (String) one[2], (String[]) one[3], (String) one[4]);
             } else {
                 activity.notification((Integer) one[0], REFUSED);
             }
@@ -234,19 +253,22 @@ final class Notes extends BroadcastReceiver {
     }
 
     @SuppressWarnings("deprecation")
-    private Notification build(int number, String title, String text, String[] actions) {
+    private Notification build(int number, String title, String text, String[] actions, String place) {
         Notification.Builder builder = begin(activity, title, text);
-        builder.setContentIntent(toActivity(number, CLICKED));
+        builder.setContentIntent(toActivity(number, CLICKED, place));
         for (int i = 0; i < actions.length; i++) {
-            builder.addAction(0, actions[i], toActivity(number, ACTION + i));
+            builder.addAction(0, actions[i], toActivity(number, ACTION + i, place));
         }
         builder.setDeleteIntent(PendingIntent.getBroadcast(activity, 0, used(number, CLOSED), PendingIntent.FLAG_IMMUTABLE));
         return builder.build();
     }
 
     /** Brings the program to the front, which from Android 12 on nothing else can do after a click. */
-    private PendingIntent toActivity(int number, int event) {
+    private PendingIntent toActivity(int number, int event, String place) {
         Intent intent = used(number, event).setClass(activity, activity.getClass());
+        if (!place.isEmpty()) {
+            intent.putExtra(PLACE, place).putExtra(KEY, key(activity));
+        }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(activity, 0, intent, PendingIntent.FLAG_IMMUTABLE);
     }
@@ -254,6 +276,37 @@ final class Notes extends BroadcastReceiver {
     private Intent used(int number, int event) {
         Uri address = Uri.fromParts(SCHEME, run + "/" + number + "/" + event, null);
         return new Intent(USED, address).setPackage(activity.getPackageName());
+    }
+
+    /** What only this program knows, in every run. Any other program can start the activity too, but not with a place. */
+    private static String key(Context context) {
+        SharedPreferences kept = context.getSharedPreferences("mosaic.notes", Context.MODE_PRIVATE);
+        String key = kept.getString(KEY, null);
+        if (key == null) {
+            key = Long.toHexString(new SecureRandom().nextLong()) + Long.toHexString(new SecureRandom().nextLong());
+            kept.edit().putString(KEY, key).apply();
+        }
+        return key;
+    }
+
+    /** The place of a notification of another run, or of one at a time, that the user has clicked. Null if there is none. */
+    static String placeOf(Context context, Intent intent) {
+        String place = intent.getStringExtra(PLACE);
+        // Whoever opens the program again from the list of the last ones has clicked nothing.
+        if (place == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            return null;
+        }
+        if (!key(context).equals(intent.getStringExtra(KEY))) {
+            return null;
+        }
+        Uri address = intent.getData();
+        String[] parts = address == null ? new String[0] : address.getSchemeSpecificPart().split("/");
+        if (parts.length == 3 && SCHEME.equals(address.getScheme())) {
+            // Those with buttons stay otherwise.
+            NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            manager.cancel(parts[0], Integer.parseInt(parts[1]));
+        }
+        return place;
     }
 
     /** The user has closed one. */
@@ -266,12 +319,12 @@ final class Notes extends BroadcastReceiver {
         return USED.equals(intent.getAction());
     }
 
-    /** The user did something with one. */
-    void onUsed(Intent intent) {
+    /** The user did something with one. False if it isn't of this run. */
+    boolean onUsed(Intent intent) {
         Uri address = intent.getData();
         String[] parts = address == null ? new String[0] : address.getSchemeSpecificPart().split("/");
         if (parts.length != 3 || !parts[0].equals(run)) {
-            return;
+            return false;
         }
         Integer number = Integer.valueOf(parts[1]);
         if (open.remove(number)) {
@@ -279,5 +332,6 @@ final class Notes extends BroadcastReceiver {
             manager.cancel(run, number);
             activity.notification(number, Integer.parseInt(parts[2]));
         }
+        return true;
     }
 }

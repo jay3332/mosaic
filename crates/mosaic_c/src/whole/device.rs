@@ -121,8 +121,11 @@ fn why_not(name: &str, called: &str) -> String {
         "http" => "network",
         "files" => "files",
         "clipboard" => "clipboard",
+        "location" => "way to find out where it is",
         "notifications" => "notifications",
         "share" => "other apps to share with",
+        "speech" => "voice",
+        "vault" => "safe place for secrets",
         _ => return format!("its runtime doesn't have `{}`", spelled(called)),
     };
     format!("it has no {has_no}, so `{called}` can't work")
@@ -149,7 +152,11 @@ fn spelled(name: &str) -> &str {
 fn kind_of(node: &Node) -> Option<What> {
     matches!(
         node.kind,
-        NodeKind::Span | NodeKind::Image | NodeKind::Canvas | NodeKind::Platform
+        NodeKind::Span
+            | NodeKind::Image
+            | NodeKind::Canvas
+            | NodeKind::Platform
+            | NodeKind::SceneView
     )
     .then(|| What::Kind(node.kind.name()))
 }

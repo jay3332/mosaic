@@ -110,6 +110,131 @@ fn a_password_that_is_selected() {
     assert!(text.contains("App.copy: \"\" -> •••"), "{text}");
 }
 
+/// The program with what is selected in two fields: `chosen` in that for the password, which gets it through a component, and `marked`.
+fn with_selections() -> String {
+    let mut text = PROGRAM.to_owned();
+    for (old, new) in [
+        (
+            "  event done(word: string)\n",
+            "  event done(word: string)\n  property selection: TextRange? = none\n  \
+             event selection_change?(selection: TextRange)\n",
+        ),
+        (
+            "input: .password, on change,",
+            "input: .password, selection: selection, on selection_change, on change,",
+        ),
+        (
+            "  state copy = \"\"\n",
+            "  state copy = \"\"\n  state chosen: TextRange? = TextRange()\n  \
+             state marked: TextRange? = TextRange()\n",
+        ),
+        (
+            "value: bind form.name)",
+            "value: bind form.name, selection: bind marked)",
+        ),
+        (
+            "Secret(value: bind form.word,",
+            "Secret(value: bind form.word, selection: bind chosen,",
+        ),
+    ] {
+        assert_eq!(text.matches(old).count(), 1, "{old}");
+        text = text.replace(old, new);
+    }
+    text
+}
+
+/// What is selected says how long it is, so nobody hears that either: in the state, in events and in the properties of the field.
+#[test]
+fn a_selection_in_a_password() {
+    let program = with_selections();
+    let tells_nothing = |what: &str, text: &str| {
+        is_clean(what, text);
+        for part in ["TextRange(", ".start:", ".end:"] {
+            assert!(!text.contains(part), "{what} has {part}: {text}");
+        }
+    };
+    let actions = "type \"Password\" \"hunter2\"; press shift+left";
+    let steps = Steps::read(actions).unwrap();
+    let answer = tried(&program, actions);
+    let text = answer.text(Default::default());
+    // One line, and not one for each key.
+    let sent = "Secret sent selection_change(•••)\n";
+    let first = text.split("> press").next().unwrap();
+    assert_eq!(first.matches(sent).count(), 1, "{text}");
+    assert_eq!(
+        first.matches("Secret sent change(•••)\n").count(),
+        1,
+        "{text}"
+    );
+    tells_nothing("the answer", &text);
+    tells_nothing("JSON", &answer.json().to_string());
+
+    let mut stage = stage(&program);
+    stage.session().trace();
+    for told in &steps.all {
+        stage.session().act(&told.action).unwrap();
+    }
+    let all = everything(&mut stage);
+    assert!(all.contains("•••"), "{all}");
+    // In the other field, nothing is selected.
+    let other = "TextRange(start: 0, end: 0, caret_first: false)";
+    assert!(all.contains(other), "{all}");
+    tells_nothing("the program", &all.replace(other, ""));
+
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", &program)]);
+    let subject = Subject::find(&workspace, "App").unwrap();
+    let updates = Updates::of(&workspace, &subject, &Surroundings::default(), &steps).unwrap();
+    let text = updates.text(Default::default());
+    tells_nothing("why --updates", &text);
+    assert!(text.contains("App.chosen"), "{text}");
+    // Code runs once for each key.
+    assert!(!text.contains("7 views"), "{text}");
+    assert_eq!(text.matches("App.on_change").count(), 1, "{text}");
+    let profile = Profile::of(&workspace, &subject, &Surroundings::default(), &steps).unwrap();
+    tells_nothing("profile", &profile.text(Default::default()));
+    let around = Surroundings {
+        after: actions.to_owned(),
+        ..Surroundings::default()
+    };
+    let view = Some("text_field \"Password\"");
+    let question = why::Question::find(&workspace, "App", view, Some("selection")).unwrap();
+    let why = Why::of(&workspace, &question, &around).unwrap();
+    let text = why.text(Default::default());
+    assert!(text.contains("•••"), "{text}");
+    assert!(!text.contains("TextRange("), "{text}");
+
+    // In any other field it is told.
+    let text = tried(&program, "type \"Name\" \"Ada\"").text(Default::default());
+    assert!(text.contains("App.marked.end: 0 -> 3"), "{text}");
+}
+
+/// Why something stops can have a password in it, also where that is all that is said.
+#[test]
+fn a_stop_that_tells_a_password() {
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", PROGRAM)]);
+    let subject = Subject::find(&workspace, "App").unwrap();
+    let around = Surroundings::default();
+    let steps = Steps::read("type \"Password\" \"hunter2\"; click button \"Break\"").unwrap();
+    let updates = Updates::of(&workspace, &subject, &around, &steps).unwrap();
+    let text = updates.text(Default::default());
+    assert!(text.contains("no user has •••"), "{text}");
+    is_clean("why --updates", &text);
+    is_clean("why --updates", &updates.json().to_string());
+    let profile = Profile::of(&workspace, &subject, &around, &steps).unwrap();
+    is_clean("profile", &profile.text(Default::default()));
+    is_clean("profile", &profile.json().to_string());
+    // The hint says what is on the screen.
+    let around = Surroundings {
+        after: "type \"Password\" \"hunter2\"; click button \"Tell\"; click \"Nowhere\"".to_owned(),
+        ..Surroundings::default()
+    };
+    let play = Play::new(&workspace, &subject, &around).unwrap();
+    let failure = Stage::of(play).err().expect("nothing is there to click");
+    is_clean("render", &format!("{failure:?}"));
+}
+
 /// Nobody finds out what it is by asking whether something is it.
 #[test]
 fn waiting_says_nothing_about_a_password() {
@@ -218,4 +343,41 @@ fn a_password_outlives_an_edit() {
     let all = everything(&mut stage);
     assert!(all.contains("Welcome, •••!"), "{all}");
     is_clean("the program", &all);
+}
+
+/// A token that the system keeps is hidden like a password: nobody has typed it.
+#[test]
+fn a_text_of_the_service_secrets() {
+    let program = include_str!("keeps.mos");
+    let is_clean = |what: &str, text: &str| assert!(!text.contains("4f9a81"), "{what}: {text}");
+    let actions = "click button \"Keep\"; click button \"Ask\"; click button \"Tell\"";
+    let steps = Steps::read(actions).unwrap();
+    let answer = tried(program, actions);
+    let text = answer.text(Default::default());
+    is_clean("the answer", &text);
+    is_clean("JSON", &answer.json().to_string());
+    assert!(text.contains("App.token: \"\" -> •••"), "{text}");
+    assert!(text.contains("\"Bearer •••\""), "{text}");
+
+    let mut stage = stage(program);
+    stage.session().trace();
+    for told in &steps.all {
+        stage.session().act(&told.action).unwrap();
+    }
+    let all = everything(&mut stage);
+    is_clean("the program", &all);
+    assert!(all.contains("goes on with •••"), "{all}");
+    assert!(all.contains("kept the secret"), "{all}");
+    assert!(all.contains("https://example.com/me?token=•••"), "{all}");
+    is_clean("its tree", &format!("{:?}", stage.tree()));
+
+    let steps =
+        Steps::read("click button \"Keep\"; click button \"Ask\"; click button \"Break\"").unwrap();
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", program)]);
+    let subject = Subject::find(&workspace, "App").unwrap();
+    let updates = Updates::of(&workspace, &subject, &Surroundings::default(), &steps).unwrap();
+    let text = updates.text(Default::default());
+    assert!(text.contains("no user has •••"), "{text}");
+    is_clean("why --updates", &text);
 }

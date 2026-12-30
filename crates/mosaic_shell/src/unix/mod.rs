@@ -35,6 +35,8 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use mosaic_abi::Tap;
+
 use crate::app::{App, PixelFormat, Target};
 use crate::event::{Appearance, Event, Notice, RequestId};
 use crate::geometry::Damage;
@@ -210,6 +212,9 @@ pub(crate) fn watch_session(backend: &mut dyn Backend) {
     }
 }
 
+/// Computers have nothing for it.
+pub(crate) fn tap(_: Tap) {}
+
 pub(crate) fn keep_awake(backend: &mut dyn Backend, on: bool) {
     let common = backend.common();
     if common.awake.is_none() && !on {
@@ -278,6 +283,9 @@ pub(crate) fn plan_notification(
 }
 
 pub(crate) fn withdraw_planned(_: &mut dyn Backend, _: &str) {}
+
+/// The server tells whoever has shown a notification, and nobody when that program has ended.
+pub(crate) fn hear_places(_: &mut dyn Backend) {}
 
 impl Common {
     /// `settings` is where to put what the user has set.

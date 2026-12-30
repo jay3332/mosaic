@@ -209,6 +209,11 @@ impl<'a> Body<'_, 'a> {
                 set(1, P::ScrollName, part(whole, 4, TypeTable::STR));
                 set(1, P::ScrollAlign, part(whole, 5, align));
             }
+            "selection" => {
+                for (prop, value) in self.selection(&value) {
+                    out.0[1].push(Attr { prop, value });
+                }
+            }
             "animate" => {
                 let plain = self.c.plain_motions().and_then(|plain| plain.of(whole));
                 set(1, P::Animate, plain.unwrap_or_else(|| whole.clone()));
@@ -319,6 +324,68 @@ impl<'a> Body<'_, 'a> {
             (PropId::Label, with(locals, text)),
             (PropId::Hidden, with(value.locals.clone(), is_hidden)),
         ]
+    }
+
+    /// Takes a `TextRange?` apart. The parts are unset without one.
+    fn selection(&mut self, value: &Code) -> Vec<(PropId, Code)> {
+        let whole = &value.expr;
+        let span = whole.span;
+        // In the order of the fields of `TextRange`.
+        let parts = [
+            (PropId::SelectionStart, TypeTable::INT),
+            (PropId::SelectionEnd, TypeTable::INT),
+            (PropId::CaretFirst, TypeTable::BOOL),
+        ]
+        .into_iter()
+        .enumerate();
+        let with = |locals: IndexVec<LocalId, Local>, expr: Expr| Code {
+            locals,
+            expr,
+            deps: Default::default(),
+            needs_size: false,
+        };
+        let known = match &whole.kind {
+            ExprKind::None => return Vec::new(),
+            ExprKind::Some(range) | ExprKind::Convert(Conversion::Wrap, range) => Some(range),
+            _ => None,
+        };
+        if let Some(range) = known {
+            let parts = parts.map(|(i, (prop, ty))| {
+                let value = with(value.locals.clone(), part(range, i, ty));
+                (prop, value)
+            });
+            return parts.collect();
+        }
+        let Some(range) = self.c.struct_called("TextRange") else {
+            return Vec::new();
+        };
+        let mut locals = value.locals.clone();
+        let bound = locals.push(Local {
+            name: Symbol::EMPTY,
+            ty: range,
+            mutable: false,
+            span,
+        });
+        let range = Expr::new(ExprKind::Local(bound), range, span);
+        let parts = parts.map(|(i, (prop, ty))| {
+            let optional = self.c.optional(ty);
+            let some = ExprKind::Some(Box::new(part(&range, i, ty)));
+            let arm = |pattern: Pattern, kind: ExprKind| Arm {
+                pattern,
+                guard: None,
+                body: Expr::new(kind, optional, span),
+            };
+            let arms = vec![
+                arm(
+                    Pattern::Some(Box::new(Pattern::Bind(PatternVar::Local(bound)))),
+                    some,
+                ),
+                arm(Pattern::Any, ExprKind::None),
+            ];
+            let kind = ExprKind::Match(Box::new(whole.clone()), arms);
+            (prop, with(locals.clone(), Expr::new(kind, optional, span)))
+        });
+        parts.collect()
     }
 
     // Rules

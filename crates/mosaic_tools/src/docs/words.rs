@@ -147,6 +147,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Menu", "dropdown context right click actions"),
     ("MenuButton", "dropdown kebab more"),
     ("Mesh", "cube ball geometry boxgeometry solid"),
+    ("Model", "3d gltf glb mesh object import usdz obj"),
     ("Motion", "animation easing curve"),
     ("Motions", "animation transition property"),
     ("NavItem", "sidebar menu link navigation"),
@@ -396,6 +397,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "recognizer swipe touch gesturedetector pointerinput",
     ),
     ("gradient", "background fade linear"),
+    (
+        "haptics.tap",
+        "haptic feedback vibrate vibration vibrator buzz taptic rumble",
+    ),
     ("http", "network fetch request api ajax download"),
     (
         "if",
@@ -432,6 +437,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("none", "null nil undefined"),
     ("notifications", "push alert"),
     (
+        "notifications.ask",
+        "actions action buttons click answer reply clicked",
+    ),
+    (
+        "notifications.request",
+        "permission allow requestpermission",
+    ),
+    (
         "notifications.schedule",
         "plan later reminder remind alarm timed local notification alarmmanager",
     ),
@@ -460,6 +473,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "store global singleton shared changenotifier collectasstate definestore environmentobject keepalive observable observableobject observedobject pinia redux riverpod stateflow stateobject viewmodel writable zustand bloc jotai mock fake stub",
     ),
     ("spec", "prove verify invariant"),
+    (
+        "speech.say",
+        "text to speech tts voice utterance synthesizer narrate read aloud speak",
+    ),
     ("spring", "animation bounce"),
     (
         "state",

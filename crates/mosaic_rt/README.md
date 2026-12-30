@@ -13,7 +13,7 @@ clang -Oz -flto -fuse-ld=lld -ffp-contract=off -fno-asynchronous-unwind-tables -
    libmosaic_rt.a -lm -lpthread -ldl -Wl,--gc-sections -Wl,--icf=all -s -o app
 ```
 
-`--optimize` is one of `balanced`, `speed`, `size` and `memory`, as in `mosaic build`. `cargo rustc -p mosaic_rt --lib --crate-type staticlib` makes a library too. That one is larger, because it contains tables for unwinding, which nothing uses, and because the standard library of Rust can write down where a panic came from. `tools/build.py` takes out the tables, about 180 kB of a program for Linux. For `size` it also builds the standard library anew without that.
+`--optimize` is one of `balanced`, `speed`, `size` and `memory`, as in `mosaic build`, or `develop`, which `mosaic build --develop` takes: a third of the time to build, for a program that is several times larger and a bit slower. `cargo rustc -p mosaic_rt --lib --crate-type staticlib` makes a library too. That one is larger, because it contains tables for unwinding, which nothing uses, and because the standard library of Rust can write down where a panic came from. `tools/build.py` takes out the tables, about 180 kB of a program for Linux. For `size` it also builds the standard library anew without that.
 
 `--gc-sections` matters. (`-dead_strip` for macOS; Windows does it on its own.) The library reaches the code for HTTP, pictures, files and so on only from the functions of `mosaic.h` that need it. What the program never calls isn't in it.
 
@@ -54,6 +54,7 @@ Nobody pays for what is left out.
 | `accessibility` | screen readers |
 | `gpu` | painting with the graphics processor |
 | `kernels` | kernels with `impl gpu` on a graphics card, for works in the background: Metal, or Vulkan on Linux and Windows. It is only in programs that call it |
+| `space` | things in space: `Scene3D`, and models from files. It is only in programs that have one |
 | `shaping` | Arabic, Hindi and others, ligatures, text from right to left |
 | `picture-emoji` | emoji of fonts that have them as pictures, as on Linux and Android |
 | `locale` | numbers, dates, units and lists in the languages of the program. Always there with the others; by itself it is what tests of functions need |
@@ -120,7 +121,7 @@ Without a display the clock stands still between commands, it is always the same
 |---|---|---|---|---|---|
 | `http` | libcurl | WinHTTP | NSURLSession | HttpURLConnection | `fetch` |
 | `notifications` | D-Bus | a toast, or a balloon from a terminal | UserNotifications | NotificationManager | `Notification` |
-| `notifications.ask` | always `true` | always `true` | the system asks | the system asks | the browser asks, only right after a press |
+| `notifications.request` | always `true` | always `true` | the system asks | the system asks | the browser asks, only right after a press |
 | `share` | clipboard | clipboard | share sheet (iOS), clipboard | share sheet | `navigator.share`, clipboard |
 | `storage` | one file | one file | one file | one file | `localStorage` |
 

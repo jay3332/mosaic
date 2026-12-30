@@ -207,9 +207,13 @@ fn questions_find_what_they_mean() {
         ("go back", "router.back"),
         ("redirect", "router.replace"),
         ("open a link in a new tab", "window.open_url"),
+        ("vibrate", "haptics.tap"),
+        ("text to speech", "speech.say"),
         ("aria-live", "window.announce"),
         ("fullscreen", "window.set_full_screen"),
         ("wake lock", "window.keep_awake"),
+        ("notification permission", "notifications.request"),
+        ("notification with buttons", "notifications.ask"),
         ("plan a message", "notifications.schedule"),
         ("show later", "notifications.schedule"),
         ("reminder", "notifications.schedule"),
@@ -981,7 +985,10 @@ fn every_component_can_be_shown() {
 fn the_gallery_is_right() {
     let text = examples::GALLERY;
     assert_eq!(crate::format::format_text(text).as_deref(), Ok(text));
-    let project = Project::single("gallery.mos", text);
+    let mut project = Project::single("gallery.mos", text);
+    let chair = include_bytes!("../../../mosaic_3d/tests/chair.glb");
+    let package = project.root().unwrap();
+    project.add_asset(package, "chair.glb", &chair[..]);
     let problems = mosaic_check::check(&project).diagnostics;
     assert!(problems.is_empty(), "{problems:#?}");
     let library = Library::new(&project);

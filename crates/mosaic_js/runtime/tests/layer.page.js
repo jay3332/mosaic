@@ -404,6 +404,84 @@ test('submit, and lines', async () => {
   line.focus(), await input('press', 'Control+Enter'), same(taken(), []), await input('press', 'Enter'), same(taken(), ['submit']);
 });
 
+
+/** A field whose program has the text and the selection. `take` gives both, from what it is told and what it had. */
+const selecting = (take = (text, range) => [text, range], html = '<input id=f>', start = '') => {
+  let text = start, range = { $start: 0, $end: 0, $caret_first: false }, was, o, el;
+  const show = () => { m.setField(el, text), m.setSelection(el, range.$start, range.$end, range.$caret_first) };
+  page(`<div>${html}</div>`, p => {
+    o = p, el = o._n.firstChild;
+    el._select = r => { log.push([r.$start, r.$end]), was = range, range = r, mark(o, 1) };
+    el._change = v => { log.push(v), [text, range] = take(v, range, text, was), mark(o, 1) };
+    show(), o._u = show;
+  });
+  return { el, set: (t, from, to = from, first = false) => turn(() => { text = t, range = { $start: from, $end: to, $caret_first: first }, mark(o, 1) }), range: () => [range.$start, range.$end, range.$caret_first] };
+};
+const hearSelection = () => { listen(), m.on('selectionchange', m.onSelect) };
+const selected = el => [el.value, el.selectionStart, el.selectionEnd];
+test('selection: typing tells the place, and then the text', async () => {
+  hearSelection();
+  const { el, range } = selecting();
+  el.focus(), await input('type', 'a😀'), await frames(), same(taken(), [[1, 1], 'a', [2, 2], 'a😀']), same(selected(el), ['a😀', 3, 3]);
+  await input('press', 'ArrowLeft'), await frames(), same([taken(), el.selectionStart], [[[1, 1]], 1]);
+  await input('press', 'Shift+ArrowLeft'), await frames(), same([taken(), range()], [[[0, 1]], [0, 1, true]]);
+});
+test('selection: pasting tells the place, and then the text', async () => {
+  hearSelection();
+  const { el, set } = selecting();
+  set('abcd', 1, 3), el.focus(), await frames(), taken();
+  document.execCommand('insertText', false, 'x😀z'), await frames(), same([selected(el), taken()], [['ax😀zd', 5, 5], [[4, 4], 'ax😀zd']]);
+});
+test('selection: the program moves it, and hears nothing of that', async () => {
+  hearSelection();
+  const { el, set } = selecting();
+  el.focus(), set('a😀bc', 1, 3), await frames(), same([selected(el), taken()], [['a😀bc', 1, 4], []]);
+  set('a😀bc', 9), await frames(), same([selected(el), taken()], [['a😀bc', 5, 5], []]);
+  // Not inside of what people see as one character.
+  set('a👩‍🚀b', 2), same(el.selectionStart, 1), set('a👩‍🚀b', 0, 2), same([el.selectionStart, el.selectionEnd], [0, 6]);
+  await frames(), same(taken(), []);
+});
+test('selection: a program that writes something else puts the caret where it wants', async () => {
+  hearSelection();
+  const { el } = selecting((text, range) => text.endsWith(':)') ? ['🙂!', { $start: 1, $end: 1, $caret_first: false }] : [text, range]);
+  el.focus(), await input('type', ':)'), await frames(), same(selected(el), ['🙂!', 2, 2]), taken();
+});
+test('selection: a text that is not taken gives the place back', async () => {
+  hearSelection();
+  const { el, set, range } = selecting((text, range, old) => [old, range]);
+  set('abc', 1, 2), el.focus(), await frames(), taken();
+  await input('type', 'x'), await frames(), same([selected(el), taken(), range()], [['abc', 1, 2], [[2, 2], 'axc', [1, 2]], [1, 2, false]]);
+});
+test('selection: composing tells where the text ends', async () => {
+  hearSelection();
+  const { el, set } = selecting();
+  set('ab', 1), el.focus(), await frames(), taken(), await compose('n'), await compose('ni'), await frames(), same(taken(), [[2, 2], 'anb', [3, 3], 'anib']);
+  await input('compose', 'Input.insertText', { text: '你' }), await frames(), same([selected(el), taken()], [['a你b', 2, 2], [[2, 2], 'a你b']]);
+});
+test('enter_submits: Enter submits, and with Shift it begins a line', async () => {
+  listen();
+  const { el } = field(undefined, '<textarea id=f enterkeyhint=send></textarea>', el => el._submit = say('submit'));
+  el.focus(), await input('type', 'a'), await input('press', 'Enter'), same([el.value, taken()], ['a', ['a', 'submit']]);
+  await input('press', 'Shift+Enter'), same([el.value, taken()], ['a\n', ['a\n']]), await input('press', 'Control+Enter'), same(taken(), ['submit']);
+});
+test('a layer at the caret goes with it, and a press in it leaves the focus in the field', async () => {
+  listen(), m.on('mousedown', m.onCommandPress);
+  let el;
+  const stage = page('<div style="position:fixed;left:50px;top:40px;width:300px"><textarea id=f style="display:block;width:100%;height:90px;box-sizing:border-box;padding:5px;border:0;font:16px/20px monospace"></textarea></div>', (o, find) => {
+    const field = find('#f');
+    field._change = () => {}, m.setField(field, 'abc\nabcdef');
+    el = m.template('<div popover=manual class=L><button>one</button></div>')();
+    o._n.append(el), m.openLayer(o, el, { _anchor: 7, _caret: true, _gap: 4 });
+  }), field = stage.querySelector('#f'), at = () => { m.placeLayer(el); const r = el.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)] };
+  // Without the focus it is below the parent.
+  same(at(), [50, 134]);
+  field.focus(), field.setSelectionRange(0, 0), same(at(), [55, 69]);
+  field.setSelectionRange(3, 3);
+  const [x, y] = at();
+  same([x > 70 && x < 95, y], [true, 69]), field.setSelectionRange(7, 7), same(at(), [x, 89]);
+  await input('click', ...middle(el.firstChild)), same(document.activeElement, field);
+});
+
 test('a field with several lines grows with its text, also where the browser needs help', () => {
   const real = CSS.supports, high = sizing => {
     CSS.supports = () => sizing === 'content';

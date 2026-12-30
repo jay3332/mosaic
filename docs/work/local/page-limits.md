@@ -1,7 +1,7 @@
 # Limits of sizes on pages
 
-Status: working
-Updated: 2026-12-30 02:04 UTC
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: `crates/mosaic_js/src/css/{hug,layout,cascade,length,look,slot,web}.rs`, `crates/mosaic_js/tests/css/{boxes,style,sheet}.rs`, `crates/mosaic_js/tests/css/boxes.js`, `crates/mosaic_js/tests/looks/marks.mos`, `crates/mosaic_layout/src/heights.rs`, `spec/model/layout.py`, chapter 11, `docs/design/css-mapping.md`
 
 The two findings that were left in `four-together`: 77 of 3,000 random trees had other boxes in Chromium than in `mosaic_layout`, and `marks` had other pixels.
@@ -46,6 +46,7 @@ The two findings that were left in `four-together`: 77 of 3,000 random trees had
 - The whole of `mosaic_js` didn't run on this branch. It runs on the joint one.
 - New tests: `a_height_is_the_limit_of_the_content` looks at the written rules, because Chromium alone doesn't show what Firefox ignores; `a_limit_in_percent_makes_a_line_of_a_flow_higher` is for the engine.
 - A tree that differs now says what each of its views asks for.
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Questions
 

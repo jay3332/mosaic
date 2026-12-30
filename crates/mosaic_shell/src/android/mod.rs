@@ -26,7 +26,7 @@ pub use natives::android_start;
 use surface::{Picture, Surface};
 use window::Window;
 
-use mosaic_abi::NoLocation;
+use mosaic_abi::{NoLocation, Tap};
 
 use crate::app::App;
 use crate::clipboard::{Form, Offer};
@@ -208,6 +208,12 @@ impl State {
 /// The system tells nothing about it but what is `Suspended` here.
 pub(crate) fn watch_session(_: &mut dyn Backend) {}
 
+pub(crate) fn tap(tap: Tap) {
+    if let Some(state) = state() {
+        state.activity.tap(tap as i32);
+    }
+}
+
 pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
     if let Some(state) = state() {
         state.activity.keep_awake(on);
@@ -262,6 +268,9 @@ pub(crate) fn withdraw_planned(_: &mut dyn Backend, name: &str) {
         state.activity.withdraw_planned(name);
     }
 }
+
+/// The activity always tells of them.
+pub(crate) fn hear_places(_: &mut dyn Backend) {}
 
 pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
     if let Some(state) = state() {

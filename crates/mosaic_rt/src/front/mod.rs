@@ -38,9 +38,12 @@ use std::ffi::{c_char, c_int};
 ))]
 use mosaic_scene::Scene;
 
+use mosaic_abi::Tap;
+
 use crate::abi::{App, INTERFACE};
 use crate::core::{mos_stack_ends, mos_start, share_text};
 use crate::runtime::{self, Main, with};
+use crate::services::{self, Wish};
 
 /// The front that runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -81,9 +84,26 @@ pub(crate) fn knows_place() -> bool {
     matches!(FRONT.get(), Front::Desktop | Front::Web)
 }
 
+/// Whether nobody is there: a script plays the person, or a test.
+pub(crate) fn is_headless() -> bool {
+    FRONT.get() == Front::Headless
+}
+
 /// Whether it is a program for the command line, which has no window.
 pub(crate) fn is_line() -> bool {
     FRONT.get() == Front::Line
+}
+
+/// `haptics.tap`. Windows and pages do it at once, so that only programs that use it have the code.
+pub(crate) fn tap(tap: Tap) {
+    match FRONT.get() {
+        #[cfg(feature = "desktop")]
+        Front::Desktop => mosaic_shell::tap(tap),
+        #[cfg(target_family = "wasm")]
+        Front::Web => web::feel(tap),
+        Front::Headless | Front::Library => services::wish(Wish::Tap(tap)),
+        _ => {}
+    }
 }
 
 /// Gives the terminal back before the program ends.

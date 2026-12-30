@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Random programs, and what the specification's model says that they do: `python3 order.py [number] [seed] [size]` writes them to standard output. order.json is what it
 writes without arguments; with a size of 20000 the programs are larger. It writes one after the other, so look whether the last line ends in `]]`
-before you keep the file: on a slow computer, a hundred take a quarter of an hour.
+before you keep the file: on a slow computer, a hundred take a quarter of an hour. Before that, the scenarios of the specification run on the model that is here.
 
 A program is a list of components, of which one can use those behind it. Everything in it is a number. `order.page.js` runs the same programs on the runtime, and
 compares every effect: what is made, removed, watched, mounted, awaited, dropped, and which values are seen on the way.
 """
 
 import json
+import math
 import random
 import sys
 from itertools import count
@@ -152,16 +153,17 @@ class Model(Machine):
     """
 
     made = turns = 0
+    limits = 400, 1000
 
     def make(self, decl, frame, scope):
         self.made += 1
-        if self.made > 400:
+        if self.made > self.limits[0]:
             raise TooMuch
         return super().make(decl, frame, scope)
 
     def turn(self, cause):
         self.turns += 1
-        if self.turns > 1000:
+        if self.turns > self.limits[1]:
             raise TooMuch
         super().turn(cause)
 
@@ -175,7 +177,12 @@ class Model(Machine):
 
     def out_of_date(self, i):
         noted = getattr(i, "noted", 0)
-        return [r for r in self.view_code(i) if any(getattr(c, "changed", 0) > noted for c in r.reads)]
+
+        def is_newer(cell):
+            self.version(cell)  # computes it anew if it has to be
+            return getattr(cell, "changed", 0) > noted
+
+        return [r for r in self.view_code(i) if (r.waits.known if r.waits else any(map(is_newer, r.reads)))]
 
     def update(self, x):
         for r in getattr(x, "reactions", []):
@@ -379,7 +386,23 @@ def run(seed):
     return comps, script, expected
 
 
+def check():
+    """Runs the scenarios of the specification on the model that is here."""
+    import check_turns
+
+    class Unlimited(Model):
+        limits = math.inf, math.inf
+
+    check_turns.Machine = Unlimited
+    for name, scenario in check_turns.SCENARIOS.items():
+        m = scenario()
+        m.end()
+        if m.trace != check_turns.expected(name):
+            sys.exit(f"{name}: the model isn't that of the specification")
+
+
 if __name__ == "__main__":
+    check()
     left, seed, size = map(int, [*sys.argv[1:], *["100", "1", "2500"][len(sys.argv) - 1:]])
     end = "["
     while left:

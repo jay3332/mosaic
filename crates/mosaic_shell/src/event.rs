@@ -282,6 +282,9 @@ pub enum Notice {
     Dialog(RequestId, Vec<PathBuf>),
     /// Something happened to the notification with this number, from [`Shell::show_notification`](crate::Shell::show_notification).
     Notification(RequestId, NotificationEvent),
+    /// The user clicked a notification of an earlier run, or one that was planned, with this [`Notification::place`](crate::Notification::place). Only
+    /// after [`Shell::hear_places`](crate::Shell::hear_places), and never on Linux.
+    Place(String),
     /// Files or addresses the system wants opened with this program (macOS, iOS, Android).
     Open(Vec<String>),
     /// The program went to the background and may be ended without another word: save what matters. Windows have no surface

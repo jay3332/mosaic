@@ -30,9 +30,11 @@ mod locale;
 mod location;
 mod look;
 mod numbers;
+mod pads;
 pub(crate) use numbers::quick_math;
 mod services;
 pub(crate) use services::file_value;
+mod secrets;
 mod sockets;
 pub(crate) mod sorting;
 mod test;
@@ -44,6 +46,7 @@ pub(crate) use text::clusters;
 use std::rc::Rc;
 
 use mosaic_ir::intrinsics::normalized;
+use mosaic_scene::NamedKey;
 
 use crate::platform::{Answer, Request};
 use crate::{Closure, Cx, Trap, Value};
@@ -81,6 +84,9 @@ pub enum Wait {
     /// Until somebody wants to close the window of the component that calls: [`Runtime::may_close`](crate::Runtime::may_close). The result is
     /// `void`.
     Closing,
+    /// Until the window with the keyboard has got this key, in a turn of its own. The second value says that it repeats. The result is whether
+    /// something has used it.
+    Key(NamedKey, bool),
     /// An operation of the platform. When it has finished, [`Finish`] makes the result.
     Operation(Request, Finish),
 }
@@ -100,6 +106,8 @@ const TABLES: &[&Table] = &[
     location::TABLE,
     look::TABLE,
     numbers::TABLE,
+    pads::TABLE,
+    secrets::TABLE,
     services::TABLE,
     sockets::TABLE,
     test::TABLE,

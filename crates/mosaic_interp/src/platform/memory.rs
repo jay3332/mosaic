@@ -3,13 +3,15 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 
+use mosaic_abi::{Spoken, Tap};
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
-    Alteration, Answer, FileEntry, FileFailure, HttpFailure, HttpResponse, OperationId, Platform,
-    Request, Scheduled, Sharing, SocketCall, StorageProblem, decode_picture, made_picture,
+    Alteration, Answer, Chosen, FileEntry, FileFailure, HttpFailure, HttpResponse, OperationId,
+    Platform, Request, Scheduled, SecretAsk, SecretTold, Sharing, SocketCall, StorageProblem,
+    decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -28,8 +30,14 @@ pub struct Memory {
     pub storage: BTreeMap<String, Str>,
     /// Why nothing can be stored or removed, if that is so.
     pub storage_problem: Option<StorageProblem>,
+    /// What `secrets` works with.
+    pub secrets: BTreeMap<String, String>,
+    /// What every call of `secrets` gives, if they don't work.
+    pub secrets_problem: Option<SecretTold>,
     /// The text on the clipboard.
     pub clipboard: Option<Str>,
+    /// The picture on the clipboard, as a PNG file. There is only this or a text.
+    pub copied_picture: Option<Vec<u8>>,
     /// The program may not write to the clipboard, as in a browser where nobody has pressed anything.
     pub clipboard_is_closed: bool,
     /// Every line that was printed.
@@ -38,6 +46,8 @@ pub struct Memory {
     pub requests: Vec<Request>,
     /// Addresses that the program wanted to open.
     pub opened: Vec<String>,
+    /// Taps that the program gave, in order.
+    pub tapped: Vec<Tap>,
     /// Titles that the program gave to windows, in order.
     pub titles: Vec<(u32, String)>,
     /// Windows that the program wanted to close.
@@ -65,6 +75,8 @@ pub struct Memory {
     chosen: usize,
     places: VecDeque<String>,
     decisions: VecDeque<bool>,
+    /// What somebody does with the next messages that ask something. Without one, nobody sees them.
+    pub replies: VecDeque<Chosen>,
     random: Random,
     ready: VecDeque<(OperationId, Answer)>,
     /// Operations that wait until somebody else changes something.
@@ -96,11 +108,15 @@ impl Default for Memory {
             files: Files::default(),
             storage: BTreeMap::new(),
             storage_problem: None,
+            secrets: BTreeMap::new(),
+            secrets_problem: None,
             clipboard: None,
+            copied_picture: None,
             clipboard_is_closed: false,
             printed: Vec::new(),
             requests: Vec::new(),
             opened: Vec::new(),
+            tapped: Vec::new(),
             titles: Vec::new(),
             closed: Vec::new(),
             assets: HashMap::new(),
@@ -117,6 +133,7 @@ impl Default for Memory {
             chosen: 0,
             places: VecDeque::new(),
             decisions: VecDeque::new(),
+            replies: VecDeque::new(),
             // The same as `TestRandom()`.
             random: Random::new(1),
             ready: VecDeque::new(),
@@ -296,6 +313,26 @@ impl Memory {
         }
         Ok(Answer::Http(answer))
     }
+
+    fn secret(&mut self, name: &str, ask: SecretAsk) -> SecretTold {
+        if let Some(problem) = &self.secrets_problem {
+            return problem.clone();
+        }
+        match ask {
+            SecretAsk::Get => match self.secrets.get(name) {
+                Some(text) => SecretTold::Text(text.clone()),
+                None => SecretTold::Nothing,
+            },
+            SecretAsk::Set(text) => {
+                self.secrets.insert(name.to_owned(), text);
+                SecretTold::Done
+            }
+            SecretAsk::Remove => {
+                self.secrets.remove(name);
+                SecretTold::Done
+            }
+        }
+    }
 }
 
 /// Sockets have nobody at the other end.
@@ -399,8 +436,15 @@ impl Platform for Memory {
                     false => Scheduled::Refused,
                 })
             }
+            Request::Question { .. } => {
+                Answer::Chosen(self.replies.pop_front().unwrap_or(Chosen::Refused))
+            }
             // Nobody says no.
             Request::KeepAwake { .. } => return Ok(()),
+            // Nobody hears it.
+            Request::Speak { .. } => Answer::Spoken(Spoken::Done),
+            // And nobody has a gamepad.
+            Request::Pad => return Ok(()),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,
@@ -413,8 +457,19 @@ impl Platform for Memory {
                 ));
             }
             Request::Socket(call) => return no_network(&call),
+            Request::Secret(name, ask) => Answer::Secret(self.secret(&name, ask)),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
+            Request::ReadPicture => {
+                Answer::Bytes(self.copied_picture.clone().ok_or(FileFailure::NotFound))
+            }
+            Request::CopyPicture(data) => {
+                if !self.clipboard_is_closed {
+                    self.clipboard = None;
+                    self.copied_picture = Some(data);
+                }
+                Answer::Agreed(!self.clipboard_is_closed)
+            }
             Request::ReadInput => Answer::Text(None),
             Request::ShowAtPrompt => Answer::Agreed(false),
             Request::Foreign {
@@ -471,6 +526,7 @@ impl Platform for Memory {
     fn copy_text(&mut self, text: &str) -> bool {
         if !self.clipboard_is_closed {
             self.clipboard = Some(Str::new(text));
+            self.copied_picture = None;
         }
         !self.clipboard_is_closed
     }
@@ -481,6 +537,10 @@ impl Platform for Memory {
 
     fn close_window(&mut self, window: u32) {
         self.closed.push(window);
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.tapped.push(tap);
     }
 
     fn open_url(&mut self, url: &str) {

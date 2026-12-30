@@ -341,6 +341,10 @@ impl Runtime {
         for id in std::mem::take(&mut self.operations).into_keys() {
             self.platform.cancel(crate::platform::OperationId(id));
         }
+        // No `defer` of the tasks from before comes to this any more, and the other runtime begins with the same numbers.
+        for line in std::mem::take(&mut self.http_lines.open) {
+            self.platform.close_http(line);
+        }
         std::mem::replace(
             &mut self.platform,
             Box::new(crate::platform::Nowhere::default()),
@@ -411,7 +415,8 @@ impl Runtime {
         (calls, view.plan.as_ref().map(|plan| plan.span))
     }
 
-    /// The value of a cell of the component in which a view, or a call whose outermost view it is, is written.
+    /// The value of a cell of the component in which a view, or a call whose outermost view it is, is written. For tools: what is selected in a
+    /// password is hidden.
     pub fn cell_for(
         &mut self,
         window: u32,
@@ -424,8 +429,9 @@ impl Runtime {
         let mut scopes = calls.filter_map(|root| root.site.as_ref());
         let is_it = |scope: &&std::rc::Rc<crate::instance::Scope>| scope.plan.comp == comp;
         let scope = Some(&view.scope).filter(is_it);
-        self.read_cell(scope.or_else(|| scopes.find(is_it))?, cell)
-            .ok()
+        let scope = scope.or_else(|| scopes.find(is_it))?;
+        let value = self.read_cell(scope, cell).ok()?;
+        Some(self.told(scope, cell, &value))
     }
 
     /// The value of code that belongs to nothing in the program, such as the lists of an `explore` block.

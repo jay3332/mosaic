@@ -87,7 +87,7 @@ test('tests', async () => {
     start(o, function* () { log.push(yield* i.testRefuse(), 'other') }());
     // Everything that is ready goes on before the test does, which is outside of turns.
     log.push(yield* listed('')), log.push(now._busy);
-    log.push(yield* i.counted(x.foreignLater('f', 'int', async () => 5, x.takeNumber)));
+    log.push(yield* i.countSteps(x.foreignLater('f', 'int', async () => 5, x.takeNumber)));
   });
   same([log, going._over], [['plain', false, 'other', [], 0, 5], 2]);
   let failed;

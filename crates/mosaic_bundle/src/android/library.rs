@@ -52,6 +52,8 @@ pub struct AndroidLibrary {
     pub uses_network: bool,
     /// What it uses that people are asked about. The app needs these permissions too.
     pub asks: Vec<&'static Ask>,
+    /// It reads texts aloud, for which the app has to be able to find the voices.
+    pub reads_aloud: bool,
 }
 
 impl AndroidLibrary {
@@ -82,10 +84,18 @@ impl AndroidLibrary {
                 format!("    <uses-permission android:name=\"android.permission.{name}\" />\n")
             })
             .collect();
+        let voices = if self.reads_aloud {
+            format!(
+                "    <queries><intent><action android:name=\"{}\" /></intent></queries>\n",
+                super::VOICES
+            )
+        } else {
+            String::new()
+        };
         format!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
              <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"{}\">\n    \
-             <uses-sdk android:minSdkVersion=\"{OLDEST}\" />\n{permissions}</manifest>\n",
+             <uses-sdk android:minSdkVersion=\"{OLDEST}\" />\n{permissions}{voices}</manifest>\n",
             self.package
         )
     }
@@ -189,6 +199,7 @@ mod tests {
             files: Vec::new(),
             uses_network: true,
             asks: vec![Ask::of_service("microphone").unwrap()],
+            reads_aloud: true,
         }
     }
 
@@ -249,6 +260,7 @@ mod tests {
     <uses-sdk android:minSdkVersion=\"23\" />
     <uses-permission android:name=\"android.permission.INTERNET\" />
     <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />
+    <queries><intent><action android:name=\"android.intent.action.TTS_SERVICE\" /></intent></queries>
 </manifest>
 "
         );

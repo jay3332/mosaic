@@ -1,5 +1,6 @@
 //! Games in two dimensions. A world is one value, which is moved on in steps of the same length and painted as often as the screen shows
-//! pictures. The rest is in `game.keys`, `game.shapes`, `game.tiles`, `game.replay` and `game.rules`.
+//! pictures. The rest is in `game.keys`, `game.shapes`, `game.tiles`, `game.replay`,
+//! `game.pads` and `game.rules`.
 
 import keys.{Hands, Trigger, pressed_by}
 import replay.{Replay}
@@ -111,6 +112,8 @@ export component Game<W: Playable> {
   property area: Size? = none
   /// Which keys do what. Players can change them, if this is a state.
   property keys: Map<W.Action, List<Trigger>> = [:]
+  /// What else is held now. It is asked before the steps of each picture: `held_on` of `game.pads` says it for a gamepad.
+  property held: (() -> List<W.Action>)? = none
   /// Buttons for fingers, from start to end. They appear with the first touch, or if nothing can hover.
   property buttons: List<TouchButton<W.Action>> = []
   /// How many steps there are in a second.
@@ -161,6 +164,7 @@ export component Game<W: Playable> {
     // What is less than a step stays, so that no time is lost while everything is quick enough.
     owed = owed + time - length * float(due)
     if due < 1 { return }
+    if replay == none, let ask = held { hands.follow(ask()) }
     var now = world
     var made: List<Input<W.Action>> = []
     let count = min(due, most_steps)

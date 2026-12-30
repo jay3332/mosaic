@@ -56,6 +56,10 @@ static const mos_type file_type = {sizeof(mos_file), files_keep, files_drop};
 MOS_LIST(mos_file_list, mos_file, file_type)
 
 static void drop_str(void *at) { mos_str_drop_some(*(mos_str *)at); }
+static void drop_data(void *at) {
+  mos_bytes data = *(mos_bytes *)at;
+  if (data) mos_bytes_drop(data);
+}
 static void drop_files(void *at) { mos_file_list_drop(*(mos_file_list *)at); }
 static void drop_error(mos_file_error *e) {
   if (e->tag == 2) mos_str_drop(e->failed);
@@ -96,6 +100,7 @@ static void drop_http(void *at) {
   return mos_op_new(&kind); \
 }
 OP(str_op, mos_str, drop_str)
+OP(data_op, mos_bytes, drop_data)
 OP(text_op, mos_file_text, drop_text)
 OP(bytes_op, mos_file_bytes, drop_bytes)
 OP(entry_op, mos_file_entry, drop_entry)
@@ -216,6 +221,7 @@ typedef struct {
   App *self;
   union {
     mos_str str;
+    mos_bytes data;
     mos_file_text text;
     mos_file_bytes bytes;
     mos_file_entry entry;
@@ -300,6 +306,7 @@ static bool Mount_run(mos_task *task) {
       // Nobody ever writes this one. That holds nothing up.
       mos_task_own(&f->self->inst, WITH(void_op, mos_files_changed(op, T("never.txt"), false, 0, 0)));
       mos_window_set_title(0, T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
+      mos_haptics_tap(2), mos_haptics_tap(0), mos_haptics_tap(200); // There is no such case.
     }
       AWAIT(1, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"), true)))
       say_done("write", &f->got.done);
@@ -374,12 +381,27 @@ static bool Mount_run(mos_task *task) {
       printf("copied: %d\n", f->got.yes);
       AWAIT(12, WITH(str_op, mos_clipboard_read_text(op)))
       say("clipboard", f->got.str), drop_str(&f->got.str);
-      AWAIT(41, WITH(bool_op, mos_notifications_ask(op)))
+      // It has a text now, and then only a picture. What doesn't begin as a PNG file never gets there.
+      AWAIT(61, WITH(data_op, mos_clipboard_read_picture(op)))
+      printf("picture: %d\n", f->got.data != NULL);
+      AWAIT(62, WITH(bool_op, mos_clipboard_write_picture(op, (mos_bytes)&(MOS_LIST_LITERAL(, uint8_t, 9)) MOS_ITEMS(9, 137, 'P', 'N', 'G', 13, 10, 26, 10, 7))))
+      printf("copied: %d\n", f->got.yes);
+      AWAIT(63, WITH(bool_op, mos_clipboard_write_picture(op, (mos_bytes)&(MOS_LIST_LITERAL(, uint8_t, 3)) MOS_ITEMS(3, 'G', 'I', 'F'))))
+      printf("copied: %d\n", f->got.yes);
+      AWAIT(64, WITH(data_op, mos_clipboard_read_picture(op)))
+      printf("picture: %u bytes, the last one %d\n", f->got.data->head.count, f->got.data->at[8]), mos_bytes_drop(f->got.data);
+      AWAIT(65, WITH(str_op, mos_clipboard_read_text(op)))
+      printf("text: %d\n", f->got.str != NULL);
+      AWAIT(41, WITH(bool_op, mos_notifications_request(op)))
       printf("may notify: %d\n", f->got.yes);
       AWAIT(13, WITH(bool_op, mos_notifications_show(op, T("Title"), T("Text"))))
       printf("notification: %d\n", f->got.yes);
+      AWAIT(66, WITH(bool_op, mos_notifications_show_place(op, T("Title"), T("Text"), T("/tea"))))
+      printf("one with a place: %d\n", f->got.yes);
       AWAIT(14, WITH(how_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
       printf("share: %d\n", f->got.how);
+      AWAIT(61, WITH(how_op, mos_speech_utter(op, T("Hello"), T("en"))))
+      printf("read aloud: %d\n", f->got.how);
       AWAIT(15, WITH(files_op, mos_files_choose(op, (mos_strs)&mos_no_items, false)))
       printf("chosen: %u\n", f->got.files->head.count), drop_files(&f->got.files);
       AWAIT(60, WITH(files_op, mos_files_pick(op, T("a.txt"), false)))

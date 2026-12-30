@@ -249,7 +249,7 @@ export func count() -> int = dishes.count
     error(
         "asset.kind",
         "No kind of asset has this ending",
-        "The ending of a file says what it is. Pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`.",
+        "The ending of a file says what it is. Pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`, and models for `scene3d` with `.glb`.",
         r#"
 component Cover { Image(asset("cover.bmp"), label: "A desert under two moons") }
 "#,
@@ -266,6 +266,36 @@ component Cover { Image(asset("no_such_cover.png"), label: "A desert under two m
 "#,
         r#"
 component Cover { Image(image.url("https://example.com/cover.png"), label: "A desert under two moons") }
+"#,
+    ),
+    error(
+        "asset.model",
+        "This file is no model that can be shown",
+        "A model is a file in the format glTF 2.0 that is complete by itself, with the ending `.glb`: programs for modelling call it glTF Binary. It is read when the program is built, so that nothing is wrong with it later. It has at most 256 MB. Compressed meshes and pictures in formats for one kind of graphics card aren't supported everywhere, and the message says what the file needs.",
+        r#"
+// file: main.mos
+import scene3d.{Model, Scene3D}
+component Shop { Scene3D("A chair") { Model(asset("chair.glb")) } }
+// file: chair.glb
+a text
+"#,
+        r#"
+import scene3d.{Mesh, Scene3D}
+component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
+"#,
+    ),
+    error(
+        "space.name",
+        "The model has nothing with this name",
+        "The names in `clip`, `poses`, `colors` and `materials` of a `Model`, and that of a `ModelPart`, are those that the file has. `asset(\"chair.glb\")` has all of them in its `clips`, `materials` and `parts`. A name that is only known while the program runs, or a model that somebody brings, isn't compared: there, a name that the file doesn't have does nothing.",
+        r#"
+// file: main.mos
+import scene3d.{Model, Scene3D}
+component Shop { Scene3D("A chair") { Model(asset("chair.glb"), clip: "Walk") } }
+"#,
+        r#"
+import scene3d.{Mesh, Scene3D}
+component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
 "#,
     ),
     error(
@@ -367,6 +397,47 @@ component Hello { Text("Hello") }
 
 explore Hello {
   across self.width in [320px, 768px]
+}
+"#,
+    ),
+    error(
+        "notification.request",
+        "This asks something without words",
+        "`notifications.ask(…)` shows a message, and says which of its buttons somebody has pressed. Once it was the question for permission, which is `notifications.request()` now. Every message asks for permission by itself, but browsers allow that only right after a press: call `request` first in the handler of the button that turns messages on.",
+        r#"
+component Reminders {
+  consume notifications
+  state is_on = false
+  Button("Remind me", on click => is_on = await notifications.ask())
+  Text(if is_on { "On" } else { "Off" })
+}
+"#,
+        r#"
+component Reminders {
+  consume notifications
+  state is_on = false
+  Button("Remind me", on click => is_on = await notifications.request())
+  Text(if is_on { "On" } else { "Off" })
+}
+"#,
+    ),
+    error(
+        "notification.buttons",
+        "More buttons than a message can have",
+        "Phones show at most three buttons on a message, and others not many more. Whoever presses a button wants one quick thing. With `to`, a click on the message opens a page of the program, which has room for everything else.",
+        r#"
+component Tea {
+  consume notifications
+  Button(
+    "Start",
+    on click => await notifications.ask("Tea is ready", buttons: ["1 min", "2 min", "5 min", "10 min"]),
+  )
+}
+"#,
+        r#"
+component Tea {
+  consume notifications
+  Button("Start", on click => await notifications.ask("Tea is ready", buttons: ["1 min", "5 min"]))
 }
 "#,
     ),

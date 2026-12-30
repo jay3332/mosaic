@@ -41,7 +41,7 @@ It also holds for the handlers of the block: in `if left < 10 { let few: Small =
 **Waiting for a size.** While the size of an instance is unknown, an `if`, `match`, `for`, slot or component use whose code depends on it, directly or through `computed` and `let` cells, makes nothing. So do `provide`, `async computed` and `watch`. If the root view itself waits, an empty box stands in for it, with the size and limits that all possible roots share (they must be written alike, otherwise `layout.cyclic`).
 As soon as the first layout has given the size, they are made, once and with the right size, and layout runs again before anything is painted. Only the first value of a `state` keeps the window's size. So `if self.width >= 800px { Wide() } else { Narrow() }` never makes the wrong one. A watch on such a value remembers it then.
 
-**Inputs of `async computed`** are found when compiling: cells read by the call's arguments and functions, without cells that the call can write, and without what other services' functions read. Functions and views never count as changed there. `reload()` only asks for a new run, which starts in the step below, so the run itself may ask too.
+**Inputs of `async computed`** are found when compiling: cells that the call's arguments and functions name, and values of services that functions outside of components name, without cells that the call can write, and without what other services' functions read. A computed value is an input itself, compared by its value. If the call can write something that it is made from, the cells that it names count in its place. Functions and views never count as changed there. `reload()` only asks for a new run, which starts in the step below, so the run itself may ask too.
 
 ## 3 Turns
 
@@ -56,8 +56,10 @@ turn(cause):
     start every watch whose value differs from the one it remembers      # instances in tree order, then declaration order; it remembers first, then cancels its old run;
     start every async computed that is new, or whose inputs differ        # the previous run is cancelled first
     if nothing was started: update views (section 4)
-    if nothing was started and nothing changed since: stop
+    if nothing was started and nothing changed since: stop, or start the first one that was put off
 ```
+
+**Putting off.** `watch items[3]` with two items left: the views may be about to remove what asks for it, or another watch may mend it. So a watch whose value would stop the program isn't due yet, and neither is an `async computed` with an input or argument that would. The next round looks at both again. When nothing else is left to do in the turn, the first one starts all the same, watches before `async computed`. A watch stops the program then, and an `async computed` does if its arguments or its function need the value. An input that has no value counts as another one than any value. The first value of a watch isn't put off.
 
 A handler for one scene event is one turn. Turns never nest: what the scene, a timer or the platform reports during a turn is a later turn. Closing a window is a turn of its own. When the program ends, each window that is left gets one, from the last to the first, and then all services of the program together get one, in which they are removed from the last to the first, and each ends before the next is removed.
 

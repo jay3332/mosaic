@@ -84,6 +84,7 @@ pub struct IntrinsicInfo {
 
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
+    "about_model",
     "ago_text",
     "asset",
     "asset_address",
@@ -371,7 +372,10 @@ mod tests {
                     "TestRandom.",
                     "TestHttp.",
                     "TestLocation.",
+                    "TestNotifications.",
                     "TestSocket.",
+                    "TestSpeech.",
+                    "TestGamepad.",
                     "cli.chunk",
                     "cli.finish",
                     "cli.leave",
@@ -382,6 +386,8 @@ mod tests {
                     "http.",
                     "location.",
                     "wire.",
+                    "pad_port.",
+                    "vault.",
                     "storage.",
                     "files.",
                     "clipboard.",
@@ -389,8 +395,10 @@ mod tests {
                     "system.language",
                     "focus.",
                     "print",
+                    "haptics.",
                     "notifications.",
                     "share.",
+                    "speech.",
                     "log.",
                     "router.",
                     // Runs a function that waits.

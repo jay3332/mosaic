@@ -343,6 +343,26 @@ impl Trap {
         self
     }
 
+    /// The same with every text as `hide` gives it.
+    pub(crate) fn without(mut self, hide: &dyn Fn(&str) -> String) -> Self {
+        let of = &mut *self.0;
+        let mut texts = vec![&mut of.message];
+        texts.extend(&mut of.turn);
+        texts.extend(of.sides.iter_mut().flatten());
+        if let Some(asked) = &mut of.asked {
+            texts.extend(asked.given.iter_mut().map(|given| &mut given.value));
+        }
+        match &mut of.items {
+            Some(Items::For(items)) => texts.extend(items.iter_mut().map(|item| &mut item.value)),
+            Some(Items::NoneOf { first, .. }) => texts.extend(first),
+            None => {}
+        }
+        for text in texts {
+            *text = hide(text);
+        }
+        self
+    }
+
     /// Says where it happened. If something further inside has said so, that was called here.
     #[must_use]
     pub fn at(mut self, span: Span) -> Self {

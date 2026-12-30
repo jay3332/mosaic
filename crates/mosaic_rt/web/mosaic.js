@@ -24,7 +24,34 @@ const firstBytes = async (answer, most) => {
   for (const part of parts) all.set(part.subarray(0, most - at), at), (at += part.length);
   return all;
 };
+/** A browser sends each character of a header as one byte, and refuses others: with one for each byte of UTF-8, it sends UTF-8. */
+const inBytes = (text) => String.fromCharCode(...encoder.encode(text));
+/** Sends something as `fetch` does it, and says how much has left. Only this class knows it. It has no way not to follow an answer that leads elsewhere. */
+const sendCounting = (url, { method, headers, body, signal }, most, tell) => new Promise((resolve, reject) => {
+  const request = new XMLHttpRequest();
+  request.open(method, url);
+  request.responseType = "arraybuffer";
+  for (const [name, value] of headers) request.setRequestHeader(name, value);
+  request.upload.onprogress = ({ loaded }) => tell(loaded);
+  request.onprogress = ({ loaded }) => {
+    tell(0);
+    if (loaded < most) return;
+    reject(new Error("the answer is larger than the `max_size` of the request"));
+    request.abort();
+  };
+  request.onload = () => {
+    const lines = request.getAllResponseHeaders().split("\r\n").filter(Boolean);
+    resolve({
+      status: request.status, url: request.responseURL, body: new Blob([request.response]).stream(),
+      headers: lines.map((line) => [line.slice(0, line.indexOf(":")).toLowerCase(), line.slice(line.indexOf(":") + 1).trim()]),
+    });
+  };
+  request.onerror = () => reject(new TypeError("Failed to fetch"));
+  signal.onabort = () => { reject(signal.reason), request.abort(); };
+  request.send(body);
+});
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+const PNG = "image/png";
 const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric",
   card_number: "numeric", card_code: "numeric" };
 const FILLS = {
@@ -47,6 +74,8 @@ export async function start(canvas, source) {
   const cleanups = [];
   // Answers that come in parts, by their numbers.
   const answers = new Map();
+  // How many bytes have left of the bodies for which somebody wants to know it, by the same numbers.
+  const counts = new Map();
 
   // Texts and bytes from one side to the other.
   const bytes = (at, length) => new Uint8Array(wasm.memory.buffer, at, length);
@@ -106,11 +135,15 @@ export async function start(canvas, source) {
     plan?.shown?.close();
     plans.delete(id);
   };
+  // Messages that somebody can click, by their numbers.
+  const messages = new Map();
   // The number of the last wish to keep the screen on or not, and what the browser gives for it.
   let awake = 0;
   let lock = null;
   // The watch of the browser for where the device is.
   let watch = 0;
+  // What stops a text that is read aloud, by its request.
+  const spoken = new Map();
   const mayNotify = async () => {
     const pressed = navigator.userActivation?.isActive !== false;
     const answer = "Notification" in window && (await Notification.requestPermission());
@@ -195,6 +228,33 @@ export async function start(canvas, source) {
       const found = await navigator.clipboard?.readText().catch(() => null);
       wasm.mos_page_clipboard(request, ...give(found));
     },
+    // Browsers give the files of other programs only to an event, which comes after a key that the program hasn't used.
+    paste_items: async (request) => {
+      if (!navigator.clipboard?.read) return imports.paste(request);
+      const all = await navigator.clipboard.read().catch(() => []);
+      const words = all.find((item) => item.types.includes("text/plain")), shot = all.find((item) => item.types.includes(PNG));
+      if (shot && !words) return wasm.mos_page_clipboard_picture(request, ...give(await (await shot.getType(PNG)).arrayBuffer()));
+      wasm.mos_page_clipboard(request, ...give(words ? await (await words.getType("text/plain")).text() : null));
+    },
+    copy_picture: async (request, at, length) => {
+      const picture = new Blob([new Uint8Array(wasm.memory.buffer, at, length)], { type: PNG });
+      let done = true;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ [PNG]: picture })]);
+      } catch (why) {
+        done = false;
+        console.warn(`clipboard.refused: the browser didn't take the picture. It does right after a press: ${why.message}`);
+      }
+      wasm.mos_page_done(request, done);
+    },
+    paste_picture: async (request) => {
+      let found = null;
+      try {
+        const shot = (await navigator.clipboard.read()).find((item) => item.types.includes(PNG));
+        if (shot) found = await (await shot.getType(PNG)).arrayBuffer();
+      } catch {}
+      wasm.mos_page_clipboard_picture(request, ...give(found));
+    },
     fill_screen: async (request, on) => {
       const pressed = navigator.userActivation?.isActive !== false;
       await null; // The program is in the middle of something.
@@ -206,6 +266,69 @@ export async function start(canvas, source) {
       const isFull = !!document.fullscreenElement;
       wasm.mos_page_full(isFull);
       wasm.mos_page_done(request, isFull === !!on);
+    },
+    // The cases of `Tap`: ms, with pauses in between. A browser only does it once somebody has touched the page, and complains before.
+    tap: (number) => {
+      const taps = [10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]];
+      if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(taps[number]);
+    },
+    // As `readAloud` in service.js of mosaic_js.
+    speak: async (request, at, length, tag, tagLength) => {
+      const [words, language] = [text(at, length), text(tag, tagLength)];
+      const voices = window.speechSynthesis;
+      const main = (tag) => tag.split(/[-_]/)[0].toLowerCase();
+      const fits = (voice) => 2 * (voice.lang.replace("_", "-").toLowerCase() === language.toLowerCase()) + voice.default;
+      const said = [];
+      let isOver = false;
+      let hasBegun = false;
+      let seconds = 0;
+      let clock;
+      const stop = () => {
+        isOver = true;
+        clearInterval(clock);
+        voices?.removeEventListener("voiceschanged", begin);
+        if (said.length) voices.cancel();
+      };
+      const end = (how) => {
+        if (isOver) return;
+        stop();
+        spoken.delete(request);
+        if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");
+        wasm.mos_page_spoken(request, how);
+      };
+      const begin = () => {
+        const all = voices.getVoices();
+        // Some browsers only load them when somebody asks.
+        if (said.length || (!all.length && !seconds)) return;
+        const voice = all.filter((voice) => main(voice.lang) === main(language)).sort((a, b) => fits(b) - fits(a))[0];
+        if (all.length && !voice) return end(3);
+        const sentences = window.Intl?.Segmenter ? [...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(words)].map((part) => part.segment) : [words];
+        for (const sentence of sentences) {
+          const one = Object.assign(new SpeechSynthesisUtterance(sentence), { lang: voice?.lang ?? language, voice: voice ?? null });
+          one.onstart = () => (hasBegun = true);
+          one.onend = () => one === said.at(-1) && end(0);
+          one.onerror = ({ error }) => end({ "not-allowed": 2, "language-unavailable": 3, "voice-unavailable": 3, canceled: 0, interrupted: 0 }[error] ?? 4);
+          said.push(one);
+        }
+        for (const one of said) voices.speak(one);
+      };
+      spoken.set(request, stop);
+      await null; // The program is in the middle of something.
+      if (isOver) return;
+      if (!voices) return end(1);
+      if (navigator.userActivation?.hasBeenActive === false) return end(2);
+      voices.addEventListener("voiceschanged", begin);
+      clock = setInterval(() => {
+        seconds++;
+        if (!said.length) begin();
+        // Not every browser tells the end.
+        else if (hasBegun ? !voices.speaking && !voices.pending : seconds > 10) end(hasBegun ? 0 : 4);
+      }, 1000);
+      begin();
+    },
+    hush: (request) => {
+      spoken.get(request)?.();
+      spoken.delete(request);
     },
     keep_awake: async (on) => {
       const wish = ++awake;
@@ -272,6 +395,7 @@ export async function start(canvas, source) {
         if (left > 0) return (plan.timer = setTimeout(look, Math.min(left, 60000)));
         try {
           plan.shown = new Notification(title, { body, tag: id });
+          plan.shown.onclick = () => (focus(), wasm.mos_page_told(request, 2));
         } catch {
           return false;
         }
@@ -282,6 +406,29 @@ export async function start(canvas, source) {
       wasm.mos_page_done(request, isPlanned);
     },
     withdraw_message: (at, length) => withdraw(words(at, length)[0]),
+    show_message: async (request, at, length) => {
+      const [title, body] = words(at, length);
+      messages.set(request, undefined);
+      const may = await mayNotify();
+      // It may have been taken back meanwhile.
+      if (!messages.has(request)) return;
+      const tell = (what) => messages.has(request) && (what && messages.delete(request), wasm.mos_page_told(request, what));
+      try {
+        if (!may) return tell(1);
+        const shown = new Notification(title, { body });
+        messages.set(request, shown);
+        shown.onclick = () => (focus(), tell(2), shown.close());
+        shown.onclose = () => tell(3);
+      } catch {
+        return tell(1); // Phones only allow it in a service worker.
+      }
+      tell(0);
+    },
+    take_message: (request) => {
+      const shown = messages.get(request);
+      messages.delete(request);
+      shown?.close();
+    },
     share: async (request, at, length) => {
       const [title, message, url] = words(at, length);
       let how = navigator.share ? 0 : 1;
@@ -314,15 +461,24 @@ export async function start(canvas, source) {
       const [method, url, ...rest] = words(at, length);
       const headers = [];
       // A page can't choose its own name.
-      for (let i = 0; i < rest.length; i += 2) if (rest[i].toLowerCase() !== "user-agent") headers.push([rest[i], rest[i + 1]]);
+      for (let i = 0; i < rest.length; i += 2) if (rest[i].toLowerCase() !== "user-agent") headers.push([rest[i], inBytes(rest[i + 1])]);
       const data = bodyLength ? bytes(body, bodyLength).slice() : undefined;
       const stop = new AbortController();
-      let isLate = false;
-      const clock = timeout < 2 ** 31 ? setTimeout(() => { isLate = true, stop.abort(); }, timeout) : 0;
+      let isLate = false, clock = 0;
+      const begin = () => {
+        clearTimeout(clock);
+        if (timeout < 2 ** 31) clock = setTimeout(() => { isLate = true, stop.abort(); }, timeout);
+      };
+      begin();
       if (line) answers.set(line, { stop });
+      const tell = (count) => {
+        begin();
+        if (counts.has(line)) counts.set(line, Math.max(counts.get(line), count));
+      };
       try {
         // A page isn't told where an answer leads that it doesn't follow.
-        const answer = await fetch(url, { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" });
+        const how = { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" };
+        const answer = await (redirects && counts.has(line) ? sendCounting(url, how, most, tell) : fetch(url, how));
         if (line && answers.has(line)) answers.get(line).reader = answer.body?.getReader();
         const all = line ? "" : await firstBytes(answer, most);
         const said = [answer.url, ...[...answer.headers].flat()].map((word) => `${word}\0`).join("");
@@ -348,7 +504,12 @@ export async function start(canvas, source) {
         clearTimeout(clock);
       }
     },
+    left_of: (line) => {
+      if (!counts.has(line)) counts.set(line, 0);
+      return counts.get(line);
+    },
     close_answer: (line) => {
+      counts.delete(line);
       answers.get(line)?.stop.abort();
       answers.delete(line);
     },
@@ -356,7 +517,7 @@ export async function start(canvas, source) {
       const answer = await fetch(text(at, length)).catch(() => null);
       wasm.mos_page_picture(number, ...give(answer?.ok ? await answer.arrayBuffer() : null));
     },
-    set_field: (isThere, area, kind, kindLength, multiline, at, length, from, to) => {
+    set_field: (isThere, area, kind, kindLength, multiline, enterSubmits, at, length, from, to) => {
       hasField = isThere;
       if (!isThere) {
         if (document.activeElement === field) canvas.focus({ preventScroll: true });
@@ -369,7 +530,7 @@ export async function start(canvas, source) {
       const name = text(kind, kindLength);
       field.inputMode = MODES[name] ?? "text";
       field.autocomplete = FILLS[name] ?? "off";
-      field.enterKeyHint = multiline ? "enter" : "done";
+      field.enterKeyHint = !multiline ? "done" : enterSubmits ? "send" : "enter";
       if (!composing) {
         const content = text(at, length);
         if (field.value !== content) field.value = content;

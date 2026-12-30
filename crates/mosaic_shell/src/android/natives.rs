@@ -42,6 +42,7 @@ const METHODS: &[NativeMethod] = &[
     native_method! { fn notification(number: jint, event: jint) },
     native_method! { fn location_allowed(why: jint) },
     native_method! { fn located(why: jint, latitude: jdouble, longitude: jdouble, accuracy: jdouble, time: jlong) },
+    native_method! { fn place(place: JString) },
     native_method! { fn dragged(phase: jint, x: jfloat, y: jfloat, paths: [JString], text: JString) },
     native_method! { fn pointer(
         phase: jint, tool: jint, id: jint, x: jfloat, y: jfloat, pressure: jfloat, tilt: jfloat, orientation: jfloat,
@@ -354,6 +355,13 @@ fn notification(env: &mut Env, this: JObject, number: jint, event: jint) -> Resu
     if program(env, &this).is_some() {
         let request = RequestId(number as u32);
         reactor::post(Item::Notice(Notice::Notification(request, event)));
+    }
+    Ok(())
+}
+
+fn place(env: &mut Env, this: JObject, place: JString) -> Result<()> {
+    if let (Some(_), Some(place)) = (program(env, &this), string(env, &place)?) {
+        reactor::post(Item::Notice(Notice::Place(place)));
     }
     Ok(())
 }

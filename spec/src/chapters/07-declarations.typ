@@ -38,9 +38,11 @@ The program is the package that is built, its dependencies, their dependencies, 
 
 *Pictures.* `asset("photos/cat.png")` is a picture in the package of the module where this is written. It comes with the program, on every target.
 The path starts at the folder of the package, has `/` between its parts, and is written like the file, also in upper and lower case. Its ending says what the file is: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`, in upper or lower case.
+With the ending `.glb` it is a model instead, a `ModelData` of `std.scene3d`, which has what the file says about itself (@space-models).
 
 #error-rule("asset.missing")[The package has no file with the path in `asset(path)`. Or the path is empty, is an address, has a `\`, starts with `/` or `./`, or leads out of the package.]
-#error-rule("asset.kind")[The file in `asset(path)` doesn't have one of the endings of pictures.]
+#error-rule("asset.kind")[The file in `asset(path)` doesn't have one of these endings.]
+#error-rule("asset.model")[A file with the ending `.glb` isn't a model in the format glTF 2.0 that is complete by itself, has more than 256 MB, or needs something that isn't supported.]
 
 === Dependencies and versions <declarations-dependencies>
 
@@ -136,8 +138,12 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
 - `scene3d` is `ui/scene3d.mos` (#sec("space")). All of its items have to be imported, with `import scene3d` or `import scene3d.{Mesh, Scene3D}`.
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
+- `std.haptics` is `core/haptics.mos`, with `Tap` and the service `haptics` (#sec("async-builtin")).
+- `std.speech` is `core/speech.mos`, with `SpeechError` and the service `speech` (#sec("async-builtin")).
+- `std.secrets` is `core/secrets.mos`, with `SecretError` and the service `secrets` (#sec("async-secrets")).
 - `std.sockets` is `core/sockets.mos`, with `Socket`, `SocketError` and the service `socket` (#sec("async-sockets")).
 - `std.location` is `core/location.mos`, with `Place`, `Precision`, `LocationError` and the service `location` (#sec("async-location")).
+- `std.gamepad` is `core/gamepad.mos`, with the service `gamepad` and its types (#sec("async-gamepads")).
 - `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).
 - `std.binary`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.num` and `std.paths` are the files of these names in `core`, such as `core/csv.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.
 

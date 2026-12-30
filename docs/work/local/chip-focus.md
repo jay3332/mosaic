@@ -1,7 +1,7 @@
 # A ChipField and a menu in native programs
 
-Status: working
-Updated: 2026-12-30 00:50 UTC
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: `std/ui/pickers.mos`, `crates/mosaic_interp/tests/library/shortcuts.mos`, `crates/mosaic_c/src/circles.rs`, `crates/mosaic_c/src/views/held.rs`, `crates/mosaic_c/runtime/src/circles.c`
 
 `ChipField` asked `self.focused`, which native programs refuse, so none with a `ChipField` could be built.
@@ -30,6 +30,8 @@ More components than before can have a `visit`: those that consume a context who
 The menu: `crates/mosaic_c/tests/programs/circles.mos` has a provider that forgets its entries, one that doesn't, and one circle that leads to another. `runtime/tests/circles.c` has a line of five circles. The interpreter passes the three tests of the program. Nothing of it was compiled yet: `mosaic_c` and `mosaic_interp` have to say that.
 
 `ChipField`: the tests of the interpreter for this field and for commands pass with an older command and a copy of the module. No native program was built: `blocks_of_the_library` has to say that.
+
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## What else native programs refuse
 

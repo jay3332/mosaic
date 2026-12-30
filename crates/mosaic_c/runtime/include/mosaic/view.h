@@ -35,7 +35,8 @@ void mosaic_set_appearance(bool dark, bool reduced_motion, bool right_to_left);
 void mosaic_set_can_hover(bool can_hover); // false if people use fingers; true at first, except on phones
 void mosaic_set_language(const char *language);
 // `call` gets what the program wants from the system while it isn't in a window: "open" with an address, "copy" with a text, "title", "close",
-// "notify" with a title and a text in two lines, and "share".
+// "notify" with a title and a text in two lines, "share", and "tap" with what a tap of the device says: "selection", "impact", "success", "warning" or
+// "error".
 void mosaic_on_ask(void (*call)(void *context, const char *what, const char *text), void *context);
 // What a text field takes when somebody pastes, and what the program reads.
 void mosaic_set_clipboard(const char *text);
@@ -81,6 +82,7 @@ typedef struct {
   const char *text;          // what is in it, without what is being composed. Empty if the field hides its characters
   uint32_t from, to;         // where the selection starts, and where the caret is
   bool multiline;
+  bool enter_submits;        // of a field with many lines: phones write "Send" on Enter
 } mosaic_field;
 // False if no text field has the focus: a phone hides its keyboard. The texts are there until the next call of any function.
 bool mosaic_text_field(mosaic_view *view, mosaic_field *field);

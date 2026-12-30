@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use mosaic_base::progress::{self, What};
-use mosaic_base::{ASKS, Ask, Diagnostic, Symbol};
+use mosaic_base::{Diagnostic, Symbol};
 use mosaic_bundle::Kind;
 use mosaic_c::driver::{self, Compiler, Link, Links};
 use mosaic_c::target::{Arch, System};
@@ -12,14 +12,15 @@ use mosaic_c::whole::{self, Card, Front, Library, Whole};
 use mosaic_c::{NO_CONTEXT, Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
+use mosaic_ir::Optimize;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{FuncBody, Optimize};
 use mosaic_rt::notices::Notice;
 
 use super::about::about;
 use super::folder::Folder;
 use super::native_fonts::{How as Fonts, native_files};
+use super::uses::Uses;
 use super::{Content, Options, Said, level, parts, scene_in};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
@@ -46,19 +47,15 @@ pub fn build(
         target: Some(Symbol::new(target)),
         ..MonoOptions::app()
     };
-    let what = if in_terminal {
-        "programs in a terminal"
-    } else {
-        "native programs"
-    };
-    if let Some(found) = scene_in(&checked.program, &only, what) {
+    let what = "programs in a terminal";
+    if in_terminal && let Some(found) = scene_in(&checked.program, &only, what) {
         return Ok(Err(vec![found]));
     }
-    let used = match target {
-        "ios" | "macos" | "android" if !in_terminal => Used::of(checked, target, false),
-        _ => Used::default(),
+    let uses = match target {
+        "ios" | "macos" | "android" if !in_terminal => Uses::of(checked, target, false),
+        _ => Uses::default(),
     };
-    let unsaid = mosaic_check::reasons(workspace.project(), &checked.program, target, &used.asks);
+    let unsaid = mosaic_check::reasons(workspace.project(), &checked.program, target, &uses.asks);
     if !unsaid.is_empty() {
         return Ok(Err(unsaid));
     }
@@ -100,10 +97,14 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
-    if target == "android" && used.network {
-        about
-            .permissions
-            .push((mosaic_bundle::Permission::Internet, String::new()));
+    if target == "android" {
+        if uses.network {
+            about
+                .permissions
+                .push((mosaic_bundle::Permission::Internet, String::new()));
+        }
+        about.reads_aloud = uses.voices;
+        about.copies_pictures = uses.pictures;
     }
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
@@ -133,7 +134,7 @@ pub fn build(
     });
     let mut programs = Vec::new();
     let mut card = None;
-    let mut has_kernels = false;
+    let (mut has_kernels, mut has_space) = (false, false);
     for goal in &goals {
         let place_of_one = match &work {
             Some(work) => work.join(goal.rust_name()),
@@ -166,11 +167,20 @@ pub fn build(
             cache: &cache,
             program: &program,
         };
+        #[cfg(feature = "quick")]
+        if options.quick {
+            if let Err(found) = super::quick::build(workspace, checked, &whole)? {
+                return Ok(Err(found));
+            }
+            programs.push(program);
+            continue;
+        }
         let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
         match built {
             Ok(built) => {
                 card = card.or(built.card);
                 has_kernels |= built.kernels;
+                has_space |= built.space;
             }
             Err(error) => {
                 _ = list.iter().try_for_each(fs::remove_file);
@@ -182,7 +192,7 @@ pub fn build(
     about.notices = notices(
         goals[0],
         Some(front),
-        [card.is_some(), has_kernels],
+        [card.is_some(), has_kernels, has_space],
         &taken.notices,
     );
     let program = &programs[0];
@@ -320,41 +330,6 @@ fn shown_letters(
     let _step = progress::begin(What::Optimizing);
     let program = mono_with(checked.program.clone(), &only).ok()?;
     Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
-}
-
-/// What a program uses that systems want to know, without what is left out of it for one of them.
-#[derive(Default)]
-pub struct Used {
-    /// It sends requests.
-    pub network: bool,
-    /// What people are asked for.
-    pub asks: Vec<&'static Ask>,
-}
-
-impl Used {
-    pub fn of(checked: &Checked, target: &str, is_library: bool) -> Self {
-        let only = MonoOptions {
-            target: Some(Symbol::new(target)),
-            exported: is_library,
-            ..MonoOptions::app()
-        };
-        let Ok(program) = mono_with(checked.program.clone(), &only) else {
-            return Self::default();
-        };
-        let uses = |fits: &dyn Fn(&str) -> bool| {
-            let mut bodies = program.funcs.iter().map(|func| &func.body);
-            bodies.any(|body| matches!(body, FuncBody::Intrinsic(name) if fits(name.as_str())))
-        };
-        Self {
-            network: uses(&|name| name.starts_with("http.")),
-            asks: ASKS
-                .iter()
-                // Nobody tells a program in another one where the device is.
-                .filter(|ask| !(is_library && ask.service == "location"))
-                .filter(|ask| uses(&|name| ask.has(name)))
-                .collect(),
-        }
-    }
 }
 
 /// Packages for Linux, beside the program itself, which whoever makes one for a distribution wants to have.
@@ -533,7 +508,7 @@ impl Ready {
 pub fn notices(
     host: Target,
     front: Option<Front>,
-    [has_card, has_kernels]: [bool; 2],
+    [has_card, has_kernels, has_space]: [bool; 3],
     fonts: &[Notice],
 ) -> String {
     // As `mosaic_c::whole` makes the library.
@@ -557,6 +532,9 @@ pub fn notices(
     }
     if has_kernels {
         features.push("kernels");
+    }
+    if has_space {
+        features.push("space");
     }
     // Icons are a part of the usual controls.
     let mut all = mosaic_rt::notices::notices(host.rust_name(), &features, true);
@@ -663,58 +641,4 @@ pub fn unwritable(place: &Path, error: &std::io::Error) -> Failure {
         shown(place),
         describe(error)
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use mosaic_check::{Project, check, reasons};
-
-    use super::Used;
-
-    const WHERE: &str = r#"import std.location.{location}
-
-export component Here {
-  consume location, system
-  state note = ""
-  Text(note)
-  mount {
-    if system.platform() != "android" {
-      note = if let ok(place) = await location.now() { "Within ${place.accuracy} m" } else { "?" }
-    }
-  }
-}
-
-app Around {
-  window Main { Here() }
-}
-"#;
-
-    #[test]
-    fn only_who_asks_needs_a_reason() {
-        let unsaid = |text: &str, target| {
-            let project = Project::single("main.mos", text);
-            let checked = check(&project);
-            let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
-            assert!(wrong.is_empty(), "{wrong:?}");
-            let asks = Used::of(&checked, target, false).asks;
-            let found = reasons(&project, &checked.program, target, &asks);
-            found.into_iter().map(|d| d.message).collect::<Vec<_>>()
-        };
-        let message = ["`Around` uses `location`, and doesn't say why"];
-        assert_eq!(unsaid(WHERE, "ios"), message);
-        assert_eq!(unsaid(WHERE, "macos"), message);
-        // It only asks elsewhere.
-        assert!(unsaid(WHERE, "android").is_empty());
-        let said = WHERE.replace(
-            "app Around {",
-            "app Around {\n  location_reason = \"To show how exact it is.\"",
-        );
-        assert!(unsaid(&said, "ios").is_empty());
-    }
-
-    #[test]
-    fn a_library_finds_no_place() {
-        let checked = check(&Project::single("main.mos", WHERE));
-        assert!(Used::of(&checked, "ios", true).asks.is_empty());
-    }
 }

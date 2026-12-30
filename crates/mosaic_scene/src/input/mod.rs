@@ -11,6 +11,7 @@
 //! | `track` | How fast a pointer moves |
 //! | `focus` | Which view has the keyboard, and how layers take it and give it back |
 //! | `order` | Where Tab and the arrow keys go |
+//! | `by_place` | Where the arrows of a gamepad go |
 //! | `keys` | Keys that no handler has used |
 //! | `command` | Keys of commands, which nothing else has used |
 //! | `wheel` | Everything that scrolls |
@@ -22,6 +23,7 @@
 //! The scene calls the functions here that aren't methods: see `README.md`.
 
 mod bars;
+mod by_place;
 mod carry;
 mod click;
 mod command;
@@ -41,8 +43,8 @@ use crate::look::{whole, yes};
 use crate::node::{Flags, bit, dirty};
 use crate::sheet::Group;
 use crate::{
-    AssistAction, EventData, Host, Input, Modifiers, NodeId, Point, PointerAction, PointerKind,
-    Scene, Value, edit,
+    AssistAction, DropItem, EventData, Host, Input, Modifiers, NodeId, Point, PointerAction,
+    PointerKind, Scene, Value, edit,
 };
 
 pub(crate) use bars::{Bars, bars_in_cells, over_scroll, paint_over, update_bars};
@@ -117,6 +119,7 @@ impl Scene {
             Input::Key { .. }
                 | Input::Text(_)
                 | Input::Paste(_)
+                | Input::PasteItems(_)
                 | Input::Compose { .. }
                 | Input::Replace { .. }
                 | Input::Select(..)
@@ -195,10 +198,12 @@ impl Scene {
             }
             Input::Key { key, .. } => return self.key(&key, host),
             Input::KeyUp { key, .. } => return self.key_up(&key),
-            Input::Text(text) | Input::Paste(text) => match self.text_input() {
+            Input::Text(text) => match self.text_input() {
                 Some(ix) => edit::insert(self, ix, &text, host),
                 None => return false,
             },
+            Input::Paste(text) => return self.paste(vec![DropItem::Text(text)], host),
+            Input::PasteItems(items) => return self.paste(items, host),
             // Nothing would end it in a window that isn't the active one.
             Input::Compose { .. } if self.input.focus.away => return false,
             Input::Compose {

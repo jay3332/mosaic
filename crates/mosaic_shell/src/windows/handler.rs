@@ -9,9 +9,9 @@ use windows_sys::core::{GUID, HRESULT, IUnknown_Vtbl};
 
 use super::com::{Com, is_same};
 
-const UNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
+pub(super) const UNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
 /// Says that an object may be called on any thread.
-const AGILE: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
+pub(super) const AGILE: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
 
 /// A `TypedEventHandler`.
 #[repr(C)]

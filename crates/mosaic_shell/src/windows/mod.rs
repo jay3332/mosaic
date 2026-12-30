@@ -16,6 +16,7 @@ mod messages;
 mod notes;
 mod pacing;
 mod picture;
+mod places;
 mod session;
 mod settings;
 mod single;
@@ -31,6 +32,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use mosaic_abi::Tap;
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
@@ -421,6 +423,9 @@ pub(crate) fn watch_session(_: &mut dyn Backend) {
     session::watch();
 }
 
+/// There is nothing for it.
+pub(crate) fn tap(_: Tap) {}
+
 pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
     let wanted = if on {
         ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
@@ -468,6 +473,10 @@ pub(crate) fn plan_notification(
 
 pub(crate) fn withdraw_planned(_: &mut dyn Backend, name: &str) {
     notes::withdraw_planned(name);
+}
+
+pub(crate) fn hear_places(_: &mut dyn Backend) {
+    notes::hear_places();
 }
 
 pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
