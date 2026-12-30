@@ -136,6 +136,8 @@ pub struct UnknownList {
     pub loose: Option<crate::math::LooseId>,
     /// Items by position.
     pub items: std::cell::RefCell<Vec<(Term, Value)>>,
+    /// The list whose items these are, each with its position before it.
+    pub(crate) numbered: Option<Rc<UnknownList>>,
     /// What is known about every item.
     pub(crate) laws: std::cell::RefCell<Vec<Rc<crate::spec::Law>>>,
 }
@@ -150,6 +152,8 @@ pub struct Later {
     pub exists: Formula,
     /// The model knows less about it than the program does.
     pub loose: Option<crate::math::LooseId>,
+    /// It is a property of the component that is looked at, or a part of one.
+    pub is_input: bool,
     /// Its shape.
     pub value: OnceCell<Value>,
 }

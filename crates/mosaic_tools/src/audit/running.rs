@@ -247,7 +247,7 @@ fn try_part(
                     stage.go_on_in(next)?;
                     Ok(stage)
                 }
-                None => Ok(Stage::of(next)?),
+                None => Ok(Stage::to_look_at(next)?),
             }
         });
         let now = match shown {

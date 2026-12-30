@@ -1,6 +1,6 @@
 # Pictures on the clipboard
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 04:33 UTC
 Paths: std/core/{services,input,test}.mos, std/ui/views.mos (`on paste`), crates/mosaic_scene/src/input/keys.rs, crates/mosaic_rt/src/front/desktop.rs, crates/mosaic_js/runtime/src/{focus,service}.js, crates/mosaic_bundle/src/android/mod.rs
 

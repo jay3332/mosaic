@@ -1,6 +1,6 @@
 # What `mosaic audit` can find by itself
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 08:25 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, crates/mosaic_js/runtime/src/layer.js, examples/ports/uptime
 

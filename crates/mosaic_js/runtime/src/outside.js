@@ -15,7 +15,7 @@ import { share } from './value.js';
  */
 export const inside = {
   _kept: new Map, _files: new Map, _copied: undefined, _picture: undefined, _done: [], _works: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
-  _waits: [], _times: new Map, _folders: new Set, _follow: new Set, _secrets: new Map,
+  _waits: [], _times: new Map, _folders: new Set, _follow: new Set, _secrets: new Map, _tapes: new Map,
 };
 /** As it is when a test begins. */
 export const emptyInside = () => {
@@ -34,6 +34,7 @@ export const emptyInside = () => {
   inside._clocks = new Map;
   inside._passed = 0;
   inside._waits = [];
+  inside._tapes = new Map;
 };
 /** Lets the program go on with what is ready, one turn after the other. In a turn, whoever looks at a view sees it as it is. */
 export const untilIdle = () => {
@@ -162,5 +163,31 @@ export function* testCopyPicture(data) {
 export const testSend = request => stop('test.outside', `${methods[request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
 export const testOpen = (line, request) => testSend(request);
 export const testSocket = (line, url) => stop('test.outside', `a socket for ${url} needs the network, which isn't there. Give \`socket\` a service that answers itself, for example with \`with { socket: TestSocket() }\``);
+export const testVolume = () => true;
+const tapeInside = id => {
+  if (!inside._tapes.has(id)) inside._tapes.set(id, { _news: [], _told: undefined });
+  return inside._tapes.get(id);
+};
+/** Nothing is heard, and the player is told so. Then it goes by the clock. `$what` is the case `silent` of `What` in std/core/media.mos. */
+export const testLoad = (id, number, address) => {
+  if (!address) return;
+  const tape = tapeInside(id), news = { $what: 9, $number: number, $place: 0, $width: 0, $height: 0, $text: '' }, told = tape._told;
+  tape._told = undefined;
+  told ? finish(() => told(news)) : tape._news.push(news);
+};
+export function* testNews(id) {
+  const tape = tapeInside(id);
+  return tape._news.shift() ?? (yield wait(done => {
+    tape._told = done;
+    return () => { tape._told = undefined };
+  }));
+}
+export function* testTapePlace() { return 0 }
+/** A gray picture of a size, or one clear pixel. */
+export const grayPicture = (width, height) => `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${width || 1}' height='${height || 1}'%3E${width && height ? "%3Crect width='100%25' height='100%25' fill='%23808080'/%3E" : ''}%3C/svg%3E`;
+/** No camera is opened, and `camera` is told so, with the case `silent` of `Seen`. */
+export function* testCamera() { return yield later({ $what: 7, $width: 0, $height: 0, $is_front: false, $has_back: false, $has_front: false, $text: '' }) }
+/** Nothing is recorded, and `microphone` is told so, with the case `silent` of `Sense`. Then it goes by the clock. */
+export function* testMicrophone() { return yield later({ $what: 8, $level: 0, $place: 0, $data: new Uint8Array, $text: '' }) }
 export const testPlace = () => stop('test.outside', "nobody knows where a test is. Give `location` a service that says it, for example with `with { location: TestLocation() }`");
 export const testLanguage = () => 'en-US';

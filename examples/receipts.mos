@@ -1,0 +1,80 @@
+//! Photos of receipts: the camera is open only as long as somebody takes one, and tests see without a camera.
+
+import std.media.{CameraView, Snapshot, camera}
+import std.test.{TestCamera}
+
+export component App {
+  state receipts: List<Snapshot> = []
+  state is_taking = false
+
+  Column(width: .fill, height: .fill) {
+    Row(gap: space.sm, pad: space.lg) {
+      Heading("Receipts", fill: true)
+      if !is_taking {
+        Button("Take a photo", icon: .camera, on click => is_taking = true)
+      }
+    }
+    if is_taking {
+      Taking(
+        on taken(photo) {
+          receipts.push(photo)
+          is_taking = false
+        },
+        on given_up => is_taking = false,
+      )
+    } else if receipts.is_empty {
+      EmptyState("No receipts yet", icon: .receipt)
+    } else {
+      Scroll(fill: true) {
+        Grid(columns: .fit(160px), gap: space.md, pad: space.lg) {
+          for (at, receipt) in receipts.enumerated() key at {
+            Image(receipt.picture, label: "Receipt ${at + 1}", width: .fill, radius: radius.md)
+          }
+        }
+      }
+    }
+  }
+}
+
+component Taking {
+  event taken(photo: Snapshot)
+  event given_up()
+  consume camera
+
+  Column(gap: space.md, pad: space.lg, width: .fill, align: .center) {
+    if let why = camera.problem {
+      Text(why.message, color: color.danger, live: .polite)
+    } else {
+      Box(width: .fill, max_width: 640px, radius: radius.lg, clip: true) {
+        CameraView(label: "What the camera sees")
+      }
+    }
+    Row(gap: space.sm) {
+      Button("Cancel", on click => given_up())
+      Button(
+        "Keep this",
+        disabled: !camera.is_open,
+        on click {
+          if let photo = (await camera.photo()).value { taken(photo) }
+        },
+      )
+    }
+  }
+}
+
+test "a photo is kept, and the camera goes off" {
+  let camera = TestCamera(has: [.back])
+  let view = render App() with { camera }
+  expect !camera.is_open
+  view.find(.button, "Take a photo").click()
+  expect camera.is_open
+  view.find(.button, "Keep this").click()
+  expect view.has(.image, "Receipt 1")
+  expect !camera.is_open
+}
+
+test "somebody says no" {
+  let view = render App() with { camera: TestCamera(fails: .refused) }
+  view.find(.button, "Take a photo").click()
+  expect view.text.contains("The camera isn't allowed")
+}

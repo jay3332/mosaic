@@ -217,7 +217,8 @@ pub const COMMANDS: &[Command] = &[
                 name: "lib",
                 letter: None,
                 about: "Make a library of what the package exports, for programs that can call C: one that is loaded, one that becomes a part of \
-                        a program, and the header for both. With `--target android` or `ios`, an `.aar` or an `.xcframework` with a view for apps",
+                        a program, and the header for both. With `--target android` or `ios`, an `.aar` or an `.xcframework` with a view for apps, \
+                        and with `--target web`, elements for any page, as a package for npm",
                 value: None,
             },
             #[cfg(feature = "quick")]
@@ -838,6 +839,22 @@ pub const COMMANDS: &[Command] = &[
         options: &[],
         example: "mosaic explain type.mismatch",
         run: about::explain,
+    },
+    Command {
+        name: "share",
+        about: "Prints a link that opens a program in the playground",
+        details: "The whole program is in the link, so nothing is sent anywhere. A link has one file in it. Whoever opens it \
+                  sees the program, and runs it with a press.",
+        arguments: &[Argument {
+            name: "file",
+            about: "The file with the program",
+            value: Value::Path,
+            needed: true,
+            many: false,
+        }],
+        options: &[],
+        example: "mosaic share examples/counter.mos",
+        run: about::share,
     },
     Command {
         name: "doctor",

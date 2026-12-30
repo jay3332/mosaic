@@ -46,6 +46,7 @@ use crate::{
     visit::{VisitorMut, write},
 };
 use constants::Constants;
+pub use constants::growing;
 use counts::Counts;
 use facts::Facts;
 use fields::Fields;
@@ -170,6 +171,9 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
             };
             this.simplify(&mut program);
             views::simplify(&mut program, &this.facts);
+            if !options.keep_unused {
+                cells::leave_unread(&mut program);
+            }
             effects::compute(&mut program);
             let facts = Facts::new(&program);
             cells::remove_unused(&mut program, &facts);

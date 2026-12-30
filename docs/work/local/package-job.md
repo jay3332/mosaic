@@ -1,6 +1,6 @@
 # The job for the list of packages
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 13:47 UTC
 Paths: packages-list, crates/mosaic_package/src/{web,site,list,graph}.rs, crates/mosaic_package/src/tests/served.rs, crates/mosaic_cli/tests/program/depend.rs, docs/design/tools.md, docs/guide/17-packages.md
 

@@ -387,6 +387,8 @@ struct Picture {
     texture: Texture,
     bytes: usize,
     used: u64,
+    /// Which of those that come after each other it has.
+    version: u64,
 }
 
 /// Pictures that are too large for the atlas.
@@ -420,7 +422,15 @@ impl Pictures {
         device: &mut dyn Device,
     ) -> u32 {
         let all = image.pixmap().bounds();
-        let mut key = image.id();
+        let version = image.id();
+        let mut key = version;
+        if let Some(number) = image.live_number() {
+            // Its size tells the smaller versions apart.
+            let mut live = Fingerprint::new(number);
+            live.add(all.width() as u64);
+            live.add(all.height() as u64);
+            key = live.value();
+        }
         if filter == Filter::Nearest {
             let mut hard = Fingerprint::new(key);
             hard.add(1);
@@ -432,7 +442,10 @@ impl Pictures {
             parts.add(u64::from(part.right as u32) << 32 | u64::from(part.bottom as u32));
             key = parts.value();
         }
-        if let Some(i) = self.find(key) {
+        let known = self.find(key);
+        if let Some(i) = known
+            && self.version(i) == Some(version)
+        {
             return i;
         }
         let (width, height) = (part.width(), part.height());
@@ -447,11 +460,29 @@ impl Pictures {
             gathered = cut.collect::<Vec<_>>().concat();
             &gathered
         };
+        if let Some(i) = known
+            && let Some(old) = &mut self.all[i as usize]
+        {
+            // The next one of a video has the place of the one before.
+            old.version = version;
+            let area = IRect::new(0, 0, width as i32, height as i32);
+            device.write_texture(old.texture, 0, area, pixels);
+            self.sent += pixels.len();
+            return i;
+        }
         let info = TextureInfo {
             filter,
             ..TextureInfo::new(width as u32, height as u32, Format::Rgba8)
         };
-        self.add(key, &info, pixels, device)
+        let i = self.add(key, &info, pixels, device);
+        if let Some(new) = &mut self.all[i as usize] {
+            new.version = version;
+        }
+        i
+    }
+
+    fn version(&self, i: u32) -> Option<u64> {
+        Some(self.all.get(i as usize)?.as_ref()?.version)
     }
 
     /// The same for a picture with numbers, of which four are in a texel.
@@ -518,6 +549,7 @@ impl Pictures {
             texture,
             bytes: pixels.len(),
             used: self.now,
+            version: 0,
         });
         if let Some(i) = self.all.iter().position(Option::is_none) {
             self.all[i] = picture;

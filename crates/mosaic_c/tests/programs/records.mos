@@ -1,0 +1,35 @@
+// What `sound.rs` lets speak, and hears again.
+import std.media.{Media, microphone, player}
+
+app Records {
+  window Main(title: "Records") { Page() }
+}
+
+component Page {
+  consume microphone
+  consume player
+  state memo: Media? = none
+  state said = ""
+  state loudest: Ratio = 0%
+  Column {
+    if let memo = memo {
+      Text("${memo.length ?? 0ms}, ${memo.data?.count ?? 0} bytes, ${loudest}")
+    }
+    Text(said)
+    Button("Record", on click { await record(2min) })
+    Button("Record briefly", on click { await record(250ms) })
+    Button(
+      "Play",
+      on click {
+        if let memo = memo { player.play(memo) }
+      },
+    )
+  }
+  watch microphone.level { loudest = max(loudest, microphone.level) }
+  async func record(at_most: Duration) {
+    match await microphone.record(at_most: at_most) {
+      case ok(made) => memo = made
+      case error(why) => said = "${why.message}"
+    }
+  }
+}

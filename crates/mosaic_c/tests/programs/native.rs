@@ -250,6 +250,32 @@ impl Made {
         self.folder.join(format!("{step}.png"))
     }
 
+    /// Does what a script says. Gives what it printed, and the file with everything that was heard meanwhile.
+    pub fn hear(&self, script: &str) -> (String, PathBuf) {
+        self.hear_and_say(script, None)
+    }
+
+    /// The same with a file that the microphone hears.
+    pub fn hear_and_say(&self, script: &str, says: Option<&Path>) -> (String, PathBuf) {
+        let says = says.map(|says| ("MOSAIC_MICROPHONE", says));
+        self.hear_with(script, says.as_slice())
+    }
+
+    /// The same with these variables.
+    pub fn hear_with(&self, script: &str, variables: &[(&str, &Path)]) -> (String, PathBuf) {
+        let (path, sound) = (
+            self.folder.join("script.txt"),
+            self.folder.join("heard.wav"),
+        );
+        std::fs::write(&path, script).expect("a file");
+        let mut command = self.command();
+        let command = (command.env("MOSAIC_SCRIPT", &path)).env("MOSAIC_SOUND", &sound);
+        command.envs(variables.iter().copied());
+        let done = Self::output(command).expect("it runs");
+        let text = [done.stdout, done.stderr].concat();
+        (String::from_utf8_lossy(&text).into_owned(), sound)
+    }
+
     /// Does the steps, and gives what came of them, and what is wrong in the end.
     pub fn run(&self, steps: &[Step]) -> Result<(Vec<Step>, String), String> {
         let mut script = String::new();

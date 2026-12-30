@@ -1,0 +1,109 @@
+// What `microphone` in std/core/media.mos promises, where only the clock goes on.
+import std.media.{Media, microphone, player}
+import std.test.{TestMicrophone}
+
+component Recorder {
+  consume microphone
+  consume player
+  property at_most: Duration = 2min
+  state memo: Media? = none
+  state said = ""
+  state count = 0
+  Column {
+    Button(
+      on click {
+        let made = await microphone.record(at_most: at_most)
+        count += 1
+        match made {
+          case ok(media) => memo = media
+          case error(why) => said = "${why.message}"
+        }
+      },
+    ) { "Record" }
+    Button(on click => microphone.stop()) { "Stop" }
+    Button(on click => microphone.cancel()) { "Cancel" }
+    Button(
+      on click {
+        if let memo = memo { player.play(memo) }
+      },
+    ) { "Play" }
+    Text(if microphone.recording { "listens" } else { "rests" })
+    Text("${microphone.position}, ${microphone.level}")
+    Text("$count: $said")
+    Text("${memo?.length ?? 0ms} of ${memo?.data?.count ?? 0} bytes")
+    Text(string.from_bytes((memo?.data ?? []).slice(0, 4)) ?? "")
+    Text(if player.playing { "plays" } else { "is quiet" })
+  }
+}
+
+test "as long as somebody speaks" {
+  let clock = TestClock()
+  let view = render Recorder() with { clock, microphone: TestMicrophone(loudness: 40%) }
+  view.find(.button, "Record").click()
+  expect view.text.contains("listens")
+  expect view.text.contains("40%")
+  clock.advance(1500ms)
+  view.find(.button, "Stop").click()
+  expect view.text.contains("rests")
+  expect view.text.contains("1500ms of 72044 bytes")
+  expect view.text.contains("RIFF")
+  view.find(.button, "Play").click()
+  clock.advance(1s)
+  expect view.text.contains("plays")
+  clock.advance(1s)
+  expect view.text.contains("is quiet")
+}
+
+test "at most" {
+  let clock = TestClock()
+  let view = render Recorder(at_most: 250ms) with { clock }
+  view.find(.button, "Record").click()
+  clock.advance(1s)
+  expect view.text.contains("250ms of 12044 bytes")
+  expect view.text.contains("rests")
+}
+
+test "what is cancelled leaves nothing" {
+  let clock = TestClock()
+  let view = render Recorder() with { clock }
+  view.find(.button, "Record").click()
+  clock.advance(1s)
+  view.find(.button, "Cancel").click()
+  expect view.text.contains("0ms of 0 bytes")
+  expect view.text.contains("1: Nothing was recorded")
+  // Another one ends the one before.
+  view.find(.button, "Record").click()
+  clock.advance(1s)
+  view.find(.button, "Record").click()
+  expect view.text.contains("2: ")
+  expect view.text.contains("listens")
+  clock.advance(300ms)
+  view.find(.button, "Stop").click()
+  expect view.text.contains("300ms of 14444 bytes")
+}
+
+test "why nothing is recorded" {
+  let view = render Recorder() with { microphone: TestMicrophone(fails: .refused) }
+  view.find(.button, "Record").click()
+  expect view.text.contains("0ms of 0 bytes")
+  expect view.text.contains("The microphone isn't allowed")
+}
+
+test "who plays is quiet first" {
+  let clock = TestClock()
+  let view = render Recorder() with { clock }
+  view.find(.button, "Record").click()
+  clock.advance(5s)
+  view.find(.button, "Stop").click()
+  view.find(.button, "Play").click()
+  clock.advance(1s)
+  expect view.text.contains("plays")
+  view.find(.button, "Record").click()
+  expect view.text.contains("is quiet")
+}
+
+test "equal data is the same recording" {
+  let bytes: Bytes = [1, 2, 3]
+  expect Media.bytes(bytes) == Media.bytes([1, 2, 3])
+  expect Media.bytes(bytes) != Media.bytes([1, 2, 4])
+}

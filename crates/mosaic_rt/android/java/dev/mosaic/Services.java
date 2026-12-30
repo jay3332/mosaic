@@ -10,7 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * What every program needs from Android. Called by crates/mosaic_rt/src/services/android.rs. What only some need is in Messages, Voice and Web, which
+ * What every program needs from Android. Called by crates/mosaic_rt/src/services/android.rs. What only some need is in Asking, Messages, Voice and Web, which
  * aren't in the package of the others.
  */
 final class Services implements Application.ActivityLifecycleCallbacks {

@@ -1,5 +1,5 @@
 //! `asset("logo.png")`, `asset.text("notes.md")`, `asset.bytes("form.pdf")`, `asset.names("chapters")` and `asset.value<Menu>("menu.toml")`, and the
-//! folder of `markdown.files<Post>("posts")`. `asset("chair.glb")` is in `model.rs`.
+//! folder of `markdown.files<Post>("posts")`. `asset("chair.glb")` is in `model.rs`, and `asset("song.mp3")` in `media.rs`.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::json::{JsonForm, JsonForms};
@@ -9,7 +9,7 @@ use mosaic_syntax::ast;
 use super::infer::{Called, Given};
 use super::{Body, Ret};
 use crate::assets::data::{self, Format};
-use crate::assets::{Wanted, Written, is_model, path_in, shipped};
+use crate::assets::{Wanted, Written, is_media, is_model, path_in, shipped};
 use crate::checker::{Checker, Mention};
 use crate::decl::{ModuleId, Structural, TypeParams};
 use crate::members::Env;
@@ -61,11 +61,18 @@ impl<'a> Body<'_, 'a> {
         };
         if wanted == Wanted::Picture
             && let Some(ast::StrPart::Text(last)) = last
-            && is_model(&format!("a{last}"))
-            && let Some(ty) = self.model_type()
         {
-            (wanted, called.ret) = (Wanted::Model, ty);
-            wrong.ty = ty;
+            let path = format!("a{last}");
+            let kind = if is_model(&path) {
+                self.model_type().map(|ty| (Wanted::Model, ty))
+            } else if is_media(&path) {
+                self.media_type().map(|ty| (Wanted::Media, ty))
+            } else {
+                None
+            };
+            if let Some((kind, ty)) = kind {
+                (wanted, called.ret, wrong.ty) = (kind, ty, ty);
+            }
         }
         let path = match &written.kind {
             ast::ExprKind::Str(parts) => match &parts[..] {
@@ -113,6 +120,7 @@ impl<'a> Body<'_, 'a> {
         match place.wanted {
             Wanted::Texts => self.texts_in(place, ty, call),
             Wanted::Model => self.model_of_file(place, ty, call),
+            Wanted::Media => self.media_of_file(place, ty, call),
             _ => self.value_of_file(place, ty, call),
         }
     }

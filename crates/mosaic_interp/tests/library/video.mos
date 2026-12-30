@@ -1,0 +1,71 @@
+// `Video` with its captions, where only the clock goes on.
+import std.media.{Cue, Media, Video, cues}
+
+const film = Media.url("https://example.com/film.mp4").with(
+  length: 10s,
+  size: Size(320px, 180px),
+  cover: image.pixels([255, 0, 0, 255], width: 1),
+)
+const words = """
+  WEBVTT
+
+  NOTE Nobody sees this
+  one
+
+  first
+  00:01.000 --> 00:03.000 align:start
+  <v Ana>Fold it <b>once</b>
+
+  00:00:04.500 --> 00:00:06.000
+  Salt &amp; pepper
+  &lt;3
+  """
+
+test "captions are read" {
+  expect cues(of: words) == [
+    Cue(1s, 3s, "Fold it once"),
+    Cue(4500ms, 6s, "Salt & pepper\n<3"),
+  ]
+  expect cues(of: "").is_empty
+  expect cues(of: "WEBVTT\n\n00:05.000 --> 00:01.000\nback\n\nx --> y\nno").is_empty
+  expect cues(of: "1\r\n00:00:01,000 --> 00:00:02,000\r\nWith a comma\r\n") == [Cue(1s, 2s, "With a comma")]
+}
+
+test "a video with its words" {
+  let clock = TestClock()
+  let view = render Video(film, label: "Folding", captions: words) with { clock }
+  expect view.has(.image, "Folding")
+  clock.advance(2s)
+  expect !view.text.contains("Fold it once")
+  view.find(.button, "Play").click()
+  clock.advance(2s)
+  expect !view.text.contains("Fold it once")
+  view.find(.button, "Captions").click()
+  expect view.text.contains("Fold it once")
+  clock.advance(2s)
+  expect !view.text.contains("Fold it once")
+  clock.advance(1s)
+  expect view.text.contains("Salt & pepper")
+}
+
+test "one that begins by itself is silent, and goes round" {
+  let clock = TestClock()
+  let view = render Video(film, label: "Folding", captions: none, autoplay: true, repeat: true) with { clock }
+  expect view.has(.button, "Pause")
+  clock.advance(12s)
+  expect view.has(.button, "Pause")
+  expect !view.has(.button, "Captions")
+}
+
+test "nothing moves for people who want that" {
+  let view = render Video(film, label: "Folding", captions: none, autoplay: true) with { reduced_motion: true }
+  expect view.has(.button, "Play")
+}
+
+test "over the whole screen" {
+  let view = render Video(film, label: "Folding", captions: none)
+  view.find(.button, "Fill the screen").click()
+  expect view.has(.dialog, "Folding")
+  view.press(.escape)
+  expect !view.has(.dialog, "Folding")
+}

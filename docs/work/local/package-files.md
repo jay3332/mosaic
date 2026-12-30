@@ -1,6 +1,6 @@
 # A list of packages as files
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 08:46 UTC
 Paths: crates/mosaic_package/src/{archive,web,site,publish,list,store}.rs, crates/mosaic_tools/src/publish.rs, crates/mosaic_cli/src/commands/dependencies.rs, docs/design/tools.md
 

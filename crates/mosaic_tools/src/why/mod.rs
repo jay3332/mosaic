@@ -42,7 +42,7 @@ pub(crate) use answer::{columns, notes_json, notes_text, place_of};
 pub use place::{Question, Which};
 pub use updates::{Cause, Ran, Update, Updates};
 
-use crate::stage::{Notes, Refusal, Stage, Surroundings};
+use crate::stage::{Notes, Play, Refusal, Stage, Surroundings};
 use crate::workspace::Workspace;
 use chain::Looker;
 
@@ -232,7 +232,7 @@ impl Why {
         question: &Question,
         around: &Surroundings,
     ) -> Result<Self, Refusal> {
-        let mut stage = Stage::open(workspace, &question.subject, around)?;
+        let mut stage = Stage::to_look_at(Play::new(workspace, &question.subject, around)?)?;
         let found = place::find(workspace, &mut stage, question)?;
         let name = stage.name();
         let size = stage.session().scene().window_size();
