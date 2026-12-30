@@ -37,7 +37,10 @@ fn load(program: &Program, comp: CompId, call: &Expr) -> LoadText {
     LoadText {
         inputs: inputs.into_iter().map(CellId::new).collect(),
         written: written.into_iter().collect(),
-        sources: sources.iter().filter(|cell| !read.contains(*cell)).collect(),
+        sources: sources
+            .iter()
+            .filter(|cell| !read.contains(*cell))
+            .collect(),
         only_computes: only_computes(program, call),
     }
 }
