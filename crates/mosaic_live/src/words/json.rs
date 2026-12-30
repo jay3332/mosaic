@@ -9,8 +9,8 @@ use mosaic_abi::{EventId, NodeKind, Role};
 use mosaic_base::json::{Json, Reader, write_text};
 
 use super::{
-    Act, Cell, CellKind, Changed, Difference, Differs, Handed, Happened, Hello, Instance, Item,
-    Keys, Logged, Look, Lost, Moment, Named, Open, Paint, Pixels, Place, Problem, Question,
+    Act, Cell, CellKind, Changed, Difference, Differs, Handed, Happened, Held, Hello, Instance,
+    Item, Keys, Logged, Look, Lost, Moment, Named, Open, Paint, Pixels, Place, Problem, Question,
     Refused, STATES, Scrolled, Sent, Spot, Stop, Until, View, WORDS, Wait, Waited, Window,
 };
 
@@ -576,6 +576,26 @@ impl Word for Handed {
     }
 }
 
+/// A key as it is pressed, `{"key": "right"}`, or `{"pad": "south"}`.
+impl Word for Held {
+    fn write(&self, out: &mut String) {
+        match self {
+            Self::Key(keys) => keys.write(out),
+            Self::Pad(name) => object(out, |fields| fields.add("pad", name)),
+        }
+    }
+
+    fn read(json: &Json) -> Option<Self> {
+        if let Json::Obj(fields) = json
+            && let [(name, button)] = &fields[..]
+            && name == "pad"
+        {
+            return Word::read(button).map(Self::Pad);
+        }
+        Word::read(json).map(Self::Key)
+    }
+}
+
 /// The first field says what to do: `{"click": 17, "times": 2}`.
 impl Word for Act {
     fn write(&self, out: &mut String) {
@@ -593,6 +613,8 @@ impl Word for Act {
             }
             Self::Press(keys) => fields.add("press", keys),
             Self::Pad(name) => fields.add("pad", name),
+            Self::Hold(held) => fields.add("hold", held),
+            Self::Release(held) => fields.add("release", held),
             Self::Drag { view, by } => {
                 fields.add("drag", view);
                 fields.add("by", by);
@@ -600,6 +622,10 @@ impl Word for Act {
             Self::Scroll { view, by } => {
                 fields.add("scroll", view);
                 fields.add("by", by);
+            }
+            Self::Pinch { view, times } => {
+                fields.add("pinch", view);
+                fields.add("times", times);
             }
             Self::Paste { view, what } => {
                 fields.add("paste", what);
@@ -676,6 +702,8 @@ impl Word for Act {
             },
             "press" if is_alone => Self::Press(Word::read(what)?),
             "pad" if is_alone => Self::Pad(Word::read(what)?),
+            "hold" if is_alone => Self::Hold(Word::read(what)?),
+            "release" if is_alone => Self::Release(Word::read(what)?),
             "drag" => Self::Drag {
                 view: Word::read(what)?,
                 by: by()?,
@@ -683,6 +711,13 @@ impl Word for Act {
             "scroll" => Self::Scroll {
                 view: Word::read(what)?,
                 by: by()?,
+            },
+            "pinch" => match other? {
+                ("times", times) => Self::Pinch {
+                    view: Word::read(what)?,
+                    times: Word::read(times)?,
+                },
+                _ => return None,
             },
             "resize" if is_alone => Self::Resize(Word::read(what)?),
             "back" if is_alone => Self::Back,

@@ -4,7 +4,7 @@ Look comes from the theme through tokens. `mosaic docs tokens` says what each is
 
 | Group | Tokens |
 |---|---|
-| `color` | `surface surface_raised surface_sunken`, `text text_muted text_accent text_danger text_success text_warning`, `line line_strong fill track`, `accent on_accent accent_strong accent_soft on_accent_soft`, the same for `danger`, and without `_strong` for `success` and `warning`, `chosen on_chosen`, `hover press focus focus_edge selection scrim`, `data_1` … `data_6` |
+| `color` | `surface surface_raised surface_sunken`, `text text_muted text_accent text_danger text_success text_warning`, `line line_strong mark mark_on fill track track_filled`, `accent on_accent accent_strong accent_soft on_accent_soft`, the same for `danger`, and without `_strong` for `success` and `warning`, `chosen on_chosen`, `hover press focus focus_edge selection scrim`, `data_1` … `data_6` |
 | `space` | `xxs 2 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · group 48 · section 96`, and `row 12` above and below what is in a row |
 | `font` | `caption small body label lead subheading heading title display code`, each with `.bold .semibold .medium .numeric` |
 | `code` | `word name type text number comment sign plain`, the colors of programs in `Code(…, language: "swift")` |
@@ -68,7 +68,7 @@ component Filter {
 - A look used twice is a template. A structure used twice is a component. Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
 - Under the pointer, something neutral gets `color.hover` over its own ground, and something filled gets `…_strong`. Pressed is `color.press`.
 - `color.fill` is the ground of marks, tracks and wells. It shows on every surface, and `surface_sunken` doesn't. The chosen one of a few things in such a well has `color.chosen` and `color.on_chosen`.
-- What touches the edge of a `Scroll` or a card draws its ring inside: `when focus_visible { set focus_ring = color.focus_edge; set shadow = shadow.focus }`.
+- What touches the edge of a `Scroll` or a card draws its ring inside: `when focus_visible { set focus_ring = color.focus_edge; set shadow = shadow.focus }`. For a board or a grid that fills the window and takes the keys, that is `Box(use FocusInside, …)`.
 - `raw` in front of a color or spacing literal says "on purpose". Look for a token first.
 
 ## Motion

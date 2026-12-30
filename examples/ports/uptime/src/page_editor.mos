@@ -9,9 +9,9 @@ import std.input.{Drag, Key}
 import std.ui.{Button, Checkbox, IconButton, Select, Switch, TextField}
 import texts
 
-// Every line has the same height while the page is edited, so the place under the pointer can be worked out
-const head_height: px = 52px
-const line_height: px = 52px
+/// Of a line, and of what stands above the lines of a group. All are the same, so the place under the pointer can be worked out, and they grow
+/// with the buttons in them where text is large.
+func line_height() -> px = control.height + space.lg
 const group_gap: px = 20px
 
 /// A place between two lines.
@@ -24,12 +24,12 @@ struct Gap {
 func gap_at(groups: List<Group>, y: px) -> Gap? {
   var top = 0px
   for group in groups {
-    let lines = line_height * max(group.entries.count, 1)
-    if y < top + head_height + lines + group_gap / 2 || group.id == groups.last?.id {
-      let at = ((y - top - head_height) / line_height).round().clamp(0, high: group.entries.count)
+    let lines = line_height() * max(group.entries.count, 1)
+    if y < top + line_height() + lines + group_gap / 2 || group.id == groups.last?.id {
+      let at = ((y - top - line_height()) / line_height()).round().clamp(0, high: group.entries.count)
       return Gap(group.id, at: at)
     }
-    top += head_height + lines + group_gap
+    top += line_height() + lines + group_gap
   }
   return none
 }
@@ -39,9 +39,9 @@ func top_of(groups: List<Group>, monitor: int) -> px {
   var top = 0px
   for group in groups {
     if let i = group.entries.find_index(e => e.monitor == monitor) {
-      return top + head_height + line_height * i
+      return top + line_height() + line_height() * i
     }
-    top += head_height + line_height * max(group.entries.count, 1) + group_gap
+    top += line_height() + line_height() * max(group.entries.count, 1) + group_gap
   }
   return top
 }
@@ -80,7 +80,7 @@ export component GroupsEditor {
         // A line that is held must be above the other groups, too
         z: if gap != none && group.entries.any(e => e.monitor == moved) { 1 } else { 0 },
       ) {
-        Row(height: head_height, pad_start: space.md, pad_end: space.sm, gap: space.xs) {
+        Row(height: line_height(), pad_start: space.md, pad_end: space.sm, gap: space.xs) {
           TextField(
             label: texts.group_title,
             hide_label: true,
@@ -119,7 +119,7 @@ export component GroupsEditor {
           )
         }
         if group.entries.is_empty {
-          Box(height: line_height, align: .center) { Text(texts.page_no_monitors, color: color.text_muted) }
+          Box(height: line_height(), align: .center) { Text(texts.page_no_monitors, color: color.text_muted) }
         }
         for (i, entry) in group.entries.enumerated() key entry.monitor {
           EntryEditor(
@@ -191,7 +191,7 @@ component EntryEditor {
       case started | moved {
         held = d.offset.y
         // The handle is in the middle of its line
-        hold(line_height / 2 + d.offset.y)
+        hold(line_height() / 2 + d.offset.y)
       }
       case ended {
         held = none
@@ -207,7 +207,7 @@ component EntryEditor {
   Column(z: if held == none { 0 } else { 1 }) {
     if has_line { DropLine() }
     Row(
-      height: line_height,
+      height: line_height(),
       pad_start: space.md,
       pad_end: space.sm,
       gap: space.sm,
@@ -326,13 +326,13 @@ test "the gap under a point" {
     Group(3, name: "c", entries: [Entry(3)]),
   ]
   expect gap_at(groups, -40px) == Gap(1, at: 0)
-  expect gap_at(groups, head_height + 10px) == Gap(1, at: 0)
-  expect gap_at(groups, head_height + 60px) == Gap(1, at: 1)
-  expect gap_at(groups, head_height + 104px) == Gap(1, at: 2)
+  expect gap_at(groups, line_height() + 10px) == Gap(1, at: 0)
+  expect gap_at(groups, line_height() + 60px) == Gap(1, at: 1)
+  expect gap_at(groups, line_height() + 104px) == Gap(1, at: 2)
   expect gap_at(groups, top_of(groups, 3)) == Gap(3, at: 0)
   expect gap_at(groups, 900px) == Gap(3, at: 1)
-  expect top_of(groups, 1) == head_height
+  expect top_of(groups, 1) == line_height()
   // Group b has nothing in it, and is as high as if it had one line
-  expect top_of(groups, 3) == head_height * 3 + line_height * 3 + group_gap * 2
+  expect top_of(groups, 3) == line_height() * 3 + line_height() * 3 + group_gap * 2
   expect gap_at([], 0px) == none
 }

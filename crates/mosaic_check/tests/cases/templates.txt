@@ -496,7 +496,7 @@ import std.ui.{Button}
 >>   buttons.mos `click`: declared here
 >>   fix (likely): handle it: 5:23 `` -> `, on click { }`
 >> template.unknown 5:19 `look`: there is no template `look` for `Button`
->>   note: there are `Danger`, `Large`, `Low`, `Outline`, `Primary`, `Quiet`, `Small`
+>>   note: there are `Danger`, `FocusInside`, `Large`, `Low`, `Outline`, `Primary`, `Quiet`, `Small`
 
 ## several templates after one `use`
 template Loud for Text { set opacity = 50% }

@@ -106,7 +106,7 @@ pub struct Look {
     pub rtl: Option<bool>,
     /// The main pointer can be over something without pressing it, as a mouse can and a finger can't.
     pub can_hover: bool,
-    /// The size of text that the person wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program without `text_scale` doesn't follow it.
+    /// The size of text that the person wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program with `text_scale = 1` doesn't follow it.
     pub text_size: u8,
 }
 
@@ -833,7 +833,12 @@ impl Runtime {
         };
         match answer {
             Answer::Pad(PadNews::Came { pad, .. }) => self.pads.push(pad),
-            Answer::Pad(PadNews::Gone(pad)) => self.pads.retain(|other| *other != pad),
+            Answer::Pad(PadNews::Gone(pad)) => {
+                self.pads.retain(|other| *other != pad);
+                if self.pad_held.pad == pad {
+                    self.pad_held.buttons = 0;
+                }
+            }
             _ => {}
         }
         if let Some(at) = self.filling.iter().position(|(other, ..)| *other == id) {
@@ -867,14 +872,9 @@ impl Runtime {
         }
     }
 
-    /// The scene of a window of a test. It shows what the test has changed before, such as the state of a service.
+    /// The scene of a window of a test. It shows what the test has changed before, such as the state of a service. In a turn, such as for an
+    /// `until` that the test has spawned, it shows what the views were when they were updated last.
     pub(crate) fn scene(&mut self, window: u32) -> Result<&mut Scene, Trap> {
-        if self.is_in_turn && self.lent.is_none() {
-            return Err(Trap::new(
-                Code::Unsupported,
-                "only the code of a test can look at what it has rendered",
-            ));
-        }
         self.follow_test()?;
         Ok(self.scene_of(window))
     }

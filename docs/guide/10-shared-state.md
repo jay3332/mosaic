@@ -260,7 +260,7 @@ test "what was removed comes back" {
 - A new change ends what could be redone.
 - To know whether something has to be saved, compare: `items.value != saved`. After an undo back to the saved state, there is nothing to save any more.
 - It keeps 200 steps. They cost little memory, because only what has changed is there twice.
-- A `TextField` has an undo of its own, and Ctrl+Z in it goes to that one first. If its text is part of what your own "Undo" takes back, `step_text` finds out what was typed, so each word is one step: `on change(new) { note.step_text(note.value, new); note.value = new }`.
+- A `TextField` has an undo of its own, and Ctrl+Z in it goes to that one first. If its text is part of what your own "Undo" takes back, `step_text` finds out what was typed, so each word is one step: `on change(new) { note.step_text(note.value, new); note.value = new }`. In a table or a form with one history for several fields, say which one it is, so that a word never goes on in the next field: `orders.step_text(order.customer, new, field: "customer ${order.id}")`.
 - `TextChange.between(old, new)` says what was written over which characters, for a server that wants to hear only that.
 - For a text that your program edits itself, `History<EditedText>` makes one step of each word: `text.step(more, over)`, then `text.value.write(more, over)`.
 
@@ -398,10 +398,11 @@ export component App {
 
 `context` declares it with a value that holds when nobody says otherwise. `provide` gives another one to everything inside of its braces. `consume` reads it.
 
-Two things to know:
+Three things to know:
 
 - Often there is no value that is right when nobody says one. Then leave it out, `context currency: string`, and Mosaic reports every place where nothing provides it. For the whole app, one line in the `app` is enough: `provide currency = "EUR"`. A test gives it with `render Price(amount: 3) with { currency: "EUR" }`.
 - `provide` is for the components inside. The component that writes it still reads the value from around itself, also between the braces, and Mosaic warns there.
+- A context changes together with the views, as a property does. If `on click` changes the state behind `provide compact = is_small { … }`, `compact` still has the old value in that handler. Read the state itself, `is_small`, if you need the new one at once.
 
 ---
 

@@ -201,8 +201,10 @@ pub(super) fn tree(scene: &Scene, known: &mut Known, modal: Option<u32>) -> Acce
         if node.kind != NodeKind::Span {
             geometry.enter(&mut around.found, ix, When::Now);
         }
+        // What takes keys is there, too, such as a slider in a cell that is read as a whole.
+        let takes_keys = |m: &Meaning| m.actions.has(AccessActions::FOCUS);
         let meaning =
-            meaning.filter(|m| !around.is_behind && (!around.is_labelled || m.is_control));
+            meaning.filter(|m| !around.is_behind && (!around.is_labelled || takes_keys(m)));
         if is_root || meaning.is_some() {
             let bounds = match node.kind {
                 NodeKind::Span => span_bounds(scene, ix, &around.found),
@@ -318,7 +320,10 @@ fn item(scene: &Scene, ix: u32, m: &Meaning, around: &Around, bounds: Rect) -> A
         label: m.label.clone(),
         value: m.value.clone(),
         hint: m.hint.clone(),
-        keys: m.keys.clone(),
+        keys: match m.role {
+            Role::MenuItem if m.keys.is_empty() => scene.keys_of_title(ix),
+            _ => m.keys.clone(),
+        },
         placeholder: m.placeholder.clone(),
         id: m.id.clone(),
         level: m.level,

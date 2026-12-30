@@ -35,7 +35,7 @@ pub(super) struct Focus {
     /// Which item of a focus group had the focus last.
     pub last: Vec<(NodeId, NodeId)>,
     /// What had it lately, the last one at the end.
-    past: Vec<NodeId>,
+    past: Vec<Past>,
     /// Has to be scrolled into view.
     pub reveal: Option<NodeId>,
     /// The window doesn't have the keyboard.
@@ -51,6 +51,15 @@ struct Entered {
     layer: NodeId,
     /// What had it before.
     before: Option<NodeId>,
+    /// Where that was, or where Tab would have gone on if nothing had it.
+    place: Option<Place>,
+}
+
+/// What had the focus at some time.
+enum Past {
+    View(NodeId),
+    /// It was taken away, as by a press beside everything. Tab would have gone on here.
+    Nothing(Option<Place>),
 }
 
 impl Focus {
@@ -76,6 +85,10 @@ impl Scene {
         };
         self.input.focus.asked = true;
         self.input.focus.wanted.clear();
+        if to.is_none() {
+            // Tab goes on from there.
+            self.note_place();
+        }
         for at in 0..self.restyle.len() {
             let ix = self.restyle[at];
             self.nodes[ix].set(Flags::MET);
@@ -85,6 +98,7 @@ impl Scene {
     }
 
     /// Gives the focus back to what had it last outside of a view, if that view or something in it has it now, or nothing has. The view can be gone.
+    /// If it was taken away before it came into the view, nothing has it after this either, and Tab goes on where it would have then.
     pub fn focus_back(&mut self, from: Option<NodeId>) {
         let around = from.and_then(|id| self.there(id));
         let is_inside =
@@ -92,12 +106,30 @@ impl Scene {
         if !self.focused_ix().is_none_or(is_inside) {
             return;
         }
-        let past = self.input.focus.past.iter().rev();
-        let before = past
-            .filter_map(|&id| self.there(id))
-            .find(|&ix| !is_inside(ix) && self.can_focus(ix));
-        if let Some(ix) = before {
-            self.focus(Some(self.nodes.id(ix)), false);
+        let from_nothing = around.and_then(|around| self.came_from_nothing(around));
+        let before = from_nothing.map(Err).or_else(|| {
+            let mut past = self.input.focus.past.iter().rev();
+            past.find_map(|past| match past {
+                Past::View(id) => {
+                    let ix = self.there(*id)?;
+                    (!is_inside(ix) && self.can_focus(ix)).then_some(Ok(*id))
+                }
+                Past::Nothing(place) => Some(Err(place.clone())),
+            })
+        });
+        let Some(before) = before else { return };
+        self.focus(before.as_ref().ok().copied(), false);
+        if let Err(place) = before {
+            self.input.focus.place = place;
+            // Layers that close don't give it back to what is around them.
+            let mut entered = std::mem::take(&mut self.input.focus.entered);
+            entered.retain(|entered| {
+                let layer = self.nodes.find(entered.layer);
+                !around
+                    .zip(layer)
+                    .is_some_and(|(around, layer)| self.contains(around, layer))
+            });
+            self.input.focus.entered = entered;
         }
     }
 
@@ -144,6 +176,7 @@ impl Scene {
         if to.is_none() && self.input.focus.chain.is_empty() {
             return;
         }
+        self.note_leaving_bar(to);
         let new: Vec<NodeId> = to
             .into_iter()
             .flat_map(|ix| self.chain(ix))
@@ -154,6 +187,12 @@ impl Scene {
         old.append(&mut self.input.focus.around);
         if let Some(ix) = to {
             self.note_entering(ix, was);
+            let place = self.input.focus.place.take();
+            if was.is_none()
+                && let Some(Past::Nothing(before)) = self.input.focus.past.last_mut()
+            {
+                *before = place;
+            }
         }
         if was != is
             && let Some(ix) = was.and_then(|id| self.nodes.find(id))
@@ -200,13 +239,12 @@ impl Scene {
         {
             edit::focused(self, ix, false);
         }
+        let past = &mut self.input.focus.past;
+        past.push(is.map_or(Past::Nothing(None), Past::View));
+        if past.len() > MOST_PAST {
+            past.remove(0);
+        }
         if let Some(ix) = to {
-            let past = &mut self.input.focus.past;
-            past.extend(is);
-            if past.len() > MOST_PAST {
-                past.remove(0);
-            }
-            self.input.focus.place = None;
             self.remember_item(ix);
             if self.is_text_input(ix) {
                 edit::focused(self, ix, !self.input.focus.away);
@@ -253,14 +291,22 @@ impl Scene {
             .around(to)
             .filter(|&ix| self.nodes[ix].is_layer())
             .collect();
+        let before = was.and_then(|id| self.nodes.find(id));
+        let place = match before {
+            _ if layers.is_empty() => return,
+            Some(before) => Some(self.place_of(before)),
+            None => self.input.focus.place.clone(),
+        };
         for ix in layers {
             let layer = self.nodes.id(ix);
-            let inside = was
-                .and_then(|id| self.nodes.find(id))
-                .is_some_and(|was| was == ix || self.contains(ix, was));
+            let inside = before.is_some_and(|was| was == ix || self.contains(ix, was));
             let entered = &mut self.input.focus.entered;
             if !inside && !entered.iter().any(|entered| entered.layer == layer) {
-                entered.push(Entered { layer, before: was });
+                entered.push(Entered {
+                    layer,
+                    before: was,
+                    place: place.clone(),
+                });
             }
         }
     }
@@ -534,15 +580,22 @@ impl Scene {
             (None, _) => true,
             _ => false,
         };
-        let before = gone.before.and_then(|id| self.there(id));
-        let Some(ix) = before.filter(|_| inside) else {
+        if !inside {
             return;
-        };
-        if self.can_focus(ix) {
+        }
+        let before = gone.before.and_then(|id| self.there(id));
+        if let Some(ix) = before.filter(|&ix| self.can_focus(ix)) {
             self.give_focus(Some(ix), !self.input.by_press);
             self.reveal_later(ix);
-        } else {
+            return;
+        }
+        if let Some(ix) = before {
             self.note_modals_over(ix);
+        }
+        // It may be gone, as an entry is that a menu deletes. A press beside the layer came later.
+        let place = &mut self.input.focus.place;
+        if !place.as_ref().is_some_and(|place| place.is_of_press) {
+            place.clone_from(&gone.place);
         }
     }
 }

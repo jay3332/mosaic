@@ -218,6 +218,11 @@ fn try_all(cases: &[Case]) {
 
 /// Does something with every program, some at the same time.
 fn each(cases: &[Case], act: &(dyn Fn(&Case, &Native) -> Result<(), String> + Sync)) {
+    // Each is built in a folder with its name, so two with the same one would run each other's program.
+    let mut names: Vec<&str> = cases.iter().map(|case| case.name.as_str()).collect();
+    names.sort_unstable();
+    let twice = names.windows(2).find(|two| two[0] == two[1]);
+    assert!(twice.is_none(), "two programs have one name: {twice:?}");
     let only = std::env::var("PROGRAMS").ok();
     let only: Option<Vec<&str>> = only.as_deref().map(|names| names.split(',').collect());
     let native = Native::new(&root());
@@ -297,6 +302,7 @@ fn library() {
         "pictures",
         "sizes",
         "asks_first",
+        "before",
     ] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),

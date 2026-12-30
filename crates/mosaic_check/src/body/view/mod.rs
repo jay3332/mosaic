@@ -18,6 +18,7 @@ mod command;
 mod conditions;
 mod dead;
 mod fit;
+mod gap;
 mod gesture;
 mod guard;
 mod handler;
@@ -47,6 +48,7 @@ use mosaic_syntax::ast::{self, Ident};
 
 pub(super) use app::InRoute;
 pub(super) use dead::Written;
+pub(crate) use guard::goes_on;
 pub(crate) use handler::Handling;
 pub(crate) use part::{TEXT_PART, is_part};
 pub(crate) use routes::{Found, Shows};

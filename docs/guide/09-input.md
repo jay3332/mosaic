@@ -55,6 +55,7 @@ export component App {
 - The error is `computed`, so it is always up to date. It is shown only after the first try, because nobody likes to be corrected before they have begun.
 - A label stands above its field and stays. A `placeholder` goes away as soon as somebody types, so it can't replace the label.
 - `print` writes something for you to read, where you started the program.
+- A `Select` opens its list below the field. For a finger on a phone the list comes from the bottom of the screen instead, with larger entries, by itself.
 - What is valid can be a type. With `type Email = string where self.contains("@")`, `Email.from(draft.mail)` gives an `Email?`, which is `none` for all else. A function that takes an `Email` then has nothing left to check.
 
 ## Pointer
@@ -158,6 +159,8 @@ test "each star is felt" {
 - Leave it for moments that matter. A phone that taps at everything says nothing.
 
 Four controls of the library do it by themselves, as those of the phones do: a `Switch` that is turned, a `Slider` that is brought to one of its ends, and a `PullToRefresh` or a `SwipeRow` that is so far from its place that letting go does something. Only a finger feels it, never somebody with a mouse or a keyboard, and only in programs for phones, not on pages. `provide control_taps = false` in the `app` leaves them all out, or around some views only for these. With `import std.ui.{control_taps}`, that is all.
+
+A thing with `carry` taps as well when a finger has rested on it until it comes loose. There it is as in the rest of the phone, and `control_taps` doesn't change it.
 
 ## Carrying things
 
@@ -367,6 +370,8 @@ A button in a list has the same shortcut in each row. So if the row itself can h
 
 A letter alone, such as `Shortcut.types("e")`, belongs in a row or a list that can have the focus. In `commands` around everything it runs wherever the focus is, and somebody who talks to the computer, or hits a key by mistake, does something without knowing it. For the whole window take `Shortcut("e")`, or let people turn the letters off.
 
+A field where people type, also a `CodeField`, keeps the keys that type and edit: letters, digits and signs, Space, Backspace and Delete, the arrows, Home and End, Ctrl+A, C, X and V, Ctrl+Z and Y while there is something to undo or to do again, and Enter if something listens to `on submit`. So `Shortcut.types("e")` does nothing while somebody types, and a `CodeField` drops a letter that has no place in its code instead of giving it to a command. All other keys reach the commands: Ctrl+S, F5, Escape.
+
 A text field keeps to itself what is selected in it. A program that works on that, as with a button for bold text, asks for it with `selection`:
 
 ```mosaic
@@ -393,8 +398,8 @@ export component Letter {
 The caret is then always where `selection` says, so a function that changes the text says where it goes: `selection.after(more)` is behind what was written. `Layer(anchor: .caret)` opens a list right there, and the focus stays in the field. [`mentions.mos`](../../examples/mentions.mos) names people that way, after an `@`.
 
 - `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
-- A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
-- `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus, tabs and tables of the library do that. For tiles in rows and columns, take `.both`: then each arrow goes where it points.
+- A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there, also after `focus.clear()`, or when a dialog has deleted the row that it was opened from.
+- `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus, tabs and tables of the library do that. For tiles in rows and columns, take `.both`: then each arrow goes where it points. If a row can be pressed and has buttons in it, give the row a `focus_group: .horizontal` of its own: F2 goes to the buttons, Escape back to the row, and Tab stops only at the buttons of the row that it has come to. In a grid of your own, give the cells `role: .cell`. Then `Segments` or a `RadioGroup` in one doesn't become a stop for Tab in every row.
 - `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
 - The ring around what has the focus is there for a reason. Don't take it away.
 
@@ -453,7 +458,7 @@ export component Ship {
 - `await gamepad.listen(press => …)` in a `mount` hears each press, for a program that isn't a game.
 - `gamepad.problem` says why there are none: `.unsupported` in a terminal, and `.refused` if the system doesn't let the program read them, as on Linux for somebody who isn't at the computer itself. A browser shows a gamepad only after somebody has pressed a button of it, so ask for that.
 - `gamepad.rumble(strong: 1, time: 300ms)` shakes those that can. `pad.can_rumble` says which ones, and on a Mac and an iPhone there are none so far.
-- In a test, `TestGamepad` is one: `pad.press(.south)`, `pad.tilt(left: float2(1, 0))`, `pad.connect("DualSense", kind: .playstation)`. `mosaic try` presses a button with `pad south`.
+- In a test, `TestGamepad` is one: `pad.press(.south)`, `pad.tilt(left: float2(1, 0))`, `pad.connect("DualSense", kind: .playstation)`. `pad.hold(.south)` keeps a button down until `pad.let_go_of(.south)`. `mosaic try` presses one with `pad south`, and holds it with `hold pad south; wait 500ms; release pad south`.
 
 ## For everybody
 
@@ -535,7 +540,65 @@ It is a small machine with **phases**. The first one, `idle`, is where it waits.
 
 There is a button with a cross, too. Not everybody can swipe, and nobody can see that it is possible.
 
+A phase can also hear `hover`, `key` and `wheel`. The last two can have a condition, and only if it holds are they used: `on wheel(w) if w.modifiers.control => …` leaves every other turn of the wheel to the page, which scrolls.
+
 This shows how a gesture is made. For the rows of a list there is `SwipeRow`, which shows actions behind the row and has a menu with the same ones. As the `row` of a `RowList` it gets along with `on select`: a press opens the row, and a swipe doesn't.
+
+## Two fingers
+
+A picture, a plan or a wide table that people want to see more closely goes into a `Zoomable`:
+
+```mosaic
+export component App {
+  Column(pad: space.xl, max_width: 600px) {
+    Zoomable(label: "Seats in the hall", height: 260px) {
+      Column(size: 100%, align: .center, justify: .center, gap: space.xs) {
+        for row in ["A", "B", "C", "D", "E", "F"] {
+          Text((1..12).map(seat => "$row$seat").join("  "), font: font.small)
+        }
+      }
+    }
+  }
+}
+```
+
+For a picture, that is `Image(asset("plan.png"), label: …, size: 100%, fit: .contain)` in it.
+
+Two fingers enlarge it, on a screen or a trackpad, and so do the wheel with Control or Command, a double click, two buttons in its corner, and the keys `+`, `-` and `0`. Once it is enlarged, a finger, the mouse and the arrow keys move it.
+
+A map or a canvas that draws for itself takes the gesture behind it, `Pinch`, and keeps a `Zoom`:
+
+```mosaic
+const stars = [Point(80px, 60px), Point(130px, 90px), Point(190px, 70px), Point(230px, 120px)]
+
+draw Sky(zoom: Zoom, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.translate(zoom.offset)
+    canvas.scale(zoom.times)
+    for star in stars { canvas.fill_circle(star, 2px, tint) }
+  }
+}
+
+export component App {
+  state zoom = Zoom()
+
+  Column(pad: space.xl, gap: space.md, align: .start) {
+    Box(
+      role: .image,
+      label: "Four stars",
+      size: 300px,
+      clip: true,
+      use Pinch(pulls: .both, on change(p) => zoom = zoom.after(p, most: 20)),
+    ) { Sky(zoom: zoom, tint: color.accent, size: 100%) }
+    Row(gap: space.sm) {
+      Button(on click => zoom = zoom.by(1.5, at: Point(150px, 150px), most: 20)) { "Closer" }
+      Button(on click => zoom = Zoom()) { "Back" }
+    }
+  }
+}
+```
+
+`after` keeps what is between the fingers where it is. Without `pulls`, one finger is left to the page. Not everybody has two fingers or a wheel, so the buttons do the same.
 
 ---
 

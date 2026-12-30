@@ -301,6 +301,28 @@ component There {
   await printed('now 1');
 });
 
+test('the browser paints emoji', options, async () => {
+  assert.equal((await show('component A { Text("👋🏽", font: Font(size: 100px, line: 120px)) }\n')).ok, true);
+  await page.waitForTimeout(500);
+  const picture = (await page.locator('#place').screenshot()).toString('base64');
+  const [shown, own] = await page.evaluate(async picture => {
+    // The color of skin, which nothing else has.
+    const count = context => {
+      const { data } = context.getImageData(0, 0, 400, 300);
+      return data.filter((value, i) => i % 4 === 0 && value > data[i + 2] + 40).length;
+    };
+    const context = () => new OffscreenCanvas(400, 300).getContext('2d');
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+    const [one, other] = [context(), context()];
+    one.drawImage(image, 0, 0);
+    other.font = '100px sans-serif';
+    other.fillText('👋🏽', 0, 100);
+    return [count(one), count(other)];
+  }, picture);
+  // A machine without a font with emoji has nothing to show.
+  assert.ok(own === 0 || shown > own / 2, `${shown} pixels, and ${own} by the browser`);
+});
+
 test('programs with mistakes, without components, and with several', options, async () => {
   assert.equal((await show('component A { Text(b) }\n')).diagnostics[0].code, 'name.unknown');
   assert.match((await show('func f() { print("a") }\n')).reason, /no component/);

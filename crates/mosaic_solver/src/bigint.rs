@@ -48,7 +48,7 @@ impl BigInt {
         i64::try_from(if self.negative { -magnitude } else { magnitude }).ok()
     }
 
-    fn low_u64(&self) -> u64 {
+    pub(crate) fn low_u64(&self) -> u64 {
         let digit = |i: usize| u64::from(self.digits.get(i).copied().unwrap_or(0));
         digit(0) | digit(1) << 32
     }
@@ -176,17 +176,6 @@ impl BigInt {
         let mut digits = vec![0u32; bits / 32];
         digits.extend(shift_left(&self.digits, (bits % 32) as u32));
         Self::new(self.negative, digits)
-    }
-
-    /// The 64 highest bits as a float, and the exponent of two to multiply it with.
-    pub(crate) fn to_scaled_f64(&self) -> (f64, i32) {
-        let excess = self.bits().saturating_sub(64);
-        let top = divide_magnitudes(&self.digits, &Self::one().shifted_left(excess).digits);
-        let magnitude = Self::new(false, top.0).low_u64() as f64;
-        (
-            if self.negative { -magnitude } else { magnitude },
-            excess as i32,
-        )
     }
 }
 
@@ -560,10 +549,6 @@ mod tests {
     #[test]
     fn shifts() {
         assert_eq!(BigInt::from(-5).shifted_left(70).bits(), 73);
-        assert_eq!(
-            BigInt::from(3).shifted_left(100).to_scaled_f64().0,
-            3.0 * 2f64.powi(62)
-        );
-        assert_eq!(BigInt::from(3).shifted_left(100).to_scaled_f64().1, 38);
+        assert_eq!(BigInt::from(3).shifted_left(40).low_u64(), 3 << 40);
     }
 }

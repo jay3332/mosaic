@@ -46,8 +46,6 @@ service todos {
 
 app TodoApp {
   title = "Todo"
-  // Texts and controls are as large as the person wants them in all programs.
-  text_scale = system.text_scale
   window Main { App() }
 }
 

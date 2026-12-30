@@ -1,4 +1,5 @@
-//! What the WebAssembly module exports. It imports nothing.
+//! What the WebAssembly module exports. It imports nothing, except with `show`: then the page paints emoji for it, as `playground/compiler/module.js`
+//! does.
 //!
 //! 1. `request(length)` gives the address of a room for the request, which is written there as UTF-8.
 //! 2. `call()` answers it, and gives the address of the answer, also in UTF-8.
@@ -13,6 +14,45 @@ use std::cell::{Cell, RefCell};
 use std::panic;
 
 use crate::Play;
+
+#[cfg(feature = "show")]
+#[link(wasm_import_module = "page")]
+#[allow(unsafe_code)] // Nothing else can call the page.
+unsafe extern "C" {
+    /// How wide a sign is that no font here has, as a part of the size of the text.
+    fn sign_width(sign: *const u8, length: usize) -> f32;
+    /// Keeps its pixels for `read_sign`, and gives how many bytes they are, or 0. `to` gets left, top, width and height.
+    fn paint_sign(sign: *const u8, length: usize, size: f32, color: u32, to: *mut i32) -> usize;
+    fn read_sign(to: *mut u8);
+}
+
+/// The browser has a font with emoji.
+#[cfg(feature = "show")]
+#[allow(unsafe_code)]
+pub(crate) const PAINTER: mosaic_text::SignPainter = mosaic_text::SignPainter {
+    // SAFETY: the page only reads the text.
+    width: |sign| unsafe { sign_width(sign.as_ptr(), sign.len()) },
+    paint: |sign, size, color| {
+        let mut area = [0i32; 4];
+        // SAFETY: as above, and it writes four numbers.
+        let length =
+            unsafe { paint_sign(sign.as_ptr(), sign.len(), size, color, area.as_mut_ptr()) };
+        if length == 0 {
+            return None;
+        }
+        let mut pixels = vec![0; length];
+        // SAFETY: there is room for as many bytes as it has said.
+        unsafe { read_sign(pixels.as_mut_ptr()) };
+        let [left, top, width, height] = area;
+        Some(mosaic_text::PaintedSign {
+            left,
+            top,
+            width: width as u32,
+            height: height as u32,
+            pixels,
+        })
+    },
+};
 
 thread_local! {
     static PLAY: RefCell<Play> = RefCell::default();

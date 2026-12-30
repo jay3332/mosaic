@@ -487,7 +487,8 @@ export component TileList<T> {
   /// Tiles can be pressed as soon as `select` is handled. `false` turns that off for a while.
   property selectable: bool? = none
   /// Lets people choose several tiles, as in a `RowList`: `chosen: bind picked`, with the keys of those that are chosen. The box of a tile
-  /// is in its upper corner. It shows itself under the pointer, on a touch screen, and as long as something is chosen.
+  /// is in its upper corner. It shows itself under the pointer, on a touch screen, and as long as something is chosen, and covers what is in
+  /// that corner.
   property chosen: Set<string>? = none
   /// What a tile is called, for assistive technology: "The lake at noon". A tile without a name in it needs that.
   property name: ((T) -> Words)? = none
@@ -758,6 +759,7 @@ export component SelectionBar {
     role: .toolbar,
     label: "Selection",
     width: .fill,
+    min_width: 0px,
     min_height: control.height,
     enter: Transition(opacity: 0%, motion: motion.quick),
     on key(k) {
@@ -3220,10 +3222,10 @@ test "a long table without anything to do makes only the rows near the visible p
 test "a table that isn't lazy makes all rows" {
   let view = render Scroll(width: .fill, height: 100%) {
     Table(
-      label: "Numbers",
-      rows: (0..<300).map(i => i),
-      key: i => "$i",
-      columns: [TableColumn("Number", text: i => "$i")],
+      label: "Bills",
+      rows: (0..<300).map(i => Bill("b$i", "Client $i")),
+      key: b => b.id,
+      columns: [TableColumn("Client", text: b => b.client)],
       lazy: false,
     )
   } at (700px, 600px)

@@ -239,8 +239,15 @@ component Plot {
   property readings: List<Reading>
   property curves: List<Curve>
   consume wall
+  /// The one that was marked last. It stays when the pointer goes on to the note.
   state marked: Reading? = none
+  state is_over = false
+  /// A key or a finger has marked it, so its note is there without the pointer.
+  state stays = false
+  /// How wide the part with the lines is.
+  state width = 0px
 
+  computed shown_mark: Reading? = if is_over || stays { marked } else { none }
   computed first = readings[0].at
   computed last = readings[readings.count - 1].at
   computed highest: float =
@@ -257,7 +264,13 @@ component Plot {
 
   func turn(k: Key) -> bool {
     let some = readings.filter(r => r.average != none || !(r.mark is .nothing))
-    let here = marked.map(m => some.find_index(r => r == m) ?? 0) ?? some.count
+    let here = shown_mark.map(m => some.find_index(r => r == m) ?? 0) ?? some.count
+    if k.is(.escape) && stays {
+      stays = false
+      // Or it would come again for a pointer that rests there.
+      marked = none
+      return true
+    }
     if k.is(.left) {
       marked = some.get(max(here - 1, 0))
     } else if k.is(.right) {
@@ -265,6 +278,7 @@ component Plot {
     } else {
       return false
     }
+    stays = true
     return true
   }
 
@@ -287,12 +301,16 @@ component Plot {
         height: plot_height,
         role: .image,
         label: texts.chart_label,
-        value_text: marked.map(m => describe(m)) ?? "${texts.most} ${milliseconds(highest)}",
+        value_text: shown_mark.map(m => describe(m)) ?? "${texts.most} ${milliseconds(highest)}",
         focusable: true,
         radius: radius.xs,
-        on pointer_move(p) => marked = nearest((p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0)),
-        on hover(inside) => if !inside { marked = none },
-        on blur => marked = none,
+        on resize(size) => width = size.width,
+        on pointer_move(p) {
+          marked = nearest((p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0))
+          stays = p.kind is .touch
+        },
+        on hover(inside) => is_over = inside,
+        on blur => stays = false,
         on key(k) => turn(k),
       ) {
         Curves(
@@ -300,12 +318,17 @@ component Plot {
           frame: frame,
           steps: steps,
           curves: curves,
-          marked: marked,
+          marked: shown_mark,
           width: .fill,
           height: .fill,
         )
         if let reading = marked {
-          ReadingNote(reading, curves: curves, is_late: reading.at.ms * 2.0 > first.ms + last.ms)
+          let x = frame.x(reading.at, width)
+          Box(offset_x: x - note_gap, width: note_gap * 2, height: .fill, hidden: true) {
+            // It is as wide as the lines, so the pointer is still in this box when it goes to the next moment, and the note stays.
+            Box(offset_x: note_gap - x, width: width, height: .fill)
+            ReadingNote(reading, curves: curves, is_late: x * 2 > width, stays: stays)
+          }
         }
       }
       TimeMarks(first, last: last)
@@ -318,14 +341,30 @@ component Plot {
   }
 }
 
-/// The moment and its numbers, on the side where the pointer isn't.
+/// From a moment to the note about it.
+const note_gap: px = 12px
+
+/// The moment and its numbers, on the side with more room.
 component ReadingNote {
   property reading: Reading
   property curves: List<Curve>
   property is_late: bool
+  /// Then it is there without the pointer.
+  property stays: bool
+  computed side: Anchor = if is_late { .before } else { .after }
+  if stays {
+    Layer(anchor: side, hidden: true) { ReadingWords(reading, curves: curves) }
+  } else {
+    // Like a `Tooltip`: the pointer can go onto it, and Escape closes it.
+    Layer(anchor: side, hidden: true, hover_only: true) { ReadingWords(reading, curves: curves) }
+  }
+}
+
+component ReadingWords {
+  property reading: Reading
+  property curves: List<Curve>
   consume wall
   Column(
-    align_self: if is_late { .top_start } else { .top_end },
     width: 172px,
     pad: space.md,
     gap: space.xs,
@@ -334,7 +373,7 @@ component ReadingNote {
     border: color.line,
     shadow: shadow.md,
     font: font.caption,
-    hidden: true,
+    color: color.text,
   ) {
     Text(wall.text(reading.at), font: font.caption.numeric.semibold)
     match reading.mark {
@@ -388,6 +427,21 @@ component TimeMarks {
       }
     }
   }
+}
+
+test "the moment under the pointer is told" {
+  let readings = (0..<5).map(i => Reading(Instant(float(i) * 60000.0), average: float(i) * 10.0 + 10.0))
+  let view = render Plot(readings, curves: [Curve.average]) with { clock: TestClock() } at (400px, 320px)
+  let plot = view.find(.image)
+  let rest = plot.value
+  plot.hover()
+  expect plot.value.contains("30")
+  // The arrow keys go on from there.
+  view.press(.tab)
+  view.press(.right)
+  expect plot.value.contains("40")
+  view.press(.escape)
+  expect plot.value == rest
 }
 
 test "a line has parts between its gaps" {

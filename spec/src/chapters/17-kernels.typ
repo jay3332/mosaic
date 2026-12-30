@@ -155,7 +155,7 @@ async func measure(red: List<uint8>, green: List<uint8>, blue: List<uint8>) -> i
 
 A card is only asked by `over` in a work of `in_background` (#sec("async-background")). Nothing waits for it but this work.
 
-*What a card can compute.* The reference, and all that it calls, use what `pixel` of a `draw` can use (#sec("drawing-pixel")): numbers, `bool`, `Color`, enums whose cases hold nothing, structs and tuples of these, and lists with a known count. A parameter can also be a `List` of such values, which every item reads. Anything else is the error #code-ref("gpu.unsupported"), which says what it is, and which calls lead to it.
+*What a card can compute.* The reference, and all that it calls, use what `pixel` of a `draw` can use (#sec("layout-custom")): numbers, `bool`, `Color`, enums whose cases hold nothing, structs and tuples of these, and lists with a known count. A parameter can also be a `List` of such values, which every item reads. Anything else is the error #code-ref("gpu.unsupported"), which says what it is, and which calls lead to it.
 
 *Results.* Where nothing but whole numbers, `bool`, `Color` and enums take part, the result of a card is #t[identical] to that of the reference. If an item stops there, the reference is run, and the program stops as it does.
 

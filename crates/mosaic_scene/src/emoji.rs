@@ -6,7 +6,7 @@ use mosaic_paint::{
 };
 use mosaic_text::{
     BitmapPixels, ColorSink, ColorStop, Composite, Extend, Fill, Font, GlyphBitmap, GlyphFormat,
-    OutlineSink, Transform,
+    OutlineSink, PaintedSign, Transform,
 };
 
 use crate::glyphs::{Outline, around};
@@ -25,6 +25,9 @@ pub(crate) fn draw(
 ) -> Option<(Image, IRect)> {
     match font.format(glyph) {
         GlyphFormat::Outline => None,
+        GlyphFormat::Bitmap if let Some(sign) = font.paint_sign(glyph, size, color | 0xff) => {
+            painted(sign)
+        }
         GlyphFormat::Bitmap => picture(&font.bitmap(glyph, size)?, renderer),
         GlyphFormat::Color => {
             let mut extent = Reach::default();
@@ -61,6 +64,18 @@ fn limited(r: PxRect) -> IRect {
         right: r.right.min(LARGEST),
         bottom: r.bottom.min(LARGEST),
     }
+}
+
+/// A picture that something else has painted, in the size of the text.
+fn painted(sign: PaintedSign) -> Option<(Image, IRect)> {
+    let (width, height) = (sign.width, sign.height);
+    let (pixels, _) = sign.pixels.as_chunks::<4>();
+    let pixels = pixels
+        .iter()
+        .map(|p| Color::hex(u32::from_be_bytes(*p)).premultiplied());
+    let pixmap = Pixmap::from_pixels(width, height, pixels.collect())?;
+    let area = IRect::new(sign.left, sign.top, width as i32, height as i32);
+    Some((Image::new(pixmap), area))
 }
 
 /// A picture from the font, scaled to the size of the text.

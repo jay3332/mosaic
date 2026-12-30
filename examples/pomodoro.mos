@@ -30,8 +30,6 @@ draw TimerRing(part: Ratio, tint: Color, track: Color) {
 
 app Pomodoro {
   title = "Pomodoro"
-  // Texts and controls are as large as the person wants them in all programs.
-  text_scale = system.text_scale
   window Main { App() }
 }
 

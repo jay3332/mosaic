@@ -91,6 +91,10 @@ fn questions_come_back() {
             view: 1,
             by: [0.0, 400.0],
         },
+        Act::Pinch {
+            view: 1,
+            times: 0.5,
+        },
         Act::Paste {
             view: None,
             what: Handed::Text("a".into()),
@@ -114,6 +118,14 @@ fn questions_come_back() {
         Act::Resize([390.0, 844.0]),
         Act::Back,
         Act::Pad("south".into()),
+        Act::Hold(Held::Pad("south".into())),
+        Act::Release(Held::Pad("south".into())),
+        Act::Hold(Held::Key(Keys {
+            key: "right".into(),
+            alt: true,
+            ..Keys::default()
+        })),
+        Act::Release(Held::Key(Keys::default())),
         Act::Set {
             cell: "Board.filter".into(),
             value: Json::parse("{\"a\": [1, null, \"b\"]}").expect("JSON"),

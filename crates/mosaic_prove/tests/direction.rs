@@ -147,8 +147,12 @@ app Small {{
         )
     };
     for (setting, expected) in [
-        ("", ["proved", "proved"]),
+        ("", ["refuted", "proved"]),
         ("text_scale = system.text_scale", ["refuted", "proved"]),
+        ("text_scale = 1", ["proved", "proved"]),
+        // Where no system says a size.
+        ("targets { web, macos }", ["proved", "proved"]),
+        ("targets { web, ios }", ["refuted", "proved"]),
     ] {
         let project = Project::single("app.mos", source(setting));
         let checked = mosaic_check::check(&project);

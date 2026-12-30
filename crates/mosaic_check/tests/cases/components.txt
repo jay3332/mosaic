@@ -711,6 +711,15 @@ component A {
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
 
+## what a window knows is there without its service
+export component A {
+  consume window
+  Text(if window.active { "here" } else { "away" })
+}
+>> warning needs.unused 2:11 `window`: the component `A` doesn't use `window`
+>>   note: `window.width`, `window.height`, `window.visible`, `window.active` and `window.full_screen` are known without it
+>>   fix (certain): remove `window`: 2:3 `consume window…` -> ``
+
 ## what a service and its implementation consume
 service base {
   func one() -> int = 1

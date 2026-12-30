@@ -1,11 +1,13 @@
 //! The parts by themselves: the reader for TOML, manifests, versions, choosing, the lock, and hashes.
 
+mod archives;
 mod cache;
 mod changes;
 mod edits;
 mod graphs;
 mod lists;
 mod locks;
+mod served;
 mod settings;
 mod stores;
 
@@ -745,6 +747,31 @@ fn mistakes_in_manifests() {
             "[publish.permissions]\ncamera = \"To scan codes.\"",
             "camera",
             "the reason for `camera` is in the `app`",
+            None,
+        ),
+        (
+            "targets = [\"web\", \"ios\"]",
+            "targets = [\"web\", \"ios\"]",
+            "the targets stand in the `app`, not here",
+            None,
+        ),
+        // That can't be read as TOML.
+        (
+            "targets = [.web]",
+            "targets = [.web]",
+            "the targets stand in the `app`, not here",
+            None,
+        ),
+        (
+            "targets = [\n  web,\n  .ios,\n]",
+            "targets = [\n  web,\n  .ios,\n]",
+            "the targets stand in the `app`, not here",
+            None,
+        ),
+        (
+            "targets = web",
+            "targets = web",
+            "the targets stand in the `app`, not here",
             None,
         ),
         (

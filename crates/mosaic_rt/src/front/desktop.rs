@@ -3,20 +3,22 @@
 #[cfg(feature = "embed")]
 mod library;
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
     App, Content, Damage, Dialog, DialogKind, Event, Form, Metrics, Notice, NotificationEvent,
-    Offer, Options, PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
+    Offer, Options, PixelFormat, Pointer, PointerPhase, PxRect, RequestId, Shell, Shift, Target,
+    WindowId, WindowOptions,
 };
 
 use super::keys;
+use super::swipe::{Swipe, Way};
 use super::title::Title;
 use crate::abi::{self, c_text};
 use crate::ops::{self, Answer, Arrival, NotAwake, Scheduled, Sharing, Ticket, arrive, finish};
-use crate::runtime::{Main, at_work, with};
+use crate::runtime::{Hook, at_work, with};
 use crate::services::later::{Planned, Plans};
 use crate::services::messages::{Heard, Message, Open, Tells};
 use crate::services::{self, Wish, files};
@@ -30,15 +32,15 @@ struct Paster {
 }
 
 /// Only programs with pictures on the clipboard, or views with `paste`, have the code.
-static PASTER: Main<Cell<Option<&'static Paster>>> = Main::new(Cell::new(None));
+static PASTER: Hook<&'static Paster> = Hook::new();
 
 /// The program has one of those.
 pub(crate) fn may_paste() {
-    PASTER.set(Some(&Paster {
+    PASTER.set(&Paster {
         forms: Shell::clipboard_forms,
         read: Shell::read_clipboard_as,
         offer: Shell::offer_clipboard,
-    }));
+    });
 }
 
 /// What the answer to a question to the system is for.
@@ -77,6 +79,8 @@ struct View {
     next: Option<f64>,
     /// The text of the field that has the focus, as input methods were told.
     field: String,
+    /// The finger that may go back.
+    swipe: Swipe,
     #[cfg(feature = "accessibility")]
     name: Named,
 }
@@ -84,22 +88,22 @@ struct View {
 type Keeper = fn(&mut Shell, bool);
 
 /// Keeps the screen on. Only programs that can ask for it have the code.
-static KEEPER: Main<Cell<Option<Keeper>>> = Main::new(Cell::new(None));
+static KEEPER: Hook<Keeper> = Hook::new();
 
 /// The program has `window.keep_awake`.
 pub(crate) fn may_keep_awake() {
-    KEEPER.set(Some(Shell::keep_awake));
+    KEEPER.set(Shell::keep_awake);
 }
 
 /// Follows what the program wants to know about the place of the device, after something that the system says about it.
 type Finder = fn(&mut Shell, Option<Notice>);
 
 /// Only programs that can ask for it have the code.
-static FINDER: Main<Cell<Option<Finder>>> = Main::new(Cell::new(None));
+static FINDER: Hook<Finder> = Hook::new();
 
 /// The program has `location`.
 pub(crate) fn may_locate() {
-    FINDER.set(Some(|cx, notice| {
+    FINDER.set(|cx, notice| {
         match notice {
             Some(Notice::LocationAllowed(answer)) => services::location::answered(answer),
             Some(Notice::Location(found)) => services::location::found(found),
@@ -110,17 +114,45 @@ pub(crate) fn may_locate() {
             |exact, reason| cx.borrow_mut().ask_location(exact, reason),
             |exact| cx.borrow_mut().locate(exact),
         );
-    }));
+    });
 }
 
 /// Shows the menus of the window with the keyboard in the bar of the system. Only programs that have some have the code.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-static MENUS: Main<Cell<Option<fn(&mut Program, &mut Shell)>>> = Main::new(Cell::new(None));
+static MENUS: Hook<fn(&mut Program, &mut Shell)> = Hook::new();
 
 /// The program has `window.menu_choice`.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) fn may_have_menus() {
-    MENUS.set(Some(Program::show_menus));
+    MENUS.set(Program::show_menus);
+}
+
+/// Lets the user send something to someone, and answers the operation then. False if the system has nothing for it.
+type Sharer = fn(Ticket, &str, &str, &str) -> bool;
+
+/// Only programs that share something have the code.
+static SHARER: Hook<Sharer> = Hook::new();
+
+/// The program has `share.send`.
+pub(crate) fn may_share() {
+    SHARER.set(services::tell::share);
+}
+
+/// What shows messages that are only read.
+struct Notifier {
+    ask: fn(Ticket),
+    show: fn(&mut Program, &mut Shell, Ticket, String, String),
+}
+
+/// Only programs that have messages have the code.
+static NOTIFIER: Hook<&'static Notifier> = Hook::new();
+
+/// The program has `notifications.request` or `notifications.show`.
+pub(crate) fn may_notify() {
+    NOTIFIER.set(&Notifier {
+        ask: super::ask_to_notify,
+        show: Program::notify,
+    });
 }
 
 /// What shows messages at a time.
@@ -132,15 +164,15 @@ struct Planner {
 }
 
 /// Only programs that can plan messages have the code.
-static PLANNER: Main<Cell<Option<&'static Planner>>> = Main::new(Cell::new(None));
+static PLANNER: Hook<&'static Planner> = Hook::new();
 
 /// The program has `notifications.schedule`.
 pub(crate) fn may_plan() {
-    PLANNER.set(Some(&Planner {
+    PLANNER.set(&Planner {
         plan: Program::plan,
         withdraw: Program::withdraw,
         look: Program::show_due,
-    }));
+    });
 }
 
 /// What shows messages that somebody can click or answer.
@@ -156,17 +188,17 @@ struct Messenger {
 }
 
 /// Only programs that have such messages have the code.
-static MESSENGER: Main<Cell<Option<&'static Messenger>>> = Main::new(Cell::new(None));
+static MESSENGER: Hook<&'static Messenger> = Hook::new();
 
 /// The program has `notifications.ask`, or messages that lead to a place in it.
 pub(crate) fn may_tell() {
-    MESSENGER.set(Some(&Messenger {
+    MESSENGER.set(&Messenger {
         start: Shell::hear_places,
         show: Program::show_message,
         withdraw: Program::withdraw_message,
         look: Program::forget_messages,
         heard: Program::heard,
-    }));
+    });
 }
 
 /// The latest time of a message, in ms since 1970, that every system can count to: more than a thousand years from now.
@@ -205,9 +237,9 @@ struct Program {
     filling: Vec<Filling>,
     /// The screen stays on.
     is_awake: bool,
-    /// The menus in the bar of the system.
+    /// The menus in the bar of the system, and whether something is in front of what they belong to.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    menus: String,
+    menus: (String, bool),
     /// Messages for later that the system doesn't show by itself.
     plans: Plans<RequestId>,
     /// Those that somebody can click or answer.
@@ -326,6 +358,7 @@ impl Program {
             was_painted: false,
             next: None,
             field: String::new(),
+            swipe: Swipe::default(),
             #[cfg(feature = "accessibility")]
             name,
         };
@@ -461,6 +494,16 @@ impl Program {
         self.plans.wait(now).map(|ms| cx.now() + ms)
     }
 
+    fn notify(&mut self, cx: &mut Shell, ticket: Ticket, title: String, text: String) {
+        let request = cx.show_notification(mosaic_shell::Notification {
+            title,
+            text,
+            ..mosaic_shell::Notification::default()
+        });
+        self.waiting
+            .push((request, 0, Waiting::Notification(ticket)));
+    }
+
     fn show_message(&mut self, cx: &mut Shell, message: Message) {
         if !message.id.is_empty() {
             self.take_back(cx, &message.id);
@@ -519,11 +562,19 @@ impl Program {
                     .map(|(.., menus)| menus.clone()),
             )
         });
-        let Some(menus) = menus.map(Option::unwrap_or_default) else {
+        let Some(menus) = menus else {
             return;
         };
+        let menus = menus.map(|menus| {
+            let behind = with(|rt| {
+                let found = rt.at(menus.view);
+                found.is_some_and(|(scene, view)| !scene.hears_keys_at(view))
+            });
+            (menus.text, behind)
+        });
+        let menus = menus.unwrap_or_default();
         if self.menus != menus {
-            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus));
+            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus.0, menus.1));
             self.menus = menus;
         }
     }
@@ -693,19 +744,19 @@ impl Program {
                 );
                 self.waiting.push((request, 0, Waiting::Save(ticket, data)));
             }
-            Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
+            Wish::AskToNotify(ticket) => {
+                if let Some(notifier) = NOTIFIER.get() {
+                    (notifier.ask)(ticket);
+                }
+            }
             Wish::Notify {
                 ticket,
                 title,
                 text,
             } => {
-                let request = cx.show_notification(mosaic_shell::Notification {
-                    title,
-                    text,
-                    ..mosaic_shell::Notification::default()
-                });
-                self.waiting
-                    .push((request, 0, Waiting::Notification(ticket)));
+                if let Some(notifier) = NOTIFIER.get() {
+                    (notifier.show)(self, cx, ticket, title, text);
+                }
             }
             Wish::Plan(ticket, planned) => {
                 if let Some(planner) = PLANNER.get() {
@@ -724,7 +775,8 @@ impl Program {
                 title,
                 url,
             } => {
-                if !services::tell::share(ticket, &title, &text, &url) {
+                let share = SHARER.get();
+                if !share.is_some_and(|share| share(ticket, &title, &text, &url)) {
                     cx.write_clipboard(&services::shared_text(&text, &url));
                     finish(ticket, Answer::Shared(Sharing::Copied));
                 }
@@ -912,6 +964,27 @@ impl Program {
         cx.close_window(window);
     }
 
+    /// Shows the page before. False if there is none.
+    fn step_back(&mut self, cx: &mut Shell, window: WindowId, place: usize) -> bool {
+        let is_somewhere = turns::step_back(place, false);
+        cx.request_frame(window);
+        is_somewhere
+    }
+
+    /// What becomes of a finger that may have come in from the edge. A view in another program leaves that to the program.
+    fn swiped(&mut self, cx: &Shell, window: WindowId, place: usize, pointer: &Pointer) -> Way {
+        #[cfg(feature = "embed")]
+        if self.is_library {
+            return Way::Through;
+        }
+        let width = cx.metrics(window).size.width;
+        let Some(view) = self.views.iter_mut().find(|view| view.window == window) else {
+            return Way::Through;
+        };
+        let may = || turns::step_back(place, true);
+        view.swipe.follow(pointer, width, turns::is_rtl(), may)
+    }
+
     fn input(&mut self, cx: &mut Shell, window: WindowId, place: usize, input: Input) -> bool {
         let used = turns::input(place, input);
         cx.request_frame(window);
@@ -1048,9 +1121,30 @@ impl App for Program {
                     return;
                 }
             }
-            Event::Pointer(pointer) => {
-                if let Some(input) = keys::pointer(&pointer) {
-                    self.input(cx, window, place, input);
+            Event::Pointer(mut pointer) => {
+                let way = match cfg!(target_os = "ios") {
+                    true => self.swiped(cx, window, place, &pointer),
+                    false => Way::Through,
+                };
+                if way == Way::Taken {
+                    pointer.phase = PointerPhase::Cancel;
+                }
+                match way {
+                    Way::Through | Way::Taken => {
+                        if let Some(input) = keys::pointer(&pointer) {
+                            self.input(cx, window, place, input);
+                        }
+                    }
+                    Way::Back => {
+                        // As with the button of a phone: first that closes what is open.
+                        let time = pointer.time;
+                        let key = keys::escape();
+                        let is_done = self.input(cx, window, place, Input::Key { time, key });
+                        if !is_done {
+                            self.step_back(cx, window, place);
+                        }
+                    }
+                    Way::Kept => {}
                 }
             }
             Event::Wheel(wheel) => {
@@ -1066,6 +1160,7 @@ impl App for Program {
                         && key.pressed
                         && key.named == mosaic_shell::NamedKey::Back
                         && cfg!(target_os = "android")
+                        && !self.step_back(cx, window, place)
                     {
                         self.ask_to_close(cx, window, false);
                         if !self.is_open {
@@ -1217,7 +1312,7 @@ impl App for Program {
             Notice::Menu(number) => {
                 let ticket = with(|rt| {
                     let mut all = rt.ops.menus.iter();
-                    let at = all.position(|(.., menus)| *menus == self.menus)?;
+                    let at = all.position(|(.., menus)| menus.text == self.menus.0)?;
                     Some(rt.ops.menus.remove(at).0)
                 });
                 if let Some(ticket) = ticket {
@@ -1372,7 +1467,7 @@ fn run_with(
         filling: Vec::new(),
         is_awake: false,
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        menus: String::new(),
+        menus: Default::default(),
         plans: Plans::new(),
         messages: Open::new(),
         once: super::var("MOSAIC_ONCE").is_some(),

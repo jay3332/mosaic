@@ -9,6 +9,7 @@ export component App { Box(theme: Big) { Card() } }
 app Demo {
   id = "demo.mosaic.example"
   title = "Demo"
+  text_scale = 1
   window Main { App() }
 }
 

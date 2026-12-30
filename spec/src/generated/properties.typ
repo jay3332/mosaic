@@ -52,7 +52,7 @@
     [`enter_submits`], [`bool`], [`false`], [`TextInput`], [meaning], [With `multiline`: Enter submits, and Shift+Enter begins a new line, as in a chat. Phones write "Send" on the key.],
     [`exit`], [`Transition`], [_none_], [every view], [meaning], [Where it goes when it is taken away, such as `.fade` or `.expand`. Meanwhile nobody can press it. If its parent goes too, it is gone at once, unless `with_parent` is set.],
     [`expanded`], [`bool?`], [`none`], [every view], [meaning], [Whether what it opens is open, such as a menu. `none`, the default, is for all that opens nothing.],
-    [`fill`], [`fr`], [`0fr`], [every view], [layout], [`true`, or a weight such as `2fr`: takes a share of the free space along the parent's main axis, which is the width in a `Row` and the height in a `Column`. In a `Box` or `Grid` it fills both ways. A `Column` that is only as high as its content has no free space.],
+    [`fill`], [`fr`], [`0fr`], [every view], [layout], [`true`, or a weight such as `2fr`: takes a share of the free space along the parent's main axis, which is the width in a `Row` and the height in a `Column`. `true` is `1fr`, so beside it `2fr` gets twice as much. In a `Box` or `Grid` it fills both ways. A `Column` that is only as high as its content has no free space.],
     [`fit`], [`Fit`], [`.cover`], [`Image`], [paint], [How the picture fills its place: `.cover`, the default, cuts what is too much, `.contain` shows all of it, `.fill` stretches it, and `.natural` leaves it at its own size.],
     [`focus_group`], [`Axis?`], [_unset_], [every view], [meaning], [One stop for Tab, with arrow keys moving inside along this axis, as in a menu. `none`, the default, makes each thing inside a stop of its own.],
     [`focus_ring`], [`Color`], [_inherited_], [every view], [paint, inherited], [Color of the ring around whatever has the focus from the keyboard, here and inside. `.clear` turns it off for a view that shows the focus itself, but not for what is inside. Unless it is set, it is that of the view around, and `color.focus` at the outside.],
@@ -61,12 +61,12 @@
     [`gap`], [`px`], [`0px`], [`Flow`], [layout, moves (size)], [Space between the children and between the lines. There is none at the outside: that is `pad`.],
     [`gap`], [`px`], [`0px`], [`Grid`], [layout, moves (size)], [Space between columns and rows. There is none at the outside: that is `pad`.],
     [`gap`], [`px`], [`0px`], [`Layer`], [layout, moves (size)], [Space to the view it is next to, or to the edges of the window. It isn't space between the children.],
-    [`gap`], [`px`], [`0px`], [`Row`, `Column`], [layout, moves (size)], [Space between the children. There is none before the first and after the last: that is `pad`.],
+    [`gap`], [`px`], [`0px`], [`Row`, `Column`], [layout, moves (size)], [Space between the children, never below `0px`. There is none before the first and after the last: that is `pad`.],
     [`grip`], [`bool`], [`false`], [every view], [meaning], [A press on it picks up the view around it that has a `carry`, also at once with a finger. `Grip` is an icon for that.],
     [`height`], [`Extent`], [`.auto`], [every view], [layout, moves (size)], [How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. Where the height of the `Row`, `Column` or `Flow` around follows from its content, `50%` can count as `.auto`: give that one a height.],
     [`hidden`], [`bool`], [`false`], [every view], [meaning], [Skipped by screen readers, with everything inside. It can still be seen: use `if` to take something away.],
     [`hint`], [`Words`], [_unset_], [every view], [meaning], [More for screen readers to say after the name, such as what happens next. It isn't on the screen.],
-    [`hover_only`], [`bool`], [`false`], [`Layer`], [meaning], [Shown only while the pointer rests on its anchor, or after a key has brought the focus there. For tooltips.],
+    [`hover_only`], [`bool`], [`false`], [`Layer`], [meaning], [Shown only while the pointer rests on its anchor, or after a key has brought the focus there. For tooltips. The pointer can go onto it, and Escape closes it.],
     [`href`], [`string`], [_unset_], [every view], [meaning], [Makes it a link, to a route of the app such as `/books/3` or to an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. Any other leads nowhere. An `on click` runs before.],
     [`id`], [`string`], [_unset_], [every view], [meaning], [A name for `focus.to`, for tests and for tools. Nobody sees it.],
     [`inert`], [`bool`], [`false`], [every view], [meaning], [Not there for presses, keys, the focus and screen readers, with everything inside. It can still be seen, and has no look of its own: for what is behind something else, on its way out, or shown as an example.],
@@ -309,7 +309,7 @@
     [`Tracks`], [enum], [`count(int)`, `fit(min: px, most: int = 0)`, `list(List<Extent>)`, `fill(min: px, most: int = 0)`],
     [`Transition`], [struct], [`opacity: Ratio = 100%`, `offset_x: Offset = 0px`, `offset_y: Offset = 0px`, `scale: float = 1.0`, `rotate: deg = 0deg`, `collapse: bool = false`, `motion: Motions? = none`, `delay: Duration = 0ms`, `repeats: Repeat = .once`, `with_parent: bool = false`],
     [`Tristate`], [enum], [`unset`, `off`, `on`, `mixed`],
-    [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`],
+    [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`, `position: Point = .zero`],
   )
 }
 

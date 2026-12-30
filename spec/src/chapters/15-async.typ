@@ -172,6 +172,7 @@ component Weather {
 So after `await until(holds)`, `holds()` is still `true`. If the call of `until` is a part of something else that is awaited, as a work of `first`, the task around that goes on later, and other code can run before.
 
 The code of a test runs outside of turns (#sec("tests-running")). While it, or something that it awaits, waits with `until`, `holds` is called again each time when the program has nothing left to do. So there it can be about what a view shows. If nothing can happen any more and it doesn't hold, the test stops (#code-ref("test.waits")).
+What the test starts with `spawn` goes on in turns, like the program. It can look at views there, which show what they did when they were updated last, but not do anything with them.
 
 #error-rule("async.until_constant")[Nothing that the condition of an `until` reads can change: it reads no state, property, context or token, and of services only the time.]
 
@@ -773,7 +774,7 @@ The service `location` of the module `std.location` finds out where the device i
   [`follow(precision, moved)`], [Calls `moved` with the place, and with each new one after that. It only ends if nothing more comes, and gives the reason],
 )
 
-A `Place` has a `latitude` from -90 to 90 and a `longitude` from -180 to 180, in degrees of WGS 84, an `accuracy`, and the moment `at` which it was measured. The accuracy is the radius in meters of a circle around the place in which the device most likely is.
+A `Place` has a `latitude` from -90 to 90 and a `longitude` from -180 to 180, in degrees of WGS 84, an `accuracy`, and the moment `at` which it was measured. The accuracy is the radius in meters of a circle around the place in which the device most likely is. `a.distance(b)` is the number of meters between two places on a ball with the mean radius of the earth, 6371008.8 m.
 The `precision` is what the program needs. With `.rough`, which is the default, that is a few kilometers. With `.exact` it is the best that the device can. A place can be more or less exact than that, since the person decides too.
 
 - The person is asked by the first call, and never at the start of the program. Where the system shows no reason itself, which is only so on Android, the program shows the `location_reason` of its `app` (#sec("apps-declaration")) if the person has said no before.

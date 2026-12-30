@@ -31,7 +31,8 @@ It also holds for the handlers of the block: in `if left < 10 { let few: Small =
 | `Computed` | computed when read and stale. A change is passed on only when the new value differs |
 | `Let` | If a handler or lambda names it (`Component::kept`): set when its block instance is made, and when views are updated, before the views of the block. Functions read this value without looking whether it is out of date. Any other is only read by views, and is like `Computed` |
 | `Async` | `loading`, then `failed` or `ready`. Runs again when a cell in `call.deps` has a different value than when the last run started, or on `reload()`. The old run is cancelled and the cell is `loading` again; `LastValue` keeps the last ready value |
-| `Context`, `Service` | follows the provider's cell |
+| `Context` | set by the provider when it updates, as a `Prop` |
+| `Service` | follows the provider's cell |
 | `Item`, `Bound`, `SlotParam` | set by whoever makes or updates the block instance |
 | `SelfWidth`, `SelfHeight` | size last given to the root node. Before the first layout they are **unknown**: they read as the window's size, and views that depend on them wait (see below) |
 | `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`; whether somebody looks at the window (`window.visible`, `window.active`), or at any window for a service; what the user speaks (`locale` without a `provide`); how often the fonts have changed (`fonts`, for `Font.measure`); `storage.problem` |
@@ -169,7 +170,7 @@ pub trait Host {
 
 A host may change the scene in all of these that give it one, but must not call `frame` or `input` there. [The README of the scene](../../crates/mosaic_scene/README.md) says how a frame goes, and what the code relies on.
 
-Events reach the program from the node outward to the root of the window or `Layer`. `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel` and `drop` are given to the innermost node that listens. `pointer_*`, `focus`, `blur` and `key` go to every listening node from the inside out; `key` stops when `key_up` goes only to the node whose `key` handler used the key: the scene remembers it, and lets go early when keys no longer get there.
+Events reach the program from the node outward to the root of the window or `Layer`. `click`, `double_click`, `long_press`, `context_menu`, `drag` and `drop` are given to the innermost node that listens. `wheel` goes from the inside out until a handler uses it or a `Scroll` moves. `pointer_*`, `focus`, `blur` and `key` go to every listening node from the inside out; `key` stops when `key_up` goes only to the node whose `key` handler used the key: the scene remembers it, and lets go early when keys no longer get there.
 used. `hover` goes to each node entered or left. Input that nothing uses does what the platform would: a wheel scrolls, Tab moves the focus, Space and Enter press the focused control, Enter alone follows a link, arrows move in a focus group.
 
 Chapters 12 (text) and 13 (input) of the specification (`spec/src/chapters/`) have the exact rules for hit testing, focus, gestures, dragging, layers and text fields, and chapter 9 for motion. They win over this summary.

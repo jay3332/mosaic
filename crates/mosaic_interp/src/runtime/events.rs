@@ -118,13 +118,13 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
             place(d.eye),
             place(d.way),
         ]),
-        EventData::Zoom(times) => Value::Float(f64::from(*times)),
         EventData::Hover(inside) => Value::Bool(*inside),
         EventData::Drag(d) => drag(d),
         EventData::Wheel {
             delta,
             modifiers: keys,
-        } => Value::structure([point(*delta), modifiers(*keys)]),
+            position,
+        } => Value::structure([point(*delta), modifiers(*keys), point(*position)]),
         EventData::Key(k) => key(k),
         EventData::Size(s) => size(*s),
         EventData::Scroll {
@@ -175,8 +175,19 @@ pub(crate) enum FocusWish {
     Back,
 }
 
+/// The first view that a component has made, unless it is gone.
+fn first_view(of: &Scope) -> Option<NodeId> {
+    let mut first = None;
+    if !of.gone.get() {
+        nodes_of(&of.contents.borrow(), &mut |node| {
+            first.get_or_insert(node);
+        });
+    }
+    first
+}
+
 impl Runtime {
-    /// An event of the scene for a node: a turn. True if a handler has used the key.
+    /// An event of the scene for a node: a turn. True if a handler has used the key or the wheel.
     pub(super) fn event_for(
         &mut self,
         view: &Rc<NodeView>,
@@ -285,8 +296,7 @@ impl Runtime {
                 return Ok(false);
             }
             for (func, scope) in view.handlers(event) {
-                is_used = is_used
-                    || self.call_handler(func, scope.as_ref(), args)? && event.is_answered();
+                is_used = is_used || self.is_used_by(func, scope.as_ref(), event, args)?;
             }
         }
         // One that is claimed as it ends is still needed when the others hear of that.
@@ -325,7 +335,7 @@ impl Runtime {
             .flatten()
             .filter(|(e, _)| *e == event)
         {
-            is_used |= self.call_handler(*func, Some(gesture), args)? && event.is_answered();
+            is_used |= self.is_used_by(*func, Some(gesture), event, args)?;
             if is_used {
                 break;
             }
@@ -340,6 +350,19 @@ impl Runtime {
             self.now.write(gesture, phases.phase, Value::Int(0));
         }
         Ok(is_used)
+    }
+
+    /// Calls a handler for an event of the scene. True if the others don't get it any more.
+    fn is_used_by(
+        &mut self,
+        func: mosaic_ir::FuncId,
+        scope: Option<&Rc<Scope>>,
+        event: EventId,
+        args: &[Value],
+    ) -> Result<bool, Trap> {
+        let is_silent = self.program.funcs[func].ret != mosaic_ir::TypeTable::BOOL;
+        let answer = self.call_handler(func, scope, args)?;
+        Ok(event.is_answered() && (answer || is_silent && event.is_used_silently()))
     }
 
     /// Calls a handler. True if it gives `true`.
@@ -444,6 +467,11 @@ impl Runtime {
         self.caller().map_or(0, |caller| caller.inst().window)
     }
 
+    /// The first view of that component.
+    pub(crate) fn view_of_caller(&self) -> Option<NodeId> {
+        first_view(self.caller()?)
+    }
+
     /// The innermost component whose code runs.
     fn caller(&self) -> Option<&Rc<Scope>> {
         let frames = self.stack.frames.iter().rev();
@@ -469,12 +497,7 @@ impl Runtime {
             }
             FocusWish::Back => {
                 let window = caller.as_ref().map_or(0, |caller| caller.inst().window);
-                let mut root = None;
-                if let Some(caller) = caller.filter(|caller| !caller.gone.get()) {
-                    nodes_of(&caller.contents.borrow(), &mut |node| {
-                        root.get_or_insert(node);
-                    });
-                }
+                let root = caller.and_then(|caller| first_view(&caller));
                 if self
                     .windows
                     .get(window as usize)
@@ -511,9 +534,7 @@ impl Runtime {
             self.focus_finds_nothing(&id);
             return;
         };
-        if let Some(target) = first_focusable(scene, found) {
-            scene.focus(Some(target), false);
-        }
+        scene.focus(Some(found), false);
     }
 
     /// `mosaic check` says it only about an `id` that is written out.
@@ -573,15 +594,4 @@ fn look(
     } else {
         item.scopes(&mut |inner| nodes_named_by(instance, inner, gives_id, found));
     }
-}
-
-/// The node itself, or the first one in it that can have the focus.
-fn first_focusable(scene: &mosaic_scene::Scene, node: NodeId) -> Option<NodeId> {
-    if crate::testing::can_focus(scene, node) {
-        return Some(node);
-    }
-    let children: Vec<NodeId> = scene.children(node).collect();
-    children
-        .into_iter()
-        .find_map(|child| first_focusable(scene, child))
 }

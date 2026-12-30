@@ -158,7 +158,8 @@ export component PageScreen {
       gap: space.xl,
     ) {
       Row(gap: space.md) {
-        Initial(shown.title)
+        // On a phone with large text, the words need all of the width
+        if self.width >= font.body.size * 18 { Initial(shown.title) }
         if is_editing {
           TextField(
             label: texts.title,
@@ -249,28 +250,41 @@ component OverallPanel {
     case all_down => color.down
     case maintenance => color.maintained
   }
-  Row(
+  Box(
+    width: .fill,
     pad: space.lg,
-    gap: space.md,
     radius: radius.lg,
     background: color.surface_raised,
     border: color.line,
     shadow: shadow.sm,
     live: .polite,
   ) {
-    Box(size: 40px, radius: radius.full, background: tint, color: tint.readable(), align: .center) {
-      Icon(
-        match overall_state {
-          case nothing => .circle_question_mark
-          case all_up => .check
-          case partial => .triangle_exclamation_point
-          case all_down => .x
-          case maintenance => .wrench
-        },
-        size: 22px,
-      )
+    let mark =
+      Box(size: 40px, radius: radius.full, background: tint, color: tint.readable(), align: .center) {
+        Icon(
+          match overall_state {
+            case nothing => .circle_question_mark
+            case all_up => .check
+            case partial => .triangle_exclamation_point
+            case all_down => .x
+            case maintenance => .wrench
+          },
+          size: 22px,
+        )
+      }
+    let words = Text(texts.overall_title(overall_state, titles), font: font.heading, fill: true)
+    // Large text needs all of the width on a phone
+    if self.width >= font.heading.size * 12 {
+      Row(gap: space.md) {
+        mark
+        words
+      }
+    } else {
+      Column(gap: space.sm) {
+        mark
+        words
+      }
     }
-    Text(texts.overall_title(overall_state, titles), font: font.heading, fill: true)
   }
 }
 

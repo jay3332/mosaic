@@ -121,6 +121,32 @@ import std.ui.{Base}
 >>   fix (likely): use `space.xxs`: 11:25 `3px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 11:14 `` -> `raw `
 
+## a gap below 0
+component A {
+  property dense: bool
+  Column(gap: -4px) {
+    Row(gap: raw -12px) { "a" }
+    Row(gap: -space.sm) { "a" }
+    Row(gap: if dense { -space.xs } else { space.sm }) { "a" }
+    Grid(columns: 2, gap: space.sm, line_gap: raw -2px) { "a" }
+    Row(gap: space.sm, when dense { set gap = raw -1px }) { "a" }
+    Row(gap: 0px) { "a" }
+    Box { Layer(gap: raw -8px) { "a" } }
+  }
+}
+>> warning style.gap 3:15 `-4px`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(height: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 4:18 `-12px`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 5:14 `-space.sm`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 6:25 `-space.xs`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 7:51 `-2px`: `line_gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 8:51 `-1px`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+
 ## tokens for values that the theme has
 theme Shop: Base { color { brand: Color = #7a2048; paper = #ffffff } }
 component A {
@@ -1184,7 +1210,7 @@ component Page {
     Text("a", background: "var(--accent)", color: "rgb(1, 2, 3)", opacity: "0.5")
     Text("a", background: "url(a.png)", color: "#fff", width: "calc(100% - 10px)")
     Text("a", background: "linear-gradient(90deg, red, blue)", color: "#ff0000", width: "10rem")
-    Text("a", font: "14px Inter", align: "center", cursor: "pointer")
+    Text("a", font: "14px Inter", text_align: "center", cursor: "pointer")
     Text("a", color: "transparent", background: "none", border: "none", radius: "0")
     Row(gap: "8px", justify: "space-between", align: "center") { Text("a") }
     Row(gap: 8, pad: 8, width: 100) { Text("a") }
@@ -1236,10 +1262,10 @@ import std.ui.{Base}
 >>   fix (likely): write `160px`: 8:89 `"10rem"` -> `160px`
 >> type.mismatch 9:21 `"14px Inter"`: this is a `string`, and a `Font` is expected
 >>   fix (likely): write `font.body.with(size: 14px, family: "Inter")`: 9:21 `"14px Inter"` -> `font.body.with(size: 14px, family: "Inter")`
->> component.unknown_argument 9:35 `align`: `Text` has no property `align`
->>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
->> type.mismatch 9:60 `"pointer"`: this is a `string`, and a `Cursor` is expected
->>   fix (certain): use `.pointer`: 9:60 `"pointer"` -> `.pointer`
+>> type.mismatch 9:47 `"center"`: this is a `string`, and a `TextAlign` is expected
+>>   fix (certain): use `.center`: 9:47 `"center"` -> `.center`
+>> type.mismatch 9:65 `"pointer"`: this is a `string`, and a `Cursor` is expected
+>>   fix (certain): use `.pointer`: 9:65 `"pointer"` -> `.pointer`
 >> type.mismatch 10:22 `"transparent"`: this is a `string`, and a `Color` is expected
 >>   fix (certain): use `.clear`: 10:22 `"transparent"` -> `.clear`
 >> type.mismatch 10:49 `"none"`: this is a `string`, and a `Paint` is expected

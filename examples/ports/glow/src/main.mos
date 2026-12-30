@@ -7,7 +7,7 @@ import guide.{guide}
 import library.{library, reason}
 import look.{Glow, GlowInTerminal, bar_pad, cell_height, cell_width}
 import options.{Command, command_of, options_in_file}
-import pager_view.{PagerView}
+import pager_view.{PagerView, ground_of}
 import pages.{AskPage, EditorPage, ErrorPage}
 import session.{Draft, Session}
 import stash_view.{StashView}
@@ -269,12 +269,13 @@ export component Main {
       )
     } else {
       Column(
+        use FocusInside,
         id: "keys",
         width: .fill,
         height: .fill,
         focusable: true,
         autofocus: true,
-        focus_ring: .clear,
+        background: session.pager.map(ground_of) ?? .clear,
         on key(k) {
           if session.stash.is_typing && session.pager == none { return false }
           let key = name_of_key(k)

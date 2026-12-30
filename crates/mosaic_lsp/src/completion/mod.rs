@@ -251,11 +251,12 @@ impl List<'_> {
             | Place::Nothing => self.words(),
             // Nothing else can stand there.
             Place::Value if self.is_setting("text_scale") => {
-                let scale = "system.text_scale";
-                let mut entry = Entry::new(scale, Kind::Property, -50);
-                entry.detail = "float".to_owned();
-                entry.docs = words::about_setting("text_scale", false).map(str::to_owned);
-                self.entries.push(entry);
+                for (scale, kind) in [("1", Kind::Value), ("system.text_scale", Kind::Property)] {
+                    let mut entry = Entry::new(scale, kind, -50);
+                    entry.detail = "float".to_owned();
+                    entry.docs = words::about_setting("text_scale", false).map(str::to_owned);
+                    self.entries.push(entry);
+                }
             }
             Place::Value => {
                 self.words();

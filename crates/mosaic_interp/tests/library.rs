@@ -402,6 +402,55 @@ func grow(all: List<int>, by: int) -> int { var new = all; new[0..<1].push(by); 
     }
 }
 
+/// A table that makes all of its rows, because somebody said that there are few, and then there are many.
+#[test]
+fn a_table_with_too_many_rows_is_told() {
+    let source = r#"
+import std.ui.{Button, Table, TableColumn}
+
+export component App {
+  state count = 200
+  Column {
+    Button(on click => count += 1) { "More" }
+    Table(
+      label: "Numbers",
+      rows: (0..<count).map(i => i),
+      key: i => "$i",
+      columns: [TableColumn("Number", text: i => "$i")],
+      lazy: false,
+    )
+  }
+}
+"#;
+    let options = MonoOptions {
+        advice: true,
+        ..Default::default()
+    };
+    let program = compile(&Project::single("app.mos", source), &options);
+    for (level, program) in optimized(&program) {
+        let setup = Setup {
+            component: Some("App".into()),
+            size: Size::new(300.0, 400.0),
+            ..Setup::default()
+        };
+        let memory = Box::new(Memory::default());
+        let mut session = Session::start(program, memory, setup, Options::default()).unwrap();
+        assert!(session.runtime().warnings().is_empty(), "{level:?}");
+        for action in Action::parse_all("click \"More\"; click \"More\"").unwrap() {
+            session.act(&action).unwrap();
+        }
+        let warnings = session.runtime().warnings();
+        let messages: Vec<_> = warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "the `Table` \"Numbers\" makes all of its 201 rows at once, because of `lazy: false`. Leave that out, and only those near the visible part are made"
+            ],
+            "{level:?}"
+        );
+    }
+}
+
 /// Values whose code would stop the program, while nobody reads them.
 #[test]
 fn values_that_stop() {
@@ -1764,6 +1813,11 @@ fn controls_that_a_finger_feels() {
 }
 
 #[test]
+fn what_two_fingers_enlarge() {
+    check("zooming.mos", include_str!("library/zooming.mos"), "");
+}
+
+#[test]
 fn texts_that_are_read_aloud() {
     check("spoken.mos", include_str!("library/spoken.mos"), "");
 }
@@ -1856,6 +1910,11 @@ fn carrying() {
 #[test]
 fn where_scrolls_are() {
     check("scrolls.mos", include_str!("library/scrolls.mos"), "");
+}
+
+#[test]
+fn what_scrolls_hold_on_to() {
+    check("holds.mos", include_str!("library/holds.mos"), "");
 }
 
 #[test]

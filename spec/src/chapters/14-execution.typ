@@ -119,7 +119,7 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
   [`computed`, the default of a property], [What its expression gives now],
   [a `let` in a view block], [For view code, what its expression gives now. For all other code, what it gave when the views were updated last],
   [`async computed`], [`loading`, `failed(…)` or `ready(…)` (#sec("async-load")), and in a cell of its own `.value`],
-  [`consume` of a context], [What the provider's expression gives now],
+  [`consume` of a context], [What the provider's expression gave last. It is set when the provider's views are updated],
   [names that `for`, `match`, `if let` and slots bind], [Set when the block instance is made or updated],
   [`self.width`, `self.height`], [The size of the root view, set in #sec("execution-layout"). #Sec("execution-size") says what holds before that],
   [`self.hovered`, `self.pressed`, `self.focused`], [What holds for the root view (#sec("style-conditions")). They are set in a turn of their own, before the events that belong to it],
@@ -235,6 +235,8 @@ The watch is #term[due] if $e$ is out of date and its value now differs from the
 ]
 
 In one round, watches are looked at one after the other. So one that comes later sees what the blocks of earlier ones have written, and starts in the same round. One that comes earlier is looked at again in the next round.
+This is also the order of all watches of one context or of one cell of a service: that of the tree, and not that in which the instances were made.
+A context and a property change with the views, so a watch of one starts a round later than a watch of the state that it is made from.
 
 #example[What happens with `n` after a click that sets it to 1:
 #table(

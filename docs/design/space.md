@@ -476,7 +476,7 @@ Model(asset("car.glb"), poses: ["Open": if open { 1 } else { 0 }], animate: moti
 
 - **Mouse and one finger** turn and tilt. A finger that goes up or down scrolls the page if it can.
 - **Two fingers** come closer and move what is looked at, but never out of everything. The mouse with Shift moves it too.
-- **The wheel** comes closer with Control or Command, and alone only with `wheel_zooms`, because pages have to scroll.
+- **The wheel** comes closer with Control or Command, and alone only with `wheel_zooms`, because pages have to scroll. That, one finger and two are the gesture `Pinch` of `std.ui`, which every view can have ([pinch.md](pinch.md)).
 - **Keys:** a stop for Tab called "Turn", with the role `.slider`. Arrows turn, with Shift they move, and `+` and `-` come closer.
 
 By themselves, hands stop at a tilt of -89 and 89deg, and at a zoom of 0.25 and 8. Other limits are one line, as in the second program.

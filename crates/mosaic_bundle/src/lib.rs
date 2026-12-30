@@ -36,9 +36,9 @@ mod xml;
 mod zip;
 
 pub use android::{AndroidLibrary, Signing, android_library, classes_dex};
-pub use app::{App, Category, File, FileType, Permission};
+pub use app::{App, Category, File, FileType, JavaPart, Permission};
 pub use error::Error;
-pub use macos::{IosLibrary, ios_library};
+pub use macos::{IosLibrary, ios_library, simulated_rights};
 pub use program::{Arch, Program, System};
 pub use zip::zlib;
 

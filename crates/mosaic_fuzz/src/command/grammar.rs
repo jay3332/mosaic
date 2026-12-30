@@ -1,13 +1,12 @@
 //! Comparing the parser with the productions of the specification.
 
 use std::fmt::Write;
-use std::panic::catch_unwind;
 use std::time::Instant;
 
 use super::Options;
-use super::run::{Tally, quietly};
+use super::run::Tally;
+use crate::caught::{caught, quietly};
 use crate::compare::Finding;
-use crate::compare::parts::panicked;
 use crate::compare::syntax::agrees;
 use crate::grammar::{Grammar, Texts};
 use crate::shrink::{self, Limits};
@@ -21,17 +20,17 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
     let mut tally = Tally::default();
     let (mut length, mut right) = (0, 0);
     let mut answers = String::new();
-    let look = |text: &str| match catch_unwind(|| agrees(&grammar, text)) {
+    let look = |text: &str| match caught(|| agrees(&grammar, text)) {
         Ok(result) => result.err(),
-        Err(panic) => Some(panicked(&*panic)),
+        Err(finding) => Some(finding),
     };
     for seed in o.from..o.from + o.count {
         let text = texts.text(seed);
         length += text.len();
         let own = grammar.accepts(&text);
         right += u64::from(own.is_ok());
-        if let Some(folder) = &o.write {
-            std::fs::write(format!("{folder}/{seed}.mos"), &text).map_err(|e| e.to_string())?;
+        if o.write.is_some() {
+            o.write(&format!("{seed}.mos"), &text)?;
             let wrong = own.err().map_or(String::new(), |wrong| {
                 let before = &text[..wrong.at];
                 let line = before.rfind('\n').map_or(0, |at| at + 1);
@@ -67,10 +66,8 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
             tally.add(seed, found);
         }
     }
-    if let Some(folder) = &o.write {
-        // For comparing it with what `spec/check_grammar.py` says about the same files.
-        std::fs::write(format!("{folder}/answers.txt"), answers).map_err(|e| e.to_string())?;
-    }
+    // For comparing it with what `spec/check_grammar.py` says about the same files.
+    o.write("answers.txt", &answers)?;
     println!(
         "{} texts in {:.1?}: {length} bytes, {right} of them programs",
         o.count,

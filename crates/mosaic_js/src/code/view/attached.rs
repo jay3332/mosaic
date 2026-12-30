@@ -7,7 +7,7 @@ use mosaic_ir::style::Style;
 use mosaic_ir::{CellId, CompId, CompKind, CompUse, FuncId, Handler, HandlerEvent};
 
 use super::element::{case, constant};
-use super::events::{Argument, Kind, kind};
+use super::events::{Argument, Kind, gives_answer, kind};
 use super::html::NodeRef;
 use crate::code::Gen;
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
@@ -200,6 +200,7 @@ impl<'p> Gen<'p> {
             };
             let [e, n] = ["e", "n"].map(|name| self.var(name));
             let is_key = event == EventId::Key;
+            let is_wheel = event == EventId::Wheel;
             let mut rest: Vec<Stmt> = Vec::new();
             for (i, handlers) in phases.iter().enumerate().rev() {
                 let mut then = Vec::new();
@@ -210,12 +211,14 @@ impl<'p> Gen<'p> {
                     let f = self.node_handler(handler.func, &argument);
                     let f = self.save("f", f.into());
                     let run = js::Expr::call(f, vec![e.into(), n.into()], handler.span);
-                    then.push(if is_key {
-                        let leave = Stmt::new(Js::Return(Some(js::Expr::Bool(true))));
-                        Stmt::new(Js::If(run, vec![leave], Vec::new()))
+                    let leave = Stmt::new(Js::Return(Some(js::Expr::Bool(true))));
+                    if is_key || is_wheel && gives_answer(self.program, handler.func) {
+                        then.push(Stmt::new(Js::If(run, vec![leave], Vec::new())));
                     } else {
-                        Stmt::expr(run)
-                    });
+                        then.push(Stmt::expr(run));
+                        // Whoever has no condition uses it.
+                        then.extend(is_wheel.then_some(leave));
+                    }
                 }
                 if !then.is_empty() {
                     let here = self.body.cells.read(phase);
@@ -247,21 +250,10 @@ impl<'p> Gen<'p> {
                 }
                 continue;
             }
-            if event == EventId::Wheel {
+            if is_wheel {
                 // In the other phases it is for the views around.
-                let listens = |handlers: &Vec<Handler>| {
-                    (handlers.iter()).any(|handler| handler.event == HandlerEvent::Scene(event))
-                };
-                let here = (phases.iter().enumerate())
-                    .filter(|(_, handlers)| listens(handlers))
-                    .map(|(i, _)| {
-                        let here = self.body.cells.read(phase);
-                        js::Expr::binary(Binary::Eq, here, js::Expr::int(i as i64))
-                    });
-                let here = here.reduce(|a, b| js::Expr::binary(Binary::Or, a, b));
-                let here = js::Func::giving(Vec::new(), here.expect("a phase has it"));
                 let f = js::Func::arrow(vec![e, n], rest);
-                let args = vec![el.into(), f.into(), here.into()];
+                let args = vec![el.into(), f.into()];
                 let call = self.call(name, args, Span::default());
                 others.push(Stmt::expr(call));
                 continue;

@@ -127,7 +127,10 @@ test "the place at rest is where a view is in the end" {
 component Long {
   Scroll(height: 100px, width: 100px, id: "scroll", focusable: true) {
     Column {
-      for i in 0..<50 key i { Text("$i", id: "row $i", height: 20px) }
+      // A browser also scrolls to a line that sticks out at the end.
+      for i in 0..<50 key i {
+        Text("$i", id: "row $i", height: 20px, font: Font(size: 14px, line: 20px))
+      }
     }
   }
 }

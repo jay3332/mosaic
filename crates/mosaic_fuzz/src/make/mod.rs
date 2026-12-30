@@ -298,6 +298,8 @@ pub struct Gen {
     pub(crate) components: Vec<usize>,
     /// The types of all cells of components and services.
     pub(crate) cell_types: Vec<(Id, Type)>,
+    /// States that a `provide` around the views gives as they are.
+    pub(crate) provided: Vec<Place>,
     pub(crate) used_names: std::collections::HashSet<String>,
     /// The function `same<T>(value: T) -> T`, once it is needed.
     pub(crate) same: Option<usize>,
@@ -379,6 +381,7 @@ impl Gen {
             open_funcs: Vec::new(),
             open_types: Vec::new(),
             unfinished: None,
+            provided: Vec::new(),
         };
         g.learn();
         g

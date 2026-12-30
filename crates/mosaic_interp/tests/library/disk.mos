@@ -201,8 +201,10 @@ test "what somebody chooses" {
   expect (await all.choose()).first?.changed == Instant(0.0)
   expect (await all.choose_folder())?.path == "b"
   expect (await all.choose_place("x.txt"))?.path == "new.txt"
+  expect await all.save_as("x.txt", [1, 2]) && (await all.read_bytes("new.txt")).value == [1, 2]
   let nobody = TestFiles()
   expect (await nobody.choose()).is_empty && await nobody.choose_folder() == none
+  expect !(await nobody.save_as("x.txt", [1])) && nobody.all.is_empty
   // Nobody is there to choose, without a service for it.
   expect (await files.choose()).is_empty && await files.choose_place("x.txt") == none
 }

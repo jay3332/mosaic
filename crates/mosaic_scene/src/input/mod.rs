@@ -14,6 +14,7 @@
 //! | `by_place` | Where the arrows of a gamepad go |
 //! | `keys` | Keys that no handler has used |
 //! | `command` | Keys of commands, which nothing else has used |
+//! | `menu_bar` | Keys that lead to a bar of menus and back |
 //! | `wheel` | Everything that scrolls |
 //! | `bars` | Scroll bars |
 //!
@@ -32,12 +33,13 @@ mod hint;
 mod hit;
 mod hover;
 mod keys;
+mod menu_bar;
 mod order;
 mod press;
 mod track;
 mod wheel;
 
-use mosaic_abi::{EventId, Interaction, PropId};
+use mosaic_abi::{EventId, Interaction, PropId, Role};
 
 use crate::look::{whole, yes};
 use crate::node::{Flags, bit, dirty};
@@ -78,6 +80,7 @@ pub(crate) struct InputState {
     /// Which command a view has, for [`Scene::problems`].
     known_commands: Vec<(NodeId, usize)>,
     bars: bars::Shown,
+    menu_bar: menu_bar::MenuBar,
     /// A press was the last thing that somebody did, and no key came after it: what gets the focus doesn't show it then.
     by_press: bool,
     /// The key comes from a gamepad.
@@ -102,6 +105,8 @@ struct Part {
     tab_index: i32,
     /// A `FocusGroup`.
     group: Option<u8>,
+    /// It is a cell of a table or a grid.
+    cell: bool,
     grip: bool,
 }
 
@@ -134,6 +139,19 @@ impl Scene {
                 _ => None,
             };
             self.settle_early(time, host);
+        }
+        let is_beside_alt = matches!(
+            input,
+            Input::HeldKey { .. }
+                | Input::KeyUp { .. }
+                | Input::Resize { .. }
+                | Input::Pointer {
+                    action: PointerAction::Move,
+                    ..
+                }
+        );
+        if !is_beside_alt {
+            self.note_use_of_alt();
         }
         let used = self.handle(input, host);
         self.deliver(host);
@@ -200,6 +218,11 @@ impl Scene {
             }
             Input::Key { key, .. } => return self.key(&key, host),
             Input::KeyUp { key, .. } => return self.key_up(&key),
+            Input::HeldKey {
+                is_alt,
+                pressed,
+                modifiers,
+            } => return self.held_key(is_alt, pressed, modifiers, host),
             Input::Text(text) => match self.text_input() {
                 Some(ix) => edit::insert(self, ix, &text, host),
                 None => return false,
@@ -341,6 +364,7 @@ impl Scene {
             }
             PropId::Href => part.link = matches!(value, Value::Str(to) if !to.is_empty()),
             PropId::Grip => part.grip = yes(value),
+            PropId::Role => part.cell = *value == Value::Enum(Role::Cell as u8),
             PropId::TabIndex => part.tab_index = whole(value),
             PropId::FocusGroup => {
                 part.group = match value {

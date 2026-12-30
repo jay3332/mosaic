@@ -2,7 +2,7 @@
 
 **This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes) and the setting [`text_scale`](#the-color-and-the-text-size-of-the-user). [Addresses and files](#addresses-and-files-that-the-system-opens) and [messages with an answer](#messages-with-an-answer) are being built. What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
 
-**One rule.** A program asks by using something: a name, a handler or a setting. The compiler sees that, and only then is anything listened to, connected or asked. There is no permission to declare, and a program that uses none of this pays nothing.
+**One rule.** A program asks by using something: a name, a handler or a setting. The compiler sees that, and only then is anything listened to, connected or asked. There is no permission to declare, and a program that uses none of this pays nothing. The one exception is the [size of text](#the-color-and-the-text-size-of-the-user), which every program follows.
 
 ## A program
 
@@ -21,7 +21,6 @@ service timer {
 app Timers {
   theme = Base
   accent = system.accent ?? #3a6ff7
-  text_scale = system.text_scale
   window Main { Router() }
   on sleep { storage.set("at", "${clock.now().ms}") }
   on wake { timer.catch_up() }
@@ -41,15 +40,38 @@ Both are cells like `dark`, so all code may read them, and what depends on them 
 **Two new settings of an `app`** use them: `accent` and `text_scale`. Unlike the others they may read `system`, and nothing else that isn't constant.
 
 - `accent` takes the place of `color.accent` in all themes of the program, and `color.on_accent`, `accent_soft` and what else is made from it follow. A color that can't be read on the background of the theme is made lighter or darker until it can.
-- `text_scale` multiplies `font.*` and the sizes of controls. It is kept between 1 and 2: a proof about texts that fit takes any value in this range, so what is proved holds for everybody.
+- `text_scale` multiplies `font.*` and the sizes of controls, [and titles less](#titles-grow-less). It is kept between 1 and 2: a proof about texts that fit takes any value in this range, so what is proved holds for everybody.
 
-**Not by itself.** [`additions.md`](additions.md#what-is-still-missing) had `font.*` follow the text size in every program. Now a program says so in one line, and `mosaic new` writes that line. In a page nothing changes: there the text size of the browser counts already.
+**By itself.** Every program follows the size of text, as all programs on a phone are expected to. For a time it was a line in each `app`, `text_scale = system.text_scale`, which `mosaic new` wrote. Then a program without it stayed small for the people who need large text, and its author didn't hear of it.
+
+- **A program that doesn't want that says `text_scale = 1`**, in the same setting. It is for what can't be shown larger, such as a board that fills the window. The line `text_scale = system.text_scale` is still right, and changes nothing.
+- **A view of Mosaic in a program of another kind**, such as one in Swift, keeps the usual size for now.
+- **In pages nothing changes**: there the text size of the browser counts already. Nor does anything in terminals, on macOS and on chips, which have no size to tell.
+- **Pictures and tests keep the usual size.** `mosaic render`, `try`, `test` and `audit` don't ask the system. They have the size 1 unless `--text-scale` says another one, so what they show is the same on every computer.
+- **`mosaic prove` tries each step** for an `app` with a target that has sizes. A statement such as `self.height <= 50px` can be refuted now, when it only held for the usual size. A package without an `app` is proved in the usual size.
+- **A native program has its themes six times**, once for each step. For `settings` these are 25 kB. With `text_scale = 1`, or for macOS, it has them once.
 
 **`text_scale` is built, in a smaller form:**
 
-- It takes exactly `system.text_scale`. A program can't read `system.text_scale` anywhere else yet, and can't calculate with it here, since nobody has asked for more.
+- It takes exactly `1` or `system.text_scale`. A program can't read `system.text_scale` anywhere else yet, and can't calculate with it here, since nobody has asked for more.
 - There are six steps, 1, 1.15, 1.3, 1.5, 1.75 and 2, and a program takes the nearest one. A native program has the values of its themes worked out once for each, so that nothing is calculated while it runs and other tokens that are made from fonts follow. `mosaic prove` tries each step, which is all that there is.
 - iPhones and iPads, Android and the desktops give their size. macOS has none for all programs, terminals and chips neither.
+
+### Titles grow less
+
+Text to read, up to 16px, gets twice as large at the largest step. Of a larger font, what is above 16px counts by half: `max(size, 16px * step + (size - 16px) / 2)`. Its lines grow by the same part. Controls have small text in them, and grow with it.
+
+| `size` | At 1.3 | At 2 | Android at 2 |
+| --- | --- | --- | --- |
+| 14px, 16px | 18px, 21px | 28px, 32px | 26, 28 |
+| 20px, `font.heading` | 23px | 34px | 34 |
+| 28px, `font.title` | 28px | 38px | 37 |
+| 52px, `font.display` | 52px | 52px | 58 |
+
+- **Why**: when everything was twice as large, a single long word had no room on a phone. In a window of 360px, "Notifications" broke in the middle as the title of a `Page`, "Recommendations" as that of a `Section`, and "€1,234,567" in a `Stat`. They fit now. Words of about 18 letters, such as "Benachrichtigungen", still break. A `Heading` can't choose a smaller font by itself: it can be as wide as its words, so it doesn't know how much room there is.
+- **Android does the same** since version 14, with [a table for each size](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/res/FontScaleConverterFactory.java). Titles can be read already.
+- **What a larger font is stays so.** No font gets smaller than it was, nor smaller than one that was smaller.
+- `mosaic render --text-scale` and `mosaic audit` follow the same rule. WCAG 1.4.4 asks for text that can be made twice as large. For titles that isn't so any more, and Android has decided the same.
 
 ## Sleep, and the end
 
@@ -64,6 +86,24 @@ They follow the rules of [`on stop`](../../spec/src/chapters/14-execution.typ), 
 - They aren't `async`, because a system waits only 2 to 30 seconds. What they start with `files` is finished before the system goes on. Anything else they start goes on after waking, or not at all.
 - `on leave` may not run: a phone ends programs in the background without a word, and a browser does so with pages. So whoever wants to lose nothing saves in `on sleep`, too. The warning `app.leave_alone` says that if the targets have phones or pages and only `on leave` is there.
 - Nothing can keep the system awake or stop a logout. `UnsavedChanges` asks before a window closes.
+
+## Going back on a phone
+
+**This is built.** Where a `Router` has a page before, people go back to it as on the phone that they hold, and no program says anything for that:
+
+| | How |
+| --- | --- |
+| Android | The button or the gesture of the system. First it closes what Escape closes, such as a dialog. Then the router goes back. At the first page the program closes, after `window.closing()` was asked |
+| iPhones and iPads | A finger that comes in from the edge where lines begin, which is the right one for Arabic. It does the same, except that nothing happens at the first page |
+| Pages | The browser does it |
+| Everywhere else | Nothing. There are `router.back()` and the arrow of a `Page` |
+
+- **It asks the router**, with `router.step_back()`, which whoever runs the program calls, as `push` for a link. So `router.leaving()` holds a page here, too.
+- **What is at the edge.** The finger has to begin within 24px of the edge, and move sideways by 10px before it moves as far up or down. A press there is still a press, and a `Scroll` still scrolls down. From then on the finger belongs to the way back, and what was under it hears that it is gone: a `SwipeRow`, a `Carousel` and a `Scroll` that goes sideways have the rest of their width, as in other programs of the phone. Where there is no page before, the edge is theirs, too.
+- **It goes back** after a third of the width, or when the finger is fast. Whoever moves it back again stays.
+- **The runtime does this**, and not a recognizer of UIKit. A recognizer would have to know beforehand whether a page is there, and takes the finger away from the scene in its own way. Here it is some lines that every computer can test.
+- **The page doesn't follow the finger yet.** `Router` has one page at a time, and the one before is made anew. For a picture of it under the finger, the scene would have to keep the last frame of each page.
+- **A view of Mosaic in another program** has no edge: there the other program goes back.
 
 ## Before a window closes
 
@@ -492,4 +532,5 @@ Each step needs a number of `MOS_INTERFACE` for native programs, except for the 
 
 ## Questions
 
-1. Is it right that `text_scale` is a line in each program, which `mosaic new` writes, and not what every program does by itself? I propose it because of the rule that nothing happens without being asked for. It means that older programs stay small for people who need large text, until somebody adds the line.
+1. Is it right that every program follows the size of text by itself, and `text_scale = 1` turns that off? I propose it because people expect it of all programs on a phone. It means that a program with heights in pixels can cut its texts for them until somebody has looked at it with `mosaic render --text-scale 2`.
+   And is it right that [titles grow less](#titles-grow-less)? I propose it because phones do it, and because long words break in the middle otherwise. The other way is to make them twice as large, too, as WCAG 1.4.4 says, and to let words break.

@@ -92,17 +92,15 @@ impl Rendered {
 
 impl Window for Rendered {
     fn scene(&mut self) -> Result<&mut Scene, Trap> {
-        if state(|state| state.is_busy) {
-            return Err(Trap::new(
-                Code::Unsupported,
-                "only the code of a test can look at what it has rendered",
-            ));
-        }
         follow_test()?;
         let scene = with(|rt| rt.windows[self.0].scene().map(std::ptr::from_mut));
-        let scene = scene.expect("no scene is at work while the code of a test runs");
-        // SAFETY: the scene stays until the end, also when its window has closed. Nobody else uses it while the code of the test
-        // looks at it, because only `act` lets the program run, and that needs the only reference to `self`.
+        // The code of a test, and what it has spawned, runs while the scene waits, and a handler has got it from the scene.
+        let scene = scene.ok_or_else(|| {
+            let message = "a view that is at work can't be looked at";
+            Trap::new(Code::Unsupported, message)
+        })?;
+        // SAFETY: the scene stays until the end, also when its window has closed. Nobody else uses it while somebody looks at it here,
+        // because only `act` lets the program run, and that needs the only reference to `self`.
         Ok(unsafe { &mut *scene })
     }
 
@@ -861,8 +859,32 @@ pub(crate) unsafe extern "C" fn mos_test_paste(
 
 /// `found.scroll(…)`
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_found_scroll(of: u32, x: f64, y: f64, at: At) {
-    touch(of, at, |hands, node| hands.scroll(node, point(x, y)));
+#[allow(clippy::too_many_arguments)]
+pub(crate) extern "C" fn mos_found_scroll(
+    of: u32,
+    x: f64,
+    y: f64,
+    shift: bool,
+    control: bool,
+    alt: bool,
+    meta: bool,
+    at: At,
+) {
+    let modifiers = Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    };
+    touch(of, at, |hands, node| {
+        hands.scroll(node, point(x, y), modifiers)
+    });
+}
+
+/// `found.pinch(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_pinch(of: u32, times: f64, at: At) {
+    touch(of, at, |hands, node| hands.pinch(node, times as f32));
 }
 
 /// `found.pull(…)`

@@ -173,11 +173,18 @@ export extend Found {
   intrinsic func drag(by: Point = .zero, over: Duration = 0ms, to: Found? = none)
   /// Drops files or text from another program onto it.
   intrinsic func drop(items: List<DropItem>)
-  /// Turns the wheel over it. More than `0px` in `y` is down.
-  intrinsic func scroll(by: Point)
+  /// Turns the wheel over it. More than `0px` in `y` is down. With `Modifiers(control: true)`, this is also what two fingers on a trackpad do that move
+  /// apart, with less than `0px` in `y`, or together.
+  intrinsic func scroll(by: Point, modifiers: Modifiers = Modifiers())
   /// Puts a finger on it, moves it down by this distance, or up if it is below `0px`, and lets go. A `Scroll` with `on pull` that is at its start tells how
   /// far it is pulled. That is less than the finger moves.
   intrinsic func pull(by: px)
+  /// Puts two fingers on it beside each other, with its middle between them, moves them until they are so many times as far apart, and lifts them.
+  ///
+  /// ```mosaic
+  /// view.find(.group, "Plan of the station").pinch(2)
+  /// ```
+  intrinsic func pinch(times: float)
   /// The view with this role inside of this one, and with this label unless it is left out: the button of a dialog when the page behind it has
   /// one with the same name. Fails the test when there is none, or more than one.
   intrinsic func find(role: Role, label: string = "") -> Found
@@ -195,7 +202,7 @@ export extend Found {
   intrinsic computed selected: bool
   /// Whether it can't be used, also because of a view around it.
   intrinsic computed disabled: bool
-  /// Whether it has the keyboard focus.
+  /// Whether it or something in it has the keyboard focus.
   intrinsic computed focused: bool
   /// Its box, where it is without what moves.
   intrinsic computed bounds: Rect
@@ -370,7 +377,8 @@ export service TestFiles for files {
   /// What is in each file at first. The folders above them are there, too.
   property start: Map<string, Bytes> = [:]
   /// The paths that the person chooses when they are asked: `choose` gives the files among them, `choose_folder` the first folder, and
-  /// `choose_place` the first where nothing is yet, or else the first file. Without any, the person closes each dialog.
+  /// `choose_place` the first where nothing is yet, or else the first file. `save_as` writes to the same place. Without any, the person
+  /// closes each dialog.
   property chosen: List<string> = []
   consume clock
   state all: Map<string, Kept> = kept_from(start, clock.now())
@@ -476,6 +484,10 @@ export service TestFiles for files {
   async func choose_place(name: string) -> File? {
     let files = chosen.map(path => file_at(path) ?? new_file(path))
     return files.find(file => file.changed == none) ?? files.find(file => !file.is_folder)
+  }
+  async func save_as(name: string, data: Bytes) -> bool {
+    let file = await choose_place(name) else { return false }
+    return await write_bytes(file.path, data) is .ok
   }
 
   /// What is at a path, without what is in it.

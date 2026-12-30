@@ -125,6 +125,29 @@ fn a_link_with_a_button_in_it_stays_as_it_was() {
     assert!(html.contains("role=link"), "{html}");
 }
 
+/// Such as a `ListRow` with a switch in it.
+#[test]
+fn a_row_that_leads_nowhere_is_no_stop() {
+    let row = |href: &str| {
+        only(&format!(
+            "component Main {{ state n = 0
+  Row(role: if n == 0 {{ .generic }} else {{ .link }}, href: {href}) {{
+    Text(\"a\")
+    Box(role: .button, on click => n += 1) {{ \"b\" }}
+  }}
+}}"
+        ))
+    };
+    let stops = |html: &str| {
+        let rows = tags(html, "div");
+        rows.iter().filter(|tag| tag.contains("tabindex=0")).count()
+    };
+    let html = row("if n == 0 { \"\" } else { \"/a\" }");
+    assert_eq!(stops(&html), 0, "{html}");
+    let html = row("if n == 0 { \"/a\" } else { \"\" }");
+    assert_eq!(stops(&html), 1, "{html}");
+}
+
 #[test]
 fn headings_are_of_the_level_that_a_component_is_given() {
     let html = only(
@@ -172,6 +195,22 @@ import std.ui.{Heading}",
     assert!(outline(&html).is_empty(), "{html}");
     assert!(html.contains("role=heading"), "{html}");
     assert!(html.contains("aria-level=1"), "{html}");
+}
+
+/// So it is in the bar of menus that the ARIA practices describe.
+#[test]
+fn an_entry_that_opens_a_menu_says_so() {
+    let html = only(
+        "component Main { state is_open = false
+  Row(role: .menu_bar) {
+    Box(role: .menu_item, expanded: is_open, on click => is_open = !is_open) { \"File\" }
+    Box(role: .menu_item, on click => is_open = false) { \"Close\" }
+    Box(role: .button, expanded: is_open, on click => is_open = !is_open) { \"More\" }
+  }
+}",
+    );
+    assert_eq!(html.matches("aria-expanded=false").count(), 2, "{html}");
+    assert_eq!(html.matches("aria-haspopup=menu").count(), 1, "{html}");
 }
 
 /// Programs, how many elements for the main part they have, and what is in it.

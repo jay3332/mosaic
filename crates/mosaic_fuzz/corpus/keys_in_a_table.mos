@@ -4,22 +4,35 @@ import std.test.{TestView}
 import std.ui.{Badge, Button, Table, TableColumn, TextField}
 
 // The keyboard in a `Table` with a button, a field and a menu in each row: Tab stops once, and each other key leads to the same cell everywhere.
-component People {
-  property opens: bool
-  property count: int
+component App {
+  property opens: bool = false
+  property count: int = 3
   state people = (1..count).map(i => "p$i")
   state notes: Map<string, string> = [:]
-  Scroll(height: 100%, width: .fill) { Column {
-    Button(on click => people = people.reversed()) { "before" }
-    if opens { Table(label: "People", rows: people, key: p => p, columns: columns, on select(p) => print("open $p")) } else {
-      Table(label: "People", rows: people, key: p => p, columns: columns)
+  Scroll(height: 100%, width: .fill) {
+    Column {
+      Button(on click => people = people.reversed()) { "before" }
+      if opens {
+        Table(label: "People", rows: people, key: p => p, columns: columns, on select(p) => print("open $p"))
+      } else {
+        Table(label: "People", rows: people, key: p => p, columns: columns)
+      }
+      Button(on click {}) { "after" }
     }
-    Button(on click {}) { "after" }
-  } }
+  }
   computed columns: List<TableColumn<string>> = [
     TableColumn("Name", text: p => p, order: (a, b) => a.compare(b)),
     TableColumn("State", text: _ => "", view: _ => Badge("new")),
-    TableColumn("Note", text: _ => "", view: p => TextField(label: "Note $p", hide_label: true, value: notes[p] ?? "", on change(text) => notes[p] = text)),
+    TableColumn(
+      "Note",
+      text: _ => "",
+      view: p => TextField(
+        label: "Note $p",
+        hide_label: true,
+        value: notes[p] ?? "",
+        on change(text) => notes[p] = text,
+      ),
+    ),
     TableColumn("Do", text: _ => "", view: p => Row {
       Button(on click => print("edit $p")) { "Edit $p" }
       Button(on click => people = people.filter(other => other != p)) { "Delete $p" }
@@ -27,7 +40,7 @@ component People {
   ]
 }
 
-func place(view: TestView<People.Event>) -> string {
+func place(view: TestView<App.Event>) -> string {
   for role in [Role.button, .text_field, .column_header] {
     if let found = view.find_all(role).find(v => v.focused) { return found.label }
   }
@@ -36,25 +49,31 @@ func place(view: TestView<People.Event>) -> string {
   return "${row.text.lines().first ?? ""} ${if let at = cell { "$at" } else { "whole" }}"
 }
 
-test "keys" {
-  for (opens, count) in [(false, 3), (true, 3), (true, 300)] {
-    let view = render People(opens: opens, count: count) at (900px, 600px)
-    print("$opens $count")
-    view.find(.button, "before").focus()
-    let keys: List<NamedKey> = [
-      .tab, .down, .right, .right, .right, .right, .enter, .escape, .down, .enter, .up, .up, .down, .escape, .right,
-      .f2, .right, .right, .right, .enter, .left, .left, .left, .left, .left, .up, .up, .down, .end, .home, .page_down, .tab,
-    ]
-    for key in keys {
-      view.press(key)
-      print("${key.name} ${place(view)}")
-    }
-    view.press(.tab, Modifiers(shift: true))
-    print("back ${place(view)}")
-    view.find(.button, if count > 200 { "Delete p11" } else { "Delete p2" }).focus()
-    view.press(.enter)
-    print("gone ${place(view)}")
+func play(view: TestView<App.Event>, last: string) {
+  view.find(.button, "before").focus()
+  let keys: List<NamedKey> = [
+    .tab, .down, .right, .right, .right, .right, .enter, .escape, .down, .enter, .up, .up, .down, .escape,
+    .right, .f2, .right, .right, .right, .enter, .left, .left, .left, .left, .left, .up, .up, .down, .end,
+    .home, .page_down, .tab,
+  ]
+  for key in keys {
+    view.press(key)
+    print("${key.name} ${place(view)}")
   }
+  view.press(.tab, Modifiers(shift: true))
+  print("back ${place(view)}")
+  view.find(.button, "Delete $last").focus()
+  view.press(.enter)
+  print("gone ${place(view)}")
+}
+
+test "keys" {
+  print("false 3")
+  play(render App() at (900px, 600px), last: "p2")
+  print("true 3")
+  play(render App(opens: true) at (900px, 600px), last: "p2")
+  print("true 300")
+  play(render App(opens: true, count: 300) at (900px, 600px), last: "p11")
 }
 
 // prints "false 3"

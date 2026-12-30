@@ -327,7 +327,7 @@ pub fn about_setting(name: &str, is_window: bool) -> Option<&'static str> {
             "How the app looks in a terminal with a dark background. Without it, this is `terminal_theme`."
         }
         ("text_scale", _) => {
-            "With `system.text_scale`, texts and controls are as large as the person wants them in all programs."
+            "With `1`, texts and controls always have the size of the theme. Without this setting they are as large as the person wants them in all programs."
         }
         ("fidelity", _) => {
             "How alike the app has to be everywhere: `.native` follows each platform, `.balanced` has the same theme and \

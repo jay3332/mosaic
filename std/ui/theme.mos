@@ -64,12 +64,24 @@ export theme Base: Plain {
       ).readable_on([color.surface, color.surface_raised, color.surface_sunken])
     /// Hairlines between things.
     line: Color = if look.dark { neutral(0.29, 0.012) } else { neutral(0.915, 0.006) }
-    /// Outlines that show where a control is.
-    line_strong: Color = if look.dark { neutral(0.53, 0.015) } else { neutral(0.63, 0.015) }
+    /// Outlines that show where a control is. They stand out at least 3 to 1 on every surface, on `accent_soft` and on `fill`.
+    line_strong: Color = if look.dark { neutral(0.58, 0.015) } else { neutral(0.605, 0.015) }
+    /// The edge of a box, a circle or a switch that is off. It is `line_strong`, as far away as it has to be to stand out 3 to 1 in every row, also
+    /// in one that is chosen, under the pointer or pressed.
+    mark: Color = color.line_strong.readable_on(row_grounds(), least: 3.0)
+    /// The edge of one that is on: `accent`, in the same way.
+    mark_on: Color = color.accent.readable_on(row_grounds(), least: 3.0)
     /// A quiet ground that shows on every surface, for tracks, wells and marks. It lets through what is behind it.
     fill: Color = color.text.faded(if look.dark { 10% } else { 6% })
     /// What is left of a track, behind the filled part of a `Progress` or a `Slider`.
     track: Color = color.line_strong.faded(40%)
+    /// The filled part of a track: `accent`, as far away from `track` as it has to be to stand out 3 to 1.
+    track_filled: Color = color.accent.readable_on(
+      [color.surface, color.surface_raised, color.surface_sunken, color.accent_soft].map(
+        back => back.covered(color.track),
+      ),
+      least: 3.0,
+    )
 
     /// The main action, and what is switched on. Without `vividness` it is close to the text, since a middle gray looks disabled.
     accent: Color = if look.dark { tone(plain(0.55, 0.93), 0.18) } else { tone(plain(0.545, 0.25), 0.19) }
@@ -79,8 +91,8 @@ export theme Base: Plain {
     accent_strong: Color = away(color.accent, from: color.on_accent)
     /// Text and icons on `accent_strong`.
     on_accent_strong: Color = color.on_accent.readable_on([color.accent_strong])
-    /// A quiet background in the accent's hue.
-    accent_soft: Color = soft(color.accent.hue, vividness: strength())
+    /// A quiet background in the accent's hue. In the dark, `accent` stands out on it at least 3 to 1.
+    accent_soft: Color = behind(color.accent, soft(color.accent.hue, vividness: strength()))
     /// Text and icons on `accent_soft`.
     on_accent_soft: Color = on_soft(color.accent.hue, vividness: strength()).readable_on([color.accent_soft])
 
@@ -302,6 +314,23 @@ export theme Base: Plain {
   /// `back` a little further away from the text that stands on it.
   func away(back: Color, from: Color) -> Color =
     if from.lightness > back.lightness { back.darker(0.05) } else { back.lighter(0.05) }
+  /// Everything that can be behind a control in a row.
+  func row_grounds() -> List<Color> {
+    let surfaces = [color.surface, color.surface_raised, color.surface_sunken]
+    let still = surfaces.concat(surfaces.map(back => back.covered(color.fill))).concat([color.accent_soft])
+    return still
+      .concat(still.map(back => back.covered(color.hover)))
+      .concat(still.map(back => back.covered(color.press)))
+  }
+  /// `back`, a little darker if a dark theme needs that for `front` to be seen on it.
+  func behind(front: Color, back: Color) -> Color {
+    if !look.dark || front.lightness <= back.lightness { return back }
+    for step in 0..8 {
+      let darker = back.darker(float(step) / 100.0)
+      if darker.contrast(front) >= 3.0 { return darker }
+    }
+    return back
+  }
   func soft(hue: float, vividness: float = 1.0) -> Color =
     if look.dark { oklch(0.285, 0.05 * vividness, hue) } else { oklch(0.95, 0.035 * vividness, hue) }
   func on_soft(hue: float, vividness: float = 1.0) -> Color =
@@ -524,4 +553,88 @@ component DataColors {
 
 test "the colors of charts can be told apart and seen" {
   for dark in [false, true] { expect (render DataColors() with { dark: dark }).text == "" }
+}
+
+/// Says which parts of controls and which words can't be seen well enough in the theme around it, and nothing if all is well.
+component Contrasts {
+  computed surfaces = [
+    ("surface", color.surface),
+    ("surface_raised", color.surface_raised),
+    ("surface_sunken", color.surface_sunken),
+  ]
+  computed quiet = [("accent_soft", color.accent_soft)]
+  /// Rows that are open, wells and bubbles.
+  computed filled = surfaces.map(one => ("fill on ${one.0}", one.1.covered(color.fill)))
+
+  func low(name: string, front: Color, behind: List<(string, Color)>, least: float) -> List<string> = behind
+    .filter(one => one.1.contrast(front) < least)
+    .map(one => "$name on ${one.0}: ${one.1.contrast(front)}")
+
+  /// Rows as they are, under the pointer and pressed.
+  computed rows =
+    [("", Color.clear), (" under the pointer", color.hover), (" while pressed", color.press)].flat_map(
+      state =>
+        surfaces.concat(quiet).concat(filled).map(one => ("${one.0}${state.0}", one.1.covered(state.1))),
+    )
+  computed marks = low("mark", color.mark, rows, 3.0)
+    .concat(low("mark_on", color.mark_on, rows, 3.0))
+    // Of a box with a mistake.
+    .concat(low("text_danger", color.text_danger, rows, 3.0))
+
+  computed parts = low("line_strong", color.line_strong, surfaces.concat(quiet).concat(filled), 3.0)
+    .concat(low("text_danger", color.text_danger, surfaces.concat(quiet).concat(filled), 3.0))
+    .concat(low("accent", color.accent, surfaces.concat(quiet), 3.0))
+    .concat(low("danger", color.danger, surfaces, 3.0))
+    .concat(low("focus", color.focus, surfaces.concat(quiet).concat(filled), 3.0))
+    // How full a `Progress` or a `Slider` is.
+    .concat(low(
+      "track_filled",
+      color.track_filled,
+      surfaces.concat(quiet).map(one => ("track on ${one.0}", one.1.covered(color.track))),
+      3.0,
+    ))
+    // The check in a box, and the knob of a switch.
+    .concat(low(
+      "on_accent",
+      color.on_accent,
+      [("accent", color.accent), ("line_strong", color.line_strong)],
+      3.0,
+    ))
+  computed words = low("text", color.text, surfaces.concat(quiet).concat(filled), 4.5)
+    .concat(low("text_muted", color.text_muted, surfaces.concat(quiet).concat(filled), 4.5))
+    .concat(low("text_accent", color.text_accent, surfaces, 4.5))
+    .concat(low("text_danger", color.text_danger, surfaces.concat(quiet), 4.5))
+    .concat(low("text_success", color.text_success, surfaces, 4.5))
+    .concat(low("text_warning", color.text_warning, surfaces, 4.5))
+    .concat(low("on_accent", color.on_accent, [("accent", color.accent)], 4.5))
+    .concat(low("on_accent_soft", color.on_accent_soft, quiet, 4.5))
+    .concat(low("on_chosen", color.on_chosen, [("chosen", color.chosen)], 4.5))
+    .concat(low("on_danger", color.on_danger, [("danger", color.danger)], 4.5))
+  Column {
+    for one in parts.concat(marks).concat(words) { Text(one) }
+  }
+}
+
+/// The accents that are hardest to see on their own soft background.
+theme Violet: Base {
+  look { hue = 303.0, vividness = 2.0 }
+}
+theme Leaf: Base {
+  look { hue = 144.0, vividness = 1.5, tint = 3.0 }
+}
+theme Sand: Base {
+  look { hue = 80.0, vividness = 0.4 }
+}
+theme Stone: Base {
+  look { vividness = 0.0, tint = 0.0 }
+}
+
+test "controls and words can be seen on whatever they stand, in light and dark" {
+  for dark in [false, true] {
+    expect (render Contrasts() with { dark: dark }).text == ""
+    expect (render Contrasts() with { dark: dark, theme: Violet }).text == ""
+    expect (render Contrasts() with { dark: dark, theme: Leaf }).text == ""
+    expect (render Contrasts() with { dark: dark, theme: Sand }).text == ""
+    expect (render Contrasts() with { dark: dark, theme: Stone }).text == ""
+  }
 }

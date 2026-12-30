@@ -105,6 +105,7 @@ pub fn build(
         }
         about.reads_aloud = uses.voices;
         about.copies_pictures = uses.pictures;
+        about.java = (!options.develop).then_some(uses.java);
     }
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
@@ -153,9 +154,12 @@ pub fn build(
         };
         let ready = Ready::of(*goal, front);
         let wanted = list.iter().filter(|_| programs.is_empty());
-        let link: Vec<String> = wanted
+        let mut link: Vec<String> = wanted
             .filter_map(|list| wish_for_list(*goal, list))
             .collect();
+        if goal.system == (System::Ios { simulator: true }) {
+            link.extend(simulated_rights(&about.id, &cache)?);
+        }
         let whole = Whole {
             options: &how,
             component: None,
@@ -413,6 +417,21 @@ fn wish_for_list(host: Target, list: &Path) -> Option<String> {
         _ => "-Map",
     };
     Some(format!("-Wl,{option},{}", list.display()))
+}
+
+/// Has the linker say in a program for the simulator which app it is. The files have the name of the app, because a program that is linked with the
+/// same arguments is taken from the cache.
+fn simulated_rights(id: &str, cache: &Path) -> Result<Vec<String>, Failure> {
+    let mut link = Vec::new();
+    for (section, content) in mosaic_bundle::simulated_rights(id) {
+        let file = cache.join(format!("{id}{section}"));
+        fs::create_dir_all(cache)
+            .and_then(|()| fs::write(&file, content))
+            .map_err(|e| unwritable(&file, &e))?;
+        let file = file.display();
+        link.push(format!("-Wl,-sectcreate,__TEXT,{section},{file}"));
+    }
+    Ok(link)
 }
 
 /// What every program is linked with: the finished one, or its source.

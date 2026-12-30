@@ -130,7 +130,7 @@ pub fn build(
         step.now(if is_android { ".aar" } else { ".xcframework" });
         let packed = if is_android {
             let uses = Uses::of(checked, target, true);
-            for_android(name, made, taken.all, uses, folder.path())
+            for_android(name, made, taken.all, uses, options.develop, folder.path())
         } else {
             take_along(&taken.all, &mut folder)?;
             if !taken.all.is_empty() {
@@ -185,6 +185,7 @@ fn for_android(
     made: Vec<(Target, PathBuf, Built)>,
     files: Vec<mosaic_bundle::File>,
     uses: Uses,
+    is_developed: bool,
     out: &Path,
 ) -> Result<Package, mosaic_bundle::Error> {
     let programs = made
@@ -202,6 +203,7 @@ fn for_android(
         files,
         uses_network: uses.network,
         reads_aloud: uses.voices,
+        java: (!is_developed).then_some(uses.java),
         asks: uses.asks,
     };
     android_library(&library, &programs, out)

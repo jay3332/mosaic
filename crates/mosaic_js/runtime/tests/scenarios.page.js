@@ -767,3 +767,39 @@ scenarios.the_time_between_two_frames = () => [up => {
   mount(o, () => start(o, function* () { for (let i = 0; i < 3; i++) tell(yield* frame()); yield* sleep(10), tell(yield* frame()) }()));
   return o;
 }, () => { clock.advance(20), print('20'), clock.advance(100) }];
+/** The code of a `defer`, which doesn't run in a program that has stopped. */
+const unlessStopped = f => { if (!m.stopped._by) f() };
+scenarios.a_defer_that_stops = () => [up => column(up, (o, n) => {
+  let open = true;
+  const work = function* (name) {
+    try {
+      try {
+        try { yield* sleep(1000) } finally { unlessStopped(() => print(`${name}: third defer`)) }
+      } finally { unlessStopped(() => { print(`${name}: second defer`), m.stop('program.panic', "it can't end") }) }
+    } finally { unlessStopped(() => print(`${name}: first defer`)) }
+  };
+  const Panel = up => {
+    const o = child(up);
+    o._n = text(line, 'panel'), gone(o, () => print('the panel goes'));
+    for (const name of ['older', 'newer']) mount(o, () => start(o, work(name)));
+    return o;
+  };
+  n.append(push('close', () => { open = false, mark(o, 1) }));
+  const r = spot(o, undefined, n.appendChild(box()), [b => { b._n = Panel(b)._n }]);
+  (o._u = d => choose(r, open ? 0 : 1, d))(-1);
+}), () => click('close')];
+scenarios.one_of_two_calls_stops_at_its_end = () => {
+  let query = '';
+  return [up => {
+    const o = child(up);
+    const wait = function* (name) {
+      print(`${name} waits`);
+      try { yield* sleep(1000) } finally { unlessStopped(() => { print(`${name} ends`); if (name === 'right') m.stop('program.panic', "it can't end") }) }
+    };
+    o._n = push('type', () => { query += 'r', mark(o, 1) });
+    watch(o, () => query, () => start(o, function* () {
+      try { yield* all([begin(o, wait('left')), begin(o, wait('right'))]) } finally { unlessStopped(() => print('the search ends')) }
+    }()));
+    return o;
+  }, () => { click('type'), click('type') }];
+};

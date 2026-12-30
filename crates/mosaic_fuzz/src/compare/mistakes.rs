@@ -5,6 +5,7 @@ use mosaic_check::{Checked, Project, check};
 
 use super::Finding;
 use super::check::{is_foreseen, with_imports};
+use crate::caught::each;
 use crate::mistake::{File, Mistake};
 
 /// One diagnostic of a file.
@@ -201,9 +202,28 @@ fn judge_alone(mistake: &Mistake) -> Option<Finding> {
     judge(mistake, &alone(&mistake.right), &wrong)
 }
 
+/// What is wrong with programs, also if the checker panics for one or for some of them together.
+pub fn judged(all: &[Mistake]) -> Vec<Option<Finding>> {
+    let broken = |finding: Finding| {
+        Some(Finding {
+            kind: format!("mistake: {}", finding.kind),
+            ..finding
+        })
+    };
+    let source = |mistake: &Mistake| {
+        let texts = mistake.wrong.iter().map(|file| file.text.as_str());
+        format!(
+            "// {}\n{}",
+            mistake.code,
+            texts.collect::<Vec<_>>().join("\n")
+        )
+    };
+    each(all, mistakes, broken, source)
+}
+
 /// Checks the right and the wrong form of programs, many at once: first the right forms, and then
 /// the wrong ones as an edit.
-pub fn mistakes(all: &[Mistake]) -> Vec<Option<Finding>> {
+fn mistakes(all: &[Mistake]) -> Vec<Option<Finding>> {
     // Files that don't belong together are checked as modules of one package, and what isn't as it
     // should be is looked at again.
     let single: Vec<usize> = (0..all.len())

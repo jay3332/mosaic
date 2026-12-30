@@ -144,7 +144,7 @@ export component DateRangePicker {
                     color: if end { color.on_accent } else { color.text },
                     font: if end { font.small.semibold } else { font.small },
                     when hovered && !end && !disabled { set background = color.hover },
-                  ) { Text("${date.day}") }
+                  ) { Text("${date.day}", overflow: .clip) }
                 }
               } else {
                 Box(height: 40px, hidden: true)

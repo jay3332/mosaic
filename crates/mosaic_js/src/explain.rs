@@ -135,8 +135,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "wheels and drops",
-            parts: &[WHEEL],
-            functions: &["onWheel", "onPhaseWheel", "onDrop"],
+            functions: &["onWheel", "onPhaseWheel", "hearWheel", "onDrop"],
             ..NO_USE
         },
         Use {
@@ -167,7 +166,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "focus and keys",
-            parts: &[FOCUS, BACK, GROUP, STEPS, RELEASE],
+            parts: &[FOCUS, BACK, GROUP, SOMETIMES, STEPS, RELEASE],
             functions: &["keyData"],
             modules: &["focus"],
             ..NO_USE

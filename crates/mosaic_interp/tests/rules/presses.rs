@@ -1,6 +1,8 @@
 //! Who gets a press when several want it: clicks, drags, scrolls and gestures, as chapter 13 of the specification says.
 
+use crate::common::memory;
 use crate::common::shown::Shown;
+use mosaic_abi::Tap;
 use mosaic_scene::PointerAction::{Down, Move, Up};
 
 const LIST: &str = r#"
@@ -230,6 +232,36 @@ component App {
     shown.click(0, 50.0, 50.0);
     shown.click(0, 50.0, 50.0);
     assert_eq!(shown.printed(), "click 1; click 2; double");
+}
+
+/// What a finger has picked up by resting on it lies under it, so it feels that. A mouse sees it.
+#[test]
+fn a_finger_feels_that_something_comes_loose() {
+    let mut shown = Shown::new(
+        r#"
+component App {
+  Column(on drop(name: string) => print(name)) {
+    Box(width: 100px, height: 50px, carry: "a")
+  }
+}
+"#,
+    );
+    shown.pointer(0, Down, 0, 50.0, 25.0);
+    shown.frame(16.0);
+    shown.pointer(0, Move, 0, 50.0, 60.0);
+    shown.frame(600.0);
+    shown.pointer(0, Up, 0, 50.0, 60.0);
+    // It only begins to go back in the first frame, however late that is, and nothing can press it on its way.
+    for _ in 0..3 {
+        shown.frame(2000.0);
+    }
+    assert_eq!(memory(&mut shown.rt).tapped, []);
+    shown.pointer(0, Down, 1, 50.0, 25.0);
+    shown.frame(300.0);
+    assert_eq!(memory(&mut shown.rt).tapped, []);
+    shown.frame(300.0);
+    shown.frame(300.0);
+    assert_eq!(memory(&mut shown.rt).tapped, [Tap::Impact]);
 }
 
 #[test]

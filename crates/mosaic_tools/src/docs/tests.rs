@@ -250,6 +250,7 @@ fn questions_find_what_they_mean() {
         ("round a number", "float.round"),
         ("parse int", "int.parse"),
         ("format currency", "float.money"),
+        ("format number", "float.text"),
         ("format a date", "Date.text"),
         ("current date", "Date.at"),
         ("date difference", "Date.days_since"),
@@ -592,7 +593,9 @@ fn what_containers_take_is_found_by_its_name() {
     // The first shows what it is, and the others say how they differ.
     let page = text(&library, "gap");
     assert!(
-        page.starts_with("gap: px = 0px in component Row\nSpace between the children."),
+        page.starts_with(
+            "gap: px = 0px in component Row\nSpace between the children, never below `0px`."
+        ),
         "{page}"
     );
     assert_eq!(page.matches(" in component ").count(), 1, "{page}");
@@ -938,6 +941,13 @@ fn functions_beside_a_service_belong_to_it() {
         page.starts_with("func load<T: Codable>(key: string) -> T? in service storage\n"),
         "{page}"
     );
+    let page = text(&library, "http");
+    for name in ["download", "upload", "subscribe"] {
+        assert!(page.contains(&format!("  async func {name}(")), "{page}");
+        let page = text(&library, &format!("http.{name}"));
+        assert!(page.starts_with(&format!("async func {name}(")), "{page}");
+        assert!(page.contains("in service http\n"), "{page}");
+    }
 }
 
 #[test]

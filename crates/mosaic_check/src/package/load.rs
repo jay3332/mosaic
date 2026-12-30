@@ -9,7 +9,7 @@ use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_package::toml::CODE;
 use mosaic_package::{
     AssetFolder, Here, Link, Lock, Package, Publish, Resolver, Sources, Store, Version, canonical,
-    default_cache, read_manifest,
+    default_cache, default_files, read_manifest,
 };
 
 use super::files;
@@ -32,15 +32,19 @@ pub struct Loader {
     pub offline: bool,
     /// Write `mosaic.lock` when it has changed.
     pub save_lock: bool,
+    /// A list with the files of versions, which is asked before their repositories. See [`mosaic_package::Store::files`].
+    pub files: Option<String>,
 }
 
 impl Default for Loader {
-    /// With the cache in `$MOSAIC_CACHE` or the folder for caches of the user, using the network and writing the lock.
+    /// With the cache in `$MOSAIC_CACHE` or the folder for caches of the user, the list in `$MOSAIC_PACKAGES`, using the network and writing
+    /// the lock.
     fn default() -> Self {
         Self {
             cache: default_cache(),
             offline: false,
             save_lock: true,
+            files: default_files(),
         }
     }
 }
@@ -265,6 +269,7 @@ impl Loading {
             store: Store {
                 cache: loader.cache.clone(),
                 offline: loader.offline,
+                files: loader.files.clone(),
             },
             save_lock: loader.save_lock,
         };

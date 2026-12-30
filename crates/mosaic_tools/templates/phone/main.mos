@@ -9,8 +9,6 @@ import std.ui.{Button, Callout, Card, EmptyState, Heading, IconButton, Page, Tex
 
 app __Name__ {
   title = "__title__"
-  // Texts and controls are as large as the person has chosen for all programs.
-  text_scale = system.text_scale
   window Main(width: 390px, height: 760px, min_width: 320px) { App() }
 }
 

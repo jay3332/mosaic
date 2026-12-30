@@ -1,5 +1,7 @@
 //! What `mosaic.toml` says.
 
+use std::ops::Range;
+
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Ask, Diagnostic, FileId, FixStatus, Span};
 
@@ -295,10 +297,31 @@ impl Link {
 pub fn read_manifest(file: FileId, text: &str) -> (Manifest, Vec<Diagnostic>) {
     let (table, errors) = toml::read(file, text);
     let mut reader = Reader { text, errors };
+    reader.lost_targets(file);
     // The mark that some editors put in front of UTF-8 stays in front.
     let start = if text.starts_with('\u{feff}') { 3 } else { 0 };
     let manifest = reader.manifest(&table, Span::new(file, start, start));
     (manifest, reader.errors)
+}
+
+/// Where `targets = …` stands, with a list over several lines.
+fn written_targets(text: &str) -> Option<Range<usize>> {
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let key = line.trim_start();
+        let start = at + line.len() - key.len();
+        at += line.len();
+        let value = key.strip_prefix("targets").map(str::trim_start);
+        let Some(value) = value.and_then(|rest| rest.strip_prefix('=')) else {
+            continue;
+        };
+        let end = match text[start..].find(']') {
+            Some(end) if value.trim_start().starts_with('[') => end + 1,
+            _ => key.trim_end().len(),
+        };
+        return Some(start..start + end);
+    }
+    None
 }
 
 struct Reader<'t> {
@@ -307,6 +330,36 @@ struct Reader<'t> {
 }
 
 impl Reader<'_> {
+    /// `targets = [.web]` can't be read. What is wrong with its form doesn't matter, because it has no meaning here in any form.
+    fn lost_targets(&mut self, file: FileId) {
+        let Some(place) = written_targets(self.text) else {
+            return;
+        };
+        let count = self.errors.len();
+        (self.errors).retain(|error| !place.contains(&(error.span.start as usize)));
+        if self.errors.len() < count {
+            self.targets(Span::new(file, place.start as u32, place.end as u32));
+        }
+    }
+
+    fn targets(&mut self, span: Span) {
+        let text = &self.text[span.start as usize..span.end as usize];
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let names = text.split(|c| !is_part(c));
+        let names: Vec<&str> = names
+            .filter(|name| !["", "targets"].contains(name))
+            .collect();
+        let names = match &names[..] {
+            [] => String::from("web"),
+            names => names.join(", "),
+        };
+        let message = "the targets stand in the `app`, not here";
+        self.errors
+            .push(Diagnostic::error(CODE, span, message).note(format!(
+                "Write `targets {{ {names} }}` in it, and leave this out."
+            )));
+    }
+
     fn manifest(&mut self, table: &Table, start: Span) -> Manifest {
         let has_errors = !self.errors.is_empty();
         let mut manifest = Manifest {
@@ -365,6 +418,7 @@ impl Reader<'_> {
                     let tag = self.string(value).map(str::to_owned);
                     manifest.language = tag.map(|tag| (tag, value.span));
                 }
+                "targets" => self.targets(entry.span.to(value.span)),
                 "renderer" => manifest.renderer = self.renderer(value),
                 "max_script" => manifest.max_script = self.size(value),
                 "dependencies" => {

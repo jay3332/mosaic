@@ -4,7 +4,12 @@ import std.drawing.{Point}
 
 component Up {
   Scroll(height: 100px, id: "s") {
-    Column(lazy: true) { for i in 0..<100 { Text("$i", height: if i < 5 { 300px } else { 20px }) } }
+    Column(lazy: true) {
+      // Their lines are no higher than they are: a browser also scrolls to what sticks out at the end.
+      for i in 0..<100 {
+        Text("$i", height: if i < 5 { 300px } else { 20px }, font: Font(size: 14px, line: 20px))
+      }
+    }
   }
 }
 

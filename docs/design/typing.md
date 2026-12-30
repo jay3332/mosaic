@@ -947,7 +947,7 @@ export struct Story {
 
 ## 8 Grammar and types
 
-The grammar gets one thing: the condition of a handler, which `key` and `drop` have by [additions 1](additions.md#1-keys), also for `paste`. All else are arguments and events of views.
+The grammar gets one thing: the condition of a handler, which `key`, `wheel` and `drop` have by [additions 1](additions.md#1-keys), also for `paste`. All else are arguments and events of views.
 
 **Arguments of every view**
 

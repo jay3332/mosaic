@@ -280,6 +280,6 @@ component BottomItem {
     on click => go(to),
   ) {
     Icon(icon, size: 20px)
-    Text(text, overflow: .clip)
+    Text(text, overflow: .ellipsis)
   }
 }

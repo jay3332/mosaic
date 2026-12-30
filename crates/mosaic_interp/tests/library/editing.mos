@@ -198,6 +198,20 @@ test "all changes until the next step are one" {
   expect now.value == [1, 2, 3]
 }
 
+test "a word doesn't go on in another field" {
+  var now = History(["ab", "abc"])
+  now.step_text("ab", "abc", field: "0")
+  now.value[0] = "abc"
+  now.step_text("abc", "abcd", field: "0")
+  now.value[0] = "abcd"
+  now.step_text("abc", "abcd", field: "1")
+  now.value[1] = "abcd"
+  now.undo()
+  expect now.value == ["abcd", "abc"]
+  now.undo()
+  expect now.value == ["ab", "abc"] && !now.can_undo
+}
+
 test "a step forgets what was undone, but a change without one doesn't" {
   var now = History(1)
   now.step()

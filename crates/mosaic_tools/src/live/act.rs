@@ -1,6 +1,6 @@
 //! What somebody does with a program: as actions are written, and as they are sent, where views have numbers.
 
-use mosaic_interp::tools::{Action, Given, Handed, Keys, Session, Target};
+use mosaic_interp::tools::{Action, Given, Handed, Held, Keys, Session, Target};
 use mosaic_live::{Act, Named, Refused};
 use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Size};
 
@@ -60,6 +60,8 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
             ..mosaic_live::Keys::default()
         }),
         Action::Pad(name) => Act::Pad(name.clone()),
+        Action::Hold(held) => Act::Hold(held_down(held)),
+        Action::Release(held) => Act::Release(held_down(held)),
         Action::Drag(_, far) => Act::Drag {
             view: view?,
             by: by(far),
@@ -67,6 +69,10 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
         Action::Scroll(_, far) => Act::Scroll {
             view: view?,
             by: by(far),
+        },
+        Action::Pinch(_, times) => Act::Pinch {
+            view: view?,
+            times: *times,
         },
         Action::Paste(target, handed) => Act::Paste {
             view: maybe(target)?,
@@ -132,6 +138,33 @@ fn sent(keys: &Keys) -> mosaic_live::Keys {
     }
 }
 
+fn read(keys: &mosaic_live::Keys) -> Result<Keys, String> {
+    let plain = Keys::parse(&keys.key).map_err(|wrong| wrong.0)?;
+    Ok(Keys {
+        modifiers: Modifiers {
+            shift: keys.shift,
+            control: keys.control,
+            alt: keys.alt,
+            meta: keys.meta,
+        },
+        ..plain
+    })
+}
+
+fn held_down(held: &Held) -> mosaic_live::Held {
+    match held {
+        Held::Key(keys) => mosaic_live::Held::Key(sent(keys)),
+        Held::Pad(name) => mosaic_live::Held::Pad(name.clone()),
+    }
+}
+
+fn read_held(held: &mosaic_live::Held) -> Result<Held, String> {
+    Ok(match held {
+        mosaic_live::Held::Key(keys) => Held::Key(read(keys)?),
+        mosaic_live::Held::Pad(name) => Held::Pad(name.clone()),
+    })
+}
+
 /// An action as the session does it.
 fn action_of(act: &Act) -> Result<Action, String> {
     let on = |view: &u64| match NodeId::from_u64(*view) {
@@ -154,21 +187,13 @@ fn action_of(act: &Act) -> Result<Action, String> {
         Act::Focus(view) => Action::Focus(on(view)?),
         Act::Type { view, text } => Action::Type(maybe(view)?, text.clone()),
         Act::Press(keys) if keys.command => Action::Shortcut(keys.key.clone(), keys.shift),
-        Act::Press(keys) => {
-            let plain = Keys::parse(&keys.key).map_err(|wrong| wrong.0)?;
-            Action::Press(Keys {
-                modifiers: Modifiers {
-                    shift: keys.shift,
-                    control: keys.control,
-                    alt: keys.alt,
-                    meta: keys.meta,
-                },
-                ..plain
-            })
-        }
+        Act::Press(keys) => Action::Press(read(keys)?),
         Act::Pad(name) => Action::Pad(name.clone()),
+        Act::Hold(held) => Action::Hold(read_held(held)?),
+        Act::Release(held) => Action::Release(read_held(held)?),
         Act::Drag { view, by } => Action::Drag(on(view)?, far(by)),
         Act::Scroll { view, by } => Action::Scroll(on(view)?, far(by)),
+        Act::Pinch { view, times } => Action::Pinch(on(view)?, *times),
         Act::Paste { view, what } => Action::Paste(maybe(view)?, handed(what)),
         Act::Drop { view, what } => Action::Drop(on(view)?, handed(what)),
         Act::Select {
@@ -237,6 +262,7 @@ fn try_to(
         | Act::Focus(view)
         | Act::Drag { view, .. }
         | Act::Scroll { view, .. }
+        | Act::Pinch { view, .. }
         | Act::Drop { view, .. }
         | Act::Type {
             view: Some(view), ..
@@ -274,8 +300,9 @@ mod tests {
     fn actions_come_back() {
         let text = "click \"Save\"; double_click #a; context_menu #a; hover button \"x\"; focus \"a\"; type \"b\"; \
                     type #a \"b\"; press enter; press shift+a; press control+alt+page_down; press \"+\"; \
-                    shortcut s; drag \"a\" 10,20; scroll \"a\" 30; paste \"b\"; paste #a \"b\"; \
-                    drop #a \"b\"; select all; select #a 3,1; resize 390x844; back; pad south; set count 5";
+                    shortcut s; drag \"a\" 10,20; scroll \"a\" 30; pinch \"a\" 1.5; paste \"b\"; paste #a \"b\"; \
+                    drop #a \"b\"; select all; select #a 3,1; resize 390x844; back; pad south; hold shift+a; \
+                    release pad south; set count 5";
         let number = 1 << 32 | 7;
         let view = Target::View(NodeId::from_u64(number).expect("a view can have it"));
         for action in Action::parse_all(text).expect("these are actions") {
@@ -290,6 +317,7 @@ mod tests {
                 Action::Focus(_) => Action::Focus(view.clone()),
                 Action::Drag(_, by) => Action::Drag(view.clone(), by),
                 Action::Scroll(_, by) => Action::Scroll(view.clone(), by),
+                Action::Pinch(_, times) => Action::Pinch(view.clone(), times),
                 Action::Type(Some(_), text) => Action::Type(Some(view.clone()), text),
                 Action::Paste(Some(_), handed) => Action::Paste(Some(view.clone()), handed),
                 Action::Drop(_, handed) => Action::Drop(view.clone(), handed),

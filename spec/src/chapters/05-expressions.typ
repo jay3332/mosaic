@@ -337,7 +337,7 @@ const wide = 44px + 2                                      // error type.operato
 
 A result out of range stops with #code-ref("int.overflow"). This is so for each single operation, also if a later one would bring the number back into range, and in every build.
 
-*Floats.* `+`, `-`, `*` and `/` are those of IEEE 754. Nothing stops: `1.0 / 0.0` is an infinity and `0.0 / 0.0` NaN.
+*Floats.* `+`, `-`, `*` and `/` are those of IEEE 754. Nothing stops: `1.0 / 0.0` is an infinity and `0.0 / 0.0` NaN. A result that is too large for a `float`, so that it is rounded to $2^1024$ or more, is an infinity with its sign.
 `a % b` is $a - n b$ computed exactly, where $n$ is $a \/ b$ without its fraction. It has the sign of $a$, also if it is zero. It is NaN if $a$ is infinite or $b$ is 0, and $a$ if only $b$ is infinite.
 The rules for `float32` and dimensions are in #sec("types-numbers") and #sec("types-dimensions").
 

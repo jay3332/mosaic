@@ -304,10 +304,9 @@ fn columns(orders: &[Option<i32>], more: impl FnOnce(&mut Builder, TyId)) -> Pro
             let found = f.call_value(f.param(1), vec![f.get(x)]);
             let body = if_only(found, steps(vec![ret(boolean(true))]));
             let each = for_each(x, f.param(0), vec![discard(body)]);
-            steps(vec![each, ret(boolean(false))])
+            block(vec![each], boolean(false))
         },
     );
-    b.program.funcs[any].ret = T::BOOL;
     let sorts = lambda(&mut b, 0, &[("c", column)], T::BOOL, |f| {
         is_some(f, f.param(0))
     });
@@ -345,13 +344,17 @@ fn a_field_that_is_the_same_everywhere_is_a_constant() {
     let after = run(columns(&[None, None], |_, _| {}), &keeping());
     assert_eq!(body(&after, "f"), "false");
     // There may be no first one.
-    assert_eq!(body(&after, "g"), "{\n  list.at#0(columns, 0)\n  false\n}");
+    assert_eq!(body(&after, "g"), "{\n  list.at#3(columns, 0)\n  false\n}");
 }
 
 #[test]
 fn a_field_that_differs_somewhere_is_none() {
-    let after = run(columns(&[None, Some(3)], |_, _| {}), &keeping());
-    assert_ne!(body(&after, "f"), "false");
+    let is_asked = |after: &Program| {
+        assert_ne!(body(after, "f"), "false");
+        let first = body(after, "g");
+        assert!(first.contains(".order is some(_)"), "{first}");
+    };
+    is_asked(&run(columns(&[None, Some(3)], |_, _| {}), &keeping()));
     let after = run(
         columns(&[None], |b, column| {
             let maybe = b.optional(T::INT);
@@ -365,7 +368,7 @@ fn a_field_that_differs_somewhere_is_none() {
         }),
         &keeping(),
     );
-    assert_ne!(body(&after, "f"), "false");
+    is_asked(&after);
 }
 
 #[test]
@@ -933,7 +936,9 @@ fn what_follows_from_a_constant_property_is_constant_too() {
         optional: false,
         span: Span::default(),
     });
-    let press = b.method(title, ROOT, "press", &[], T::VOID, |_| {
+    let pointer = b.strukt("Pointer", &[], &[("x", T::PX), ("y", T::PX)]);
+    let pointer = b.struct_ty(pointer);
+    let press = b.method(title, ROOT, "press", &[("p", pointer)], T::VOID, |_| {
         steps(vec![discard(make(ExprKind::Emit(0, vec![]), T::VOID))])
     });
     let button = b.block(title, ROOT);
@@ -990,7 +995,8 @@ fn what_follows_from_a_constant_property_is_constant_too() {
     b.view(page, ROOT, usage);
     let after = run(b.finish(), &release());
     let text = print::program(&after);
-    for gone in ["Sort", "sort", "state", "watch", "computed"] {
+    // The event is still declared, which costs nothing.
+    for gone in ["Sort", "fn ", "emit", "state", "watch", "computed"] {
         assert!(!text.contains(gone), "{gone} in\n{text}");
     }
     assert!(text.contains("\"0\""), "{text}");
@@ -1002,7 +1008,13 @@ fn with_rows(change: impl FnOnce(&mut Builder, CellId, FuncId, TyId) -> Option<S
     let mut b = Builder::new();
     let list = b.list(T::INT);
     let count = b.intrinsic("list.count", &[("self", list)], T::INT);
-    let sorted = b.intrinsic("List.sorted", &[("self", list)], list);
+    // It calls itself, so that the call isn't replaced by what it does.
+    let sorted = b.declare("List.sorted", &[("self", list)], list);
+    b.define(sorted, |f| {
+        let is_short = lt(f.call(count, vec![f.param(0)]), int(100));
+        let again = f.call(sorted, vec![f.param(0)]);
+        if_else(is_short, f.param(0), again)
+    });
     let push = b.intrinsic("list.push", &[("self", list), ("item", T::INT)], T::VOID);
     b.program.funcs[push].inout_self = true;
     let table = b.component("Table");
@@ -1036,7 +1048,10 @@ fn with_rows(change: impl FnOnce(&mut Builder, CellId, FuncId, TyId) -> Option<S
     let given = ExprKind::Call(sorted, vec![], vec![cell(own, list)]);
     let usage = instance(table, vec![(rows, make(given, list))]);
     b.view(page, ROOT, View::Comp(Box::new(usage)));
-    print::program(&run(b.finish(), &release()))
+    let text = print::program(&run(b.finish(), &release()));
+    // It is still the list that this gives.
+    assert!(text.contains("@rows: List.sorted"), "{text}");
+    text
 }
 
 /// What a table has for many rows goes where the program says that there are few, and stays as soon as something could be put into the list.

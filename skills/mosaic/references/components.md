@@ -52,6 +52,7 @@
 | Photos, files, covers side by side | `TileList(…, tile: p => …)`, which knows the arrow keys and `chosen` | A `Grid` of things that can be pressed |
 | Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
 | Photos over the whole window, to look through and enlarge | `PhotoViewer(photos: album, first: 3, on close => …)` with `Photo(picture, label: …)` | A `Dialog` with an `Image` |
+| A picture, plan or wide table that people look at more closely, in its place | `Zoomable(label: "Plan", height: 400px) { Image(…, size: 100%, fit: .contain) }` | Two buttons and a `scale` by hand |
 | How long it is until something | `Countdown(until: sale.ends, on end => …)`, with `tiles: true` for an opening | A `state` that counts by hand |
 | One number that matters | `Stat` | A chart |
 | Change over time, comparison, parts of a whole | `Chart`, `Sparkline`, `Donut` | `Donut` for more than 5 parts |
@@ -112,7 +113,7 @@ func tags(block: Block, usual: View) -> View = match block {
 
 **Lists.** A `RowList` shows many of the same, and with `on select(item)` one of them can be pressed; without a handler, rows don't answer. One that can be pressed or chosen needs a `label` that says what is in it. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…); Column { … } }`, because a `ListRow` is indented. `RowList` makes all rows at once, so show pages for more than a thousand. A `Table` with more than 200 rows (and no `lazy: false`, which is for a smaller page where there are always few) makes only those near the visible part of the page or of the `Scroll` around it, and its head stays in sight. So keep what must survive scrolling outside of its cells, and for a table that scrolls alone write `Scroll(height: 400px) { Table(…) }`.
 
-**Keys of a table.** A `Table` is one stop for Tab, whatever is in its cells, so give it no `focus_group` and its buttons no `tab_index`. The arrow keys go through rows and cells, Enter or F2 goes to the first control in a cell, and Escape comes back to the cell. In a test, `view.find(.button, "Edit Ana").focus()` goes straight to one.
+**Keys of a table.** A `Table` is one stop for Tab, whatever is in its cells, so give it no `focus_group` and its buttons no `tab_index`. The arrow keys go through rows and cells, Enter or F2 goes to the first control in a cell, and Escape comes back to the cell. In a `RowList` and a `TileList`, Enter presses the row, F2 goes to what is in it, and Escape back. In a test, `view.find(.button, "Edit Ana").focus()` goes straight to one.
 
 **Choosing several.** The set holds keys, and the list draws the boxes. Shift and a press, Shift and the arrow keys, Control+A and Escape are there without another line.
 

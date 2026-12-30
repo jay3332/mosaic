@@ -21,7 +21,7 @@
 //!   what they have selected, `offer html=<b>a</b>|text=a|png=64x48|files=/a;/b|application/x-own=@file` for the clipboard in these forms at once,
 //!   where `later:500:png=64x48` makes one when it is wanted and takes 500 ms for it, `forms` for those that are there, `read png` for one of them,
 //!   `title text`, `write text` into the text field, `choose title` for a dialog,
-//!   `limits 300x200 400x300`, `menus` for some in the bar of the system, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
+//!   `limits 300x200 400x300`, `menus` for some in the bar of the system, `menus behind` as if a dialog were in front of them, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
 //!   number 3, `withdraw 3`, `plan name 2000 title|text` and `unplan name` for one in 2000 ms, `place /chats/7` for the place of all that come
 //!   after it, `awake on` and `awake off` for the screen, `whereabouts exact`, `locate exact` and `locate off` for the place of the device, or
 //!   one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what the system does. On
@@ -496,7 +496,7 @@ impl Probe {
             "awake" => cx.keep_awake(rest == "on"),
             #[cfg(target_os = "macos")]
             "play" => play(rest),
-            "menus" => cx.set_menus(&mosaic_shell::MenuEntry::read(MENUS)),
+            "menus" => cx.set_menus(&mosaic_shell::MenuEntry::read(MENUS, text == "behind")),
             // `plan name 2000 title|text`, in so many ms.
             "plan" => {
                 let mut parts = text.splitn(3, ' ');

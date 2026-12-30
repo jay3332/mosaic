@@ -37,6 +37,7 @@ component Book {
   property id: string
   Column {
     Text("book $id")
+    Text("another", role: .link, href: "/books/5")
     Text("home", role: .link, href: "/")
   }
 }

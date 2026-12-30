@@ -945,6 +945,9 @@ fn describe(
         )),
         Problem::Git(message) => error(format!("version {version} of `{name}` can't be fetched"))
             .note(format!("`git` says: {message}")),
+        Problem::Files(why) => {
+            error(format!("version {version} of `{name}` can't be fetched")).note(why.clone())
+        }
         Problem::Refused(why) => {
             let message = format!("version {version} of `{name}` can't be used: {why}");
             Diagnostic::error(REFUSED, asked.span, message)

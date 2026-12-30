@@ -1,8 +1,8 @@
 # What `mosaic audit` can find by itself
 
 Status: working
-Updated: 2026-12-30 07:40 UTC
-Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, crates/mosaic_js/runtime/src/layer.js
+Updated: 2026-12-30 08:25 UTC
+Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, crates/mosaic_js/runtime/src/layer.js, examples/ports/uptime
 
 ## Done
 
@@ -24,17 +24,27 @@ Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, cra
 - With that command: the library's new test about one Escape passes, and fails with the command from before. `piano_roll` is audited in 24 s, `glow` in 11 s and `uptime` in 42 s, each with all of its tests that have a window. `uptime` didn't end within 100 s before.
 - Repaired on the first page of the site: the headline may wrap, so nothing of it is cut off with more space between letters. As it is, it stays on one line at twelve widths from 320 to 2560 px.
 - The tests of the repaired examples pass, except for `mail`, which has none.
-- All examples, the site and the previews were audited with the command from before and with that of `653e22496`, and I looked at every new finding, many of them in a picture. Not again with the newest command. Left out are `ray_weekend`, which paints for a minute or more, and `fluid`.
+- All examples, the site and the previews were audited with the command from before and with that of `653e22496`, and I looked at every new finding, many of them in a picture. Left out are `ray_weekend`, which paints for a minute or more, and `fluid`.
 - Four kinds were false and are repaired, each with a test, and the built command no longer reports them: a text of nothing but spaces that is cut off, a background that is cut off while the letters are whole, letters without a color (the field of `CodeField`), and lists that got lower because the window kept its height.
-- A fifth one came with the keys in tables, and `mosaic tree` said it too: a `Table` with views in its cells and nothing to press "can't be reached with the keyboard". A group for the arrow keys that hears keys itself is fine now. That isn't built yet.
+- A fifth one came with the keys in tables, and `mosaic tree` said it too: a `Table` with views in its cells and nothing to press "can't be reached with the keyboard". A group for the arrow keys that hears keys itself is fine now.
+- **The same again for fourteen programs with the command of `8b48f28e9`** (run 52701119463): `album`, `chat`, `dashboard`, `board`, `calendar`, `player`, `jless`, `seven_guis`, `sonner`, `puzzles`, `conduit`, `syncups`, the site and the previews. No test stops any more. What is new is one right finding in `jless` (more space, `view.mos:198`), from a test that stopped before. Gone are four in the previews (`code_field`, `disclosure`, `list_row`, `row_group`), of the false kinds above.
+- A sixth one, in `uptime`: a message that comes and goes by itself while the pointer is somewhere was taken for something that the pointer brings. Now it has to come a second time (`bb6c6778c`). The command with this isn't built yet, so only the reasoning and a new test that hasn't run speak for it.
 - Repaired in examples: `mail`, `pomodoro`, `sketch`, `chat`, `calendar` (the dialog), `player`, `conduit`, `puzzles`, `piano_roll`, `sonner`, `compass` and `syncups`. With text at 200 % on a phone, words or buttons were cut off, or lay on each other.
+
+## `uptime` (`local/uptime-access`)
+
+Audited with the command of `d8478078a` (run 52705716583) in three parts, because all of it takes too long for one turn on a busy machine: nothing fails but the false finding about a message. Its tests pass, with two new ones.
+
+- **The note over a beat** was a `Layer` that the program opened and closed itself. `Tooltip` takes only words, and stands at a whole view and not at a mark in a drawing. `Popover` is a dialog that takes the focus and stays until a press beside it. What was needed is in the library already: a `Layer` with `hover_only: true`, which is what `Tooltip` is made of. So no control was changed. The description of `hover_only` didn't say that the pointer can go onto it and that Escape closes it, and the advice of the audit named only `Tooltip`; both do now. With the arrow keys the note comes at once, as before. Pictures show that it comes after a moment, goes along to another beat without waiting again, and is gone after Escape.
+- **200 % in 320 px**: words in the bar below end with "…", the state goes into a smaller font if it has no room, and the page for everybody leaves out its initial and puts the mark of the state above its words. The lines of the page editor had a fixed height, and are as high as their buttons need now.
+- **More space between letters**: the column for the state is wider, so "Maintenance" has room.
+- At 390, 1000 and 1280 px the pictures from before and after look the same, but for the slightly wider pills in the list of events.
 
 ## Right, and not repaired
 
 - `calendar`, text at 200 % in 320 px: the seven days above the week need 54 px more than there are. A `Scroll` to the side around the week helps, but cuts off the focus ring of the days, so this needs more thought.
 - `drawing_board`, the same: the hint lies on the words of welcome. Both together with the buttons are higher than what is free, so one of them has to go or move.
 - `glow`, more space between letters: it draws in cells of a terminal also in a browser, so texts end early there. It keeps the look of its original.
-- `uptime`, audited for the first time. The note over a beat goes away under the pointer and isn't closed by Escape. At 200 % in 320 px, "Settings" in the bar below, the word for the state and a page that is edited have no room. With more space between letters, the pill "Maintenance" is cut off.
 
 Advice only: `glow`, `jless`, and the previews `avatar`, `box`, `command_palette`, `number_field`, `rating` and `view`.
 
@@ -44,6 +54,8 @@ Advice only: `glow`, `jless`, and the previews `avatar`, `box`, `command_palette
 - Somebody who does audits for a living should read the checks once, above all the limit of 50 presses and what counts as lost.
 
 ## For others
+
+- `Chart` in the library showed its values in a panel that Escape closed only while the chart had the focus. Repaired on `local/chart-escape`, where the audit sees such things too.
 
 - `Stage::refit` makes the window as high as what is in it after something has changed.
 - The JSON of `mosaic audit` has another form: findings are in `findings`, and no longer in `criteria`.

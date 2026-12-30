@@ -201,7 +201,8 @@ impl Body<'_, '_> {
         if !is_group || !text.starts_with(['(', '[']) {
             return None;
         }
-        let inner = &text[1..text.len() - 1];
+        // The value can go on behind the brackets, or end before they do.
+        let inner = text[1..].strip_suffix([')', ']'])?;
         let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
         let (note, new) = match (&parts[..], target) {
             _ if inner.contains(['(', '[']) => return None,

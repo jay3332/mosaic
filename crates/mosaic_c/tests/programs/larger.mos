@@ -1,4 +1,4 @@
-//! A program that has texts and controls as large as the person wants them, also in the themes of its parts, and while it runs.
+//! A program whose texts and controls are as large as the person wants them, also in the themes of its parts, and while it runs.
 
 import std.ui.{Base, Button}
 
@@ -43,6 +43,5 @@ component App {
 app Larger {
   theme = Day
   dark_theme = Dusk
-  text_scale = system.text_scale
   window Main(title: "Larger", width: 800px) { App() }
 }

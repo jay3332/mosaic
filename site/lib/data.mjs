@@ -4,6 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { named } from './content.mjs';
 import { looked_for } from './layout.mjs';
 import { inlines } from './markdown.mjs';
 import { picture } from './pictures.mjs';
@@ -105,11 +106,11 @@ function writer(page, { site, target, highlight, root }) {
     const found = target(page, href);
     return found.href ?? place(found.page.path, found.hash);
   };
-  const typeLink = (name, any) => {
-    const found = site.reference.get(name);
-    return found && found.page !== page && (any || !found.word) ? place(found.page.path, found.hash) : undefined;
+  const typeLink = source => (name, before) => {
+    const found = named(site, page, name, source, before);
+    return found && found.page !== page && !found.word ? place(found.page.path, found.hash) : undefined;
   };
-  const program = (source, language, kinds) => colored(highlight(source, language, typeLink), kinds);
+  const program = (source, language, kinds) => colored(highlight(source, language, typeLink(source)), kinds);
 
   /** Nested looks become a flat list, because a `Span` holds no other. */
   const line = (items, look = {}) => join_words(items.flatMap(i => {

@@ -68,7 +68,7 @@ export component Welcome {
   /// How much higher than usual the buttons are, where text is large.
   computed more: float = (control.height - 36px) / 1px
 
-  if desk.board.all.is_empty && desk.tool == .selection && desk.editor.writing == none {
+  if desk.is_welcoming {
     Box(width: .fill, height: .fill, align: .top_start, color: color.text_muted, enter: .fade, exit: .fade) {
       Words(
         text: "Your drawing is kept on this device.\nSave it to a file now and then.",

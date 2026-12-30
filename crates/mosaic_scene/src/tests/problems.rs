@@ -646,6 +646,23 @@ fn contrast_as_painted() {
     assert_eq!(found, [faded, half]);
 }
 
+/// Letters of a span are on the background that it has itself.
+#[test]
+fn contrast_on_the_background_of_a_span() {
+    let on = |back: u32, front: u32| {
+        let part = view(NodeKind::Span).p(PropId::Text, string("Hello there"));
+        text("").with([part.color(front).fill(back)])
+    };
+    expect(
+        "light on dark",
+        &mut plain([on(0x2222_22ff, 0xffff_ffff)]),
+        &[],
+    );
+    let found = problems(&mut plain([on(0x2222_22ff, 0x3333_33ff)]));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].kind, Kind::Contrast);
+}
+
 #[test]
 fn touch_needs_more_space() {
     let mut world = plain([
@@ -788,6 +805,73 @@ fn what_stands_out_of_a_box_without_a_height() {
     expect("with a height", &mut plain([rows(5).high(10.0)]), &outside);
 }
 
+/// A text that is too high for its box can be read as long as nothing else is there.
+#[test]
+fn what_stands_out_and_lies_on_something() {
+    let low = || rows_without_a_height(3).high(10.0);
+    let white = 0xffff_ffff;
+    let on = |views: Vec<Spec>| {
+        let mut world = plain(views);
+        let found = problems(&mut world).into_iter();
+        let mut outside = found.filter(|problem| problem.kind == Kind::Outside);
+        let problem = outside.next().expect("it stands out");
+        assert_eq!(outside.next(), None);
+        problem
+            .over
+            .map(|over| (words(&world, over), problem.wrong))
+    };
+    let (over, wrong) = on(vec![low(), text("Below")]).expect("a text is there");
+    assert_eq!(over, "Below");
+    assert!(wrong.ends_with(" and lies on Text \"Below\"."), "{wrong}");
+    // It is said once, and the text below does nothing wrong.
+    let mut both = plain([low(), text("Below")]);
+    expect("once", &mut both, &[(Kind::Outside, "One of many")]);
+    let button = || block(100.0, 40.0, LIGHT.soft).on(EventId::Click);
+    let (over, _) = on(vec![low(), button().called("Add")]).expect("a button is there");
+    assert_eq!(over, "Add");
+    // What is painted later hides it.
+    let card = block(200.0, 40.0, white).p(PropId::Id, string("card"));
+    let (over, _) = on(vec![low(), card]).expect("a card is there");
+    assert_eq!(over, "card");
+    // Two texts in a view of their own, which are only as far apart as they should be.
+    let in_card = |spec: Spec| column().wide().with([spec]);
+    assert!(on(vec![in_card(low()), in_card(text("Below"))]).is_some());
+
+    let free = [
+        ("nothing is there", vec![low()]),
+        (
+            "it is further down",
+            vec![low(), column().size(200.0, 60.0), text("Below")],
+        ),
+        (
+            "it is beside",
+            vec![
+                low(),
+                text("Below").p(PropId::AlignSelf, Value::Enum(Align::End as u8)),
+            ],
+        ),
+        ("a badge", vec![low(), text("9").f(PropId::OffsetY, -4.0)]),
+        (
+            "in something moved",
+            vec![low(), in_card(text("9")).f(PropId::OffsetY, -4.0)],
+        ),
+        (
+            "raised",
+            vec![low().p(PropId::Z, Value::I32(1)), text("Below")],
+        ),
+    ];
+    for (name, views) in free {
+        assert_eq!(on(views), None, "{name}");
+    }
+    // A field that takes what is typed can lie over the rows of an editor. All in a box have the same place.
+    let one = view(NodeKind::Box).size(200.0, 100.0);
+    assert_eq!(on(vec![one.with([low(), button().called("Keys")])]), None);
+    // A color behind it is a picture for it.
+    let ground = block(200.0, 100.0, white);
+    let both = view(NodeKind::Box).size(200.0, 100.0);
+    assert_eq!(on(vec![both.with([ground, low()])]), None);
+}
+
 /// What stands out of a control can be hit too.
 #[test]
 fn controls_without_a_height() {
@@ -896,6 +980,33 @@ fn what_a_layer_covers_is_not_faint() {
     let mut seen = page(pale.clone(), vec![layer(0xffff_ff20)]);
     expect("seen", &mut seen, &[(Kind::Contrast, "Name")]);
     expect("pale", &mut page(pale, vec![layer(0xffff_ffff)]), &[]);
+}
+
+/// What is left of a word beside a panel is the edge of a letter in its shadow.
+#[test]
+fn a_word_that_a_panel_covers_is_not_faint() {
+    let shadow = ShadowLayer {
+        x: 0.0,
+        y: 0.0,
+        blur: 4.0,
+        spread: 200.0,
+        color: 0x0000_0080,
+        inset: false,
+    };
+    let page = |x: f32, color: u32| {
+        let word = text("Here and there").p(PropId::Color, Value::Color(color));
+        let panel = view(NodeKind::Box).size(100.0, 60.0).fill(0xffff_ffff);
+        let panel = panel.p(PropId::Shadow, Value::Shadow([shadow].into()));
+        // Both are in the same box, the panel in front.
+        let at = |x: f32, spec: Spec| column().f(PropId::PadStart, x).with([spec]);
+        let both = view(NodeKind::Box).size(260.0, 100.0);
+        plain([both.with([at(0.0, word), at(x, panel)])])
+    };
+    let weak = 0x7070_70ff;
+    expect("covered", &mut page(12.0, weak), &[]);
+    // One that covers nothing of it takes no reason away.
+    let found = [(Kind::Contrast, "Here and there")];
+    expect("beside", &mut page(150.0, weak), &found);
 }
 
 /// Small links in text are fine as long as nothing else is close.
@@ -1026,6 +1137,32 @@ fn a_radio_button_with_an_icon_needs_no_outline() {
     expect("a faint icon", &mut radio(off, Some(0xe0e0_e0ff)), &both);
     // Here the icon may be the mark.
     expect("chosen", &mut radio(on, Some(LIGHT.ink)), &faint);
+}
+
+/// The same for one with a drawing, such as a line that is as thick as those it stands for.
+#[test]
+fn a_radio_button_with_a_drawing_needs_no_outline() {
+    for (color, expected) in [
+        (LIGHT.ink, &[][..]),
+        (0xe0e0_e0ff, &[(Kind::Contrast, "Thin")][..]),
+    ] {
+        let radio = view(NodeKind::Box).size(32.0, 32.0).fill(0xf4f4_f6ff);
+        let radio = radio.middle().is(Role::Radio).called("Thin");
+        let radio = radio.p(PropId::Checked, Value::Enum(Tristate::Off as u8));
+        let drawing = view(NodeKind::Canvas).size(20.0, 20.0);
+        let mut world = World::new(300.0, 300.0);
+        world.host.draw = Some(Box::new(move |_, canvas, _| {
+            let line = crate::Rect {
+                origin: Point::new(0.0, 9.0),
+                size: Size::new(20.0, 2.0),
+            };
+            canvas.fill_rect(line, &crate::Paint::Solid(color), 0.0);
+        }));
+        let spec = column().pad(20.0).fill(0xffff_ffff);
+        world.add(spec.with([radio.on(EventId::Click).with([drawing])]));
+        world.frame();
+        expect("a drawing", &mut world, expected);
+    }
 }
 
 #[test]
