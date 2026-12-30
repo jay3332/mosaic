@@ -21,6 +21,7 @@ use super::carry::is_drop;
 use super::command::COMMAND;
 use super::dead::nones;
 use super::fit::Fitter;
+use super::guard::goes_on;
 use super::handler::Handling;
 use super::sheet::{Own, Styling, alone, moved};
 use super::space::Holds;
@@ -845,11 +846,15 @@ impl<'a> Body<'_, 'a> {
             types
         };
         let is_key = matches!(event, EventOf::Every(_)) && of.sig.name == "key";
+        let goes_on = matches!(event, EventOf::Every(_)) && goes_on(of.sig.name);
+        let guarded = call.guarded.iter().copied();
+        let guarded = guarded.filter(|h| goes_on && h.event.name == of.sig.name);
+        let guarded: Vec<&'a ast::Handler> = guarded.collect();
         let is_click = matches!(event, EventOf::Every(_)) && of.sig.name == EventId::Click.name();
         let handling = Handling {
             command: call.commands.one.as_ref().filter(|_| is_click),
-            guarded: if is_key { &call.guarded[..] } else { &[] },
-            last: ast.filter(|h| !is_key || h.guard.is_none()),
+            guarded: &guarded,
+            last: ast.filter(|h| !goes_on || h.guard.is_none()),
             is_asked: false,
         };
         let func = self.handler(&of, &types, is_key, bound, handling);

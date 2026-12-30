@@ -158,6 +158,11 @@ impl Cx<'_> {
         self.runtime.window_of_caller()
     }
 
+    /// The first view of the component that calls, if it has one.
+    pub fn view(&self) -> Option<mosaic_scene::NodeId> {
+        self.runtime.view_of_caller()
+    }
+
     /// The canvas of the `paint` that runs.
     pub fn canvas<R>(&mut self, f: impl FnOnce(&mut Canvas<'_>) -> R) -> Result<R, Trap> {
         let Outside::Canvas(canvas) = &mut self.outside else {

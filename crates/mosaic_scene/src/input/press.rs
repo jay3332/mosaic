@@ -629,7 +629,7 @@ impl Scene {
             self.claim_press(at, claim);
             if let Some(ix) = carried {
                 let now = self.input.presses[at].now.position;
-                self.want_carry(self.nodes.id(ix), start);
+                self.want_carry(self.nodes.id(ix), start, false);
                 self.carry_to(now);
             }
         }
@@ -881,7 +881,7 @@ impl Scene {
         };
         let start = press.start;
         self.claim_press(at, Claim::Carry);
-        self.want_carry(self.nodes.id(ix), start);
+        self.want_carry(self.nodes.id(ix), start, true);
         true
     }
 

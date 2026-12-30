@@ -479,6 +479,8 @@ component Main {
 
 On macOS, nothing of it is in the window. The menus are in the bar at the top of the screen, and `settings` is in the menu with the name of the program, where people look for it. Everywhere else it is a row of menus. The keys work in both cases, also while the menus are closed.
 
+In programs for Windows and Linux, F10 or Alt brings the keyboard into the row, and Alt+F opens *File*. On pages these keys belong to the browser, and Tab leads there. While a `Dialog` is open, nobody can choose these commands, neither with their keys nor in the bar of macOS.
+
 A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu. What people have chosen belongs into [`storage`](10-shared-state.md).
 
 ## Several windows
