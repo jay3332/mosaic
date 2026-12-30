@@ -197,7 +197,7 @@ func made(o: int?) -> int = o ?? Spot(1).x
 func chosen(o: string?) -> string = o ?? Way.up.name
 func by_module(o: int?) -> int = o ?? sizes.large
 func hidden(o: int?) -> int = o ?? secret
-func in_lambda(o: int?) -> int = o ?? with_one((s: Shape) => s.x)
+func in_lambda(o: int?) -> int = o ?? with_one((s: Patch) => s.x)
 func with_one<T>(read: (T) -> int) -> int = 1
 func in_branch(o: int?, c: bool) -> int = o ?? if c { small } else { 0 }
 // file: limits.mos
@@ -207,7 +207,7 @@ export const ways: List<Way> = [.up]
 export func best(xs: List<int>) -> int? = xs.first
 export func next(n: int) -> int = n + 1
 export struct Spot { x: int }
-export struct Shape { x: int }
+export struct Patch { x: int }
 export enum Way { case up, case down }
 const secret = 3
 // file: sizes.mos
@@ -236,9 +236,9 @@ export const large = 5
 >> name.unknown 8:36 `secret`: there is no name `secret` here
 >>   limits.mos:9:7 `secret`: declared here
 >>   note: the module `limits` has it, but doesn't `export` it
->> name.unknown 9:52 `Shape`: there is no type `Shape` here
+>> name.unknown 9:52 `Patch`: there is no type `Patch` here
 >>   note: the module `limits` exports it
->>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{Shape}\n\n`
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{Patch}\n\n`
 >> name.unknown 11:55 `small`: there is no name `small` here
 >>   note: the module `limits` exports it
 >>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{small}\n\n`
@@ -636,14 +636,14 @@ const count = icons.count
 >> import.unknown_item 1:19 `icon`: the module `std.icons` has no item `icon`
 >>   fix (likely): import `icons`: 1:19 `icon` -> `icons`
 >> import.unknown_module 2:8 `std.icons.lucide`: the standard library has no module `icons.lucide`
->>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.scene3d`, `std.sockets`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.gamepad`, `std.haptics`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.location`, `std.markdown`, `std.media`, `std.num`, `std.paths`, `std.regex`, `std.scene3d`, `std.secrets`, `std.sockets`, `std.speech`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
 >> import.unknown_module 3:8 `std.core.asset`: the standard library has no module `core.asset`
->>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.scene3d`, `std.sockets`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.gamepad`, `std.haptics`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.location`, `std.markdown`, `std.media`, `std.num`, `std.paths`, `std.regex`, `std.scene3d`, `std.secrets`, `std.sockets`, `std.speech`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
 >> import.unknown_module 4:8 `std.ui.buttons`: the standard library has no module `ui.buttons`
 >>   note: `Button` is in `std.ui`
 >>   fix (certain): import from `std.ui`: 4:1 `import std.ui.buttons.{Button}` -> `import std.ui.{Button}`
 >> import.unknown_module 5:8 `std`: `std` is all of the standard library, and has no names of its own
->>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.scene3d`, `std.sockets`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.gamepad`, `std.haptics`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.location`, `std.markdown`, `std.media`, `std.num`, `std.paths`, `std.regex`, `std.scene3d`, `std.secrets`, `std.sockets`, `std.speech`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
 >> name.unknown 6:15 `icons`: there is no name `icons` here
 >>   note: the module `std.icons` exports it
 >>   fix (certain): import it from `std.icons`: 1:23 `` -> `, icons`
@@ -670,7 +670,7 @@ export const icons = 3
 // file: std/other.mos
 export const more = 4
 >> import.unknown_module 2:8 `std.other`: the standard library has no module `other`
->>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.gamepad`, `std.haptics`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.location`, `std.markdown`, `std.media`, `std.num`, `std.paths`, `std.regex`, `std.scene3d`, `std.secrets`, `std.sockets`, `std.speech`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
 >> module.name all.mos:1:1 ``: `std/icons/all.mos` can't be imported, because `std` is the name of the standard library
 >>   note: give it another name, such as `basics`
 >> module.name other.mos:1:1 ``: `std/other.mos` can't be imported, because `std` is the name of the standard library

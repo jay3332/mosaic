@@ -341,9 +341,9 @@ layout Around(gap: px) {}
 component Shown { Column(theme: Sea) { "Hi" } }
 import std.ui.{Base}
 >> layout.function 2:6 `Dot`: `Dot` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
->>   fix (likely): add it: 2:21 `` -> ` func paint(canvas: Canvas, size: Size) { … } `
+>>   fix (likely): add it: 2:21 `` -> ` func paint(canvas: Canvas, size: Size) { … } `, 5:21 `` -> `\nimport std.drawing.{Canvas}`, 5:21 `` -> `\nimport std.drawing.{Size}`
 >> layout.function 3:8 `Around`: `Around` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
->>   fix (likely): add it: 3:25 `` -> ` func arrange(children: Children, limits: Limits) -> Size { … } `
+>>   fix (likely): add it: 3:25 `` -> ` func arrange(children: Children, limits: Limits) -> Size { … } `, 5:21 `` -> `\nimport std.drawing.{Children}`, 5:21 `` -> `\nimport std.drawing.{Limits}`, 5:21 `` -> `\nimport std.drawing.{Size}`
 
 ## what a test shows must be readable in its theme, too
 theme Faint: Base { color { surface = #ffffff, text = #aaaaaa, text_muted = #c0c0c0 } }

@@ -1471,9 +1471,9 @@ import std.ui.{Button}
 >>   fix (likely): use `.settings`: 4:42 `setings` -> `settings`
 >> window.unknown 5:42 `unheard_of`: the app `Notes` has no window `.unheard_of`
 >>   note: it has `.main` and `.settings`
->> export.private_member 6:41 `AppWindow`: only the module `core.services` can make an `AppWindow`, because the field `at` is private and has no default
+>> export.private_member 6:41 `AppWindow`: only the standard library can make an `AppWindow`, because the field `at` is private and has no default
 >>   services.mos `at`: declared here
->>   note: a function of `core.services` can make it for others
+>>   note: a function of the standard library can make it for others
 >> type.mismatch 7:41 `"/settings"`: this is a `string`, and an `AppWindow` is expected
 >>   note: a window of the `app` is written like `.settings`; `window.open_url` opens an address in the browser
 

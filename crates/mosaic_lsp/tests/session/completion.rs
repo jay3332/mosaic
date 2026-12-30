@@ -893,7 +893,7 @@ fn lines_go_on_with_the_right_word() {
     // Tests need what is made for them.
     is_among(
         &editor.complete("test \"a\" {\n  let clock = T‸\n}"),
-        4,
+        5,
         "TestClock",
     );
     // Nobody wants a list after every space.

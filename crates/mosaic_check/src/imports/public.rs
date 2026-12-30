@@ -179,6 +179,7 @@ impl Checker<'_> {
                 };
                 diagnostic.fix_edits(status, title, vec![without])
             }
+            _ if is_document => self.with_similar_item(diagnostic, name, inside, item),
             _ => match self.imported_elsewhere(diagnostic.clone(), module, item, name) {
                 Some(moved) => moved,
                 None => self.with_similar_item(diagnostic, name, inside, item),
@@ -284,9 +285,14 @@ impl Checker<'_> {
             let has_all = names
                 .iter()
                 .all(|one| self.item_in(public, one.name.name).is_some());
-            let is_known = |one: &ImportName| is_document(text, one.name.name.as_str());
-            let is_unclear = places.is_unclear || names.iter().any(is_known);
-            return Ok(match (has_all, is_unclear) {
+            // It has another name there, so an import that is right would leave the next mistake.
+            if names
+                .iter()
+                .any(|one| is_document(text, one.name.name.as_str()))
+            {
+                return Ok(diagnostic.note(format!("the one of the library is `{LIBRARY}.{text}`")));
+            }
+            return Ok(match (has_all, places.is_unclear) {
                 (true, _) => to_public(diagnostic, text, whole, FixStatus::Certain),
                 (false, true) => to_public(diagnostic, text, whole, FixStatus::Likely),
                 (false, false) => {

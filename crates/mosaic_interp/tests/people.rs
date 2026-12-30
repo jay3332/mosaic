@@ -42,7 +42,9 @@ fn texts_have_the_size_that_the_person_wants() {
     let source = |setting: &str| {
         format!(
             r#"
-theme Light {{
+import std.ui.{{Base}}
+
+theme Light: Base {{
   look {{ dark = false }}
   font {{ body = Font(size: 15px, line: 21px, weight: 400) }}
   control {{ high = 32px, square = control.high }}

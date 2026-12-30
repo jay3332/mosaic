@@ -335,8 +335,7 @@ fn words(code: &str) -> Vec<(usize, String, String)> {
 fn the_next_word_is_offered_after_its_first_letter() {
     on_large_stack(|| {
         // Words before a name that somebody invents.
-        const DECLARES: &str =
-            "app component computed const enum event for func let property state struct test";
+        const DECLARES: &str = "app case component computed const enum event for func let property service state struct test";
         for (name, step) in [("counter", 1), ("todo", 5), ("chat", 7)] {
             let code = example(name);
             let mut answers = Answers::new();

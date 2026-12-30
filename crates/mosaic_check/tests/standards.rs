@@ -14,7 +14,7 @@ use mosaic_check::package::Loader;
 const NOTES: &str = r##"
 import std.media.{Media, player}
 
-theme Faint {
+theme Faint: Base {
   color { line_strong = #e0e0e0 } // 1.4.11 theme.contrast
 }
 
