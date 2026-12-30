@@ -569,7 +569,7 @@ test('Scroll: Tab gets to one that goes sideways while there is more to see', ()
   look('Tab'), same([head, rows].map(said), [['-1', null, null], ['0', 'rowgroup', 'Bills']]);
 });
 test('Scroll: keys move one that goes sideways while there is more to see, also without the focus', async () => {
-  const [el] = page('<div><div class=Sx style="width:100px;overflow:auto hidden"><p style="margin:0;height:9px;width:500px"></p></div></div>').children;
+  const [el] = page('<div><div class=Sx style="width:100px;overflow:auto hidden"><p style="margin:0;height:9px;width:500px"></p></div></div>').querySelectorAll('.Sx');
   document.activeElement?.blur(), m.pressed._on = undefined, await frames(2);
   same([el.hasAttribute('tabindex'), m.scrollFor('ArrowLeft'), m.scrollFor('ArrowRight')?.[1]], [false, undefined, { left: 40 }]), same(m.scrollFor('ArrowRight')[0] === el, true);
   // At its end, only back.
