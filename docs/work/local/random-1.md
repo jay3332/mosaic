@@ -59,6 +59,7 @@ Found with the other random tests of the scene, tried 20 to 40 times as long as 
 - What is carried, or the target, lost `when carried` or `when targeted` if the program put something around it into another place in the tree.
 - A `Layer` that is carried was painted twice and stayed where it was. Now it follows the pointer, as on a page.
 - When what is around a carried view was removed, the view stayed on the screen.
+- The bar of a scroll in a scroll was painted a pixel too high for a frame, when it went on by as much as the scroll around it (stories, 54447).
 - A `Scroll` moved along with a list whose items got their real heights, also when what is around the list has a height of its own, so that there was nothing to scroll to (276996).
 - A field without room that cuts what is in it kept no height when it got several lines, where it shows one at least (256323).
 - A layer that was on its way out when motion no longer takes time, as in some tests, stayed (227182 of `MOSAIC_FROM`).
@@ -76,7 +77,7 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
   - The numbers ran while mistakes were being repaired, each on the state of its time. On the last state: `ui` on pages from 90630 and in C from 88000, `nested` from 980200, `pure` from 980360, every number of `ui` that is named here, and all programs of the corpus on pages in Node and in Chromium.
   - With both `native` and `page`, `run` makes programs that pages stop with `program.unsupported`, so those have to run apart.
 
-- Random scenes: 0 to 266,999 of `MOSAIC_FROM` in a window and 0 to 182,999 in a terminal, of each 3000 at least the first 2400. All that failed passes now. **The next free numbers are 267000 and 183000.** Random stories of input: 0 to 49,999. Random edits: 1000 to 23,499. The size of text that a person chooses is a setting of the program, so scenes don't cover it.
+- Random scenes: 0 to 284,999 of `MOSAIC_FROM` in a window and 0 to 191,999 in a terminal, of each 3000 at least the first 2400. All that failed passes now. **The next free numbers are 285000 and 192000.** Random stories of input: 0 to 51,999. Random edits: 1000 to 25,999. The size of text that a person chooses is a setting of the program, so scenes don't cover it.
 - Old open numbers. `ui` 300116, 80889 and 200163 and `pure` 951541 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
 - Unfinished programs (`hunt unfinished`), with the checker of dfe7cefc2. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days. So 0 to 1,000,000 only ran with `together,format`, the checker with many files at once and the formatter, at about 350 in a second. **The editor's server and `mosaic check` have not been tried with more than the first 8000.** What was found is below: one kind of overflow, one panic, one wrong type. `1660`, `1888`, 13 groups of the long run (the first at `71664`, which takes 0.1 seconds alone) and a chunk that broke off from 4000 on only took too long because the computer was busy; I tried the first of each again, not all 13.
 - **Not tried by anybody:** the new parts of random programs on a real iPhone, Mac, Windows or Android; `page-chromium` in Firefox or Safari; the marks for `when hovered` with a page in development whose style sheet is changed while a test runs.
@@ -106,7 +107,7 @@ All of these are still there with 8143c457a.
   component App {
     B()
   ```
-- **Checker, `refine.unproved` for a right program** (`ui` 87206, `nested` 978144, 979108, 979433 and `ui` 89502). The number of items is known, but isn't seen if one item reads what another one can change, as a call that gets a lambda and a call of a function with `needs { }` do. `value_term` in `body/proof.rs` forgets the whole list then. It could forget only the items, because a list that is written down has as many as it has.
+- **Checker, `refine.unproved` for a right program** (`ui` 87206, `nested` 978144, 979108, 979433, 980439 and `ui` 89502). The number of items is known, but isn't seen if one item reads what another one can change, as a call that gets a lambda and a call of a function with `needs { }` do. `value_term` in `body/proof.rs` forgets the whole list then. It could forget only the items, because a list that is written down has as many as it has.
 
   ```mosaic
   func run<T>(f: () -> T) -> T = f()
