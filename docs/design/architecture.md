@@ -46,6 +46,8 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_bundle` | Packages for every system. Contains the Java files of `mosaic_shell/android` | image |
 | `mosaic_rt` | C ABI over scene and shell, strings, lists, tasks, services | scene, shell, tui |
 | `mosaic_c` | IR → C, building with the system compiler | ir |
+| `mosaic_low` | IR → a low form with every owner and check written out, for machine code without C | ir, c, locale |
+| `mosaic_cranelift` | The low form → machine code in memory, or a program for the command line, with Cranelift. Only in `mosaic` with the feature `quick` | low, `cranelift-*` |
 | `mosaic_js` | IR → JavaScript, HTML, CSS | ir |
 | `mosaic_tools` | What the commands do: render, tree, try, test, build, bind, docs, diff, why, explore, bench | all of the above |
 | `mosaic_preview` | `mosaic run`: a program in a window or a terminal, which goes on while it is edited | tools, shell, tui |
