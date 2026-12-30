@@ -1,7 +1,7 @@
 # Sound
 
-Status: working
-Updated: 2026-12-30 08:02 UTC
+Status: ready
+Updated: 2026-12-30 13:19 UTC
 Paths: std/core/media.mos, std/ui/player.mos, crates/mosaic_media/src/{about,deck}.rs, crates/mosaic_media/src/record, crates/mosaic_media/tools/pretend.py, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_js/runtime/src/{sound,microphone}.js, crates/mosaic_rt/src/services/{tape,microphone}.rs, crates/mosaic_c/src/whole/sound.rs, crates/mosaic_tools/src/run/system/tape.rs, examples/memos.mos
 
 Sections 15 and 24 of [additions](../../design/additions.md), on `local/sound`.
@@ -29,7 +29,7 @@ Sections 15 and 24 of [additions](../../design/additions.md), on `local/sound`.
 - A recording has 24 000 samples a second, because every system gives them without a conversion of ours, and a voice has no more.
 - A recording has the data in the `Media`, so nobody has to give an address back.
 - A recorded run of a program (`mosaic log` and tools around it) has silence in place of what was said.
-- `MOS_INTERFACE` is 57, since `local/menus` has 56. No event was added.
+- `MOS_INTERFACE` was planned as 57. The common state has 63 meanwhile, and so has this branch. No event was added.
 - Programs for Android get the permission for the network now also for sockets, and for recordings that don't come with the program. Before, only `http` counted.
 
 ## How it goes together with the other services
@@ -83,6 +83,14 @@ The microphone does the same, and the lock screen shows nothing any more.
 4. `it_compiles_for_every_front` didn't compile. It also tries command lines with all sounds, windows with short sounds only, and windows with the microphone only now.
 5. `position` has seven meanings in `mosaic docs`, and only six were shown. What a name means elsewhere keeps some room now.
 6. `hushAtStop` belongs to what needs the page, and names stood twice in `mosaic_tools/src/fonts/letters.rs`.
+7. A link in chapter 15 led nowhere, and the bindings call a type `Player` of a JavaScript library `XPlayer` now, because Mosaic has one. Their test has another example.
+
+**Tested** on `local/seven-together`: this branch, `local/settings-window`, `local/scene-lines` and the newest common state.
+
+- `mosaic_interp`, `mosaic_media` (without AAC, which that system can't decode), `mosaic_check` with the specification, `mosaic_tools`, `mosaic_bind`, `mosaic_cli`, `mosaic_preview` and `mosaic_rt` with all sound: all pass.
+- Pages in Chromium: `mosaic_js` with its views and `needed.rs`, and all tests of the page runtime, `sound.page.js` (9) and `microphone.page.js` (6) among them, full and minified.
+- Native programs: all of `mosaic_c`. `a_program_is_heard` and `a_program_records` play into a file and record from one, `what_a_program_plays` reads the facts for phones.
+- *Build* and *Test* at GitHub haven't run on this state.
 
 **`mosaic audit examples/memos.mos` ends**, in 1.2 s: with this state, with the very program of *Tool* 52705808355 that was tried before, without a terminal, with an empty home, on one processor, and eight times in a row. With older versions of the example and one with an `app` it is the same. So what took longer than 116 s was the computer. A small program with a `PlayerBar` takes 0.6 s.
 
