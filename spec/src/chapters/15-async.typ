@@ -702,7 +702,7 @@ component Room {
 
 The module `std.media` has two services: `sounds` for short sounds that may overlap, and `player` for long recordings. Both are used without being provided. `Sounds` and `Player` implement them again, for a part of a program that wants its own, or with other properties.
 
-A `Media` is a recording: `address: string`, `title`, `by` and `album` with the default `""`, `cover: image?`, `length: Duration?`, `size: Size?` and `data: Bytes?`. `asset(path)` gives one for a file of the package (#sec("declarations-packages")), `Media.url(address)` one with nothing but an address, and `Media.bytes(data)` one of a file in memory, whose address is the same for equal data. Two with the same `address` are the same recording for a player.
+A `Media` is a recording: `address: string`, `title`, `by` and `album` with the default `""`, `cover: image?`, `length: Duration?`, `size: Size?` and `data: Bytes?`. `asset(path)` gives one for a file of the package (#sec("declarations-modules")), `Media.url(address)` one with nothing but an address, and `Media.bytes(data)` one of a file in memory, whose address is the same for equal data. Two with the same `address` are the same recording for a player.
 
 `sounds.play(sound, volume, speed, side, at)` begins a sound and gives a `Playing`. `playing.stop(fade)` ends it, also before it has begun.
 
