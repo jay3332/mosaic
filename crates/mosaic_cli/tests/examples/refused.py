@@ -14,6 +14,8 @@ import sys
 import time
 from pathlib import Path
 
+from emulator import adb, check_program, close_launcher
+
 ROOT = Path(__file__).resolve().parents[4]
 ID = "org.example.refused"
 PROGRAM = """import std.media.{camera, microphone}
@@ -47,12 +49,6 @@ app Refused {
 """
 
 
-def adb(*command):
-    tool = Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"
-    done = subprocess.run([tool, *command], capture_output=True, timeout=120)
-    return (done.stdout + done.stderr).decode(errors="replace")
-
-
 def screen_with(wanted):
     """What is on the screen, as soon as this is there."""
     text = ""
@@ -60,12 +56,9 @@ def screen_with(wanted):
         text = adb("exec-out", "uiautomator", "dump", "/dev/tty")
         if re.search(wanted, text):
             return text
-        # The launcher of the emulator can be slow after the start, and its dialog is in front of everything.
-        button = re.search(r'resource-id="android:id/aerr_close"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', text)
-        if button and "Launcher isn't responding" in text:
-            left, top, right, bottom = map(int, button.groups())
-            adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+        close_launcher(text)
         time.sleep(1)
+    check_program(ID)
     print(adb("logcat", "-d", "-t", "200"))
     sys.exit(f"{wanted} isn't there: {text[:6000]}")
 
@@ -77,8 +70,7 @@ def start():
 def goes_on(when):
     screen_with("Microphone refused")
     screen_with("Camera refused")
-    if not adb("shell", "pidof", ID).strip():
-        sys.exit(f"{when}: the program has ended")
+    check_program(ID)
     print(f"{when}: refused, and the program goes on")
 
 
