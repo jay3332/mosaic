@@ -10,7 +10,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { content, REPOSITORY, resolver } from './lib/content.mjs';
+import { content, named, REPOSITORY, resolver } from './lib/content.mjs';
 import { highlighter } from './lib/highlight.mjs';
 import { looks as looks_of, preview, shots } from './lib/pictures.mjs';
 import { writeData } from './lib/data.mjs';
@@ -66,14 +66,14 @@ for (const page of site.pages.values()) {
     const found = target(page, value);
     return found.href ?? (href(found.page.path, found.hash) || './');
   };
-  const typeLink = (name, any) => {
-    const found = site.reference.get(name);
-    return found && found.page !== page && (any || !found.word) ? href(found.page.path, found.hash) : undefined;
+  const typeLink = source => (name, before) => {
+    const found = named(site, page, name, source, before);
+    return found && found.page !== page && !found.word ? href(found.page.path, found.hash) : undefined;
   };
   const context = {
     link,
     href,
-    code: (text, language) => highlight(text, language, typeLink),
+    code: (text, language) => highlight(text, language, typeLink(text)),
     inlineCode: text => highlight(text, 'mosaic'),
     preview: (name, alt) => preview(join(here, 'files'), name, alt, href),
     looks: (name, looks, alt) => looks_of(join(here, 'files'), name, looks, alt, href),
