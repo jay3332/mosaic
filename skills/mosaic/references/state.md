@@ -193,6 +193,7 @@ component Shopping {
 ```
 
 - One `step()` for all that a person sees as one change: before the first change of a drag, not for each movement. No `step()` for what isn't undone, such as a selection.
+- `on change(new) { text.step_text(text.value, new); text.value = new }` makes a field part of your own `History<string>`, one step for each word. `TextChange.between(old, new)` is the difference itself: `more` over the characters `over`.
 - `History<EditedText>` is for a text that the program edits itself: `text.step(more, over)`, then `text.value.write(more, over)`. Then a word is one step, and so are letters that are deleted one behind the other.
 - What is in one history goes back together. What has to be saved compares: `items.value != saved`.
 - It keeps 200 steps. A `TextInput` has its own undo and needs nothing.

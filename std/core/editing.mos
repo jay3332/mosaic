@@ -49,6 +49,107 @@ export struct EditedText {
   }
 }
 
+/// What makes one text of another: `more` is written over some characters of the old one. Nobody has to have typed it like that: a
+/// button, a paste and an input method change a text too.
+///
+/// ```mosaic
+/// test "says what is new" {
+///   let change = TextChange.between("a red car", "a blue car")
+///   expect change == TextChange("blue", over: TextRange(2, 5))
+/// }
+/// ```
+export struct TextChange {
+  more: string = ""
+  /// Characters of the old text.
+  over: TextRange = TextRange()
+
+  /// The two texts are the same.
+  computed is_empty: bool = more == "" && over.is_empty
+
+  /// The shortest change from one text to another. What people see as one character, such as an emoji of several parts, changes as a
+  /// whole. In "aa" nobody sees which letter is the new one: `caret` is where the caret is in the new text, and it stands behind it.
+  static func between(old: string, new: string, caret: int? = none) -> TextChange {
+    if old == new { return TextChange() }
+    let shared = min(old.count, new.count)
+    let behind = if let caret = caret {
+      same_end(old, new, most: min(shared, max(new.count - caret, 0)))
+    } else {
+      0
+    }
+    var start = same_start(old, new, most: shared - behind)
+    var end = max(behind, same_end(old, new, most: shared - start))
+    // Both texts are cut only between what people see as characters.
+    start = min(cluster_start(old, start), cluster_start(new, start))
+    while true {
+      let before = end
+      end = old.count - cluster_end(old, old.count - end)
+      end = min(end, new.count - cluster_end(new, new.count - end))
+      if end == before { break }
+    }
+    return TextChange(new.slice(start, new.count - end), over: TextRange(start, old.count - end))
+  }
+}
+
+/// How many characters two texts begin with together, of the first `most`.
+func same_start(a: string, b: string, most: int) -> int {
+  var known = 0
+  var left = most
+  while known < left {
+    let middle = (known + left + 1) / 2
+    if a.slice(known, middle) == b.slice(known, middle) {
+      known = middle
+    } else {
+      left = middle - 1
+    }
+  }
+  return known
+}
+
+/// How many they end with together, of the last `most`.
+func same_end(a: string, b: string, most: int) -> int {
+  var known = 0
+  var left = most
+  while known < left {
+    let middle = (known + left + 1) / 2
+    let is_same = a.slice(a.count - middle, a.count - known) == b.slice(b.count - middle, b.count - known)
+    if is_same { known = middle } else { left = middle - 1 }
+  }
+  return known
+}
+
+/// The start of what people see as the character around a place, or the place itself if it is between two.
+func cluster_start(text: string, place: int) -> int {
+  var start = 0
+  for (from, to) in clusters(text, place) {
+    if to > place { return from }
+    start = to
+  }
+  return start
+}
+
+/// Its end.
+func cluster_end(text: string, place: int) -> int {
+  for (from, to) in clusters(text, place) {
+    if from == place { break }
+    if to >= place { return to }
+  }
+  return place
+}
+
+/// Where the characters around a place begin and end, as people see them.
+func clusters(text: string, place: int) -> List<(int, int)> {
+  // Nothing goes on with a plain letter, a space or a line break, so it is enough to begin with the last one.
+  let near = text.slice(max(place - 100, 0), place).chars().reversed()
+  let plain = near.find_index(c => c.code < 128)
+  var at = if let plain = plain { place - plain - 1 } else { 0 }
+  var found: List<(int, int)> = []
+  for one in text.slice(at, place + 100).graphemes() {
+    found.push((at, at + one.count))
+    at += one.count
+  }
+  return found
+}
+
 /// A value that can go back to what it was. Call `step` before each change that a person may want to undo.
 export struct History<T> {
   value: T
@@ -82,6 +183,23 @@ export struct History<T> {
     was_deleting = deletes
   }
 
+  /// The same for a field, which only says what its text is now: call it with the old text and the new one before you keep that. If
+  /// you know where the caret is, words with double letters are one step, too.
+  ///
+  /// ```mosaic
+  /// component Note {
+  ///   state text: History<string> = History("")
+  ///   TextArea("Note", value: text.value, on change(new) {
+  ///     text.step_text(text.value, new)
+  ///     text.value = new
+  ///   })
+  /// }
+  /// ```
+  mutating func step_text(old: string, new: string, caret: int? = none) {
+    let change = TextChange.between(old, new, caret: caret)
+    if !change.is_empty { step(change.more, change.over) }
+  }
+
   mutating func undo() {
     let last = past.pop() else { return }
     future.push(value)
@@ -95,4 +213,53 @@ export struct History<T> {
     value = next
     place = none
   }
+}
+
+test "what was written over what" {
+  // The old text, the new one, what is written, and where.
+  for (old, new, more, start, end) in [
+    ("", "a", "a", 0, 0),
+    ("a red car", "a blue car", "blue", 2, 5),
+    ("one two", "one", "", 3, 7),
+    ("aa", "aaa", "a", 2, 2),
+    ("aaa", "aa", "", 2, 3),
+    ("ab", "axxb", "xx", 1, 1),
+    ("abab", "ab", "", 2, 4),
+    ("same", "same", "", 0, 0),
+    // A skin color, a flag, a family and an accent are parts of one character.
+    ("ok 👍!", "ok 👍🏽!", "👍🏽", 3, 4),
+    ("🇩🇪", "🇩🇰", "🇩🇰", 0, 2),
+    ("👩‍👩‍👧", "👩‍👩‍👦", "👩‍👩‍👦", 0, 5),
+    ("cafe", "cafe\u{301}", "e\u{301}", 3, 4),
+    ("e\u{301}a", "ea", "e", 0, 2),
+    ("a\n", "a\r\n", "\r\n", 1, 2),
+    ("🇪🇩🇪", "🇩🇪", "🇩🇪", 0, 3),
+  ] {
+    let change = TextChange.between(old, new)
+    expect change == TextChange(more, over: TextRange(start, end))
+    var text = EditedText(old)
+    text.write(change.more, change.over)
+    expect text.text == new
+  }
+}
+
+test "the caret says which of the same letters is new" {
+  expect TextChange.between("aa", "aaa", caret: 1) == TextChange("a", over: TextRange(0, 0))
+  expect TextChange.between("aaa", "aa", caret: 0) == TextChange("", over: TextRange(0, 1))
+  // One that can't be right changes nothing about the result.
+  expect TextChange.between("ab", "xb", caret: 9) == TextChange("x", over: TextRange(0, 1))
+}
+
+test "typing in a field is undone by words" {
+  var text = History("")
+  for new in ["o", "on", "one", "one ", "one t", "one tw", "one tw", "one two", "one tw", "one t"] {
+    text.step_text(text.value, new)
+    text.value = new
+  }
+  var seen: List<string> = []
+  while text.can_undo {
+    text.undo()
+    seen.push(text.value)
+  }
+  expect seen == ["one two", "one ", ""]
 }
