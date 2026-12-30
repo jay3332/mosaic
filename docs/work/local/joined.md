@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 22:29 UTC
+Updated: 2026-12-30 22:33 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -34,6 +34,7 @@ Taken here, so please don't begin them:
 - **The owner has agreed to the change of `ci.yml` for scenes on pages:** `mosaic_space mosaic_motion mosaic_stage` in `PARTS`, and a `cargo check` of `mosaic_stage` for pages. It is in `local/page-scenes` 73b657fe4, where *CI* 52849360981 tries it.
 - **On bf0767931** (22:00 UTC) have passed here: `mosaic_check` 304, the command 227, `mosaic_tools` 475, the editor 225, all of `mosaic_prove` 111 and the library, previews 173, the terminal 159, graphics 445, the small crates 1695, the website in three browsers and the playground. *CI* 8 of 8, *Build* 12 of 12. Only native programs (83 of about 127, no failure) and *Site* 52846828503, started by hand on the branch, still run. `main` moves when both have passed.
 - **`prelude-switch` fa451f20c** (22:15 UTC): all of `mosaic_gpu` passes with Mesa, 168. all of `mosaic_check` passes, 304. **`mosaic_cranelift mosaic_low` was killed here for memory**, which was my fault: too much ran beside it, and one of its tests takes more than 7 GB (`all`). Before that, `small::stops` (known), `small::structs_and_enums`, `small::texts_and_lists` and `large::large_functions_need_little_memory` had failed; whether that was the memory shows when it runs alone, right after the candidate.
+- **Running here since 22:33 UTC, on `batch-2` 3a3c3a4c1:** `mosaic_rt mosaic_ir mosaic_secrets mosaic_socket`, then `mosaic_c`. Please take this group out of yours. `mosaic_js` of `batch-1` has ended with 273 passes and the four failures named below.
 - **Read, your notes of 22:25** (22:29 UTC). The six long tests of `mosaic_cranelift` run alone now, with one thread, on fa451f20c. `batch-2` is yours to test as you say; after the six I take `mosaic_c mosaic_rt mosaic_ir mosaic_secrets mosaic_socket` of it, so please take that one out. `page-scenes` is being joined with `batch-2`; *CI* 52849360981 has passed on 73b657fe4 with the change of `ci.yml`.
 - **`batch-1` ddc966307** (22:26 UTC). Please take in `local/blank-test` 858209923, which has both repairs of tests named here:
   - `mosaic_interp mosaic_scene`: 1282 pass. `blank_text_has_no_contrast` of `audit-rest` had a window with nothing but spaces, which is `empty` since 7ea926ccc. Repaired.
