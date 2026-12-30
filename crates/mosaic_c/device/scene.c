@@ -37,6 +37,9 @@ uint32_t mcu_hash(const char *text, size_t bytes) { // FNV-1a
 static fx fixed(double x) { return x >= 100000 ? LIMITLESS : (fx)(x * 64 + (x < 0 ? -0.5 : 0.5)); }
 static fx fixed_f32(float x) { return x >= 100000 ? LIMITLESS : (fx)(x * 64 + (x < 0 ? -0.5f : 0.5f)); }
 
+// A limit that isn't a length, such as `.auto`, is NaN. Then there is none.
+static fx limit(float x, fx none) { return x != x ? none : fixed_f32(x); }
+
 // A font in 32 bits: 6 for its place in mcu_fonts, 14 for the height of a line and 12 for the space between letters, both in 1/64 px.
 static uint32_t pack_font(const mos_font *f) {
   const mcu_font *font = mcu_font_of(f);
@@ -61,10 +64,10 @@ static void apply(look *l, uint32_t prop, value v) {
 #define EXTENT(of) l->of##_is = v.tag, l->of = v.tag == MOS_EXTENT_LENGTH ? fixed_f32(v.as.f32) : (fx)(v.as.f32 * 65536)
     case MOS_P_WIDTH: EXTENT(width); break;
     case MOS_P_HEIGHT: EXTENT(height); break;
-    case MOS_P_MIN_WIDTH: l->min_width = fixed_f32(v.as.f32); break;
-    case MOS_P_MAX_WIDTH: l->max_width = fixed_f32(v.as.f32); break;
-    case MOS_P_MIN_HEIGHT: l->min_height = fixed_f32(v.as.f32); break;
-    case MOS_P_MAX_HEIGHT: l->max_height = fixed_f32(v.as.f32); break;
+    case MOS_P_MIN_WIDTH: l->min_width = limit(v.as.f32, 0); break;
+    case MOS_P_MAX_WIDTH: l->max_width = limit(v.as.f32, LIMITLESS); break;
+    case MOS_P_MIN_HEIGHT: l->min_height = limit(v.as.f32, 0); break;
+    case MOS_P_MAX_HEIGHT: l->max_height = limit(v.as.f32, LIMITLESS); break;
     case MOS_P_FILL: l->fill = (int32_t)(v.as.f32 * 65536); break;
     case MOS_P_ALIGN_SELF: l->align_self = (uint8_t)v.as.u32; break;
     case MOS_P_OFFSET_X: l->x = fixed_f32(v.as.f32); break;
