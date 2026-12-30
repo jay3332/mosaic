@@ -49,6 +49,7 @@ impl Hash for Key {
     fn hash<H: Hasher>(&self, state: &mut H) {
         match &*self.0 {
             Image::Url(text) | Image::Asset(text) => text.hash(state),
+            Image::Live(line) => line.hash(state),
             Image::Bytes(bytes) => bytes.to_bytes().hash(state),
             Image::Pixels(width, colors) => (width, colors.to_bytes()).hash(state),
             Image::Values(width, values) => {
@@ -65,7 +66,7 @@ fn size_of(image: &Image) -> Option<usize> {
         Image::Pixels(_, colors) => Some(colors.len() + 256),
         // Those here, and what is painted.
         Image::Values(_, values) => Some(values.len() * (std::mem::size_of::<Value>() + 8) + 256),
-        Image::Url(_) | Image::Bytes(_) | Image::Asset(_) => None,
+        Image::Url(_) | Image::Bytes(_) | Image::Asset(_) | Image::Live(_) => None,
     }
 }
 
@@ -161,6 +162,7 @@ pub(crate) fn font(value: &Value) -> Font {
         line: number(&parts[2]),
         weight: parts[3].as_int().clamp(1, 1000) as u16,
         tracking: number(&parts[4]),
+        words: 0.0,
         italic: parts[5].as_bool(),
         tabular: parts[6].as_bool(),
         ligatures: parts[7].as_bool(),

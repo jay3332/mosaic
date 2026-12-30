@@ -1,13 +1,19 @@
 //! How a program starts: what the page listens to, themes and services that are there from the start, and the page itself, by section 1 of the runtime's
 //! README.
 
+use std::collections::BTreeSet;
+
+use mosaic_abi::Role;
 use mosaic_base::Span;
 use mosaic_ir::locale::Directions;
 use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, TyId, View};
+use mosaic_ir::{
+    CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, Ty, TyId, View,
+};
 use mosaic_locale::Locale;
 
+use super::element;
 use super::events::Listener;
 use super::plan::{Wanted, outermost};
 use crate::Entry;
@@ -52,6 +58,7 @@ impl<'p> Gen<'p> {
             has_text: false,
             claims: false,
             sets_dark: false,
+            roles: BTreeSet::new(),
         };
         walk::walk_program(&mut asks, self.program);
         // The page runs in the direction of its language.
@@ -62,9 +69,11 @@ impl<'p> Gen<'p> {
         if asks.has_text {
             elements.push("p");
         }
+        elements.extend(asks.roles);
         Wanted {
             themes: self.view_facts().given.clone(),
-            sets_dark: asks.sets_dark,
+            // The page around a part says it.
+            sets_dark: asks.sets_dark || matches!(self.options.entry, Entry::Parts(_)),
             can_claim: asks.claims,
             can_mirror: !self.program.is_left_to_right(),
             has_text: asks.has_text,
@@ -81,7 +90,10 @@ impl<'p> Gen<'p> {
         let maker = self.component_maker(comp);
         self.finish();
         let top = self.of_runtime("top");
-        let mut start: Vec<_> = self.last_moment(top.clone()).into_iter().collect();
+        let mut start = Vec::new();
+        if let Some(run) = self.last_moment(top.clone()) {
+            start.push(Stmt::expr(self.call("atStop", vec![run], Span::default())));
+        }
         let home = self.options.base_path.trim_end_matches('/').to_owned();
         if !home.is_empty() && (self.views.sets_links || self.has_places()) {
             let path = self.of_runtime("site").member("_path");
@@ -102,22 +114,7 @@ impl<'p> Gen<'p> {
             let title = js::Expr::str(&self.own_title());
             start.push(Stmt::expr(js::Expr::assign(own, title)));
         }
-        // Services of the app are there for all of its windows.
-        let program = self.program;
-        let provides = program.app.iter().flat_map(|app| &app.provides);
-        let mut makes = Vec::new();
-        for (id, value) in provides {
-            let outer = self.body.owner.replace(top.clone());
-            let (stmts, make) = self.apart(|g| g.provided_service(value, None));
-            self.body.owner = outer;
-            start.extend(stmts);
-            makes.push(Prop::Named(self.service_name(*id), make));
-        }
-        if !makes.is_empty() {
-            self.uses(Of::SCOPE);
-            let args = vec![top, js::Expr::Object(makes)];
-            start.push(Stmt::expr(self.call("serve", args, Span::default())));
-        }
+        start.extend(self.provided_by_app(top));
         start.extend(self.hear_launches());
         start.extend(self.start_themes());
         self.finish();
@@ -140,6 +137,27 @@ impl<'p> Gen<'p> {
         self.finish();
     }
 
+    /// Services of the app, which are there for all that it shows.
+    pub(super) fn provided_by_app(&mut self, top: js::Expr) -> Vec<Stmt> {
+        let mut start = Vec::new();
+        let program = self.program;
+        let provides = program.app.iter().flat_map(|app| &app.provides);
+        let mut makes = Vec::new();
+        for (id, value) in provides {
+            let outer = self.body.owner.replace(top.clone());
+            let (stmts, make) = self.apart(|g| g.provided_service(value, None));
+            self.body.owner = outer;
+            start.extend(stmts);
+            makes.push(Prop::Named(self.service_name(*id), make));
+        }
+        if !makes.is_empty() {
+            self.uses(Of::SCOPE);
+            let args = vec![top, js::Expr::Object(makes)];
+            start.push(Stmt::expr(self.call("serve", args, Span::default())));
+        }
+        start
+    }
+
     /// `hearLaunches(['web+todo'], go, take)`, if browsers open something with the page.
     fn hear_launches(&mut self) -> Option<Stmt> {
         if !is_opened(self.program, self.options) {
@@ -158,18 +176,17 @@ impl<'p> Gen<'p> {
         Some(Stmt::expr(self.call("hearLaunches", args, Span::default())))
     }
 
-    /// `atStop(…)` for `on stop` of the app, whose services belong to `top`.
-    fn last_moment(&mut self, top: js::Expr) -> Option<Stmt> {
+    /// What `on stop` of the app does, whose services belong to `top`.
+    pub(super) fn last_moment(&mut self, top: js::Expr) -> Option<js::Expr> {
         let func = self.program.app.as_ref()?.on_stop?;
         let run = self.func_var(func);
-        let run = if self.tasks.needs_owner(func) {
+        Some(if self.tasks.needs_owner(func) {
             let problem = self.var("problem");
             let call = js::Expr::call(run.into(), vec![top, problem.into()], Span::default());
             js::Func::giving(vec![problem], call).into()
         } else {
             run.into()
-        };
-        Some(Stmt::expr(self.call("atStop", vec![run], Span::default())))
+        })
     }
 
     /// What makes the component of a window from the owner of everything: its maker, unless it has properties.
@@ -262,7 +279,13 @@ impl<'p> Gen<'p> {
         }
         let mut out = Vec::new();
         let found: Vec<Listener> = self.views.listeners.iter().copied().collect();
+        // Parts of a page only listen to the window while one is there.
+        let is_part = matches!(self.options.entry, Entry::Parts(_));
         for listener in &found {
+            // Tab comes to a part from outside.
+            if is_part && *listener == Listener::Sideways {
+                continue;
+            }
             for (event, function) in listener.table() {
                 let function = self.of_runtime(function);
                 let args = vec![js::Expr::str(event), function];
@@ -279,7 +302,7 @@ impl<'p> Gen<'p> {
             let args = vec![js::Expr::str("keydown"), self.of_runtime("onRepeat")];
             out.push(Stmt::expr(self.call("on", args, Span::default())));
         }
-        if found.contains(&Listener::Outside) {
+        if found.contains(&Listener::Outside) && !is_part {
             for (event, function) in [("pointerdown", "onPointed"), ("click", "onClickOutside")] {
                 let function = self.of_runtime(function);
                 let args = vec![js::Expr::str(event), function, js::Expr::Bool(true)];
@@ -291,7 +314,7 @@ impl<'p> Gen<'p> {
             (Listener::Layers, "resize", "placeLayers"),
             (Listener::Release, "blur", "onWindowLeft"),
         ] {
-            if found.contains(&listener) {
+            if found.contains(&listener) && !is_part {
                 let args = vec![js::Expr::str(event), self.of_runtime(function)];
                 let listen = js::Expr::global("addEventListener");
                 out.push(Stmt::expr(js::Expr::call(listen, args, Span::default())));
@@ -415,6 +438,8 @@ struct Asks<'p> {
     has_text: bool,
     claims: bool,
     sets_dark: bool,
+    /// The names of the roles that the style sheet has something for.
+    roles: BTreeSet<&'static str>,
 }
 
 impl Visitor for Asks<'_> {
@@ -423,6 +448,16 @@ impl Visitor for Asks<'_> {
             e.kind,
             ExprKind::Convert(mosaic_ir::Conversion::TextView, _)
         );
+        if let Ty::Enum(id, _) = self.program.types.get(e.ty)
+            && self.program.enums[*id].name.as_str() == "Role"
+            && let Some(role) = element::case(e).and_then(|case| Role::from_u8(case as u8))
+            && matches!(
+                role,
+                Role::Switch | Role::Progress | Role::Slider | Role::Radio | Role::Separator
+            )
+        {
+            self.roles.insert(element::aria(role));
+        }
         walk::walk_expr(self, e);
     }
     fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {

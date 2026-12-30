@@ -338,8 +338,10 @@ export component Badge {
 
 component BadgeInRoom {
   property room: px
-  // Its longest word needs as much in any font.
-  Column(width: max(room, 90px), align: .start) { Badge("Sent but not paid", id: "badge") }
+  // Its longest word needs as much in any font, and more with larger text.
+  Column(width: max(room, font.caption.size * 15 / 2), align: .start) {
+    Badge("Sent but not paid", id: "badge")
+  }
 }
 
 test "a badge that has too little room gets another line" {
@@ -424,7 +426,13 @@ export component Avatar {
 }
 
 /// How far things in a `Card` are from its edge. Lists and tables have no surface of their own there, and reach up to this edge.
-export context card_pad: px? = none
+///
+/// A surface of your own that has padding says so in the same way: `provide card_pad = 16px { children }`. A length that is worked out, or that
+/// comes from the theme, may be negative as far as anybody knows, so it goes in with `CardPad.from(space.lg)`. That gives `none` if it is negative.
+export context card_pad: CardPad? = none
+
+/// A `card_pad`: nothing reaches into a `Card` instead of out of it.
+export type CardPad = px where self >= 0px
 
 /// A surface that holds things that belong together. A `RowList`, a `RowGroup` and a `Table` in it use this surface, not one of their own.
 /// For a picture up to the edges, use `Card(pad: 0px, gap: 0px, clip: true)` and give what is below it a `pad` of its own.
@@ -443,7 +451,7 @@ export component Card {
     radius: radius.lg,
     shadow: shadow.sm,
   ) {
-    provide card_pad = pad { children }
+    provide card_pad = CardPad.from(pad) { children }
   }
 }
 
@@ -473,11 +481,11 @@ export component CardButton {
     checked: if let on = active { on } else { .unset },
     when hovered && !disabled {
       set background = color.surface_raised.covered(color.hover)
-      set border = Border(color.line_strong.faded(50%))
+      set border = Border(color.line_strong.faded(if look.high_contrast { 100% } else { 50% }))
     },
     when pressed && !disabled {
       set background = color.surface_raised.covered(color.press)
-      set border = Border(color.line_strong.faded(50%))
+      set border = Border(color.line_strong.faded(if look.high_contrast { 100% } else { 50% }))
       set shadow = .off
     },
     // 2px in all, so that nothing in it moves.

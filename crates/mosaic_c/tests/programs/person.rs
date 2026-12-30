@@ -133,6 +133,9 @@ impl Platform for World {
     fn store(&mut self, key: &str, value: Option<&Str>) {
         self.memory.store(key, value);
     }
+    fn tape(&mut self, call: mosaic_interp::platform::TapeCall) {
+        self.memory.tape(call);
+    }
     fn copy_text(&mut self, text: &str) -> bool {
         self.memory.copy_text(text)
     }
@@ -329,6 +332,11 @@ impl Person {
             }
             "dark" => {
                 self.look.dark = rest != "off";
+                self.rt.set_look(self.look);
+                self.settle();
+            }
+            "contrast" => {
+                self.look.high_contrast = rest != "off";
                 self.rt.set_look(self.look);
                 self.settle();
             }

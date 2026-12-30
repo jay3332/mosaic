@@ -131,6 +131,19 @@ impl<'p> Gen<'p> {
     ) -> js::Expr {
         let name = normalized(name);
         let name = name.as_str();
+        if let Entry::Parts(parts) = &self.options.entry {
+            match name {
+                // The page and other packages keep something under names too.
+                "storage.get" | "storage.set" | "storage.remove" | "storage.changed" => {
+                    let before = js::Expr::str(&format!("{}/", parts.package));
+                    let key = std::mem::replace(&mut args[0], js::Expr::Undefined);
+                    args[0] = js::Expr::binary(Binary::Add, before, key);
+                }
+                // It is the window of somebody else.
+                "window.close" => return self.call("idle", args, at),
+                _ => {}
+            }
+        }
         // Those that the runtime has with the same arguments.
         let in_test = (self.options.entry == Entry::Tests).then(|| in_test(name));
         if let Some(same) = in_test.flatten().or_else(|| direct(name)) {
@@ -659,6 +672,23 @@ fn in_test(name: &str) -> Option<&'static str> {
         "clipboard.write_picture" => "testCopyPicture",
         "window.close" | "window.open_url" | "haptics.tap" => "idle",
         "system.language" => "testLanguage",
+        "doorway.open" => "testDoor",
+        "doorway.hear" => "testNever",
+        "doorway.close" => "idle",
+        "camera.sight" | "tape.picture" => "clearPicture",
+        "still_picture" => "grayPicture",
+        "tape.has_volume" => "testVolume",
+        "tape.load" => "testLoad",
+        "tape.news" => "testNews",
+        "tape.place" => "testTapePlace",
+        "camera.start" | "camera.stop" | "microphone.open" | "microphone.close" | "tape.hold"
+        | "tape.show" | "tape.show_nothing" => "idle",
+        "camera.news" => "testCamera",
+        // Only an open camera takes one, and in a test none is.
+        "camera.shoot" => "testNever",
+        "microphone.news" => "testMicrophone",
+        "tape.follow" | "tape.run" | "tape.move" | "tape.adjust" | "tape.close" | "tape.begin"
+        | "tape.end" | "tape.loudness" => "idle",
         "vault.get" => "testSecret",
         "vault.set" => "testKeepSecret",
         "vault.remove" => "testForgetSecret",
@@ -699,6 +729,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "char.is_letter" => "isLetter",
         "char.is_space" => "isSpace",
         "instant_iso" => "isoInstant",
+        "open_window" => "noWindows",
         "page_is_on_apple" => "isApple",
         "instant_parse" => "parseInstant",
         "date_iso" => "isoDate",
@@ -749,6 +780,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "next_turn" => "nextTurn",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",
+        "random.fresh" => "randomSecret",
         "http.exchange" => "send",
         "http.new_line" => "newAnswer",
         "http.open" => "openAnswer",
@@ -777,9 +809,38 @@ fn direct(name: &str) -> Option<&'static str> {
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
+        "camera.news" => "newsOfCamera",
+        "camera.shoot" => "takePhoto",
+        "camera.sight" => "cameraPicture",
+        "camera.start" => "openCamera",
+        "camera.stop" => "closeCamera",
+        "still_picture" => "clearPicture",
+        "tape.picture" => "pictureOfTape",
+        "tape.has_volume" => "hasVolume",
+        "tape.load" => "loadTape",
+        // An element plays one thing, and the next one begins when it is over.
+        "tape.follow" => "idle",
+        "tape.run" => "runTape",
+        "tape.move" => "moveTape",
+        "tape.adjust" => "adjustTape",
+        "tape.close" => "closeTape",
+        "tape.news" => "newsOfTape",
+        "tape.place" => "placeOfTape",
+        "tape.begin" => "beginSound",
+        "tape.hold" => "holdRecording",
+        "tape.show" => "showTape",
+        "tape.show_nothing" => "showNoTape",
+        "microphone.open" => "openMicrophone",
+        "microphone.close" => "closeMicrophone",
+        "microphone.news" => "newsOfMicrophone",
+        "tape.end" => "endSound",
+        "tape.loudness" => "soundVolume",
         "clipboard.read_picture" => "readPicture",
         "clipboard.write_picture" => "writePicture",
         "vault.get" | "vault.set" | "vault.remove" => "noVault",
+        "doorway.open" => "noDoor",
+        "doorway.hear" => "noInput",
+        "doorway.close" => "noEnd",
         "window.announce" => "sayText",
         "wire.open" => "openLine",
         "wire.receive" => "receiveLine",

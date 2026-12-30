@@ -8,7 +8,7 @@ use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Answer, Memory, OperationId, PadAxes, Platform, Request, SocketCall, StorageProblem,
+    Answer, Memory, OperationId, PadAxes, Platform, Request, SocketCall, StorageProblem, TapeCall,
     decode_picture, has_same_picture,
 };
 use mosaic_interp::value::Image;
@@ -27,6 +27,10 @@ pub struct Offstage {
     pub memory: Memory,
     /// What the clocks show at the start.
     pub time: Time,
+    /// It is a component without its `app`.
+    pub is_alone: bool,
+    /// How often such a one has asked for another window.
+    pub windows_missed: usize,
     /// What was asked for and has no answer: `GET https://example.com/people`.
     pub unanswered: Vec<String>,
     /// The same for the requests that somebody still waits for.
@@ -48,6 +52,8 @@ impl Offstage {
         Self {
             memory,
             time: around.time,
+            is_alone: false,
+            windows_missed: 0,
             unanswered: Vec::new(),
             open: HashMap::new(),
             assets: Rc::default(),
@@ -75,6 +81,8 @@ impl Offstage {
                 at: 0.0,
                 offset: 0.0,
             },
+            is_alone: false,
+            windows_missed: 0,
             unanswered: Vec::new(),
             open: HashMap::new(),
             assets: Rc::default(),
@@ -111,6 +119,14 @@ impl Platform for Offstage {
 
     fn random(&mut self) -> f64 {
         self.memory.random()
+    }
+
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        self.memory.secret(bytes)
+    }
+
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        self.memory.open_door(path, language, text)
     }
 
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
@@ -155,6 +171,10 @@ impl Platform for Offstage {
         self.memory.cancel(id);
     }
 
+    fn tape(&mut self, call: TapeCall) {
+        self.memory.tape(call);
+    }
+
     fn close_socket(&mut self, line: i32) {
         self.memory.close_socket(line);
     }
@@ -193,6 +213,11 @@ impl Platform for Offstage {
 
     fn set_title(&mut self, window: u32, title: &str) {
         self.memory.set_title(window, title);
+    }
+
+    fn open_window(&mut self, window: u32) -> bool {
+        self.windows_missed += usize::from(self.is_alone);
+        self.memory.open_window(window)
     }
 
     fn close_window(&mut self, window: u32) {

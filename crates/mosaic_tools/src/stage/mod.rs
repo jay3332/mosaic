@@ -94,7 +94,7 @@ use mosaic_interp::tools::{
 use mosaic_interp::{Code, Look, Options};
 use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Wait, Waited};
 use mosaic_paint::Pixmap;
-use mosaic_scene::Size;
+use mosaic_scene::{Input, Size};
 
 pub use fonts::OwnFonts;
 pub use logged::Lines;
@@ -102,8 +102,8 @@ pub use notes::Notes;
 pub(crate) use notes::stop_text;
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
-pub(crate) use script::Script;
 pub use script::{Play, is_only_in_cells};
+pub(crate) use script::{Ready, Script, Watcher};
 pub use seen::{Seen, Sight};
 pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
@@ -208,6 +208,39 @@ impl Stage {
         Ok(stage)
     }
 
+    /// The same for whoever only looks: the app has all of its windows open, also those that nobody has asked for yet. After steps it has what
+    /// these lead to.
+    pub fn to_look_at(play: Play) -> Result<Self, Failure> {
+        let mut stage = Self::of(play)?;
+        if matches!(stage.play.subject, Subject::App(_)) && stage.play.around.after.is_empty() {
+            stage.session.open_windows();
+            stage.fit();
+            stage.fit_others();
+        }
+        Ok(stage)
+    }
+
+    /// Gives each window but the first the size that it has in the `app`, unless somebody has said how large all of them are.
+    fn fit_others(&mut self) {
+        if self.play.around.size.is_some() || self.play.is_in_cells() {
+            return;
+        }
+        let first = self.session.window();
+        let scale = self.session.setup().scale;
+        for window in self.session.windows() {
+            if window != first {
+                let Extent { width, height } = self.play.size_of_window(window as usize);
+                self.session.use_window(window);
+                self.session.input(Input::Resize {
+                    size: Size::new(width, height.unwrap_or(HIGH)),
+                    scale,
+                    insets: [0.0; 4],
+                });
+            }
+        }
+        self.session.use_window(first);
+    }
+
     /// Whether this is the end of a test.
     pub(crate) fn has_test(&self) -> bool {
         matches!(self.play.subject, Subject::Test { .. })
@@ -249,6 +282,7 @@ impl Stage {
                 can_hover: !around.touch,
                 // `larger_text` makes it larger, also in programs that don't follow the person.
                 text_size: 0,
+                high_contrast: false,
             });
             // From its own ones, and not from those that are larger already.
             if !self.session.setup().tokens.is_empty() {
@@ -802,6 +836,7 @@ fn start(play: &Play) -> Result<Session, Failure> {
     let in_cells = play.is_in_cells();
     let mut platform = Box::new(Offstage::new(&play.around, in_cells));
     platform.assets = play.places.clone();
+    platform.is_alone = play.setup.component.is_some();
     let usual = Options::default();
     let counts = play.counts.then(|| -> IsOwn {
         let sources = play.sources.clone();
@@ -809,6 +844,8 @@ fn start(play: &Play) -> Result<Session, Failure> {
     });
     let options = Options {
         step_limit: Some(STEPS),
+        pixel_limit: play.pixel_limit,
+        before_act: play.before_act.clone().map(|watcher| watcher.0),
         counts,
         traces: play.traces,
         stack_limit: STACK_LIMIT,

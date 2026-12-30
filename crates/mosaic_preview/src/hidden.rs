@@ -6,8 +6,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mosaic_interp::Str;
 use mosaic_interp::platform::{Answer, Request};
+use mosaic_interp::{Look, Str};
 use mosaic_scene::{Ask, Input, Size};
 use mosaic_text::FontDb;
 use mosaic_tools::live::Trace;
@@ -64,7 +64,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
     let language = show.language("en-US");
     let locale = language.clone();
     let around = Around {
-        look: show.look(false, false, true, 1.0),
+        look: show.look(Look::default()),
         fonts: Rc::new(move || {
             let mut fonts = FontDb::system();
             fonts.set_loader(fonts::load);
@@ -77,6 +77,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
             name: std::env::consts::OS,
             language,
             files_in: None,
+            is_silent: true,
             shows_messages: false,
             bell,
         },
@@ -239,6 +240,7 @@ impl Hidden {
                     }
                     // Tools hear of them.
                     Wish::Title(..)
+                    | Wish::Window(_)
                     | Wish::Open(_)
                     | Wish::Sleep(_)
                     | Wish::Message(_)

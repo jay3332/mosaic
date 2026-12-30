@@ -192,6 +192,13 @@ When the system opens an address of the app, `arrivals.arrive(p)` is called with
 - If calls of `arrivals.place(q)` wait, and the parts of $p$ and $q$ before the first `?` or `#` are the same, the one of them that has waited longest ends with $p$, and nothing else happens. The next address goes to the next one.
 - Otherwise it calls `router.push(p)`, so a call of `router.leaving()` can keep the page.
 
+`arrivals.listen(q, w)` is for an answer that comes through a browser on the same computer. It opens a port that the platform chooses, which only this computer can reach, and calls the function $w$ with the address `http://127.0.0.1:`$n$$q'$, where $n$ is the port and $q'$ the part of $q$ before the first `?` or `#`. The call gives what $w$ gives, and the port is closed when $w$ has ended or is cancelled. Meanwhile:
+
+- If a browser asks for a place with the part $q'$ with `GET`, it gets a page that says that people can go back to the app, with nothing of the place in it and `Cache-Control: no-store`. If a call of `arrivals.place` waits for $q'$, it ends with the place, as above. Otherwise the place is forgotten, and `router` never gets it.
+- Everything else is answered with 404 or not at all, and the port stays open.
+
+#choice[A connection has 10 seconds and 64 KiB to say what it wants, and 16 can be open at once.] On `web`, `ios` and `android`, and where no port can be opened, the call gives `none` and never calls $w$. In a test the port is 51004, nothing is opened, and `arrivals.arrive(p)` or `v.open(s)` takes the place of the browser.
+
 `FileType(name, endings, mime, is_own)` is a kind of file, with at least one ending of letters and digits. `is_own` says that the program has invented it. When the system opens files with the program, `arrivals.arrive_files(paths)` is called once for those that were opened together. `arrivals.opened()` waits for such a group and gives its files, as `files.entry` gives them, without those that aren't there. If none of them is, it waits for the next group. Groups wait until somebody asks, in their order. At most 100 wait: when another one comes, the oldest is forgotten.
 
 With `once`, whoever starts the program on `linux` or `windows` while it runs already for the same user gets the one that runs, with the addresses and files that the second start was for, and the second one ends before it has done anything. #choice[If the one that runs doesn't answer soon, the second one goes on as if it were alone.] The other systems start a program only once anyway.
@@ -215,16 +222,47 @@ Anybody can have the system open an address, whatever is in it. #note[So an app 
 
 An app without a `window` has one with `Router()` as its content.
 
-#error-rule("app.window")[A window has another argument, one that isn't constant, or a minimum above the size; or an app has neither a window nor a route; or two windows have the same name.]
+#error-rule("app.window")[A window has another argument, one that isn't constant, or a minimum above the size; or an app has neither a window nor a route; or two windows have the same name, or names that are the same value of `AppWindow`.]
 
-- On `macos`, `windows` and `linux`, all windows are opened when the program starts, in order. This is the first turn. On the other targets there is only the first window. It has the size that the device or browser gives it, and the sizes above have no effect.
+- The first window is there when the program starts. Making it is the first turn. The others open when `window.open` asks for them (#sec("apps-more-windows")).
+- A window has its `width` and `height` on `macos`, `windows` and `linux`. On the other targets there is one window. It has the size that the device or browser gives it, and the sizes above have no effect.
+
 - The content of a window lies beside what the system covers: a clock, a camera, rounded corners, a keyboard on the screen. The background of the window goes to its edges.
 - Each window has its own scene, focus, size, `dark` and `direction`. `window.width` and so on are those of the window in which the instance is. Services are common to all.
 - `window.visible` is `false` while the window is minimized, or is in a tab or a program in the background. A window behind another one is visible. `window.active` is `true` if the window is visible and has the keyboard, so at most one window of a program is active. In a service, each of them is `true` if it is for any window; while no window is open, they stay as they were.
 - `window.full_screen` says whether the window fills the screen, without a title bar. The user can change that at any time, so what a view shows must come from this cell, and not from the last `window.set_full_screen`. In a service, it is `true` if it is for any window. It is `false` in a terminal, and where the window isn't the program's own.
 - `window.visible` and `window.active` are `true` when a window opens in front. They change in a turn of the window. If the window loses the keyboard with that, keys are let go (#sec("input-keys")) after this turn. Where the system stops programs in the background, as on phones, it does so after the turn in which `window.visible` becomes `false`: what a `watch` gives to `storage` there is kept.
 - In a terminal these two are `true`, except while the terminal reports that it doesn't have the keyboard, or the program is suspended.
-- Closing a window removes its content (#sec("execution-life")). When the last one is closed, or the first one, the program ends.
+- Closing a window removes its content (#sec("execution-life")). Closing the first one ends the program, and closing another one doesn't.
+
+=== Windows that open later <apps-more-windows>
+
+`window.open(which: AppWindow)` opens a window of the app, or brings it to the front if it is open. A value of `AppWindow` is one of the windows that the `app` of the package declares. `.settings` is `window Settings`, and `.note_list` is `window NoteList`: the name of the value is that of the window with small letters, and with `_` where a new word begins. Such a value can be kept, compared and given on.
+
+```mosaic
+app Notes {
+  window Main { App() }
+  window Settings(width: 480px, height: 560px) { SettingsPage() }
+}
+
+component App {
+  consume window
+  Button("Settings", on click => window.open(.settings))
+}
+
+component SettingsPage { Text("Settings") }
+```
+
+#error-rule("window.unknown")[A value of `AppWindow` has a name that isn't one of a window of the `app`, or the package has no `app` with windows.]
+#error-rule("window.unopened", severity: "warning")[No code has the value of a window that isn't the first one.]
+
+- There is at most one of each window. A window that is opened again after it was closed begins anew: its content has the states of a new instance.
+- On `macos`, `windows` and `linux`, the window opens after the turn that asks for it, with its title and size, and has the keyboard if the system gives it.
+- Elsewhere, and in tests, it _covers_ the first window. So it does in a program that is a part of another one. The content is then in a modal layer that is as large as the first window, with the role `.dialog` and the title of the window as its label, and with a button that closes it. Escape closes it too, and so does going back on Android. `window.width` and the other values are those of the first window.
+- Several can cover the first one. The one that was opened last is in front, and `window.open` puts one that is there already in front. `window.open` with the first window asks all that cover it to close.
+- `window.close()` and `window.closing()` of an instance in a window that covers are about what covers. A press on its button, Escape and going back want to close it like the button of a window. If the first window is to be closed, the calls of `closing()` in it end too, as when the program ends.
+- When what covers has closed, the view that had the focus before has it again.
+- In a test, each component that is rendered has the windows of the `app` of the package. One that a tool shows alone, without the `app`, has none: `window.open` does nothing there.
 
 == Programs for the command line <apps-run>
 

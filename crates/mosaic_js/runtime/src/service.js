@@ -2,7 +2,7 @@
 import { isPng } from './bytes.js';
 import { setContext } from './env.js';
 import { isExternal, isInternal } from './router.js';
-import { stopped } from './stop.js';
+import { resting, stopped } from './stop.js';
 import { wait } from './task.js';
 import { fromBytes, toBytes } from './text.js';
 import { top, turn } from './tree.js';
@@ -22,6 +22,9 @@ export const randomFloat = () => {
   return (random._of[--random._left] * 2097152 + (random._of[--random._left] >>> 11)) / 2 ** 53;
 };
 export const random = { _of: new Uint32Array(256), _left: 0 };
+/** `random.fresh`: a secret of so many bytes, at most 1024, in the signs of an address. */
+export const randomSecret = bytes => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
+  .replace(/[+/=]/g, sign => ({ '+': '-', '/': '_' })[sign] ?? '');
 /** `random.float` of `TestRandom(seed: …)`: SplitMix64, whose numbers are the same everywhere. */
 export const randomFrom = seed => {
   const wrap = x => BigInt.asUintN(64, x);
@@ -369,6 +372,8 @@ export const notInLine = () => false;
 export const writeLine = text => print(text.replace(/\n$/, ''));
 export function* noInput() {}
 export const noEnd = () => {};
+/** `doorway.open`: a page can't listen, so there is no port. */
+export const noDoor = () => 0;
 /** `system.language`, `system.platform` */
 export const language = () => navigator.language;
 export const platform = () => 'web';
@@ -449,10 +454,14 @@ export function* readAloud(text, language) {
   const how = navigator.userActivation?.hasBeenActive === false ? 2 : yield wait(done => {
     const said = [], main = tag => tag.split(/[-_]/)[0].toLowerCase().replace(/^no$/, 'nb'),
       fits = voice => 2 * (voice.lang.replace('_', '-').toLowerCase() === language.toLowerCase()) + voice.default,
-      stop = () => { isOver = true, clearInterval(clock), ends.forEach(type => removeEventListener(type, leave)), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel() },
+      stop = () => {
+        isOver = true, clearInterval(clock), ends.forEach(type => removeEventListener(type, leave)), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel();
+        readings.delete(end);                                         //?GUEST
+      },
       end = how => { isOver || (stop(), done(how)) },
       ends = ['pagehide', 'error', 'unhandledrejection'], leave = e => { (e.type === 'pagehide' || stopped._by) && end(0) },
       begin = () => {
+        if (resting._speech) return end(0);                           //?GUEST
         const all = voices.getVoices();
         // Some browsers only load them when somebody asks.
         if (said.length || !all.length && !seconds) return;
@@ -469,6 +478,7 @@ export function* readAloud(text, language) {
         for (const one of said) voices.speak(one);
       };
     let isOver = false, hasBegun = false, seconds = 0;
+    readings.add(end);                                                //?GUEST
     const clock = setInterval(() => {
       seconds++;
       said.length ? (hasBegun ? voices.speaking || voices.pending : seconds <= 10) || end(hasBegun ? 0 : 4) : begin();
@@ -480,6 +490,13 @@ export function* readAloud(text, language) {
   if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");
   return how;
 }
+/** What ends each text that is being read, in parts. */
+export const readings = new Set;
+/** For a part, see `resting`. */
+export const restSpeech = rests => {
+  resting._speech = rests;
+  if (rests) [...readings].forEach(end => end(0));
+};
 /** Goes on in a turn after this one. */
 export function* nextTurn() { yield wait(queueMicrotask) }
 /** `vault` of the library's `secrets`: whatever a page can read, every script in it can, so there is no place. By the numbers of its `What`, 3 is unsupported. */
@@ -528,6 +545,9 @@ export function* keepAwake() {
     return stop;
   });
 }
+/** `open_window`: a page is one window, and shows what is in the others itself. */
+export const noWindows = () => false;
+
 /** `window.menu_choice`: the bar of the system belongs to the browser. */
 export function* noMenus() {}
 /** `window.set_full_screen`. Browsers only do it right after a press. */

@@ -133,6 +133,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Layer.dismiss", "escape outside close"),
     ("Layer.modal", "focus trap"),
+    ("Line", "polyline axis"),
     (
         "Link",
         "anchor hyperlink url href navigationlink routerlink navlink",
@@ -148,6 +149,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Map", "dictionary hash object table"),
     ("Markdown", "commonmark md richtext formatted chat html"),
     ("Material", "meshstandardmaterial pbr shiny glossy"),
+    ("Media", "audio sound music song video recording mp3"),
     ("Menu", "dropdown context right click actions"),
     ("MenuBar", "menubar file edit settings preferences desktop"),
     ("MenuButton", "dropdown kebab more"),
@@ -168,6 +170,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "Pinch",
         "zoom scale pinchzoom magnify panzoom transform map canvas trackpad",
     ),
+    ("PlayerBar", "audio player controls music transport"),
     ("Popover", "popup flyout bubble"),
     (
         "Progress",
@@ -457,6 +460,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("match", "switch pattern"),
     (
+        "microphone",
+        "record voice audio mic getusermedia mediarecorder avaudiorecorder dictaphone",
+    ),
+    (
         "mount",
         "onmount lifecycle useeffect onappear disposableeffect initstate launchedeffect onmounted task",
     ),
@@ -496,7 +503,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     (
         "self.width",
-        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery orientation resize responsive screen window size",
+        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery query orientation resize responsive screen window size",
     ),
     (
         "service",
@@ -564,6 +571,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     (
         "window.keep_awake",
         "wake lock wakelock screen on sleep dim idle keep screen on",
+    ),
+    (
+        "window.open",
+        "second another multiple windows preferences settings",
     ),
     ("window.open_url", "tab browser external link"),
     (

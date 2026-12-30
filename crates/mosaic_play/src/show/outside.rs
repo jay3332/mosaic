@@ -4,8 +4,9 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, Chosen, FileFailure, HttpFailure, Located, NoLocation, NotAwake, OperationId, PadNews,
-    Platform, Request, Scheduled, SecretTold, Sharing, SocketCall, SocketNews, Spoken,
+    Answer, Chosen, FileFailure, Heard, HttpFailure, Located, NoLocation, NotAwake, OperationId,
+    PadNews, Platform, Request, Scheduled, SecretTold, Seen, Sense, Sharing, Shot, Sight, Silence,
+    SocketCall, SocketNews, Spoken, TapeCall, made_up_secret,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -26,6 +27,7 @@ pub(super) struct Outside {
     /// What the program wants from the page.
     pub asked: Vec<(String, Json)>,
     answers: VecDeque<(OperationId, Answer)>,
+    silence: Silence,
     stored: HashMap<String, Str>,
     language: String,
     random: u64,
@@ -43,6 +45,7 @@ impl Outside {
             printed: Vec::new(),
             asked: Vec::new(),
             answers: VecDeque::new(),
+            silence: Silence::default(),
             stored: HashMap::new(),
             language: wanted.around.language.clone(),
             random: wanted.seed,
@@ -89,6 +92,11 @@ impl Platform for Outside {
         ((bits ^ (bits >> 31)) >> 11) as f64 / (1u64 << 53) as f64
     }
 
+    /// Nothing leaves the playground, so nobody needs a good one here.
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        Some(made_up_secret(bytes, || self.random()))
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         if let Some(stage) = &mut self.stage {
             return stage.start(id, request);
@@ -127,13 +135,23 @@ impl Platform for Outside {
             Request::Location(_) => Answer::Location(Located::Not(NoLocation::Unsupported)),
             Request::Socket(SocketCall::Open { .. }) => Answer::Socket(SocketNews::Offline),
             Request::Socket(_) => return Ok(()),
+            Request::NewsOfTape(line) => {
+                self.silence.wait(id, line);
+                return Ok(());
+            }
+            Request::PlaceOfTape(_) => Answer::Place(0.0),
+            // A page that shows an example asks nobody for a microphone.
+            Request::NewsOfCamera(_) => Answer::Camera(Sight::new(Seen::Unsupported)),
+            Request::Photo(_) => Answer::Photo(Shot::default()),
+            Request::NewsOfMicrophone(_) => Answer::Microphone(Heard::new(Sense::Unsupported)),
             Request::Pad => Answer::Pad(PadNews::Unsupported),
             Request::Secret(..) => Answer::Secret(SecretTold::Unsupported),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
-            Request::ReadClipboard | Request::ReadInput | Request::MenuChoice { .. } => {
-                Answer::Text(None)
-            }
+            Request::ReadClipboard
+            | Request::ReadInput
+            | Request::MenuChoice { .. }
+            | Request::Hear(_) => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))
             }
@@ -145,12 +163,23 @@ impl Platform for Outside {
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
         match &mut self.stage {
             Some(stage) => stage.finished(),
-            None => self.answers.pop_front(),
+            None => self.answers.pop_front().or_else(|| {
+                let (id, news) = self.silence.next_news()?;
+                Some((id, Answer::Tape(news)))
+            }),
+        }
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        match &mut self.stage {
+            Some(stage) => stage.tape(call),
+            None => self.silence.call(&call),
         }
     }
 
     fn cancel(&mut self, id: OperationId) {
         self.answers.retain(|(other, _)| *other != id);
+        self.silence.cancel(id);
         if let Some(stage) = &mut self.stage {
             stage.cancel(id);
         }

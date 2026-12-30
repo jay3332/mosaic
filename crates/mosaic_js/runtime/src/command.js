@@ -77,6 +77,8 @@ export const heardNow = () => {
   const around = [], place = n => around.findIndex(at => at.contains(n));
   for (; from; from = from.parentNode) around.push(from);
   return Array.from(document.querySelectorAll('[data-keys]')).filter(n => {
+    // Another part has commands of its own.
+    if (place(n) < 0) return false;                                                                                     //?GUEST
     if (!isHeard(n)) return false;
     const owner = nearest(outOf(n), at => at.matches?.(FOCUSABLE));
     return !owner || owner.contains(el);

@@ -11,6 +11,7 @@ pub mod command;
 pub mod compare;
 pub mod eval;
 pub mod facts;
+pub mod givens;
 pub mod grammar;
 pub mod machine;
 pub mod make;

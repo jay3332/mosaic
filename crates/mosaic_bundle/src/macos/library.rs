@@ -1,5 +1,6 @@
 //! An `.xcframework`: components for an app that is made with Xcode.
 
+use super::ios::privacy;
 use crate::tree::Tree;
 use crate::xml::{Dict, Plist};
 use crate::{Arch, Error, Package, System};
@@ -19,6 +20,8 @@ pub struct IosLibrary {
     pub needs: Vec<String>,
     /// The static library for each system and processor.
     pub archives: Vec<(System, Arch, PathBuf)>,
+    /// It plays something, for which it asks the system for the time since the start: Apple's store wants to know why.
+    pub plays: bool,
 }
 
 impl IosLibrary {
@@ -31,17 +34,20 @@ impl IosLibrary {
         });
         let needs: String = needs.collect();
         format!(
-            "module {0} {{\n  header \"{0}.h\"\n  export *\n{needs}}}\n",
+            "framework module {0} {{\n  header \"{0}.h\"\n  export *\n{needs}}}\n",
             self.name
         )
     }
 }
 
 /// Makes `<name>.xcframework` in the folder `out`, where there is none yet, and `MosaicView.swift` beside it. It needs no tools of Apple.
+///
+/// The libraries are static, and in frameworks, because only a framework can say why it uses functions of the system. Xcode links the library, and
+/// puts the rest of the framework into the app: <https://developer.apple.com/documentation/xcode/creating-a-static-framework>.
 pub fn ios_library(library: &IosLibrary, out: &Path) -> Result<Package, Error> {
     let mut tree = Tree::default();
     let mut all = Vec::new();
-    let file = format!("lib{}.a", library.name);
+    let file = format!("{}.framework", library.name);
     for (system, arch, path) in &library.archives {
         let arch = match arch {
             Arch::X86_64 => "x86_64",
@@ -50,16 +56,42 @@ pub fn ios_library(library: &IosLibrary, out: &Path) -> Result<Package, Error> {
         let is_simulated = *system == System::IosSimulator;
         let place = format!("ios-{arch}{}", if is_simulated { "-simulator" } else { "" });
         let data = std::fs::read(path).map_err(|e| Error::file(path, e))?;
-        tree.file(format!("{place}/{file}"), data);
-        // In a folder with the name of the module, where Clang looks too: Xcode puts the headers of all libraries together.
-        let headers = format!("{place}/Headers/{}", library.name);
+        let inside = format!("{place}/{file}");
+        tree.file(format!("{inside}/{}", library.name), data);
         tree.file(
-            format!("{headers}/{}.h", library.name),
+            format!("{inside}/Headers/{}.h", library.name),
             library.header.as_str(),
         );
-        tree.file(format!("{headers}/module.modulemap"), library.module());
+        tree.file(
+            format!("{inside}/Modules/module.modulemap"),
+            library.module(),
+        );
+        tree.file(
+            format!("{inside}/PrivacyInfo.xcprivacy"),
+            privacy(library.plays),
+        );
+        let platform = if is_simulated {
+            "iPhoneSimulator"
+        } else {
+            "iPhoneOS"
+        };
+        let info = Dict::new()
+            .with("CFBundleExecutable", library.name.as_str())
+            // Without `_`, which Apple allows in no identifier.
+            .with(
+                "CFBundleIdentifier",
+                format!("mosaic.{}", library.name.replace('_', "-")),
+            )
+            .with("CFBundleInfoDictionaryVersion", "6.0")
+            .with("CFBundleName", library.name.as_str())
+            .with("CFBundlePackageType", "FMWK")
+            .with("CFBundleShortVersionString", "1.0")
+            .with("CFBundleSupportedPlatforms", vec![platform])
+            .with("CFBundleVersion", "1")
+            // What `mosaic_c` compiles for.
+            .with("MinimumOSVersion", "14.0");
+        tree.file(format!("{inside}/Info.plist"), Plist::from(info).file());
         let mut one = Dict::new()
-            .with("HeadersPath", "Headers")
             .with("LibraryIdentifier", place)
             .with("LibraryPath", file.as_str())
             .with("SupportedArchitectures", vec![arch])
@@ -104,6 +136,7 @@ mod tests {
                 (System::Ios, Arch::Arm64, archive.clone()),
                 (System::IosSimulator, Arch::X86_64, archive),
             ],
+            plays: false,
         };
         let made = ios_library(&library, folder.path()).unwrap();
         let mut names: Vec<&str> = made.parts.iter().map(|part| part.name.as_str()).collect();
@@ -112,27 +145,29 @@ mod tests {
             names,
             [
                 "Info.plist",
-                "ios-arm64/Headers/books/books.h",
-                "ios-arm64/Headers/books/module.modulemap",
-                "ios-arm64/libbooks.a",
-                "ios-x86_64-simulator/Headers/books/books.h",
-                "ios-x86_64-simulator/Headers/books/module.modulemap",
-                "ios-x86_64-simulator/libbooks.a",
+                "ios-arm64/books.framework/Headers/books.h",
+                "ios-arm64/books.framework/Info.plist",
+                "ios-arm64/books.framework/Modules/module.modulemap",
+                "ios-arm64/books.framework/PrivacyInfo.xcprivacy",
+                "ios-arm64/books.framework/books",
+                "ios-x86_64-simulator/books.framework/Headers/books.h",
+                "ios-x86_64-simulator/books.framework/Info.plist",
+                "ios-x86_64-simulator/books.framework/Modules/module.modulemap",
+                "ios-x86_64-simulator/books.framework/PrivacyInfo.xcprivacy",
+                "ios-x86_64-simulator/books.framework/books",
             ]
         );
         let read = |name: &str| std::fs::read_to_string(made.path.join(name)).unwrap();
         assert_eq!(
-            read("ios-arm64/Headers/books/module.modulemap"),
-            "module books {\n  header \"books.h\"\n  export *\n  link framework \"UIKit\"\n  link \"objc\"\n}\n"
+            read("ios-arm64/books.framework/Modules/module.modulemap"),
+            "framework module books {\n  header \"books.h\"\n  export *\n  link framework \"UIKit\"\n  link \"objc\"\n}\n"
         );
         let info = read("Info.plist");
         let simulated = "\t\t<dict>
-\t\t\t<key>HeadersPath</key>
-\t\t\t<string>Headers</string>
 \t\t\t<key>LibraryIdentifier</key>
 \t\t\t<string>ios-x86_64-simulator</string>
 \t\t\t<key>LibraryPath</key>
-\t\t\t<string>libbooks.a</string>
+\t\t\t<string>books.framework</string>
 \t\t\t<key>SupportedArchitectures</key>
 \t\t\t<array>
 \t\t\t\t<string>x86_64</string>
@@ -144,6 +179,22 @@ mod tests {
 \t\t</dict>
 ";
         assert!(info.contains(simulated), "{info}");
+        // As in a program, only what plays something asks for the time since the start.
+        let reasons = |made: &Package, place: &str| {
+            let file = format!("{place}/books.framework/PrivacyInfo.xcprivacy");
+            let text = std::fs::read_to_string(made.path.join(file)).unwrap();
+            ["3B52.1", "35F9.1"].map(|reason| text.contains(reason))
+        };
+        assert_eq!(reasons(&made, "ios-arm64"), [true, false]);
+        let other = Folder::new().unwrap();
+        let library = IosLibrary {
+            plays: true,
+            ..library
+        };
+        let made = ios_library(&library, other.path()).unwrap();
+        for place in ["ios-arm64", "ios-x86_64-simulator"] {
+            assert_eq!(reasons(&made, place), [true, true]);
+        }
         let view = std::fs::read_to_string(folder.path().join("MosaicView.swift")).unwrap();
         assert!(view.contains("\nimport UIKit\nimport books\n"));
     }

@@ -322,17 +322,18 @@ export const onScrollKey = e => {
 export const stopSideways = e => {
   if (e.key && e.key !== 'Tab') return;
   document.querySelectorAll('.Sx').forEach(el => {
-    // Another `tabindex` is one that the program wants.
-    if (!el._goesSideways && el.hasAttribute('tabindex')) return;
+    // A table in it, or the rows of one around it.
+    const inner = el.querySelector('[role=table],[role=grid],[role=row]');
+    // Another `tabindex` is one that the program wants. Between a table and its rows, what has one is a part of the table.
+    if (!el._goesSideways && el.hasAttribute('tabindex')) return void (inner?.role === 'row' && (el.role ||= 'rowgroup'));
     el._goesSideways = el.scrollWidth > el.clientWidth && !el.querySelector(FOCUSABLE);
     if (!el._goesSideways) return el.removeAttribute('tabindex');
     el.tabIndex = 0;
     // What is around it often cuts off a ring that is outside.
     el.style.outlineOffset = '-2px';
-    // A table in it, or the rows of one around it.
-    const inner = el.querySelector('[role=table],[role=row]'), up = el.parentNode, named = up.matches('.scroll') ? up : el;
+    const up = el.parentNode, named = up.matches('.scroll') ? up : el;
     // With a meaning of its own, such as that of a `<section>`, the view around it says its name already.
-    const name = !named.role && (named.ariaLabel ? named.tagName === 'DIV' && named.ariaLabel : inner?.closest('[role=table]')?.ariaLabel);
+    const name = !named.role && (named.ariaLabel ? named.tagName === 'DIV' && named.ariaLabel : inner?.closest('[role=table],[role=grid]')?.ariaLabel);
     if (name) el.role = inner?.role === 'row' ? 'rowgroup' : 'group', el.ariaLabel = name;
   });
 };
@@ -506,8 +507,11 @@ export const fillLazy = (r, d, again = 9) => {
       for (const child of el.children) if (seen.has(child)) seen.get(child)._at[1] += moved;   //?PLACES
     }
   }
-  // Until what shows was measured.
-  if ((fresh || d) && again) fillLazy(r, 0, again - 1);
+  // Until what shows was measured. A `layout` in a new item has no height before it has run, and then more and more items would seem to have room.
+  if ((fresh || d) && again) {
+    const next = () => fillLazy(r, 0, again - 1);
+    now._first.length ? now._first.push([0, () => { if (el.isConnected) next() }]) : next();
+  }
 };
 /** Whether something in a block has the focus, or holds a press, which can belong to a gesture or a drag. */
 export const isHeld = b => elementsOf(b).some(el => [document.activeElement, ...[...press._of.values()].flatMap(p => p._nodes)].some(n => el.contains(n))

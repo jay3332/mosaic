@@ -377,6 +377,10 @@ impl<'p> Gen<'p> {
 
     /// `page(title: …)`. A running page has no use for the other facts.
     pub(super) fn declare_title(&mut self, comp: CompId) {
+        // The title belongs to the page around it.
+        if matches!(self.options.entry, Entry::Parts(_)) {
+            return;
+        }
         let page = &self.program.comps[comp].page;
         if self.options.tells_facts {
             for (fact, code) in page {

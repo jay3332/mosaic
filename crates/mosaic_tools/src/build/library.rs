@@ -73,7 +73,7 @@ pub fn build(
     // The windows of a phone belong to the app.
     let fronts: &[Front] = if is_phone { &[] } else { &[Front::Window] };
     let mut made = Vec::new();
-    let mut has_space = false;
+    let (mut has_space, mut has_sound) = (false, false);
     for goal in &goals {
         let links = links(workspace, *goal);
         let how = if options.develop {
@@ -107,6 +107,7 @@ pub fn build(
             match whole::build_library(program, workspace.sources(), &whole, &exports) {
                 Ok(built) => {
                     has_space |= built.space;
+                    has_sound |= !built.sound.is_empty();
                     made.push((*goal, file, built));
                 }
                 Err(error) => return wrong(error).map(Err),
@@ -129,7 +130,7 @@ pub fn build(
         let step = progress::begin(What::Packing);
         step.now(if is_android { ".aar" } else { ".xcframework" });
         let packed = if is_android {
-            let uses = Uses::of(checked, target, true);
+            let uses = Uses::of(checked, target, Some(&exports.comps));
             for_android(name, made, taken.all, uses, options.develop, folder.path())
         } else {
             take_along(&taken.all, &mut folder)?;
@@ -138,7 +139,7 @@ pub fn build(
                     "The app needs the files in `assets` too: add it to the project as a folder.";
                 content.notes.push(note.to_owned());
             }
-            for ask in Uses::of(checked, target, true).asks {
+            for ask in Uses::of(checked, target, Some(&exports.comps)).asks {
                 content.notes.push(format!(
                     "The `Info.plist` of the app has to say in `{}` why it wants the {}.",
                     ask.plist[0], ask.service
@@ -167,7 +168,7 @@ pub fn build(
         take_along(&taken.all, &mut folder)?;
     }
     let front = (!is_phone).then_some(Front::Window);
-    let has = [false, false, has_space];
+    let has = [false, false, has_space, has_sound];
     folder.write(
         NOTICES,
         notices(goals[0], front, has, &taken.notices).as_bytes(),
@@ -232,6 +233,7 @@ fn for_ios(
         library.header = fs::read_to_string(&header)
             .map_err(|error| mosaic_bundle::Error::File(header, error))?;
         library.needs = built.needs;
+        library.plays |= built.sound.contains(&"sound");
         library.archives.push((system, arch, file));
     }
     ios_library(&library, out)

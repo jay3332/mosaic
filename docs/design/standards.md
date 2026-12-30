@@ -70,7 +70,7 @@ WCAG 2.2 has 55 criteria for A and AA together. They fall into three groups:
 | | How | Examples |
 | --- | --- | --- |
 | **Decided by the compiler** | In every state, size and theme, by the checker or the prover | Contrast (1.4.3, 1.4.11), room at 400% (1.4.10), names and roles (4.1.2), label in the name (2.5.3), size of targets (2.5.8), another way than dragging (2.5.7), language of the page (3.1.1) |
-| **Tested** | `mosaic audit` runs the program | Everything by keyboard and no trap (2.1.1, 2.1.2), order of the focus (2.4.3), focus not covered (2.4.11), more space between lines and letters (1.4.12), text at 200% (1.4.4), errors that are said and explained (3.3.1), what appears on hover (1.4.13), flashes (2.3.1) |
+| **Tested** | `mosaic audit` runs the program | Everything by keyboard and no trap (2.1.1, 2.1.2), order of the focus (2.4.3), focus not covered (2.4.11), more space between lines, letters, words and paragraphs (1.4.12), text at 200% (1.4.4), errors that are said and explained (3.3.1), what appears on hover (1.4.13), flashes (2.3.1), messages that nobody hears (4.1.3) |
 | **Looked at by a person** | The report asks | Whether a text says what the picture shows (1.1.1), captions and descriptions of films (1.2), whether headings fit (2.4.6), whether an error helps (3.3.3), help in the same place (3.2.6), signing in without a puzzle (3.3.8) |
 
 What the language and the library need for it:
@@ -79,7 +79,7 @@ What the language and the library need for it:
 - **`access.no_label` for lists, tables and trees** that can be used. **`access.other_name`** for a control whose `label` lacks its visible words. **`access.only_drag`**, unless the same change can be made by a click or a key in the same component. **`access.heading_jump`** as a hint.
 - **The language of a part**, `lang: "fr"` on any view (3.1.2), if there isn't one yet.
 - **The focus isn't covered**: when it moves, the view with it is scrolled out from under bars that stay. The layout knows them.
-- **Films**, when they come ([additions.md 16](additions.md#16-later-steps)): captions belong to the player, and a film without them is a warning.
+- **Films** ([video.md](video.md)): captions belong to `Video`, and one that says nothing about them gets the warning `access.captions`. A spoken description (1.2.5) has no place of its own yet; the report asks a person.
 - **Fields know what they are for** (1.3.5): built, as cases of `InputKind` for names, addresses and cards.
 
 The list of all 55 with its group is the first thing to write. It belongs into the repository as data, because the report, the messages and the documentation come from it.

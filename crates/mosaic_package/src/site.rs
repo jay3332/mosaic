@@ -21,7 +21,7 @@ use super::Problem;
 use super::archive::{self, Archive};
 use super::files;
 use super::git::is_object_name;
-use super::list::{List, Listed, is_listed};
+use super::list::{List, Listed, is_license, is_listed};
 use super::manifest::{has_password, is_address};
 use super::names::is_package_name;
 use super::sha256;
@@ -165,8 +165,13 @@ pub(crate) fn write_list(packages: &[Listed]) -> String {
             "git" => package.git.as_str(),
             "words" => words.collect::<Vec<_>>(),
         };
-        if let (Json::Obj(fields), Some(version)) = (&mut item, package.version) {
-            fields.push(("version".into(), version.to_string().into()));
+        if let Json::Obj(fields) = &mut item {
+            if let Some(license) = &package.license {
+                fields.push(("license".into(), license.as_str().into()));
+            }
+            if let Some(version) = package.version {
+                fields.push(("version".into(), version.to_string().into()));
+            }
         }
         item
     });
@@ -191,6 +196,10 @@ pub(crate) fn read_list(bytes: &[u8]) -> Result<Vec<Listed>, String> {
             let word = word.as_str().ok_or("a word in it isn't a text")?;
             words.push(word.to_owned());
         }
+        let license = match item.get("license") {
+            Some(_) => Some(item.matching("license", is_license)?),
+            None => None,
+        };
         let version = match item.get("version") {
             Some(_) => Some(item.version("version")?),
             None => None,
@@ -201,6 +210,7 @@ pub(crate) fn read_list(bytes: &[u8]) -> Result<Vec<Listed>, String> {
             about,
             git: item.repository("git")?,
             words,
+            license,
             version,
             withdrawn: Vec::new(),
             name,

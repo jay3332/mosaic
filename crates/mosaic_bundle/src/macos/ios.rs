@@ -45,7 +45,10 @@ pub(crate) fn ios_project(
             format!("{{\n  \"images\": [{image}],\n  {author}\n}}\n"),
         );
     }
-    tree.file("Files/PrivacyInfo.xcprivacy", privacy());
+    tree.file(
+        "Files/PrivacyInfo.xcprivacy",
+        privacy(reads_clock(programs)),
+    );
     // An app that collects something, or uses more functions that need a reason, brings its own file with this name.
     for (name, data) in app.read_files()? {
         tree.file(format!("Files/{name}"), data);
@@ -220,19 +223,31 @@ fn info(app: &App) -> Dict {
 }
 
 /// Why the program uses some functions of the system, which Apple's store wants to know. Of those on Apple's list, what Mosaic puts into a
-/// program only calls `stat` and its relatives: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
+/// program only calls `stat` and its relatives, and `mach_absolute_time` where something is played:
+/// https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
 ///
 /// What the app collects isn't known here, so nothing is said about it.
-fn privacy() -> Vec<u8> {
-    let files = Dict::new()
-        .with(
-            "NSPrivacyAccessedAPIType",
-            "NSPrivacyAccessedAPICategoryFileTimestamp",
-        )
-        // For files in the space of the app, and for files that the user has chosen.
-        .with("NSPrivacyAccessedAPITypeReasons", vec!["C617.1", "3B52.1"]);
-    let all = Dict::new().with("NSPrivacyAccessedAPITypes", vec![Plist::from(files)]);
+pub(super) fn privacy(reads_clock: bool) -> Vec<u8> {
+    let entry = |category: &str, reasons: Vec<&str>| {
+        let category = format!("NSPrivacyAccessedAPICategory{category}");
+        let entry = Dict::new().with("NSPrivacyAccessedAPIType", category);
+        Plist::from(entry.with("NSPrivacyAccessedAPITypeReasons", reasons))
+    };
+    // For files in the space of the app, and for files that the user has chosen.
+    let mut entries = vec![entry("FileTimestamp", vec!["C617.1", "3B52.1"])];
+    if reads_clock {
+        // For the time between events in the app: how long a sound takes to the speaker.
+        entries.push(entry("SystemBootTime", vec!["35F9.1"]));
+    }
+    let all = Dict::new().with("NSPrivacyAccessedAPITypes", entries);
     Plist::from(all).file()
+}
+
+/// Whether one of them calls `mach_absolute_time`: a program has the names of the functions that it takes from the system.
+fn reads_clock(programs: &[&Program]) -> bool {
+    let clock = b"_mach_absolute_time\0";
+    let mut all = programs.iter().map(|program| &program.data);
+    all.any(|data| data.windows(clock.len()).any(|name| name == clock))
 }
 
 /// Text in the format of project files.
@@ -380,6 +395,26 @@ fn project(app: &App, platforms: &[&str], (major, minor): (u32, u32), has_icon: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_reads_the_clock_says_why() {
+        for (names, reads) in [
+            ("_stat\0_mach_absolute_time\0", true),
+            ("_stat\0_mach_absolute_time_of\0", false),
+        ] {
+            let program = Program {
+                path: "a".into(),
+                system: System::Ios,
+                arch: crate::Arch::Arm64,
+                oldest: None,
+                data: names.into(),
+            };
+            let text = String::from_utf8(privacy(reads_clock(&[&program]))).unwrap();
+            assert!(text.contains("CategoryFileTimestamp") && text.contains("3B52.1"));
+            assert_eq!(text.contains("CategorySystemBootTime"), reads);
+            assert_eq!(text.contains("35F9.1"), reads);
+        }
+    }
 
     #[test]
     fn what_plays_in_the_background_says_so() {

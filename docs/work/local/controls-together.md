@@ -1,6 +1,6 @@
 # Controls next to each other
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 04:48 UTC
 Paths: std/ui/{charts,dates,lists,navigation,overlays,pickers}.mos
 

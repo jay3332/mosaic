@@ -105,7 +105,7 @@ impl Seen {
                 None => Play::new(workspace, subject, around)?,
             };
             last = Some(play.clone());
-            let mut stage = Stage::of(play)?;
+            let mut stage = Stage::to_look_at(play)?;
             sights.extend(Sight::all(&mut stage));
             if stage.has_failed_test() {
                 // With something else around it, it would only fail again.

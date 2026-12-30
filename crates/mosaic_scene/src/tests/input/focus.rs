@@ -602,6 +602,20 @@ fn tab_goes_on_where_the_focus_was() {
     assert_eq!(tabs(&mut stage, 1, false), "c");
 }
 
+/// Whoever goes back to an earlier state goes the same way again.
+#[test]
+fn tab_goes_the_same_way_again() {
+    let items = || group(0).with([stop(), stop()]);
+    let mut stage = Stage::new(column().with([stop(), items(), stop()]));
+    let [b, e] = ["b", "e"].map(|name| stage.node(name));
+    let before = stage.scene.focus_past();
+    stage.scene.focus(Some(e), false);
+    stage.scene.focus(Some(b), false);
+    stage.scene.focus(None, false);
+    stage.scene.set_focus_past(before);
+    assert_eq!(tabs(&mut stage, 3, false), "bdf");
+}
+
 /// A menu or a dialog can delete what it was opened from.
 #[test]
 fn tab_goes_on_where_a_layer_was_opened() {

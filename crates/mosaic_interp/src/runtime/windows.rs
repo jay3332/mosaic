@@ -102,6 +102,8 @@ pub struct Look {
     pub dark: bool,
     /// Less motion is preferred.
     pub reduced_motion: bool,
+    /// More contrast is preferred. Terminals have colors of their own.
+    pub high_contrast: bool,
     /// Whether the layout runs from right to left. `None` leaves that to the language of the program that is shown.
     pub rtl: Option<bool>,
     /// The main pointer can be over something without pressing it, as a mouse can and a finger can't.
@@ -115,6 +117,7 @@ impl Default for Look {
         Self {
             dark: false,
             reduced_motion: false,
+            high_contrast: false,
             rtl: None,
             can_hover: true,
             text_size: 0,
@@ -164,8 +167,8 @@ impl Storage {
 }
 
 impl Runtime {
-    /// Starts the program: provides the services of the app and opens its windows, or one with a component if there is no `app`. A stop is in
-    /// [`stopped`](Self::stopped). In a terminal, there is only the first window.
+    /// Starts the program: provides the services of the app and opens its first window, or one with a component if there is no `app`. A stop is in
+    /// [`stopped`](Self::stopped). In a terminal, there is only this window.
     ///
     /// Windows have no size until the first [`Input::Resize`]; send that before the first frame.
     pub fn start(&mut self, comp: Option<CompId>, now: f64) {
@@ -191,7 +194,8 @@ impl Runtime {
         for (at, window) in app.windows.iter().enumerate().take(most) {
             let seat = self.seat_of(at);
             let size = seat.map_or(self.usual.size, |seat| seat.size);
-            let is_closed = seat.is_some_and(|seat| seat.is_closed);
+            // The others open when somebody asks for them. In a program for the command line the second is there for what it shows below the prompt.
+            let is_closed = seat.map_or(at > 0 && !app.is_command, |seat| seat.is_closed);
             let was_titled = seat.is_some_and(|seat| seat.is_titled);
             let sight = seat.map_or(Sight::FRONT, |seat| seat.sight);
             // Also when the program has stopped: each window has its number then.
@@ -222,6 +226,30 @@ impl Runtime {
         let window = self.new_window(self.usual.size, self.look, None);
         self.show_in(window, comp, &props);
         self.stopped.is_none().then_some(window)
+    }
+
+    /// Opens a window of the app that isn't open, after [`Platform::open_window`](crate::Platform::open_window). False if it is open, or nothing
+    /// can open any more. It has no size until the first [`Input::Resize`].
+    pub fn open_window(&mut self, window: u32) -> bool {
+        let program = self.program.clone();
+        let of_app = program.app.as_ref();
+        let Some(of_app) = of_app.and_then(|app| app.windows.get(window as usize)) else {
+            return false;
+        };
+        let is_closed = |at: usize| self.windows.get(at).map(|window| window.is_closed);
+        // Without the first one, the program has ended.
+        let is_over = self.stopped.is_some() || is_closed(0) != Some(false);
+        if is_over || is_closed(window as usize) != Some(true) {
+            return false;
+        }
+        self.enter();
+        self.new_window(self.usual.size, self.look, None);
+        let new = self.windows.pop().expect("it was made");
+        let place = &mut self.windows[window as usize];
+        *place = new;
+        place.of_app = Some(window as usize);
+        self.show_in(window, of_app.comp, &[]);
+        true
     }
 
     /// Makes what a new window shows, in a turn.
@@ -536,7 +564,8 @@ impl Runtime {
 
     /// The person prefers something else now, for all windows.
     pub fn set_look(&mut self, look: Look) {
-        let is_text_as_before = self.look.text_size == look.text_size;
+        let is_step_as_before =
+            (self.look.text_size, self.look.high_contrast) == (look.text_size, look.high_contrast);
         let rtl = self.is_right_to_left(look);
         // The language of the system can be another one now.
         let is_same = |window: &Window| window.around.rtl == rtl;
@@ -556,7 +585,7 @@ impl Runtime {
                 scene.set_reduced_motion(look.reduced_motion);
                 scene.set_can_hover(look.can_hover);
                 scene.set_rtl(rtl);
-                if was_dark != look.dark || !is_text_as_before {
+                if was_dark != look.dark || !is_step_as_before {
                     rt.show_theme(window)?;
                     rt.show_parts(window)?;
                     rt.theme_has_moved(window);
@@ -886,6 +915,9 @@ impl Runtime {
         act: &mut dyn FnMut(&mut Scene, &mut dyn Host, f64),
     ) -> Result<(), Trap> {
         self.leave_test()?;
+        if let Some(before_act) = &self.before_act {
+            before_act(window, &self.windows[window as usize].scene);
+        }
         let time = self.window_time(window);
         self.with_host(window, |scene, host| act(scene, host, time));
         self.run_until_idle()

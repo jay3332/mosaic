@@ -36,6 +36,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic icons <words>` | Finds icons by meaning |
 | `mosaic languages [language]` | What is missing in each language, or everything that a translator needs for one. `--add de` makes the file or adds what it lacks, `--tidy` takes out what isn't used. [More](languages.md#9-tools-and-tests) |
 | `mosaic explain <code>` | What a diagnostic means, with a wrong and a right example |
+| `mosaic share <file>` | Prints a link that has the whole file in it and opens it in the [playground](../../playground/README.md#programs-in-the-address). Nothing is sent anywhere |
 | `mosaic skills [--install <folder>]` | Guides for coding agents, for this version of the language. With a home folder, it also adds the server to the settings of programs that have no plugins, and asks before it changes a file that is there |
 | `mosaic approve` | Accepts a weakened spec or a changed picture. Asks a person at the terminal, and refuses without one |
 | `mosaic lsp`, `mosaic mcp` | Servers for editors and agents |
@@ -113,7 +114,9 @@ also updated colors 1.2.0 to 1.3.0 from https://github.com/ana/colors
 
 ### Packages by name
 
-There is no server for packages. The list is a repository, `github.com/jay3332/mosaic-packages`, with one small file for each package, `packages/charts.toml`: `about`, a sentence of at most 200 letters, `git`, the address, and perhaps `words` that somebody may look for. `[withdrawn]` has versions that nobody should choose any more, each with the reason: `"2.0.1" = "loses data"`. A package gets into it with a pull request. `mosaic search` fetches it at most once in ten minutes, and uses the last one without a network. A package is found if all words are there: in its name, in its `words`, or at the begin of a word of what it says.
+There is no server for packages. The list is a repository, `github.com/jay3332/mosaic-packages`, with one small file for each package, `packages/charts.toml`: `about`, a sentence of at most 200 letters, `git`, the address, and perhaps `words` that somebody may look for. `[withdrawn]` has versions that nobody should choose any more, each with the reason: `"2.0.1" = "loses data"`. `packages/charts.license` beside it can have a short name such as `MIT OR Apache-2.0`: a key in the first file would make older versions of `mosaic` refuse the package. A package gets into it with a pull request. `mosaic search` fetches it at most once in ten minutes, and uses the last one without a network. A package is found if all words are there: in its name, in its `words`, or at the begin of a word of what it says.
+
+The page [Packages](https://jay3332.github.io/mosaic/packages) of the site has the same list and the same search. It is read with `mosaic search --json` when the site is built, so nobody who looks at the page asks another server, and the page says from which day it is.
 
 `mosaic add charts` takes the address from the list and writes it into `mosaic.toml`. After that, nothing reads the list again. So whoever changes the list can lead new users to another repository, but can't change a program that is there.
 
@@ -127,7 +130,7 @@ A design. Built is only what the last table says so of, and [the files](#the-fil
 
 | File | What it has | Changes |
 | --- | --- | --- |
-| `/list.json` | For each package: name, `about`, `words`, the address of its repository and the newest version. For `mosaic search` and the site | With each release |
+| `/list.json` | For each package: name, `about`, `words`, `license`, the address of its repository and the newest version. For `mosaic search` and the site | With each release |
 | `/charts/versions.json` | The address of the repository, and for each version: its number, the `hash` of its files, the size and SHA-256 of the archive, its dependencies, the tag and commit that it comes from, the day, and perhaps why it was withdrawn | Only grows, and a version can be withdrawn |
 | `/charts/2.1.0.tar.gz` | The [files of the version](../../spec/src/chapters/07-declarations.typ), with the same limits: 20,000 files, 256 MB, no links | Never |
 | `/state.json` | A number that grows with every change, the day, the SHA-256 of `list.json` and of every `versions.json`, and a signature | With each change |
@@ -201,7 +204,7 @@ What strangers could try:
 | | |
 | --- | --- |
 | Paths in an archive with `..`, absolute ones, links, hidden files, two that are one file on some system | The archive is refused, as with everything else that the command wouldn't write. Its files come in the order of their paths, so none is there twice |
-| Too much | An archive has at most the size in `versions.json`, and unpacked at most what a version can have. The JSON files have at most 16 MB. A server that says next to nothing is given up after 30 seconds, and a file may take a minute and a second more for each 50 kB of its limit, up to 15 minutes |
+| Too much | What counts is the unpacked size, also of a JSON file that the server sends packed. An archive has at most the size in `versions.json`, and unpacked at most what a version can have. The JSON files have at most 16 MB. A server that says next to nothing is given up after 30 seconds, and a file may take a minute and a second more for each 50 kB of its limit, up to 15 minutes |
 | Half a file, or another one | Each JSON file has to have the hash in `state.json`, each archive the one in `versions.json`, and its files the `hash` there and in `mosaic.lock` |
 | A server that leads elsewhere | Isn't followed. The message says where it leads |
 | `http://` | Only for a server on the same computer, for tests |
@@ -386,13 +389,18 @@ Dot: 1 proved
 | for a person | There is a question with the places that it is about |
 | not applicable | The program has nothing like it: without a picture, nobody has to describe one |
 
-The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, with text at 200% at both widths, and with more space between lines and letters. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
+The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, with text at 200% at both widths, and with more space between lines, letters, words and paragraphs. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. In light and dark it puts the pointer on one field, checkbox, radio button and switch of each kind, and asks whether its edge can still be seen (1.4.11). A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
 
-Five of these find what is certain, and the question stays for the rest:
+All tests are in one program, and each runs once: the audit goes back to its end after each look, and only runs it again if something is different then. Several threads look at several states. What is found, and in which order, doesn't depend on them. A drawing with `pixel` that would take too many steps isn't painted, so nothing is said about texts on it, and the way through a program that computes in every frame ends after a number of steps. The answer lists both under what wasn't tried.
 
-- **More space (1.4.12).** All texts get lines of 1.5 times their size and 0.12 times their size between letters. It is a finding if something is cut off, or lies on something else, that isn't without this. The space between words and paragraphs isn't tried yet, because no view can set it.
-- **What appears (1.4.13).** The pointer goes to each view that listens to `hover`, has a tooltip or looks different under it, and the focus to where Tab went. If something appears, it has to stay while the pointer goes onto it. If it covers something, Escape has to close it, unless it says what is wrong with something that was entered.
-- **Wrong fields (3.3.1).** A field whose border has `color.text_danger` is a finding if no text could say why: none near it, none in this color and none with its name.
+Some of these answer the criterion. The others find what is certain, and the question stays for the places that no state has shown to be as they should:
+
+- **More space (1.4.12).** All texts get lines of 1.5 times their size, 0.12 times their size between letters and 0.16 times between words. Below each text of several lines that something follows in a column, there is twice its size. It is a finding if something is cut off, or lies on something else, that isn't without this. That answers the criterion, so nobody is asked.
+- **What appears (1.4.13).** The pointer goes to each view that listens to `hover`, has a tooltip or looks different under it, and the focus to where Tab went. If something appears, it has to stay while the pointer goes onto it. If it covers something, Escape has to close it, unless it says what is wrong with something that was entered. A layer has to be there still after 5 seconds without a touch. Nobody is asked about a `Tooltip`, a `Popover` or a `Layer` that was seen to do all that, or that is open without the pointer and the focus.
+- **Wrong fields (3.3.1).** A field whose border has `color.text_danger` is a finding if no text could say why: none near it, none in this color and none with its name. Nobody is asked about one that was seen with words in this color next to it.
+- **Flashes (2.3.1).** At its end, each state goes on for a second and a half in 90 small pictures. It is a finding if more than a quarter of an area of 341 by 256 px gets bright and dark, or red and not red, more than three times in a second, by the limits of WCAG. That answers the criterion for `Canvas` and `frame`. A film is still a question, because the system paints it.
+- **Messages that nobody hears (4.1.3).** While a test runs, the audit compares the texts before each thing that the test does with those from the time before. It is a finding if only texts have come, one has `color.text_danger` or `color.text_success`, and it isn't `live`, the `hint` of something, or in what has the focus. One in a control, a row or an entry of a list may be anything, so it counts for nothing.
+- **What roles promise (1.3.1, 2.5.3, 4.1.2).** It is a finding if something that can be used is in a `.list`, a `.tab_list` or a `.table` and is no entry, tab or row of it, if a slider has no value, and if a label has none of the few words that are written on its button.
 - **What scrolls sideways (4.1.2).** On pages, Tab goes to a `Scroll` with `axis: .horizontal` that has more in it than can be seen and nothing that takes the focus. It is a finding if it has no `label` and isn't around one thing that has one, such as a `Table`. With `focusable: false` it is no stop.
 - **Large text in a narrow window (1.4.4).** 320 px with text at 200% counts for programs that run on phones, where nothing else makes text larger. The W3C doesn't ask for both at once where the window can be wider, so for others it is advice.
 

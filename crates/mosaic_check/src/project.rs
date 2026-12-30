@@ -466,6 +466,12 @@ impl Project {
         })
     }
 
+    /// Where a program finds what a file of the library declares with this name. Another file can have something else with the same one.
+    pub fn home(&self, name: &str, file: FileId) -> Option<Home> {
+        let path = self.is_std(file).then(|| self.module_path(file))?;
+        home_of(&path, name)
+    }
+
     /// The path of a file as a module in its package: `cards.track_row`.
     pub(crate) fn module_path(&self, file: FileId) -> String {
         let path = &self.files[FileIx(file.0)].path;

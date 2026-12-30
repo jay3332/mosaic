@@ -7,7 +7,7 @@ use super::facts::Facts;
 use super::value::{Value, from_expr, is_constant};
 use crate::{
     Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, ContextId,
-    Expr, ExprKind, Func, FuncBody, FuncId, Program, Provided, Ty, View,
+    Expr, ExprKind, Func, FuncBody, FuncId, Program, Provided, ServiceId, Ty, View,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -443,6 +443,94 @@ pub(super) fn remove_unused(program: &mut Program, facts: &Facts) {
         next: 0,
     };
     write::walk_program(&mut rename, program);
+}
+
+/// Takes computed values out of services that nobody reads there, so that [`remove_unused`] can take out what only they needed: a program that never shows
+/// `player.picture` has nothing that makes pictures.
+pub(super) fn leave_unread(program: &mut Program) {
+    let read_elsewhere = read_elsewhere(program, &service_types(program));
+    let mut read = ReadOf::default();
+    read::walk_program(&mut read, program);
+    // State that nobody reads may still have to tell others that something has changed.
+    let mut stays: IndexVec<ServiceId, Vec<bool>> = (program.services.iter())
+        .map(|of| vec![false; of.cells.len()])
+        .collect();
+    for (service, n) in read.0 {
+        stays[service][n as usize] = true;
+    }
+    for (id, comp) in program.comps.iter_enumerated() {
+        if let Some(of) = &comp.implements {
+            for (stays, cell) in stays[of.service].iter_mut().zip(&of.cells) {
+                *stays |= read_elsewhere[id].contains(cell.index())
+                    || !matches!(comp.cells[*cell].kind, CellKind::Computed(_));
+            }
+        }
+    }
+    if stays.iter().flatten().all(|stays| *stays) {
+        return;
+    }
+    let numbers: IndexVec<ServiceId, Vec<u32>> = (stays.iter())
+        .map(|stays| {
+            let mut next = 0;
+            let number = |stays: &bool| {
+                next += u32::from(*stays);
+                next.saturating_sub(1)
+            };
+            stays.iter().map(number).collect()
+        })
+        .collect();
+    for (service, stays) in program.services.iter_mut().zip(&stays) {
+        let mut stays = stays.iter();
+        service.cells.retain(|_| *stays.next().expect("one each"));
+    }
+    for comp in program.comps.iter_mut() {
+        if let Some(of) = &mut comp.implements {
+            let mut stays = stays[of.service].iter();
+            of.cells.retain(|_| *stays.next().expect("one each"));
+        }
+    }
+    write::walk_program(&mut Renumber(&numbers), program);
+}
+
+/// Which values of services components and other code read.
+#[derive(Default)]
+struct ReadOf(Vec<(ServiceId, u32)>);
+
+impl Visitor for ReadOf {
+    fn component(&mut self, comp: &Component) {
+        self.0
+            .extend(comp.cells.iter().filter_map(|cell| match cell.kind {
+                CellKind::Service(service, n) => Some((service, n)),
+                _ => None,
+            }));
+        read::walk_component(self, comp);
+    }
+    fn expr(&mut self, e: &Expr) {
+        if let ExprKind::ServiceCell(service, n) = e.kind {
+            self.0.push((service, n));
+        }
+        read::walk_expr(self, e);
+    }
+}
+
+/// Gives the values of services their new numbers.
+struct Renumber<'a>(&'a IndexVec<ServiceId, Vec<u32>>);
+
+impl VisitorMut for Renumber<'_> {
+    fn component(&mut self, comp: &mut Component) {
+        for cell in comp.cells.iter_mut() {
+            if let CellKind::Service(service, n) = &mut cell.kind {
+                *n = self.0[*service][*n as usize];
+            }
+        }
+        write::walk_component(self, comp);
+    }
+    fn expr(&mut self, e: &mut Expr) {
+        if let ExprKind::ServiceCell(service, n) = &mut e.kind {
+            *n = self.0[*service][*n as usize];
+        }
+        write::walk_expr(self, e);
+    }
 }
 
 /// For every type, which component its values are instances of, if they are services.

@@ -1,6 +1,6 @@
 # Parts of a page: web components and React components
 
-**A design of December 2026. Nothing is built.** The specification says in [Exporting](../../spec/src/chapters/18-interop.typ) that a component of Mosaic can be a web component and a React component. `mosaic build --lib --target web` refuses that today, and a program shows [a small page in a frame](../guide/into-react.md) instead. This document says how to build it. It was worked out from the code, the specification and the sources at the end, without a trial in a browser.
+**A design of December 2026. [Step 1](#8-steps) is built, the others aren't.** The specification says in [Exporting](../../spec/src/chapters/18-interop.typ) that a component of Mosaic can be a web component and a React component. `mosaic build --lib --target web` makes elements for any page, and refuses what comes with later steps, for which a program shows [a small page in a frame](../guide/into-react.md) instead. This document says how the rest is to be built. It was worked out from the code, the specification and the sources at the end. Where step 1 has shown something else, it is corrected.
 
 A *part* here is one instance of an exported component inside of a page that somebody else has made. The *page* is everything around it. A *bundle* is what one build makes: all exported components of one package, with one runtime.
 
@@ -72,7 +72,7 @@ React 19 can use the element without this file: it sets fields that the element 
 |---|---|
 | Names | Those of the specification: `TrackRow` is `<track-row>`, `is_new` is the field `isNew` and the attribute `is-new`, `play_all` is the event `play-all` and `onPlayAll`. A name with one word gets that of the package: `<books-review>` |
 | First values | Attributes, fields that were set before the script was there, and `props` of React. The instance is made when all properties without a default have a value. Until then the element is empty; with `--develop` the console says what is missing |
-| `undefined`, `null` | `undefined` is "not given", so the default holds. `null` is `none` for a property `T?`, and wrong for others |
+| `undefined`, `null` | `undefined` is "not given", so the default holds. A property without a default keeps its value while the part is shown, and a `bool` without one is `false`, because an attribute that isn't there says no. `null` is `none` for a property `T?`, and wrong for others. A default that the component works out itself, such as `books.count + 1`, reads as `undefined` |
 | Children | A property `children: View` or `View?` is the default slot. The children stay nodes of the page: React goes on with them, and their events and styles are those of the page. A property `footer: View` is the slot `footer`, and in React a property that takes nodes |
 | `ref` | Gives the element: its fields, its events, and `focus()`, which goes to the first view inside that takes it |
 | `className`, `style`, `slot` | Belong to the element: they say where it is and how wide. They can't reach inside |
@@ -86,8 +86,9 @@ React 19 can use the element without this file: it sets fields that the element 
 | `export.type` | ``the property `draw` of `Chart` can't cross to JavaScript: it is a function`` |
 | `export.name` | ``two exports are called `<track-row>` `` |
 | `export.name` | ``the property `id` of `Review` can't have this name in a web component: every element has an `id`. `` with the hint to call it, for example, `review_id` |
-| `program.unsupported` | ``parts of other pages can't have this yet: a `Dialog` ``, for what a later step brings |
-| usage | ``nothing in `books` is exported``, and `--target web` together with `--max-script` until that counts bundles |
+| `program.unsupported` | ``parts of other pages can't have this yet: `Layer` ``, for what a later step brings, with a note that names what to take instead |
+| `export.name` | ``the property `title` of `Review` has to be a `string` in a web component`` |
+| usage | `` `books` exports no component that a page can use``, fonts of the package until step 4, and `--target web` together with `--max-script` until that counts bundles |
 
 Names that are refused are those of `Element`, `Node` and `EventTarget`, and of `HTMLElement` except `title`. In `examples` and the controls of the library, 16 properties are called `id`, 6 `style`, 5 `part` and 1 `hidden`, but 42 `title`, so `title` has to work. Its field replaces the one of the browser. Written as an attribute, it also makes the tooltip of the browser, which the guide has to say. In React this can't happen, because the values are never attributes. An event `error` is refused too: [section 6](#6-the-life-of-an-instance) needs it.
 
@@ -146,7 +147,7 @@ Values cross as for `extern js`: the table in [Values across the border](../../s
 - **Slots.** Children of the page inherit from the slot, so they would get `white-space: pre-wrap` of Mosaic. The slot sets `white-space`, `text-align`, `overflow-wrap`, `cursor` and `user-select` back to what the browser has. Font and color stay those of Mosaic: a text on a dark card has to be light.
 - **One sheet for all.** `new CSSStyleSheet()` is made once and put into `adoptedStyleSheets` of each root ([Chrome 73, Firefox 101, Safari 16.4](https://web.dev/articles/constructable-stylesheets)). The styles are a text in `index.js`.
 - **Fonts.** `@font-face` in shadow roots is not reliable ([interop](https://wiki.csswg.org/spec/css-scoping)). The bundle adds its fonts with `document.fonts.add(new FontFace(…))`, under names that begin with that of the package.
-- **Dark mode.** Dark text on a dark page is the worst that can happen here. A part doesn't ask the system, as a window does, but the page: `color-scheme` as it is computed for the element. `dark` is dark, `light dark` follows the system, everything else is light. The runtime sets `data-dark` on `m-body`, for which `sets_dark` in `css/theme.rs` writes the rules already. Attributes `theme="dark"` and `theme="light"` win, for pages that don't use `color-scheme`. The ground of a part is transparent, unlike that of a window.
+- **Dark mode.** Dark text on a dark page is the worst that can happen here. A part doesn't ask the system, as a window does, but the page: `color-scheme` as it is computed for the element. `dark` is dark, `light dark` follows the system, everything else is light. A page can also say it with `<meta name="color-scheme">`. Then the computed value is `normal` in all engines, so the runtime reads the tag as well. The runtime sets `data-dark` on `m-body`, for which `sets_dark` in `css/theme.rs` writes the rules already. Attributes `theme="dark"` and `theme="light"` win, for pages that don't use `color-scheme`. The ground of a part is transparent, unlike that of a window.
 - **Focus.** `document.activeElement` is the element, and the view inside is `shadowRoot.activeElement`. `delegatesFocus` isn't used: a click on any text would give the focus to the first field. The class has its own `focus()`.
 - **Labels.** A `<label for>` or `aria-labelledby` of the page can't reach a view inside. A field in Mosaic has a `label` of its own. [Reference targets](https://groups.google.com/a/chromium.org/g/blink-dev/c/eBx3sXIfJnw) are meant for this. Chromium intended to ship them in 2026, and I found no proof that any browser has.
 - **Forms.** `FormData` and `form.submit()` don't see fields in a shadow root. A component with a property `value` and an event `change` becomes a field itself: `static formAssociated = true` and `setFormValue`, in [all browsers since March 2023](https://developer.mozilla.org/docs/Web/API/ElementInternals/setFormValue). It has a `name`, takes part in `reset` and is disabled by a `<fieldset>`. That is step 5.
@@ -163,35 +164,47 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | The end of a press outside | `onPointerMove`, `onPointerUp`, `onPointerCancel` | **Shared**, on the document, only for events that went through no root of the bundle. Otherwise a button stays pressed |
 | `e.target` after the event | `p._from.target` in `event.js` | **Changed**: the browser replaces it by the element or by `null` when the event is over, so the press keeps its own |
 | Which view has the focus | `focusing` in `focus.js`; `document.activeElement` in 20 places | **Shared**, since a page has one focus. `activeHere()` goes into the roots of the bundle and gives `document.body` if none has it, which the code takes for "no focus" already |
-| `focus.back`, and the focus after a layer | `focusBack`, `openLayer` | **Shared.** A layer also remembers the element of the page that had the focus, such as the button in React that opened it |
+| `focus.back`, and the focus after a layer | `focusBack`, `openLayer` | **Shared.** Both also go to the view of the page that had the focus, such as the button in React that opened a dialog. A layer that goes away leaves the focus alone if somebody has moved it to the page meanwhile |
 | `focus.to(id)`, Tab in groups | `focusTo`, `prepareTab` | **Per instance**: looks in the root |
 | Layers | `layers`, `orderLayers` | **Shared** list. `popover` is above everything from inside of a shadow root too, so `placeLayer` stays |
-| Modal layers | `addWall` puts a wall into `document.body`, `keepInside` | The wall goes into the root. While one is open, `focusin` is heard on the document as well, and the page behind it doesn't scroll |
-| A click outside of a layer | `onPointed`, `onClickOutside` | **Shared**, on the document, with `e.composedPath()[0]` in place of `e.target` |
-| Live regions | `announce` in `env.js`, `id="say-polite"` in `document.body` | **Per instance**: in the root, where the class `away` exists. In the page, a modal `<dialog>` of the page would silence it |
-| Ruler | `makeRuler`, `layText` | **Shared**: it moves into the root of any instance that is there |
+| Modal layers | `addWall` puts a wall into `document.body`, `keepInside` | The wall goes into the root. `focusin` is heard on the window as well: what is behind can't have the focus, and what the page shows above it can, such as a dialog of its own. The page doesn't scroll behind it: a sheet in `document.adoptedStyleSheets` says `overflow: hidden` for `<html>`, which goes together with other packages and with styles of the page |
+| A click outside of a layer | `onPointed`, `onClickOutside` | **Shared**, on the window before all others, with `e.composedPath()[0]` in place of `e.target`. While a layer is modal, a press on something of the page is in front of it, and closes nothing |
+| Escape | `defaultKey` | Heard on the window before all others while a layer is open, wherever the focus is: the layer in front gets it, and the page hears nothing. If something of the page or of another package is above the layer, it isn't for us |
+| `hover_only` | `onHint` | **Shared.** A tooltip lies over the page, which has the events of the pointer there, so the window hears those too, as long as there is one. A focus that the page gives with `focus()` shows none |
+| What happens in a layer | `chain` ends at the layer | Presses, the wheel and keys without Control stay in the root, also those on the wall. So a card of the page that can be clicked isn't clicked by a dialog that a part in it shows. A press beside a layer that isn't modal closes it and is one on the page all the same, as in a page of Mosaic |
+| Live regions, `window.announce` | `announce` and `sayText` in `env.js`, in `document.body` | **Per instance**: both in the root of the view that it is about, or else where the focus is, or in an element that is seen. In the page, a modal `<dialog>` of the page would silence it. What an element has when it opens isn't said |
+| Ruler | `makeRuler`, `layText` | **Shared**, in a root of its own: `<m-ruler>` beside `<body>`, while an element is shown. An element with a component can be hidden, as in a tab that isn't chosen, and then nothing in it has a size. Answers are kept, so wrong ones would stay |
 | Size of the window, `reduced_motion`, `can_hover` | `around` in `env.js` | **Shared**, unchanged. `window` is the window around everything, by the specification |
 | `dark`, `direction`, theme for code | `around`, `ownTheme`, `isDark` reads `<html>` | **Per instance**, through the scope, as `sightOf` does it for windows of tests |
 | Language | `localeHere`, `startPage` sets `lang` and `dir` of `<html>` | The nearest `lang` around the element, or else that of the browser. `lang` and `dir` are set on `m-body` |
 | Title, `page(…)` | `sayTitle`, `titles` | **Off.** The build notes it |
 | Router, history, links | `router.js` | **Off**: a link is a link of the page. See [section 7](#7-services) |
-| Scrolling | `scrollerOf`, `scrollingElement`, `turned` | Go on through the edge of the root, so that a lazy list finds the box of the page that scrolls |
-| Shortcuts and keys | `onKeyDown`, `onScrollKey` | **Per instance**, only while the focus is inside. A key that types into a field doesn't leave the root: shortcuts of pages look at `e.target`, and would run while somebody writes |
+| Scrolling | `scrollerOf`, `scrollingElement`, `turned` | A lazy list looks through the edge of the root for what scrolls it. In a page, many a view has `overflow: auto` and never scrolls, so the list is very high for a moment, and the first view that scrolls then is the one. The page keeps its `overflow-anchor`, and `scroll-behavior: smooth` has no say when the list is put right. `turned` goes on through the edge as well, so a position in a view is right where the page scales the element |
+| Shortcuts and keys | `onKeyDown`, `onScrollKey` | **Per instance**, only while the focus is inside. A key that types into a field doesn't leave the root: shortcuts of pages look at `e.target`, and would run while somebody writes. The keys of a `command`, and what is pasted, are heard there too, and only the commands of the instance with the focus are asked |
+| `selectionchange` of a field | `onSelect` | **Shared**: heard on each root, and on the document, which older browsers tell instead |
+| Full screen | `fillScreen`, `window.full_screen` | **Refused**: it would be the page around that fills the screen |
 | `shared` | `shareView` in `motion.js` | **Per instance**: two instances have the same names and would fly into each other |
-| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the name of the package in front of each key |
+| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the name of the package in front of each key. `files` is refused until it has one |
 | Canvases | `document.querySelectorAll('canvas')` | All roots of the bundle |
 | `pixel` over what is behind | `effect.js` walks over the document | **Refused.** It would have to paint a page that it doesn't know |
 | A stop | `now._busy`, `atStop` | **Shared**: see [section 6](#6-the-life-of-an-instance) |
 
-**How this is written without a cost for pages.** Of the 64 bits for parts of the runtime in `runtime.rs`, 61 are used, so there is one new one, `GUEST`. Lines that only a part needs end in `//?GUEST` and are in a new module `part.js` or beside the others. For words in the middle of lines, `with_parts` gets a short table, and applies it only with `GUEST`:
+**How this is written without a cost for pages.** The parts of the runtime have bits of a `u128` in `runtime.rs`, and `GUEST` is one of them. Lines that only a part needs end in `//?GUEST` and are in a new module `part.js` or beside the others. For words in the middle of lines, `with_parts` gets a short table, and applies it only with `GUEST`:
 
 | In the sources | In a part |
 |---|---|
 | `document.activeElement` | `activeHere()` |
 | `document.querySelectorAll(` | `everywhere(` |
-| `document.elementFromPoint` | `atPoint` |
-| `document.body.append(` | `append(homeOf(el), ` |
+| `document.addEventListener(type, ` | `hear(type, `, which listens on each root |
+| `e.relatedTarget` | `goesTo(e)`: nothing, if the pointer or the focus leaves the root |
 | `p._from.target` | `p._target` |
+| `document.dir ===`, `_dark: isDark()` | what the bundle knows about its language and the page |
+| `document.elementFromPoint(` | `atPoint(`: nothing, if it isn't in a root |
+| `document.addEventListener('pointer`, `new MutationObserver(ask).observe(document, ` | `hear('pointer`, `watchRoots(ask, `, for a mouse under which views move |
+| `document.body.append(wall)` | `appendWall(el, wall)`, into the root. A new layer isn't there yet, so `openLayer` does it again |
+| `document.body.append(box)` for the ruler | `appendRuler(box)`, into `<m-ruler>` |
+| `focusables([el])[0] === el` | also a view of the page, for `focus.back` |
+| `document.documentElement` for the size of the window | `seenBox()`: without a `<!doctype>`, `<body>` has it |
 
 `names.js` and `build.mjs` need the same table for the tests of the runtime, as they have the same list of parts today.
 
@@ -208,7 +221,7 @@ Measured with `mosaic build` of today for small programs, the script and the pag
 | All three | 31.6 kB | 13.1 kB | 13.5 kB | 3.5 kB |
 
 - **What a part adds**: the class for the elements, checks, and listeners for each root. A draft of 56 long lines, written for this document and never run, adds 1.3 kB packed to `Review`. With steps 2 to 4, I expect about 2 kB. `react.js` is about 0.5 kB, and one line more for each component.
-- **So** `Review` alone is about 8 kB packed with its styles, and a bundle of all three about 18 kB. For comparison, Vue names [about 16 kB](https://vuejs.org/guide/extras/web-components.html) for its runtime alone.
+- **So** I expected about 8 kB packed for `Review` alone with its styles, and about 18 kB for a bundle of all three. With step 1, `Review` is 5.7 kB packed, and 11.9 kB before. For comparison, Vue names [about 16 kB](https://vuejs.org/guide/extras/web-components.html) for its runtime alone.
 - **Several exports in one bundle** share the runtime: the three programs are 17.6 kB apart and 13.1 kB together. A bundle has every component in it, because `index.js` defines all. Whoever wants less exports less.
 - **Two bundles** are two programs, each with its runtime. They share nothing, so versions can't get in each other's way. A layer of one doesn't know those of the other: whichever opened last is in front, and a click in one counts as outside of the other.
 - **Two versions of the same package** want the same name for an element, and the browser throws at the second. The bundle looks first, keeps the one that is there, and warns with both versions in the console. [Registries for a root](https://developer.chrome.com/blog/scoped-registries) solve this in Chrome 146 and Safari 26, but not in Firefox yet. Until then, `[lib.web] prefix = "shop"` in `mosaic.toml` gives other names.
@@ -224,11 +237,11 @@ created ─ all values there and connected ─▶ shown ─ disconnected, and no
 
 - **Put in.** `connectedCallback` takes over fields that were set before the class was there, and makes the instance in one turn, if nothing is missing. So it is there before the browser paints.
 - **Changed.** A setter checks at once. The new values are given together in a microtask, as one cause: `o._p(…)`. If a turn is running, because the page answers an event, they are given right after it.
-- **Moved.** Browsers call `disconnectedCallback` and then `connectedCallback`. The end waits for a microtask and looks whether the element is connected again, as Vue does. So state and tasks survive when React changes the order of a list. The focus and what is scrolled are lost, as in every element that moves, and the browser closes open layers, so the runtime shows them again (step 3). An empty `connectedMoveCallback` keeps everything for `moveBefore`, which [Chrome 133 and Firefox 144](https://caniuse.com/wf-move-before) have, and Safari not.
+- **Moved.** Browsers call `disconnectedCallback` and then `connectedCallback`. The end waits for a microtask and looks whether the element is connected again, as Vue does. So state and tasks survive when React changes the order of a list. The focus and what is scrolled are lost, as in every element that moves, and the browser closes open layers, so the runtime shows them again (`showMoved`). An empty `connectedMoveCallback` keeps everything for `moveBefore`, which [Chrome 133 and Firefox 144](https://caniuse.com/wf-move-before) have, and Safari not.
 - **Taken out.** `kill(o)` in a turn, without exit transitions: tasks are cancelled, `disappear` runs, timers and `fetch` end, layers close, and the last listener of the document goes with the last instance. The values stay in the element. Put in again, it is a new instance with these values and a fresh `state`. The specification says that already; only the microtask has to be added to it.
 - **Strict mode** of React runs each effect [once more with its cleanup](https://react.dev/reference/react/StrictMode), but doesn't take the element out of the page. So Mosaic sees nothing of it, if `react.js` keeps two rules: its effects only set values and listeners, and never make or end an instance.
 - **`<Activity>` and `Suspense`** hide with `display: none`. The element stays, and so do its tasks, as [React says](https://react.dev/reference/react/Activity) of all DOM. A component that shouldn't go on gets a property for that.
-- **A stop** (`panic`, a wrong index) ends the whole bundle: `now._busy` stays set, and all of its parts keep the last picture. The page goes on. Each element of the bundle gets an event `error` with code and message, so that a page can put something else there. `on stop` of the `app` works as today.
+- **A stop** (`panic`, a wrong index) ends the whole bundle: `now._busy` stays set, and all of its parts keep the last picture, without the layers, which nobody could close. The page goes on. Each element of the bundle gets an event `error` with code and message, so that a page can put something else there. `on stop` of the `app` works as today.
 
 **Text that is typed.** `onInput` in `field.js` undoes what the program hasn't taken when the handler returns. If the value goes through React, it comes back later: React gives updates from events with unknown names [the usual priority](https://github.com/facebook/react/blob/main/packages/react-dom-bindings/src/events/ReactDOMEventListener.js), not that of typing. The field would show the old text for a moment, and could lose a key. So for events that come from typing, `react.js` calls the handler in [`flushSync`](https://react.dev/reference/react-dom/flushSync). The new value is there in the same turn then, before anything is undone. That belongs to step 5. Until then, the guide says to keep the text in a `state`, and to tell the page.
 
@@ -240,7 +253,9 @@ The services of a bundle are made once, when the first part needs them, and belo
 |---|---|
 | `clock`, `random`, `clipboard`, `share`, `notifications`, `system`, `log`, `toasts` | work as in a page |
 | `http` | works. An address that begins with `/` is one of the page. Routes of the `app` that are files aren't there |
-| `storage`, `files` | work, with the name of the package before each key |
+| `storage` | works, with the name of the package before each key |
+| `files` | refused in step 1. It needs the same name in front of each path |
+| `player`, `sounds`, `microphone`, `camera`, `speech` | work. They belong to the program, which goes on without an element, so they rest while no element is in the page that uses them: a player is paused, the rest ends. The keys for media are given back too |
 | `focus`, `window` | work. `window.close()` does nothing |
 | `router` | not without one from outside: ``export.service`: `Shelf` uses `router`, and a part has no address of its own`` |
 
@@ -266,9 +281,9 @@ Lines are estimates from the size of similar code, with tests apart.
 
 | Step | What somebody has then | Code | Tests |
 |---|---|---:|---:|
-| 1 | An element with values and events in any page, also in React 19, Vue and Svelte | 900 lines Rust, 220 JavaScript | 500 |
+| 1, built | An element with values and events in any page, also in React 19, Vue and Svelte | 1,250 lines Rust, 225 JavaScript | 900 |
 | 2 | `books/react` with types, children and slots | 450 Rust, 60 JavaScript | 300 |
-| 3 | Dialogs, menus, tooltips, `focus.back`, messages, `Font.measure`, lazy lists | 100 Rust, 150 JavaScript | 400 |
+| 3, built | Dialogs, menus, tooltips, `focus.back`, messages, `Font.measure`, lazy lists | 100 Rust, 150 JavaScript | 400 |
 | 4 | Dark and light, themes, direction and language of each part; pictures and fonts | 350 Rust, 120 JavaScript | 300 |
 | 5 | Fields in forms of the page, and text that belongs to React | 100 Rust, 90 JavaScript | 200 |
 | 6 | `provide` for `http`, `storage` and `router` | 250 Rust, 80 JavaScript | 200 |
@@ -276,16 +291,17 @@ Lines are estimates from the size of similar code, with tests apart.
 
 **Step 1, the element.**
 
-- `output.rs`: `Entry::Parts(Vec<CompId>)`, `Options::release` without `prerender` for it. `generated` calls a new `Gen::parts` in `code/view/start.rs` beside `Gen::app`: for each component a `define(tag, maker, properties, events)`, with the defaults by `props_outside`. `outermost` in `plan/search.rs` gives the exported components.
-- `code/externs.rs`: `taker` for the properties and `give` for events, which are private today. No proof may trust a property that comes from outside. `keep` in `mosaic_c/src/exports.rs` does this for functions; for components, `Proofs` and `opt` have to be asked with `MonoOptions { exported: true, … }`.
-- `runtime/src/part.js`, `GUEST`, the table of words, and `css/finish.rs`, `css/selector.rs` for `m-body` and `.root`.
-- `mosaic_tools`: `build/web_library.rs` beside `library.rs`, called by `as_library` for `web`. `exports` of `mosaic_check` finds the components, as for C. Names are checked there.
-- Dark follows `color-scheme` of `<html>`, once for the bundle. Everything of steps 3 to 6 is refused.
-- *Tests:* `runtime/tests/part.page.js` for the life of an element: values before the class, moved, taken out, a wrong value, two instances, a press that ends outside, a page with hostile styles (`* { all: unset }`, `button { color: red }`, `--n: 7`). Golden files for the script and the sheet in `mosaic_js/tests/golden`. `tests/browser/run.mjs` opens a page with parts in Chromium, Firefox and WebKit, whose names `pages.yml` has already. `leak.page.js` puts in and takes out a thousand times.
+- `src/parts.rs`: `Parts::of` takes the program after `mono` and the paths of the exported components. It finds all names, says what can't cross, and writes `index.d.ts`. `Entry::Parts(Parts)` makes `index.js` without a page.
+- `code/view/guest.rs`: `Gen::elements` writes `startParts({ … })` and for each component a `define(tag, make, usual, properties, events)`. `taker` and `give` of `externs.rs` make the code for the values, `props_outside` that for the defaults.
+- **No proof trusts a property.** `MonoOptions::roots` marks the components as exported, which `opt` and `proofs` take for "any value of its type". In the generator, `Entry::open` names them: their properties can change at any time (`Facts`), and a default that reads others is always computed (`follow_defaults`), because a page can give a property and take it back.
+- `runtime/src/part.js`, `GUEST`, the table of words, and `Options::is_part` in `css/mod.rs` for `m-body` and `.root`.
+- `mosaic_tools`: `build/web_library.rs` beside `library.rs`, called by `as_library` for `web`.
+- Dark follows `color-scheme` of `<html>`, once for the bundle. Everything of steps 3 to 6 is refused: `LATER` in `guest.rs` has a line for each thing, with the functions of the runtime that programs only ask for because of it. Its test reads the runtime and asks about each function that touches the page and isn't known yet.
+- *Tests:* `runtime/tests/part.page.js` for the life of an element, presses, the focus and keys, dark, a stop, and a thousand parts that come and go. `tests/parts.rs` for a whole package from the program to the browser: every type in and out, a hostile page (`* { all: unset }`, `button { color: red }`, `--n: 7`) in which it has to look the same as in a plain one, an index that comes from a property, and each refusal with its place.
 
 **Step 2, React.** `react.js` and both `.d.ts` files are texts from one list of properties and events. `<slot>` is a new form of the view `children` of an outermost component in `code/view/plan`. If the program shows `children` in a `for`, the build refuses it, because a slot shows its nodes only once. Exported functions become typed exports of `index.js` through `Entry::Functions`, nearly for free. *Tests:* `embedded.py react` builds the guide with Vite today; it gets the same component as a part, in strict mode, with children that change, a list in a new order and `tsc --noEmit` over a file with right and wrong uses. The guide then begins with the part and keeps the frame as the second way.
 
-**Step 3, what leaves the root.** The rows about layers, focus, live regions, ruler and scrolling in section 4. *Tests:* `layer.page.js` and `ruler.page.js` run a second time inside of a root, by a switch in `run.mjs`; so do the tests of the library that open layers. A dialog of the page with a part in it, and a part with a dialog over a page that scrolls.
+**Step 3, what leaves the root.** The rows about layers, focus, live regions, ruler and scrolling in section 4. *Tests:* I had planned to run `layer.page.js` and `ruler.page.js` a second time inside of a root. But they ask `document` for everything, and what differs in a part is the page around it, which they don't have. So `part.page.js` has tests of its own for that, and `tests/parts/layers.mos` is a package with the dialogs, menus and tooltips of the library, in a page that cuts off, that has styles for everything, that has no `<!doctype>`, and that shows dialogs of its own.
 
 **Step 4, surroundings.** `dark`, `direction` and the theme in the scope of the instance, `theme=` on the element. Addresses of pictures are `new URL("assets/…", import.meta.url)` with the text written out: bundlers only [take files along that they find so](https://vite.dev/guide/assets). In the sheet they are put in when it is made, because Chrome doesn't know `baseURL` for such sheets. *Tests:* pictures of the same component in a page that is light, dark, from right to left and both at once, compared with the page of today.
 
@@ -311,9 +327,19 @@ Lines are estimates from the size of similar code, with tests apart.
 
 ## 10 Not known
 
-- Nothing here ran in a browser. Step 1 should begin by trying three things in all engines: listeners on the root with a captured pointer, `popover` in a root with a wall, and `all: initial` with the generated sheet.
+**Tried before step 1**, with a page by hand in Chromium 161, Firefox 162 and WebKit 27.2. All three do the same, and what this document says holds:
+
+- Without a captured pointer, a press that begins in a part and ends outside gives the root no `pointerup`, only the document hears it. With one, the root hears everything until the end.
+- When the pointer or the focus goes from one view to another in the same root, `relatedTarget` is that view. When it leaves, it is the element of the page.
+- `popover` in a root is above a page that clips, moves and contains the element, and a wall under it takes the presses of the whole page.
+- A `Content-Security-Policy` of `style-src 'self'` leaves the sheet of a root alone.
+- A part in an element with a height gets it, and one without is as high as its content.
+- The tag `<meta name="color-scheme">` doesn't show in the computed value of `<html>`. This document didn't know that.
+
+**Still not known:**
+
 - Whether screen readers say what appears in a live region inside of a shadow root. I found no test of it, neither for nor against.
-- Whether a strict `Content-Security-Policy` leaves sheets alone that a script makes. Only a guide by third parties says so. With `require-trusted-types-for`, `innerHTML` in `template` needs a policy of its own.
+- With `require-trusted-types-for`, `innerHTML` in `template` needs a policy of its own.
 - How long a page needs for a thousand instances, and how much memory.
 - How a part does in Svelte if its script comes after Svelte has made the element. Svelte sets fields that the element has, and otherwise [attributes](https://github.com/sveltejs/svelte/blob/main/packages/svelte/src/internal/client/dom/elements/attributes.js), which can't hold lists.
 

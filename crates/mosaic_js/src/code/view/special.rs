@@ -12,6 +12,7 @@ use super::element::{self, boolean, case, constant, has};
 use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
 use super::plan::UseIx;
+use crate::Entry;
 use crate::code::{Gen, Want, in_step};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
 use crate::js::{self, Name, Stmt, Var};
@@ -71,6 +72,7 @@ impl<'p> Gen<'p> {
     ) {
         match node.kind {
             NodeKind::TextInput => self.field(style, layer, host, elements),
+            NodeKind::Image if host.element.is_live => self.live_picture(style, layer, host),
             NodeKind::Image => {
                 let element = elements.last_mut().expect("a picture has an element");
                 match self.found(style, layer, PropId::Source) {
@@ -128,6 +130,32 @@ impl<'p> Gen<'p> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A picture that can move, in an element that stays.
+    fn live_picture(&mut self, style: &Style, layer: &Layer<'p>, host: &Host) {
+        let Some(found) = self.found(style, layer, PropId::Source) else {
+            return;
+        };
+        let (stmts, value, bits) = found.parts();
+        let n = self.node_var(&host.outer);
+        let show = self.of_runtime(if host.is_over {
+            "showLive"
+        } else {
+            "paintLive"
+        });
+        self.set_when_new(stmts, value, bits, None, |value| {
+            js::Expr::call(show, vec![n.clone(), value], Span::default())
+        });
+        if host.is_over {
+            // The element with the frames is that of the player, whose sound may go on without the view.
+            let owner = self.frame().owner;
+            self.frame().is_owner = true;
+            let leave = self.call("leaveView", vec![n], Span::default());
+            let leave = js::Func::arrow(Vec::new(), vec![Stmt::expr(leave)]);
+            let undo = self.call("undo", vec![owner.into(), leave.into()], Span::default());
+            self.once_owned(vec![Stmt::expr(undo)]);
         }
     }
 
@@ -362,7 +390,11 @@ impl<'p> Gen<'p> {
         {
             let n = self.node_var(&host.outer);
             let args = vec![n, js::Expr::Bool(live == 2)];
-            let announce = self.call("announce", args, Span::default());
+            let say = match self.options.entry {
+                Entry::Parts(_) => "sayNew",
+                _ => "announce",
+            };
+            let announce = self.call(say, args, Span::default());
             self.once(vec![Stmt::expr(announce)]);
         }
     }

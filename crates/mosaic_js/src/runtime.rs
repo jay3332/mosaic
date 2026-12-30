@@ -16,7 +16,7 @@ macro_rules! modules {
 }
 modules! {
     "stop" "number" "text" "value" "bytes" "color" "json" "moment" "tree" "block" "task" "work" "apart" "card" "watch" "env" "event" "state" "focus" "layer" "command" "field" "scroll" "motion" "carry" "style" "router"
-    "canvas" "shader" "effect" "ruler" "arrange" "service" "answers" "files" "socket" "gamepad" "location" "launch" "pixels" "outside" "test" "hands" "extern" "locale" "again"
+    "canvas" "shader" "effect" "ruler" "arrange" "service" "answers" "files" "socket" "sound" "microphone" "video" "camera" "gamepad" "location" "launch" "pixels" "outside" "test" "hands" "extern" "part" "locale" "again"
 }
 
 macro_rules! parts {
@@ -37,7 +37,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT FRESH KEYS ENTER EXIT COLLAPSE MOTIONS DEEP PLACES SPRING STAGE SHARED SHOW LAYER STACK MODAL DISMISS POINTER FOCUS GROUP SOMETIMES FIELD
-    SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT SEVERAL GAPS HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV AGAIN TESTED
+    SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LIVE LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT SEVERAL GAPS HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV AGAIN TESTED GUEST
 }
 
 // Each has a bit in `Parts`.
@@ -88,6 +88,71 @@ const FOLLOW: &[(Part, &[Part])] = {
     ]
 };
 
+/// Words that are others with [`Part::GUEST`]: a document knows little of what is in a shadow root. `runtime/names.js` has the same.
+const WORDS: &[(&str, &str)] = &[
+    ("document.activeElement", "activeHere()"),
+    ("document.querySelectorAll(", "everywhere("),
+    ("document.elementFromPoint(", "atPoint("),
+    ("document.addEventListener(type, ", "hear(type, "),
+    ("document.addEventListener('pointer", "hear('pointer"),
+    (
+        "new MutationObserver(ask).observe(document, ",
+        "watchRoots(ask, ",
+    ),
+    (
+        "'pointerout' && e.relatedTarget",
+        "'pointerout' && leavesTo(e)",
+    ),
+    (
+        "document.addEventListener('keydown', onHintKey, true)",
+        "guests._hintKey = onHintKey",
+    ),
+    ("e.relatedTarget", "goesTo(e)"),
+    ("composed: true, clientX", "composed: false, clientX"),
+    ("p._from.target", "p._target"),
+    ("document.dir ===", "guests._way ==="),
+    ("_dark: [4, isDark()]", "_dark: [4, guests._dark]"),
+    (
+        "!el.parentElement ? own : turned(el.parentElement)",
+        "!outerOf(el) ? own : turned(outerOf(el))",
+    ),
+    (
+        "_scroller = scrollerOf(el)",
+        "_scroller = scrollerAround(el)",
+    ),
+    ("scroller.style.overflowAnchor", "el.style.overflowAnchor"),
+    (
+        "_scroller.scrollTop += moved",
+        "_scroller.scrollBy({ top: moved, behavior: 'instant' })",
+    ),
+    (
+        "([inert])') ?? document.body",
+        "([inert])') ?? voiceHome(words)",
+    ),
+    (
+        "line.textContent = words",
+        "line.textContent = words.textContent ?? words",
+    ),
+    ("document.body.append(wall)", "appendWall(el, wall)"),
+    ("document.body.append(box)", "appendRuler(box)"),
+    (
+        "clientHeight: h } = document.documentElement",
+        "clientHeight: h } = seenBox()",
+    ),
+    (
+        "pointed._target = e.target",
+        "pointed._target = e.composedPath()[0]",
+    ),
+    (
+        "document.elementFromPoint?.(e.clientX, e.clientY) || e.target",
+        "atPoint(e.clientX, e.clientY) || e.composedPath()[0]",
+    ),
+    (
+        "focusables([el])[0] === el",
+        "(isOfPage(el) || focusables([el])[0] === el)",
+    ),
+];
+
 /// Functions of the runtime that only work with a part.
 const NEEDS: &[(&str, Part)] = {
     use Part::*;
@@ -129,6 +194,8 @@ const NEEDS: &[(&str, Part)] = {
         ("eachVarying", KEYS),
         ("gone", GONE),
         ("undo", UNDO),
+        ("pictureOfTape", LIVE),
+        ("cameraPicture", LIVE),
         ("platformView", UNDO),
         ("parked", PARK),
         ("mount", MOUNT),
@@ -148,6 +215,7 @@ const NEEDS: &[(&str, Part)] = {
         ("carries", CARRY),
         ("takes", CARRY),
         ("setGrip", CARRY),
+        ("define", GUEST),
         ("runAgain", AGAIN),
     ]
 };
@@ -161,11 +229,11 @@ pub struct Parts {
 }
 
 impl Parts {
-    /// Every one but [`Part::DEV`].
+    /// Every one that all programs can have at once: not [`Part::DEV`] and [`Part::GUEST`].
     pub fn all() -> Self {
         let mut parts = Self::default();
         for part in Part::ALL {
-            if *part != Part::DEV {
+            if !matches!(part, Part::DEV | Part::GUEST) {
                 parts.add(*part);
             }
         }
@@ -189,6 +257,10 @@ impl Parts {
                     self.follow(*part);
                 }
             }
+        }
+        // In a shadow root, `layer.js` finds what had the focus in another way, in the lines of both.
+        if self.has(Part::GUEST) && self.has(Part::LAYER) {
+            self.follow(Part::STACK);
         }
     }
 
@@ -470,6 +542,11 @@ fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String 
             kept.push('\n');
         }
     }
+    if parts.has(Part::GUEST) {
+        for (from, to) in WORDS {
+            kept = kept.replace(from, to);
+        }
+    }
     kept
 }
 
@@ -501,6 +578,28 @@ mod tests {
             .collect();
         let here: Vec<&str> = MODULES.iter().map(|(name, _)| *name).collect();
         assert_eq!(there, here);
+        let (_, words) = names.split_once("export const words = [").expect("words");
+        let (words, _) = words.split_once("];").expect("their end");
+        let here = WORDS
+            .iter()
+            .map(|(from, to)| format!("[{from:?}, {to:?}],"));
+        let there = words.lines().map(str::trim).filter(|line| !line.is_empty());
+        assert_eq!(there.collect::<Vec<_>>(), here.collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn layers_in_a_shadow_root_know_their_order() {
+        for order in [[Part::GUEST, Part::LAYER], [Part::LAYER, Part::GUEST]] {
+            let mut parts = Parts::default();
+            order.into_iter().for_each(|part| parts.add(part));
+            assert!(parts.has(Part::STACK));
+        }
+        let mut parts = Parts::default();
+        parts.add(Part::LAYER);
+        assert!(!parts.has(Part::STACK));
+        parts = Parts::default();
+        parts.add(Part::GUEST);
+        assert!(!parts.has(Part::LAYER) && !parts.has(Part::STACK));
     }
 
     /// A part that nothing asks for is missing in every program, although the tests of the runtime itself are right.
@@ -567,6 +666,15 @@ mod tests {
             _ => format!("{mode},{fill}"),
         });
         assert_eq!(words_of("field", "INPUT_KINDS"), kinds);
+    }
+
+    /// Words that nothing has anymore would stay in the list for ever.
+    #[test]
+    fn words_exist() {
+        for (from, _) in WORDS {
+            let mut modules = MODULES.iter().filter(|(name, _)| *name != "part");
+            assert!(modules.any(|(_, text)| text.contains(from)), "`{from}`");
+        }
     }
 
     #[test]

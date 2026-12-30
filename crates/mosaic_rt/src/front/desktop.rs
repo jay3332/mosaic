@@ -6,7 +6,7 @@ mod library;
 use std::cell::RefCell;
 
 use mosaic_paint::{IRect, Order, Renderer};
-use mosaic_scene::{Ask, Frame, Input, Point, Scene};
+use mosaic_scene::{Ask, Frame, Input, Key, NamedKey, Point, Scene};
 use mosaic_shell::{
     App, Content, Damage, Dialog, DialogKind, Event, Form, Metrics, Notice, NotificationEvent,
     Offer, Options, PixelFormat, Pointer, PointerPhase, PxRect, RequestId, Shell, Shift, Target,
@@ -258,6 +258,7 @@ fn appearance_of(cx: &Shell) -> Appearance {
         right_to_left: turns::is_rtl(),
         can_hover: now.can_hover,
         text_size: mosaic_abi::text_step(now.text_scale),
+        high_contrast: now.high_contrast,
     }
 }
 
@@ -331,6 +332,27 @@ impl Program {
             cx.request_frame(view.window);
         }
         super::places::show();
+    }
+
+    /// Opens a window of the app with its content, or brings it to the front if it is open.
+    fn show_window(&mut self, cx: &mut Shell, number: u16) {
+        if let Some(view) = self.views.iter().find(|view| view.number == number) {
+            return cx.focus_window(view.window);
+        }
+        let Some(window) = turns::app_windows(self.app).get(usize::from(number)) else {
+            return;
+        };
+        let options = window_options(self.app, window);
+        let window = match self.open_window(cx, options, number) {
+            Ok(view) => view.window,
+            Err(error) => return crate::stop::warn("platform.window", &error),
+        };
+        let size = keys::resize(&cx.metrics(window));
+        let places = turns::open_all([(number, super::new_scene(), size)], appearance_of(cx));
+        if let Some(view) = self.view(window) {
+            view.place = places.first().copied();
+        }
+        cx.request_frame(window);
     }
 
     /// Opens a window, which has no content yet.
@@ -551,21 +573,19 @@ impl Program {
         self.messages.heard(request, what)
     }
 
-    /// If no window has the keyboard, the bar isn't seen, and stays as it is.
+    /// If no window has the keyboard, the bar isn't seen, and stays as it is. A window without menus, such as one for settings, keeps those of the
+    /// first one.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     fn show_menus(&mut self, cx: &mut Shell) {
         let menus = with(|rt| {
             let place = rt.windows.iter().position(|window| window.around.active)?;
-            let mut all = rt.ops.menus.iter();
-            Some(
-                all.find(|(_, window, _)| *window == place)
-                    .map(|(.., menus)| menus.clone()),
-            )
+            let of = |place: usize| rt.ops.menus.iter().find(|(_, window, _)| *window == place);
+            Some(of(place).or_else(|| of(0)).cloned())
         });
         let Some(menus) = menus else {
             return;
         };
-        let menus = menus.map(|menus| {
+        let menus = menus.map(|(.., menus)| {
             let behind = with(|rt| {
                 let found = rt.at(menus.view);
                 found.is_some_and(|(scene, view)| !scene.hears_keys_at(view))
@@ -649,6 +669,7 @@ impl Program {
                     self.rename(cx, window, title);
                 }
             }
+            Wish::Window(number) => self.show_window(cx, number),
             Wish::Close(place) => {
                 if let Some(window) = self.window_at(place) {
                     self.ask_to_close(cx, window, true);
@@ -1065,24 +1086,21 @@ impl App for Program {
         if self.is_library {
             return self.start_library(cx);
         }
-        for (number, window) in (0..).zip(turns::app_windows(self.app)) {
-            if number > 0 && cfg!(any(target_os = "android", target_os = "ios")) {
-                break; // there is only one
-            }
+        // The others open when the program asks for them.
+        if let Some(window) = turns::app_windows(self.app).first() {
             let options = window_options(self.app, window);
-            match self.open_window(cx, options, number) {
-                Ok(_) => {}
-                Err(error) if number == 0 => {
-                    *self.failed.borrow_mut() = Some(error);
-                    return cx.quit();
-                }
-                Err(error) => crate::stop::warn("platform.window", &error),
+            if let Err(error) = self.open_window(cx, options, 0) {
+                *self.failed.borrow_mut() = Some(error);
+                return cx.quit();
             }
         }
         if let Some(messenger) = MESSENGER.get() {
             (messenger.start)(cx);
         }
         super::begin(self.app, cx.appearance().language);
+        // Phones show one window at a time.
+        let has_windows = !cfg!(any(target_os = "android", target_os = "ios"));
+        with(|rt| rt.has_windows = has_windows);
         turns::pass_time(cx.now());
     }
 
@@ -1138,7 +1156,10 @@ impl App for Program {
                     Way::Back => {
                         // As with the button of a phone: first that closes what is open.
                         let time = pointer.time;
-                        let key = keys::escape();
+                        let key = Key {
+                            named: NamedKey::Escape,
+                            ..Key::default()
+                        };
                         let is_done = self.input(cx, window, place, Input::Key { time, key });
                         if !is_done {
                             self.step_back(cx, window, place);
@@ -1152,9 +1173,24 @@ impl App for Program {
             }
             Event::Key(key) => {
                 if let Some((input, typed)) = keys::key(&key) {
-                    let used = self.input(cx, window, place, input);
+                    let pressed = match &input {
+                        Input::Key { key, .. } => Some(key.clone()),
+                        _ => None,
+                    };
+                    let mut used = self.input(cx, window, place, input);
                     if let Some(typed) = typed.filter(|_| !used) {
                         self.input(cx, window, place, typed);
+                    }
+                    // The windows of a library have nothing to do with each other.
+                    #[cfg(feature = "embed")]
+                    let pressed = pressed.filter(|_| !self.is_library);
+                    if let Some(pressed) = pressed.filter(|_| !used)
+                        && turns::key_for_menus(place, &pressed)
+                    {
+                        used = true;
+                        if let Some(first) = self.window_at(0) {
+                            cx.request_frame(first);
+                        }
                     }
                     if !used
                         && key.pressed

@@ -22,13 +22,14 @@ use mosaic_ir::{
     View,
 };
 
-use super::element::{Element, case, constant, has};
+use super::element::{Element, boolean, case, constant, has};
 use crate::Options;
 use crate::css::{self, Choice, Count, Css, Meaning, ViewCss, ViewId};
 pub(in crate::code) use beside::Beside;
 use items::Item;
 use loose::Loose;
-pub(in crate::code) use search::{is_view, outermost};
+pub(in crate::code) use search::is_view;
+pub(crate) use search::outermost;
 use search::{reachable, readable, values_of_calls};
 
 define_index! {
@@ -259,7 +260,11 @@ impl<'p> Plan<'p> {
         }
         plan.connect();
         plan.dropped = plan.find_dropped();
-        plan.decide_elements();
+        // In a test nothing moves.
+        plan.decide_elements(&match options.entry {
+            crate::Entry::Tests => HashSet::new(),
+            _ => super::live::found(program),
+        });
         plan.write_styles(options, &wanted);
         plan
     }
@@ -560,6 +565,7 @@ impl<'p> Plan<'p> {
                 sets_dark: wanted.sets_dark,
                 themes: wanted.themes.clone(),
                 can_claim: wanted.can_claim || picks,
+                is_part: matches!(options.entry, crate::Entry::Parts(_)),
                 address: std::rc::Rc::new(crate::output::asset_address),
             },
         );
@@ -645,6 +651,24 @@ impl<'p> Plan<'p> {
             }
             if of.layer.events.contains(EventId::Drag) {
                 sheet.element("drag");
+            }
+            let stays = |style: &Style| {
+                let is_set = |prop| {
+                    has(style, prop)
+                        && constant(style, prop)
+                            .is_none_or(|e| case(e) != Some(0) && boolean(e) != Some(false))
+                };
+                is_set(PropId::Selected)
+                    || of.element.tag == "button"
+                        && of.element.role.is_none()
+                        && is_set(PropId::Checked)
+            };
+            let mut calls = of
+                .calls
+                .iter()
+                .filter_map(|id| self.uses[*id].outer.as_ref());
+            if stays(&of.style) || calls.any(|(_, style)| stays(style)) {
+                sheet.element("chosen");
             }
             // Keys that carry something have its places announced.
             if of.element.picks > 0 {

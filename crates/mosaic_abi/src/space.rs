@@ -188,4 +188,6 @@ pub struct Shot {
     /// The part that the camera looks at: where it begins from the left and from the top, its width and its height. The
     /// picture shows what is around it too.
     pub room: [u32; 4],
+    /// How many pixels a px has.
+    pub scale: f32,
 }

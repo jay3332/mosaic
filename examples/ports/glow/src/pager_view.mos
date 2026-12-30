@@ -57,7 +57,7 @@ component StatusLine {
       kept(" Glow "),
       pad_y: bar_pad(),
       role: .button,
-      label: "Back to files",
+      label: "Glow, back to files",
       font: font.code.bold,
       color: glow.logo,
       background: glow.logo_background,

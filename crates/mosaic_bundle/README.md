@@ -37,7 +37,8 @@ To try it: `cargo run -p mosaic_bundle --example pack -- out branding/logo.svg p
 | project for iOS | device and simulator | `Licenses.txt` in the app | Xcode, for the step to the `.ipa` |
 
 `android_library` makes something that isn't an app: the `.aar` of `mosaic build --lib --target android`, with the library for each processor, the view
-in `android/java/mosaic/library`, and the classes that the compiler has written. It needs a JDK and Android's SDK. `ios_library` makes the `.xcframework` for iOS, with `ios/MosaicView.swift` beside it, and needs nothing.
+in `android/java/mosaic/library`, and the classes that the compiler has written. It needs a JDK and Android's SDK. `ios_library` makes the `.xcframework` for iOS, with `ios/MosaicView.swift` beside it, and needs nothing. In it are static frameworks, each with a
+`PrivacyInfo.xcprivacy` like that of a project (see below), so an app doesn't have to say it for the library.
 
 When something is missing, `Error::Missing` has its name and the command that installs it.
 
@@ -77,7 +78,7 @@ as an icon with few pixels.
 - **The project for iOS** can stay where it is: only files that were made here are replaced or removed, and none that somebody has changed.
   `.mosaic-bundle` in it is the list of them. It has a `PrivacyInfo.xcprivacy`, in which Apple's store wants reasons for some functions of the system.
   Of those, what Mosaic puts into a program only calls `stat`, `lstat`, `fstat` and `fstatat`, for files of the app (`C617.1`) and files that the user
-  has chosen (`3B52.1`). An app that collects data or has other libraries in it needs its own: a file with this name in `App::files` replaces it.
+  has chosen (`3B52.1`), and `mach_absolute_time` in a program that plays something (`35F9.1`), which is seen in the program itself. An app that collects data or has other libraries in it needs its own: a file with this name in `App::files` replaces it.
   Apple doesn't ask for it on macOS, so an `.app` has none.
 
 ## Signatures

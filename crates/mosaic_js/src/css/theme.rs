@@ -3,6 +3,7 @@
 use mosaic_ir::style::Constant;
 use mosaic_ir::{Expr, Program, ThemeId, TokenId};
 
+use super::Options;
 use super::value::boolean;
 use super::when::{Fact, When};
 
@@ -12,6 +13,8 @@ pub(crate) struct Mode {
     pub theme: ThemeId,
     pub place: Place,
     pub is_dark: bool,
+    /// It is there for people who want more contrast, in the place of the one of these that isn't.
+    pub has_contrast: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,11 +34,13 @@ pub(crate) struct Themes<'p> {
     pub modes: Vec<Mode>,
     /// The program can choose between light and dark.
     sets_dark: bool,
+    /// Something always says whether the page is dark, and it needn't be what the device says.
+    is_part: bool,
 }
 
 impl<'p> Themes<'p> {
-    /// `parts` are the themes that the program sets for a view, or by itself for the page.
-    pub fn new(program: &'p Program, parts: &[ThemeId], sets_dark: bool) -> Self {
+    /// The themes of the options are those that the program sets for a view, or by itself for the page.
+    pub fn new(program: &'p Program, options: &Options<'_>) -> Self {
         let dark_token = named_token(program, "look.dark");
         let is_dark = |id: ThemeId| {
             let value = dark_token.and_then(|token| program.themes[id].values.get(token));
@@ -50,13 +55,14 @@ impl<'p> Themes<'p> {
             theme,
             place,
             is_dark: is_dark(theme) || place == Place::Dark && dark_token.is_none(),
+            has_contrast: false,
         };
         let mut modes: Vec<Mode> = light.map(|id| mode(id, Place::Page)).into_iter().collect();
         modes.extend(
             dark.filter(|id| light != Some(*id))
                 .map(|id| mode(id, Place::Dark)),
         );
-        for &id in parts {
+        for &id in &options.themes {
             if !modes
                 .iter()
                 .any(|m| m.place == Place::Part && m.theme == id)
@@ -64,11 +70,34 @@ impl<'p> Themes<'p> {
                 modes.push(mode(id, Place::Part));
             }
         }
+        let app = program.app.as_ref();
+        let more = modes.iter().filter_map(|mode| {
+            Some(Mode {
+                theme: app?.with_contrast(mode.theme)?,
+                has_contrast: true,
+                ..mode.clone()
+            })
+        });
+        let more: Vec<Mode> = more.collect();
+        modes.extend(more);
         Self {
             program,
             modes,
-            sets_dark,
+            sets_dark: options.sets_dark,
+            is_part: options.is_part,
         }
+    }
+
+    /// Whether the page has colors of its own for people who want more contrast.
+    pub fn has_contrast(&self) -> bool {
+        self.modes.iter().any(|mode| mode.has_contrast)
+    }
+
+    /// The mode in whose place another one is for people who want more contrast.
+    pub fn without_contrast(&self, mode: &Mode) -> Option<usize> {
+        let count = self.modes.len() / 2;
+        let at = self.modes.iter().position(|other| other == mode)?;
+        mode.has_contrast.then(|| at - count)
     }
 
     /// Whether the page has a dark form.
@@ -109,6 +138,16 @@ impl<'p> Themes<'p> {
 
     /// When a mode is in use, for the views in it.
     pub fn when(&self, mode: &Mode) -> When {
+        if self.has_contrast() {
+            let more = When::fact(Fact::MoreContrast);
+            let more = if mode.has_contrast { more } else { more.not() };
+            return self.in_contrast(mode).and(&more);
+        }
+        self.in_contrast(mode)
+    }
+
+    /// The same without a word about contrast.
+    fn in_contrast(&self, mode: &Mode) -> When {
         if mode.place == Place::Part {
             return When::fact(Fact::Around(self.attribute(mode.theme)));
         }
@@ -117,7 +156,8 @@ impl<'p> Themes<'p> {
             (true, Place::Dark) => self.dark_page(),
             (true, _) => self.dark_page().not(),
         };
-        for part in self.modes.iter().filter(|m| m.place == Place::Part) {
+        let parts = self.modes.iter().filter(|m| !m.has_contrast);
+        for part in parts.filter(|m| m.place == Place::Part) {
             when = when.and(&When::fact(Fact::Around(self.attribute(part.theme))).not());
         }
         when
@@ -125,10 +165,13 @@ impl<'p> Themes<'p> {
 
     fn dark_page(&self) -> When {
         let device = When::fact(Fact::DarkDevice);
+        let says = |dark: &str| When::fact(Fact::Page(format!("[data-dark=\"{dark}\"]")));
+        if self.is_part {
+            return says("1");
+        }
         if !self.sets_dark {
             return device;
         }
-        let says = |dark: &str| When::fact(Fact::Page(format!("[data-dark=\"{dark}\"]")));
         device.and(&says("0").not()).or(says("1"))
     }
 
@@ -136,9 +179,9 @@ impl<'p> Themes<'p> {
     pub fn dark(&self) -> When {
         let mut when = When::never();
         let (mut all, mut none) = (true, true);
-        for mode in &self.modes {
+        for mode in self.modes.iter().filter(|mode| !mode.has_contrast) {
             if mode.is_dark {
-                when = when.or(self.when(mode));
+                when = when.or(self.in_contrast(mode));
             }
             all &= mode.is_dark;
             none &= !mode.is_dark;

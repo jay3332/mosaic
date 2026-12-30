@@ -652,7 +652,7 @@ component DetailPanel {
         }
         Scroll(fill: true) {
           Column(pad: space.lg, gap: space.lg) {
-            provide card_pad = space.lg { details }
+            provide card_pad = CardPad.from(space.lg) { details }
           }
         }
         if let end = actions {
@@ -881,7 +881,7 @@ export component Disclosure {
         // Below the words, where a `ListRow` has them.
         if open {
           // Rows and tables in it reach out, as in a `Card`, so that their words begin below the title.
-          provide card_pad = space.lg {
+          provide card_pad = CardPad.from(space.lg) {
             content(Insets(start: space.lg + control.icon + space.md, end: space.lg, bottom: space.lg))
           }
         }

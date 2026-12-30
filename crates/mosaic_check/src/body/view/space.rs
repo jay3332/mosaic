@@ -90,6 +90,47 @@ const LIGHTS: [(&[&str], Instead); 5] = [
     ),
 ];
 
+/// The same for lines.
+const LINES: [(&[&str], Instead); 7] = [
+    (
+        &[
+            "label",
+            "role",
+            "hint",
+            "hidden",
+            "focusable",
+            "disabled",
+            "inert",
+            "cursor",
+        ],
+        Instead::Says("a line isn't a thing that somebody could reach: presses go through it"),
+    ),
+    (
+        &["turn", "tilt", "roll", "rotate", "rotation", "scale"],
+        Instead::Says("its `points` say where it goes, and a `Group` around it can be turned"),
+    ),
+    (
+        &["opacity", "alpha", "transparency"],
+        Instead::Says("its `color` can have an opacity"),
+    ),
+    (
+        &["material", "fill", "stroke", "tint"],
+        Instead::Name("color"),
+    ),
+    (
+        &["thickness", "stroke_width", "line_width", "size", "radius"],
+        Instead::Name("width"),
+    ),
+    (
+        &["path", "positions", "places", "corners", "data"],
+        Instead::Name("points"),
+    ),
+    (
+        &["from", "to", "start", "end"],
+        Instead::Says("`points: [a, b]` is a line from `a` to `b`"),
+    ),
+];
+
 /// What every thing takes and messages name. The rest is what flat views have too.
 const COMMON: [&str; 13] = [
     "at", "turn", "tilt", "roll", "scale", "opacity", "animate", "enter", "exit", "label",
@@ -437,7 +478,10 @@ impl<'a> Body<'_, 'a> {
         let close = similar(text, free).filter(|_| !is_flat);
         // Only lights shine somewhere.
         let of_lights = LIGHTS.iter().filter(|_| has("look_at") && has("shadows"));
-        let mut all = of_lights.chain(&INSTEAD);
+        let is_line =
+            every.prop(Symbol::new("scale")).is_none() && sig.prop(Symbol::new("points")).is_some();
+        let of_lines = LINES.iter().filter(|_| is_line);
+        let mut all = of_lights.chain(of_lines).chain(&INSTEAD);
         let instead = all.find(|(words, _)| words.contains(&text));
         diagnostic = match (close, instead.map(|(_, instead)| instead)) {
             (Some(better), _) => diagnostic.fix(

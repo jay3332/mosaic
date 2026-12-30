@@ -17,6 +17,8 @@ pub struct TextStyle {
     pub italic: bool,
     /// Extra space after each character in px. Negative brings them closer.
     pub tracking: f32,
+    /// Extra space at each space between words in px, on top of that. Never less than none.
+    pub words: f32,
     /// Digits that are all equally wide, for numbers in columns and numbers that change.
     pub tabular: bool,
     /// Letters and signs that the font draws as one, or differently next to each other. What a script can't do without,
@@ -39,6 +41,7 @@ impl Default for TextStyle {
             weight: 400,
             italic: false,
             tracking: 0.0,
+            words: 0.0,
             tabular: false,
             ligatures: true,
             kept: false,
@@ -57,6 +60,7 @@ impl TextStyle {
         self.size = clean(self.size, 0.0, 10_000.0);
         self.line = clean(self.line, 0.0, 100_000.0);
         self.tracking = clean(self.tracking, -10_000.0, 10_000.0);
+        self.words = clean(self.words, 0.0, 10_000.0);
         self.raise = clean(self.raise, -10_000.0, 10_000.0);
         self
     }

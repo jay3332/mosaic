@@ -18,7 +18,7 @@ fn step(what: What, time: u64) -> Taken {
         total: 0,
         kept: 0,
         lines: 0,
-        detail: "",
+        detail: "".into(),
     }
 }
 
@@ -73,7 +73,7 @@ fn built() -> Vec<Part> {
     };
     let packing = Taken {
         done: 2,
-        detail: "AppImage",
+        detail: "AppImage".into(),
         ..step(What::Packing, 90)
     };
     let linking = step(What::Linking, 612);
@@ -137,7 +137,7 @@ fn each_step_says_what_it_can() {
         "  linux  0.9 s  compiling the runtime, which takes some minutes the first time"
     );
     let packing = Taken {
-        detail: "AppImage",
+        detail: "AppImage".into(),
         done: 1,
         ..step(What::Packing, 5)
     };
@@ -157,6 +157,36 @@ fn each_step_says_what_it_can() {
         lines,
         ["  testing  1 min 01 s  ━━━━━━━━────────  8 of 16 tests"]
     );
+}
+
+fn trying(done: usize) -> Vec<Part> {
+    let trying = Taken {
+        is_running: true,
+        done,
+        total: 34,
+        detail: "the test \"adds a snack\"".into(),
+        ..step(What::Trying, 7_100)
+    };
+    let steps = vec![step(What::Checking, 1_400), trying];
+    vec![part("", State::Running, 8_500, steps)]
+}
+
+#[test]
+fn what_is_tried_has_a_name() {
+    let lines = live(&trying(12), (100, 24), PLAIN);
+    assert_eq!(
+        lines[1],
+        "  trying     7.1 s  ━━━━━───────────  12 of 34 states, the test \"adds a snack\""
+    );
+}
+
+/// A file or a program that reads this gets a line now and then.
+#[test]
+fn without_a_terminal_it_is_a_line() {
+    let line = in_a_line(&trying(12));
+    let wanted = "still trying: 12 of 34 states, the test \"adds a snack\"";
+    assert_eq!(line.as_deref(), Some(wanted));
+    assert_eq!(in_a_line(&built()), None);
 }
 
 #[test]

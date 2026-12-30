@@ -361,7 +361,12 @@ impl<'p> Geometry<'p> {
 
     /// Forgets everything about some nodes that follows from their widths, and returns it.
     fn take_part(&mut self, nodes: &HashSet<NodeId>) -> Part {
-        let rests = &self.rests;
+        let mut loose = Vec::new();
+        for (id, known) in &mut self.loose {
+            if nodes.contains(&self.rests[id.0 as usize].parent) {
+                loose.push((*id, Rc::new(Rc::make_mut(known).take_part())));
+            }
+        }
         Part {
             known: take(&mut self.known, |(id, metric)| {
                 nodes.contains(id) && !goes_without_width(*metric)
@@ -372,9 +377,7 @@ impl<'p> Geometry<'p> {
             rows: take(&mut self.rows, |(id, _)| nodes.contains(id)),
             flows: take(&mut self.flows, |id| nodes.contains(id)),
             lines: take(&mut self.lines, |id| nodes.contains(id)),
-            loose: take(&mut self.loose, |id| {
-                nodes.contains(&rests[id.0 as usize].parent)
-            }),
+            loose,
             arranged: take(&mut self.arranged, |(id, _)| nodes.contains(id)),
         }
     }
@@ -393,7 +396,10 @@ impl<'p> Geometry<'p> {
         put(&mut self.rows, part.rows);
         put(&mut self.flows, part.flows);
         put(&mut self.lines, part.lines);
-        put(&mut self.loose, part.loose);
+        for (id, known) in part.loose {
+            // Others of its sums may be known, those that don't follow from the width.
+            Rc::make_mut(self.loose.entry(id).or_default()).put_back(&known);
+        }
         put(&mut self.arranged, part.arranged);
     }
 

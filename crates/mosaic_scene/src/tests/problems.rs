@@ -1,6 +1,8 @@
 //! Dumps, and the problems found in interfaces: none in those that are made well, and in broken ones exactly what is
 //! broken.
 
+use std::rc::Rc;
+
 use mosaic_abi::{
     Align, Anchor, Axis, EventId, Extent, Interaction, NodeKind, Overflow, PropId, Role, Tristate,
 };
@@ -8,8 +10,8 @@ use mosaic_abi::{
 use super::interfaces::{DARK, LIGHT, PHOTO, all, gradient, icon, photo};
 use super::{Spec, World, block, column, px, row, string, text, view};
 use crate::{
-    AccessActions, Called, Checks, Cond, NodeId, Point, Problem, ProblemKind, Scene, ShadowLayer,
-    Size, Value,
+    AccessActions, Called, Checks, Cond, NodeId, PixelFunction, Pixels, Point, Problem,
+    ProblemKind, Scene, ShadowLayer, Size, Value,
 };
 
 type Kind = ProblemKind;
@@ -646,6 +648,77 @@ fn contrast_as_painted() {
     assert_eq!(found, [faded, half]);
 }
 
+/// What is a little larger, as many controls are under the pointer, has edges between two pixels. Their color is nobody's.
+#[test]
+fn what_is_scaled_has_the_same_contrast() {
+    for (color, expected) in [
+        (0xd078_00ff, &[][..]),
+        (
+            0xf0d0_a0ff,
+            &[(Kind::Contrast, ""), (Kind::Contrast, "Four")],
+        ),
+    ] {
+        for scale in [1.0, 1.15, 0.97] {
+            let star = icon("M4 4h16v16H4z", 16.0, color)
+                .is(Role::Image)
+                .called("Star");
+            let words = text("Four").font(26.0, 34.0, 700).color(color);
+            let both = row().f(PropId::Scale, scale).with([star, words]);
+            expect(&format!("{scale}"), &mut plain([both]), expected);
+        }
+    }
+}
+
+/// Spaces have a color, and nobody sees it.
+#[test]
+fn blank_text_has_no_contrast() {
+    for (words, expected) in [
+        ("\u{a0}\u{a0}", &[][..]),
+        ("  ", &[]),
+        ("\u{a0}a", &[(Kind::Contrast, "\u{a0}a")]),
+    ] {
+        let words = text(words).color(0xf0d0_a0ff);
+        expect("blank", &mut plain([words]), expected);
+    }
+}
+
+/// A drawing that nobody computes says nothing about what is on it. What hides it is known again.
+#[test]
+fn nothing_is_known_on_a_picture_that_is_not_computed() {
+    let picture = || {
+        let words = || text("Hello there").color(0x8080_80ff);
+        let card = view(NodeKind::Box).pad(8.0).fill(0x7070_70ff);
+        view(NodeKind::Box).with([
+            view(NodeKind::Canvas).size(200.0, 100.0),
+            column().with([words(), card.with([words()])]),
+        ])
+    };
+    let mut world = World::new(200.0, 100.0);
+    world.host.draw = Some(Box::new(|_, canvas, _| {
+        canvas.pixels(Pixels {
+            key: 1,
+            values: Rc::default(),
+            shader: None,
+            pictures: Rc::default(),
+            reference: PixelFunction::Unseen,
+            is_effect: false,
+        });
+    }));
+    let node = world.add(picture());
+    world.frame();
+    let found = problems(&mut world);
+    let [on_card] = &found[..] else {
+        panic!("{found:?}");
+    };
+    let column = world.child(node, 1);
+    let card = world.child(column, 1);
+    assert_eq!(
+        (on_card.kind, on_card.node),
+        (Kind::Contrast, world.child(card, 0))
+    );
+    assert_eq!(world.scene.unseen_pictures(), [world.child(node, 0)]);
+}
+
 /// Letters of a span are on the background that it has itself.
 #[test]
 fn contrast_on_the_background_of_a_span() {
@@ -1149,6 +1222,7 @@ fn a_radio_button_with_a_drawing_needs_no_outline() {
         let radio = view(NodeKind::Box).size(32.0, 32.0).fill(0xf4f4_f6ff);
         let radio = radio.middle().is(Role::Radio).called("Thin");
         let radio = radio.p(PropId::Checked, Value::Enum(Tristate::Off as u8));
+        let radio = radio.p(PropId::FocusRing, Value::Color(LIGHT.accent));
         let drawing = view(NodeKind::Canvas).size(20.0, 20.0);
         let mut world = World::new(300.0, 300.0);
         world.host.draw = Some(Box::new(move |_, canvas, _| {

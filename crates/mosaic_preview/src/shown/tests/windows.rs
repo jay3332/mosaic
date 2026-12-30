@@ -34,6 +34,8 @@ impl Desk {
             titles: Vec::new(),
         };
         desk.after();
+        assert_eq!(desk.open(), [""], "the others open when they are asked for");
+        desk.click("", Role::Button, "Open");
         desk
     }
 
@@ -187,6 +189,7 @@ component Part {
     Button(on click => own += 1) { \"Own\" }
     Button(on click => shared.add()) { \"Shared\" }
     Button(on click => is_named = true) { \"Name it\" }
+    Button(on click => window.open(.side)) { \"Open\" }
     Button(on click => window.close()) { \"Close\" }
     TextField(label: \"Name\", value: bind text)
     if is_named { Named(name) }
@@ -265,6 +268,13 @@ fn a_closed_window_stays_closed_and_the_others_go_on() {
     desk.click("Side", Role::Button, "Close");
     assert_eq!(desk.open(), [""]);
     assert!(!desk.screen.shown.has_stopped());
+
+    // When it opens again, it begins anew. Asking twice opens it once.
+    desk.click("", Role::Button, "Open");
+    desk.click("", Role::Button, "Open");
+    assert_eq!(desk.open(), ["", "Side"]);
+    assert_eq!(desk.has("side 0 of 0"), [false, true]);
+    assert_eq!(desk.to("Side").shown.window("").title, "Beside");
 }
 
 #[test]
@@ -293,11 +303,12 @@ fn what_is_wrong_lies_over_all_windows() {
         [true, true],
         "nothing goes on in this one either"
     );
-    // A window can be closed all the same, and comes back when the program begins anew.
+    // A window can be closed all the same, and opens again when the program has begun anew.
     desk.close("Side");
     assert_eq!(desk.open(), [""]);
     desk.click("", Role::Button, "Start again");
-    assert_eq!(desk.open(), ["", "Side"]);
+    assert_eq!(desk.open(), [""]);
+    desk.click("", Role::Button, "Open");
     assert_eq!(desk.has("0 of 0"), [true, true]);
 }
 
@@ -310,10 +321,16 @@ fn windows_come_and_go_with_the_changes_of_a_program() {
         "  window Side",
         "  window More { Part(name: \"more\") }\n  window Side",
     );
+    let more = more.replace(
+        "{ \"Name it\" }",
+        "{ \"Name it\" }\n    Button(on click => window.open(.more)) { \"More\" }",
+    );
     desk.change(&folder, &more.replace("window Main", "window First"));
-    assert_eq!(desk.open(), ["", "More", "Side"]);
-    assert_eq!(desk.has("side 1 of 0"), [false, false, true]);
-    assert_eq!(desk.has("more 0 of 0"), [false, true, false]);
+    assert_eq!(desk.open(), ["", "Side"]);
+    desk.click("Side", Role::Button, "More");
+    assert_eq!(desk.open(), ["", "Side", "More"]);
+    assert_eq!(desk.has("side 1 of 0"), [false, true, false]);
+    assert_eq!(desk.has("more 0 of 0"), [false, false, true]);
     desk.close("Side");
     assert_eq!(desk.open(), ["", "More"]);
 
@@ -343,6 +360,7 @@ fn windows_come_and_go_with_the_changes_of_a_program() {
     let (service, rest) = TWO.split_once("app Two").unwrap();
     let part = &rest[rest.find("component").unwrap()..];
     let part = part.replace("property name: string", "property name: string = \"alone\"");
+    let part = part.replace("window.open(.side)", "shared.add()");
     desk.change(&folder, &format!("{service}export {part}"));
     assert_eq!(desk.open(), [""]);
     assert_eq!(desk.has("alone 0 of 0"), [true]);
@@ -401,4 +419,69 @@ fn a_tool_uses_every_window() {
     assert!(!said[4].contains("side 1"), "{}", said[4]);
     assert_eq!(desk.open(), [""]);
     assert_eq!(desk.has("main 0 of 1"), [true]);
+}
+
+/// Both windows have a command with ⌘, or Ctrl and a comma, and only the first one has one with S, in its menus.
+const SETTINGS: &str = "import std.input.{Command, Shortcut}
+import std.ui.{BarMenu, MenuBar}
+
+app Two {
+  window Main { Home() }
+  window Side { Side() }
+}
+
+component Home {
+  consume window
+  state saved = 0
+  state opened = 0
+  let save = Command(\"Save\", keys: Shortcut(\"s\"), run: () => saved += 1)
+  let choose = Command(\"Settings\", keys: Shortcut(\",\"), run: () => opened += 1)
+  Column(commands: [Command(\"Find\", keys: Shortcut(\"f\"), run: () => saved += 100)]) {
+    MenuBar(menus: [BarMenu(\"File\", [save])], settings: choose)
+    Text(\"saved $saved, opened $opened\")
+    Button(on click => window.open(.side)) { \"Open\" }
+  }
+}
+
+component Side {
+  state heard = 0
+  state text = \"\"
+  Column(commands: [Command(\"Mine\", keys: Shortcut(\",\"), run: () => heard += 1)]) {
+    Text(\"heard $heard\")
+    TextField(label: \"Name\", value: bind text)
+  }
+}
+";
+
+/// The window in front hears a key first, and what it doesn't use is for the menus of the first one.
+#[test]
+fn keys_go_from_the_settings_to_the_menus() {
+    let folder = Folder::new("settings", SETTINGS);
+    let mut desk = Desk::new(&folder);
+    desk.to("").event(Event::Focus(false));
+    desk.to("Side").event(Event::Focus(true));
+    let mut press = |letter: &str| {
+        let key = Key {
+            pressed: true,
+            named: NamedKey::Character,
+            character: letter.to_owned(),
+            base: letter.to_owned(),
+            shortcut: true,
+            time: desk.screen.now,
+            modifiers: mosaic_shell::Modifiers {
+                meta: cfg!(target_vendor = "apple"),
+                control: !cfg!(target_vendor = "apple"),
+                ..Default::default()
+            },
+            ..Key::default()
+        };
+        desk.to("Side").event(Event::Key(key));
+        desk.after();
+        let texts = ["saved 0", "saved 1", "opened 0", "heard 0", "heard 1"];
+        texts.map(|text| desk.has(text).contains(&true))
+    };
+    assert_eq!(press(","), [true, false, true, false, true]);
+    assert_eq!(press("s"), [false, true, true, false, true]);
+    // Commands that aren't in the menus belong to their window.
+    assert_eq!(press("f"), [false, true, true, false, true]);
 }

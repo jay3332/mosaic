@@ -21,6 +21,11 @@ pub(super) struct Hover {
 }
 
 impl Scene {
+    /// Where a pointer is that can be over something without pressing it, if there is one in the window. In px.
+    pub fn pointer(&self) -> Option<Point> {
+        self.input.hover.at
+    }
+
     /// Finds out which views the pointer is on. Raises `hover` for those that it has entered or left.
     pub(super) fn update_hover(&mut self, now: f64) {
         if !self.has_pointer_elsewhere() {

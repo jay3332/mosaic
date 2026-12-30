@@ -164,6 +164,12 @@ impl Runtime {
         self.with_host(window, |scene, host| scene.input(input, host))
     }
 
+    /// A key that nothing in another window has used, for the menus of the first one: see [`Scene::leaves_to_menus`].
+    pub fn key_for_menus(&mut self, key: &mosaic_scene::Key) -> bool {
+        self.enter();
+        self.with_host(0, |scene, host| scene.key_for_menus(key, host))
+    }
+
     /// Lends a scene and the program to something that needs both.
     pub(super) fn with_host<R>(
         &mut self,
@@ -497,9 +503,11 @@ impl Host for Runtime {
         let source: Option<Rc<Image>> = self.images.get(image).cloned();
         let Some(source) = source else { return };
         match self.platform.picture(image, &source) {
-            Some(picture) => scene.set_image(image, Some(picture)),
-            // Only those from the network can come later.
-            None if !matches!(*source, Image::Url(_)) => scene.no_image(image),
+            Some(picture) => {
+                scene.set_image(image, Some(picture));
+            }
+            // Only those from the network, of videos and of cameras can come later.
+            None if !matches!(*source, Image::Url(_) | Image::Live(_)) => scene.no_image(image),
             None => {}
         }
     }

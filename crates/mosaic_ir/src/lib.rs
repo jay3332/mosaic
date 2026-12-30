@@ -636,6 +636,9 @@ pub struct App {
     /// How many themes there are for one size of text, if [`opt::OptOptions::sizes`] has made them for all: those of the next step of
     /// [`mosaic_abi::TEXT_SIZES`] come behind them, in the same order. Otherwise 0.
     pub size_themes: u32,
+    /// Where the themes for more contrast begin, if the optimizer has made them: behind all others, once more in the same order. 0 if it hasn't. `None`
+    /// if the target has no such setting.
+    pub contrast_themes: Option<u32>,
     /// How alike targets must be.
     pub fidelity: Fidelity,
     /// What release builds favor.
@@ -687,7 +690,7 @@ impl App {
         Some(format!("/{place}"))
     }
 
-    /// The numbers that a theme has, one for each size of text that the program has its themes for.
+    /// The numbers that a theme has, one for each size of text that the program has its themes for, and for each of these with more contrast.
     pub fn in_each_size(&self, theme: ThemeId) -> impl Iterator<Item = ThemeId> + use<> {
         let count = self.size_themes;
         let steps = if count == 0 {
@@ -695,7 +698,15 @@ impl App {
         } else {
             mosaic_abi::TEXT_SIZES.len() as u32
         };
-        (0..steps).map(move |step| ThemeId(theme.0 + step * count))
+        let more = self.contrast_themes.filter(|more| *more > 0);
+        let sets = std::iter::once(0).chain(more);
+        sets.flat_map(move |set| (0..steps).map(move |step| ThemeId(theme.0 + set + step * count)))
+    }
+
+    /// The theme that has the place of this one where the person wants more contrast, if the optimizer has made it.
+    pub fn with_contrast(&self, theme: ThemeId) -> Option<ThemeId> {
+        let more = self.contrast_themes.filter(|more| *more > 0)?;
+        Some(ThemeId(theme.0 + more))
     }
 }
 

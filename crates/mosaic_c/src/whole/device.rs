@@ -49,7 +49,7 @@ pub fn translate_for_device(
         ..options.clone()
     };
     let app = program.app.as_ref().ok_or(Error::NothingToShow)?;
-    let (at, windows) = (app.span, app.windows.len());
+    let at = app.span;
     let one = |span, text: String| Err(Error::Problems(vec![Problem { span, text }]));
     if let Some(func) = app.on_stop {
         let text = "it never stops, so `on stop` has nothing to do".to_owned();
@@ -58,13 +58,7 @@ pub fn translate_for_device(
     if app.is_command {
         return one(at, "it has no command line for `run`".to_owned());
     }
-    if windows > 1 {
-        return one(
-            at,
-            format!("it has one display, and this app has {windows} windows"),
-        );
-    }
-    let program = ready(program, &options, Some(Symbol::new("device")))?;
+    let (program, _) = ready(program, &options, Some(Symbol::new("device")))?;
     let output = written(&program, sources, &options, Roots::app_of(&program));
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));
@@ -119,16 +113,18 @@ fn why_not(name: &str, called: &str) -> String {
     let service = name.split_once('.').map_or(name, |(service, _)| service);
     let has_no = match service {
         "http" => "network",
+        "doorway" => "browser that could come",
         "files" => "files",
         "clipboard" => "clipboard",
         "location" => "way to find out where it is",
         "notifications" => "notifications",
         "share" => "other apps to share with",
         "speech" => "voice",
+        "random" => "source of numbers that nobody can guess",
         "vault" => "safe place for secrets",
         _ => return format!("its runtime doesn't have `{}`", spelled(called)),
     };
-    format!("it has no {has_no}, so `{called}` can't work")
+    format!("it has no {has_no}, so `{}` can't work", spelled(called))
 }
 
 /// What programs write for a function that only the library calls by its own name.
@@ -140,8 +136,10 @@ fn spelled(name: &str) -> &str {
         | "percent_text" | "time_text" | "weekday_text" => ".text()",
         "dates_text" | "times_text" => ".text_to()",
         "days_ago_text" => ".ago()",
+        "doorway.open" | "doorway.hear" | "doorway.close" => "arrivals.listen",
         "list_text" => ".listed()",
         "money_digits" | "money_text" => ".money()",
+        "random.fresh" => "random.secret()",
         "read_number" => ".number()",
         "unit_text" => ".unit()",
         other => other,

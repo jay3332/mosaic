@@ -92,7 +92,8 @@ impl Group {
             | P::Origin
             | P::Shape
             | P::Material
-            | P::Beam => Self::Content,
+            | P::Beam
+            | P::Path => Self::Content,
             P::Room | P::Playing | P::Poses | P::Tints | P::Materials | P::Called => Self::Content,
             P::Middle | P::Distance | P::Parallel | P::Environment => Self::Content,
             _ => Self::Meaning,
@@ -495,6 +496,13 @@ impl Sheets {
             self.stack_mut(stack).next.push((style.0, new));
         }
         new
+    }
+
+    /// The stack that is `stack` without `style` on top. Nothing if something else is on top.
+    pub fn without(&self, stack: u32, style: StyleId) -> Option<u32> {
+        let is_it = |below: &Stack| below.next.contains(&(style.0, stack));
+        let below = self.stacks.iter().position(is_it)?;
+        u32::try_from(below).ok()
     }
 
     #[inline]

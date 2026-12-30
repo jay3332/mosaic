@@ -11,7 +11,10 @@ use mosaic_media::{Frame, How, Input, Memory, Output, Player, Problem, Sound, So
 const RATE: u32 = 48000;
 
 /// A tone of 300 Hz: 160 frames with 48000 Hz.
+///
+/// The compiler mustn't know the place, or it works out some of the sines by itself, and those of the system can be rounded in another way.
 fn tone(at: usize, rate: u32) -> f32 {
+    let at = std::hint::black_box(at);
     (at as f32 * std::f32::consts::TAU * 300.0 / rate as f32).sin() * 0.5
 }
 
@@ -218,6 +221,34 @@ fn a_sound_that_comes_after_the_device_was_closed_is_left_out() {
     let heard = memory.hear(3000);
     assert!(error(&heard[..1800], 80) < 1e-4);
     assert_eq!(heard[2000..], [[0.0; 2]; 1000]);
+}
+
+/// A disk that takes its time, and longer now and then. The device waits for the player here, so every frame has to be there.
+#[test]
+fn a_slow_disk_leaves_nothing_out() {
+    struct Slow(Arc<[u8]>, u64);
+    impl Input for Slow {
+        fn read_at(&mut self, at: u64, into: &mut [u8]) -> io::Result<usize> {
+            self.1 += 1;
+            let ms = if self.1.is_multiple_of(7) { 20 } else { 1 };
+            std::thread::sleep(Duration::from_millis(ms));
+            self.0.read_at(at, into)
+        }
+
+        fn length(&mut self) -> Option<u64> {
+            self.0.length()
+        }
+    }
+    let (_sound, memory, mut player, _) = desk();
+    let bytes = file(RATE, (0..200_000).map(|at| tone(at, RATE)));
+    let slow = Source::new("slow", move || {
+        Ok(Box::new(Slow(Arc::clone(&bytes), 0)) as Box<dyn Input>)
+    });
+    player.play(track(1, slow), Duration::ZERO);
+    let heard = memory.hear(200_100);
+    assert_eq!(error(&heard[..199_900], 0), 0.0);
+    assert!(jump(&heard) < 0.03);
+    assert!(player.state().is_ended);
 }
 
 #[test]

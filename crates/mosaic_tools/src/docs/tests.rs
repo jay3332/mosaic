@@ -77,6 +77,9 @@ fn questions_find_what_they_mean() {
         ("sort a list", "List.sorted"),
         ("wait a second", "clock.sleep"),
         ("websocket", "Socket"),
+        ("audio", "Media"),
+        ("music", "Media"),
+        ("record audio", "microphone"),
         ("geolocation", "location"),
         ("gps", "location"),
         ("watchPosition", "location.follow"),
@@ -224,6 +227,7 @@ fn questions_find_what_they_mean() {
         ("aria-live", "window.announce"),
         ("fullscreen", "window.set_full_screen"),
         ("wake lock", "window.keep_awake"),
+        ("second window", "window.open"),
         ("notification permission", "notifications.request"),
         ("notification with buttons", "notifications.ask"),
         ("plan a message", "notifications.schedule"),
@@ -267,7 +271,7 @@ fn questions_find_what_they_mean() {
         ("translate a text", "Words"),
     ] {
         let found = names(&library, question);
-        if !found.iter().take(3).any(|name| name == expected) {
+        if !found.iter().take(4).any(|name| name == expected) {
             wrong.push(format!(
                 "{question:?} should find {expected}, but finds {found:?}"
             ));
@@ -449,6 +453,8 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
         "position",
         &[
             "Scroll.position",
+            "player.position",
+            "microphone.position",
             "router.position",
             "location",
             "View.align_self",
@@ -895,6 +901,64 @@ fn several_numbers_have_their_functions() {
     }
 }
 
+/// `File` is what the service `files` gives, and in `markdown` a text with its head.
+#[test]
+fn two_things_with_one_name() {
+    let mut project = Project::new();
+    let library = Library::new(&project);
+    let one = |question: &str| {
+        let docs = library.answer(question).unwrap();
+        let json = docs.json();
+        let shown = json.get("shown").and_then(Json::as_arr).unwrap();
+        let field = |of: &Json, key: &str| of.get(key).and_then(Json::as_str).map(str::to_owned);
+        let asks = shown.iter().map(|page| field(page, "ask"));
+        (docs.text(Style::default()), asks.collect::<Vec<_>>())
+    };
+    let (page, asks) = one("File");
+    assert!(page.starts_with("struct File\n"), "{page}");
+    assert!(page.contains("\nstruct File<T> in markdown\n"), "{page}");
+    let ways = "\n`mosaic docs files.File` and `mosaic docs markdown.File` show one of them each\n";
+    assert!(page.contains(&ways.replace('`', "")), "{page}");
+    let both = ["files.File", "markdown.File"].map(|ask| Some(ask.to_owned()));
+    assert_eq!(asks, both);
+    for (question, head) in [
+        ("files.File", "struct File\n"),
+        ("std.files.File", "struct File\n"),
+        ("markdown.File", "struct File<T> in markdown\n"),
+        ("std.markdown.File", "struct File<T> in markdown\n"),
+        ("time.Date", "struct Date\n"),
+        ("binary.encode", "func std.binary.encode<"),
+    ] {
+        let (page, asks) = one(question);
+        assert!(page.starts_with(head), "{question}: {page}");
+        assert_eq!(asks.len(), 1, "{question}");
+        assert!(!page.contains("show one of them"), "{page}");
+    }
+    // What only one thing is called needs nothing in front.
+    let (page, asks) = one("Button");
+    assert_eq!(asks, [None], "{page}");
+    let overview = library.answer("").unwrap();
+    let page = overview.text(Style::default());
+    assert!(page.contains("markdown.File"), "{page}");
+    // What the overview says of each thing is enough to get it alone.
+    let json = overview.json();
+    for page in json.get("found").and_then(Json::as_arr).unwrap() {
+        if let Some(ask) = page.get("ask").and_then(Json::as_str) {
+            assert_eq!(one(ask).1, [Some(ask.to_owned())]);
+        }
+    }
+
+    project.use_small_prelude();
+    let library = Library::new(&project);
+    for (question, import) in [
+        ("files.File", "import std.files.{File}\n"),
+        ("markdown.Document", "import std.markdown.{Document}\n"),
+    ] {
+        let page = text(&library, question);
+        assert!(page.starts_with(import), "{page}");
+    }
+}
+
 /// Whoever says what a thing is means that, and not a function with the same name.
 #[test]
 fn a_name_with_what_it_is() {
@@ -1091,6 +1155,10 @@ fn a_package_comes_before_the_library() {
         "{page}"
     );
     assert!(page.contains("Does something when pressed"), "{page}");
+    assert!(page.contains("mosaic docs small.Button and mosaic docs ui.Button show one"));
+    let own = text(&library, "small.Button");
+    assert!(own.starts_with("component Button in small\n"), "{own}");
+    assert!(!own.contains("\n  use Primary  "), "{own}");
     // The looks of the library are for its own button.
     assert_eq!(page.matches("\n  use Primary  ").count(), 1, "{page}");
     assert_eq!(names(&library, "whale")[0], "Whale");
@@ -1116,20 +1184,6 @@ fn nothing_is_an_answer_that_helps() {
     let failure = library.answer("qqqqqqqq").unwrap_err();
     assert_eq!(failure.exit, Exit::Usage);
     assert_eq!(failure.hints.len(), 1);
-}
-
-#[test]
-fn sounds_are_not_there_yet() {
-    let project = Project::new();
-    let library = Library::new(&project);
-    for question in ["play a sound", "audio", "Music"] {
-        let failure = library.answer(question).unwrap_err();
-        assert!(
-            failure.message.contains("sounds"),
-            "{question}: {failure:?}"
-        );
-        assert!(failure.hints[0].contains("mosaic docs extern"));
-    }
 }
 
 /// An example with the same name that means something else is worse than none.

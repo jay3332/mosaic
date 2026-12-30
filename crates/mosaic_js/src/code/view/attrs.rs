@@ -67,11 +67,20 @@ pub(super) struct Host {
     pub content: NodeRef,
     /// It was made already, so nothing can be written into its HTML.
     pub is_made: bool,
+    /// What is shown is over an element that has the size and the name.
+    pub is_over: bool,
     /// The element, as the plan decided it.
     pub element: super::element::Element,
     pub kind: NodeKind,
     /// The role, if it is always the same.
     pub role: Option<Role>,
+}
+
+impl Host {
+    /// Whether the element with the meaning is an `<img>`, which has `alt` for its name.
+    pub fn is_img(&self) -> bool {
+        self.kind == NodeKind::Image && !self.is_over && !self.element.is_live
+    }
 }
 
 impl<'p> Gen<'p> {
@@ -99,6 +108,7 @@ impl<'p> Gen<'p> {
             scroller: elements[css.form.scroller().unwrap_or(0)].node.clone(),
             content: elements[css.form.content()].node.clone(),
             is_made: false,
+            is_over: css.form == crate::css::Form::Over,
             element: of.element,
             kind: node.kind,
             role: super::element::constant(&of.style, PropId::Role)
@@ -112,8 +122,9 @@ impl<'p> Gen<'p> {
             elements[0].set("popover", "manual");
         }
         if node.kind == NodeKind::Text && self.options.entry == crate::Entry::Tests {
-            // Tests look for texts.
-            elements[inner].set("data-text", "");
+            // Tests look for texts, and have to know whether the program gives one another role.
+            let has_role = of.element.role.is_some() || of.element.sets_role;
+            elements[inner].set("data-text", if has_role { "role" } else { "" });
         }
         if let Some(level) = of.element.level {
             elements[inner].set("aria-level", &level.to_string());
@@ -135,6 +146,10 @@ impl<'p> Gen<'p> {
         let around: Around = (self.frame().owner, self.frame().theme_bits);
         self.look_of(css, &of.layer, &host.outer);
         self.meaning(&of.style, &of.layer, &host, Some(&mut elements[inner]));
+        if node.kind == NodeKind::Image && host.is_over {
+            // The element around it has the name.
+            elements[content].set("alt", "");
+        }
         self.special(node, &of.style, &of.layer, &host, &mut elements);
         self.direction_attribute(&node.attrs, &host, elements.first_mut());
         self.theme_of(node, &host, elements.first_mut());
@@ -257,6 +272,7 @@ impl<'p> Gen<'p> {
             scroller: outer.clone(),
             content: outer.clone(),
             is_made: true,
+            is_over: css.form == crate::css::Form::Over,
             element: of.element,
             kind: of.node.kind,
             role: super::element::constant(&of.style, PropId::Role)

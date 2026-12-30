@@ -158,7 +158,7 @@ struct Windows {
     awake: Vec<(OperationId, u32)>,
     /// What waits for a choice in menus, with its window.
     menus: Vec<(OperationId, u32, Menus)>,
-    /// Those in the bar of the system, and whether something is in front of what they belong to.
+    /// Those in the bar of the system, whether something is in front of what they belong to, and the number of their window.
     shown_menus: (String, bool),
     is_awake: bool,
     /// What wants to know where the device is.
@@ -200,6 +200,7 @@ impl Windows {
                 name: std::env::consts::OS,
                 language,
                 files_in: None,
+                is_silent: false,
                 shows_messages: true,
                 bell: self.bell.clone(),
             },
@@ -322,8 +323,14 @@ impl Windows {
     /// What the person prefers, or what was asked for.
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
-        self.show
-            .look(now.dark, now.reduced_motion, now.can_hover, now.text_scale)
+        self.show.look(Look {
+            dark: now.dark,
+            reduced_motion: now.reduced_motion,
+            high_contrast: now.high_contrast,
+            can_hover: now.can_hover,
+            text_size: mosaic_abi::text_step(now.text_scale),
+            rtl: None,
+        })
     }
 
     /// Does what the program and its scenes want from the system, and plans what comes next.
@@ -379,8 +386,9 @@ impl Windows {
         }
         if Shell::HAS_MENU_BAR && shown.is_in_front() {
             let mut all = self.menus.iter();
-            let menus =
-                all.find(|(_, number, _)| shown.use_window(*number) && shown.has_keyboard());
+            let own = all.find(|(_, number, _)| shown.use_window(*number) && shown.has_keyboard());
+            // A window without menus, such as one for settings, keeps those of the first one.
+            let menus = own.or_else(|| self.menus.iter().find(|(_, number, _)| *number == 0));
             let menus = menus.map(|(_, number, menus)| {
                 let is_there = shown.use_window(*number);
                 let mut view = menus.view.into_iter();
@@ -492,6 +500,12 @@ impl Windows {
                 let mut views = self.views.iter_mut();
                 if let Some(view) = views.find(|view| view.number == number) {
                     view.says = title.to_string();
+                }
+            }
+            // One that is new has opened in front.
+            Wish::Window(number) => {
+                if let Some(view) = self.views.iter().find(|view| view.number == number) {
+                    cx.focus_window(view.window);
                 }
             }
             Wish::Close(number) => self.ask_to_close(cx, number, true),

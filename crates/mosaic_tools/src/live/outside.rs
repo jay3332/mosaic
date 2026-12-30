@@ -9,13 +9,17 @@ use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
     Alteration, Answer, LocationCall, OperationId, PadAxes, PictureCall, Platform, Request,
-    SecretAsk, SocketCall, StorageProblem,
+    SecretAsk, SocketCall, StorageProblem, TapeCall,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
 use mosaic_live::Happened;
 use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture};
+
+/// What a component alone asks for with `window.open`.
+pub(crate) const OTHER_WINDOW: &str =
+    "another window, which only the whole `app` has: name its file instead of a component";
 
 /// What a request is for people.
 pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
@@ -74,7 +78,16 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
             SocketCall::Online => ("waits for", "the network".to_owned()),
         },
+        Request::NewsOfTape(_) => ("waits for", "news of a player".to_owned()),
+        Request::PlaceOfTape(_) => (asked, "where a player is".to_owned()),
+        Request::NewsOfCamera(_) => ("waits for", "news of the camera".to_owned()),
+        Request::Photo(_) => (asked, "a photo".to_owned()),
+        Request::NewsOfMicrophone(_) => ("waits for", "news of the microphone".to_owned()),
         Request::Pad => ("waits for", "a gamepad".to_owned()),
+        Request::Hear(port) => (
+            "waits for",
+            format!("a browser at port {port} of this computer"),
+        ),
         // Never the text itself.
         Request::Secret(name, ask) => match ask {
             SecretAsk::Get => (asked, format!("the secret {name:?}")),
@@ -153,6 +166,11 @@ impl Trace {
         waiting.retain(|(other, _)| *other != id);
     }
 
+    /// A component alone wanted another window.
+    pub fn lacks_window(&self) {
+        self.note("asked for", || OTHER_WINDOW.to_owned());
+    }
+
     /// A picture is there, or can't be had.
     pub fn arrived(&self, image: ImageRef) {
         let pictures = &mut self.0.borrow_mut().pictures;
@@ -204,6 +222,10 @@ impl<P: Platform> Platform for Watched<P> {
 
     fn random(&mut self) -> f64 {
         self.inner.random()
+    }
+
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        self.inner.secret(bytes)
     }
 
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
@@ -261,6 +283,35 @@ impl<P: Platform> Platform for Watched<P> {
         self.inner.set_title(window, title);
     }
 
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        let port = self.inner.open_door(path, language, text);
+        if let Some(port) = port {
+            let what = || format!("at port {port} of this computer for {path}");
+            self.trace.note("listens", what);
+        }
+        port
+    }
+
+    fn close_door(&mut self, port: i32) {
+        self.inner.close_door(port);
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        match &call {
+            TapeCall::Load { address, .. } if !address.is_empty() => {
+                self.trace.note("plays", || format!("{address:?}"));
+            }
+            TapeCall::Begin { address, .. } => {
+                self.trace.note("sounded", || format!("{address:?}"));
+            }
+            TapeCall::Record(..) => self
+                .trace
+                .note("records", || "with the microphone".to_owned()),
+            _ => {}
+        }
+        self.inner.tape(call);
+    }
+
     fn close_socket(&mut self, line: i32) {
         self.inner.close_socket(line);
     }
@@ -279,6 +330,10 @@ impl<P: Platform> Platform for Watched<P> {
 
     fn http_left(&mut self, line: i32) -> i32 {
         self.inner.http_left(line)
+    }
+
+    fn open_window(&mut self, window: u32) -> bool {
+        self.inner.open_window(window)
     }
 
     fn close_window(&mut self, window: u32) {

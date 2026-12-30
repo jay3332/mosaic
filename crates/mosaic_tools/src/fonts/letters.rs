@@ -204,11 +204,15 @@ fn gives(name: &str) -> Option<Gives> {
         | "string.split"
         | "string.trim"
         | "string.upper" => Gives::Same,
-        "char.from_code"
+        // With what the system says about it.
+        "camera.news"
+        | "camera.shoot"
+        | "char.from_code"
         | "cli.chunk"
         | "cli.given"
         | "clipboard.read_text"
         | "decode"
+        | "doorway.hear"
         | "files.alter"
         | "files.append"
         | "files.choose"
@@ -225,14 +229,17 @@ fn gives(name: &str) -> Option<Gives> {
         | "http.hear"
         | "http.open"
         | "json.decode"
+        | "microphone.news"
         // With the name of the gamepad.
         | "pad_port.next"
+        | "random.fresh"
         | "storage.get"
-        | "window.menu_choice"
         | "string.from_bytes"
+        | "tape.news"
         | "vault.get"
         | "vault.remove"
         | "vault.set"
+        | "window.menu_choice"
         | "wire.open"
         | "wire.receive" => Gives::Any,
         _ => return None,
@@ -723,6 +730,7 @@ impl Visitor for Look<'_> {
             | NodeKind::Group
             | NodeKind::Mesh
             | NodeKind::Lamp
+            | NodeKind::Stroke
             | NodeKind::Pin
             | NodeKind::Backdrop
             | NodeKind::Figure

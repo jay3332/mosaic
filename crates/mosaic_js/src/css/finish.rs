@@ -12,21 +12,21 @@ use mosaic_ir::{CompId, Expr, ExprKind, TokenId};
 use super::cascade::{AROUND, Cascade};
 use super::look::Setting;
 use super::motion::Transition;
-use super::names::Names;
+use super::names::{Names, PROPERTIES};
 use super::print::{self, Writer, sides_at_once};
 use super::rules::{self, Classes, Decl, Used};
-use super::selector::{GroupMeaning, Selectors};
+use super::selector::{GroupMeaning, MORE_CONTRAST, Selectors};
 use super::setting::{queries, settings, turns, usual_motion};
 use super::sheet::{Entries, SetBy, marked, symbol_of, with_unit};
 use super::slot::{Format, Part, Reading};
 use super::state::{Reader, Val};
 use super::symbol::{Owner, Symbol, Symbols};
-use super::theme::{Place, named_token};
+use super::theme::{Mode, Place, named_token};
 use super::value::{bare, token_in};
 use super::view::{Blocks, ViewId};
 use super::web::{AsksItself, Child, Count, Web};
 use super::when::make_room;
-use super::{Css, Leaf, Played, Sheet, Target, Toggle, Value, ViewCss};
+use super::{Css, Leaf, PART_CLASS, Played, Sheet, Target, Toggle, Value, ViewCss};
 
 const RESET: &str = include_str!("../../runtime/reset.css");
 
@@ -48,6 +48,68 @@ const EMPTY_PART: &str = ".ep:empty{line-height:0!important}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
+/// A box that is empty and alone in another: the knob of a switch, and the circle of a radio button.
+macro_rules! knob {
+    () => {
+        ":is(div,span)>:is(div,span):empty:only-child:not(.e)"
+    };
+}
+/// What says of itself that it is chosen, without the lines of a `RadioGroup`, where the circle shows it.
+macro_rules! chosen {
+    () => {
+        concat!(
+            ":is([aria-selected=true],[aria-current],[aria-pressed=true],[role=radio][aria-checked=true]:not(:has(",
+            knob!(),
+            ")))"
+        )
+    };
+}
+/// Where the system forces its own colors on a page, grounds and shadows are gone, and with them what some views show. By what a program has: what brings
+/// it back, in colors of the system. `chosen` is everything that can be `selected`, or pressed and stay so.
+const FORCED: [(&[&str], &str); 6] = [
+    (
+        &["switch"],
+        concat!(
+            "[role=switch] :is(div,span):has(>:is(div,span):empty:only-child:not(.e)){outline:1px solid ButtonText;outline-offset:-1px}\
+[role=switch][aria-checked=true] :is(div,span):has(>:is(div,span):empty:only-child:not(.e)){background:Highlight!important}\
+[role=switch][aria-checked=false] ",
+            knob!(),
+            "{background:ButtonText!important}"
+        ),
+    ),
+    (
+        &["progressbar"],
+        "[role=progressbar]{outline:1px solid ButtonText;outline-offset:-1px}\
+[role=progressbar]>:is(div,span):empty{background:Highlight!important}",
+    ),
+    // One with nothing but room around its thumb shows what it means in its own ground, such as the colors to choose from.
+    (
+        &["slider"],
+        "[role=slider]>:is(div,span):empty{background:ButtonText!important}\
+[role=slider]>:is(div,span):empty:first-child{background:Highlight!important}\
+[role=slider]:has(>:empty+:empty+:empty){forced-color-adjust:none}\
+[role=slider]:has(>:empty+:empty+:empty)>:is(div,span):empty{background:none!important}",
+    ),
+    // So does a choice without words.
+    (
+        &["radio"],
+        "[role=radio]:empty,[role=radio]:has(>svg:only-child){forced-color-adjust:none}",
+    ),
+    (
+        &["separator"],
+        "[role=separator]:empty,[role=separator]>:is(div,span):empty{background:CanvasText!important}",
+    ),
+    // The ring of the focus takes the place of this edge, and is thicker.
+    (
+        &["radio", "chosen"],
+        concat!(
+            chosen!(),
+            "{outline:2px solid Highlight!important;outline-offset:-2px!important}",
+            chosen!(),
+            ":focus-visible{outline-width:4px!important;outline-offset:-4px!important}"
+        ),
+    ),
+];
 /// It also reaches under the border.
 const EDGES: &str = ".g{inset-block:var(--edge-y);inset-inline:var(--edge-x)}";
 
@@ -97,6 +159,8 @@ pub(super) fn finish(css: &Css<'_>) -> Sheet {
         symbols: &symbols,
         meaning: &meaning,
         can_claim: css.options.can_claim,
+        window: css.options.window(),
+        root: css.options.root(),
         has_containers: containers.any(|names| !names.is_empty()),
     };
     let entries = Entries::new(css.program, &css.read, &cascade, &selectors);
@@ -185,6 +249,7 @@ impl Page<'_, '_, '_> {
             &self.css.views,
             &more,
             self.css.options.is_readable,
+            self.css.options.is_part.then_some(PART_CLASS),
         );
         let used = self.used();
         let needed = used.classes().with(Classes::L);
@@ -277,6 +342,10 @@ impl Page<'_, '_, '_> {
         }
         add("--ring", "color.focus", Format::Color);
         let part = body.clone();
+        // One in a page of others has the background of that page.
+        if self.css.options.is_part {
+            return Defaults { body, part };
+        }
         let mut add = |name: &str, token: &str, format: Format| {
             let id = named_token(self.css.program, token)?;
             let text = self
@@ -509,11 +578,23 @@ impl Page<'_, '_, '_> {
 
         let mut out = Writer::new(is_readable);
         out.inside(&["@layer".into()]);
-        for rule in self.reset(has("--flip")).iter().chain(&used.rules()) {
+        let mut reset = self.reset(has("--flip"));
+        if self.css.options.is_part {
+            for_part(&mut reset, &has);
+        }
+        for rule in reset.iter().chain(&used.rules()) {
             if let Some(note) = rule.note.as_ref().filter(|note| !note.starts_with("@part")) {
                 out.note(note);
             }
             out.rule(&rule.selector, &rule.decls);
+        }
+        let is_there =
+            |names: &&(&[&str], &str)| names.0.iter().any(|name| self.css.elements.contains(*name));
+        for (_, css) in FORCED.iter().filter(is_there) {
+            out.inside(&["@layer".into(), "@media(forced-colors:active)".into()]);
+            for rule in rules::parse(css) {
+                out.rule(&rule.selector, &rule.decls);
+            }
         }
         out.inside(&[]);
         self.write_tokens(&mut out, defaults, names, &has);
@@ -729,23 +810,37 @@ impl Page<'_, '_, '_> {
         if self.moves_sizes() || has("interpolate-size") {
             root.push(("interpolate-size".into(), "allow-keywords".into()));
         }
-        out.rule(":root", &root);
-        for (i, mode) in themes.modes.iter().enumerate() {
+        let is_part = self.css.options.is_part;
+        out.rule(self.css.options.root(), &root);
+        // What the page says for more contrast comes before what is said in a part of it, which can be all of the page.
+        let mut order: Vec<usize> = (0..themes.modes.len()).collect();
+        order.sort_by_key(|i| {
+            let mode = &themes.modes[*i];
+            (mode.place == Place::Part, mode.has_contrast)
+        });
+        for i in order {
+            let mode = &themes.modes[i];
+            if let Some(usual) = themes.without_contrast(mode) {
+                self.write_contrast(out, mode, &tokens, [i, usual]);
+                continue;
+            }
             match mode.place {
                 Place::Page => {}
                 Place::Dark => {
                     let query = ["@media(prefers-color-scheme:dark)".to_string()];
                     let mut decls = tokens(i);
-                    if !themes.sets_dark() {
+                    if !themes.sets_dark() && !is_part {
                         out.inside(&query);
                         out.rule(":root", &decls);
                         out.inside(&[]);
                         continue;
                     }
                     decls.push(scheme(mode.is_dark));
-                    out.inside(&query);
-                    out.rule(":root:where(:not([data-dark=\"0\"]))", &decls);
-                    out.inside(&[]);
+                    if !is_part {
+                        out.inside(&query);
+                        out.rule(":root:where(:not([data-dark=\"0\"]))", &decls);
+                        out.inside(&[]);
+                    }
                     out.rule("[data-dark=\"1\"]", &decls);
                     out.rule("[data-dark=\"0\"]", &[scheme(!light)]);
                 }
@@ -757,7 +852,7 @@ impl Page<'_, '_, '_> {
                 }
             }
         }
-        out.rule("body", &named(&defaults.body));
+        out.rule(self.css.options.window(), &named(&defaults.body));
         if self.css.options.can_mirror {
             // A token can be a side too, for what is another one in the dark.
             let is_token = |side: &str| {
@@ -816,6 +911,64 @@ impl Page<'_, '_, '_> {
         }
     }
 
+    /// The tokens that are something else for people who want more contrast. `at` is the number of the mode, and that of the one in whose place it is.
+    fn write_contrast(
+        &self,
+        out: &mut Writer,
+        mode: &Mode,
+        tokens: &dyn Fn(usize) -> Vec<(String, String)>,
+        at: [usize; 2],
+    ) {
+        let themes = &self.css.read.themes;
+        let others = |[now, before]: [usize; 2]| -> Vec<(String, String)> {
+            let both = tokens(now).into_iter().zip(tokens(before));
+            let others = both.filter(|(now, before)| now != before);
+            others.map(|(now, _)| now).collect()
+        };
+        let mut decls = others(at);
+        if mode.place == Place::Dark {
+            // The light ones hold in the dark too, unless it says something itself.
+            let light = others([themes.modes.len() / 2, 0]);
+            for (name, text) in tokens(at[0]) {
+                let is_in = |all: &[(String, String)]| all.iter().any(|(n, _)| *n == name);
+                if is_in(&light) && !is_in(&decls) {
+                    decls.push((name, text));
+                }
+            }
+        }
+        if decls.is_empty() {
+            return;
+        }
+        let more = format!("@media{MORE_CONTRAST}");
+        let (root, is_part) = (self.css.options.root(), self.css.options.is_part);
+        match mode.place {
+            Place::Page => {
+                out.inside(&[more]);
+                out.rule(root, &decls);
+            }
+            Place::Dark => {
+                let dark = format!("{more} and (prefers-color-scheme:dark)");
+                if !themes.sets_dark() && !is_part {
+                    out.inside(&[dark]);
+                    out.rule(root, &decls);
+                } else {
+                    // In a shadow root, the attribute is always there.
+                    if !is_part {
+                        out.inside(&[dark]);
+                        out.rule(":root:where(:not([data-dark=\"0\"]))", &decls);
+                    }
+                    out.inside(&[more]);
+                    out.rule("[data-dark=\"1\"]", &decls);
+                }
+            }
+            Place::Part => {
+                out.inside(&[more]);
+                out.rule(&themes.attribute(mode.theme), &decls);
+            }
+        }
+        out.inside(&[]);
+    }
+
     /// Whether a size that isn't a number can move to one that is, or a view that comes makes room for itself.
     fn moves_sizes(&self) -> bool {
         let has = |view: ViewId, prop: PropId, is_changing: bool| {
@@ -846,6 +999,40 @@ impl Page<'_, '_, '_> {
                 || group.iter().any(|view| collapses(*view))
         })
     }
+}
+
+/// The rules for the page as those for an `<m-body>`. What it would inherit from the page of others ends there, also the custom properties that `has` finds in the
+/// sheet and that aren't always set. The element around the shadow root can be laid out by that page, whose rules win over those for `:host`.
+fn for_part(reset: &mut Vec<rules::Rule>, has: &dyn Fn(&str) -> bool) {
+    let decl = |name: &str, value: &str| (name.to_string(), value.to_string());
+    // What is said about the page as a whole is said about this element.
+    let page = reset.iter().position(|rule| rule.selector == "html");
+    let page = page.map_or_else(Vec::new, |at| reset.remove(at).decls);
+    for rule in reset.iter_mut().filter(|rule| rule.selector == "body") {
+        rule.selector = "m-body".into();
+        // The ring of a view at the edge would be cut off.
+        rule.decls
+            .retain(|(name, _)| !["overflow", "margin"].contains(&&**name));
+        let own = std::mem::take(&mut rule.decls);
+        rule.decls.push(decl("all", "initial"));
+        let is_read =
+            |name: &&&str| has(&format!("var(--{name},")) || has(&format!("var(--{name})"));
+        let read = PROPERTIES.iter().filter(is_read);
+        rule.decls
+            .extend(read.map(|name| decl(&format!("--{name}"), "initial")));
+        rule.decls
+            .extend(page.iter().filter(|(name, _)| name != "height").cloned());
+        rule.decls.extend(own);
+    }
+    let around = [
+        (":host", decl("display", "block")),
+        (":host([hidden])", decl("display", "none")),
+    ];
+    reset.extend(around.map(|(selector, decl)| rules::Rule {
+        selector: selector.into(),
+        decls: vec![decl],
+        note: None,
+    }));
 }
 
 /// Custom properties that are something else where the page runs from right to left: what they are from left to right, and then.

@@ -13,6 +13,7 @@ mod pad;
 mod parts;
 mod socket;
 mod storage;
+mod tape;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -29,15 +30,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use mosaic_abi::Tap;
 use mosaic_gamepad::Pads;
 use mosaic_interp::platform::{
-    Answer, Chosen, Converted, HttpFailure, HttpResponse, OperationId, PadAxes, PictureFailure,
-    Platform, Request, Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
+    Answer, Chosen, Converted, Heard, HttpFailure, HttpResponse, OperationId, PadAxes,
+    PictureFailure, Platform, Request, Scheduled, Seen, Sense, Shot, Sight, Silence,
+    StorageProblem, TapeCall, decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
+use mosaic_media::Output;
 use mosaic_scene::{ImageRef, Picture};
 use mosaic_secrets::{Owner, Told, Vault};
-use mosaic_socket::News;
+use mosaic_socket::{Door, News};
 use mosaic_speech::{Spoken, Voice};
 
 pub use self::files::{chosen, chosen_place, save};
@@ -48,12 +51,15 @@ use self::messages::{Message, Questions, Tells, Which};
 use self::parts::Flow;
 use self::socket::{Sockets, told};
 use self::storage::Storage;
+use self::tape::Tapes;
 
 /// Something that the front end does for the program.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wish {
     /// Another title for a window.
     Title(u32, String),
+    /// A window of the app opens, or comes to the front if it is open.
+    Window(u32),
     /// A window closes.
     Close(u32),
     /// An address in the browser.
@@ -80,9 +86,21 @@ pub enum Wish {
 enum Found {
     Http(Result<Reply, HttpFailure>),
     HttpPart(Result<Vec<u8>, HttpFailure>),
+    Arrived(Option<String>),
     File(Done),
     Agreed(bool),
     Socket(News),
+    Tape(mosaic_media::News),
+    Captured(mosaic_media::Captured),
+    Heard(Heard),
+    /// What has happened to the camera.
+    Seen(Sight),
+    /// A photo.
+    Shot(Shot),
+    /// Where a player is, in milliseconds.
+    Place(f64),
+    /// A player has a new picture.
+    Frame(i32),
     Pad(mosaic_gamepad::News),
     Secret(Told),
     Converted(Result<Converted, PictureFailure>),
@@ -206,6 +224,14 @@ pub struct System {
     answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
     sockets: Option<Sockets>,
+    /// Ports that a browser can come to.
+    doors: Vec<Door>,
+    /// Which pictures of players and of the camera are shown: the run of the program, and the number they have there.
+    live: HashMap<i32, (u32, ImageRef)>,
+    /// None until something sounds or is seen.
+    tapes: Option<Tapes>,
+    /// In place of them if nobody shall hear anything.
+    silence: Option<Silence>,
     /// Texts that are read aloud.
     voices: HashMap<OperationId, Voice>,
     /// None until the program asks for gamepads.
@@ -241,6 +267,8 @@ pub struct Around {
     pub folder: PathBuf,
     /// Where the paths of its files begin, if not in that folder. For a program of the command line that is where somebody is.
     pub files_in: Option<PathBuf>,
+    /// Nothing is heard, because nobody knows that the program runs. Players go by the clock.
+    pub is_silent: bool,
     /// How many ms ago the time of the runtime began.
     pub ago: f64,
     /// Whether the front end shows messages of the system by itself: [`Wish::Message`].
@@ -318,6 +346,12 @@ impl System {
             pictures: HashMap::new(),
             answers: HashMap::new(),
             sockets: None,
+            doors: Vec::new(),
+            tapes: None,
+            live: HashMap::new(),
+            // Tests of `mosaic run` say so, too.
+            silence: (around.is_silent || std::env::var_os("MOSAIC_SILENT").is_some())
+                .then(Silence::default),
             voices: HashMap::new(),
             pads: None,
             vault: None,
@@ -325,6 +359,32 @@ impl System {
             questions: Questions::default(),
             shows_messages: around.shows_messages,
             is_lasting: false,
+        }
+    }
+
+    fn tapes(&mut self) -> &mut Tapes {
+        let tapes = self.tapes.get_or_insert_with(|| {
+            let name = self.agent.split('/').next().unwrap_or_default();
+            let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+            Tapes::new(name, Output::System, to_here, wake)
+        });
+        tapes.know(&self.desk.0.borrow().assets);
+        tapes
+    }
+
+    /// Puts the newest picture of a player where the program shows it.
+    fn show_frame(&mut self, line: i32) {
+        let Some((run, image)) = self.live.get(&line).copied() else {
+            return;
+        };
+        let picture = self.tapes().frame(line);
+        let mut desk = self.desk.0.borrow_mut();
+        if let Some(picture) = picture
+            && desk.run == run
+        {
+            // One that nobody has fetched yet is too old.
+            desk.pictures.retain(|(other, _)| *other != image);
+            desk.pictures.push((image, Some(picture)));
         }
     }
 
@@ -548,6 +608,10 @@ impl Platform for System {
         (number >> 11) as f64 / (1u64 << 53) as f64
     }
 
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        mosaic_secrets::fresh(bytes)
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         match request {
             Request::Http {
@@ -654,11 +718,56 @@ impl Platform for System {
                     .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
                 sockets.start(id, call, &self.agent);
             }
+            Request::NewsOfTape(line) => match &mut self.silence {
+                Some(silence) => silence.wait(id, line),
+                None => self.tapes().news(id, line),
+            },
+            Request::NewsOfCamera(number) => {
+                if self.silence.is_none() {
+                    self.tapes().news_of_camera(id, number);
+                } else {
+                    // Like a place, below.
+                    let silent = Found::Seen(Sight::new(Seen::Silent));
+                    let _ = self.to_here.send((Some(id), silent));
+                    (self.wake)();
+                }
+            }
+            Request::Photo(number) => {
+                if self.silence.is_none() {
+                    self.tapes().shoot(id, number);
+                } else {
+                    let _ = self.to_here.send((Some(id), Found::Shot(Shot::default())));
+                    (self.wake)();
+                }
+            }
+            Request::NewsOfMicrophone(number) => {
+                if self.silence.is_none() {
+                    self.tapes().news_of_microphone(id, number);
+                } else {
+                    // Like a place, below.
+                    let silent = Found::Heard(Heard::new(Sense::Silent));
+                    let _ = self.to_here.send((Some(id), silent));
+                    (self.wake)();
+                }
+            }
+            Request::PlaceOfTape(line) => {
+                let place = self.tapes.as_ref().map_or(0.0, |tapes| tapes.place(line));
+                // It is an answer like any other, but nobody has to be woken for it: whoever starts something looks for answers next.
+                let _ = self.to_here.send((Some(id), Found::Place(place)));
+                (self.wake)();
+            }
             Request::Pad => {
                 let pads = (self.pads)
                     .get_or_insert_with(|| pad::pads(self.to_here.clone(), self.wake.clone()));
                 // `cancel` says when nobody waits any more.
                 pads.next(id.0, || false);
+            }
+            Request::Hear(port) => {
+                let door = self.doors.iter().find(|d| i32::from(d.port()) == port);
+                let ear = door.map(Door::ear);
+                self.on_thread(Some(id), move || {
+                    Found::Arrived(ear.and_then(|ear| ear.next()))
+                });
             }
             Request::Secret(name, ask) => {
                 let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
@@ -760,6 +869,10 @@ impl Platform for System {
                     self.desk.take(run, image, file);
                     continue;
                 }
+                Found::Frame(line) => {
+                    self.show_frame(line);
+                    continue;
+                }
                 Found::Due(message) => {
                     // It may have been taken back on the way here.
                     let is_wanted = self.plans.get(&message.id);
@@ -779,6 +892,7 @@ impl Platform for System {
                     }
                 })),
                 Found::HttpPart(part) => Answer::HttpPart(part),
+                Found::Arrived(place) => Answer::Text(place.map(|place| Str::new(&place))),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),
                 Found::File(Done::Nothing(done)) => Answer::Done(done),
                 Found::File(Done::Entry(entry)) => Answer::Entry(entry.map(files::given)),
@@ -791,6 +905,12 @@ impl Platform for System {
                 Found::Chosen(what) => Answer::Chosen(what),
                 Found::Changed => Answer::Changed,
                 Found::Socket(news) => Answer::Socket(told(news)),
+                Found::Tape(news) => Answer::Tape(tape::told(news)),
+                Found::Place(place) => Answer::Place(place),
+                Found::Captured(news) => Answer::Microphone(tape::captured(news)),
+                Found::Heard(heard) => Answer::Microphone(heard),
+                Found::Seen(sight) => Answer::Camera(sight),
+                Found::Shot(shot) => Answer::Photo(shot),
                 Found::Pad(news) => Answer::Pad(pad::told(news)),
                 Found::Secret(told) => Answer::Secret(told),
                 Found::Converted(made) => Answer::Converted(made),
@@ -801,10 +921,25 @@ impl Platform for System {
             self.voices.remove(&id);
             return Some((id, answer));
         }
-        None
+        let (id, news) = self.silence.as_mut()?.next_news()?;
+        Some((id, Answer::Tape(news)))
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        match &mut self.silence {
+            Some(silence) => {
+                silence.call(&call);
+                (self.wake)();
+            }
+            None if call == TapeCall::EndAll => self.tapes = None,
+            None => self.tapes().call(call),
+        }
     }
 
     fn cancel(&mut self, id: OperationId) {
+        if let Some(silence) = &mut self.silence {
+            silence.cancel(id);
+        }
         if let Some(under_way) = self.requests.remove(&id) {
             under_way.give_up();
         }
@@ -825,6 +960,17 @@ impl Platform for System {
         if let Some(flow) = self.answers.remove(&line) {
             flow.close();
         }
+    }
+
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        let door = Door::open(path, language, text)?;
+        let port = door.port();
+        self.doors.push(door);
+        Some(port)
+    }
+
+    fn close_door(&mut self, port: i32) {
+        self.doors.retain(|door| i32::from(door.port()) != port);
     }
 
     fn http_left(&mut self, line: i32) -> i32 {
@@ -870,6 +1016,15 @@ impl Platform for System {
         self.desk.wish(Wish::Title(window, title.to_owned()));
     }
 
+    fn open_window(&mut self, window: u32) -> bool {
+        // A terminal has only the first one.
+        let has_windows = self.name != "terminal";
+        if has_windows {
+            self.desk.wish(Wish::Window(window));
+        }
+        has_windows
+    }
+
     fn close_window(&mut self, window: u32) {
         self.desk.wish(Wish::Close(window));
     }
@@ -909,8 +1064,25 @@ impl Platform for System {
         self.desk.say(line.to_owned());
     }
 
+    fn unseen(&mut self, _: ImageRef, source: &Image) {
+        if let Image::Live(line) = *source
+            && self.live.remove(&line).is_some()
+        {
+            self.tapes().see(line, false);
+        }
+    }
+
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         match source {
+            // It comes when there is one.
+            &Image::Live(line) => {
+                let run = self.desk.0.borrow().run;
+                self.live.insert(line, (run, image));
+                if self.silence.is_none() {
+                    self.tapes().see(line, true);
+                }
+                None
+            }
             Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
             Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
             Image::Values(width, values) => picture_of_values(*width, values),
@@ -980,6 +1152,7 @@ mod tests {
             utc_offset: |_| 3_600_000.0,
             folder: folder.path().to_owned(),
             files_in: None,
+            is_silent: true,
             ago: 0.0,
             shows_messages: true,
             wake: Arc::new(|| {}),

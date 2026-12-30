@@ -82,3 +82,23 @@ pub fn has_messages_with_places(program: &Program) -> bool {
     walk::walk_program(&mut search, program);
     search.1
 }
+
+/// Whether the program shows what players play, and not only what is heard of it.
+pub fn shows_films(program: &Program) -> bool {
+    struct Search<'p>(&'p Program, bool);
+    impl Visitor for Search<'_> {
+        fn expr(&mut self, e: &Expr) {
+            // The service has a function for it in every program. What counts is who calls it.
+            if let ExprKind::CallService(service, method, _) = &e.kind {
+                let method = self.0.services[*service].methods.get(*method as usize);
+                self.1 |= method.is_some_and(|id| self.0.funcs[*id].name == "tape.picture");
+            }
+            if !self.1 {
+                walk::walk_expr(self, e);
+            }
+        }
+    }
+    let mut search = Search(program, false);
+    walk::walk_program(&mut search, program);
+    search.1
+}

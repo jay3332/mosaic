@@ -90,7 +90,7 @@ export component BookList {
 | | `crossfade` | `shared: "name"` | [13](13-motion.md) |
 | `<style scoped>`, `:class` | `<style>`, `class` | Arguments, `when`, `template` | [8](08-look.md) |
 | Vue Router, Nuxt | SvelteKit | `route` in the `app`, and `Link` | [12](12-screens.md) |
-| `defineCustomElement` | `customElement` | `mosaic build --lib` | [18](18-other-languages.md) |
+| `defineCustomElement` | `customElement` | `mosaic build --lib --target web` | [18](18-other-languages.md#into-a-page-of-somebody-else) |
 
 ## What works differently
 

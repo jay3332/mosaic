@@ -96,7 +96,13 @@ export component CellGrid {
     },
   ) {
     Column(lazy: true, align: .start) {
-      Row(sticky: .top, z: 2, background: color.surface_sunken, border_bottom: color.line_strong) {
+      Row(
+        role: .table_row,
+        sticky: .top,
+        z: 2,
+        background: color.surface_sunken,
+        border_bottom: color.line_strong,
+      ) {
         Box(
           width: number_width(),
           height: line_height(),
@@ -108,6 +114,7 @@ export component CellGrid {
           ColumnHead(
             name: column_name(column),
             width: width(column),
+            wide: widths[column] ?? 96px,
             chosen: column >= min(area.from.column, area.to.column)
               && column <= max(area.from.column, area.to.column),
             on click => area_change(Area(from: Place(column, 0), to: Place(column, rows - 1))),
@@ -188,10 +195,11 @@ export component CellGrid {
 component ColumnHead {
   property name: string
   property chosen: bool
+  property wide: px
   event click()
   event widen(by: px)
 
-  Box(height: line_height(), align: .center, border_end: color.line) {
+  Box(role: .column_header, label: name, height: line_height(), align: .center, border_end: color.line) {
     Text(
       name,
       role: .button,
@@ -207,6 +215,9 @@ component ColumnHead {
     Box(
       role: .slider,
       label: "Width of column $name",
+      value_now: wide / 1px,
+      value_min: 48.0,
+      value_max: 480.0,
       focusable: true,
       // Wide enough for a finger, and only its edge is seen.
       width: 24px,

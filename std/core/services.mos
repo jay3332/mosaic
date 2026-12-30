@@ -1,5 +1,6 @@
 //! Services that come with every target. Replace any of them in tests with `render … with { … }`.
 
+import core.locale.{Locale}
 import core.tasks.{first, until}
 import core.url.{Url, decode}
 
@@ -70,6 +71,13 @@ export service random {
   /// An identifier that won't occur twice, such as `f3k9x2m7q1ab`.
   func id() -> string =
     (1..12).map(_ => "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1)).join("")
+  /// A secret that nobody can guess, for keys, passwords and signing in. It has as many random `bytes` as you say, from 16 to 1024, straight from the
+  /// system, in the signs that an address can have: letters, digits, `-` and `_`. With 32, that are 43 signs. `Bytes.from_base64` gives the bytes.
+  ///
+  /// It takes longer than the others, so use those for games and names. Without a good source the program stops, instead of giving a worse one. Tools
+  /// show it as `•••`.
+  func secret(bytes: int = 32) -> string = fresh(max(16, min(bytes, 1024)))
+  private intrinsic func fresh(bytes: int) -> string
 }
 
 /// Why a request failed.
@@ -1853,7 +1861,7 @@ export struct FileType {
 ///
 /// Anybody can open such an address, also a page in the browser. So nothing may be deleted, sent or bought just because a place was opened.
 export service arrivals {
-  consume router
+  consume doorway, router
 
   /// Waits until the system opens files with this program, and gives all that were opened together:
   /// ```
@@ -1900,15 +1908,45 @@ export service arrivals {
     return waiting.find(w => w.number == number)?.answer ?? at
   }
 
+  /// Has an address on this computer as long as `work` runs, such as `http://127.0.0.1:51004/signed-in`, and gives what `work` gives. When a browser
+  /// opens it, whoever waits in [place] for this path gets the place. It is for signing in with a service that knows no `schemes`, for programs of the
+  /// command line, and for `mosaic run`, where the system doesn't know the `schemes` yet:
+  /// ```
+  /// let answer = await arrivals.listen("/signed-in", async address => {
+  ///   window.open_url("https://example.com/sign-in?redirect_uri=${url.encode(address)}&state=$state")
+  ///   return await arrivals.place("/signed-in")
+  /// })
+  /// ```
+  /// It gives `none` at once, without calling `work`, where there is no such address: on pages and phones.
+  ///
+  /// Only this computer can reach the address, but every program and every page on it, so compare the `state`, as with [place]. The browser shows a short
+  /// page that says that people can go back to the program. Other paths aren't found, and nobody hears of them.
+  async func listen(at: string, work: async (string) -> string) -> string? {
+    let path = page_of(at)
+    let port = doorway.open(path, Locale.current().tag, words_at_the_door())
+    if port == 0 { return none }
+    defer doorway.close(port)
+    return await first<string?>(async () => await work("http://127.0.0.1:$port$path"), async () => {
+      while true {
+        let place = await doorway.hear(port) else { return none }
+        let _ = give(place)
+      }
+    })
+  }
+
   /// The system has opened a place in the program. Whoever runs the program calls it.
   func arrive(path: string) {
+    if !give(path) { router.push(path) }
+  }
+  /// Whether somebody has waited for it.
+  private func give(path: string) -> bool {
     for (i, w) in waiting.enumerated() {
       if w.answer == none && w.page == page_of(path) {
         waiting[i].answer = path
-        return
+        return true
       }
     }
-    router.push(path)
+    return false
   }
   /// The system has opened these files together. Whoever runs the program calls it.
   func arrive_files(paths: List<string>) {
@@ -1920,6 +1958,17 @@ export service arrivals {
   private state groups: List<List<string>> = []
   private state waiting: List<Waiting> = []
   private state count = 0
+}
+
+func words_at_the_door() -> Words = "You can close this page and go back to the program."
+
+/// An address on this computer.
+service doorway {
+  /// Opens a port for one path, and gives its number, or 0 if that can't be. A browser that comes sees the `text`.
+  intrinsic func open(path: string, language: string, text: string) -> int
+  /// Waits for the next place that a browser opens there. `none` when the port isn't open any more.
+  async intrinsic func hear(port: int) -> string?
+  intrinsic func close(port: int)
 }
 
 /// How many groups of files wait for somebody who asks.
@@ -1962,6 +2011,57 @@ export enum NotAwake {
   case refused
 }
 
+/// One of the windows that the `app` declares: `.settings` is `window Settings { … }`, and `.note_list` is `window NoteList { … }`. It can be
+/// kept and handed on like any value, such as in a property of a button.
+export struct AppWindow {
+  /// Its place among the windows of the `app`.
+  private at: int
+}
+
+/// Windows of the `app` that cover the first one, because there is only one here. The one in front is the last.
+export service window_covers {
+  state shown: List<CoveringWindow> = []
+
+  func has(at: int) -> bool = shown.any(c => c.at == at)
+  /// How many are behind it.
+  func below(at: int) -> int = shown.find_index(c => c.at == at) ?? 0
+  func show(at: int) {
+    if at == 0 {
+      for c in shown { ask(c.at) }
+    } else if shown.is_empty || (shown.last?.at ?? 0) != at {
+      let same = shown.find(c => c.at == at)
+      shown.remove_where(c => c.at == at)
+      shown.push(same ?? CoveringWindow(at))
+    }
+  }
+  /// Somebody wants to close it. What waits in it with `window.closing` hears of that and keeps it.
+  func ask(at: int) {
+    let i = shown.find_index(c => c.at == at) else { return }
+    if shown[i].holders > 0 { shown[i].asks += 1 } else { leave(at) }
+  }
+  func leave(at: int) { shown.remove_where(c => c.at == at) }
+  async func closing(at: int) {
+    let i = shown.find_index(c => c.at == at) else { return }
+    let before = shown[i].asks
+    shown[i].holders += 1
+    defer {
+      if let i = shown.find_index(c => c.at == at) { shown[i].holders -= 1 }
+    }
+    await until(() => shown.any(c => c.at == at && c.asks != before))
+  }
+}
+
+/// A window that covers the first one.
+export struct CoveringWindow {
+  at: int
+  /// How many calls of `window.closing` wait in it, and how often one was answered.
+  holders: int = 0
+  asks: int = 0
+}
+
+/// Says whether the system has opened a window of the `app`, or brought it to the front. It can't where there is only one.
+intrinsic func open_window(at: int) -> bool
+
 /// The app's window.
 ///
 /// Its size is known without the service: `window.width` and `window.height`. So is whether somebody looks at it. `window.visible` is false
@@ -1969,6 +2069,17 @@ export enum NotAwake {
 /// the keyboard. `window.full_screen` is true while it fills the screen. Services know these three as well: there they are true if they are for
 /// any window.
 export service window {
+  consume window_covers
+  /// Opens another window of the `app`, or brings it to the front if it is open:
+  /// ```
+  /// let choose = Command("Settings…", keys: Shortcut(","), run: () => window.open(.settings))
+  /// ```
+  /// Only the first window is there when the program starts. The others open here, and closing one of them doesn't end the program. What two
+  /// windows share is in a service. In a page, on phones and in terminals, which have one window, the new one covers it until somebody closes
+  /// it, and so it does in tests, where `view.has(.dialog, "Settings")` finds it by its title.
+  func open(which: AppWindow) {
+    if !open_window(which.at) { window_covers.show(which.at) }
+  }
   /// Has a screen reader say something that isn't on the screen, such as what a filter has found. It says it when it has finished what it is
   /// saying, or with `urgent` at once, in the middle of that: only for what can't wait. What is on the screen doesn't need this: a text that
   /// changes by itself has `live: .polite`.

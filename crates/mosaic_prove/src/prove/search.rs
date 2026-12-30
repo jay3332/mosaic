@@ -38,6 +38,9 @@ const MOST_ROUNDS: usize = 5;
 /// How many steps the solver may take to make an example simpler.
 const STEPS_TO_SIMPLIFY: u64 = 300_000;
 
+/// How many steps the solver may take for all cases of one statement. There is no proof any more, and a person waits for the answer.
+const STEPS_TO_SEARCH: u64 = 8_000_000;
+
 /// How many cases of the solver are tried for one statement.
 const MOST_CASES: usize = 24;
 
@@ -84,6 +87,8 @@ struct Tried {
     not_run: usize,
     /// How many there were.
     cases: usize,
+    /// How many steps the solver took for them.
+    steps: u64,
 }
 
 impl<'p> Prover<'p> {
@@ -615,7 +620,13 @@ impl<'p> Case<'p> {
                     solver.assert(fact);
                 }
                 let last = &goals.all[goals.all.len() - 1..];
-                let better = self.simplest(condition, last, &mut Tried::default());
+                let steps = tried.steps;
+                let mut other = Tried {
+                    steps,
+                    ..Tried::default()
+                };
+                let better = self.simplest(condition, last, &mut other);
+                tried.steps = other.steps;
                 self.machine.g.cx.solver.pop();
                 if let Some(better) = better
                     && let Some(replay) = run(self, &better, tried)
@@ -645,10 +656,17 @@ impl<'p> Case<'p> {
         goals: &[Term],
         tried: &mut Tried,
     ) -> Option<Model> {
+        if tried.steps >= STEPS_TO_SEARCH {
+            tried.is_too_hard = true;
+            return None;
+        }
         let solver = &mut self.machine.g.cx.solver;
+        let before = solver.steps_taken();
         // Whoever reads an example wants a simple one, but not to wait for the simplest of all.
         solver.set_minimize_limit(STEPS_TO_SIMPLIFY);
-        match solver.prove_or_minimize(condition, goals) {
+        let outcome = solver.prove_or_minimize(condition, goals);
+        tried.steps += solver.steps_taken() - before;
+        match outcome {
             Outcome::Sat(Minimum { model, .. }) => Some(model),
             Outcome::Unsat(_) => None,
             Outcome::Unknown(_) => {
@@ -688,27 +706,24 @@ impl<'p> Case<'p> {
         all
     }
 
+    /// What the model only knows limits of, as far as a statement is about it.
+    pub(super) fn only_limits(&self, asked: &Asked) -> Vec<Reason> {
+        let cx = &self.machine.g.cx;
+        let ids = cx.loose_in(std::slice::from_ref(&asked.holds));
+        let reasons = ids.into_iter().take(MOST_REASONS).map(|id| {
+            let loose = &cx.loose[id.0 as usize];
+            Reason {
+                span: loose.span,
+                why: Why::Loose(loose.what.clone()),
+            }
+        });
+        reasons.collect()
+    }
+
     /// Why no example was found.
     fn reasons(&self, statement: &Code, asked: &Asked, tried: Tried) -> Vec<Reason> {
         let span = statement.expr.span;
-        let mut reasons = Vec::new();
-        if tried.is_too_hard {
-            reasons.push(Reason {
-                span,
-                why: Why::TooHard,
-            });
-        }
-        let cx = &self.machine.g.cx;
-        for id in cx.loose_in(std::slice::from_ref(&asked.holds)) {
-            if reasons.len() == MOST_REASONS {
-                break;
-            }
-            let loose = &cx.loose[id.0 as usize];
-            reasons.push(Reason {
-                span: loose.span,
-                why: Why::Loose(loose.what.clone()),
-            });
-        }
+        let mut reasons = self.only_limits(asked);
         let issues = asked.outside.iter().chain(&self.machine.scene.outside);
         for issue in issues {
             if let IssueKind::Outside(what) = &issue.kind
@@ -727,6 +742,12 @@ impl<'p> Case<'p> {
             reasons.push(Reason {
                 span,
                 why: Why::NotReplayed(problem),
+            });
+        }
+        if tried.is_too_hard && reasons.len() < MOST_REASONS {
+            reasons.push(Reason {
+                span,
+                why: Why::TooHard,
             });
         }
         if reasons.is_empty() {

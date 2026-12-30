@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use mosaic_interp::platform::{Answer, OperationId, PadAxes, Platform, Request, StorageProblem};
+use mosaic_interp::platform::{
+    Answer, OperationId, PadAxes, Platform, Request, StorageProblem, TapeCall,
+};
 use mosaic_interp::tools::{Session, Setup};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Options, Str, Trap};
@@ -152,6 +154,7 @@ impl Program {
             language: show.language(&mosaic_tui::language()),
             // Whoever writes a path in a terminal means it from where they are.
             files_in: Some(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
+            is_silent: false,
             shows_messages: false,
             bell: bell.clone(),
         };
@@ -237,6 +240,7 @@ impl Program {
             let runtime = self.session.runtime();
             match wish {
                 Wish::Title(..)
+                | Wish::Window(_)
                 | Wish::Close(_)
                 | Wish::Copy(_)
                 | Wish::Sleep(_)
@@ -399,6 +403,18 @@ impl Platform for AtPrompt {
         self.system.random()
     }
 
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        self.system.secret(bytes)
+    }
+
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        self.system.open_door(path, language, text)
+    }
+
+    fn close_door(&mut self, port: i32) {
+        self.system.close_door(port);
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         if request == Request::ReadInput {
             self.input.start(id);
@@ -428,6 +444,10 @@ impl Platform for AtPrompt {
             .asked
             .take_if(|asked| *asked == id);
         self.system.cancel(id);
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        self.system.tape(call);
     }
 
     fn close_socket(&mut self, line: i32) {

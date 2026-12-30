@@ -8,6 +8,7 @@ mod memory;
 mod pad;
 mod pictures;
 mod socket;
+mod tape;
 
 use std::any::Any;
 use std::fmt;
@@ -32,6 +33,9 @@ pub use pictures::{
     picture_from, picture_of_values,
 };
 pub use socket::{SocketCall, SocketNews};
+pub use tape::{
+    Cover, Heard, Seen, Sense, Shot, Shown, Sight, Silence, TapeCall, TapeNews, TapeWhat,
+};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -59,6 +63,12 @@ pub trait Platform: Any {
 
     /// A random number from 0 up to but not including 1.
     fn random(&mut self) -> f64;
+
+    /// A secret of so many random bytes, in the signs of an address. Nothing if this world has no good source, and then the program stops.
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        let _ = bytes;
+        None
+    }
 
     /// Starts something that takes time.
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap>;
@@ -92,6 +102,11 @@ pub trait Platform: Any {
         let _ = line;
     }
 
+    /// Does something with a player, a short sound or the microphone. What becomes of it is asked for with [`Request::NewsOfTape`].
+    fn tape(&mut self, call: TapeCall) {
+        let _ = call;
+    }
+
     /// How a gamepad is held now.
     fn pad_axes(&mut self, pad: i32) -> PadAxes {
         let _ = pad;
@@ -101,6 +116,17 @@ pub trait Platform: Any {
     /// Shakes a gamepad for some time in ms, with its heavy and its light motor, each from 0 to 1.
     fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
         let _ = (pad, strong, weak, time);
+    }
+
+    /// Opens a port of this computer for `path`, and gives its number. A browser that comes sees `text`. Nothing if that can't be.
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        let _ = (path, language, text);
+        None
+    }
+
+    /// Closes the port of [`open_door`](Self::open_door).
+    fn close_door(&mut self, port: i32) {
+        let _ = port;
     }
 
     /// Closes the connection of a [`Request::Http`] with this number, which means nothing any more.
@@ -117,6 +143,13 @@ pub trait Platform: Any {
     /// Changes the title of a window.
     fn set_title(&mut self, window: u32, title: &str) {
         let _ = (window, title);
+    }
+
+    /// Asks for a window of the app to be opened with [`Runtime::open_window`](crate::Runtime::open_window), or brought to the front if it is open.
+    /// False where there is only one window. The first one then shows what is in the other.
+    fn open_window(&mut self, window: u32) -> bool {
+        let _ = window;
+        false
     }
 
     /// Asks for a window to be closed.
@@ -197,6 +230,11 @@ pub trait Platform: Any {
         made_picture(source)
     }
 
+    /// Nobody shows a [live](Image::Live) picture any more that [`Self::picture`] was asked for. It is asked again before the next one is needed.
+    fn unseen(&mut self, image: ImageRef, source: &Image) {
+        let _ = (image, source);
+    }
+
     /// Calls a foreign function that isn't `async`. [`crate::foreign`] says what it gets and gives, and has a table for this.
     fn foreign(&mut self, function: &Name, arguments: &[Value]) -> Result<Value, Trap> {
         let _ = arguments;
@@ -211,6 +249,8 @@ fn made_picture(source: &Image) -> Option<Picture> {
         Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
         Image::Values(width, values) => picture_of_values(*width, values),
         Image::Url(_) | Image::Asset(_) => None,
+        // Nothing moves here.
+        Image::Live(_) => picture_from(16, &[128, 128, 128, 255].repeat(16 * 9)),
     }
 }
 
@@ -427,8 +467,20 @@ pub enum Request {
     ShowAtPrompt,
     /// Something with a connection of a socket. The answer is [`Answer::Socket`].
     Socket(SocketCall),
+    /// What happens next to the player with this number. The answer is [`Answer::Tape`].
+    NewsOfTape(i32),
+    /// Where this player is. The answer is [`Answer::Place`].
+    PlaceOfTape(i32),
+    /// What happens next to the recording with this number. The answer is [`Answer::Microphone`].
+    NewsOfMicrophone(i32),
+    /// What happens next to the camera that was opened with this number. The answer is [`Answer::Camera`].
+    NewsOfCamera(i32),
+    /// A photo of what that camera sees now. The answer is [`Answer::Photo`].
+    Photo(i32),
     /// Waits for what happens next to a gamepad. The answer is [`Answer::Pad`].
     Pad,
+    /// Waits for what a browser opens at the port of [`Platform::open_door`]. The answer is [`Answer::Text`], and nothing once it is closed.
+    Hear(i32),
     /// Something with a text that the system keeps for the program, under this name. What is asked for is done in this order. The answer is
     /// [`Answer::Secret`].
     Secret(Str, SecretAsk),
@@ -480,6 +532,16 @@ pub enum Answer {
     Location(Located),
     /// What has happened to a connection.
     Socket(SocketNews),
+    /// What has happened to a player.
+    Tape(TapeNews),
+    /// A place in a recording, in milliseconds.
+    Place(f64),
+    /// What has happened to a recording with the microphone.
+    Microphone(Heard),
+    /// What has happened to the camera.
+    Camera(Sight),
+    /// A photo, or why there is none.
+    Photo(Shot),
     /// What has happened to a gamepad.
     Pad(PadNews),
     /// A text that the system keeps, or what became of it.
@@ -606,6 +668,12 @@ pub enum FileFailure {
     AlreadyExists,
     /// Anything else, for people.
     Other(String),
+}
+
+/// What only looks like a secret, for places where nobody has one: it is made of ordinary random numbers.
+pub fn made_up_secret(bytes: usize, mut random: impl FnMut() -> f64) -> String {
+    let data: Vec<u8> = (0..bytes).map(|_| (random() * 256.0) as u8).collect();
+    mosaic_secrets::in_address(&data)
 }
 
 /// Where a program runs that nobody sees. It has nothing outside: requests that need something stop the program.

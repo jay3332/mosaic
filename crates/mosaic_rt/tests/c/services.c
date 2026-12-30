@@ -245,6 +245,7 @@ typedef struct {
   mos_foreign box;
   int32_t *box_c, given;
 } take_call;
+static const char *own_end; // of the stack of the program, which other threads must not change
 static void nothing(mos_work *work) { MOS_UNUSED(work); }
 static void news_arrived(mos_work *work, mos_op *op) {
   printf("news from another thread%s\n", op ? " for an operation" : "");
@@ -264,12 +265,14 @@ static void take_run(mos_work *work) {
 static void take_done(mos_work *work, mos_op *op) {
   take_call *c = (take_call *)work;
   int32_t given = c->given;
+  if (mos_stack_end != own_end) puts("another thread has changed where the stack ends");
   mos_foreign_drop(c->box);
   mos_foreign_call_free(&c->call);
   if (op) mos_finished(op, &given);
 }
 static mos_task *take(mos_foreign box) {
   static const mos_task_kind kind = MOS_OP_KIND(int32_t, NULL);
+  if (!own_end) own_end = mos_stack_end;
   take_call *c = (take_call *)mos_foreign_call_new(sizeof *c, take_run, take_done, 0);
   c->box = mos_foreign_keep(box);
   c->box_c = mos_foreign_lend(box, &c->call, 0);
@@ -299,6 +302,9 @@ static bool Mount_run(mos_task *task) {
       say("storage removed", is);
       double a = mos_random_float(), b = mos_random_float();
       printf("random: %.6f %.6f\n", a, b);
+      mos_str one = mos_random_fresh(32), two = mos_random_fresh(32);
+      printf("fresh: %d signs, %s\n", mos_str_count(one), mos_str_eq(one, two) ? "the same" : "another one each time");
+      mos_str_drop(one), mos_str_drop(two);
       printf("clock: %.0f, offset %.0f, time %.0f\n", mos_clock_now(), mos_clock_utc_offset(0), mos_time());
       mos_str upper = mos_unicode_upper(T("stra\xC3\x9F" "e"));
       say("upper", upper), mos_str_drop(upper);

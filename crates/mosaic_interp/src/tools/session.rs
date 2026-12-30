@@ -175,17 +175,47 @@ impl Session {
         setup: Setup,
         options: Options,
     ) -> Result<Self, Wrong> {
-        let start = || {
-            let mut runtime = Runtime::new(program.clone(), platform(), options.clone());
+        Self::end_of_test(program, test, platform, setup, options, false)
+    }
+
+    /// The same for a test of which somebody has seen [with this](Self::after_test) that it passes. It only runs once, and not again to find out
+    /// whether its end fails.
+    ///
+    /// # Errors
+    /// As for [`after_test`](Self::after_test).
+    pub fn after_passing_test(
+        program: Rc<Program>,
+        test: usize,
+        platform: &dyn Fn() -> Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+    ) -> Result<Self, Wrong> {
+        Self::end_of_test(program, test, platform, setup, options, true)
+    }
+
+    fn end_of_test(
+        program: Rc<Program>,
+        test: usize,
+        platform: &dyn Fn() -> Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+        passes: bool,
+    ) -> Result<Self, Wrong> {
+        let start = |options: Options| {
+            let mut runtime = Runtime::new(program.clone(), platform(), options);
             runtime.want_names();
             surround(&mut runtime, &program, &setup)?;
             Ok(runtime)
         };
-        let mut runtime = start()?;
+        let mut runtime = start(options.clone())?;
         runtime.run_test_until_end(test);
-        if runtime.stopped().is_none() && runtime.has_last_words() {
+        if !passes && runtime.stopped().is_none() && runtime.has_last_words() {
             // At its end a test removes what is to be seen here, so another one finds out whether that fails.
-            if let Err(trap) = start()?.run_test(test) {
+            let options = Options {
+                before_act: None,
+                ..options.clone()
+            };
+            if let Err(trap) = start(options)?.run_test(test) {
                 runtime.fail_test(trap);
             }
         }
@@ -255,6 +285,14 @@ impl Session {
         session.fit(None);
         let _ = session.runtime.settle_now();
         Ok(session)
+    }
+
+    /// Opens all windows of the app, so that each can be looked at. By itself a program has only the first one.
+    pub fn open_windows(&mut self) {
+        let mut others = 1..;
+        while others.next().is_some_and(|at| self.runtime.open_window(at)) {}
+        self.fit(None);
+        let _ = self.runtime.settle_now();
     }
 
     /// Tells every window how large it is: as it was, or all of them like this.
@@ -344,9 +382,15 @@ impl Session {
     pub(super) fn pass(&mut self, ms: f64) -> Result<(), Trap> {
         self.is_running()?;
         match self.runtime.has_test() {
-            true => self.runtime.pass_in(self.window, ms),
+            true if self.runtime.has_clock() => self.runtime.pass_in(self.window, ms),
+            true => self.runtime.pass_without_clock(self.window, ms),
             false => self.runtime.pass(ms),
         }
+    }
+
+    /// From now on, motion in the window takes time, also if a test has rendered it without.
+    pub fn let_move(&mut self) {
+        self.runtime.let_move(self.window);
     }
 
     /// Changes a property of the component that is shown, or a state of any instance: `App/Page/[2]/Row.draft`, with its path as in a
@@ -581,6 +625,23 @@ impl Session {
         self.runtime.stopped()
     }
 
+    /// The program stops with [`Code::Interrupted`] once its code has taken about so many more steps. Gives the limit that it had, for
+    /// [`limit_steps`](Self::limit_steps).
+    pub fn allow_steps(&mut self, steps: u64) -> Option<u64> {
+        let most = self.runtime.steps().saturating_add(steps);
+        self.runtime.step_limit.replace(most)
+    }
+
+    /// How many steps the code has taken since the start.
+    pub fn steps(&self) -> u64 {
+        self.runtime.steps()
+    }
+
+    /// How many steps the code may take since the start.
+    pub fn limit_steps(&mut self, most: Option<u64>) {
+        self.runtime.step_limit = most;
+    }
+
     fn is_running(&self) -> Result<(), Trap> {
         self.runtime.stopped().cloned().map_or(Ok(()), Err)
     }
@@ -656,6 +717,19 @@ impl Session {
     /// When code of the program goes on by itself. Unlike [`next`](Self::next) this isn't about what only moves on the screen.
     pub fn next_code(&self) -> Option<f64> {
         self.runtime.next_code_at()
+    }
+
+    /// Whether something goes on in the window by itself within so many ms: code that waits for a time, or motion, also what repeats.
+    pub fn goes_on_within(&mut self, ms: f64) -> bool {
+        let motion = self.scene().in_motion();
+        if !(motion.ending.is_empty() && motion.endless.is_empty()) {
+            return true;
+        }
+        let after = match self.runtime.has_test() {
+            true => self.runtime.next_moment_in(self.window),
+            false => self.next().map(|at| at - self.now()),
+        };
+        after.is_some_and(|after| after <= ms)
     }
 
     /// The numbers of the open windows.

@@ -59,6 +59,7 @@ component Filter {
 ```
 
 - `when` stands in templates and in the arguments of a view. It knows `hovered pressed focused focus_visible disabled selected checked`, `self.width < 480px`, `dark` and the component's properties, joined with `&& || !`.
+- People can ask their system for more contrast. The colors of the library follow by themselves. A theme with colors of its own answers with `if look.high_contrast { … } else { … }`.
 - The call wins over templates, and templates win over the component itself.
 - A look used twice is a template. A structure used twice is a component. Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
 - Under the pointer, something neutral gets `color.hover` over its own ground, and something filled gets `…_strong`. Pressed is `color.press`.

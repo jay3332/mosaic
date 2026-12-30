@@ -1,7 +1,7 @@
 # Texts that lie on others, emoji on painted pages, and two types with one name on the site
 
-Status: working
-Updated: 2026-12-30 10:49 UTC
+Status: ready
+Updated: 2026-12-30 16:12 UTC
 Paths: crates/mosaic_scene/src/dump, crates/mosaic_tools/src/audit, crates/mosaic_text/src/font, crates/mosaic_rt/web, crates/mosaic_play/src/wasm.rs, playground/compiler/module.js, site/lib, site/check.mjs
 
 ## Done
@@ -69,7 +69,8 @@ Other things that the audit found and that aren't part of this:
 - `mosaic_scene`, `mosaic_text`, and the new tests of `mosaic_tools`: run 52724471947, on 249f8e4fc. One test of `mosaic_tools` failed there that isn't from this branch and has been repaired since.
 - Painted pages in a browser: run 52725208771, on 83d18a024. The native picture and the one of the page have no pixel that differs.
 - The site here, without the specification: 1535 pages, `check.mjs` has no problems, and it found 12 links that were made wrong on purpose.
-- TODO
+- Together with the other branches, in `local/all-next`: `mosaic_tools` passed in run 52762778840, on 5921da79d, and `mosaic_scene` in run 52765160229, but for two tests that aren't from this branch.
+- All of Site passed in run 52785094387, on 13bcf41db: 1566 pages with the specification, `check.mjs`, the tests in three browsers, and the playground with "the browser paints emoji".
 
 ## For others
 

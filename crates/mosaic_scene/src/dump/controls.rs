@@ -26,6 +26,13 @@ fn role(sight: &Sight<'_>, n: usize) -> Role {
     sight.tree.get(id).map_or(Role::None, |item| item.role)
 }
 
+/// Whether something is a button that does its work as long as the pointer holds it, and hears of no click.
+fn is_held(sight: &Sight<'_>, n: usize) -> bool {
+    !sight.all[n].is_off
+        && sight.node(n).listens(EventId::PointerDown)
+        && role(sight, n) == Role::Button
+}
+
 /// Finds controls that are too small to hit.
 pub(super) fn small(sight: &Sight<'_>, touch: bool, out: &mut Vec<Found>) {
     // A pointer in a terminal is on a whole cell, and nothing is smaller than that.
@@ -36,7 +43,7 @@ pub(super) fn small(sight: &Sight<'_>, touch: bool, out: &mut Vec<Found>) {
     // The boxes of all controls, in px of the window.
     let mut targets: Vec<(usize, Rect)> = Vec::new();
     for n in 0..sight.all.len() {
-        if sight.all[n].is_used() {
+        if sight.all[n].is_used() || is_held(sight, n) {
             if sight.node(n).is_boxless() {
                 targets.push((n, in_picture(sight, n)));
                 continue;
@@ -129,7 +136,7 @@ fn has_space(
 pub(super) fn nameless(sight: &Sight<'_>, out: &mut Vec<Found>) {
     for n in 0..sight.all.len() {
         let seen = &sight.all[n];
-        if !seen.is_used() || seen.is_hidden {
+        if !(seen.is_used() || is_held(sight, n)) || seen.is_hidden {
             continue;
         }
         let id = sight.scene.nodes.id(seen.ix);
@@ -343,7 +350,7 @@ pub(super) fn rings(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
                 &sight.whole_box(n, &sight.own_box(n)),
                 &seen.found.clip,
                 color,
-                |place| is_behind_layer(sight, n, place),
+                |place| is_behind_layer(sight, n, place) || sight.is_unknown(n, place),
             )
             && contrast < FAINT
             && !changes_with_focus(sight, n)
