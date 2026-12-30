@@ -258,11 +258,13 @@ fn work_in_order(job: impl FnOnce() + Send + 'static) {
 /// What the end of the program waits for besides, if it uses services that need it.
 static AT_END: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
-/// Has the end of the program wait until this is done. Each service says it once.
+/// Has the end of the program wait until this is done. A library that another program opens again has more than one end, so a service may say it often.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn at_end(wait: fn()) {
     let mut all = AT_END.lock().unwrap_or_else(PoisonError::into_inner);
-    all.push(wait);
+    if !all.iter().any(|other| ptr::fn_addr_eq(*other, wait)) {
+        all.push(wait);
+    }
 }
 
 /// Waits until everything that was asked for in order is done, so that the end of the program doesn't cut a file off.
