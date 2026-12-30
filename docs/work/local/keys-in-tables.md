@@ -1,7 +1,7 @@
 # Keys in tables
 
 Status: working
-Updated: 2026-12-30 06:10 UTC
+Updated: 2026-12-30 07:04 UTC
 Paths: std/ui/lists.mos, crates/mosaic_interp/tests/library.rs, crates/mosaic_interp/tests/library/table_keys.mos, crates/mosaic_js/tests/views.rs, crates/mosaic_fuzz/corpus/keys_in_a_table.mos, docs/design/additions.md, docs/guide/{06-lists,09-input}.md, skills/mosaic/references/components.md and its copy in editors/agents
 
 What [Controls next to each other](controls-together.md) had left for others: Tab stopped at each button in each row of a `Table`.
@@ -21,7 +21,9 @@ What [Controls next to each other](controls-together.md) had left for others: Ta
 
 ## How it was tested
 
-With the command of an earlier build, and `lists.mos` as a module of a package. Nothing was compiled. No browser and no native program has run it.
+With the command of an earlier build, and `lists.mos` as a module of a package. Nothing was compiled there. No browser and no native program has run it.
+
+Joined with the other branches (Tools 52697027435), 15 of the 16 tests in `table_keys.mos` passed. The other one opened a dialog with a cross, see the first point under *For others*. Its dialog has a button "Done" now, and all 16 pass with that command.
 
 - `mosaic test` in the interpreter: the 50 tests of `lists.mos` and those of `table_keys.mos`. Also the tests of `uptime` (143), `sqlime` (85), the template `dashboard` (3) and the screen `dashboard` of the skill (1), with the new `Table`.
 - `keys_in_a_table.mos` in the corpus is for all runtimes. What it should print comes from the interpreter.
@@ -37,8 +39,9 @@ None.
 
 ## For others
 
-Nothing here is needed for the above. The first three are for the scene and the runtime of pages.
+Nothing here is needed for the above. The first four are for the scene and the runtime of pages.
 
+- **A dialog or a sheet with a cross needs Escape twice when it was opened by a key** (measured in the interpreter, for `Dialog` and `Sheet`). The keyboard begins at the cross, its tooltip "Close" shows at once, and since 482a60d39 the first Escape closes only the tooltip. By its code, `layer.js` does the same on pages. An `IconButton` in a cell has a tooltip too, so there it takes one more Escape to get back to the cell. Proposal: a tooltip doesn't show when a layer that opens gives the focus to a view, only when Tab or an arrow key does.
 - **Tab goes to what is checked before what had the focus last** (`entry_of` in `input/order.rs`, `stopOf` in `focus.js`). That is right for a group of radio buttons. In a table with a `Switch` in each row, Tab comes back to the first one that is on, and not to the cell that it has left. Proposal: only what is checked and has the role of a radio button, a tab, an option or a menu item goes first, and so does what is `selected`.
 - **A `Slider` in a cell isn't there for assistive technology** in native programs, and `view.find(.slider, …)` doesn't find it (`is_control` in `access/meaning.rs`, and its twin in `mosaic_interp`, `testing/tree.rs`). A cell is called by its texts, and in there only what has a `click`, an `href` or is a `TextInput` counts as a control. What is `focusable` has to count, too.
 - **A group in a cell**, such as `Segments` or a `RadioGroup`, is a stop of its own by the rules of chapter 13. A table with one in each row still has a stop for each. Missing is a way to say that such a group belongs to the one around it.
