@@ -128,18 +128,21 @@ const css = readFileSync('app.css', 'utf8');
 const server = createServer(({ url }, answer) => {
   const path = url.split('?')[0], kind = files[path];
   answer.writeHead(200, { 'content-type': kind || 'text/html' });
-  answer.end(kind ? readFileSync(`.${path}`) : `<!doctype html><html lang="en"><meta charset="utf-8"><style>${css}</style><body></body>`);
+  answer.end(kind ? readFileSync(`.${path}`) : path === '/around' ? '<!doctype html><iframe src="/" style="position:fixed;top:0;left:0;border:0;width:1280px;height:800px"></iframe>'
+    : `<!doctype html><html lang="en"><meta charset="utf-8"><style>${css}</style><body></body>`);
 });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 const address = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch();
 for (let i = +process.argv[2]; i < +process.argv[3]; i++) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } }), problems = [];
   page.on('pageerror', error => problems.push(error));
-  await page.goto(address);
+  // In a frame, as `mosaic test` has it: its size is that of the window, which a test can change.
+  await page.goto(`${address}/around`);
+  const frame = page.frames()[1];
   say(`=== ${i}\n`);
   let timer;
   const late = new Promise(done => { timer = setTimeout(done, 20000, 'late') });
-  const over = page.evaluate(async i => {
+  const over = frame.evaluate(async i => {
     const told = [];
     console.log = text => { told.push(text) };
     const { tests, runTest } = await import('/app.js');
