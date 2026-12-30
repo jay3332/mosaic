@@ -106,6 +106,8 @@ impl Folder {
 
 /// What a server answers.
 type Answers = BTreeMap<String, Vec<u8>>;
+/// The paths that it was asked for.
+type Asked = Arc<Mutex<Vec<String>>>;
 
 fn fine(body: &[u8]) -> Vec<u8> {
     let head = format!(
@@ -143,9 +145,9 @@ fn listen(answer: impl Fn(&mut TcpStream) -> io::Result<()> + Send + 'static) ->
 }
 
 /// A server that gives out what stands in a table. Gives its address, the table, and what it was asked for.
-fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Arc<Mutex<Vec<String>>>) {
+fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Asked) {
     let (answers, asked) = (Arc::new(Mutex::new(answers)), Arc::default());
-    let shared: (_, Arc<Mutex<Vec<String>>>) = (Arc::clone(&answers), Arc::clone(&asked));
+    let shared: (_, Asked) = (Arc::clone(&answers), Arc::clone(&asked));
     let address = listen(move |stream| {
         let path = read_question(stream)?;
         let answer = shared.0.lock().unwrap().get(&path).cloned();
@@ -156,9 +158,7 @@ fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Arc<Mutex<Vec<String
     (address, answers, asked)
 }
 
-fn serve_files(
-    files: &BTreeMap<String, Vec<u8>>,
-) -> (String, Arc<Mutex<Answers>>, Arc<Mutex<Vec<String>>>) {
+fn serve_files(files: &BTreeMap<String, Vec<u8>>) -> (String, Arc<Mutex<Answers>>, Asked) {
     let answers = files
         .iter()
         .map(|(path, bytes)| (path.clone(), fine(bytes)));
@@ -772,6 +772,7 @@ fn a_thousand_packages() {
         let git = format!("https://github.com/somebody-{number}/{name}");
         let versions = (0..10).rev();
         let versions = versions.map(|minor| some(&name, Version::new(1, minor, 0), &like));
+        let versions = versions.collect();
         packages.push(Listed {
             name: name.clone(),
             about: format!(
@@ -786,7 +787,7 @@ fn a_thousand_packages() {
             name,
             git,
             since: 0,
-            versions: versions.collect(),
+            versions,
         });
     }
     for package in &packages {

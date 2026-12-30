@@ -16,6 +16,9 @@ use super::git::{HashList, Writer};
 use super::store::files_in;
 use super::tree::{LONGEST_PATH, MOST_BYTES, MOST_FILES, Tree};
 
+/// Files by their paths, and where their contents are.
+type Places = Vec<(String, Range<usize>)>;
+
 const BLOCK: usize = 512;
 /// The most bytes of one, packed or not: a file needs two blocks more for a long path, one for its head, and a part of one at its end.
 pub(crate) const MOST: u64 = MOST_BYTES + (MOST_FILES as u64 * 4 + 2) * BLOCK as u64;
@@ -87,7 +90,7 @@ fn checksum(head: &[u8]) -> u32 {
 /// What is in an archive. All of it can be a version.
 pub(crate) struct Archive {
     tar: Vec<u8>,
-    files: Vec<(String, Range<usize>)>,
+    files: Places,
     /// See [`Tree::size`].
     pub size: u64,
 }
@@ -142,7 +145,7 @@ impl Archive {
 }
 
 /// Finds the files with their contents, and what they need on a disk.
-fn files(tar: &[u8]) -> Result<(Vec<(String, Range<usize>)>, u64), String> {
+fn files(tar: &[u8]) -> Result<(Places, u64), String> {
     let damaged = || "its archive is damaged".to_owned();
     let (mut files, mut tree) = (Vec::new(), Tree::default());
     let mut long = None;
@@ -210,7 +213,7 @@ fn crc32(data: &[u8]) -> u32 {
         while at < 256 {
             let (mut value, mut bit) = (at as u32, 0);
             while bit < 8 {
-                value = value >> 1 ^ 0xedb8_8320 * (value & 1);
+                value = (value >> 1) ^ (0xedb8_8320 * (value & 1));
                 bit += 1;
             }
             table[at] = value;
@@ -218,6 +221,6 @@ fn crc32(data: &[u8]) -> u32 {
         }
         table
     };
-    let step = |crc: u32, byte: &u8| TABLE[usize::from(crc as u8 ^ byte)] ^ crc >> 8;
+    let step = |crc: u32, byte: &u8| TABLE[usize::from(crc as u8 ^ byte)] ^ (crc >> 8);
     !data.iter().fold(!0, step)
 }
