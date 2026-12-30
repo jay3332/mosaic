@@ -1,7 +1,7 @@
 # What `mosaic audit` can find by itself
 
 Status: working
-Updated:
+Updated: 2026-12-30 05:54 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, crates/mosaic_js/runtime/src/layer.js
 
 ## Done
