@@ -94,7 +94,7 @@ pub struct Mesh {
     colored: bool,
     /// Made for one view, so another picture may have another one instead.
     #[cfg(feature = "gpu")]
-    passing: bool,
+    pub(crate) passing: bool,
     tree: OnceLock<Tree>,
     closed: OnceLock<bool>,
 }
