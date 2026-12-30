@@ -460,7 +460,8 @@ impl<'p> Case<'p> {
     }
 
     /// In an example, an item of a list has one value, and a function from outside always gives the same answer. The model has another one for
-    /// each place that asks: an item at any position isn't the first one there, even if that position is 0.
+    /// each place that asks: an item at any position isn't the first one there, even if that position is 0. To say the same about two items at
+    /// any positions makes many searches too hard.
     fn same_answers(&mut self) -> Formula {
         let m = &mut self.machine;
         let mut known: HashMap<String, Vec<(Vec<Term>, Rc<Later>)>> = HashMap::new();
@@ -475,6 +476,12 @@ impl<'p> Case<'p> {
             }
             let known = known.entry(path).or_default();
             for (other, before) in known.iter() {
+                let mut pairs = other.iter().zip(&at);
+                if !pairs
+                    .all(|(a, b)| a == b || a.as_constant().is_some() != b.as_constant().is_some())
+                {
+                    continue;
+                }
                 let (Some(a), Some(b)) = (before.value.get(), later.value.get()) else {
                     continue;
                 };
