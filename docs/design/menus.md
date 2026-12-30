@@ -1,6 +1,6 @@
 # The menu bar, and settings
 
-Status: steps 1 to 3 are built, 30 December 2026: see [the report](../work/local/menus.md). Asked for by the owner. It needs `Command`, whose keys views hear.
+Status: steps 1 to 3 are built, 30 December 2026: see [the report](../work/local/menus.md). [The keyboard in the row](#the-keyboard-in-the-row) is built too, see [its report](../work/local/menu-keys.md). Asked for by the owner. It needs `Command`, whose keys views hear.
 
 ## What was there before
 
@@ -62,7 +62,7 @@ So here, in windows on Windows and Linux and in terminals:
 - **Escape** in a menu leads to its title, and from there back. Whoever chooses something is back at once, so that typing goes on.
 - The scene does this for the first view with `role: .menu_bar` that keys can reach, so it is the same in native programs and in `mosaic run`, and std needs no code for it. Behind a dialog nothing happens.
 
-**On pages** F10 and Alt stay with the browser: they open its own menus on Windows and Linux, and Alt with a letter does different things in each. Tab leads into the row. What happens inside of the row is the same everywhere, as in the ARIA practices: with a key, a menu opens at its first entry, or with Up at its last one, and a letter opens the menu that begins with it.
+**On pages** F10 and Alt stay with the browser: they open its own menus on Windows and Linux, and Alt with a letter does different things in each. Tab leads into the row. What happens inside of the row is the same everywhere, as in the ARIA practices: with a key, a menu opens at its first entry, or with Up at its last one, and a letter opens the menu that begins with it. The arrow keys lead from one menu to the next, also out of a menu inside another. Titles without room, on a phone or with large text, go on in a second row.
 
 ## Settings
 

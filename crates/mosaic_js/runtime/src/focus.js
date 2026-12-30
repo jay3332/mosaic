@@ -23,7 +23,7 @@ export const setFocused = (target, isGone) => {
   if (!target && !was[0]) return;
   const old = was[0] ? was : around, nodes = focusing._nodes = chain(target);
   focusing._around = isGone ? was.slice(1) : [];
-  if (!isGone) focusing._past = [...focusing._past.slice(-31), target || null];                                                 //?BACK
+  if (!isGone) focusing._past = [...focusing._past.slice(-31), target || null];                                                //?BACK
   const types = !!target?.matches('input,textarea');                                                                  //?TYPING
   if (types !== typingNow._v) turn(() => setContext(typingNow, types));                                                       //?TYPING
   heldKeys._waits = true;                                                                                             //?RELEASE

@@ -93,29 +93,27 @@ impl Scene {
         if !self.focused_ix().is_none_or(is_inside) {
             return;
         }
-        let mut past = self.input.focus.past.iter().rev();
-        let before = past.find_map(|&id| {
-            let Some(id) = id else { return Some(None) };
-            let ix = self.there(id)?;
-            (!is_inside(ix) && self.can_focus(ix)).then_some(Some(id))
-        });
-        // Nothing had it either when a key led to a bar of menus at the start.
-        let is_first = || around.is_some_and(|around| self.came_from_nothing(around));
-        match before {
-            Some(Some(id)) => self.focus(Some(id), false),
-            None if !is_first() => {}
-            _ => {
-                self.focus(None, false);
-                // Layers that close don't give it back to what is around them.
-                let mut entered = std::mem::take(&mut self.input.focus.entered);
-                entered.retain(|entered| {
-                    let layer = self.nodes.find(entered.layer);
-                    !around
-                        .zip(layer)
-                        .is_some_and(|(around, layer)| self.contains(around, layer))
-                });
-                self.input.focus.entered = entered;
-            }
+        let before = if around.is_some_and(|around| self.came_from_nothing(around)) {
+            Some(None)
+        } else {
+            self.input.focus.past.iter().rev().find_map(|&id| {
+                let Some(id) = id else { return Some(None) };
+                let ix = self.there(id)?;
+                (!is_inside(ix) && self.can_focus(ix)).then_some(Some(id))
+            })
+        };
+        let Some(before) = before else { return };
+        self.focus(before, false);
+        if before.is_none() {
+            // Layers that close don't give it back to what is around them.
+            let mut entered = std::mem::take(&mut self.input.focus.entered);
+            entered.retain(|entered| {
+                let layer = self.nodes.find(entered.layer);
+                !around
+                    .zip(layer)
+                    .is_some_and(|(around, layer)| self.contains(around, layer))
+            });
+            self.input.focus.entered = entered;
         }
     }
 
