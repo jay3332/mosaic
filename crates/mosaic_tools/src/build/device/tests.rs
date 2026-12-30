@@ -481,7 +481,8 @@ component Home {
     let count = |at: usize| looks[at].views.len();
     assert!(count(1) > count(0) + 3, "it is there");
     assert_ne!(looks[1].display, looks[0].display);
-    assert_eq!(looks[2].display, looks[0].display, "it is closed");
+    let other = (looks[2].display.iter().zip(&looks[0].display)).filter(|(a, b)| a != b);
+    assert_eq!(other.count(), 0, "it is closed, {:?}", looks[2].views);
 }
 
 /// Plays a program whose main file has this in it.

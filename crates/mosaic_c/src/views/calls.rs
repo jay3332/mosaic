@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{CompId, ContextId, FuncId, LocalId, ServiceId, TokenId};
+use mosaic_ir::{CompId, ContextId, FuncBody, FuncId, LocalId, ServiceId, TokenId};
 
 use super::plan::{How, LinkTo, Piece, Plan};
 use super::text::Text;
@@ -412,6 +412,12 @@ MOS_LOCAL void {name}_leave({name} *c) {{
             entries.push(format!(".{member} = {own}"));
         }
         for (n, func) in implements.methods.iter().enumerate() {
+            // One of the runtime library that nobody calls has no place in the table, so a system without it can run the program.
+            if matches!(cx.program.funcs[*func].body, FuncBody::Intrinsic(_))
+                && !cx.services.is_called(service, n as u32)
+            {
+                continue;
+            }
             let member = self.service_member(service, n as u32, false);
             let own = format!("{name}_call_{member}");
             let head = self.method_head(&mut needs, *func, &own);
