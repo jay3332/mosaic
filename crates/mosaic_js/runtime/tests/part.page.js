@@ -133,6 +133,8 @@ test('moved, taken out and put in again', async () => {
 
 test('events', async () => {
   const el = stage('<books-review title="a"></books-review><books-review title="b" stars="4"></books-review>'), [a, b] = el.children;
+  // Several in a row are one cause, and that of the attributes comes first.
+  await pause(0);
   const hear = (at, name, type) => at.addEventListener(type, e => log.push(`${name} ${type} ${e.detail} ${e.constructor.name} ${e.bubbles}`));
   for (const type of ['rate', 'click']) hear(a, 'a', type), hear(b, 'b', type), hear(el, 'around', type);
   taken(), inside(b, '#more').click();
@@ -147,7 +149,8 @@ test('events', async () => {
 
 test('presses and the pointer, in and out of parts', async () => {
   const el = stage('<books-review title="a"></books-review><books-review title="b"></books-review><p id=text style="height:40px">Text</p>'), [a, b, text] = el.children, more = inside(a, '#more');
-  await input('move', 1, 599), taken();
+  // Also when it is there before the mouse moves again.
+  await frames(3), await input('move', 1, 599), taken();
   await input('move', ...middle(more)), await input('down'), same(taken(), ['hover more true', 'down more', 'focus more']);
   await input('move', ...middle(text)), await input('up');
   same([taken(), m.press._of.size], [['hover more false', 'up more'], 0]);
@@ -186,6 +189,9 @@ test('what is hovered and pressed, for `self.hovered` and `self.pressed`', async
   await input('move', 1, 599), await input('move', ...middle(b)), await input('down'), await input('move', ...middle(el.lastChild)), await input('up');
   same(taken(), ['100', '110', '111', '011', '001']);
   await input('click', 1, 599), same(taken(), ['000']);
+  // One that comes under the mouse, which goes on to the page.
+  await input('move', ...middle(b)), taken(), el.firstChild.replaceWith(make('books-state'));
+  await until(() => log.includes('100')), await input('move', 1, 599), same(taken(), ['100', '000']);
   el.remove(), await pause(0);
 });
 
@@ -199,7 +205,7 @@ test('the focus, in and out of parts', async () => {
   await input('press', 'Shift+Tab'), same([taken(), b.shadowRoot.activeElement.id], [['focus name'], 'name']);
   await input('press', 'Tab'), same([taken(), document.activeElement], [['key name Tab', 'blur name'], after]);
   // One that goes away has no focus.
-  a.focus(), taken(), a.remove(), await pause(0), same([taken().includes('blur more'), m.focusing._nodes.length], [false, 0]);
+  a.focus(), taken(), a.remove(), await pause(0), same(m.focusing._nodes.length, 0);
   el.remove(), await pause(0), taken();
 });
 

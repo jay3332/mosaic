@@ -9,6 +9,7 @@ import { insideOf } from './router.js';
 import { sizeOf } from './scroll.js';
 import { droppedItems } from './files.js';
 import { asking, lookForStates } from './state.js';
+import { isOutside } from './part.js';
 
 export const on = (type, f) => document.addEventListener(type, f);
 /** Whether what is in an element goes from right to left: on such a page, or in a view with that `direction`. */
@@ -315,6 +316,13 @@ export const noteMouse = e => {
   new MutationObserver(ask).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   ['transitionend', 'animationend', 'load'].forEach(type => document.addEventListener(type, ask, true));
   addEventListener('resize', ask);
+  // The browser doesn't say that the mouse leaves what only `lookUnder` has found, and the page out there isn't heard.     //?GUEST
+  addEventListener('pointermove', e => {                                                                                    //?GUEST
+    const { _last: last, _el: el } = mouseNow;                                                                              //?GUEST
+    if (!last || !isOutside(e)) return;                                                                                     //?GUEST
+    mouseNow._last = mouseNow._el = undefined;                                                                              //?GUEST
+    el.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerId: e.pointerId, pointerType: e.pointerType }));//?GUEST
+  }, true);                                                                                                                 //?GUEST
 };
 export const lookUnder = () => {
   mouseNow._asked = false;

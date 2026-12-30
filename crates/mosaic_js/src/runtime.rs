@@ -94,6 +94,7 @@ const WORDS: &[(&str, &str)] = &[
         "watchRoots(ask, ",
     ),
     ("e.relatedTarget", "goesTo(e)"),
+    ("composed: true, clientX", "composed: false, clientX"),
     ("p._from.target", "p._target"),
     ("document.dir ===", "guests._way ==="),
     ("_dark: isDark()", "_dark: guests._dark"),

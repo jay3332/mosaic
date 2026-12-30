@@ -1,7 +1,7 @@
 # Web components, step 1
 
 Status: working
-Updated: 2026-12-30 03:36 UTC
+Updated: 2026-12-30 07:41 UTC
 Paths: `crates/mosaic_js`, `crates/mosaic_tools/src/build`, `crates/mosaic_check/src/{apps/exports.rs,codes}`, `spec/src/chapters/18-interop.typ`, `docs/design/web-parts.md`, `docs/guide`, `skills/mosaic/references/targets.md`, `.github/workflows/try.yml` (for a while)
 
 Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --target web` makes elements for any page. Written, and no run has passed yet.
@@ -17,6 +17,13 @@ Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --targe
 ## How it was tested
 
 Not yet.
+
+## What was found
+
+- `Review` is 11,921 bytes with its styles, 5,693 packed (run 52696673947). The design expected about 8 kB.
+- Runs from the program to the browser: see above. Expected texts of pages in `mosaic_js` didn't change.
+- A view that appears under a mouse is hovered by `lookUnder`, of which the browser knows nothing. When the mouse went on to the page around, the part stayed hovered. It hears movements outside now, and sends the missing `pointerout` inside.
+- `TextField` and `IconButton` are refused, because they have a `tooltip` and a `live` text inside. `TextInput` and `Button` work. Step 3 has both.
 
 ## Questions
 

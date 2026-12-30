@@ -788,8 +788,8 @@ fn libraries_need_something_to_give() {
     assert!(ran.err.contains(message), "{}", ran.err);
     let ran = folder.run(&["build", "--lib", "-t", "web"]);
     assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
-    let message = "exports no component that a page can use";
-    assert!(ran.err.contains(message), "{}", ran.err);
+    let no_component = "exports no component that a page can use";
+    assert!(ran.err.contains(no_component), "{}", ran.err);
     // It isn't made for this system instead.
     let system = if cfg!(target_os = "linux") {
         "windows"
@@ -828,7 +828,7 @@ fn makes_elements_for_pages() {
         assert!(manifest.contains(part), "no {part} in {manifest}");
     }
     let types = read("index.d.ts");
-    assert!(types.contains("step: number"), "{types}");
+    assert!(types.contains("step?: number"), "{types}");
     let place = folder.path().join("dist/my-counter/lib-web");
     let files = std::fs::read_dir(place).expect("a folder").count();
     assert_eq!(files, 3, "there is no page");

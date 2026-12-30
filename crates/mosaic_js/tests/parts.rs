@@ -207,8 +207,8 @@ fn what_parts_cant_have_yet() {
             "`Layer`",
         ),
         (
-            "  Text(\"$open\", live: .polite)\n  Button(on click => open = !open) { \"a\" }",
-            3,
+            "  Column {\n  Text(\"$open\", live: .polite)\n  Button(on click => open = !open) { \"a\" }\n  }",
+            4,
             "`live`",
         ),
         (

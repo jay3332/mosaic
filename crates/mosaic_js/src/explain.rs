@@ -372,6 +372,12 @@ const USES: &[Use] = {
             modules: &["again"],
             ..NO_USE
         },
+        Use {
+            name: "elements for other pages",
+            parts: &[GUEST],
+            modules: &["part"],
+            ..NO_USE
+        },
     ]
 };
 

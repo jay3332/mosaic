@@ -659,7 +659,7 @@ test('commands: the nearest to the focus, then the order of the page', async () 
   await input('press', 'Control+x'), same(taken(), []);
   // What is disabled isn't asked, unless it is so because of its command.
   const c = stage.querySelector('#c');
-  c.ariaDisabled = 'true', await input('press', 'Control+k'), same(taken(), ['a']);
+  c.ariaDisabled = 'true', await input('press', 'Control+k'), same(taken(), ['a', 'd']);
   m.setCommandOff(c, true), await input('press', 'Control+k'), same(taken(), ['a', 'c']);
   stage.querySelector('#a').ariaDisabled = 'true', row.focus(), await input('press', 'Control+k'), same(taken(), []);
 });

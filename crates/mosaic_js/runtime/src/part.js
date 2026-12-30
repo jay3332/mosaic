@@ -57,11 +57,15 @@ export const hear = (type, f, isFirst = false) => {
   guests._all.forEach(({ _root: root }) => root.addEventListener(type, f, isFirst));
 };
 
+/** Whether an event is in none of the parts. */
+export const isOutside = e => {
+  const path = e.composedPath();
+  return ![...guests._all].some(p => path.includes(p._root));
+};
 /** The end of a press that began in a part, and what happens to it before, if the pointer is in none of them. Older browsers tell only the document what is selected in a field. */
 export const onOutside = e => {
   if (e.type === 'pointermove' && !press._of.has(e.pointerId)) return;
-  const path = e.composedPath();
-  if ([...guests._all].some(p => path.includes(p._root))) return;
+  if (!isOutside(e)) return;
   for (const isFirst of [true, false]) guests._hears.forEach(([type, f, first]) => { if (type === e.type && first === isFirst) f(e) });
 };
 /** Text that is typed stays in here: a page may have shortcuts of one letter, and look at the element of an event, which is no field out there. */
