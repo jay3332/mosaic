@@ -498,6 +498,24 @@ func f(w: px, h: px, t: Duration) -> deg {
 >>   note: `atan2` is a function of a `float`, which a `px` gives divided by `1px`
 >>   fix (likely): take its number of `px`: 5:10 `` -> `(`, 5:11 `` -> ` / 1px)`
 
+## lengths of time by their units
+func a(t: Duration) -> float = t.minutes
+func b(n: int) -> Duration = n.days
+func c(n: float) -> Duration = n.seconds()
+func d(n: int) -> px = n.dp
+>> type.unknown_member 1:34 `minutes`: `Duration` has no member `minutes`
+>>   note: a length of time divided by another is a number
+>>   fix (likely): divide it by `1min`: 1:32 `` -> `(`, 1:33 `.minutes` -> ` / 1min)`
+>> type.unknown_member 2:32 `days`: `int` has no member `days`
+>>   note: a number times a `Duration` is one, too
+>>   fix (likely): multiply it by `24h`: 2:30 `` -> `(`, 2:31 `.days` -> ` * 24h)`
+>> type.unknown_member 3:34 `seconds`: `float` has no member `seconds`
+>>   note: a number times a `Duration` is one, too
+>>   fix (likely): multiply it by `1s`: 3:32 `` -> `(`, 3:33 `.seconds()` -> ` * 1s)`
+>> type.unknown_member 4:26 `dp`: `int` has no member `dp`
+>>   note: a number of px is a `px`
+>>   fix (likely): multiply it by `1px`: 4:24 `` -> `(`, 4:25 `.dp` -> ` * 1px)`
+
 ## whole numbers of a length
 func f(w: px, t: Duration, x: fr) {
   print("${w.round()} ${t.floored()} ${w.floor()} ${t.ceil(to: 5min)}")
