@@ -544,11 +544,12 @@ impl<'p> Prover<'p> {
         shared: &mut Shared<'_, 'p>,
     ) -> Verdict {
         let together = self.decide_together(comp, givens, statement, shared);
-        let is_too_hard = match &together {
-            Verdict::Unknown(all) => all.iter().any(|reason| matches!(reason.why, Why::TooHard)),
-            _ => false,
+        // Where only limits are known, a case can mix what holds at one size with what holds at another.
+        let is_easier_apart = |reason: &Reason| matches!(reason.why, Why::TooHard | Why::Loose(_));
+        let Verdict::Unknown(reasons) = &together else {
+            return together;
         };
-        if !is_too_hard
+        if !reasons.iter().any(is_easier_apart)
             || self.sizes.len() == 1
             // A proof means little then.
             || self.assumed.usual_texts
@@ -561,7 +562,7 @@ impl<'p> Prover<'p> {
         apart.unwrap_or(together)
     }
 
-    /// Proves the same for one size of text after the other, where all of them in one question were too hard. Each has a machine of its own, and
+    /// Proves the same for one size of text after the other, where it isn't known for all of them in one question. Each has a machine of its own, and
     /// only one is there at a time. The largest comes first, as it is the hardest. `None` if there is no proof: to look for an example at each
     /// size takes much longer.
     fn decide_by_size(
