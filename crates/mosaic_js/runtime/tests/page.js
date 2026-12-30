@@ -59,7 +59,7 @@ export const listen = () => {
   document.addEventListener('click', m.onClickOutside, true);
   document.addEventListener('pointerdown', m.onPointed, true);
   on('keydown', m.onScrollKey), on('mousedown', m.onPressed), on('keydown', m.onCommandKey), on('mousedown', m.onCommandPress);
-  on('keyup', m.onKeyUp), on('focusin', m.onKeysMoved), on('focusout', m.onKeysMoved), on('focusin', m.onGroupFocus);
+  on('keyup', m.onKeyUp), on('focusin', m.onKeysMoved), on('focusout', m.onKeysMoved), on('focusin', m.onGroupFocus), on('keydown', m.onGroupKey);
   addEventListener('resize', m.placeLayers), addEventListener('blur', m.onWindowLeft);
 };
 /** A program that is one component with this HTML. `use(o, find)` sets the rest up. */

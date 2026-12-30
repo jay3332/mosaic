@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Sticky, Tristate};
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Role, Sticky, Tristate};
 
 use super::super::{Spec, block, column, row, view};
 use super::{Stage, hears, yes};
@@ -348,6 +348,109 @@ fn groups_in_groups() {
     assert_eq!(stage.focused(), "d");
     stage.key(NamedKey::Right);
     assert_eq!(stage.focused(), "e");
+}
+
+fn cell(inside: Spec) -> Spec {
+    let role = Value::Enum(Role::Cell as u8);
+    column().p(PropId::Role, role).with([inside])
+}
+
+fn walk(stage: &mut Stage, steps: &[(NamedKey, &str)]) {
+    for (n, (key, to)) in steps.iter().enumerate() {
+        stage.key(*key);
+        assert_eq!(stage.focused(), *to, "step {n}, {key:?}");
+    }
+}
+
+/// One in a cell is no stop of its own: the arrow keys go through it, and then on in the group around the cell.
+#[test]
+fn a_group_in_a_cell() {
+    use NamedKey::{Down, Enter, F2, Left, Right, Tab};
+    let chosen = || stop().p(PropId::Checked, Value::Enum(Tristate::On as u8));
+    let segments = || cell(group(1).with([stop(), chosen(), stop()]));
+    let line = || row().with([segments(), cell(stop())]);
+    // Three and a button in each line: f g h, j | n o p, r. Then s comes.
+    let table = group(1).with([line(), line()]);
+    let mut stage = Stage::new(column().with([table, stop()]));
+    let stops = stage.scene.tab_stops();
+    let stops: Vec<&str> = stops.iter().map(|&node| stage.name(node)).collect();
+    assert_eq!(stops, ["g", "s"]);
+    walk(
+        &mut stage,
+        &[
+            (Tab, "g"),
+            (Right, "h"),
+            (Right, "j"),
+            // From both sides it begins at the chosen one.
+            (Right, "o"),
+            (Left, "n"),
+            (Left, "j"),
+            (Left, "g"),
+            (NamedKey::Home, "f"),
+            (NamedKey::End, "h"),
+            (Down, "h"),
+            // Nothing else is in the cell.
+            (F2, "h"),
+            (Enter, "h"),
+            (Right, "j"),
+            (Tab, "s"),
+            (Tab, "j"),
+        ],
+    );
+}
+
+/// The buttons of a row are stops only while Tab goes to that row.
+#[test]
+fn a_row_with_buttons() {
+    use NamedKey::{Down, Enter, Escape, F2, Right, Tab};
+    let row = || {
+        let row = group(1).p(PropId::Focusable, yes());
+        row.with([stop(), stop()])
+    };
+    // c d e | f g h | i j k, and l after them
+    let list = group(0).with([row(), row(), row()]);
+    let mut stage = Stage::new(column().with([list, stop()]));
+    assert_eq!(tabs(&mut stage, 5, false), "cdlcd");
+    walk(
+        &mut stage,
+        &[
+            (Right, "e"),
+            (Escape, "c"),
+            (Down, "f"),
+            (Tab, "g"),
+            (Tab, "l"),
+            // It comes back to the row that it has left.
+            (Tab, "f"),
+            (F2, "g"),
+            (F2, "h"),
+            (F2, "g"),
+            (Escape, "f"),
+            (Escape, "f"),
+            (Enter, "g"),
+        ],
+    );
+    assert_eq!(tabs(&mut stage, 3, true), "flg");
+}
+
+/// One in each row, where the last one that was used counts, and not the first one that is on.
+#[test]
+fn a_switch_that_is_on_is_not_chosen() {
+    let on = || stop().p(PropId::Checked, Value::Enum(Tristate::On as u8));
+    for (role, first) in [
+        (Role::Switch, "c"),
+        (Role::Checkbox, "c"),
+        (Role::Radio, "d"),
+        (Role::MenuItem, "d"),
+    ] {
+        let with = |spec: Spec| spec.p(PropId::Role, Value::Enum(role as u8));
+        let list = group(0).with([with(stop()), with(on()), with(stop())]);
+        let mut stage = Stage::new(column().with([list, stop()]));
+        assert_eq!(tabs(&mut stage, 2, false), format!("{first}f"), "{role:?}");
+        let node = stage.node("e");
+        stage.scene.focus(Some(node), false);
+        let back = if first == "c" { "fe" } else { "fd" };
+        assert_eq!(tabs(&mut stage, 2, false), back, "{role:?}");
+    }
 }
 
 #[test]

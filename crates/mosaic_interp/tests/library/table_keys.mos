@@ -340,3 +340,130 @@ test "Left leads on where lines begin on the right" {
   view.press(.right)
   expect view.find_all(.cell)[0].focused
 }
+
+enum Size { case small, case medium, case large }
+
+struct Channel { id: string, on: bool = false, size: Size = .small, level: float = 50.0 }
+
+/// What takes arrow keys itself, in the cells of a table or in the rows of a list.
+component Channels {
+  property in_list: bool = false
+  event open(id: string)
+  state channels = ["a", "b", "c"].map(id => Channel(id))
+
+  func put(id: string, change: (Channel) -> Channel) {
+    channels = channels.map(c => if c.id == id { change(c) } else { c })
+  }
+
+  func toggle(c: Channel) -> View =
+    Switch(
+      label: "On ${c.id}",
+      hide_label: true,
+      value: c.on,
+      on change(on) => put(c.id, old => old.with(on: on)),
+    )
+
+  func sizes(c: Channel) -> View =
+    Segments(
+      label: "Size ${c.id}",
+      options: [Size.small, .medium, .large],
+      name: s => match s {
+        case small => "Small ${c.id}"
+        case medium => "Medium ${c.id}"
+        case large => "Large ${c.id}"
+      },
+      value: c.size,
+      on change(size) => put(c.id, old => old.with(size: size)),
+    )
+
+  func level(c: Channel) -> View =
+    Slider(
+      label: "Level ${c.id}",
+      hide_label: true,
+      value: c.level,
+      on change(level) => put(c.id, old => old.with(level: level)),
+    )
+
+  Column {
+    Button(on click {}) { "before" }
+    if in_list {
+      RowList(label: "Channels", items: channels, key: c => c.id, on select(c) => open(c.id), row: c =>
+        ListRow(title: "Channel ${c.id}") {
+          toggle(c)
+          sizes(c)
+          level(c)
+        }
+      )
+    } else {
+      Table(label: "Channels", rows: channels, key: c => c.id, columns: [
+        TableColumn("Channel", width: 90px, text: c => c.id),
+        TableColumn("On", width: 60px, text: _ => "", view: toggle),
+        TableColumn("Size", width: 320px, text: _ => "", view: sizes),
+        TableColumn("Level", text: _ => "", view: level),
+      ])
+    }
+    Button(on click {}) { "after" }
+    Text(channels.map(c => "${c.id} ${c.on} ${c.size.name} ${c.level}").join(", "))
+  }
+}
+
+/// What has the keyboard: a control or a row by its name, and a cell by its number.
+func spot(view: TestView<Channels.Event>) -> string {
+  for role in [Role.button, .switch, .radio, .slider, .table_row] {
+    if let found = view.find_all(role).find(v => v.focused) { return found.label.split(" Small")[0] }
+  }
+  for row in view.find_all(.table_row) {
+    if let at = row.find_all(.cell).find_index(v => v.focused) { return "cell $at" }
+  }
+  return "nothing"
+}
+
+func spots(view: TestView<Channels.Event>, keys: List<NamedKey>) -> List<string> = keys.map(
+  key => run(() => {
+    view.press(key)
+    return spot(view)
+  }),
+)
+
+test "Enter leads into what takes the arrow keys itself, and Escape out of it" {
+  let view = render Channels(on open(_) {}) at (900px, 600px)
+  view.find(.switch, "On a").focus()
+  // A switch leaves the arrow keys to the table.
+  expect spots(view, [.down, .up, .escape, .right, .enter])
+    == ["On b", "On a", "cell 1", "cell 2", "Small a"]
+  // The arrow keys choose, and at the end they go on.
+  expect spots(view, [.right, .right]) == ["Medium a", "Large a"]
+  expect view.text.contains("a false large 50")
+  expect spots(view, [.right, .left, .enter, .home, .escape])
+    == ["cell 3", "cell 2", "Large a", "Small a", "cell 2"]
+  expect spots(view, [.right, .enter, .right, .down, .escape, .down])
+    == ["cell 3", "Level a", "Level a", "Level a", "cell 3", "cell 3"]
+  expect view.text.contains("a false large 50, b false small 50")
+}
+
+test "a table with switches and segments is one stop for Tab" {
+  let view = render Channels(on open(_) {}) at (900px, 600px)
+  view.find(.button, "before").focus()
+  expect spots(view, [.tab, .tab]) == ["On a", "after"]
+  view.find(.switch, "On a").click()
+  view.find(.switch, "On c").focus()
+  // Tab comes back to the last one, and not to one that is on.
+  expect spots(view, [.tab]) == ["after"]
+  view.press(.tab, Modifiers(shift: true))
+  expect spot(view) == "On c"
+}
+
+test "in a list, F2 leads into a row, and Escape back to it" {
+  let view = render Channels(in_list: true, on open(_) {}) at (900px, 600px)
+  view.find(.button, "before").focus()
+  expect spots(view, [.tab, .tab, .right, .right, .right, .escape])
+    == ["Channel a", "On a", "Small a", "Medium a", "Large a", "Channel a"]
+  expect spots(view, [.down, .f2, .f2, .f2, .f2, .escape])
+    == ["Channel b", "On b", "Small b", "Level b", "On b", "Channel b"]
+  // Only the row with the keyboard has stops of its own.
+  expect spots(view, [.tab, .tab]) == ["On b", "after"]
+  expect view.events.is_empty
+  view.press(.tab, Modifiers(shift: true))
+  expect spots(view, [.escape, .enter]) == ["Channel b", "Channel b"]
+  expect view.events == [.open("b")]
+}

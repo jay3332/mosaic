@@ -27,7 +27,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly: nearly all; 3 of 5 designs are missing | 1 | medium |
 | [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | partly: the language and the library, and about half of the rules | 1 | large |
 | [20](#20-what-four-more-programs-asked-for) | What can be hit, names in an extension, a last moment to save, kernels and `pixel` that read data, `font.measure` | partly: what can be hit, and half of the events and the library are missing | 1 | medium |
-| [22](#22-a-table-is-one-stop-for-tab) | A `Table` is one stop for Tab, and the arrow keys go through its cells | written, not compiled yet | 1 | medium |
+| [22](#22-a-table-is-one-stop-for-tab) | A `Table` is one stop for Tab, and the arrow keys go through its cells | built | 1 | medium |
 
 *Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
 Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
@@ -1046,7 +1046,14 @@ Where the pattern leaves a choice:
 - **A row that is gone**, as after "Delete" in it, gives the keyboard to the one that stands there now. Tab used to find the next button by itself, and with one stop it would leave the table.
 - **For screen readers it is a `grid` if rows can be pressed or chosen**, because then the keys are for the program. Otherwise it stays a `table`, also with buttons in it: people read it with the keys of their screen reader, and those find the buttons.
 
-A `RowList` has a stop for each row that has controls, as before. The list that a `Table` with a `row` becomes in a narrow window is one.
+**The same in every list.** What a control does with its own arrow keys doesn't change, and there is one way in and one way out: F2 or Enter goes in, Escape comes out. The scene and the runtime of pages do this for every `focus_group`, so a list of your own has it too ([report](../work/local/keys-rest.md)).
+
+- **Enter goes in where it has nothing else to do**, which is at a cell. The row of a `RowList` or a `TileList` is pressed by Enter, so there it is F2, or Tab.
+- **A list has the stops of one row**: the row, and then the controls in it. Before, each row with controls had a stop for them. The list that a `Table` with a `row` becomes in a narrow window is a `RowList`.
+- **`Segments` and a `RadioGroup` in a cell** are no stop of their own. The arrow keys choose, as everywhere, and go on beyond the last one instead of around. Both begin at the chosen one.
+- **A `Slider`** has all arrow keys for as long as it has the keyboard. Escape, F2 and Tab lead out of it.
+- **A `Switch`** needs only Space and Enter, and leaves the arrow keys to the table. Tab comes back to the last one that was used, and no longer to the first one that is on.
+- **A cell is a view with `role: .cell`.** That is what assistive technology needs anyway, so nothing new has to be written.
 
 ## 23 A `Select` for a finger is a sheet
 

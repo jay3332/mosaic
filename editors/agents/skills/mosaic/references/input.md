@@ -73,7 +73,7 @@ component Lane {
 
 ## Focus
 
-- Tab goes in the order of the source. `focus_group: .vertical` makes a list one stop with arrow keys inside.
+- Tab goes in the order of the source. `focus_group: .vertical` makes a list one stop with arrow keys inside. A row in it with controls gets `focus_group: .horizontal`, and a cell `role: .cell`: then F2 leads in, Escape out, and Tab stops only in the current row.
 - `autofocus: true` is for the first field of a dialog or a search page. What is typed right after the key that opens it goes into it. Dialogs and sheets take the focus and give it back when they close.
 - `focus.to("email")` with `consume focus` moves it to the view with `id: "email"`, such as the first field with a mistake. The `id` stands in the same component: on `VisitCard(id: "visit-3")` where that is used, not on something inside of `VisitCard`. If there is no such view, nothing happens: `mosaic check` warns where the `id`s are written out, and where one is computed, `mosaic test` says it when it happens.
 - `focus.to` also brings a `Section(…, id: …, focusable: true)` into view. That is how a list of contents works. A `Link(…, href: "#part")` goes there too, and puts the part into the address.

@@ -632,6 +632,7 @@ export component RadioGroup<T: Equatable> {
         by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
         return false
       },
+      on blur => by_arrow = false,
     ) {
       for (i, option) in options.enumerated() key i {
         RadioLine(
@@ -746,6 +747,7 @@ export component Segments<T: Equatable> {
         by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
         return false
       },
+      on blur => by_arrow = false,
     ) {
       for (i, option) in options.enumerated() key i {
         let chosen = option == value

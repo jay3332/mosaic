@@ -392,7 +392,7 @@ export const itemsIn = root => {
   const all = [], isBehind = behind(), look = (el, depth, labelled) => {
     if (!isShown(el)) return;
     if (el._layer) labelled = false;
-    if (!isBehind(el) && (!labelled || isControl(el))) {
+    if (!isBehind(el) && (!labelled || isControl(el) || el.hasAttribute('tabindex'))) {
       const item = describe(el);
       if (item._role !== 'generic') {
         item._depth = depth++;

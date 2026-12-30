@@ -545,11 +545,13 @@ A view can have the focus if it is a control, has `focusable: true` or is what k
 While a layer is modal, Tab goes through the stops in it and in the layers in front of it, and from the last of them to the first. In a window it may go to the controls of the system in between.
 
 *Focus groups.* A view belongs to the innermost view with `focus_group` around it. The items of a group are the views that belong to it and would be stops otherwise, and together they are one stop.
-A group in a group is a stop of its own, and the arrows of the outer one pass it by. A view with `focus_group` that can have the focus itself isn't one of its items: it is a stop before them, or an item of the group around it.
+A group in a group is a stop of its own, and the arrows of the outer one pass it by. A view with `focus_group` that can have the focus itself isn't one of its items: it is a stop before them, or an item of the group around it. #term[Rows] are groups that are items of another one. What is in a row is a stop only while Tab goes to that row, so a list has the stops of one row.
+A group with a view around it that has the `role` `.cell` and is in another group, or that has this role itself, belongs to that one, unless it can have the focus itself. The two are one stop, and for the outer one, the inner one counts as one item: the one that Tab would go to in there.
 The item that Tab goes to is the first of these that exists:
 
-+ the first item that is `checked` or `selected`,
-+ the item that had the focus last,
++ the item with the focus, or the one around it,
++ the first item that is `selected` or `checked`. A `.switch`, a `.checkbox` and a `.button` that are `checked` don't count, because they are on by themselves and not the one of several,
++ the item that had the focus last, or the one around that,
 + the first item.
 
 A group that gets the focus from code, as below, or a view with a group in it whose first view with a possible focus is an item, gives it to the same one. If an item has it already, it stays there.
@@ -561,6 +563,9 @@ In a `.both` group, the arrows go where they point, by the boxes of the items in
 - Down and Up go to the nearest item in the same column that is in a line below or above. If the lines there have none in this column, it is the item of the nearest line whose middle is nearest to the side. After the last line comes the first. If all items are in one line, they go to the next and the previous one in the order.
 
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
+
+*Cells and rows.* In a group in a cell, a key goes to the item that it leads to there before views around this group hear it. Beyond its last item, and with keys that it has no use for, they hear it, and then the group around the cell goes on.
+In a row and in a cell of a group, F2 moves the focus to the first item in there, and from an item to the next one. Enter goes in, too, if a row or a cell has the focus and Enter doesn't press it. They do this only if no command has used the key. Escape in there moves the focus back to the row, or to the cell if that can have it, before it is for a layer.
 
 *Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls, or that attaches the gesture that does: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If there is none, it looks in the same way in the component whose code uses this one, then in the one around that, and so on. If the view that it finds can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
 #note[An `id` is a name in the component that writes it. What stands in the braces of a use belongs to the component that writes it there, and not to the one that shows it.]

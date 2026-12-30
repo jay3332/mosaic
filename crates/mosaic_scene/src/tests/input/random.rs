@@ -770,16 +770,44 @@ fn collect(plan: &Plan, group: Option<NodeId>, out: &mut Order) {
     }
 }
 
-/// Of each group, only the first stays.
+/// Each group, and the one around it.
+fn collect_groups(plan: &Plan, around: Option<NodeId>, out: &mut Vec<(NodeId, Option<NodeId>)>) {
+    let node = plan.node.expect("named");
+    if plan.group {
+        out.push((node, around));
+    }
+    let around = if plan.group { Some(node) } else { around };
+    for inside in &plan.inside {
+        collect_groups(inside, around, out);
+    }
+}
+
+/// Of each group, only the first stays. If something is in an item that is a group itself, that has to be the first of its own group, too.
 fn tab_order(plan: &Plan) -> Vec<NodeId> {
     let mut all = Vec::new();
     collect(plan, None, &mut all);
-    let mut seen = Vec::new();
-    all.retain(|&(_, _, group)| {
-        let new = group.is_none_or(|group| !seen.contains(&group));
-        seen.extend(group);
-        new
-    });
+    let mut groups = Vec::new();
+    collect_groups(plan, None, &mut groups);
+    let first = |group: NodeId| {
+        all.iter()
+            .find(|stop| stop.2 == Some(group))
+            .map(|stop| stop.1)
+    };
+    let is_open = |mut group: Option<NodeId>| {
+        while let Some(at) = group {
+            let is_item = all.iter().any(|stop| stop.1 == at);
+            group = groups.iter().find(|one| one.0 == at).and_then(|one| one.1);
+            if is_item && group.is_some_and(|around| first(around) != Some(at)) {
+                return false;
+            }
+        }
+        true
+    };
+    let is_there = |stop: &&(i32, NodeId, Option<NodeId>)| {
+        let is_first = stop.2.is_none_or(|group| first(group) == Some(stop.1));
+        is_first && is_open(stop.2)
+    };
+    let all: Order = all.iter().filter(is_there).copied().collect();
     let mut order: Vec<NodeId> = Vec::new();
     for index in [1, 2, 0] {
         let these = all.iter().filter(|(i, ..)| *i == index);

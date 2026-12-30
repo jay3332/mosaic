@@ -553,6 +553,50 @@ test('focus groups: arrows move, Tab goes on', async () => {
   g._group = 1, document.getElementById('a').focus(), same(await press('ArrowRight'), 'c'), same(await press('ArrowDown'), 'c');
   document.dir = 'rtl', same(await press('ArrowRight'), 'a'), document.dir = '';
 });
+test('a group in a cell belongs to the one around the cell', async () => {
+  listen();
+  const segments = n => `<div role=cell><div class=g><button id=a${n} role=radio>A</button><button id=b${n} role=radio aria-checked=true>B</button><button id=c${n} role=radio>C</button></div></div>`;
+  const line = n => `<div role=row>${segments(n)}<div role=cell><button id=d${n}>D</button></div></div>`;
+  page(`<div><button id=x>X</button><div class=g>${line(0)}${line(1)}</div><button id=y>Y</button></div>`, (o, find) => find('#x').parentNode.querySelectorAll('.g').forEach(el => { el._group = 1 }));
+  const went = [];
+  document.getElementById('x').focus();
+  for (const key of ['Tab', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'Home', 'End', 'ArrowDown', 'F2', 'ArrowRight', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await input('press', key), went.push(document.activeElement.id);
+  }
+  same(went, ['b0', 'c0', 'd0', 'b1', 'a1', 'd0', 'b0', 'a0', 'c0', 'c0', 'c0', 'd0', 'y', 'd0', 'x']);
+});
+test('a key in a group in a cell comes before handlers around it', async () => {
+  listen();
+  page(`<div><div id=g><div role=cell><div id=i><button id=a>A</button><button id=b>B</button></div></div></div></div>`, (o, find) => {
+    const g = find('#g');
+    g._group = 0, find('#i')._group = 1, g._key = e => { log.push(e.key) };
+  });
+  document.getElementById('a').focus();
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowDown']) await input('press', key);
+  same([document.activeElement.id, taken()], ['b', ['ArrowRight', 'ArrowDown']]);
+});
+test('the buttons of a row are stops while Tab goes to that row', async () => {
+  listen();
+  const row = n => `<div id=r${n} class=g tabindex=0><button id=a${n}>A</button><button id=b${n}>B</button></div>`;
+  page(`<div><button id=x>X</button><div id=g>${row(0)}${row(1)}${row(2)}</div><button id=y>Y</button></div>`, (o, find) => {
+    find('#g')._group = 0, find('#g').querySelectorAll('.g').forEach(el => { el._group = 1 });
+  });
+  const went = [];
+  document.getElementById('x').focus();
+  for (const key of ['Tab', 'Tab', 'ArrowRight', 'Escape', 'ArrowDown', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'F2', 'F2', 'F2', 'Escape', 'Enter']) {
+    await input('press', key), went.push(document.activeElement.id);
+  }
+  same(went, ['r0', 'a0', 'b0', 'r0', 'r1', 'a1', 'y', 'a1', 'r1', 'a1', 'b1', 'a1', 'r1', 'a1']);
+});
+test('a switch that is on is not the chosen one', async () => {
+  listen();
+  const all = role => `<div id=${role}>${[false, true, false].map((on, n) => `<button id=${role}${n} role=${role} aria-checked=${on}>A</button>`).join('')}</div>`;
+  page(`<div><button id=x>X</button>${all('switch')}${all('radio')}</div>`, (o, find) => { find('#switch')._group = 0, find('#radio')._group = 0 });
+  const press = async key => { await input('press', key); return document.activeElement.id };
+  document.getElementById('x').focus();
+  same([await press('Tab'), await press('ArrowDown'), await press('ArrowDown'), await press('Tab'), await press('ArrowDown'), await press('Shift+Tab'), await press('Tab')],
+    ['switch0', 'switch1', 'switch2', 'radio1', 'radio2', 'switch2', 'radio1']);
+});
 test('arrows go where they point in a group with lines', async () => {
   listen();
   const cell = id => `<button id=${id} style="position:absolute;width:20px;height:20px;left:${'abc'.indexOf(id[0]) * 20}px;top:${id[1] * 20}px"></button>`;
