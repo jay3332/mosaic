@@ -16,7 +16,7 @@ use mosaic_ir::{
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::{Environment, IssueKind, Limits, Machine, Rounded, WorkedOut};
-use crate::boxes::{Answer, Answers, Arrange, Arranged, Geometry, Measured, NodeId, Spot};
+use crate::boxes::{Answer, Answers, Arrange, Arranged, Geometry, Measured, NodeId, Spot, Within};
 use crate::math::{Cx, Range, is_false, is_true};
 use crate::scene::At;
 use crate::scope::{Instance, Scope};
@@ -313,7 +313,7 @@ impl<'p> Machine<'p> {
             return [Term::zero(), Term::zero()];
         }
         let width = self.g.cx.positive(width);
-        let width = self.g.limit_width(id, width);
+        let width = self.g.limit_width(id, width, Within::Unlimited);
         self.is_from_layout(&width);
         let arranging = self.arranging.as_ref().expect("it runs");
         let mut known = arranging.measured.iter();

@@ -153,29 +153,75 @@ pub enum Ext {
 }
 
 /// `min_width` and its relatives: a number that may be unset.
+///
+/// A limit of a width can also be a part of the space, or as large as the content. [`super::Geometry::limit_x`] makes a length of it.
 #[derive(Clone, Debug)]
 pub struct Limit {
-    /// It is set.
+    /// It is set, whatever it is.
     pub set: Formula,
-    /// Its value where it is.
+    /// Its value where it is: a length, or the part.
     pub value: Term,
+    /// It is a part of the space. Never for heights.
+    pub part: Formula,
+    /// It is as large as the content. Never for heights.
+    pub hug: Formula,
+}
+
+/// The space in which a limit of a width counts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Within<'a> {
+    /// This much.
+    Space(&'a Term),
+    /// Without end: for the natural width.
+    Unlimited,
+    /// None: for the least width.
+    Nothing,
+}
+
+impl Within<'_> {
+    /// For the natural or the least width.
+    pub fn asked(natural: bool) -> Self {
+        if natural {
+            Self::Unlimited
+        } else {
+            Self::Nothing
+        }
+    }
 }
 
 impl Limit {
     /// No limit.
     pub fn unset() -> Self {
-        Self {
-            set: Formula::FALSE,
-            value: Term::zero(),
-        }
+        Self::length(Formula::FALSE, Term::zero())
     }
 
     /// Always this.
     pub fn always(value: Term) -> Self {
+        Self::length(Formula::TRUE, value)
+    }
+
+    /// This length where it is set.
+    pub fn length(set: Formula, value: Term) -> Self {
         Self {
-            set: Formula::TRUE,
+            set,
             value,
+            part: Formula::FALSE,
+            hug: Formula::FALSE,
         }
+    }
+
+    /// Whether it is a length wherever it is set.
+    pub fn is_length(&self) -> bool {
+        is_false(&self.part) && is_false(&self.hug)
+    }
+
+    /// Only where it is a length. A ratio goes by nothing else.
+    pub fn lengths(&self) -> Self {
+        if self.is_length() {
+            return self.clone();
+        }
+        let other = self.part.clone() | &self.hug;
+        Self::length(self.set.clone() & !other, self.value.clone())
     }
 
     /// The limit where it is set, and `otherwise` elsewhere.
