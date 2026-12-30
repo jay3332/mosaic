@@ -10,6 +10,7 @@ Gradle, and an emulator that adb sees.
 
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -103,6 +104,110 @@ def uikit(out):
         run("plutil", "-lint", where / "books.framework/Info.plist", where / "books.framework/PrivacyInfo.xcprivacy")
         print(run(*command, *sources, "-o", app / "Shop"), end="")
     simulated(app, "uikit", out / "uikit.png")
+    xcode(folder)
+
+
+def xcode(folder):
+    """The same app with Xcode: with a library from before, with the new one in its place, and with that embedded, as Xcode does it for a framework."""
+    framework = folder / "books/books.xcframework"
+    new = folder / "new.xcframework"
+    shutil.move(framework, new)
+    libraries = []
+    for place in sorted(path.name for path in new.iterdir() if path.is_dir()):
+        inside, to = new / place / "books.framework", framework / place
+        headers = to / "Headers/books"
+        headers.mkdir(parents=True)
+        shutil.copy(inside / "books", to / "libbooks.a")
+        shutil.copy(inside / "Headers/books.h", headers)
+        (headers / "module.modulemap").write_text((inside / "Modules/module.modulemap").read_text().removeprefix("framework "))
+        libraries.append(place)
+    info = plistlib.loads((new / "Info.plist").read_bytes())
+    for one in info["AvailableLibraries"]:
+        one.update(HeadersPath="Headers", LibraryPath="libbooks.a")
+    (framework / "Info.plist").write_bytes(plistlib.dumps(info))
+
+    def build(sdk, embeds):
+        (folder / "Shop.xcodeproj").mkdir(exist_ok=True)
+        (folder / "Shop.xcodeproj/project.pbxproj").write_text(project(embeds))
+        places = [f"SYMROOT={folder}/built", f"OBJROOT={folder}/between"]
+        run("xcodebuild", "-project", "Shop.xcodeproj", "-target", "Shop", "-configuration", "Debug", "-sdk", sdk, "ARCHS=arm64", *places, "build", cwd=folder)
+        app = folder / f"built/Debug-{sdk}/Shop.app"
+        found = [str(path.relative_to(app)) for path in app.rglob("*.xcprivacy")]
+        print(f"Xcode, {sdk}, {'embedded' if embeds else 'only linked'}: {found}")
+        if found != (["Frameworks/books.framework/PrivacyInfo.xcprivacy"] if embeds else []):
+            sys.exit(f"these privacy files are in the app: {found}")
+        return app
+
+    build("iphonesimulator", False)
+    print(f"that was a library as it was before, in {libraries}")
+    shutil.rmtree(framework)
+    shutil.move(new, framework)
+    # Whoever has a project from before changes nothing in it.
+    simulated(build("iphonesimulator", False), "uikit, only linked")
+    simulated(build("iphonesimulator", True), "uikit, embedded")
+    build("iphoneos", True)
+
+
+def project(embeds):
+    """A project for Xcode with the three files in Swift and the framework."""
+    objects = {}
+
+    def add(isa, **more):
+        objects[f"{len(objects) + 1:024X}"] = {"isa": isa, **more}
+        return f"{len(objects):024X}"
+
+    def settings(**more):
+        one = add("XCBuildConfiguration", name="Debug", buildSettings=more)
+        return add("XCConfigurationList", buildConfigurations=[one], defaultConfigurationName="Debug")
+
+    def phase(isa, *files, **more):
+        return add(isa, buildActionMask="2147483647", files=[*files], runOnlyForDeploymentPostprocessing="0", **more)
+
+    names = ("books/MosaicView.swift", "ReviewView.swift", "Shop.swift")
+    sources = [add("PBXFileReference", lastKnownFileType="sourcecode.swift", path=name, sourceTree="<group>") for name in names]
+    library = add("PBXFileReference", lastKnownFileType="wrapper.xcframework", path="books/books.xcframework", sourceTree="<group>")
+    app = add("PBXFileReference", explicitFileType="wrapper.application", path="Shop.app", sourceTree="BUILT_PRODUCTS_DIR")
+    phases = [
+        phase("PBXSourcesBuildPhase", *(add("PBXBuildFile", fileRef=source) for source in sources)),
+        phase("PBXFrameworksBuildPhase", add("PBXBuildFile", fileRef=library)),
+    ]
+    if embeds:
+        copied = add("PBXBuildFile", fileRef=library, settings={"ATTRIBUTES": ["CodeSignOnCopy", "RemoveHeadersOnCopy"]})
+        phases.append(phase("PBXCopyFilesBuildPhase", copied, name="Embed Frameworks", dstPath="", dstSubfolderSpec="10"))
+    target = add(
+        "PBXNativeTarget",
+        name="Shop",
+        productName="Shop",
+        productReference=app,
+        productType="com.apple.product-type.application",
+        buildPhases=phases,
+        buildRules=[],
+        dependencies=[],
+        buildConfigurationList=settings(
+            CODE_SIGNING_ALLOWED="NO",
+            INFOPLIST_FILE="Info.plist",
+            IPHONEOS_DEPLOYMENT_TARGET="15.0",
+            PRODUCT_BUNDLE_IDENTIFIER="com.example.shop",
+            PRODUCT_NAME="Shop",
+            SDKROOT="iphoneos",
+            SWIFT_VERSION="5.0",
+        ),
+    )
+    root = add(
+        "PBXProject",
+        buildConfigurationList=settings(),
+        compatibilityVersion="Xcode 14.0",
+        mainGroup=add("PBXGroup", children=[*sources, library, app], sourceTree="<group>"),
+        targets=[target],
+    )
+
+    def written(value):
+        if isinstance(value, dict):
+            return "{" + "".join(f"{json.dumps(key)} = {written(one)};\n" for key, one in value.items()) + "}"
+        return f"({', '.join(map(written, value))})" if isinstance(value, list) else json.dumps(value)
+
+    whole = {"archiveVersion": "1", "classes": {}, "objectVersion": "56", "objects": objects, "rootObject": root}
+    return f"// !$*UTF8*$!\n{written(whole)}\n"
 
 
 def simulated(app, name, picture=None):

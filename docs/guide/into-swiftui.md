@@ -269,6 +269,8 @@ The folder has `books.xcframework`, with the name from `mosaic.toml`, `MosaicVie
 
 Drag `books.xcframework` and `MosaicView.swift` into your project, and `assets` as a folder, as above for `review`. Swift finds the functions of the component with `import books`: `review_new`, `review_set_title`, `review_on_rate`, and those that you export. Xcode links what they need. Leave the framework at *Embed & Sign*: then the app has its file with the reasons that the App Store wants for some functions of the system.
 
+In a project with a `books.xcframework` that an older `mosaic` has made, it isn't embedded. The app still builds and runs with a new one, only without this file. Choose *Embed & Sign* for it once, under *Frameworks, Libraries, and Embedded Content* of the app.
+
 `MosaicView` is a `UIView` that shows any component. It takes touches, a mouse and the keys, shows the keyboard for a text field, tells VoiceOver what is inside, and follows light and dark. A small class gives it the names and types of yours:
 
 ```swift uikit/ReviewView.swift

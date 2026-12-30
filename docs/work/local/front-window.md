@@ -1,7 +1,7 @@
 # The window in front
 
 Status: working
-Updated: 2026-12-30 21:14 UTC
+Updated: 2026-12-30 21:17 UTC
 Paths: `crates/mosaic_scene/src/input/command.rs`, `crates/mosaic_rt/src/front/desktop.rs`, `crates/mosaic_preview/src/preview.rs`, `crates/mosaic_shell/src/apple/macos/`, `crates/mosaic_bundle/src/macos/`, `crates/mosaic_cli/tests/examples/`, `std/ui/overlays.mos`
 
 What [after the windows](after-windows.md) left open.
@@ -23,13 +23,12 @@ What [after the windows](after-windows.md) left open.
 ## Not confirmed
 
 - None of the new code is compiled, and no new test has run.
-- Whether Xcode puts the file of the framework into an app is read in Apple's documentation. Nobody has built such an app in Xcode.
+- That a project from before still builds and runs with the new framework, only without its file, and that Xcode puts the file into an app that embeds it. `embedded.py ios` now looks at both with Xcode, in the job *Guide into apple* of `build.yml`.
 
 ## Questions
 
-- One run each of `try.yml` for `mosaic_scene mosaic_preview mosaic_bundle`, `part=apple` and `part=phones`.
-- `embedded.py`, which links the new framework on a Mac, is only in `build.yml`.
+None.
 
 ## For others
 
-- Whoever has an `.xcframework` from before in a project has to set *Embed & Sign* once. Without that it works, but the app doesn't have the file.
+- Whoever has an `.xcframework` from before in a project has to choose *Embed & Sign* once, so that the app has the file. The guide says it.
