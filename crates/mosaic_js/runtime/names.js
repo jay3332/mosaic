@@ -48,6 +48,7 @@ export const parts = {
   LAYER: '`Layer`',
   FOCUS: '`focus`, `blur`, `autofocus`, `focus.to`',
   GROUP: '`focus_group`',
+  SOMETIMES: '`focusable` that changes, of a view that is no control',
   FIELD: '`submit`',
   SELECTION: '`selection` of a field',
   SENDS: '`enter_submits`',
