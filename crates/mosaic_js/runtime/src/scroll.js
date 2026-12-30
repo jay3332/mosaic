@@ -347,7 +347,7 @@ export const eachLazy = (r, items, d) => {
       _isKeyed: !!key,      //?CARRY
       _added: undefined,    // keys that weren't in the list before it changed last
       _heights: new Map,    // by key, with the gap behind
-      _usual: 0,            // their average
+      _usual: 0,            // their average, rounded
       _tops: undefined,     // where each item begins, and where the last one ends
       _scroller: undefined,
       _gap: 0,
@@ -399,7 +399,8 @@ export const fillLazy = (r, d, again = 9) => {
   });
   if (stale) {
     // A better guess moves what is on the screen, which is made up for below. When something has really changed, it has to move.
-    if (!d && heights.size) l._usual = [...heights.values()].reduce((sum, h) => sum + h) / heights.size;
+    // In whole pixels, because browsers scroll by those: what is left of one would put the items beside their places.
+    if (!d && heights.size) l._usual = Math.max(Math.round([...heights.values()].reduce((sum, h) => sum + h) / heights.size), 1);
     if (d) l._index = new Map;
     const tops = l._tops = [0];
     items.forEach((v, i) => {

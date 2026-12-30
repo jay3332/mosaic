@@ -214,7 +214,7 @@ export function* readText(path) {
   const result = yield* readBytes(path);
   if (result._tag) return result;
   const text = fromBytes(result._0);
-  return text === undefined ? { _tag: 1, _0: { _tag: 2, _0: 'the file is not text' } } : { _tag: 0, _0: text };
+  return text === undefined ? { _tag: 1, _0: { _tag: 2, _0: "The file isn't text in UTF-8" } } : { _tag: 0, _0: text };
 }
 /** `data` is text or bytes. */
 export function* writeFile(path, data, overwrite) {

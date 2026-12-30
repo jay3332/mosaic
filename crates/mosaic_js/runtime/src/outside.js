@@ -111,7 +111,7 @@ export function* testReadBytes(path) {
 }
 export function* testRead(path) {
   const data = inside._files.get(path = pathOf(path)), text = data && fromBytes(data);
-  return yield later(!data ? noFile(path) : text === undefined ? { _tag: 1, _0: { _tag: 2, _0: 'the file is not text' } } : fileResult(text));
+  return yield later(!data ? noFile(path) : text === undefined ? { _tag: 1, _0: { _tag: 2, _0: "The file isn't text in UTF-8" } } : fileResult(text));
 }
 /** `data` is text or bytes. */
 export function* testWrite(path, data, overwrite) {
