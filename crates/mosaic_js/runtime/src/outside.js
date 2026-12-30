@@ -1,5 +1,5 @@
 // What the services have in tests in place of the outside: storage, files and the clipboard are in memory, and nobody answers.
-import { joinBytes, noBytes } from './bytes.js';
+import { isPng, joinBytes, noBytes } from './bytes.js';
 import { stop } from './stop.js';
 import { task, wait, wake } from './task.js';
 import { fromBytes, toBytes } from './text.js';
@@ -13,7 +13,7 @@ import { share } from './value.js';
  * starts, and `_passed` is the time that has passed while there was none. `_waits` is what views wait for, as `[due, f]`, by the time of `hands`.
  */
 export const inside = {
-  _kept: new Map, _files: new Map, _copied: undefined, _done: [], _works: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
+  _kept: new Map, _files: new Map, _copied: undefined, _picture: undefined, _done: [], _works: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
   _waits: [], _times: new Map, _folders: new Set, _follow: new Set,
 };
 /** As it is when a test begins. */
@@ -24,6 +24,7 @@ export const emptyInside = () => {
   inside._folders = new Set;
   inside._follow = new Set;
   inside._copied = undefined;
+  inside._picture = undefined;
   inside._done = [];
   inside._works = [];
   inside._moves = false;
@@ -129,7 +130,14 @@ export function* testShare() { return yield later(2) }
 export function* testPaste() { return yield later(inside._copied) }
 export function* testCopy(text) {
   inside._copied = text;
+  inside._picture = undefined;
   return yield later(true);
+}
+export function* testPastePicture() { return yield later(inside._picture) }
+export function* testCopyPicture(data) {
+  const isOne = isPng(data);
+  if (isOne) inside._picture = data, inside._copied = undefined;
+  return yield later(isOne);
 }
 export const testSend = request => stop('test.outside', `${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
 export const testOpen = (line, request) => testSend(request);

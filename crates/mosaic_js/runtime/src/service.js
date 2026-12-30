@@ -1,4 +1,5 @@
 // Services of the platform. What takes time is a generator, used as `yield* send(request)`; cancelling its task stops the operation.
+import { isPng } from './bytes.js';
 import { setContext } from './env.js';
 import { isExternal } from './router.js';
 import { wait } from './task.js';
@@ -253,6 +254,22 @@ export function* readClipboard() {
 export function* writeClipboard(text) {
   const done = yield* settled((async () => navigator.clipboard.writeText(text))());
   if (done._tag) console.warn(`clipboard.refused: the browser didn't take the text. It does right after a press: ${done._0.message}`);
+  return !done._tag;
+}
+
+/** The PNG file on the clipboard. There is none if the browser or the person says no, too. */
+export function* readPicture() {
+  const type = 'image/png', result = yield* settled((async () => {
+    const item = (await navigator.clipboard.read()).find(item => item.types.includes(type));
+    return item && new Uint8Array(await (await item.getType(type)).arrayBuffer());
+  })());
+  return result._tag ? undefined : result._0;
+}
+/** The same as `writeClipboard`, for a PNG file. */
+export function* writePicture(data) {
+  if (!isPng(data)) return false;
+  const type = 'image/png', done = yield* settled((async () => navigator.clipboard.write([new ClipboardItem({ [type]: new Blob([data], { type }) })]))());
+  if (done._tag) console.warn(`clipboard.refused: the browser didn't take the picture. It does right after a press: ${done._0.message}`);
   return !done._tag;
 }
 

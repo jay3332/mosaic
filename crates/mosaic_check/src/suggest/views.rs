@@ -851,6 +851,7 @@ pub(super) const EVENTS: &[Foreign] = &[
     same("size_changed", "resize"),
     same("scroll", "change"),
     same("scrolled", "change"),
+    same("pasted", "paste"),
     same("dropped", "drop"),
     same("drop_files", "drop"),
 ];

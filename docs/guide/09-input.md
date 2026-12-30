@@ -67,6 +67,7 @@ export component App {
 | `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)` | The pointer goes down, moves (pressed or not), goes up |
 | `wheel(w)` | The wheel or a trackpad moves over it |
 | `drop(items: List<DropItem>)` | Files or text are dropped on it. The type has to be there: `on drop(task: Task)` takes a view that carries a `Task` |
+| `paste(items)` | Ctrl+V or Command+V, while the focus is in it or nowhere: files, a picture, or text that isn't for a field |
 | `increment`, `decrement` | One step more or less is wanted, by an arrow key or a screen reader |
 | `focus`, `blur` | The keyboard comes to it or to something inside, or leaves |
 | `appear`, `disappear` | It is on the screen for the first time, or is taken away |

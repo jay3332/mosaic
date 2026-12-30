@@ -319,6 +319,9 @@ export service TestClipboard for clipboard {
   }
 }
 
+/// Whether a file begins like a PNG file.
+func is_png(data: Bytes) -> bool = data.slice(0, 8) == [137, 80, 78, 71, 13, 10, 26, 10]
+
 /// What a [TestFiles] has under a path.
 struct Kept {
   data: Bytes = []

@@ -275,7 +275,7 @@ export intrinsic component View {
   /// the focus, and only comes here if there is none. `clipboard.read_picture()` gives a picture that has text with it.
   ///
   /// ```mosaic
-  /// Column(on paste(items) => for item in items { if case picture(data) = item { pictures.push(image.bytes(data)) } }) { … }
+  /// Column(on paste(items) => for item in items { if let .picture(data) = item { pictures.push(image.bytes(data)) } }) { … }
   /// ```
   event paste(items: List<DropItem>)
   /// A screen reader asks for the next value, or it has the focus and Up or Right went down without an `on key` using

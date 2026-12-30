@@ -407,6 +407,7 @@ void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
 void mos_clipboard_read_picture(mos_op *op);   // mos_bytes, null is none
 void mos_clipboard_write_picture(mos_op *op, mos_bytes data); // bool
+void mos_takes_paste(void); // a view with `on paste` is there: files and pictures are pasted from now on, and not only text
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 bool mos_window_announce(mos_node inside, mos_str text, bool urgent); // whether a screen reader can be told here

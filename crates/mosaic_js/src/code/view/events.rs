@@ -38,6 +38,7 @@ pub(in crate::code) enum Listener {
     Groups,
     /// Browsers would carry links, pictures and selections themselves.
     Carry,
+    Paste,
 }
 
 impl Listener {
@@ -79,6 +80,7 @@ impl Listener {
             ],
             Self::Groups => &[("focusin", "onGroupFocus")],
             Self::Carry => &[("dragstart", "onDragStart")],
+            Self::Paste => &[("paste", "onPaste")],
             // These don't go through `on`.
             Self::Outside | Self::Layers => &[],
         }
@@ -128,6 +130,7 @@ pub(super) const fn kind(event: EventId) -> Kind {
         E::Submit => Kind::Property("_submit", Same),
         E::Increment => Kind::Property("_more", Nothing),
         E::Decrement => Kind::Property("_less", Nothing),
+        E::Paste => Kind::Property("_paste", Same),
         E::Wheel => Kind::Call("onWheel"),
         E::Drop => Kind::Call("onDrop"),
         E::Shortcut => Kind::Call("hearKeys"),
@@ -173,6 +176,7 @@ impl<'p> Gen<'p> {
             // The runtime remembers it when a handler of `key` has used it.
             E::KeyUp => &[L::Key, L::Release],
             E::Shortcut | E::HasShortcut => &[L::Commands],
+            E::Paste => &[L::Paste],
             _ => &[],
         };
         for listener in found {

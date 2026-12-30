@@ -25,6 +25,7 @@ const firstBytes = async (answer, most) => {
   return all;
 };
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+const PNG = "image/png";
 const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric",
   card_number: "numeric", card_code: "numeric" };
 const FILLS = {
@@ -192,6 +193,33 @@ export async function start(canvas, source) {
     paste: async (request) => {
       const found = await navigator.clipboard?.readText().catch(() => null);
       wasm.mos_page_clipboard(request, ...give(found));
+    },
+    // Browsers give the files of other programs only to an event, which comes after a key that the program hasn't used.
+    paste_items: async (request) => {
+      if (!navigator.clipboard?.read) return imports.paste(request);
+      const all = await navigator.clipboard.read().catch(() => []);
+      const words = all.find((item) => item.types.includes("text/plain")), shot = all.find((item) => item.types.includes(PNG));
+      if (shot && !words) return wasm.mos_page_picture(request, ...give(await (await shot.getType(PNG)).arrayBuffer()));
+      wasm.mos_page_clipboard(request, ...give(words ? await (await words.getType("text/plain")).text() : null));
+    },
+    copy_picture: async (request, at, length) => {
+      const picture = new Blob([new Uint8Array(wasm.memory.buffer, at, length)], { type: PNG });
+      let done = true;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ [PNG]: picture })]);
+      } catch (why) {
+        done = false;
+        console.warn(`clipboard.refused: the browser didn't take the picture. It does right after a press: ${why.message}`);
+      }
+      wasm.mos_page_done(request, done);
+    },
+    paste_picture: async (request) => {
+      let found = null;
+      try {
+        const shot = (await navigator.clipboard.read()).find((item) => item.types.includes(PNG));
+        if (shot) found = await (await shot.getType(PNG)).arrayBuffer();
+      } catch {}
+      wasm.mos_page_picture(request, ...give(found));
     },
     fill_screen: async (request, on) => {
       const pressed = navigator.userActivation?.isActive !== false;

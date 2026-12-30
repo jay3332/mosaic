@@ -7,7 +7,7 @@ use mosaic_abi::{EventId, ScrollAlign, ScrollGoal};
 use mosaic_scene::{DropItem, EventData, Modifiers, Point, PointerKind, Size, Str};
 
 use crate::abi::{self, List, TextRef};
-use crate::core::{give, give_list, give_new, left, mos_free, mos_handles, take};
+use crate::core::{free_bytes, give, give_bytes, give_list, give_new, left, mos_free, mos_handles, take};
 use crate::nodes::{Cx, Listener, Number, Press};
 use crate::runtime::with;
 
@@ -54,7 +54,7 @@ pub(crate) fn give_file(
     }
 }
 
-/// Things that were dropped, as a list for the program.
+/// Things that were dropped or pasted, as a list for the program.
 pub(crate) fn drop_items(items: &[DropItem]) -> *mut List<abi::DropItem> {
     give_list(items.iter().map(|item| match item {
         DropItem::Text(text) => abi::DropItem {
@@ -75,6 +75,12 @@ pub(crate) fn drop_items(items: &[DropItem]) -> *mut List<abi::DropItem> {
                 ),
             },
         },
+        DropItem::Picture(data) => abi::DropItem {
+            tag: 2,
+            value: abi::DropValue {
+                picture: give_bytes(data),
+            },
+        },
     }))
 }
 
@@ -89,11 +95,13 @@ pub(crate) unsafe fn free_drop_items(list: *mut List<abi::DropItem>) {
             return;
         }
         for item in List::items(list) {
-            if item.tag == 0 {
-                drop(take(item.value.text));
-            } else {
-                drop(take(item.value.file.path));
-                drop(take(item.value.file.name));
+            match item.tag {
+                0 => drop(take(item.value.text)),
+                2 => free_bytes(item.value.picture),
+                _ => {
+                    drop(take(item.value.file.path));
+                    drop(take(item.value.file.name));
+                }
             }
         }
         let size = size_of::<List<u8>>() + (*list).room as usize * size_of::<abi::DropItem>();

@@ -164,6 +164,8 @@ impl Scene {
                 edit::insert(self, ix, &text.as_str().into(), host);
                 return true;
             }
+            // A window gives this when there was nothing.
+            items.retain(|item| !matches!(item, DropItem::Text(text) if text.is_empty()));
         }
         let Some(ix) = self.paste_target().filter(|_| !items.is_empty()) else {
             return false;

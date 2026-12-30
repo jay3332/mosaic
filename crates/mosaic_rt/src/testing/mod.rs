@@ -196,6 +196,8 @@ struct State {
     /// What `mos_found` stands for: a window and a view in it.
     found: Vec<(usize, NodeId)>,
     clipboard: Option<String>,
+    /// The picture on the clipboard. There is only this or a text.
+    picture: Option<Vec<u8>>,
     time: time::Clocks,
     /// A turn or a frame runs, so the code of the test doesn't.
     is_busy: bool,
@@ -370,7 +372,7 @@ fn give_answer() -> bool {
             Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
             Some(Arrival::StorageProblem) => turns::storage_problem(),
             #[cfg(feature = "desktop")]
-            Some(Arrival::Drop(..)) => {}
+            Some(Arrival::Drop(..) | Arrival::Paste(..)) => {}
             None if first.is_some() || with(|rt| rt.images.are_coming()) => {
                 std::thread::sleep(Duration::from_micros(200));
                 continue;
@@ -392,8 +394,21 @@ fn answer_wishes() {
                 (ticket, Answer::Done(true))
             }
             Wish::Copy { ticket, text } => {
-                state(|state| state.clipboard = Some(text));
+                state(|state| {
+                    state.clipboard = Some(text);
+                    state.picture = None;
+                });
                 (ticket, Answer::Done(true))
+            }
+            Wish::CopyPicture { ticket, data } => {
+                state(|state| {
+                    state.clipboard = None;
+                    state.picture = Some(data);
+                });
+                (ticket, Answer::Done(true))
+            }
+            Wish::PastePicture(ticket) => {
+                (ticket, Answer::Picture(state(|state| state.picture.clone())))
             }
             Wish::Paste(ticket) => (ticket, Answer::Text(state(|state| state.clipboard.clone()))),
             Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
@@ -451,6 +466,7 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
         windows: Vec::new(),
         found: Vec::new(),
         clipboard: None,
+        picture: None,
         time: time::Clocks::new(tests),
         is_busy: false,
         arrived: Vec::new(),

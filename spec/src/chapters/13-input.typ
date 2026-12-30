@@ -15,7 +15,7 @@ Most events are _offered_ to a chain in one of two ways:
 - to the _first_: only the innermost view that has a handler gets it.
 
 Each view that gets an event is one turn (#sec("execution-turns")). In it run the handlers of its gestures, in the order in which the gestures are written, and then its own (#sec("views-arguments")). A view that is gone when its turn comes is left out.
-If a view in the chain, or one around the layer, is `disabled` or became `inert` during the press, then no view in the chain gets `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel`, `drop`, `key`, `increment`, `decrement` or a `pointer_` event. If that happens during a press, the views that got `pointer_down` first get `pointer_cancel`, and a drag gets `.cancelled`.
+If a view in the chain, or one around the layer, is `disabled` or became `inert` during the press, then no view in the chain gets `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel`, `drop`, `paste`, `key`, `increment`, `decrement` or a `pointer_` event. If that happens during a press, the views that got `pointer_down` first get `pointer_cancel`, and a drag gets `.cancelled`.
 
 #table(
   columns: (auto, auto, 1fr),
@@ -33,6 +33,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
   [`wheel`], [first], [see #sec("input-wheel")],
   [`pull`], [the `Scroll` that the finger moves], [see #sec("input-wheel")],
   [`drop`], [first], [something is released over the view],
+  [`paste`], [first], [the user pastes, see #sec("input-paste")],
   [`key`], [see #sec("input-keyboard")], [a key goes down, or repeats],
   [`key_up`], [the view that used the key], [the key is let go, see #sec("input-keys")],
   [`focus`, `blur`], [see #sec("input-focus")], [the view or something in it has got or lost the keyboard focus],
@@ -503,6 +504,20 @@ The controls of `std/ui` are ordinary components. With the rules above and their
 )
 
 #note[Many systems choose a tab as soon as an arrow key reaches it. Here the focus moves alone, because a tab can load a page.]
+
+=== Pasting <input-paste>
+
+The shortcut key with V, or what else the system has for it, pastes what is on the clipboard if no handler for `key` has used it:
+
++ If there are files on it, `paste` is offered with a `DropItem.file` for each of them.
++ Otherwise, if there is a text, it goes into the text field that has the focus, and no view hears of it. Without one, `paste` is offered with a `DropItem.text`.
++ Otherwise, if there is a picture, `paste` is offered with a `DropItem.picture`, whose bytes are those of a PNG file. Pictures of other kinds are converted, and what can't be is as if it weren't there.
+
+`paste` is offered to the first in the chain of the view that has the focus, or of the one that gets the keys without a focus (#sec("input-keys")). A field that has the focus does nothing with files and pictures. If no view has a handler for `paste`, only a text for a field is read.
+
+#note[Spreadsheets and word processors copy a text together with a picture of it. `clipboard.read_picture()` gives the picture then.]
+
+The bytes of a picture come from another program, and nobody has looked into them: `image.decode` finds out whether they are one. The clipboard is read while the program goes on, so the views hear of it in a later turn. A program that owns what is on the clipboard and doesn't answer is given up after a time that the implementation chooses.
 
 == Focus <input-focus>
 

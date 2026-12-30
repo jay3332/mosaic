@@ -1232,7 +1232,8 @@ export service clipboard {
   /// `image.decode(data)` says what is wrong with them. To hear of Ctrl+V or Command+V, use `on paste`, for which browsers don't ask.
   async intrinsic func read_picture() -> Bytes?
   /// Copies a picture, so that it can be pasted here and in other apps, and says whether it is on the clipboard now. `data` is a PNG file, as
-  /// `Pixels.png()` makes one: anything else isn't copied. Browsers only allow it right after a press, and a terminal doesn't.
+  /// `await pixels.png()` makes one: anything else isn't copied. Browsers only allow it right after a press, so make the file before it. A terminal
+  /// has no pictures.
   async intrinsic func write_picture(data: Bytes) -> bool
 }
 

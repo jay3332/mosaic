@@ -51,7 +51,7 @@ export component Main {
     match items.first {
       case file(file) => await take_file(file)
       case text(text) => show("text", text)
-      case none {}
+      case picture(_) | none {}
     }
   }
 

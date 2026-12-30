@@ -280,6 +280,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if matches!(event, EventId::Appear | EventId::Disappear | EventId::Drop) {
                 continue;
             }
+            if event == EventId::Paste {
+                t.line("mos_takes_paste();");
+            }
             let name = self.handler(t, &layer.name, handler, event);
             entries.push(format!("{{{}, {name}}}", event_name(event)));
         }
