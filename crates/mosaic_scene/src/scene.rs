@@ -110,6 +110,8 @@ pub struct Scene {
     pub(crate) scroll_moved: bool,
     /// Lazy containers have to be looked at even if nothing moved.
     pub(crate) lazies_stale: bool,
+    /// Scrolls that went along with a lazy container as if their content were longer by now. The next layout says whether it is.
+    pub(crate) scrolls_ahead: Vec<u32>,
     /// The window changed, so everything has to be laid out.
     pub(crate) window_changed: bool,
     pub(crate) old: QuickMap<u32, Old>,
@@ -188,6 +190,7 @@ impl Scene {
             layers_stale: false,
             scroll_moved: false,
             lazies_stale: false,
+            scrolls_ahead: Vec::new(),
             window_changed: true,
             old: QuickMap::default(),
             damage: Damage::everything(),
