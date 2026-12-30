@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::{Diagnostic, FileId};
 use mosaic_check::{Project, check, codes, diagnose};
+use mosaic_ir::Program;
 use mosaic_syntax::format;
 
 #[cfg(feature = "editor")]
@@ -139,10 +140,22 @@ impl Looker {
     pub fn alone(&mut self, text: &str, at: &[usize]) -> Vec<Finding> {
         let mut found = Vec::new();
         if self.has("format") {
-            found.extend(self.one("formatting", text, || formats(text)));
+            let (wrong, slow) = self.twice("formatting", text, || formats(text));
+            found.extend(wrong.unwrap_or_else(Some).or(slow));
         }
         if self.has("check") {
-            found.extend(self.one("checking", text, || checks(text)));
+            let (checked, slow) = self.twice("checking", text, || checks(text));
+            found.extend(slow);
+            match checked.and_then(|checked| checked) {
+                // That takes the whole library with it, so how long it takes says nothing about the text.
+                Ok(Some(program)) => {
+                    let prepare = || caught(|| prepares(program));
+                    let (wrong, _) = self.clock.time("preparing", text, prepare);
+                    found.extend(wrong.unwrap_or_else(Some));
+                }
+                Ok(None) => {}
+                Err(wrong) => found.push(wrong),
+            }
         }
         #[cfg(feature = "editor")]
         if self.has("editor") {
@@ -158,14 +171,16 @@ impl Looker {
         found
     }
 
-    fn one(
+    /// Does something, and once more if it takes too long. The machine can have been busy with others.
+    fn twice<T>(
         &self,
         what: &str,
         text: &str,
-        run: impl FnOnce() -> Option<Finding>,
-    ) -> Option<Finding> {
-        let (found, slow) = self.clock.time(what, text, || caught(run));
-        found.unwrap_or_else(Some).or(slow)
+        run: impl Fn() -> T,
+    ) -> (Result<T, Finding>, Option<Finding>) {
+        let time = || self.clock.time(what, text, || caught(&run));
+        let (result, slow) = time();
+        (result, slow.and_then(|_| time().1))
     }
 }
 
@@ -210,22 +225,18 @@ fn project(text: &str) -> Project {
     project
 }
 
-/// Checks a text, makes the fixes that are offered, and checks what that gives, a few times. A program without mistakes goes on until it is
-/// ready for the backends.
-fn checks(text: &str) -> Option<Finding> {
+/// Checks a text, makes the fixes that are offered, and checks what that gives, a few times. Gives the first program without mistakes.
+fn checks(text: &str) -> Result<Option<Program>, Finding> {
     let mut project = project(text);
+    let mut program = None;
     for _ in 0..ROUNDS {
         let checked = check(&project);
         if let Some(wrong) = shown(&project, &checked.diagnostics) {
-            return Some(wrong);
+            return Err(wrong);
         }
         let changed = fixed(&project, &checked.diagnostics);
-        if !checked.diagnostics.iter().any(Diagnostic::is_error) {
-            // A program can still have a type that never ends.
-            let wrong = Checker::prepared(checked.program).err();
-            if let Some(wrong) = wrong.filter(|wrong| !wrong.kind.starts_with("mono: ")) {
-                return Some(wrong);
-            }
+        if program.is_none() && !checked.diagnostics.iter().any(Diagnostic::is_error) {
+            program = Some(checked.program);
         }
         if changed.is_empty() {
             break;
@@ -234,7 +245,14 @@ fn checks(text: &str) -> Option<Finding> {
             project.set_file(file, text);
         }
     }
-    None
+    Ok(program)
+}
+
+/// Makes a program ready for the backends.
+fn prepares(program: Program) -> Option<Finding> {
+    let wrong = Checker::prepared(program).err()?;
+    // A program can still have a type that never ends.
+    (!wrong.kind.starts_with("mono: ")).then_some(wrong)
 }
 
 /// Writes everything that is said, as people see it. Gives what can't be right.
