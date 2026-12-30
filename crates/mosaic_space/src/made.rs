@@ -683,6 +683,19 @@ mod tests {
     }
 
     #[test]
+    fn lines() {
+        let line = |numbers: &[f32]| line(Numbers(numbers), Numbers(&WHITE));
+        let two = line(&[3.0, 2.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        assert_eq!((two.width, two.color), (3.0, [1.0; 4]));
+        assert_eq!(two.points, [vec3(1.0, 2.0, 3.0), vec3(4.0, 5.0, 6.0)]);
+        // Half of a place, more of them than there are, and fewer than nothing.
+        assert_eq!(line(&[3.0, 2.0, 1.0, 2.0, 3.0, 4.0]).points.len(), 1);
+        assert_eq!(line(&[3.0, 1e30, 1.0, 2.0, 3.0]).points.len(), 1);
+        assert_eq!(line(&[3.0, -1.0, 1.0, 2.0, 3.0]).points, []);
+        assert_eq!(line(&[]).points, []);
+    }
+
+    #[test]
     fn what_moves() {
         use mosaic_abi::Kept as K;
         let of = |kind, prop, from: &[f32], to: &[f32]| -> Vec<(u32, K, f32, f32)> {
@@ -728,6 +741,17 @@ mod tests {
         assert_eq!(mesh(PropId::Shape, &land, &higher).len(), 2);
         higher[4] = 2.0;
         assert_eq!(mesh(PropId::Shape, &land, &higher), []);
+        // Each number of a line but how many places it has. If that changes, nothing is between them.
+        let route = [2.0, 1.0, 0.0, 0.0, 0.0];
+        let all = of(
+            NodeKind::Stroke,
+            PropId::Path,
+            &route,
+            &[4.0, 1.0, 0.0, 5.0, 0.0],
+        );
+        assert_eq!((all.len(), all[0]), (4, plain(0, 2.0, 4.0)));
+        assert_eq!(all[2], plain(3, 0.0, 5.0));
+        assert_eq!(of(NodeKind::Stroke, PropId::Path, &route, &[2.0, 0.0]), []);
         // Something red that fades keeps its red. How it is covered changes at once.
         let mut red = WHITE;
         (red[1], red[2]) = (0.0, 0.0);
