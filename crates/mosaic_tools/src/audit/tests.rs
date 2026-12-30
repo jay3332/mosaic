@@ -357,7 +357,7 @@ fn an_icon_shows_where_a_choice_is() {
     }}
   }}"
         );
-        findings("1.4.3", &views)
+        findings("1.4.11", &views)
     };
     none(&choice("Icon(.minus)"));
     let found = choice("");
@@ -987,11 +987,16 @@ component Main {
   mount {
     while true {
       await clock.frame()
-      for i in 0..<20_000 { sum = i }
+      for i in 0..<20_000 { if i % 7 == 3 { sum = i } }
     }
   }
   Column(pad: 20px, gap: 20px, align: .start) {
-    for name in [\"Pears\", \"Apples\", \"Plums\"] { Button(name, on click => sum = 0) }
+    for name in [\"Pears\", \"Apples\", \"Plums\"] key name {
+      Button(on click => sum = 0) {
+        name
+        Tooltip(\"Buy some\")
+      }
+    }
     Text(\"Faint\", opacity: 40%)
   }
 }

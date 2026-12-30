@@ -134,8 +134,7 @@ fn tests_do_not_reach_each_other() {
             (at, Stage::of(play).unwrap())
         };
         let mut stages = order.map(start);
-        for n in 0..stages.len() {
-            let (at, stage) = &mut stages[n];
+        for (n, (at, stage)) in stages.iter_mut().enumerate() {
             assert!(seen(stage) == expected[*at], "{order:?}, {n}");
             walk::walk(stage, false, &mut Vec::new());
             stage.session().advance(3000.0).unwrap();

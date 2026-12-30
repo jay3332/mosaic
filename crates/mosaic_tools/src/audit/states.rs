@@ -169,7 +169,7 @@ fn look_with(all: &[Ready], about: About, step: &Step, threads: usize) -> Vec<Ve
         thread::scope(|scope| {
             for _ in 0..threads {
                 let thread = thread::Builder::new().name("audit".to_owned());
-                let thread = thread.stack_size(STACK).spawn_scoped(scope, &work);
+                let thread = thread.stack_size(STACK).spawn_scoped(scope, work);
                 thread.expect("the system has threads");
             }
         });
