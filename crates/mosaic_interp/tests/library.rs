@@ -1707,9 +1707,9 @@ fn pasting() {
     check("pasting.mos", include_str!("library/pasting.mos"), "");
 }
 
-/// Where the space of a picture is, before and after it is there.
+/// `image.decode` and `png`.
 #[test]
-fn places_of_pictures() {
+fn pictures_become_pixels() {
     check("pictures.mos", include_str!("library/pictures.mos"), "");
 }
 
@@ -1726,11 +1726,10 @@ fn lets_of_views() {
 
 #[test]
 fn lists_in_their_struct() {
-    check(
-        "inline_lists.mos",
-        include_str!("library/inline_lists.mos"),
-        "",
-    );
+    // As it is printed, without a line end.
+    let printed = include_str!("library/inline_lists.txt");
+    let source = include_str!("library/inline_lists.mos");
+    check("inline_lists.mos", source, printed);
 }
 
 #[test]
