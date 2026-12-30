@@ -165,6 +165,42 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/pictures.mos",
     "crates/mosaic_interp/tests/library/pasting.mos",
 ];
+/// The rest of what the interpreter tests of the library.
+const OF_THE_LIBRARY: &[&str] = &[
+    "crates/mosaic_interp/tests/library/answers.mos",
+    "crates/mosaic_interp/tests/library/arms.mos",
+    "crates/mosaic_interp/tests/library/ask.mos",
+    "crates/mosaic_interp/tests/library/ask_alone.mos",
+    "crates/mosaic_interp/tests/library/bits.mos",
+    "crates/mosaic_interp/tests/library/braces.mos",
+    "crates/mosaic_interp/tests/library/can_hover.mos",
+    "crates/mosaic_interp/tests/library/contexts.mos",
+    "crates/mosaic_interp/tests/library/focus.mos",
+    "crates/mosaic_interp/tests/library/grids.mos",
+    "crates/mosaic_interp/tests/library/handled.mos",
+    "crates/mosaic_interp/tests/library/inline_lists.mos",
+    "crates/mosaic_interp/tests/library/keys_in_gestures.mos",
+    "crates/mosaic_interp/tests/library/lazy.mos",
+    "crates/mosaic_interp/tests/library/locale_views.mos",
+    "crates/mosaic_interp/tests/library/meanwhile.mos",
+    "crates/mosaic_interp/tests/library/measure.mos",
+    "crates/mosaic_interp/tests/library/moments.mos",
+    "crates/mosaic_interp/tests/library/open_services.mos",
+    "crates/mosaic_interp/tests/library/optional_views.mos",
+    "crates/mosaic_interp/tests/library/other_themes.mos",
+    "crates/mosaic_interp/tests/library/passwords.mos",
+    "crates/mosaic_interp/tests/library/rest.mos",
+    "crates/mosaic_interp/tests/library/seams.mos",
+    "crates/mosaic_interp/tests/library/scrolls.mos",
+    "crates/mosaic_interp/tests/library/service_generics.mos",
+    "crates/mosaic_interp/tests/library/sorting.mos",
+    "crates/mosaic_interp/tests/library/taken_apart.mos",
+    "crates/mosaic_interp/tests/library/text_parts.mos",
+    "crates/mosaic_interp/tests/library/tristate.mos",
+    "crates/mosaic_interp/tests/library/views.mos",
+    "crates/mosaic_interp/tests/library/without_a_view.mos",
+    "crates/mosaic_interp/tests/library/written.mos",
+];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
@@ -397,6 +433,49 @@ fn is_rounded(end: &Result<(), Trap>) -> bool {
         return false;
     };
     text.contains("px,") && (left - right).abs() < 0.01
+}
+
+/// The same for the rest of the library's tests. All are reported, even if a page of one can't be built.
+#[test]
+fn test_blocks_of_the_library() {
+    if !common::has_browser() {
+        return;
+    }
+    let mut wrong = Vec::new();
+    for path in OF_THE_LIBRARY {
+        for is_dev in [true, false] {
+            let run = || differences(path, is_dev, run_tests, &[]);
+            match std::panic::catch_unwind(run) {
+                Ok(found) => wrong.extend(found),
+                Err(_) => wrong.push(format!("{path}, dev: {is_dev}: no page, see above")),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A file of the library's tests that no test names never runs on a page.
+#[test]
+fn each_file_of_the_library_is_run() {
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let tests = [
+        include_str!("views.rs"),
+        include_str!("tests.rs"),
+        include_str!("library.rs"),
+    ];
+    let mut forgotten = Vec::new();
+    for entry in std::fs::read_dir(here.join("../mosaic_interp/tests/library")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let ways = [format!("library/{name}\""), format!("\"{name}\"")];
+        let is_named = tests
+            .iter()
+            .any(|test| ways.iter().any(|way| test.contains(way)));
+        if name.ends_with(".mos") && !is_named {
+            forgotten.push(name);
+        }
+    }
+    forgotten.sort();
+    assert_eq!(forgotten, [""; 0], "add them to a list in `views.rs`");
 }
 
 /// One thing in the accessibility tree.
