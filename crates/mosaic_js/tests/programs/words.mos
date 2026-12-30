@@ -37,7 +37,7 @@ component Measured {
   property buttons: string
   computed is_narrow = self.width < 600px
   computed side = if is_narrow { space.lg } else { space.xl }
-  Column(pad_y: if is_narrow { space.xl } else { space.xxl }, gap: space.xl) {
+  Column(width: .fill, pad_y: if is_narrow { space.xl } else { space.xxl }, gap: space.xl) {
     Flow(width: .fill, pad_x: side, gap: space.lg, line_gap: space.lg, justify: .between, align: .start) {
       Box(fill: true, max_width: self.width - 2 * side, align: .top_start) {
         Box(width: max(120px, font.title.longest_word(title)))
@@ -69,8 +69,8 @@ component Titles {
 
 component Main {
   Scroll(height: 100%) {
-    for (i, title) in titles.enumerated() {
-      for (j, wide) in [280px, 320px, 390px, 620px, 900px].enumerated() {
+    for (i, title) in titles.enumerated() key title {
+      for (j, wide) in [280px, 320px, 390px, 620px, 900px].enumerated() key j {
         Titles(n: 60 + i * 10 + j * 2, wide: wide, title: title)
         Titles(n: 60 + i * 10 + j * 2 + 1, wide: wide, title: title)
       }
