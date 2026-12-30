@@ -164,6 +164,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "PhotoViewer",
         "lightbox gallery slideshow carousel swipe zoom pinch image",
     ),
+    (
+        "Pinch",
+        "zoom scale pinchzoom magnify panzoom transform map canvas trackpad",
+    ),
     ("Popover", "popup flyout bubble"),
     (
         "Progress",

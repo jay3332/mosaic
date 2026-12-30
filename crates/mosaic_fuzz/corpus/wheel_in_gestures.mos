@@ -28,7 +28,9 @@ gesture Once {
       go done
     }
   }
-  when done { on pointer_down => go idle }
+  when done {
+    on pointer_down => go idle
+  }
 }
 
 component App {
@@ -58,7 +60,14 @@ test "script" {
   view.by_id("none").scroll(Point(0px, 7px))
   let once = view.by_id("once")
   once.scroll(Point(0px, 1px), modifiers: Modifiers(control: true))
-  for by in [Point(0px, 2px), Point(0px, -3px), Point(4px, 0px), Point(5px, 0px), Point(6px, 0px), Point(7px, 7px)] {
+  for by in [
+    Point(0px, 2px),
+    Point(0px, -3px),
+    Point(4px, 0px),
+    Point(5px, 0px),
+    Point(6px, 0px),
+    Point(7px, 7px),
+  ] {
     once.scroll(by)
   }
 }

@@ -79,7 +79,7 @@ test "there is a button and a key for everything" {
   expect says.text == "100% 0 0"
 }
 
-test "without buttons, it has the focus itself" {
+test "it has the focus itself, also without buttons" {
   let view = render Plan(buttons: false)
   expect !view.has(.button, "Zoom in")
   view.press(.tab)

@@ -38,7 +38,10 @@ export struct Zoom {
   /// The nearest one that leaves no empty edge in a place of this size, if what is shown is as large as the place.
   func inside(size: Size) -> Zoom {
     let (x, y) = (size.width * (1 - times), size.height * (1 - times))
-    return with(offset: Point(offset.x.clamp(min(x, 0px), max(x, 0px)), offset.y.clamp(min(y, 0px), max(y, 0px))))
+    return with(offset: Point(
+      offset.x.clamp(min(x, 0px), max(x, 0px)),
+      offset.y.clamp(min(y, 0px), max(y, 0px)),
+    ))
   }
   /// Which place of what is shown is seen here.
   func place(at: Point) -> Point = (at - offset) * (1 / times)
@@ -165,7 +168,8 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
       modifiers = p.modifiers
       go pressed
     }
-    on wheel(w) if let times = zoomed(w) => change(Pinched(times: times, at: w.position, modifiers: w.modifiers))
+    on wheel(w) if let times = zoomed(w) =>
+      change(Pinched(times: times, at: w.position, modifiers: w.modifiers))
   }
   when pressed {
     on pointer_down(p) {
@@ -234,7 +238,7 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
 ///
 /// ```mosaic
 /// Zoomable(label: "Plan of the station", height: 400px) {
-///   Image("plan.png", label: "Plan of the station", size: 100%, fit: .contain)
+///   Image(asset("plan.png"), label: "Plan of the station", size: 100%, fit: .contain)
 /// }
 /// ```
 export component Zoomable {
@@ -244,8 +248,7 @@ export component Zoomable {
   property children: View
   /// How many times as large it can get.
   property most: float = 8
-  /// The two buttons in the corner. Without them there has to be another way for people who have neither two fingers nor a wheel. The keys work then
-  /// while it has the focus itself.
+  /// The two buttons in the corner. Without them, people who have neither two fingers nor a wheel nor a keyboard need another way.
   property buttons: bool = true
   /// It is seen larger, smaller, or elsewhere.
   event change?(zoom: Zoom)
@@ -292,7 +295,7 @@ export component Zoomable {
     return true
   }
 
-  Box(role: .group, label: label, width: .fill, focusable: !buttons, on key(k) => key(k)) {
+  Box(role: .group, label: label, width: .fill, focusable: true, on key(k) => key(k)) {
     Box(
       size: 100%,
       clip: true,
@@ -321,9 +324,7 @@ export component Zoomable {
         offset_x: zoom.offset.x,
         offset_y: zoom.offset.y,
         animate: if follows { .instant } else { motion.quick },
-      ) {
-        children
-      }
+      ) { children }
     }
     if buttons {
       Row(align_self: .bottom_end, pad: space.sm) {

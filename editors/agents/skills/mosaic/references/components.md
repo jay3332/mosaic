@@ -52,6 +52,7 @@
 | Photos, files, covers side by side | `TileList(…, tile: p => …)`, which knows the arrow keys and `chosen` | A `Grid` of things that can be pressed |
 | Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
 | Photos over the whole window, to look through and enlarge | `PhotoViewer(photos: album, first: 3, on close => …)` with `Photo(picture, label: …)` | A `Dialog` with an `Image` |
+| A picture, plan or wide table that people look at more closely, in its place | `Zoomable(label: "Plan", height: 400px) { Image(…, size: 100%, fit: .contain) }` | Two buttons and a `scale` by hand |
 | How long it is until something | `Countdown(until: sale.ends, on end => …)`, with `tiles: true` for an opening | A `state` that counts by hand |
 | One number that matters | `Stat` | A chart |
 | Change over time, comparison, parts of a whole | `Chart`, `Sparkline`, `Donut` | `Donut` for more than 5 parts |

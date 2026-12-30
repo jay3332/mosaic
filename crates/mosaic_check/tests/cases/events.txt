@@ -1055,6 +1055,27 @@ component Page {
 >>   10:12 `key`: the first one is here
 >>   note: one handler can do both, one after the other
 
+## handlers for the wheel with a condition
+component Page {
+  state far = 0px
+  state open = true
+  async func save() { }
+  Column(on wheel(w) if open => far = w.position.y) {
+    Box(on wheel(w) if w.modifiers.control => far += w.delta.y, on wheel(w) if w.delta.x > 0px { await save(); far = 0px }, on wheel => far = 1px) { "$far" }
+    Box(on wheel(w) => far = w.delta.y, on wheel if open => far = 1px) { "a" }
+    Box(on wheel => far = 1px, on wheel => far = 2px) { "b" }
+    Box(on wheel if open { far = 1px; return true }) { "c" }
+  }
+}
+>> event.duplicate 7:44 `wheel`: this never runs, because the handler before it takes the wheel in any case
+>>   7:12 `wheel`: this one has no condition
+>>   note: the one without a condition comes last
+>> event.duplicate 8:35 `wheel`: `wheel` has a handler already
+>>   8:12 `wheel`: the first one is here
+>>   note: one handler can do both, one after the other
+>> statement.return 9:46 `true`: this handler gives no value: what it is for has been used by now
+>>   fix (certain): remove the value: 9:45 ` true` -> ``
+
 ## where a scroll is
 component Page {
   state place: ScrollPosition = .item("b", align: .start)

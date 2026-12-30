@@ -1132,7 +1132,12 @@ export component PhotoViewer {
         height: .fill,
         // Otherwise a press would take the keyboard away from the strip, and with it the arrow keys.
         on pointer_down => focus.to("photo-$at"),
-        use Pinch(pulls: .both, wheel_zooms: true, on change(p) => pinched(p), on twice(point) => again(on_stage(point))),
+        use Pinch(
+          pulls: .both,
+          wheel_zooms: true,
+          on change(p) => pinched(p),
+          on twice(point) => again(on_stage(point)),
+        ),
       ) {
         Row(align: .center, gap: space.xs, height: bar, pad_x: space.md, opacity: 100% * (1.0 - away)) {
           Text(
