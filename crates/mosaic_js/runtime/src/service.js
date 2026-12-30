@@ -302,7 +302,7 @@ const leads = (notice, to, go, then) => {
   return notice;
 };
 /** `showNotice` for a message that leads to a place in the program. */
-export function* showPlace(title, body, to, go) {
+export function* noticeTo(title, body, to, go) {
   const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!leads(new Notification(title, { body }), to, go))());
   return !shown._tag && shown._0;
 }

@@ -406,7 +406,7 @@ impl<'p> Gen<'p> {
                     return self.call("showNotice", vec![title, text], at);
                 }
                 let go = self.told_from_outside(&PLACE);
-                self.call("showPlace", vec![title, text, to, go], at)
+                self.call("noticeTo", vec![title, text, to, go], at)
             }
             "notifications.question" => {
                 let (title, text, _buttons, to, id) = (next(), next(), next(), next(), next());
