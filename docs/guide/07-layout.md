@@ -58,7 +58,7 @@ export component App {
 ![A bar with the title on the left and two icons on the right, below it a list that goes on beyond the edge](screen.png)
 
 - The title fills, so the icons are pushed to the right end. `Spacer()` between two views does the same.
-- The `Scroll` fills what the bar leaves. If nothing limited its height, it would be as high as its content, and there would be nothing to scroll.
+- The `Scroll` fills what the bar leaves. If nothing limited its height, it would be as high as its content, and there would be nothing to scroll. When something above what is seen comes, goes or grows, the `Scroll` moves along, so nobody loses the line that they read. At its start it stays there.
 
 Another usual screen has one thing in the middle. Put a `Scroll` around that too:
 

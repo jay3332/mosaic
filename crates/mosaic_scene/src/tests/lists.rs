@@ -325,6 +325,40 @@ fn something_comes_right_above_what_is_seen() {
 }
 
 #[test]
+fn something_above_the_list_changes() {
+    let mut l = list((0..200).map(|n| (n, 20.0 + (n % 7) as f32)).collect(), 4.0);
+    l.scroll_to(1000.0);
+    let (offset, first) = (l.offset(), l.first());
+    let head = block(50.0, 70.0, 0xff).build(&mut l.world.scene);
+    let next = l.world.child(l.scroll, 0);
+    l.world.scene.insert(l.scroll, head, Some(next));
+    l.world.check();
+    l.is_filled();
+    assert_eq!((l.offset(), l.first()), (offset + 70.0, first));
+    l.world.scene.remove(head);
+    l.world.check();
+    l.is_filled();
+    assert_eq!((l.offset(), l.first()), (offset, first));
+}
+
+/// Then only what is below it is seen, and that stays where it is.
+#[test]
+fn a_list_changes_above_what_is_seen() {
+    let mut l = list((0..60).map(|n| (n, 20.0)).collect(), 0.0);
+    let below = l.world.add_to(l.scroll, block(50.0, 1000.0, 0xff));
+    l.scroll_to(30.0 + 6.0 + 60.0 * 20.0 + 100.0);
+    assert_eq!(l.world.at(below)[1], -100.0);
+    for (at, removed, added, height) in [(60, 0, 2, 50.0), (0, 0, 3, 35.0), (57, 4, 0, 0.0)] {
+        let new = (0..added).map(|n| (1000 + n, height));
+        let gone = at as usize..(at + removed) as usize;
+        l.items.borrow_mut().splice(gone, new);
+        l.world.scene.splice_items(l.node, at, removed, added);
+        l.world.check();
+        assert_eq!(l.world.at(below)[1], -100.0);
+    }
+}
+
+#[test]
 fn counts_can_change() {
     let mut l = list(Vec::new(), 0.0);
     l.is_filled();
