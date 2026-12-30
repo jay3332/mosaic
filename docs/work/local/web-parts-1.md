@@ -1,26 +1,33 @@
 # Web components, step 1
 
 Status: working
-Updated: 2026-12-30 09:01 UTC
-Paths: `crates/mosaic_js`, `crates/mosaic_tools/src/build`, `crates/mosaic_check/src/{apps/exports.rs,codes}`, `spec/src/chapters/18-interop.typ`, `docs/design/web-parts.md`, `docs/guide`, `skills/mosaic/references/targets.md`, `.github/workflows/try.yml` (for a while)
+Updated: 2026-12-30 15:42 UTC
+Paths: `crates/mosaic_js`, `crates/mosaic_tools/src/build`, `crates/mosaic_check/src/{apps/exports.rs,codes}`, `spec/src/chapters/18-interop.typ`, `docs/design/web-parts.md`, `docs/guide`, `skills/mosaic/references/targets.md`
 
-Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --target web` makes elements for any page. Written, and no run has passed yet.
+Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --target web` makes elements for any page.
 
 ## Done
 
 - `mosaic build --lib --target web` writes `index.js`, `index.d.ts` and `package.json` into `dist/lib-web`. Each exported component is an element with a shadow root: attributes, fields, events, several instances, moved and taken out as section 6 of the design says, checked values.
 - `Entry::Parts` (`src/parts.rs`, `src/code/view/guest.rs`), the module `part.js` of the runtime with `GUEST`, and a table of words that are others in a part. Scripts of pages don't get any of it.
 - The style sheet for a part (`Options::is_part` in `css/mod.rs`): `m-body` and `.root` in place of `body` and `:root`.
-- Refused, with the place in the program: layers and tooltips, `focus.back`, `live`, the size of a text, `lazy`, `shared`, views that are carried, `window.announce`, full screen, `pixel`, platform views, `window.closing`, `files`, pictures, `router` (`export.service`), properties that are views, more than one language. Fonts of the package are refused by their name.
+- Refused, with the place in the program: layers and tooltips, `focus.back`, `live`, the size of a text, `lazy`, `shared`, views that are carried, `window.announce`, full screen, `pixel`, platform views, `window.closing`, `files`, pictures, `router` (`export.service`), `gamepad`, `notifications.ask` and `to` of a message, properties that are views, more than one language. Fonts of the package are refused by their name.
 - `mosaic_check::exports` also names what is exported and can't be used, so that the build can say so.
 
 ## How it was tested
 
-No run has passed yet. In the fifth (52707416002, d608ba63c) no expected text of a page in `mosaic_js` changed, all page tests of `part.js` and the trial page of section 10 passed, and the types were right. The package itself stopped at mistakes of its test: it looked for `<button>`, where the runtime makes `<a role=button>`. Now it goes on after a mistake, so that one run says everything.
+- **The package in a page of somebody else** (`tests/parts/parts.js`), as `--develop` and small, in Chromium, Firefox and WebKit: all right in run 52773274995. It tries values, every type in and out, being moved and taken out, presses that end outside, keys and what is pasted, a hostile page, dark, and a stop. The tests in the repository run it in Chromium. `ENGINES='chromium firefox webkit' node parts.js` in the folder of a package tries all three.
+- **The types**: `tsc --strict` accepts `books.d.ts` with `uses.ts`, in the same run.
+- **The page of section 10** of the design, a part written by hand, told in all three browsers what the design builds on. It isn't in the repository.
+- **Pages**: no expected text of a page in `mosaic_js` is another because of this branch.
+- That run was red for three places in the joint branch, which has repaired them, and for one here: the refusal of `notifications.ask` had no place in the program.
 
 ## What was found
 
-- `Review` is 11,887 bytes with its styles, 5,665 packed (run 52707416002). The design expected about 8 kB.
+- `Review` is 11,887 bytes with its styles, 5,665 packed (run 52773274995). The design expected about 8 kB.
+- **Hostile styles** change no pixel of the package in the three browsers. The part written by hand had 24 other pixels in Chromium, by at most 1 of 255 at the round corners of its buttons. They come from its place: hostile styles had moved it, and an ordinary page with the part at that place has the same pixels.
+- Some services are functions of the library around one of the runtime. What is refused in them had a place in the library, or none. Now the build names the line in the program that calls them.
+- `gamepad` uses `router`, so every program with it is refused, and not only one with `as_keys`. The build names the component that has it.
 - A view that appears under a mouse is hovered by `lookUnder`, of which the browser knows nothing. When the mouse went on to the page around, the part stayed hovered. It hears movements outside now, and sends the missing `pointerout` inside.
 - `live` works on a view that is always there, because that is only an attribute. One that comes later needs a place in the page, and is refused. So a `TextField` works unless its `error` can appear, and `IconButton` is refused because of its `tooltip`. The message of the build names what to take instead.
 - Tab gets to a view that scrolls sideways in Safari only because the runtime sees the key. In a part it saw it only once the focus was inside. Now it listens at the window while a part is shown.

@@ -87,8 +87,12 @@ fn what_is_in_the_package() {
         .1
         .split_once("//# ")
         .expect("a map");
+    // The rules of its views are the theme's, which changes often, and with it the numbers in the names of colors.
+    let (before, rules) = own.split_once("\n.root {").expect("its rules");
+    let (_, after) = rules.split_once("\n`,").expect("their end");
+    let own = format!("{}\n`,{after}", before.trim_start());
     let mut wrong = Vec::new();
-    for (name, text) in [("books.js", own.trim_start()), ("books.d.ts", &types)] {
+    for (name, text) in [("books.js", own.as_str()), ("books.d.ts", &types)] {
         let path = folder.join(name);
         if std::env::var("UPDATE").is_ok() {
             std::fs::write(&path, text).expect("a file");

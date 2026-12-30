@@ -68,7 +68,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld libegl1 libgl1-mesa-dri
       - name: Which crates
         env:
-          ASKED: ${{ inputs.crates == 'trial' && 'mosaic_js mosaic_check mosaic_tools mosaic_cli' || inputs.crates || github.event.head_commit.message }}
+          ASKED: ${{ inputs.crates || github.event.head_commit.message }}
           SKIP: ${{ inputs.skip }}
           MORE: ${{ inputs.features }}
         run: |
@@ -95,7 +95,7 @@ jobs:
           npm install --no-save --prefix crates/mosaic_js playwright
           npx --prefix crates/mosaic_js playwright install --with-deps chromium
           echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
-      - if: inputs.update || inputs.crates == 'trial'
+      - if: inputs.update
         run: printf 'UPDATE=1\nUPDATE_GOLDEN=1\nMOSAIC_BLESS=1\n' >> "$GITHUB_ENV"
       - run: cargo test $PARTS $FEATURES ${{ inputs.library && '--lib' || '' }} --no-fail-fast $SKIP
       # What the runtime of pages says about itself, as in CI. The bundler comes from the benchmarks.
@@ -111,51 +111,13 @@ jobs:
             python3 spec/model/check_layout.py 1 6000 $kinds || failed=1
           done
           exit ${failed:-0}
-      - if: always() && (inputs.update || inputs.crates == 'trial')
-        run: git add -N crates && git diff -- crates > expected.patch
-      - if: always() && (inputs.update || inputs.crates == 'trial')
+      - if: always() && inputs.update
+        run: git diff -- crates > expected.patch
+      - if: always() && inputs.update
         uses: actions/upload-artifact@v4
         with:
           name: expected
           path: expected.patch
           retention-days: 3
-      # For the time of this branch: the package in other browsers, its types, and how large it is.
-      - if: always() && inputs.crates == 'trial'
-        run: |
-          npx --prefix crates/mosaic_js playwright install --with-deps firefox webkit
-          for name in parts_dev parts; do
-            cd "$GITHUB_WORKSPACE/target/tmp/$name" || continue
-            wc -c index.js; gzip -9 < index.js | wc -c
-            for engine in chromium firefox webkit; do
-              ENGINES=$engine NODE_PATH="$GITHUB_WORKSPACE/crates/mosaic_js/node_modules" timeout 120 node "$GITHUB_WORKSPACE/crates/mosaic_js/tests/parts/parts.js" && echo "$name, $engine: right" || echo "::warning::$name, $engine"
-            done
-          done
-          npx --yes -p typescript@5 tsc --noEmit --strict --target es2022 --lib es2022,dom,dom.iterable "$GITHUB_WORKSPACE/crates/mosaic_js/tests/parts/books.d.ts" "$GITHUB_WORKSPACE/crates/mosaic_js/tests/parts/uses.ts" && echo "types: right" || echo "::warning::types"
-      - if: always() && inputs.crates == 'trial'
-        run: |
-          mkdir -p measured/books/src && cp crates/mosaic_js/runtime/tests/trial/review.mos measured/books/src/review.mos
-          printf 'name = "books"\nversion = "1.0.0"\n' > measured/books/mosaic.toml
-          target/debug/mosaic build measured/books --lib --target web -o measured/release
-          target/debug/mosaic build measured/books --lib --target web --develop -o measured/develop
-          for file in measured/release/*; do echo "$file $(wc -c < "$file") packed $(gzip -9 < "$file" | wc -c)"; done
-          mkdir measured/tests; cp -r target/tmp/parts target/tmp/parts_dev measured/tests/ || true
-      - if: always() && inputs.crates == 'trial'
-        uses: actions/upload-artifact@v4
-        with:
-          name: measured
-          path: measured
-          retention-days: 3
       - if: always() && runner.os == 'Linux'
         run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings
-  # For the time of this branch: what browsers do with a part.
-  trial:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.crates == 'trial' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install --no-save --prefix crates/mosaic_js playwright && npx --prefix crates/mosaic_js playwright install --with-deps chromium firefox webkit
-      - run: timeout 300 node crates/mosaic_js/runtime/tests/trial/trial.mjs chromium firefox webkit

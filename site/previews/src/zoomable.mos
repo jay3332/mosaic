@@ -14,9 +14,7 @@ export component Preview {
                 radius: radius.sm,
                 background: color.fill,
                 align: .center,
-              ) {
-                Text("$row$seat", font: font.small)
-              }
+              ) { Text("$row$seat", font: font.small) }
             }
           }
         }
