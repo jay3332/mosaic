@@ -6,7 +6,7 @@ Paths: std/ui/{charts,dates,lists,navigation,overlays,pickers}.mos
 
 Four screens (settings, an inbox with a detail, a dashboard with a table and charts, a checkout) and a row of all controls, looked at in light and dark, 390 and 1200px wide, with text of 200 %, and from the right in Arabic.
 
-At the usual text size nearly everything fits together. All controls of one row are 36px high (28 with `Small`, 44 with `Large`), have corners of 8px and their words on one middle. What was wrong came with large text: some sizes were fixed in px and stayed small while everything around them grew.
+At the usual text size nearly everything fits together. Buttons and fields in one row are 36px high (28 with `Small`, 44 with `Large`), `Switch`, `Checkbox` and `Slider` 24px, and the words of all have one middle. What was wrong came with large text: some sizes were fixed in px and stayed small while everything around them grew.
 
 ## Done
 
