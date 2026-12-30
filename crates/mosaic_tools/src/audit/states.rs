@@ -41,6 +41,10 @@ const WAITING: usize = 8;
 /// compute in every frame, and never end. No example that ends takes three million.
 const STEPS: u64 = if cfg!(test) { 2_000_000 } else { 10_000_000 };
 
+/// A test that takes more steps than this until its end only runs again if the program was stopped. Otherwise what is around it is changed where
+/// the program is now, although that may not be quite the end of the test any more.
+const LONG: u64 = if cfg!(test) { 500_000 } else { 10_000_000 };
+
 /// A drawing with `pixel` may take so many steps. That is about half a second.
 const PIXEL_STEPS: u64 = if cfg!(test) { 50_000 } else { 1_000_000 };
 
@@ -235,6 +239,8 @@ struct State<'a> {
     first: Option<Shown>,
     /// What is around it, if it was only looked at with that.
     seen_with: Option<usize>,
+    /// It takes [`LONG`] to get there.
+    is_long: bool,
     /// It never stops computing, so one more way through it is enough.
     is_endless: bool,
     /// The controls in it whose edges are worth a look.
@@ -267,6 +273,7 @@ impl<'a> State<'a> {
             stage: None,
             first: None,
             seen_with: None,
+            is_long: false,
             is_endless: false,
             controls: Vec::new(),
         }
@@ -346,7 +353,7 @@ impl<'a> State<'a> {
     fn point(&mut self, around: usize, look: &mut Look, known: &mut pointed::Known) {
         let is_dark = self.is_dark(around);
         let is_new = |control: &pointed::Kind| !known.contains(&control.among(is_dark));
-        if !self.controls.iter().any(is_new) {
+        if !self.controls.iter().any(is_new) || self.is_long && self.is_endless {
             return;
         }
         if self.around.is_some() && self.is_endless {
@@ -500,6 +507,7 @@ impl<'a> State<'a> {
         let mut play = self.play_in(&Surroundings::default());
         play.passes = self.first.is_some();
         let mut stage = Stage::of(play)?;
+        self.is_long = stage.session().steps() > LONG;
         self.first.get_or_insert_with(|| Shown::of(&mut stage));
         Ok(stage)
     }
@@ -514,7 +522,7 @@ impl<'a> State<'a> {
             .go_on_in(self.play_in(&Surroundings::default()))
             .ok()?;
         first.put_back(&mut stage);
-        (Shown::of(&mut stage) == *first).then_some(stage)
+        (self.is_long || Shown::of(&mut stage) == *first).then_some(stage)
     }
 }
 

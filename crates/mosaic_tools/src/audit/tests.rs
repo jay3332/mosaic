@@ -1004,35 +1004,42 @@ component Main {
     assert_ne!(audit.not_tried, Vec::<String>::new());
 }
 
-/// Each state is made once for all that can be around it. If one of these changes the program, the next one begins anew.
+/// Each state is made once for all that can be around it. If one of these changes the program, the next one begins anew, unless that takes long.
 #[test]
 fn a_state_is_the_same_with_everything_around_it() {
-    let main = "app Tried { window Main { Text(\"The start\") } }
-component Page {
+    let seen = |rounds: &str| {
+        let main = format!(
+            "app Tried {{ window Main {{ Text(\"The start\") }} }}
+component Page {{
   state was_large = false
-  Column(pad: 20px, gap: 20px, align: .start, on resize { if font.body.size > 20px { was_large = true } }) {
+  Column(pad: 20px, gap: 20px, align: .start, on resize {{ if font.body.size > 20px {{ was_large = true }} }}) {{
     Text(\"Many words\")
-    if was_large { Text(\"Faint\", opacity: 40%) }
-  }
-}
-test \"shows words\" {
+    if was_large {{ Text(\"Faint\", opacity: 40%) }}
+  }}
+}}
+test \"shows words\" {{
+  var last = 0
+  for i in 0..<{rounds} {{ if i % 7 == 3 {{ last = i }} }}
   let page = render Page()
-  expect page.has(.text, \"Many words\")
-}
-";
-    let workspace = open(main);
-    let audit = audit(&workspace, "", false).unwrap();
-    assert_eq!(audit.not_tried, Vec::<String>::new());
-    let row = audit
-        .rows
-        .iter()
-        .find(|row| row.criterion.number == "1.4.3");
-    let found = row.unwrap().findings.iter();
-    let seen: Vec<String> = found.flat_map(|finding| finding.seen.clone()).collect();
-    assert_eq!(
-        seen,
-        ["the test \"shows words\", 1280 px wide, text at 200%"]
-    );
+  expect page.has(.text, \"Many words\") && last > 0
+}}
+"
+        );
+        let workspace = open(&main);
+        let audit = audit(&workspace, "", false).unwrap();
+        assert_eq!(audit.not_tried, Vec::<String>::new());
+        let row = audit
+            .rows
+            .iter()
+            .find(|row| row.criterion.number == "1.4.3");
+        let found = row.unwrap().findings.iter();
+        let seen = found.flat_map(|finding| finding.seen.clone());
+        seen.collect::<Vec<String>>()
+    };
+    let large = "the test \"shows words\", 1280 px wide, text at 200%";
+    assert_eq!(seen("10"), [large]);
+    let seen = seen("1_000_000");
+    assert!(seen.len() > 1 && seen[0] == large, "{seen:?}");
 }
 
 /// Whoever makes text larger does it in a window that is there already. This one only measures itself when it gets another width.
