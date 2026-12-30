@@ -164,6 +164,8 @@ const inColumn = (flow, v, x, y, width, height) => {
     let at = y, widest = 0;
     flow.forEach(([c, own], i) => {
       const how = across(own, v), isWide = isPlain || !own.width && how === 'stretch', w = isWide ? width : px(own.width, width) ?? Math.min(width, ownWidth(c));
+      // A long list leaves room this way for the rows that it doesn't make.
+      at += px(own['margin-top']) || 0;
       const box = place(c, x, at, w, heights?.[i] ?? px(own.height, height));
       if (!isPlain) shift(c, start(how, width, box.w), 0);
       at += box.h + gap, widest = Math.max(widest, box.w);
