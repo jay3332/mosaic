@@ -147,6 +147,8 @@ app Pages {
   route "/" => Home()
   route "/edit" => Editor()
 }
+import std.app.{Leaving}
+import std.ui.{Button}
 "#;
 
 #[test]
@@ -177,6 +179,7 @@ component Busy {
     Button("Break", on click => n = 1 / n)
   }
 }
+import std.ui.{Button}
 "#;
 
 #[test]

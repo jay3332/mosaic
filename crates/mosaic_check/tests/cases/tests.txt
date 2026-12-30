@@ -394,6 +394,7 @@ test "a" {
   let view = render Page()
   expect view.has(.row, "Ana")
 }
+import std.test.{TestFiles, TestView}
 >> type.arguments 2:18 `TestView`: `TestView` needs 1 type in `< >`, as in `TestView<E>`
 >>   note: a view has the events of its component, so a function that takes any of them has a type parameter: `func save<E>(view: TestView<E>)`
 >> type.not_a_type 3:16 `TestFiles`: `TestFiles` is an implementation of a service, not a type

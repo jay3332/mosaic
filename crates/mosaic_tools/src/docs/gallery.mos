@@ -8,13 +8,13 @@ import std.scene3d.{Camera, Group, Light, Mesh, Model, ModelPart, Pin, Scene3D}
 import std.style.{oklch}
 import std.time.{Date, DateRange, Time}
 import std.ui.{
-  AmountField, Avatar, Badge, Bar, Breadcrumbs, Button, Calendar, Card, CardButton, Carousel, Chart, Checkbox,
-  ChipField, Code, CodeField, ColorField, Combobox, CommandPalette, Countdown, DateField, DateRangeField,
-  DetailLayout, Dialog, Disclosure, DropZone, Field, Grip, Heading, ListBox, ListRow, Menu, MenuButton,
-  MenuItem, MenuLine, NavItem, NumberField, Page, PageScroll, Pagination, Photo, PhotoViewer, Popover,
-  Progress, PullToRefresh, Rating, Redirect, RowList, SelectionBar, Series, SidebarLayout, SplitPane, Steps,
-  Submenu, SwipeAction, SwipeRow, Table, TableColumn, Tabs, TextField, TileList, TimeField, Tree, TreeItem,
-  UnsavedChanges,
+  AmountField, Avatar, Badge, Bar, BarMenu, Breadcrumbs, Button, Calendar, Card, CardButton, Carousel, Chart,
+  Checkbox, ChipField, Code, CodeField, ColorField, Combobox, CommandPalette, Countdown, DateField,
+  DateRangeField, DetailLayout, Dialog, Disclosure, DropZone, Field, Grip, Heading, ListBox, ListRow, Menu,
+  MenuBar, MenuButton, MenuItem, MenuLine, NavItem, NumberField, Page, PageScroll, Pagination, Photo,
+  PhotoViewer, Popover, Progress, PullToRefresh, Rating, Redirect, RowList, SelectionBar, Series,
+  SidebarLayout, SplitPane, Steps, Submenu, SwipeAction, SwipeRow, Table, TableColumn, Tabs, TextField,
+  TileList, TimeField, Tree, TreeItem, UnsavedChanges,
 }
 
 struct Person {

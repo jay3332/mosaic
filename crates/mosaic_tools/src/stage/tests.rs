@@ -561,7 +561,7 @@ component Shown {
     TextField(\"Name\", value: bind name)
     ListRow(title: \"Ada\", on click => {})
   }
-}
+}\nimport std.ui.{ListRow, TextField}
 ";
     let small = workspace(&[("main.mos", source)]);
     let mut stage = open_one(&small, "Shown", &[]);

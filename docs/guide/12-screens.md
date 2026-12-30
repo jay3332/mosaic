@@ -478,7 +478,8 @@ export component App {
 A program for the desktop puts everything that it can do into a `MenuBar` at the top of its window:
 
 ```mosaic
-import std.ui.{BarMenu, MenuBar}
+import std.input.{Command, Shortcut}
+import std.ui.{BarMenu, Dialog, MenuBar}
 
 component Main {
   state notes = ["Milk"]

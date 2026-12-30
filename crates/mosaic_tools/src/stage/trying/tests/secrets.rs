@@ -363,6 +363,7 @@ component App {
   }
   async func send() { let _ = await http.send(asks) }
 }
+import std.ui.{Button}
 "#;
 
 /// Nobody has typed these, but they are as good as a password.
