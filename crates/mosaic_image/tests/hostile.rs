@@ -347,6 +347,60 @@ fn damaged_files_do_no_harm() {
     assert!(worked.load(Ordering::Relaxed) > cases / 2);
 }
 
+/// A zlib stream of a megabyte that unpacks to 165 MB of zeros.
+#[cfg(feature = "png")]
+fn unpacks_to_much() -> Vec<u8> {
+    let (mut data, mut buffer, mut count) = (vec![0x78, 0x01], 0u64, 0);
+    let mut put = |value: u64, bits: u32| {
+        buffer |= value << count;
+        count += bits;
+        while count >= 8 {
+            data.push(buffer as u8);
+            buffer >>= 8;
+            count -= 8;
+        }
+    };
+    // The last block, with fixed codes, and a zero.
+    put(0b011, 3);
+    put(0b0000_1100, 8);
+    // "The last byte 258 times", and the end.
+    (0..640_000).for_each(|_| put(0b1010_0011, 13));
+    put(0, 14);
+    data
+}
+
+#[cfg(feature = "png")]
+#[test]
+fn a_stream_with_more_than_the_picture_is_not_unpacked() {
+    let stream = unpacks_to_much();
+    let file = |profile: &[u8]| {
+        let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+        // Two pixels of red, green and blue.
+        let head = [0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0];
+        let chunks: [(&[u8; 4], &[u8]); 4] = [
+            (b"IHDR", &head),
+            (b"iCCP", profile),
+            (b"IDAT", &stream),
+            (b"IEND", &[]),
+        ];
+        for (name, data) in chunks {
+            file.extend((data.len() as u32).to_be_bytes());
+            file.extend(name);
+            file.extend(data);
+            file.extend([0; 4]);
+        }
+        file
+    };
+    // A color profile is unpacked as a whole, up to a megabyte. One with more isn't used.
+    let profile = [b"a\0\0", stream.as_slice()].concat();
+    for file in [file(&[]), file(&profile)] {
+        let mut result = None;
+        let memory = peak(|| result = Some(decode(&file, Options::default())));
+        assert_eq!(result.unwrap().unwrap().data, [0, 0, 0, 255, 0, 0, 0, 255]);
+        assert!(memory < 4 << 20, "{memory}");
+    }
+}
+
 /// The same picture with another size in its header.
 #[cfg(feature = "png")]
 fn resized(interlaced: bool, width: u32, height: u32) -> Vec<u8> {

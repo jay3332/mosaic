@@ -25,18 +25,54 @@ export const kindOfPicture = file => {
 /** Pixels in one unit of a length in an SVG. */
 export const unitsOfDrawing = { in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72, pc: 16, em: 16, rem: 16, ex: 8 };
 /**
+ * Stops what would make very much of a small SVG, which the browser does in this thread: entities, and values for all elements of a name. As natively,
+ * entities add at most eight times the text. Ones in others may multiply, so they are refused.
+ */
+export const checkDeclared = text => {
+  if (!/<!(?:ENTITY|ATTLIST)/.test(text)) return;
+  const sizes = new Map;
+  let isLarge = /<!(?:ATTLIST|ENTITY\s+%)/.test(text), added = 0;
+  for (const [, name, value] of text.matchAll(/<!ENTITY\s+([^\s"'>]+)\s+("[^"]*"|'[^']*')/g)) {
+    isLarge ||= /&(?!(?:lt|gt|amp|quot|apos);)/.test(value);
+    if (!sizes.has(name)) sizes.set(name, value.length);
+  }
+  for (const [, name] of text.matchAll(/&([^\s&;<>"']+);/g)) added += sizes.get(name) || 0;
+  if (isLarge || added > 8 * text.length) throw Error('not supported: declarations with this much text');
+};
+/** Stops an SVG whose elements are nested too deeply, or that draws too many by using some again and again. */
+export const checkUses = page => {
+  const counts = new Map, count = (element, depth) => {
+    if (depth > 128) throw Error('not supported: elements nested this deeply');
+    if (counts.has(element)) return counts.get(element);
+    // One that uses itself isn't drawn there.
+    counts.set(element, 0);
+    let all = 1, used;
+    for (let child = element.firstElementChild; child; child = child.nextElementSibling) all += count(child, depth + 1);
+    if (element.localName === 'use') {
+      const id = (element.getAttribute('href') ?? element.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '').trim();
+      if (id[0] === '#' && (used = page.getElementById(id.slice(1)))) all += count(used, depth + 1);
+    }
+    counts.set(element, all);
+    return all;
+  };
+  if (count(page.documentElement, 0) > 2 ** 20) throw Error('not supported: a drawing with this much detail');
+};
+/**
  * An SVG with its size, which it then says itself: browsers have different ones for those that don't. Nothing if the file is no SVG. Neither this nor an
  * <img> loads anything that it refers to.
  */
 export const drawingIn = file => {
   const read = bytes => new TextDecoder(bytes[0] === 255 ? 'utf-16le' : bytes[0] === 254 ? 'utf-16be' : 'utf-8').decode(bytes);
   if (read(file.subarray(0, 256)).trimStart()[0] !== '<') return;
-  const text = read(file), page = new DOMParser().parseFromString(text, 'image/svg+xml'), root = page.documentElement;
+  const text = read(file);
+  checkDeclared(text);
+  const page = new DOMParser().parseFromString(text, 'image/svg+xml'), root = page.documentElement;
   if (page.querySelector('parsererror')) {
     if (/<(?![?!])(?:[^\s/<>:]*:)?svg[\s/>]/.exec(text)?.index === text.search(/<(?![?!])/)) throw Error('the SVG is damaged');
     return;
   }
   if (root.localName !== 'svg') return;
+  checkUses(page);
   const side = name => {
     const [, value, unit] = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]*|%)/i.exec(root.getAttribute(name)) || [];
     return unit !== '%' && value > 0 ? value * (unitsOfDrawing[unit] || 1) : undefined;
