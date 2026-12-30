@@ -386,7 +386,9 @@ Dot: 1 proved
 | for a person | There is a question with the places that it is about |
 | not applicable | The program has nothing like it: without a picture, nobody has to describe one |
 
-The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, with text at 200% at both widths, and with more space between lines and letters. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
+The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, with text at 200% at both widths, and with more space between lines and letters. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. In light and dark it puts the pointer on one field, checkbox, radio button and switch of each kind, and asks whether its edge can still be seen (1.4.11). A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
+
+All tests are in one program, and each runs once: the audit goes back to its end after each look, and only runs it again if something is different then. Several threads look at several states. What is found, and in which order, doesn't depend on them. A drawing with `pixel` that would take too many steps isn't painted, so nothing is said about texts on it, and the way through a program that computes in every frame ends after a number of steps. The answer lists both under what wasn't tried.
 
 Five of these find what is certain, and the question stays for the rest:
 
