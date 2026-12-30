@@ -41,7 +41,7 @@ enum View {
 }
 
 /// The page with what every thing in space takes, as `View` has it for all other views.
-const THINGS: &str = "ScenePart";
+pub(super) const THINGS: &str = "ScenePart";
 
 /// How many results a search shows.
 const RESULTS: usize = 10;
