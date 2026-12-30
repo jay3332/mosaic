@@ -294,7 +294,7 @@ fn leave(session: &mut Session) -> Result<(), Trap> {
     session.advance(SOON)
 }
 
-fn point(session: &mut Session, action: PointerAction, position: Point) {
+pub(super) fn point(session: &mut Session, action: PointerAction, position: Point) {
     session.input(Input::Pointer {
         // The scene takes its own time then.
         time: f64::NAN,

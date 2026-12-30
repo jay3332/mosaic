@@ -820,3 +820,100 @@ fn errors_come_first() {
         Err(Refusal::Errors(_))
     ));
 }
+
+/// What stands around it is looked at, and the rest is said.
+#[test]
+fn a_picture_that_takes_long_is_not_looked_at() {
+    let main = "app Tried { window Main { Main() } }
+draw Hills {
+  func pixel(at: Point, size: Size) -> Color {
+    var high = 0
+    for i in 0..<50 { high += i }
+    return if high > 0 { #ffffff } else { #000000 }
+  }
+}
+component Main {
+  Column(pad: 20px, gap: 20px) {
+    Box {
+      Hills(width: 200px, height: 100px)
+      Text(\"On the hills\", color: #eeeeee)
+    }
+    Text(\"Faint\", opacity: 40%)
+  }
+}
+";
+    let workspace = open(main);
+    let audit = audit(&workspace, "", false).unwrap();
+    let [why] = &audit.not_tried[..] else {
+        panic!("{:?}", audit.not_tried);
+    };
+    assert!(why.starts_with("what `main.mos:"), "{why}");
+    let row = audit
+        .rows
+        .iter()
+        .find(|row| row.criterion.number == "1.4.3");
+    let found = &row.unwrap().findings;
+    assert!(
+        found.iter().all(|one| one.message.contains("Faint")),
+        "{found:?}"
+    );
+    assert_eq!(outcome(&audit, "1.4.3"), Outcome::Broken);
+}
+
+/// It has an end for a program that has none.
+#[test]
+fn a_program_that_computes_in_every_frame() {
+    let main = "app Tried { window Main { Main() } }
+component Main {
+  consume clock
+  state sum = 0
+  mount {
+    while true {
+      await clock.frame()
+      for i in 0..<5000 { sum = i }
+    }
+  }
+  Column(pad: 20px, gap: 20px, align: .start) {
+    for name in [\"Pears\", \"Apples\", \"Plums\"] { Button(name, on click => sum = 0) }
+    Text(\"Faint\", opacity: 40%)
+  }
+}
+";
+    let workspace = open(main);
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(outcome(&audit, "1.4.3"), Outcome::Broken);
+    let cut = |why: &String| why.contains("only a part of the way with Tab");
+    assert!(audit.not_tried.iter().all(cut), "{:?}", audit.not_tried);
+    assert_ne!(audit.not_tried, Vec::<String>::new());
+}
+
+/// Each state is made once for all that can be around it. If one of these changes the program, the next one begins anew.
+#[test]
+fn a_state_is_the_same_with_everything_around_it() {
+    let main = "app Tried { window Main { Text(\"The start\") } }
+component Page {
+  state was_large = false
+  Column(pad: 20px, gap: 20px, align: .start, on resize { if font.body.size > 20px { was_large = true } }) {
+    Text(\"Many words\")
+    if was_large { Text(\"Faint\", opacity: 40%) }
+  }
+}
+test \"shows words\" {
+  let page = render Page()
+  expect page.has(.text, \"Many words\")
+}
+";
+    let workspace = open(main);
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(audit.not_tried, Vec::<String>::new());
+    let row = audit
+        .rows
+        .iter()
+        .find(|row| row.criterion.number == "1.4.3");
+    let found = row.unwrap().findings.iter();
+    let seen: Vec<String> = found.flat_map(|finding| finding.seen.clone()).collect();
+    assert_eq!(
+        seen,
+        ["the test \"shows words\", 1280 px wide, text at 200%"]
+    );
+}

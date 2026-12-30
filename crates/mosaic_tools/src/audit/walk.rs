@@ -7,7 +7,6 @@ use mosaic_scene::{Modifiers, NamedKey, NodeId, Scene};
 use super::running::{Seen, place};
 use super::views::{around, role, words};
 use crate::stage::Stage;
-use crate::workspace::Workspace;
 
 /// Nobody presses Tab more often than this.
 const MOST: usize = 500;
@@ -70,7 +69,6 @@ pub(super) fn whereabouts(session: &mut Session) -> (usize, Option<String>) {
 /// Goes through the window. Gives what had the focus, in this order, or nothing if the window isn't the same any more. With `is_measured`,
 /// a long way is worth a word.
 pub(super) fn walk(
-    workspace: &Workspace,
     stage: &mut Stage,
     is_measured: bool,
     found: &mut Vec<Seen>,
@@ -117,7 +115,7 @@ pub(super) fn walk(
             found.push(Seen::of("2.4.11", message, change, place(stage, now)));
         } else if let Some(front) = stage.session().scene().unseen_in_front(node) {
             let what = place(stage, Some(front)).map(|span| {
-                let file = workspace.sources().file(span.file);
+                let file = stage.play().sources.file(span.file);
                 let name = file.path.rsplit(['/', '\\']).next().unwrap_or_default();
                 let line = file.line_col(span.start).line;
                 format!("what line {line} of `{name}` makes")
