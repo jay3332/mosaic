@@ -81,7 +81,9 @@ component Notes {
   Column(width: .fill, height: .fill) {
     Text("Notes", font: font.title)
     Scroll(fill: true) {
-      Column(gap: 8px) { for i in 1..30 { Text("Note $i") } }
+      Column(gap: 8px) {
+        for i in 1..30 { Text("Note $i") }
+      }
     }
     Text("Written down until")
     Text(clock.today.text(.full), font: font.display)

@@ -1,7 +1,7 @@
 # First screens with places left out
 
 Status: working
-Updated: 2026-12-30 16:33 UTC
+Updated: 2026-12-30 18:33 UTC
 Paths: crates/mosaic_js/src/first/, crates/mosaic_js/src/site/pages.rs, crates/mosaic_js/src/code/view/surroundings.rs, crates/mosaic_js/src/code/view/plan/sizes.rs, crates/mosaic_js/src/runtime.rs, crates/mosaic_js/src/explain.rs, crates/mosaic_js/runtime/src/block.js, crates/mosaic_js/runtime/names.js, crates/mosaic_js/runtime/README.md, crates/mosaic_js/tests/
 
 The page of a program has its first screen as HTML, if that can be known when it is built. Two things kept too much out of it.
@@ -16,7 +16,7 @@ Today one text that needs the day leaves the whole page empty: in `board`, `cale
 
 1. **Not known, and going on.** The generated script is run at build time to make the HTML. Where it asks for the time, the run ends now. Instead, an expression that only gives a value and changes nothing gets the value "not known", and the run goes on. Whether it changes something is looked up in the script itself: assignments to variables of others, changed lists, calls that aren't clear. What isn't certain counts as a change, and then the next larger part is left out.
 2. **Holes.** A text, attribute or style that isn't known leaves its node as the template has it. If it isn't known which branch of an `if` or how many items of a `for` there are, there is nothing but the comment `<!--?-->` in that place. The script makes these blocks anew instead of looking for them in the page.
-3. **Room.** Around each hole, the smallest element is looked for whose size doesn't depend on what is in it: a fixed size, a part that scrolls, or a text of one line. It gets `visibility:hidden` until the script has filled it in the same turn. So nothing wrong is seen or read out, and no button or heading without a text. In a column that begins at the top, what is above the hole stays too, because only what is below it can move. If nothing is left to be seen, the page is empty as before.
+3. **Room.** Around each hole, the smallest element is looked for whose size doesn't depend on what is in it: a fixed size, a part that scrolls, or a text of one line. It gets `visibility:hidden` until the script has filled it in the same turn. So nothing wrong is seen or read out, and no button or heading without a text. In a column that begins at the top, what is above the hole stays too, because only what is below it can move. A `Scroll` that takes what is left can stand between them, if what is in it begins at its top: then only its height changes, and a bar can appear in a very low window. What a component only shows when it knows its own size, or places itself, counts as a hole on such a page. If nothing is left to be seen, the page is empty as before.
 4. **The script.** Only a program with such a hole has the few lines for it. The program is generated without them first, and once more only if the time was the reason for an empty page. All others stay as they are, byte by byte.
 5. **Without a script.** A page with a hole always keeps its script, so pages without one don't change.
 
