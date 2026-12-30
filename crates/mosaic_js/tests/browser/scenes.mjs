@@ -1,5 +1,5 @@
 // Pictures of a program with scenes: `node scenes.mjs <folder> <width>x<height> <card or soft> [steps]`. With `soft`, the browser has no WebGL.
-// A step is `press <x> <y>`, `drag <x> <y> <by x> <by y>`, `hover <x> <y>`, `wheel <x> <y> <by>`, `key <name of a key>`, `wait <ms>`, `cursor <what the mouse has to
+// A step is `press <x> <y>`, `drag <x> <y> <by x> <by y>`, `finger` with the same and only in Chromium, `hover <x> <y>`, `wheel <x> <y> <by>`, `key <name of a key>`, `wait <ms>`, `cursor <what the mouse has to
 // look like now>`, or the name of a button to click.
 // Time stands still but for `wait`, and 1 ms after each other step. After the start and after each step, a line of JSON with the picture as PNG in base 64, and at
 // the end one with what the console said.
@@ -55,6 +55,11 @@ for (const step of steps) {
     await page.mouse.move(x, y), await page.mouse.down();
     for (let i = 1; i <= 10; i++) await page.mouse.move(x + dx * i / 10, y + dy * i / 10), await page.evaluate(() => goOn(0));
     await page.mouse.up();
+  } else if (verb === 'finger') {
+    const own = await page.context().newCDPSession(page), send = (type, ...touchPoints) => own.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', { x, y });
+    for (let i = 1; i <= 10; i++) await send('touchMove', { x: x + dx * i / 10, y: y + dy * i / 10 }), await page.evaluate(() => goOn(0));
+    await send('touchEnd');
   } else await page.getByRole('button', { name: step, exact: true }).click({ timeout: 5000 }).catch(error => problems.push(String(error)));
   // What begins now does so before time goes on.
   if (verb !== 'wait') await page.evaluate(() => goOn(0));

@@ -52,7 +52,7 @@ export const watchScene = n => {
   scenes._sizes.forEach(observe => observe(n));
   scenes._changes.observe(n, { subtree: true, childList: true, attributeFilter: STATES });
   // A finger that takes a thing doesn't scroll the page, and any other does.
-  n.addEventListener('touchmove', e => { if ([...press._of.values()].some(p => p._drag && n.contains(p._drag._el))) e.preventDefault() }, { passive: false });   //?DRAG
+  n.addEventListener('touchmove', e => { if (e.cancelable && [...press._of.values()].some(p => p._drag && n.contains(p._drag._el))) e.preventDefault() }, { passive: false });   //?DRAG
 };
 /** Things that have a box in the page, around their picture. Until there is one, it is as large as the scene. */
 export const BOX = '.thing:is([role],[tabindex],[aria-label])';
@@ -355,6 +355,8 @@ export const measureScene = n => {
   const [x, y, z, radius, height] = answers(5);
   let scrolls = false;
   for (let at = n.parentNode; at?.nodeType === 1; at = at.parentNode) scrolls ||= canScroll(at, 0, 1) || canScroll(at, 0, -1);
+  // `pulls` of the camera's `Pinch`, said to the browser before a finger moves: it takes one for itself sooner than the gesture does.
+  if (n.querySelector(':scope>.back')) n.style.touchAction = scrolls ? 'pan-y' : 'none';   //?HITS
   const seen = { $size: { $width: size[0], $height: size[1] }, $middle: { $x: x, $y: y, $z: z }, $radius: radius, $height: height, $in_scroll: scrolls };
   if (JSON.stringify(seen) === JSON.stringify(old)) return;
   n._seen = seen;

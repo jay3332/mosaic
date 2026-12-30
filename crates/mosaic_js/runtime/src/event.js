@@ -213,7 +213,7 @@ export const claimPress = (p, r) => {
 /** `claim()` in a gesture: takes all presses that began in its view. */
 export const claim = r => press._of.forEach(p => { if (p._nodes.includes(elementOf(r))) claimPress(p, r) });
 /** For a node with a gesture that claims: once it has, a finger scrolls nothing. */
-export const mayClaim = el => el.addEventListener('touchmove', e => { if (el.hasAttribute('data-held')) e.preventDefault() }, { passive: false });
+export const mayClaim = el => el.addEventListener('touchmove', e => { if (e.cancelable && el.hasAttribute('data-held')) e.preventDefault() }, { passive: false });
 /** After `pointerdown`, the browser would give the focus to what was pressed, even if a handler has just given it to something else. */
 export const onMouseDown = e => {
   if (focusing._asked !== undefined && focusing._asked !== e.target.closest(FOCUSABLE)) e.preventDefault();

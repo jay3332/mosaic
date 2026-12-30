@@ -1,5 +1,5 @@
 //! Programs with things in space do in Chromium what they do in the interpreter: their own tests pass there, and they look the same. Without Playwright
-//! nothing is tested. The module that paints is built from its source, which needs `rustup target add wasm32-unknown-unknown`.
+//! nothing is tested. The module that paints is built from its source.
 
 mod common;
 
@@ -104,13 +104,17 @@ fn act(session: &mut Session, step: &str) {
     let (verb, rest) = step.split_once(' ').unwrap_or((step, ""));
     let given: Vec<f32> = rest.split(' ').filter_map(|n| n.parse().ok()).collect();
     let time = session.now();
+    let kind = match verb {
+        "finger" => PointerKind::Touch,
+        _ => PointerKind::Mouse,
+    };
     let mut mouse = |action, x: f32, y: f32| {
         session.input(Input::Pointer {
             time,
             action,
             position: Point::new(x, y),
-            kind: PointerKind::Mouse,
-            id: 0,
+            kind,
+            id: i32::from(verb == "finger"),
             button: Button::Primary,
             pressure: 1.0,
             modifiers: Modifiers::default(),
@@ -137,8 +141,10 @@ fn act(session: &mut Session, step: &str) {
                 modifiers: Modifiers::default(),
             });
         }
-        ("drag", [x, y, dx, dy]) => {
-            mouse(Move, *x, *y);
+        ("drag" | "finger", [x, y, dx, dy]) => {
+            if verb == "drag" {
+                mouse(Move, *x, *y);
+            }
             mouse(Down, *x, *y);
             for i in 1..=10 {
                 let part = i as f32 / 10.0;
@@ -301,6 +307,20 @@ fn hands_on_a_scene() {
         "wheel 150 150 200",
     ];
     compare("hands", (320.0, 340.0), &steps);
+}
+
+/// Steps of 10 pixels are fast: browsers take a finger for themselves after about 15. Playwright has fingers that move only in Chromium.
+#[test]
+fn a_finger_turns_a_scene() {
+    if common::is_other_engine() {
+        return;
+    }
+    let steps = [
+        "finger 30 80 100 0",
+        "finger 80 30 0 100",
+        "finger 30 230 100 20",
+    ];
+    compare("finger", (200.0, 330.0), &steps);
 }
 
 /// Writes a program with a random scene, and does something random with it.
@@ -526,7 +546,7 @@ component App {{
                 self.tabs = 2;
                 let [mut dx, mut dy] = [0; 2].map(|_| self.below(80) as i64 - 40);
                 // Playwright's Firefox tells nothing of a mouse outside of the window, nor that it is released there.
-                if common::is_other_engine() {
+                if common::engine() == "firefox" {
                     (dx, dy) = (dx.max(1 - x as i64), dy.max(1 - y as i64));
                 }
                 format!("drag {x} {y} {dx} {dy}")
@@ -546,7 +566,8 @@ component App {{
     }
 }
 
-/// Random scenes, and random hands on them. `SCENES` says how many, and `SEED` with which number they begin.
+/// Random scenes, and random hands on them. `SCENES` says how many, and `SEED` with which number they begin. `BY=card` paints all with WebGL and
+/// `BY=soft` with the processor. Without it, they take turns, with and without what only a page for development has.
 #[test]
 fn random_scenes() {
     if !common::has_browser() {
@@ -557,6 +578,7 @@ fn random_scenes() {
         given.map_or(usual, |given| given.parse().expect("a number"))
     };
     let first: u64 = number("SEED", 0);
+    let by = std::env::var("BY").ok();
     let folder = common::folder("random_scenes");
     let mut wrong = Vec::new();
     for seed in first..first + number("SCENES", 12) {
@@ -570,7 +592,8 @@ fn random_scenes() {
         let steps: Vec<String> = (0..12).map(|_| dice.step()).collect();
         let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
         let path = file.to_str().expect("a path that is text");
-        let ways = [(seed % 2 == 0, "soft")];
+        let usual = if seed / 2 % 2 == 0 { "soft" } else { "card" };
+        let ways = [(seed % 2 == 0, by.as_deref().unwrap_or(usual))];
         let found = differ(path, (300.0, 350.0), &steps, &ways);
         if !found.is_empty() {
             wrong.push(format!("{seed}: {steps:?}\n{}", found.join("\n")));
