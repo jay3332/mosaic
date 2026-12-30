@@ -97,6 +97,11 @@ impl<'a, 'p> Checker<'a, 'p> {
 
     /// Checks one component.
     pub fn component(&self, comp: CompId) -> Vec<Diagnostic> {
+        self.component_with(comp, &self.prover.component(comp))
+    }
+
+    /// The same if it is known already what [`Prover::component`] says, which can take a while.
+    pub fn component_with(&self, comp: CompId, answers: &[SpecAnswer]) -> Vec<Diagnostic> {
         let program = self.prover.program;
         let specs = &program.comps[comp].specs;
         let mut look = Look {
@@ -105,12 +110,11 @@ impl<'a, 'p> Checker<'a, 'p> {
             words: self.words(comp),
             proved: Vec::new(),
         };
-        let answers = self.prover.component(comp);
-        for (spec, answer) in specs.iter().zip(&answers) {
+        for (spec, answer) in specs.iter().zip(answers) {
             look.remember(spec, answer);
         }
         let mut all = Vec::new();
-        for (spec, answer) in specs.iter().zip(&answers) {
+        for (spec, answer) in specs.iter().zip(answers) {
             all.extend(look.spec(spec, answer));
         }
         if self.options.strict {

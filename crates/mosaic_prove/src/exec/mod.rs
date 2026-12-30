@@ -48,7 +48,7 @@ pub(crate) use theme::WorkedOut;
 pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
-use crate::boxes::Geometry;
+use crate::boxes::{Geometry, NodeId};
 use crate::math::{MOST_FACTS, is_false, is_larger_than};
 use crate::scene::Scene;
 use crate::scope::Scope;
@@ -277,6 +277,8 @@ pub struct Machine<'p> {
     pub origin: Origin,
     /// What the conditions of a `spec` say about properties of the component, by path.
     pub stated: Leaves,
+    /// What a statement says about single views.
+    pub(crate) asked_of: Vec<(NodeId, Formula)>,
     /// What was asked of an example so far.
     pub asked: Vec<(String, Ask)>,
     /// Values of `state` cells that code has set.
@@ -364,6 +366,7 @@ impl<'p> Machine<'p> {
             limits: Limits::default(),
             origin: Origin::Unknown,
             stated: Leaves::new(),
+            asked_of: Vec::new(),
             asked: Vec::new(),
             cells: Rc::default(),
             touched: Vec::new(),

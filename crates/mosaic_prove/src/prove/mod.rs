@@ -12,7 +12,7 @@ use mosaic_ir::{Code, CompId, Program};
 use mosaic_solver::{Formula, Outcome, Rational, Term};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
-use crate::boxes::Geometry;
+use crate::boxes::{Geometry, NodeId};
 use crate::exec::{Issue, IssueKind, Limits, Machine, WorkedOut, all_languages};
 use crate::math::Cx;
 use crate::replay::{Example, Replay};
@@ -20,6 +20,7 @@ use crate::scene::Names;
 use crate::scope::Scope;
 use crate::spec::{MOST_AT_ONCE, MoreFacts};
 use crate::states::{Explored, is_about_states};
+use crate::value::same_formula;
 pub use question::Question;
 pub(crate) use samples::widths_of;
 pub use samples::{Measure, UsedFont, UsualFont};
@@ -41,6 +42,9 @@ pub(crate) fn slack_of_givens() -> Rational {
 
 /// The most reasons that an unknown answer names.
 const MOST_REASONS: usize = 4;
+
+/// The most views that it names because a question about them is too hard.
+const MOST_TOO_HARD: usize = 2;
 
 /// The most parts into which a statement is taken apart.
 const MOST_PARTS: usize = 200;
@@ -206,6 +210,8 @@ pub(crate) struct Asked {
     outside: Vec<Issue>,
     /// How many items of a list it is about.
     pub needs: usize,
+    /// What it says about single views.
+    of: Vec<(NodeId, Formula)>,
 }
 
 impl<'p> Prover<'p> {
@@ -580,7 +586,15 @@ impl<'p> Prover<'p> {
                     let found =
                         is_too_hard.then(|| self.refute_near(comp, givens, statement, case));
                     let refuted = found.flatten();
-                    refuted.unwrap_or(Verdict::Unknown(reasons))
+                    refuted.unwrap_or_else(|| {
+                        let mut reasons = reasons;
+                        if is_too_hard {
+                            // To know more about these could make it easy.
+                            reasons.extend(case.only_limits(&asked));
+                            reasons.truncate(MOST_REASONS);
+                        }
+                        Verdict::Unknown(reasons)
+                    })
                 }
                 Err(None) => self.refute(comp, givens, statement, case, &asked),
             };
@@ -593,19 +607,13 @@ impl<'p> Prover<'p> {
         case: &mut Case<'p>,
         asked: &Asked,
     ) -> Result<Stats, Option<Vec<Reason>>> {
-        let too_hard = || {
-            Some(vec![Reason {
-                span: case_span(asked),
-                why: Why::TooHard,
-            }])
-        };
         let cx = &mut case.machine.g.cx;
         let outside = asked.outside.iter().chain(&case.machine.scene.outside);
         let outside: Vec<_> = outside.collect();
         let any = Formula::or(outside.iter().map(|issue| issue.when.clone()));
         let goal = asked.holds.clone() & !&any;
         let mut steps = 0;
-        let mut is_too_hard = false;
+        let mut too_hard = Vec::new();
         let mut wrong = None;
         // Many small questions are easier than a large one. Each is asked with few facts first, and with all only if that isn't enough. Both
         // have their own time, and when that is over, nothing is asked about the parts that are left.
@@ -622,7 +630,7 @@ impl<'p> Prover<'p> {
                 }
             }
             if taken >= most {
-                is_too_hard = true;
+                too_hard.push(part);
                 break;
             }
             let before = cx.solver.steps_taken();
@@ -631,7 +639,7 @@ impl<'p> Prover<'p> {
             } else {
                 match cx.prove_with_all(&part) {
                     Outcome::Unsat(proof) => steps += proof.len(),
-                    Outcome::Unknown(_) => is_too_hard = true,
+                    Outcome::Unknown(_) => too_hard.push(part),
                     Outcome::Sat(model) => {
                         wrong = Some(model);
                         break;
@@ -640,15 +648,15 @@ impl<'p> Prover<'p> {
             }
             taken += cx.solver.steps_taken() - before;
             // Another part may still have an example, but there is no proof any more.
-            if is_too_hard && self.only_proofs {
+            if !too_hard.is_empty() && self.only_proofs {
                 break;
             }
         }
         let Some(model) = wrong else {
-            return if is_too_hard {
-                Err(too_hard())
-            } else {
+            return if too_hard.is_empty() {
                 Ok(stats(cx, steps))
+            } else {
+                Err(Some(case.too_hard(asked, &too_hard)))
             };
         };
         let is_in_the_way = |issue: &&&Issue| model.holds(&issue.when);
@@ -660,7 +668,7 @@ impl<'p> Prover<'p> {
         match cx.solver.prove(&(asked.holds.clone() | any)) {
             Outcome::Unsat(_) => {}
             Outcome::Sat(_) => return Err(None),
-            Outcome::Unknown(_) => return Err(too_hard()),
+            Outcome::Unknown(_) => return Err(Some(case.too_hard(asked, &[]))),
         }
         let reasons = in_the_way.into_iter().take(MOST_REASONS);
         Err(Some(reasons.map(|issue| reason_of(issue)).collect()))
@@ -737,11 +745,50 @@ fn reason_of(issue: &Issue) -> Reason {
 }
 
 impl Case<'_> {
+    /// Names the views of which these parts of a statement say something that is too hard to decide.
+    fn too_hard(&self, asked: &Asked, parts: &[Formula]) -> Vec<Reason> {
+        let cx = &self.machine.g.cx;
+        let any_of = |formula: &Formula| match formula {
+            Formula::Or(any) => any.to_vec(),
+            one => vec![one.clone()],
+        };
+        let parts: Vec<_> = parts.iter().map(any_of).collect();
+        let is_in = |own: &Formula| {
+            let own = any_of(own);
+            let mut parts = parts.iter();
+            parts.any(|part| {
+                let has = |one: &Formula| part.iter().any(|other| same_formula(one, other));
+                own.iter().all(has)
+            })
+        };
+        let mut reasons: Vec<Reason> = Vec::new();
+        for (id, holds) in &asked.of {
+            let span = self.machine.scene.nodes[id.0 as usize].span;
+            if reasons.len() < MOST_TOO_HARD
+                && reasons.iter().all(|reason| reason.span != span)
+                && parts_of(cx, holds).iter().any(is_in)
+            {
+                reasons.push(Reason {
+                    span,
+                    why: Why::TooHard,
+                });
+            }
+        }
+        if reasons.is_empty() {
+            reasons.push(Reason {
+                span: case_span(asked),
+                why: Why::TooHard,
+            });
+        }
+        reasons
+    }
+
     /// Turns a statement into a formula.
     pub(crate) fn ask(&mut self, statement: &Code, slack: &Rational) -> Asked {
         let scope = self.scope.clone();
         let m = &mut self.machine;
         m.reset_steps();
+        m.asked_of.clear();
         let ((holds, needs), issues) =
             m.isolated(|m| m.judge(slack, |m| m.code(statement, Some(&scope))));
         m.texts.tie(&mut m.g.cx);
@@ -753,6 +800,7 @@ impl Case<'_> {
             holds: holds & !stops,
             outside,
             needs,
+            of: std::mem::take(&mut m.asked_of),
         }
     }
 }
