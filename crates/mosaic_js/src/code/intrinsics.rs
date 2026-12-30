@@ -718,6 +718,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "float.fixed" => "fixed",
         "decimal" => "decimal",
         "print" => "print",
+        "advise" => "advise",
         "oklch" => "oklch",
         "color.from_channels" => "rgba",
         "color.lightness" => "lightness",

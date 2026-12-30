@@ -363,6 +363,12 @@ impl<'p> Gen<'p> {
         let name = cell.name.as_str();
         match &cell.kind {
             CellKind::State(code) => {
+                if self.facts.in_step.contains(&(comp, id)) {
+                    let value = self.call("inStep", Vec::new(), cell.span);
+                    let var = self.save(name, value);
+                    cells.bind(id, var);
+                    return;
+                }
                 let (stmts, value) = match self.history_of(comp) == Some(id) {
                     true => (Vec::new(), self.call("visited", Vec::new(), cell.span)),
                     false => self.apart(|g| g.code(Some(comp), code, Want::Keep)),

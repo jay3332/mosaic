@@ -16,6 +16,7 @@ mod equal;
 mod expr;
 pub(crate) mod externs;
 pub(crate) mod given;
+mod in_step;
 mod intrinsics;
 mod json;
 pub(crate) mod landmark;
@@ -74,6 +75,8 @@ pub struct Facts<'p> {
     held: HashSet<OpaqueId>,
     /// Values are taken out of maps to be changed. See [`mosaic_ir::entries`].
     takes: bool,
+    /// States that only keep views in step while somebody scrolls one of them.
+    in_step: HashSet<(CompId, CellId)>,
 }
 
 impl<'p> Facts<'p> {
@@ -102,6 +105,11 @@ impl<'p> Facts<'p> {
             held: externs::held(program),
             takes: (program.funcs.iter())
                 .any(|f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == TAKE)),
+            // While somebody works on a program, its states go on when it was changed, and tools show them.
+            in_step: match options.is_release() {
+                true => in_step::found(program),
+                false => HashSet::new(),
+            },
         }
     }
 

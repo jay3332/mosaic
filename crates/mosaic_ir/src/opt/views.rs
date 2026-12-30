@@ -11,8 +11,8 @@ use super::shape::{as_bool, binds, binds_cells, boolean};
 use super::value::{from_expr, is_constant};
 use crate::{
     Attr, Block, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Expr, ExprKind,
-    FuncBody, Handler, HandlerEvent, Node, Pattern, PatternVar, Program, Rule, StyleCond, Ty, View,
-    Watch, mono,
+    FuncBody, FuncId, Handler, HandlerEvent, Node, Pattern, PatternVar, Program, Rule, StyleCond,
+    Ty, View, mono,
 };
 
 /// Picks branches of views and drops rules that never apply. Blocks that this leaves unused are taken out by
@@ -129,13 +129,15 @@ fn component(
             comp.cells[*cell].block = Some(id);
         }
     }
-    let does_nothing = |watch: &Watch| match &program.funcs[watch.func].body {
+    let does_nothing = |func: FuncId| match &program.funcs[func].body {
         FuncBody::Expr(body) => facts.droppable(program, Some(id), body),
         _ => false,
     };
+    comp.mounts.retain(|func| !does_nothing(*func));
     comp.watches.retain(|watch| {
         let value = &watch.value.expr;
-        !(is_constant(value) || does_nothing(watch) && facts.droppable(program, Some(id), value))
+        !(is_constant(value)
+            || does_nothing(watch.func) && facts.droppable(program, Some(id), value))
     });
     moved
 }

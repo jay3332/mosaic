@@ -214,6 +214,7 @@ const USES: &[Use] = {
                 "onPull",
                 "stickToEnd",
                 "placeScroll",
+                "inStep",
                 "onPressed",
                 "onScrollKey",
             ],

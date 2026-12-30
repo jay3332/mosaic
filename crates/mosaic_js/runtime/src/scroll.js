@@ -243,6 +243,31 @@ export const placeScroll = el => {
   };
 };
 
+/**
+ * For several elements that scroll sideways together, and nothing else that knows where they are. Gives a function that adds one: whichever is scrolled moves the
+ * others, and one that comes later goes to where they are.
+ */
+export const inStep = () => {
+  const all = new Set;
+  let at = 0;
+  const go = el => el.scrollTo({ left: at, behavior: 'instant' });
+  return el => {
+    const tell = el._tell = () => {
+      // Those that were moved tell of it, too, and maybe when the one that moved them is further on.
+      if (Math.abs(el.scrollLeft - at) < 1) return;
+      at = el.scrollLeft;
+      all.forEach(n => n !== el && go(n));
+    };
+    el.addEventListener('scroll', tell, { passive: true });
+    // Once it is laid out. Somebody can have scrolled it in the page before the script ran.
+    now._later.push([() => {
+      all.forEach(n => n.isConnected || all.delete(n));
+      all.add(el);
+      el.scrollLeft ? tell() : go(el);
+    }]);
+  };
+};
+
 /** What a mouse button or a finger went down on last. */
 export const pressed = { _on: undefined };
 export const onPressed = e => { pressed._on = e.target };
