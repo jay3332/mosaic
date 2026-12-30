@@ -9,6 +9,7 @@
   "std/ui/navigation.mos": "Navigation",
   "std/ui/overlays.mos": "Dialogs and menus",
   "std/ui/panes.mos": "Panes",
+  "std/ui/zoom.mos": "Zooming",
   "std/ui/charts.mos": "Charts",
   "std/ui/theme.mos": "Themes",
   "std/ui/specs.mos": "Specs of components",

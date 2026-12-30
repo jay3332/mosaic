@@ -8,10 +8,13 @@ mod hunt;
 mod run;
 mod single;
 #[cfg(feature = "check")]
+mod unfinished;
+#[cfg(feature = "check")]
 mod variants;
 
 use std::process::ExitCode;
 
+use crate::caught;
 #[cfg(feature = "c")]
 use crate::compare::c::{C, Way};
 #[cfg(feature = "js")]
@@ -42,6 +45,9 @@ Kinds: pure      a function that uses all of the language without interfaces
        changed   both, in two forms that mean the same
        grammar   texts from the productions, and programs with damage
        facts     values that must fit refinement types, after something may have changed them
+       unfinished [path ...]  programs that somebody has written, with something that is missing, as while they are
+                 written: the checker, the formatter, the fixes and the server for editors must answer, and soon. Without
+                 paths, it takes those of the repository around the current folder. Parts: together format check editor
 
   --write folder         also writes the texts to files, for spec/check_grammar.py
 
@@ -64,6 +70,7 @@ Kinds: pure      a function that uses all of the language without interfaces
 
   --jobs N               how many processes hunt has at a time, instead of one for each core
   --chunk N              how many programs each of them gets, instead of 500
+  --within N             how many seconds the check of an unfinished program may take, instead of 5
   --memory N             how many gigabytes each may ask for, where the system can limit that. Not for the part c, whose
                          checks need much room for addresses
 ";
@@ -86,6 +93,7 @@ struct Options {
     jobs: usize,
     chunk: u64,
     memory: Option<u64>,
+    within: u64,
     /// The options that the processes of `hunt` get as they are.
     passed: Vec<String>,
 }
@@ -151,6 +159,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         jobs: std::thread::available_parallelism().map_or(1, usize::from),
         chunk: 500,
         memory: None,
+        within: 5,
         passed: Vec::new(),
     };
     let mut args = args.into_iter();
@@ -202,6 +211,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             "--jobs" => o.jobs = number()?.max(1) as usize,
             "--chunk" => o.chunk = long()?.max(1),
             "--memory" => o.memory = Some(long()?),
+            "--within" => o.within = long()?.max(1),
             "--size" => o.set.size = number()?,
             "--depth" => o.set.depth = number()?,
             "--mixing" => o.set.mixing = number()?,
@@ -274,19 +284,8 @@ fn case(kind: &str, seed: u64, set: Settings) -> Result<Case, String> {
 
 /// Runs the command with these arguments.
 pub fn main(args: Vec<String>) -> ExitCode {
+    caught::listen_alone();
     on_large_stack(|| answer(args))
-}
-
-/// Says nothing about panics that belong to a program that is tried. Those of the tests themselves are still shown, also of tests that run
-/// beside this one.
-pub fn be_quiet() {
-    let is_test =
-        |file: &str| file.starts_with("crates/mosaic_fuzz/tests") || file.starts_with("tests");
-    std::panic::set_hook(Box::new(move |info| {
-        if info.location().is_some_and(|at| is_test(at.file())) {
-            eprintln!("{info}");
-        }
-    }));
 }
 
 /// Runs something on a thread whose stack is large enough for the deepest calls of a program, also
@@ -318,6 +317,12 @@ fn answer(args: Vec<String>) -> ExitCode {
             ["show", "mistakes" | "changed"] => variants::show(&o).map(|()| true),
             #[cfg(feature = "check")]
             ["shrink", "mistakes" | "changed"] => variants::shrink(&o).map(|()| true),
+            #[cfg(feature = "check")]
+            ["run", "unfinished"] => unfinished::run(&o),
+            #[cfg(feature = "check")]
+            ["show", "unfinished"] => unfinished::show(&o).map(|()| true),
+            #[cfg(feature = "check")]
+            ["shrink", "unfinished"] => unfinished::shrink(&o).map(|()| true),
             #[cfg(feature = "syntax")]
             ["run", "grammar"] => grammar::run(&o),
             #[cfg(feature = "interp")]

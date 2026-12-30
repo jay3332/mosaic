@@ -76,6 +76,11 @@ fn input_can_be_read_again() {
                 ..Key::default()
             },
         },
+        Input::HeldKey {
+            is_alt: true,
+            pressed: false,
+            modifiers: held,
+        },
         Input::Text(name.clone()),
         Input::Compose {
             text: name.clone(),

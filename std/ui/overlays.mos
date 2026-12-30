@@ -139,6 +139,8 @@ struct MenuHost {
   /// The text of the one with the keyboard, or nothing. An open `Submenu` goes away when it is another one.
   marked_now: string = ""
   pointed: () -> void = () => {}
+  /// Goes to another menu of the `MenuBar` that it belongs to.
+  along: ((int) -> void)? = none
 }
 context menu: MenuHost = MenuHost()
 
@@ -171,10 +173,14 @@ component MenuPanel {
   property anchor: Anchor
   /// It opens from an entry of another menu, and the arrow key that leads back closes it.
   property is_inner: bool = false
-  /// It belongs to a `MenuBar`, whose other menus stay in reach. This goes to the next one, or with -1 to the one before.
+  /// It belongs to a `MenuBar`, whose other menus stay in reach. This goes to the next one, or with -1 to the one before. With 0 it closes and
+  /// goes to its title.
   property along: ((int) -> void)? = none
-  /// The keyboard goes into it when it opens, to the first entry of an inner one.
-  property takes_focus: bool = true
+  /// The same for an inner one in such a menu.
+  property beyond: ((int) -> void)? = none
+  /// Which entry gets the keyboard when it opens: with 1 the first one that can be chosen, with -1 the last one. With 0 the menu itself has it, or
+  /// nothing in an inner one.
+  property begin: int = 0
   property children: View
   /// Escape, or a press beside it.
   event leave()
@@ -197,10 +203,16 @@ component MenuPanel {
     room
   }
 
-  /// The first entry of an inner menu that can be chosen gets the keyboard.
   func enter(entry: MenuEntry) {
-    if is_inner && takes_focus && !entry.is_disabled() && entries.all(e => e.is_disabled()) { entry.mark() }
+    // Each marks itself on the way to the last one.
+    if !entry.is_disabled() && (begin < 0 || begin > 0 && entries.all(e => e.is_disabled())) { entry.mark() }
     entries.push(entry)
+  }
+  watch begin {
+    // The pointer has opened an inner one, and a key goes on in it.
+    if is_inner && begin > 0 {
+      if let first = entries.find(e => !e.is_disabled()) { first.mark() }
+    }
   }
   /// Goes to the next entry that begins with what was typed.
   func seek(letter: string) {
@@ -266,6 +278,12 @@ component MenuPanel {
         on resize(size) => length = size.height,
         on key(k) {
           is_by_pointer = false
+          if let go = along {
+            if k.named is .tab | .escape {
+              go(0)
+              return true
+            }
+          }
           if k.named is .tab {
             if is_inner { choose() } else { leave() }
             return true
@@ -273,6 +291,12 @@ component MenuPanel {
           if is_inner && k.leads_back(direction) {
             leave()
             return true
+          }
+          if let go = beyond {
+            if k.leads_on(direction) {
+              go(1)
+              return true
+            }
           }
           if let go = along {
             if k.leads_on(direction) || k.leads_back(direction) {
@@ -297,6 +321,7 @@ component MenuPanel {
           marked: text => marked = text,
           marked_now: marked,
           pointed: () => is_by_pointer = true,
+          along: along ?? beyond,
         ) {
           children
         }
@@ -329,6 +354,7 @@ export component MenuItem {
   event click()
   consume menu, focus, system
   computed mark = icon ?? command?.icon
+  computed is_off = disabled || (command?.disabled ?? false)
   Row(
     command: command,
     id: "entry",
@@ -350,10 +376,10 @@ export component MenuItem {
     focus_ring: color.focus_edge,
     when focus_visible { set shadow = shadow.focus },
     when focus_visible && menu.is_by_pointer { set focus_ring = .clear; set shadow = .off },
-    when disabled { set opacity = 50%; set cursor = .not_allowed },
+    when is_off { set opacity = 50%; set cursor = .not_allowed },
     on appear => menu.enter(MenuEntry(
       text: () => text,
-      is_disabled: () => disabled || (command?.disabled ?? false),
+      is_disabled: () => is_off,
       has_icon: mark != none,
       has_check: checked != none,
       mark: () => focus.to("entry"),
@@ -363,7 +389,7 @@ export component MenuItem {
     on blur => menu.marked(""),
     // The keyboard follows the pointer, so that only one entry is marked and the arrow keys go on from there.
     on pointer_move(p) {
-      if !disabled && !(command?.disabled ?? false) && !(p.kind is .touch) {
+      if !is_off && !(p.kind is .touch) {
         menu.pointed()
         focus.to("entry")
       }
@@ -493,7 +519,8 @@ export component Submenu {
         label: text,
         anchor: .after,
         is_inner: true,
-        takes_focus: is_by_key,
+        begin: if is_by_key { 1 } else { 0 },
+        beyond: menu.along,
         on leave => open = false,
         on choose => menu.close(),
       ) { children }
@@ -544,6 +571,17 @@ test "a menu inside another opens with the pointer" {
   expect view.has(.menu_item, "Inbox")
   view.find(.menu_item, "Inbox").click()
   expect view.has(.text, "inbox") && !view.has(.menu)
+}
+
+test "a key goes on in an inner menu that the pointer has opened" {
+  let view = render NestedMenus()
+  view.find(.button, "Open").click()
+  view.find(.menu_item, "Move to").hover()
+  expect view.find(.menu_item, "Move to").focused
+  view.press(.right)
+  expect view.find(.menu_item, "Inbox").focused
+  view.press(.left)
+  expect view.find(.menu_item, "Move to").focused && !view.has(.menu_item, "Inbox")
 }
 
 test "it goes away when the pointer stays at another entry" {
@@ -735,6 +773,8 @@ export struct BarMenu {
 
 /// Everything that a program for the desktop can do, in a row of menus at the top of its window. The keys of all these commands are heard.
 ///
+/// In windows on Windows and Linux, F10 or Alt brings the keyboard here and back, and Alt with the first letter of a title opens its menu.
+///
 /// ```mosaic
 /// MenuBar(
 ///   settings: preferences,
@@ -747,42 +787,79 @@ export component MenuBar {
   /// Opens what people can choose, such as `Command("Settings…", keys: Shortcut(","), run: () => window.open(.settings))` with a
   /// `window Settings` in the `app`. It is the last command of the first menu, and on macOS in the menu with the name of the program.
   property settings: Command? = none
-  consume system
+  consume system, focus
   /// Which menu is open.
   state open: int? = none
+  /// Where the keyboard begins in it, as in a `MenuPanel`.
+  state begin = 0
+  /// The title that had the keyboard last.
+  state at = 0
   /// Only macOS has a bar for the menus of all programs, and not where the program is a part of another one.
   state is_in_window = system.platform() != "macos"
   computed shown = with_settings(menus, settings)
   computed all = menus.flat_map(menu => menu.all()).concat(if let one = settings { [one] } else { [] })
 
+  func show(number: int, from: int) {
+    begin = from
+    open = number
+  }
+  /// Opens the next menu whose title begins with a letter.
+  func seek(letter: string) -> bool {
+    for i in 1..shown.count {
+      let number = (at + i) % shown.count
+      let title: string = shown[number].title
+      if title.lower().starts_with(letter) {
+        show(number, from: 1)
+        return true
+      }
+    }
+    return false
+  }
+
   if !is_in_window {
-    Box(commands: all) {
+    Box {
       // Whatever changes in the menus, a new one tells it.
       for said in [for_system(menus, settings)] key said {
         SystemMenus(
           said: said,
+          commands: all,
           on choose(number) => do_number(all, number),
           on missing => is_in_window = true,
         )
       }
     }
   } else {
-    Row(role: .menu_bar, label: "Menu bar", commands: all, focus_group: .horizontal, pad: space.xs) {
+    // Titles that have no room go on below, as on a phone or with large text.
+    Flow(
+      role: .menu_bar,
+      label: "Menu bar",
+      commands: all,
+      focus_group: .horizontal,
+      pad: space.xs,
+      on key(k) => open == none && k.is(.character) && k.types(k.text) && seek(k.text.lower()),
+    ) {
       for (i, menu) in shown.enumerated() key i {
         BarTitle(
           menu: menu,
           is_open: open == i,
-          on open => open = i,
+          begin: begin,
+          on open(from) => show(i, from: from),
           on close => if open == i { open = none },
+          on choose {
+            open = none
+            // Somebody goes on where they were.
+            focus.back()
+          },
           // Once one is open, the pointer goes from one to the next.
-          on pointed => if open != none { open = i },
-          on along(by) => open = (i + by + shown.count) % shown.count,
+          on pointed => if open != none && open != i { show(i, from: 0) },
+          on along(by) => show((i + by + shown.count) % shown.count, from: 1),
+          on focus => at = i,
         )
       }
       // An iPad shows them besides, while Command is held on a keyboard. Without one they can only be reached here.
       if system.platform() == "ios" {
         for said in [for_system(menus, settings)] key said {
-          SystemMenus(said: said, on choose(number) => do_number(all, number), on missing {})
+          SystemMenus(said: said, commands: [], on choose(number) => do_number(all, number), on missing {})
         }
       }
     }
@@ -798,6 +875,8 @@ func do_number(all: List<Command>, number: int) needs {} {
 /// Shows menus in the bar of the system as long as it is there.
 component SystemMenus {
   property said: string
+  /// Those whose keys aren't heard by another view. While nobody hears the keys of the view with them, nothing can be chosen in the bar either.
+  property commands: List<Command>
   event choose(number: int)
   /// There is no such bar.
   event missing()
@@ -811,6 +890,7 @@ component SystemMenus {
       if let number = int.parse(answer) { choose(number) }
     }
   }
+  Box(commands: commands)
 }
 
 /// The menus as `mosaic_shell` reads them. Each command has its place among all of them as its number, and the settings come last.
@@ -891,11 +971,25 @@ func with_settings(menus: List<BarMenu>, settings: Command?) -> List<BarMenu> {
 component BarTitle {
   property menu: BarMenu
   property is_open: bool
-  event open()
+  /// As in a `MenuPanel`.
+  property begin: int
+  event open(begin: int)
   event close()
+  /// Something in it was chosen.
+  event choose()
   event pointed()
   event along(by: int)
+  consume focus
+  func move(by: int) {
+    if by == 0 {
+      close()
+      focus.to("title")
+    } else {
+      along(by)
+    }
+  }
   Box(
+    id: "title",
     role: .menu_item,
     label: menu.title,
     expanded: is_open,
@@ -909,10 +1003,10 @@ component BarTitle {
     when hovered || is_open { set background = color.hover },
     when pressed { set background = color.press },
     on hover(inside) => if inside { pointed() },
-    on click => if is_open { close() } else { open() },
+    on click(p) => if is_open { close() } else { open(if p.kind is .mouse | .touch | .pen { 0 } else { 1 }) },
     on key(k) {
-      if is_open || !k.is(.down) { return false }
-      open()
+      if is_open || !k.is(.down) && !k.is(.up) { return false }
+      open(if k.is(.down) { 1 } else { -1 })
       return true
     },
   ) {
@@ -921,9 +1015,10 @@ component BarTitle {
       MenuPanel(
         label: menu.title,
         anchor: .below,
-        along: by => along(by),
+        along: by => move(by),
+        begin: begin,
         on leave => close(),
-        on choose => close(),
+        on choose => choose(),
       ) { BarEntries(menu) }
     }
   }
@@ -946,6 +1041,7 @@ component BarEntries {
 
 component Notes {
   state log = ""
+  state title = ""
   func does(what: string) -> () -> void = () => log = what
   let create = Command("New note", group: "one", keys: Shortcut("n"), run: does("new"))
   let clear = Command("Delete all", group: "two", disabled: log == "", run: does("deleted"))
@@ -957,6 +1053,7 @@ component Notes {
       menus: [BarMenu("File", [create, clear], menus: [BarMenu("Share", [mail])]), BarMenu("Edit", [undo])],
       settings: choose,
     )
+    TextField(label: "Title", value: bind title)
     Text(log)
   }
 }
@@ -992,6 +1089,63 @@ test "the arrow keys go through a menu bar" {
   expect view.has(.menu_item, "Mail")
   view.press(.enter)
   expect view.has(.text, "mailed") && !view.has(.menu)
+  // Behind an entry that opens nothing is the next menu, also in a menu inside another.
+  view.find(.menu_item, "File").focus()
+  view.press(.up)
+  view.press(.right)
+  expect view.find(.menu_item, "Mail").focused
+  view.press(.right)
+  expect view.find(.menu_item, "Undo").focused && !view.has(.menu_item, "Mail")
+}
+
+test "a key opens a menu of a bar at its first or its last entry" {
+  let view = render Notes()
+  view.press(.tab)
+  view.press(.down)
+  expect view.find(.menu_item, "New note").focused
+  view.press(.escape)
+  expect !view.has(.menu) && view.find(.menu_item, "File").focused
+  view.press(.up)
+  expect view.find(.menu_item, "Share").focused
+  view.press(.escape)
+  view.press(.enter)
+  expect view.find(.menu_item, "New note").focused
+  // Escape leads to the title of the menu that is open now, and not to the first one.
+  view.press(.right)
+  expect view.find(.menu_item, "Undo").focused
+  view.press(.escape)
+  expect !view.has(.menu) && view.find(.menu_item, "Edit").focused
+}
+
+test "a letter opens the next menu of a bar that begins with it" {
+  let view = render Notes()
+  view.press(.tab)
+  view.type("e")
+  expect view.find(.menu_item, "Undo").focused
+  view.press(.escape)
+  view.type("x")
+  expect !view.has(.menu)
+  view.type("f")
+  expect view.find(.menu_item, "New note").focused
+}
+
+test "the keyboard goes back to a field after a choice in a menu bar" {
+  let view = render Notes()
+  view.find(.text_field, "Title").focus()
+  view.find(.menu_item, "File").click()
+  view.find(.menu_item, "New note").click()
+  expect view.has(.text, "new") && view.find(.text_field, "Title").focused
+  // Escape leads to the title of the menu first.
+  view.find(.menu_item, "Edit").click()
+  view.press(.escape)
+  expect view.find(.menu_item, "Edit").focused
+}
+
+test "a command that can't be chosen looks like that in a menu" {
+  let view = render Notes()
+  view.find(.menu_item, "File").click()
+  expect view.find(.menu_item, "Delete all").shown.opacity == 50%
+  expect view.find(.menu_item, "New note").shown.opacity == 100%
 }
 
 test "the commands of a menu bar hear their keys while it is closed" {

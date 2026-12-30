@@ -165,6 +165,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "PhotoViewer",
         "lightbox gallery slideshow carousel swipe zoom pinch image",
     ),
+    (
+        "Pinch",
+        "zoom scale pinchzoom magnify panzoom transform map canvas trackpad",
+    ),
     ("PlayerBar", "audio player controls music transport"),
     ("Popover", "popup flyout bubble"),
     (
@@ -400,7 +404,12 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("files.move", "rename mv"),
     ("files.read", "read file text"),
     ("files.read_part", "chunk stream seek range"),
+    ("files.save_as", "download export"),
     ("float.money", "currency price write format"),
+    (
+        "float.text",
+        "format number decimals thousands tolocalestring",
+    ),
     (
         "focus",
         "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref input field",

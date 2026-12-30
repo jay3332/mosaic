@@ -55,6 +55,7 @@ component NotFound {
 - In a `Scroll(fill: true) { Router() }` each new page begins at its top, and going back leads to where it was. `Link("Prices", href: "#prices")` goes to the view with `id: "prices"`.
 - `:id` stands for any one part of the address, and `route.id` is what it was. `*rest` stands for whatever is left. The first route that fits is taken, so this one comes last.
 - In a browser these are real addresses: people can go back, and send them to each other. On a computer or a phone they work inside of the program.
+- On a phone, people go back as in every other program: with the button or the gesture of Android, and on an iPhone with a finger that comes in from the edge. A dialog that is open closes first.
 - `page(title: …)` is the title of the window and of the tab, for as long as the component is there. Other components keep the title of the window. It follows the state like everything else, as in `page(title: "$unread new letters")`. `description` says in a sentence what it is about: search engines show it below the title. Give the outermost component one, too, for places that have none. `picture` is shown where people share a link to the page, if the app says where it is with `site = "https://…"`.
 - `Link` goes to a place. From a handler, use the service: `consume router`, then `router.push("/books/emma")`, and `router.back()`. After something is done, `router.back(to: "/books")` goes back to the list, however many pages came after it.
 
@@ -515,6 +516,8 @@ test "the settings open with their keys" {
 ```
 
 `Shortcut(",")` is ⌘, on Apple's systems and Ctrl+, on others. The keys of all commands work while the menus are closed. A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu.
+
+In programs for Windows and Linux, F10 or Alt brings the keyboard into the row, and Alt+F opens *File*. On pages these keys belong to the browser, and Tab leads there. While a `Dialog` is open, nobody can choose these commands, neither with their keys nor in the bar of macOS.
 
 Only the first window is there at the start. `window.open(.settings)` opens `window Settings`, or brings it to the front if it is open already. The same program looks right everywhere:
 

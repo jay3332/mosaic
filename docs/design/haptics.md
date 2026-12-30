@@ -79,7 +79,11 @@ A finger covers what it does, and people know from the phones' own controls that
 - **`Carousel`.** Nothing snaps in ours, and scrolling is felt nowhere.
 - **`Calendar`, `DateField`, `TimeField`.** The systems do it for wheels and clocks, which one turns without seeing each step. Ours have days, hours and minutes to press, like buttons.
 - **`Button`, `Checkbox`, `RadioGroup`, `Segments`, `Tabs`, `Rating`.** Apple names none of them.
-- **Carrying things, and a finger that rests until something happens.** Both systems do it when something comes loose, and there it helps most, because nothing else says that the finger has rested long enough. But `carry` belongs to every view, and no control hears when it begins. That is work for the scene and the runtime of pages, together with `on long_press` and `on context_menu`, and isn't built.
+- **A finger that rests until `on long_press` or `on context_menu` runs.** What it does is different in each program, which can call `haptics.tap(.impact)` in that handler.
+
+**Carrying things.** Both systems tap when something comes loose, and there it helps most: the finger covers it, and nothing else says that it has rested long enough. `carry` belongs to every view and no control hears when it begins, so here the scene does it, with `.impact`, in iOS and Android programs. A grip, a mouse and keys pick a thing up at once and don't tap.
+
+`control_taps` doesn't reach this one: carrying taps as the system does, and people can switch that off in the settings of the phone. The scene knows no contexts. A hidden property on each view with `carry`, with the value that the context has there, would need a pass over the program, both generators and the scene, and care for a `provide` in the same component. That is much for one tap.
 
 **Only a finger.** The kind of the pointer decides: a mouse, a pen, keys, a screen reader and code never do it.
 

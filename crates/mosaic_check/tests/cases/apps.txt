@@ -127,14 +127,21 @@ app Small {
   window Main { Home() }
 }
 
+## always the size of the theme
+component Home { "Home" }
+app Small {
+  text_scale = 1
+  window Main { Home() }
+}
+
 ## another size of text
 component Home { "Home" }
 app Small {
   text_scale = 1.5
   window Main { Home() }
 }
->> app.setting 3:16 `1.5`: `text_scale` can only be `system.text_scale`
->>   note: texts and controls are as large then as the person wants them in all programs, and without this setting they have the size of the theme
+>> app.setting 3:16 `1.5`: `text_scale` can only be `1` or `system.text_scale`
+>>   note: texts and controls are as large as the person wants them in all programs, and with `1` they always have the size of the theme
 >>   fix (likely): use `system.text_scale`: 3:16 `1.5` -> `system.text_scale`
 
 ## the size of text by another name

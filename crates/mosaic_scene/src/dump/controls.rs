@@ -37,6 +37,10 @@ pub(super) fn small(sight: &Sight<'_>, touch: bool, out: &mut Vec<Found>) {
     let mut targets: Vec<(usize, Rect)> = Vec::new();
     for n in 0..sight.all.len() {
         if sight.all[n].is_used() {
+            if sight.node(n).is_boxless() {
+                targets.push((n, in_picture(sight, n)));
+                continue;
+            }
             let around = target(sight, n);
             let mut r = sight.own_box(around);
             if is_flat(sight, around) {
@@ -57,12 +61,18 @@ pub(super) fn small(sight: &Sight<'_>, touch: bool, out: &mut Vec<Found>) {
         if seen.is_moving || size >= needed - 0.5 || role(sight, n) == Role::Separator {
             continue;
         }
-        let is_text = seen.has_words && !sight.is_painted(n);
+        let is_text = seen.has_words && !sight.is_painted(n) && !sight.node(n).is_boxless();
         if is_text && has_space(sight, n, &r, needed, &targets) {
             continue;
         }
         out.push(Found::new(ProblemKind::Small, n, size, needed));
     }
+}
+
+/// The box in the window around what is seen of a thing in space, which has none of its own. One that can't be seen has that of its scene.
+pub(super) fn in_picture(sight: &Sight<'_>, n: usize) -> Rect {
+    let geometry = sight.scene.geometry();
+    geometry.window_rect(sight.all[n].ix, When::Now)
 }
 
 fn in_px(r: &IRect, scale: f32) -> Rect {

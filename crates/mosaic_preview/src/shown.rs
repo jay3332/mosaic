@@ -12,7 +12,7 @@ use mosaic_base::obj;
 use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::{Look, tools::Wrong};
 use mosaic_paint::{IRect, Painter};
-use mosaic_scene::{Ask, Frame, Input, PointerAction, PointerKind, Scene, Size};
+use mosaic_scene::{Ask, Frame, Input, NodeId, PointerAction, PointerKind, Scene, Size};
 use mosaic_shell::{Event, Key, Modifiers, NamedKey, PointerPhase, WindowOptions};
 use mosaic_tools::live::Trace;
 use mosaic_tools::run::system::Wish;
@@ -123,6 +123,12 @@ impl Shown {
     /// Whether the window that everything is about now has the keyboard.
     pub fn has_keyboard(&self) -> bool {
         !self.pane().is_away
+    }
+
+    /// Whether keys get to the commands of a view of the program in this window, wherever the keyboard is.
+    pub fn hears_keys_at(&mut self, view: NodeId) -> bool {
+        let mut program = self.program.iter_mut();
+        program.all(|program| program.scene().hears_keys_at(view))
     }
 
     /// Whether one of its windows has it.

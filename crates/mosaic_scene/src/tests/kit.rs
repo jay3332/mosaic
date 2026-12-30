@@ -1,8 +1,8 @@
 //! What AccessKit makes of the accessibility tree.
 
 use accesskit::{
-    Action, ActionData, ActionRequest, Live, NodeId as KitId, Role as KitRole, TextPosition,
-    TextSelection, Toggled, TreeId, TreeUpdate,
+    Action, ActionData, ActionRequest, HasPopup, Live, NodeId as KitId, Role as KitRole,
+    TextPosition, TextSelection, Toggled, TreeId, TreeUpdate,
 };
 use accesskit_consumer::{FilterResult, NodeRef, Tree};
 use mosaic_abi::{EventId, NodeKind, PropId, Role, Tristate};
@@ -170,6 +170,28 @@ fn iphones_hear_where_things_are() {
         assert_eq!(tall, far);
         assert_eq!(top, if uikit { 536.0 } else { 100.0 });
     }
+}
+
+/// The titles of a bar say which one of how many they are, and that a menu opens.
+#[test]
+fn a_bar_of_menus() {
+    let title = |name: &str| {
+        let closed = Value::Enum(Tristate::Off as u8);
+        let title = row().role(Role::MenuItem).label(name);
+        title.p(PropId::Expanded, closed)
+    };
+    let mut world = shown(
+        &row()
+            .role(Role::MenuBar)
+            .with([title("File"), title("Edit")]),
+    );
+    let tree = Tree::new(world.scene.accesskit_tree(), true);
+    find(&tree, KitRole::MenuBar, "");
+    let edit = find(&tree, KitRole::MenuItem, "Edit");
+    assert_eq!(edit.data().has_popup(), Some(HasPopup::Menu));
+    assert_eq!(edit.data().is_expanded(), Some(false));
+    assert_eq!(edit.data().keyboard_shortcut(), Some("Alt+E"));
+    assert_eq!(edit.position_in_set(), Some(1));
 }
 
 /// An entry of a menu has a role of its own if it can be checked, also while it isn't.

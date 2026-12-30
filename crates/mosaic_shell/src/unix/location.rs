@@ -407,7 +407,7 @@ mod tests {
                 if time {
                     w.entry("Timestamp", "(tt)");
                     w.align(8);
-                    for half in [2_u32, 0, 500_000, 0] {
+                    for half in [2, 0, 500_000, 0] {
                         w.u32(half);
                     }
                 }

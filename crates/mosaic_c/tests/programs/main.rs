@@ -300,6 +300,7 @@ fn library() {
         "pictures",
         "sizes",
         "asks_first",
+        "before",
     ] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),

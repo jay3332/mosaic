@@ -23,6 +23,16 @@ pub use examples::Example;
 pub use language::{Entry, entry_of};
 pub use show::Docs;
 
+/// Functions that stand beside a service, mostly because its own ones have no type parameters: the name, the service, and the function that is
+/// shown behind it.
+const BESIDE: [(&str, &str, &str); 5] = [
+    ("save", "storage", "get"),
+    ("load", "storage", "get"),
+    ("download", "http", "lines"),
+    ("upload", "http", "lines"),
+    ("subscribe", "http", "lines"),
+];
+
 /// Everything that is documented.
 #[derive(Debug)]
 pub struct Library<'a> {
@@ -178,9 +188,9 @@ impl<'a> Library<'a> {
                 .collect();
             for mut found in all {
                 if package.is_none() && path == "std/core/services.mos" {
-                    // They stand beside the service, because its own functions have no type parameters.
-                    if ["load", "save"].contains(&found.name.as_str()) {
-                        library.add_to_storage(found);
+                    let beside = BESIDE.iter().find(|(name, ..)| *name == found.name);
+                    if let Some((_, service, before)) = beside {
+                        library.add_to_service(service, before, found);
                         continue;
                     }
                 }
@@ -237,16 +247,16 @@ impl<'a> Library<'a> {
         library
     }
 
-    /// Adds a function that is called like one of `storage`, before those that it has.
-    fn add_to_storage(&mut self, found: Declaration) {
+    /// Adds a function that is called like one of a service, in front of the one with the name `before`.
+    fn add_to_service(&mut self, service: &str, before: &str, found: Declaration) {
         let mut pages = self.pages.iter_mut();
-        let storage = pages.find(|page| page.package.is_none() && page.name == "storage");
-        let Some(storage) = storage else {
+        let page = pages.find(|page| page.package.is_none() && page.name == service);
+        let Some(page) = page else {
             return;
         };
-        let parts = &mut storage.declarations[0].parts;
-        let get = parts.iter().position(|part| part.name == "get");
-        let at = get.unwrap_or(parts.len());
+        let parts = &mut page.declarations[0].parts;
+        let next = parts.iter().position(|part| part.name == before);
+        let at = next.unwrap_or(parts.len());
         let text = found.head.split(" needs {").next().unwrap_or_default();
         parts.insert(
             at,

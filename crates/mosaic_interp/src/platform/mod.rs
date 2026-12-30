@@ -376,6 +376,8 @@ pub enum Request {
     MenuChoice {
         /// Which one.
         window: u32,
+        /// The view that they belong to: while keys don't get to its commands, nothing can be chosen.
+        view: Option<mosaic_scene::NodeId>,
         /// The menus, as `mosaic_shell` reads them.
         menus: Str,
     },

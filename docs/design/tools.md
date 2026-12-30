@@ -11,7 +11,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic new <name> [--template app\|phone\|dashboard\|site\|terminal\|tool\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
 | `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
 | `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely, `--limit` as for `check` |
-| `mosaic fmt [path]` | Formats. `--check` only reports |
+| `mosaic fmt [path]` | Formats. `--check` only reports, `--limit` as for `check` |
 | `mosaic search <words>` | Finds packages in the [list](#packages-by-name), by their names and what they say about themselves |
 | `mosaic add <place> [--name …]` | Adds a dependency: a folder, a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1`, or a name in the list, `charts` or `charts@2` |
 | `mosaic remove <name>…` | Removes dependencies |
@@ -113,22 +113,22 @@ also updated colors 1.2.0 to 1.3.0 from https://github.com/ana/colors
 
 ### Packages by name
 
-There is no server for packages. The list is a repository, `github.com/jay3332/mosaic-packages`, with one small file for each package, `packages/charts.toml`: `about`, a sentence of at most 200 letters, `git`, the address, and perhaps `words` that somebody may look for. A package gets into it with a pull request. `mosaic search` fetches it at most once in ten minutes, and uses the last one without a network. A package is found if all words are there: in its name, in its `words`, or at the begin of a word of what it says.
+There is no server for packages. The list is a repository, `github.com/jay3332/mosaic-packages`, with one small file for each package, `packages/charts.toml`: `about`, a sentence of at most 200 letters, `git`, the address, and perhaps `words` that somebody may look for. `[withdrawn]` has versions that nobody should choose any more, each with the reason: `"2.0.1" = "loses data"`. A package gets into it with a pull request. `mosaic search` fetches it at most once in ten minutes, and uses the last one without a network. A package is found if all words are there: in its name, in its `words`, or at the begin of a word of what it says.
 
 `mosaic add charts` takes the address from the list and writes it into `mosaic.toml`. After that, nothing reads the list again. So whoever changes the list can lead new users to another repository, but can't change a program that is there.
 
-`MOSAIC_PACKAGES` names another list: an address, or a folder. For a folder, `mosaic search` also tells what is wrong in its files and ends with code 1, so a list can check what is proposed with `MOSAIC_PACKAGES=. mosaic search`.
+`MOSAIC_PACKAGES` names another list: an address, or a folder. For a folder, `mosaic search` also tells what is wrong in its files and ends with code 1, so a list can check what is proposed with `MOSAIC_PACKAGES=. mosaic search`. Two packages with the same repository are a mistake, and so are two names that people take for one another: without `_`, with `0` as `o` and `1` as `l`.
 
 A package has a repository of its own. One in a folder of a larger repository can't be added, and so can't be in the list: neither `mosaic.toml` nor the tags would say which folder is meant.
 
 #### For 1.0: a list and packages from a domain of Mosaic
 
-A design. Built is only what the last table says so of. Today a build needs GitHub, or wherever each author has their repository: if one is gone, nobody new can build the program. For 1.0, the list and the packages in it come from a domain of Mosaic, `packages.example` in this section. Reading needs no program there, only files over `https`, so any host can serve them, and a copy is as good as the original.
+A design. Built is only what the last table says so of, and [the files](#the-files-of-a-list) work already. Today a build needs GitHub, or wherever each author has their repository: if one is gone, nobody new can build the program. For 1.0, the list and the packages in it come from a domain of Mosaic, `packages.example` in this section. Reading needs no program there, only files over `https`, so any host can serve them, and a copy is as good as the original.
 
 | File | What it has | Changes |
 | --- | --- | --- |
 | `/list.json` | For each package: name, `about`, `words`, the address of its repository and the newest version. For `mosaic search` and the site | With each release |
-| `/charts/versions.json` | For each version: its number, the `hash` of its files, the size and SHA-256 of the archive, its dependencies, the tag and commit that it comes from, the day, and perhaps why it was withdrawn | Only grows, and a version can be withdrawn |
+| `/charts/versions.json` | The address of the repository, and for each version: its number, the `hash` of its files, the size and SHA-256 of the archive, its dependencies, the tag and commit that it comes from, the day, and perhaps why it was withdrawn | Only grows, and a version can be withdrawn |
 | `/charts/2.1.0.tar.gz` | The [files of the version](../../spec/src/chapters/07-declarations.typ), with the same limits: 20,000 files, 256 MB, no links | Never |
 | `/state.json` | A number that grows with every change, the day, the SHA-256 of `list.json` and of every `versions.json`, and a signature | With each change |
 
@@ -166,15 +166,49 @@ hash = "sha256:…"
 | Another list, for a company or a test | Works: `MOSAIC_PACKAGES`, with an address of Git or a folder |
 | Work without a network, with the last list | Works, once it was fetched. Packages in the cache are never fetched again |
 | Hash of the files, the same on all systems, checked for each package | Works |
-| Limits for what a stranger's package can have | Work for commits. The same rules have to hold for archives |
+| Limits for what a stranger's package can have | Work, for commits and for archives |
 | A newer form of `mosaic.lock` is refused with a clear message | Works |
 | `charts = "2.1"` in `mosaic.toml`, `name` in `mosaic.lock` | Missing |
-| Files over `https` | Missing. Only `git` is used so far. `mosaic_socket` has what a program under `mosaic run` uses for `http`, and that can fetch them |
-| Reading archives, `state.json` and its signature | Missing |
-| An address in `MOSAIC_PACKAGES` that isn't Git's | Missing. `mosaic` can ask for `state.json` there first, and take the address for a repository if there is none |
-| The job, the domain, the key | Missing |
+| Files over `https` | Work, with `curl` |
+| Reading archives and `state.json` | Works. Missing are its signature, and what is said about a smaller number and one that is older than 30 days |
+| An address in `MOSAIC_PACKAGES` that isn't Git's | Works. `mosaic` asks for `state.json` there first, and takes the address for a repository if there is none |
+| The job | Works: `mosaic publish-list` |
+| A package in a folder of a repository | Missing |
+| The domain, the key | Missing |
 
-It comes in this order: the job and the files, which can be tried on any host; then `mosaic search` and `add` from there; then the signature and `format = 2`, before the first program relies on it. 1,000 packages with 10 versions of 100 kB each are 1 GB, so this doesn't need more than a place for files. The name of the domain, who has the keys, and who decides about a name when two people want it are open.
+It comes in this order: the job and the files, which can be tried on any host, and `mosaic search` and `add` from there. Both work. Then the signature and `format = 2`, before the first program relies on it. 1,000 packages with 10 versions of 100 kB each are 1 GB, so this doesn't need more than a place for files. The name of the domain, who has the keys, and who decides about a name when two people want it are open.
+
+#### The files of a list
+
+```sh
+git clone https://github.com/jay3332/mosaic-packages
+mosaic publish-list mosaic-packages files
+MOSAIC_PACKAGES=files mosaic search charts
+```
+
+`mosaic publish-list` isn't in the help, because only whoever looks after a list needs it. It visits each repository in the list and adds what is new to the folder with the files. Any server can give that folder out, and `MOSAIC_PACKAGES` names its address then, or the folder itself. `mosaic search` and `add` find packages there. A build looks for the address of each repository in the list: if it is there, the build fetches the archive, and asks the repository only if that doesn't work. `mosaic.toml` and `mosaic.lock` stay as they are, with the address, the commit and the same hash. Without the variable, nothing asks for files.
+
+- **What is there stays**, byte for byte. A run in which nothing is new changes no file. If somebody else has changed one of the JSON files, or a later Mosaic has, the command stops and says so. If it is stopped in the middle, the next run goes on.
+- **A version is taken if** the name and the version in its `mosaic.toml` are those of the list and the tag, the repositories that it needs are in the list, and `mosaic check` finds no mistake in a program that depends on it. At most 50 new versions of a package are looked at in one run, the newest ones first. What isn't taken is told with its reason, and tried again in the next run.
+- **Another address** for a name in the list gives it to somebody else. The versions from before stay, and the new ones begin with the next first number.
+- **A package that is taken out of the list** stays in the files, and its name stays taken.
+- **Exit code** 1 means that files of the list have mistakes. A version that isn't taken is a matter for its author and doesn't count. `--json` has `number`, `added`, `withdrawn`, `told` and `mistakes`.
+
+What strangers could try:
+
+| | |
+| --- | --- |
+| Paths in an archive with `..`, absolute ones, links, hidden files, two that are one file on some system | The archive is refused, as with everything else that the command wouldn't write. Its files come in the order of their paths, so none is there twice |
+| Too much | An archive has at most the size in `versions.json`, and unpacked at most what a version can have. The JSON files have at most 16 MB, and a server that says nothing is given up after 30 seconds |
+| Half a file, or another one | Each JSON file has to have the hash in `state.json`, each archive the one in `versions.json`, and its files the `hash` there and in `mosaic.lock` |
+| A server that leads elsewhere | Isn't followed. The message says where it leads |
+| `http://` | Only for a server on the same computer, for tests |
+| A package twice in `list.json`, a version twice in `versions.json`, a field twice in an object | The file isn't used |
+| A name like another one, the same repository under two names | Who is in the files already stays, and the new one isn't taken. Of two new ones, neither is |
+| Code of a package | Doesn't run. `mosaic check` only reads it, in a process that may take 10 minutes and 2 GB |
+| A repository that only the computer with the job can read | Only `https://` addresses are visited. `--any-address` allows others, for a list of your own. `git` still has the settings of the user, so the job belongs on a computer without passwords |
+
+Until `state.json` is signed, the server is trusted with what `mosaic.lock` doesn't have yet, as the list on GitHub is. What is in the lock, no server can change.
 
 ## Seeing: `render` and `tree`
 
@@ -207,7 +241,7 @@ Problems it reports by itself: content outside its container or the window, over
 
 `mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`, which takes a time, or [what to wait for](#a-program-that-is-running): `wait text "Saved"`, `wait gone "Loading"`, `wait idle`.
 
-Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `pad`, `drag`, `scroll`, `paste`, `drop`, `select`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `pad`, `drag`, `scroll`, `pinch`, `paste`, `drop`, `select`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
 
 Three of them stand for what other programs give, in the order of the others: the view, and then what happens to it.
 

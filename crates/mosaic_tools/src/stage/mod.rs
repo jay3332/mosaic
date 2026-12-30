@@ -66,8 +66,6 @@
 //! - `mosaic approve` needs what [`crate::test`] finds. Tests make a program of their own, because they need no subject.
 
 mod fonts;
-// A page has no running program to ask, and `mosaic_tui` isn't there.
-#[cfg(not(target_family = "wasm"))]
 mod logged;
 mod notes;
 mod offstage;
@@ -99,7 +97,6 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{Input, Size};
 
 pub use fonts::OwnFonts;
-#[cfg(not(target_family = "wasm"))]
 pub use logged::Lines;
 pub use notes::Notes;
 pub(crate) use notes::stop_text;
@@ -885,9 +882,10 @@ fn set_tokens(session: &mut Session, tokens: Vec<(String, Data)>) -> Result<(), 
 pub fn larger_text(session: &mut Session, scale: f32) -> Vec<(String, Data)> {
     let program = session.program().clone();
     let names = program.tokens.iter().map(|token| token.name.as_str());
-    let scale = |value: &mut Data| {
-        if let Data::Float(size) = value {
-            *size = (*size * f64::from(scale) * 2.0).round() / 2.0;
+    let scale = f64::from(scale);
+    let make_larger = |value: &mut Data, scale: f64| {
+        if let Data::Float(length) = value {
+            *length = (*length * scale * 2.0).round() / 2.0;
         }
     };
     let mut tokens = Vec::new();
@@ -897,12 +895,18 @@ pub fn larger_text(session: &mut Session, scale: f32) -> Vec<(String, Data)> {
         };
         match &mut value {
             Data::Struct(_, fields) => {
+                let size = fields.iter().find(|(name, _)| name == "size");
+                let Some((_, Data::Float(size))) = size else {
+                    continue;
+                };
+                // As in a program that follows the person.
+                let scale = mosaic_abi::font_scale(*size, scale);
                 let sizes = fields
                     .iter_mut()
                     .filter(|(name, _)| matches!(name.as_str(), "size" | "line"));
-                sizes.for_each(|(_, value)| scale(value));
+                sizes.for_each(|(_, value)| make_larger(value, scale));
             }
-            value => scale(value),
+            value => make_larger(value, scale),
         }
         tokens.push((name.to_owned(), value));
     }

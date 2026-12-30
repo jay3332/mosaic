@@ -391,6 +391,33 @@ test \"a name\" {{
     assert_eq!(failed.not_tried.len(), 1);
 }
 
+/// It says where, because `mosaic test` has nothing against the test.
+#[test]
+fn a_test_that_only_fits_a_wide_window() {
+    let workspace = open(
+        "\
+export component Page {
+  state count = 0
+  Column(gap: 8px, width: .fill) {
+    if self.width > 600px { Button(\"More\", on click => count += 1) }
+    Text(\"$count\")
+  }
+}
+test \"counts\" {
+  let view = render Page()
+  view.find(.button, \"More\").click()
+  expect view.text.contains(\"1\")
+}
+",
+    );
+    let audit = audit(&workspace, "", false).unwrap();
+    let [why] = &audit.not_tried[..] else {
+        panic!("{:?}", audit.not_tried);
+    };
+    let start = "the test \"counts\", 320 px wide, stops: the test fails here: ";
+    assert!(why.starts_with(start), "{why}");
+}
+
 /// The box has room for two lines, and the text needs three with more space between its letters.
 #[test]
 fn more_space_between_letters_needs_room() {
@@ -453,6 +480,22 @@ fn what_appears_at_the_pointer_stays_until_escape() {
     let found = card(goes, dismiss, below);
     assert!(found[0].contains("goes away"), "{found:?}");
     assert!(!found[0].contains("Escape"), "{found:?}");
+    // What doesn't come again has nothing to do with the pointer.
+    let once = findings(
+        "1.4.13",
+        "  state shown = false
+  state was_there = false
+  Column(gap: 8px, pad: 40px, align: .start) {
+    Box(
+      on hover(over) {
+        shown = over && !was_there
+        if over { was_there = true }
+      },
+    ) { Text(\"Pears\") }
+    if shown { Layer(anchor: .window_bottom) { Text(\"Green ones\") } }
+  }",
+    );
+    none(&once);
 }
 
 /// Phones make text larger and stay as narrow as they are. A window of a computer can be wider.

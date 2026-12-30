@@ -15,7 +15,7 @@ use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use mosaic_scene::{Input, Size};
+use mosaic_scene::{Input, Key, NamedKey, Size};
 
 use super::surface::Surface;
 use super::var;
@@ -148,6 +148,19 @@ impl Headless {
         let is_place = turns::arrive(0, place);
         self.settle();
         is_place
+    }
+
+    /// Somebody goes back with the button of a phone: first that closes what Escape closes. False if nothing was open, and there is no place before.
+    pub fn step_back(&mut self) -> bool {
+        let time = self.now;
+        let key = Key {
+            named: NamedKey::Escape,
+            ..Key::default()
+        };
+        let used = self.input(Input::Key { time, key });
+        let is_done = used || turns::step_back(0, false);
+        self.settle();
+        is_done
     }
 
     /// Somebody wants to close the window.

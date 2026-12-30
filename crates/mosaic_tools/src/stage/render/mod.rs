@@ -1,6 +1,8 @@
 //! Pictures of what is in a window: each by itself, or all on one sheet with labels.
 
 mod answer;
+// There is no terminal in a browser, so `Play::is_in_cells` never holds there.
+#[cfg_attr(target_family = "wasm", path = "no_cells.rs")]
 mod cells;
 mod film;
 mod pen;

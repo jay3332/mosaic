@@ -111,6 +111,7 @@ impl Scene {
             start,
             pointer: None,
             is_kept: true,
+            is_held: false,
             step,
         });
     }

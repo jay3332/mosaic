@@ -1245,7 +1245,7 @@ bool fake_send(mos_node n, uint32_t event, const void *data) {
     for (uint32_t i = 0; i < x->listeners; i++)
       for (uint32_t j = 0; j < x->listens[i].count; j++) listens |= x->listens[i].handlers[j].event == event;
     bool used = call_all(n, event, data);
-    if (listens && ((event != MOS_ON_KEY && event != MOS_ON_SHORTCUT) || used)) {
+    if (listens && ((event != MOS_ON_WHEEL && event != MOS_ON_KEY && event != MOS_ON_SHORTCUT) || used)) {
       mos_settle();
       fake_layout();
       return true;

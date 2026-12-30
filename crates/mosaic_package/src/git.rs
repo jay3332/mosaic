@@ -238,7 +238,7 @@ impl<'a> Clone<'a> {
     /// Writes files into a new folder, and gives the hash of all of them.
     pub fn write(&self, mut files: Vec<Entry>, folder: &Path) -> Get<String> {
         files.sort_by(|a, b| a.path.cmp(&b.path));
-        fs::create_dir_all(folder).map_err(|error| Problem::cache(folder, &error))?;
+        let mut writer = Writer::new(folder)?;
         let mut child = self
             .git()
             .args(["cat-file", "--batch"])
@@ -263,8 +263,6 @@ impl<'a> Clone<'a> {
             thread.map_err(|error| cannot_start(&error))?;
             // Taken in here, so that it is closed after a mistake. Otherwise the other thread could wait forever.
             let mut output = BufReader::new(stdout.expect("it is piped"));
-            let mut list = HashList::default();
-            let mut made = PathBuf::new();
             let start = Instant::now();
             for file in &files {
                 // A small one can be a change of a large one, and that of a larger one.
@@ -273,29 +271,9 @@ impl<'a> Clone<'a> {
                     return Err(Problem::Refused(why.into()));
                 }
                 let content = read_object(&mut output, file.size)?;
-                let place = folder.join(&file.path);
-                let parent = place.parent().unwrap_or(folder);
-                let mut write = || {
-                    if made != parent {
-                        fs::create_dir_all(parent)?;
-                        made = parent.to_owned();
-                    }
-                    write_new(&place, &content)
-                };
-                match write() {
-                    Ok(()) => list.add(&file.path, &content),
-                    // The folder is new, so the file system takes two names for the same one.
-                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                        let why = format!(
-                            "its file {} is there twice, with names that are the same on this system",
-                            show(&file.path)
-                        );
-                        return Err(Problem::Refused(why));
-                    }
-                    Err(error) => return Err(Problem::cache(&place, &error)),
-                }
+                writer.add(&file.path, &content)?;
             }
-            Ok(list.hash())
+            Ok(writer.hash())
         });
         end(child, true);
         written
@@ -305,6 +283,56 @@ impl<'a> Clone<'a> {
         let mut command = git();
         command.arg("--git-dir").arg(&self.folder);
         command
+    }
+}
+
+/// Writes the files of a version into a new folder, in the order of their paths, and makes the hash of all of them.
+pub(crate) struct Writer<'a> {
+    folder: &'a Path,
+    /// The last folder that was made.
+    made: PathBuf,
+    list: HashList,
+}
+
+impl<'a> Writer<'a> {
+    pub fn new(folder: &'a Path) -> Get<Self> {
+        fs::create_dir_all(folder).map_err(|error| Problem::cache(folder, &error))?;
+        Ok(Self {
+            folder,
+            made: PathBuf::new(),
+            list: HashList::default(),
+        })
+    }
+
+    pub fn add(&mut self, path: &str, content: &[u8]) -> Get<()> {
+        let place = self.folder.join(path);
+        let parent = place.parent().unwrap_or(self.folder);
+        let mut write = || {
+            if self.made != parent {
+                fs::create_dir_all(parent)?;
+                self.made = parent.to_owned();
+            }
+            write_new(&place, content)
+        };
+        match write() {
+            Ok(()) => {
+                self.list.add(path, content);
+                Ok(())
+            }
+            // The folder is new, so the file system takes two names for the same one.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                let why = format!(
+                    "its file {} is there twice, with names that are the same on this system",
+                    show(path)
+                );
+                Err(Problem::Refused(why))
+            }
+            Err(error) => Err(Problem::cache(&place, &error)),
+        }
+    }
+
+    pub fn hash(&self) -> String {
+        self.list.hash()
     }
 }
 

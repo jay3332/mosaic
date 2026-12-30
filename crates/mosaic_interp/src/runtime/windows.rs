@@ -106,7 +106,7 @@ pub struct Look {
     pub rtl: Option<bool>,
     /// The main pointer can be over something without pressing it, as a mouse can and a finger can't.
     pub can_hover: bool,
-    /// The size of text that the person wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program without `text_scale` doesn't follow it.
+    /// The size of text that the person wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program with `text_scale = 1` doesn't follow it.
     pub text_size: u8,
 }
 
