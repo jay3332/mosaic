@@ -23,7 +23,7 @@ What a linker needs besides, by system:
 |---|---|
 | Linux, BSD | `-lm -lpthread -ldl` |
 | Windows | `kernel32 ntdll userenv ws2_32 dbghelp`. All others are named in the library itself |
-| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, `UserNotifications`, with `gpu` also `Metal`, and `-lobjc -liconv` |
+| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, `Security`, `UserNotifications`, with `gpu` also `Metal`, and `-lobjc -liconv` |
 | iOS | the same with `UIKit` for `AppKit` |
 | Android | `-landroid -llog -ldl -lm`, as a shared library |
 | Web | see below |

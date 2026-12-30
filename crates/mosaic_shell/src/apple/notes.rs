@@ -300,8 +300,12 @@ declare_class!(
             // SAFETY: the system gives a response.
             let (name, action, place) = unsafe { read(response) };
             on_main(move || {
-                // A scene may have been opened for the same one.
-                let is_known = with(|notes| !name.is_empty() && notes.last == name);
+                // A scene may have been opened for the same one. The next with its name is another one: planned ones have the same in every run.
+                let is_known = with(|notes| {
+                    let is_it = !name.is_empty() && notes.last == name;
+                    notes.last.clear();
+                    is_it
+                });
                 if is_known != Some(true) {
                     used(&name, &action, place);
                 }
