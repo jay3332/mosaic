@@ -124,49 +124,61 @@ fn edges_go_by_the_direction_of_the_part() {
     assert_eq!(count, 15);
 }
 
+/// What the prover says about both specs of the component `Bar`.
+fn both_of_bar(source: String) -> [&'static str; 2] {
+    let project = Project::single("app.mos", source);
+    let checked = mosaic_check::check(&project);
+    assert!(!checked.diagnostics.iter().any(|d| d.is_error()));
+    let options = MonoOptions {
+        specs: true,
+        ..MonoOptions::app()
+    };
+    let program = mono_with(checked.program, &options).expect("a program that ends");
+    let prover = Prover::new(&program);
+    let mut comps = program.comps.iter_enumerated();
+    let (bar, _) = comps
+        .find(|(_, comp)| comp.name == "Bar")
+        .expect("it is there");
+    [0, 1].map(|index| match prover.spec(bar, index) {
+        SpecAnswer::Answers(answers) => answers[0].verdict.name(),
+        _ => "nothing",
+    })
+}
+
 /// Texts and controls have any of the sizes that a person can choose, if the app follows that.
 #[test]
 fn statements_hold_for_each_size_of_text() {
-    let source = |setting: &str| {
-        format!(
-            r#"
+    // A font has parts, which get larger with it.
+    for (height, usual, most) in [
+        ("control.height", 50, 80),
+        ("font.small.line", 20, 40),
+        ("font.small.size", 14, 28),
+    ] {
+        let source = |setting: &str| {
+            format!(
+                r#"
 component Bar {{
-  Column(width: 200px, height: 60px) {{ Box(width: 100px, height: control.height) }}
-  spec {{ assert self.children[0].height <= 50px }}
-  spec {{ assert self.children[0].height <= 80px }}
+  Column(width: 200px, height: 60px) {{ Box(width: 100px, height: {height}) }}
+  spec {{ assert self.children[0].height <= {usual}px }}
+  spec {{ assert self.children[0].height <= {most}px }}
 }}
 app Small {{
   {setting}
   window Main {{ Bar() }}
 }}
 "#
-        )
-    };
-    for (setting, expected) in [
-        ("", ["refuted", "proved"]),
-        ("text_scale = system.text_scale", ["refuted", "proved"]),
-        ("text_scale = 1", ["proved", "proved"]),
-        // Where no system says a size.
-        ("targets { web, macos }", ["proved", "proved"]),
-        ("targets { web, ios }", ["refuted", "proved"]),
-    ] {
-        let project = Project::single("app.mos", source(setting));
-        let checked = mosaic_check::check(&project);
-        assert!(!checked.diagnostics.iter().any(|d| d.is_error()));
-        let options = MonoOptions {
-            specs: true,
-            ..MonoOptions::app()
+            )
         };
-        let program = mono_with(checked.program, &options).expect("a program that ends");
-        let prover = Prover::new(&program);
-        let mut comps = program.comps.iter_enumerated();
-        let (bar, _) = comps
-            .find(|(_, comp)| comp.name == "Bar")
-            .expect("it is there");
-        let found = [0, 1].map(|index| match prover.spec(bar, index) {
-            SpecAnswer::Answers(answers) => answers[0].verdict.name(),
-            _ => "nothing",
-        });
-        assert_eq!(found, expected, "{setting}");
+        for (setting, expected) in [
+            ("", ["refuted", "proved"]),
+            ("text_scale = system.text_scale", ["refuted", "proved"]),
+            ("text_scale = 1", ["proved", "proved"]),
+            // Where no system says a size.
+            ("targets { web, macos }", ["proved", "proved"]),
+            ("targets { web, ios }", ["refuted", "proved"]),
+        ] {
+            let found = both_of_bar(source(setting));
+            assert_eq!(found, expected, "{height}, {setting}");
+        }
     }
 }

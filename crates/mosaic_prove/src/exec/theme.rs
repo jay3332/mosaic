@@ -4,7 +4,8 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use mosaic_base::Idx;
+use mosaic_abi::follows_text;
+use mosaic_base::{Idx, Span};
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, TokenValues};
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::visit::read::{self, Visitor};
@@ -72,6 +73,21 @@ impl WorkedOut {
             stacks.table(program, &mut Evaluator::new(program, MOST_WORK), pile)
         });
         constant(&table.constant(id)?)
+    }
+
+    /// The value of a token in one of these themes as code that says it outright, also if it has parts, such as a font.
+    fn written(
+        &self,
+        program: &Program,
+        stacks: &Stacks,
+        pile: PileId,
+        id: TokenId,
+    ) -> Option<Expr> {
+        let evaluator = &mut Evaluator::new(program, MOST_WORK);
+        let mut known = self.tokens.borrow_mut();
+        let table = known.entry(pile);
+        let table = table.or_insert_with(|| stacks.table(program, evaluator, pile));
+        evaluator.written(table, id, Span::default())
     }
 }
 
@@ -244,7 +260,19 @@ impl Machine<'_> {
     /// The value of a token in one of these themes, whose conditions exclude each other and of which one holds.
     pub(super) fn one_of_themes(&mut self, themes: &[(Formula, PileId)], id: TokenId) -> Value {
         let (program, stacks) = (self.program, self.stacks.clone());
+        let known = self.worked_out.clone();
+        let name = program.tokens[id].name;
         let values = themes.iter().map(|(_, pile)| {
+            if stacks.step(*pile) > 0 && follows_text(name.as_str()) {
+                // What the theme says is for text of the usual size.
+                return match known.written(program, &stacks, *pile, id) {
+                    Some(own) => self.expr(&own, &mut Frame::default()),
+                    None => {
+                        let what = format!("`{name}` with larger text");
+                        self.any(&what, program.tokens[id].ty)
+                    }
+                };
+            }
             let own = stacks.value(program, *pile, id).expect("it is checked");
             // It is made from other tokens of the same theme. With only that one in force these are constants, so a search for a color that
             // can be read ends where it does in a run. Otherwise each step of it would be a question about both themes.
