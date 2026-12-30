@@ -142,6 +142,7 @@ const LASTING: [(&str, &str); 2] = [("http", "subscribe"), ("location", "follow"
 fn lasts(chunk: &Chunk, lasting: &[(Option<FileId>, &str)]) -> bool {
     lasting.iter().any(|(file, name)| {
         let is_there = |span: &Span| Some(span.file) == *file;
-        chunk.name == *name && chunk.spans.iter().any(is_there)
+        // One of a service has its name before its own: `location.follow`.
+        chunk.name.rsplit('.').next() == Some(*name) && chunk.spans.iter().any(is_there)
     })
 }

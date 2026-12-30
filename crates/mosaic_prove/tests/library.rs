@@ -134,7 +134,6 @@ const STICKS_OUT: [&str; 23] = [
     "OneMail",
     "ThreeActions",
     // A test of `ListRow` with large text. Its card may be any.
-    "LargeRow",
     // A test of `ListRow` in a `RowGroup`, with that line.
     "Debt",
     // A test of `PullToRefresh`, whose rows reach out by the padding of a `Card`, as `ListRow` does.

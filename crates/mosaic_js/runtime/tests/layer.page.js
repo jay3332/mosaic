@@ -543,6 +543,39 @@ test('Scroll: events and stick_to_end', async () => {
   el.firstChild.firstChild.style.height = '500px', await frames(4), same(el.scrollTop, 400);
   el.scrollTop = 100, await frames(3), el.firstChild.firstChild.style.height = '700px', await frames(4), same(el.scrollTop, 100), taken();
 });
+test('Scroll: some that go sideways together', async () => {
+  const add = m.inStep(), wide = '<div style="width:100px;overflow:auto"><p style="margin:0;height:9px;width:500px"></p></div>';
+  const [box] = page(`<div>${wide}${wide}</div>`, o => [...o._n.children].forEach(add)).children, all = box.children, at = () => [...all].map(el => el.scrollLeft);
+  await frames(3), all[0].scrollLeft = 120, await frames(3), same(at(), [120, 120]), all[1].scrollLeft = 30, await frames(3), same(at(), [30, 30]);
+  // The one that is scrolled is already further on when the browser tells of the one that it has moved.
+  all[0].scrollLeft = 40, all[0]._tell(), all[0].scrollLeft = 60, await frames(3), same(at(), [60, 60]);
+  // One that comes later begins where the others are.
+  box.append(all[0].cloneNode(true)), m.turn(() => add(all[2])), await frames(3), same(at(), [60, 60, 60]);
+});
+test('Scroll: Tab gets to one that goes sideways while there is more to see', () => {
+  const inner = '<p style="margin:0;height:9px;width:500px"></p>', box = (more, inside) => `<div class=scroll ${more}><div class=Sx style="width:100px;overflow:auto hidden">${inside}</div></div>`;
+  const [a, b, c, d] = page(`<div>${box('aria-label=Plan', inner)}${box('', `<div role=table aria-label=Prices>${inner}</div>`)}${box('role=list aria-label=Few', inner)}${box('', inner + '<button>x</button>')}</div>`)
+    .querySelectorAll('.Sx'), said = el => ['tabindex', 'role', 'aria-label'].map(name => el.getAttribute(name));
+  const look = key => m.stopSideways({ key });
+  // Other keys change nothing. The event when the page is loaded has no key.
+  look('a'), same(said(a), [null, null, null]);
+  look(), same([a, b, c, d].map(said), [['0', 'group', 'Plan'], ['0', 'group', 'Prices'], ['0', null, null], [null, null, null]]), same(a.style.outlineOffset, '-2px');
+  // All of it can be seen, or a control in it is gone.
+  a.firstChild.style.width = '50px', d.lastChild.remove(), look('Tab'), same([said(a)[0], said(d)[0]], [null, '0']);
+  // One that the program wants stays.
+  a.tabIndex = -1, a.firstChild.style.width = '500px', look('Tab'), same(said(a)[0], '-1');
+  // The rows of a table are a part of it, and its titles, which move along, are no second stop.
+  const [head, rows] = page(`<div role=table aria-label=Bills>${box('', `<div role=row>${inner}</div>`).replace('class=Sx', 'class=Sx tabindex=-1')}${box('', `<div role=row>${inner}</div>`)}</div>`).querySelectorAll('.Sx');
+  look('Tab'), same([head, rows].map(said), [['-1', null, null], ['0', 'rowgroup', 'Bills']]);
+});
+test('Scroll: keys move one that goes sideways while there is more to see, also without the focus', async () => {
+  const [el] = page('<div><div class=Sx style="width:100px;overflow:auto hidden"><p style="margin:0;height:9px;width:500px"></p></div></div>').children;
+  document.activeElement?.blur(), m.pressed._on = undefined, await frames(2);
+  same([el.hasAttribute('tabindex'), m.scrollFor('ArrowLeft'), m.scrollFor('ArrowRight')?.[1]], [false, undefined, { left: 40 }]), same(m.scrollFor('ArrowRight')[0] === el, true);
+  // At its end, only back.
+  el.scrollLeft = 400, same([m.scrollFor('ArrowRight'), m.scrollFor('ArrowLeft')?.[1]], [undefined, { left: -40 }]);
+  el.firstChild.style.width = '50px', await frames(2), same([m.scrollFor('ArrowRight'), m.scrollFor('ArrowLeft')], [undefined, undefined]);
+});
 test('Scroll: a finger pulls it beyond its start', async () => {
   const touch = (el, type, ...at) => {
     const touches = at.map(([x, y], i) => new Touch({ identifier: i, target: el, clientX: x, clientY: y }));

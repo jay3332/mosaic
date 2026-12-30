@@ -345,11 +345,12 @@ Dot: 1 proved
 
 The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, with text at 200% at both widths, and with more space between lines and letters. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
 
-Four of these find what is certain, and the question stays for the rest:
+Five of these find what is certain, and the question stays for the rest:
 
 - **More space (1.4.12).** All texts get lines of 1.5 times their size and 0.12 times their size between letters. It is a finding if something is cut off, or lies on something else, that isn't without this. The space between words and paragraphs isn't tried yet, because no view can set it.
 - **What appears (1.4.13).** The pointer goes to each view that listens to `hover`, has a tooltip or looks different under it, and the focus to where Tab went. If something appears, it has to stay while the pointer goes onto it. If it covers something, Escape has to close it, unless it says what is wrong with something that was entered.
 - **Wrong fields (3.3.1).** A field whose border has `color.text_danger` is a finding if no text could say why: none near it, none in this color and none with its name.
+- **What scrolls sideways (4.1.2).** On pages, Tab goes to a `Scroll` with `axis: .horizontal` that has more in it than can be seen and nothing that takes the focus. It is a finding if it has no `label` and isn't around one thing that has one, such as a `Table`. With `focusable: false` it is no stop.
 - **Large text in a narrow window (1.4.4).** 320 px with text at 200% counts for programs that run on phones, where nothing else makes text larger. The W3C doesn't ask for both at once where the window can be wider, so for others it is advice.
 
 **Advice** stands in a part of its own and breaks no criterion. Besides narrow windows it is about long ways: more than 50 presses of Tab from the start to the view with the role `main`, or through one group, such as a toolbar or a table. No criterion has a number for that. A press takes most people 0.28 s, and somebody who doesn't know the keyboard 1.2 s (the keystroke-level model of Card, Moran and Newell), so 50 are a minute for the slowest. Nothing is said about the way to the main part if one of the first 50 is a link with `href: "#…"`, which leads past the others.

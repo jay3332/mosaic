@@ -1,7 +1,7 @@
 # Secrets in the place of the system
 
 Status: working
-Updated: 2026-12-30 06:40 UTC
+Updated: 2026-12-30 07:11 UTC
 Paths: `std/core/secrets.mos`, `crates/mosaic_secrets`, `crates/mosaic_rt/src/services/{secrets,keystore}.rs`, `crates/mosaic_rt/src/stop.rs`, `crates/mosaic_interp/src/runtime/secrets.rs`, `docs/design/secrets.md`
 
 The service `secrets`: small texts, such as the token of somebody who has signed in, where the system keeps its own. [The design](../../design/secrets.md).
@@ -29,11 +29,13 @@ With an older command and a stand-in for the system: `secrets.mos` of the librar
 `shell.yml` 52692641861, with the real place of each system:
 
 - **Linux** with a GNOME keyring, and **Windows** with its encrypted file: a text is kept, replaced by an empty and by a long one, there again for a second `Vault`, unknown to another program, and removed.
-- **macOS**: failed. `set` with an empty text said that it is done, and the old one stayed, because the keychain in a file takes empty data as no change. Now a byte that is in no text stands for the empty one. No run has tested that yet. The log didn't say which text it was, so this is known from the source of the keychain and its documentation. The test says it from now on.
+- **macOS**: failed. `set` with an empty text said that it is done, and the old one stayed, because the keychain in a file takes empty data as no change. Now a byte that is in no text stands for the empty one. *Try* 52697827535: `a_text_is_kept_replaced_and_removed` passes there now. It passed on Windows too, in *Try* 52698442299.
 
 **Size**: pages without `secrets` (`hello`, `counter`, `chat`) are the same byte for byte. It was measured on `local/services`.
 
-Not run yet: `build.yml`, where `phone.py` starts a program that keeps a secret on a simulated iPhone and an Android emulator.
+The services as a whole ran on all Android emulators (`shell.yml` 52695317480) and in the simulators of iPhone and iPad (52692641861). None of their tests keeps a secret.
+
+Not run yet: `phone.py` of `build.yml` with the program that keeps one on a simulated iPhone and an Android emulator. Build 52694420516 passed on both, but its commit is from before this service.
 
 ## Not confirmed
 
