@@ -839,3 +839,21 @@ draw Glow {
 import std.drawing.{Point, Size}
 >> name.unknown 1:26 `flot`: there is no type `flot` here
 >>   fix (likely): use `float`: 1:26 `flot` -> `float`
+
+## a shader beside a drawing without its function, which `App` shows
+draw Glow { func pixel(at: Point, size: Size) -> Color = #ff0000 }
+draw Empty { }
+component App { Empty() }
+import std.drawing.{Point, Size}
+>> layout.function 2:6 `Empty`: `Empty` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (likely): add it: 2:13 `` -> ` func paint(canvas: Canvas, size: Size) { … }`, 4:32 `` -> `, Canvas`
+
+## a constant that calls a function of a trait beside a layout without its function
+trait Named { func name() -> string }
+extend int: Named { func name() -> string = "$self" }
+func called<T: Named>(x: T) -> string = x.name()
+const three: string = called(3)
+layout Stairs { }
+component App { Stairs { Text(three) } }
+>> layout.function 5:8 `Stairs`: `Stairs` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
+>>   fix (likely): add it: 5:16 `` -> ` func arrange(children: Children, limits: Limits) -> Size { … }`, 1:1 `` -> `import std.drawing.{Children}\n\n`, 1:1 `` -> `import std.drawing.{Limits}\n\n`, 1:1 `` -> `import std.drawing.{Size}\n\n`
