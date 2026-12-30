@@ -150,6 +150,8 @@ const STICKS_OUT: &[&str] = &[
     "RowList",
     // It has `Steps`, which begin a bit further left for the same reason.
     "Booking",
+    // The icon beside what is wrong is 1px lower, which looks right beside letters. In a theme whose lines are no higher than it, that is outside.
+    "Segments",
 ];
 
 /// Components of the library with a mistake that isn't put right yet. Nothing here is on purpose: what is put right leaves the list.
