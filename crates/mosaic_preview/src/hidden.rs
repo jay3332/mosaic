@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mosaic_interp::Str;
+use mosaic_interp::{Look, Str};
 use mosaic_interp::platform::{Answer, Request};
 use mosaic_scene::{Ask, Input, Size};
 use mosaic_text::FontDb;
