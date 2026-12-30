@@ -33,6 +33,20 @@ def build(system, path, out):
     print(run(mosaic, "build", path, "--target", system, "--out", out).decode(), end="")
 
 
+def launch(device, id):
+    """Right after a program was installed, the simulator sometimes finds no process for it. The program hasn't run then, and starts the next time."""
+    for _ in range(3):
+        done = subprocess.run(["xcrun", "simctl", "launch", device, id], capture_output=True, timeout=900)
+        text = (done.stdout + done.stderr).decode(errors="replace")
+        if not done.returncode:
+            return
+        if "domain=NSPOSIXErrorDomain, code=3" not in text:
+            break
+        print(f"{id} had no process yet")
+        time.sleep(3)
+    sys.exit(f"{id} doesn't start\n{text[-4000:]}")
+
+
 def on_ios(name, _, out, pictures):
     device = os.environ.get("MOSAIC_PHONE") or next(
         phone["udid"]
@@ -51,9 +65,14 @@ def on_ios(name, _, out, pictures):
     app = next(made.glob("Release-iphonesimulator/*.app"))
     id = run("plutil", "-extract", "CFBundleIdentifier", "raw", app / "Info.plist").decode().strip()
     run("xcrun", "simctl", "install", device, app)
-    run("xcrun", "simctl", "launch", device, id)
+    launch(device, id)
     time.sleep(8)
     run("xcrun", "simctl", "io", device, "screenshot", pictures / f"ios-{name}.png")
+    # It follows the size of text of the person while it runs, if its `app` says so.
+    run("xcrun", "simctl", "ui", device, "content_size", "accessibility-large")
+    time.sleep(3)
+    run("xcrun", "simctl", "io", device, "screenshot", pictures / f"ios-{name}-large.png")
+    run("xcrun", "simctl", "ui", device, "content_size", "large")
     there = run("xcrun", "simctl", "spawn", device, "launchctl", "list").decode()
     if f"UIKitApplication:{id}[" not in there:
         sys.exit(f"{name} has ended by itself")
