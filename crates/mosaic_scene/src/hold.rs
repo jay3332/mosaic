@@ -4,6 +4,8 @@
 //! Which view is held is found out before each layout, with the boxes from the one before. Items of a container with `lazy`
 //! that don't exist have no boxes, so `lazy` holds on to one of its items by itself, and here to the container.
 
+use std::ops::Range;
+
 use mosaic_abi::{Axis, NodeKind, Sticky};
 
 use crate::node::Flags;
@@ -30,7 +32,8 @@ impl Scene {
     pub(crate) fn find_held(&self) -> Vec<Held> {
         let holds = |&ix: &u32| {
             let from = self.held_from(ix)?;
-            let (view, y) = self.first_seen(ix, 0.0, from)?;
+            let to = from + self.nodes[ix].scroll()?.viewport.height;
+            let (view, y) = self.first_seen(ix, 0.0, from..to)?;
             let reordered = self.motion.reordered();
             let reordered = reordered
                 .filter_map(|id| Some((id, self.nodes.find_any(id)?)))
@@ -97,9 +100,9 @@ impl Scene {
         holds.then(|| state.offset.y + node.layout.border.top.max(0.0))
     }
 
-    /// The first view in a node that isn't over before `from`, as far inside as possible, and where it is. `y` is where the
-    /// node is itself.
-    fn first_seen(&self, ix: u32, y: f32, from: f32) -> Option<(u32, f32)> {
+    /// The first view in a node that isn't over before the visible part, as far inside as possible, and where it is. Nothing if
+    /// it only begins after that. `y` is where the node is itself.
+    fn first_seen(&self, ix: u32, y: f32, visible: Range<f32>) -> Option<(u32, f32)> {
         let placed = self.nodes.children(ix).iter().copied().filter(|&child| {
             let node = &self.nodes[child];
             !node.any(Flags::FRESH.and(Flags::LEAVING))
@@ -118,16 +121,16 @@ impl Scene {
             }
             before = rect.y;
             let ends = y + rect.y + rect.height;
-            if first.is_none() && ends > from + EDGE && node.layout.sticky == Sticky::Off {
+            if first.is_none() && ends > visible.start + EDGE && node.layout.sticky == Sticky::Off {
                 first = Some((child, y + rect.y));
             }
         }
-        let (child, y) = first?;
+        let (child, y) = first.filter(|(_, y)| *y < visible.end)?;
         let node = &self.nodes[child];
-        let is_whole = y >= from
+        let is_whole = y >= visible.start
             || matches!(node.kind, NodeKind::Text | NodeKind::Scroll)
             || node.lazy().is_some();
-        let inside = (!is_whole).then(|| self.first_seen(child, y, from));
+        let inside = (!is_whole).then(|| self.first_seen(child, y, visible));
         Some(inside.flatten().unwrap_or((child, y)))
     }
 

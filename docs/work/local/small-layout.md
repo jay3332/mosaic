@@ -23,6 +23,7 @@ Four things that newcomers and ports missed. Each is a commit of its own.
 - Browsers and the scene differ in three cases. A browser doesn't hold on when a length of a view around the held one changes at the same time, such as its padding. It may follow an entry that is sorted, and the scene doesn't. In a `Scroll` with a lazy column, a page holds on only when the entries change, not when something above the list grows; the scene does both.
 - Where several views fill a `Scroll` and one has a least size, that one gets its content and a share of the rest. So they aren't equal any more.
 - In a `Scroll` with `axis: .both`, only the height is held.
+- When what was seen is removed and what comes next was still below the visible part, nothing is held, as in Chromium: the scroll stays at its place.
 
 ## How it was tested
 

@@ -346,6 +346,7 @@ fn something_above_the_list_changes() {
 fn a_list_changes_above_what_is_seen() {
     let mut l = list((0..60).map(|n| (n, 20.0)).collect(), 0.0);
     let below = l.world.add_to(l.scroll, block(50.0, 1000.0, 0xff));
+    l.world.check();
     l.scroll_to(30.0 + 6.0 + 60.0 * 20.0 + 100.0);
     assert_eq!(l.world.at(below)[1], -100.0);
     for (at, removed, added, height) in [(60, 0, 2, 50.0), (0, 0, 3, 35.0), (57, 4, 0, 0.0)] {
