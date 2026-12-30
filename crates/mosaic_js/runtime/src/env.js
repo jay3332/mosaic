@@ -213,6 +213,7 @@ export const announce = (el, urgent) => {
  */
 export const sayText = (words, urgent) => {
   setTimeout(() => {
+    if (!guests._all.size) return;                               //?GUEST
     const how = urgent ? 'assertive' : 'polite', place = document.activeElement?.closest('[aria-modal]:not([inert])') ?? document.body;
     let voice = [...place.children].find(el => el._says === how);
     if (!voice) {

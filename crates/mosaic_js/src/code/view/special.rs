@@ -12,6 +12,7 @@ use super::element::{self, boolean, case, constant, has};
 use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
 use super::plan::UseIx;
+use crate::Entry;
 use crate::code::{Gen, Want, in_step};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
 use crate::js::{self, Name, Stmt, Var};
@@ -389,7 +390,11 @@ impl<'p> Gen<'p> {
         {
             let n = self.node_var(&host.outer);
             let args = vec![n, js::Expr::Bool(live == 2)];
-            let announce = self.call("announce", args, Span::default());
+            let say = match self.options.entry {
+                Entry::Parts(_) => "sayNew",
+                _ => "announce",
+            };
+            let announce = self.call(say, args, Span::default());
             self.once(vec![Stmt::expr(announce)]);
         }
     }

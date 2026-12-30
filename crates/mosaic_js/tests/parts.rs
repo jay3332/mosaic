@@ -12,6 +12,17 @@ use mosaic_js::parts::Parts;
 use mosaic_js::{Entry, Missing, Options, Output, generate};
 
 const BOOKS: &str = include_str!("parts/books.mos");
+/// Two more packages in the same page.
+const LAYERS: &str = include_str!("parts/layers.mos");
+const RADIO: &str = "import std.ui.{Button}
+export component Radio {
+  consume player
+  property address: string = \"\"
+  Button(on click => if player.media == none { player.play(Media.url(address)) } else { player.toggle() }) {
+    if player.playing { \"pause\" } else { \"play\" }
+  }
+}
+";
 
 /// Why there is no script.
 #[derive(Debug)]
@@ -139,7 +150,62 @@ fn works_in_a_page_of_somebody_else() {
         for file in &output.files {
             std::fs::write(folder.join(&file.path), &file.text).expect("a file for a test");
         }
+        for (name, source) in [("radio.js", RADIO), ("layers.js", LAYERS)] {
+            let (output, _) = build(source, is_dev).expect("it can be built");
+            let script = output.text("index.js").expect("a script");
+            std::fs::write(folder.join(name), script).expect("a file for a test");
+        }
         common::node(&folder, script, &[]);
+    }
+}
+
+/// What goes on without a view ends with the last element that has to do with it, also if that only has it through something else.
+#[test]
+fn what_is_heard_ends_with_its_elements() {
+    let source = "import std.speech.{speech}
+import std.ui.{Button}
+service reader {
+  consume speech
+  async func read() { await speech.say(\"a\") }
+}
+service jukebox {
+  consume sounds
+  func ring() { sounds.play(Media.url(\"/a.wav\")) }
+}
+component Play { consume player
+  Button(on click => player.toggle()) { \"a\" } }
+export component Loud { Play() }
+export component Rings { consume jukebox
+  Button(on click => jukebox.ring()) { \"a\" } }
+export component Sees { consume camera mount { await camera.follow() } Text(\"a\") }
+export component Hears { consume microphone
+  Button(on click => await microphone.record()) { \"a\" } }
+export component Speaks { consume reader
+  Button(on click => await reader.read()) { \"a\" } }
+export component Quiet { Text(\"a\") }
+";
+    let (output, _) = build(source, true).expect("it can be built");
+    let script = output.text("index.js").expect("a script");
+    for (tag, rests) in [
+        ("books-loud", "[], [restTapes])"),
+        ("books-rings", "[], [restSounds])"),
+        ("books-sees", "[], [restCamera])"),
+        ("books-hears", "[], [restMicrophone])"),
+        ("books-speaks", "[], [restSpeech])"),
+        ("books-quiet", "[], [])"),
+    ] {
+        let of = script
+            .split_once(&format!("'{tag}'"))
+            .expect("an element")
+            .1;
+        let of: String = of
+            .split(';')
+            .next()
+            .unwrap_or(of)
+            .split_whitespace()
+            .collect();
+        let rests: String = rests.split_whitespace().collect();
+        assert!(of.replace(",)", ")").ends_with(&rests), "{tag}: {of}");
     }
 }
 
@@ -195,31 +261,10 @@ fn what_cant_cross() {
 fn what_parts_cant_have_yet() {
     let of = |inside: &str| {
         refused(&format!(
-            "import std.ui.{{Button, Dialog, Tooltip}} export component TrackRow {{\n  state open = true\n{inside}\n}}"
+            "import std.ui.{{Button}} export component TrackRow {{\n  state open = true\n{inside}\n}}"
         ))
     };
     for (inside, line, words) in [
-        ("  Layer(anchor: .window) { Text(\"a\") }", 3, "`Layer`"),
-        (
-            "  Button(on click => open = false) { \"a\" Tooltip(\"b\") }",
-            3,
-            "`tooltip`",
-        ),
-        (
-            "  if open { Dialog(title: \"a\", on close => open = false) { Text(\"b\") } }",
-            3,
-            "`Layer`",
-        ),
-        (
-            "  Column {\n  if open { Text(\"b\", live: .polite) }\n  Button(on click => open = !open) { \"a\" }\n  }",
-            4,
-            "`live`",
-        ),
-        (
-            "  consume window\n  Button(on click => window.announce(\"a\")) { \"a\" }",
-            4,
-            "`window.announce`",
-        ),
         (
             "  consume window\n  Button(on click => await window.set_full_screen(true)) { \"a\" }",
             4,
@@ -250,11 +295,6 @@ fn what_parts_cant_have_yet() {
             "  consume notifications\n  Button(on click => await notifications.ask(\"a\")) { \"a\" }",
             4,
             "`notifications.ask`",
-        ),
-        (
-            "  Scroll { Column(lazy: true) { for i in 1..900 { Text(\"$i\") } } }",
-            3,
-            "`lazy`",
         ),
         (
             "  consume router\n  Button(on click => router.push(\"/\")) { \"a\" }",
