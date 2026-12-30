@@ -1,4 +1,4 @@
-import std.ui.{Button, Popover}
+import std.ui.{Button, Menu, MenuItem, Popover}
 
 /// A question in front of everything. The page opens it, or the button in here.
 export component Ask {
@@ -57,5 +57,21 @@ export component Search {
     },
   ) {
     TextInput(label: "Search", value: bind text, id: "text")
+  }
+}
+
+/// Commands of the library, which measure their texts.
+export component Actions {
+  property begins_open: bool = false
+  event pick(name: string)
+  state open = begins_open
+  Button(on click => open = true, id: "actions") {
+    "Actions"
+    if open {
+      Menu(on close => open = false) {
+        MenuItem("Rename", on click => pick("rename"))
+        MenuItem("Delete", on click => pick("delete"))
+      }
+    }
   }
 }

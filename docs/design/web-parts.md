@@ -172,7 +172,7 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | Escape | `defaultKey` | Heard on the window before all others while a layer is open, wherever the focus is: the layer in front gets it, and the page hears nothing. If something of the page or of another package is above the layer, it isn't for us |
 | What happens in a layer | `chain` ends at the layer | Presses, the wheel and keys without Control stay in the root, also those on the wall. So a card of the page that can be clicked isn't clicked by a dialog that a part in it shows. A press beside a layer that isn't modal closes it and is one on the page all the same, as in a page of Mosaic |
 | Live regions | `announce` in `env.js`, `id="say-polite"` in `document.body` | **Per instance**: in the root, where the class `away` exists. In the page, a modal `<dialog>` of the page would silence it. `window.announce` comes with it |
-| Ruler | `makeRuler`, `layText` | **Shared**: it moves into the root of any instance that is there |
+| Ruler | `makeRuler`, `layText` | **Shared**, in a root of its own: `<m-ruler>` beside `<body>`, while an element is shown. An element with a component can be hidden, as in a tab that isn't chosen, and then nothing in it has a size. Answers are kept, so wrong ones would stay |
 | Size of the window, `reduced_motion`, `can_hover` | `around` in `env.js` | **Shared**, unchanged. `window` is the window around everything, by the specification |
 | `dark`, `direction`, theme for code | `around`, `ownTheme`, `isDark` reads `<html>` | **Per instance**, through the scope, as `sightOf` does it for windows of tests |
 | Language | `localeHere`, `startPage` sets `lang` and `dir` of `<html>` | The nearest `lang` around the element, or else that of the browser. `lang` and `dir` are set on `m-body` |
@@ -201,6 +201,7 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | `document.elementFromPoint(` | `atPoint(`: nothing, if it isn't in a root |
 | `document.addEventListener('pointer`, `new MutationObserver(ask).observe(document, ` | `hear('pointer`, `watchRoots(ask, `, for a mouse under which views move |
 | `document.body.append(wall)` | `appendWall(el, wall)`, into the root. A new layer isn't there yet, so `openLayer` does it again |
+| `document.body.append(box)` for the ruler | `appendRuler(box)`, into `<m-ruler>` |
 | `focusables([el])[0] === el` | also a view of the page, for `focus.back` |
 | `document.documentElement` for the size of the window | `seenBox()`: without a `<!doctype>`, `<body>` has it |
 

@@ -11,7 +11,7 @@ html { font: italic 40px/3 serif; letter-spacing: 9px; word-spacing: 9px; color:
 m-body, .m, .root, .a, .C { display: none !important }`;
 const page = (style, body) => `${style.includes('no doctype') ? '' : '<!doctype html>'}<meta charset=utf-8><style>body { margin: 0; background: white; height: 600px } ${style}
 books-review, book-list { display: block; position: absolute; left: 20px; top: 20px; width: 500px } #field { position: absolute; left: 20px; top: 500px }</style><body>${body}<input id=field>
-<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>${[['<books-radio', 'radio'], ['<books-ask', 'layers']].map(([tag, name]) => body.includes(tag) ? `<script type=module src=/${name}.js></script>` : '').join('')}`;
+<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>${[['<books-radio', 'radio'], ['<books-a', 'layers']].map(([tag, name]) => body.includes(tag) ? `<script type=module src=/${name}.js></script>` : '').join('')}`;
 const review = '<books-review id=one title=Emma stars=4></books-review>';
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://x'), name = url.pathname.slice(1);
@@ -227,6 +227,21 @@ const checks = {
     same([await taken(), await at()], [['opens', 'shut'], 'other']);
     // `focus.back` goes to the page, too.
     await p.locator('#search input').focus(), await p.keyboard.press('Escape'), await p.waitForFunction(() => document.activeElement === other);
+  },
+  /** Two menus of the same package, both open, and the arrows are only for the one in front. */
+  async menus(open) {
+    const p = await open('<books-actions id=one begins-open></books-actions><books-actions id=two begins-open style="position: absolute; left: 20px; top: 200px"></books-actions>');
+    const menus = () => p.evaluate(() => [one, two].map(el => el.shadowRoot.querySelectorAll('[role=menu]').length)), taken = () => p.evaluate(() => heard.splice(0));
+    const has = (...counts) => p.waitForFunction(([a, b]) => [[one, a], [two, b]].every(([el, n]) => el.shadowRoot.querySelectorAll('[role=menu]').length === n), counts);
+    await p.evaluate(() => {
+      for (const el of [one, two]) el.addEventListener('pick', e => heard.push(`${el.id} ${e.detail}`));
+      for (const type of ['keydown', 'click']) document.addEventListener(type, e => heard.push(`${type} ${e.key ?? ''}`));
+    });
+    same(await menus(), [1, 1]), await p.keyboard.press('Escape'), await has(1, 0);
+    await p.keyboard.press('ArrowDown'), await p.keyboard.press('ArrowDown'), same(await p.evaluate(() => one.shadowRoot.activeElement.textContent), 'Delete');
+    await p.keyboard.press('Enter'), await has(0, 0), same(await taken(), ['one delete']);
+    await p.locator('#one #actions').click(), await has(1, 0), await taken(), await p.locator('#one [role=menuitem]').first().click(), await has(0, 0), same(await taken(), ['one rename']);
+    await p.locator('#two #actions').click(), await has(0, 1), await taken(), await p.mouse.click(790, 590), await has(0, 0), same(await taken(), []);
   },
   /** An index that comes from outside is looked at. Then the program has stopped, and the page goes on. */
   async stops(open) {

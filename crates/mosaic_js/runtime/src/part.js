@@ -16,10 +16,10 @@ import { kill, now, top, turn } from './tree.js';
  * What the elements have together. `_all`: those that are shown now, as `partBy` has them. `_hears`: what every root listens to, `[type, f, whether before others]`. `_page`:
  * what the window listens to, as long as there is one, in the same way. `_about`: the package with its version. `_css` becomes `_sheet`, and `_begin` is what the program does before its first
  * component is made. `_end` is its `on stop`, and `_failed` what has stopped it. `_language` and `_way` are those of its texts. `_dark`: whether the page is. `_looks` and `_system` are what tells of another `color-scheme`. `_watch` is given each root, if somebody wants to know what changes there.
- * `_still`: the sheet that keeps the page from scrolling. `_pulls`: the focus is taken from the page. `_escapes`: a layer has used Escape, which is still down.
+ * `_still`: the sheet that keeps the page from scrolling. `_pulls`: the focus is taken from the page. `_escapes`: a layer has used Escape, which is still down. `_ruler`: the element in which texts are measured.
  */
 export const guests = {
-  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false,
+  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined,
 };
 /**
  * What an element is, by the element, because a page sees every property of it. `_of`: what `define` was given. `_values`: what the page has given, by number of the property.
@@ -175,20 +175,32 @@ export const argsOf = p => {
   p._isOld = false;
   return p._args = p._of._props.map(({ _needed: needed }, i) => i in p._values ? p._values[i] : needed ? p._args[i] : p._usual[i]);
 };
+/** A new root in an element, and in there what `<body>` is for a program. */
+const bodyIn = el => {
+  const root = el.attachShadow({ mode: 'open' }), body = document.createElement('m-body');
+  guests._sheet || (guests._sheet = new CSSStyleSheet).replaceSync(guests._css);
+  root.adoptedStyleSheets = [guests._sheet];
+  body.className = 'root C';
+  body.lang = guests._language;
+  body.dir = guests._way;
+  root.append(body);
+  return body;
+};
+/** `document.body.append(box)`, for the box that measures texts. It has a root of its own beside `<body>`, because an element with a component can be hidden, and nothing has a size then. */
+export const appendRuler = box => {
+  const host = guests._ruler ||= document.createElement('m-ruler');
+  if (!host.shadowRoot) bodyIn(host).append(box);
+  host.style.cssText = 'all:initial!important;position:fixed!important';
+  document.documentElement.append(host);
+};
 /** Shows the component, if it can be. */
 export const appear = p => {
   if (p._o || !p._el.isConnected || missingIn(p) >= 0) return;
   if (!guests._all.size) listenToPage('addEventListener'), lookAtPage();
   guests._begin?.(), guests._begin = undefined;
   if (!p._root) {
-    p._root = p._el.attachShadow({ mode: 'open' });
-    guests._sheet || (guests._sheet = new CSSStyleSheet).replaceSync(guests._css);
-    p._root.adoptedStyleSheets = [guests._sheet];
-    p._body = document.createElement('m-body');
-    p._body.className = 'root C';
-    p._body.lang = guests._language;
-    p._body.dir = guests._way;
-    p._root.append(p._body);
+    p._body = bodyIn(p._el);
+    p._root = p._body.parentNode;
     for (const type of ['keydown', 'keypress', 'keyup']) p._root.addEventListener(type, onTyped);
     for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchstart', 'touchmove', 'touchend', 'wheel']) p._root.addEventListener(type, stayInLayer, { passive: true });   //?LAYER
     p._root.addEventListener('focusin', notePage);              //?BACK
@@ -215,7 +227,7 @@ export const vanish = p => {
   guests._all.delete(p);
   // The services go on without it, and nobody could stop what is still heard.
   for (const rest of p._of._rests) if (![...guests._all].some(other => other._of._rests.includes(rest))) rest(true);
-  if (!guests._all.size) listenToPage('removeEventListener');
+  if (!guests._all.size) listenToPage('removeEventListener'), guests._ruler?.remove();
 };
 /** Gives the component what has changed: all at once when the code of the page has ended, or after the turn in which it runs. */
 export const refill = p => {

@@ -144,11 +144,11 @@ Instead of opening a window, a program can send input itself and take the pictur
 - **`title`** as an attribute also makes the small text of the browser under the pointer. Set the field if you don't want it: `review.title = "Emma"`.
 - **Taken out** of the page, the component ends, and its tasks with it. Put in again, it begins anew with the same values. Moved to another place, it goes on.
 - **Keys**, also those of a `command`, are heard while the focus is in the element, and what is pasted too. The page keeps its own shortcuts.
-- **Layers** such as a `Popover` are in front of the whole page, whatever is around the element. While one is modal, the page can't be used and doesn't scroll. Escape closes the layer in front and is no key of the page, and the focus goes back to where it was, also to a button of the page.
+- **Layers** such as a `Menu` are in front of the whole page, whatever is around the element. While one is modal, the page can't be used and doesn't scroll. Escape closes the layer in front and is no key of the page, and the focus goes back to where it was, also to a button of the page.
 - **Sound, texts that are read aloud, the microphone and the camera** end when no element is in the page any more that uses them. A `player` is paused, and goes on when somebody presses play again. The browser asks for the microphone and the camera in the name of the page.
 - **If the program stops**, every element of the package gets an event `error` with `code` and `message` in its `detail`. The rest of the page goes on.
 
-Elements can't have everything yet: a `tooltip`, which `IconButton` and `Dialog` have, `Font.measure`, which `MenuItem` has, pictures, sounds and fonts of the package, a `router`, `files`, `window.announce` and `live` in a view that comes later, full screen, `shared`, lazy lists, gamepads, `notifications.ask` and properties that are views. The build says so, with the place in your program and what to take instead. `IconButton` has a tooltip inside, so take `Button` for now, and a `TextField` can't show an `error`. For the rest, a page in a frame is still the way: [into React](into-react.md) shows it.
+Elements can't have everything yet: a `tooltip`, which `IconButton` and `Dialog` have, pictures, sounds and fonts of the package, a `router`, `files`, `window.announce` and `live` in a view that comes later, full screen, `shared`, lazy lists, gamepads, `notifications.ask` and properties that are views. The build says so, with the place in your program and what to take instead. `IconButton` has a tooltip inside, so take `Button` for now, and a `TextField` can't show an `error`. For the rest, a page in a frame is still the way: [into React](into-react.md) shows it.
 
 ### Into other programs
 

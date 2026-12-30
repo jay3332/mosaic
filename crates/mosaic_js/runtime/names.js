@@ -109,6 +109,7 @@ export const words = [
   ["document.dir ===", "guests._way ==="],
   ["_dark: isDark()", "_dark: guests._dark"],
   ["document.body.append(wall)", "appendWall(el, wall)"],
+  ["document.body.append(box)", "appendRuler(box)"],
   ["clientHeight: h } = document.documentElement", "clientHeight: h } = seenBox()"],
   ["pointed._target = e.target", "pointed._target = e.composedPath()[0]"],
   ["document.elementFromPoint?.(e.clientX, e.clientY) || e.target", "atPoint(e.clientX, e.clientY) || e.composedPath()[0]"],

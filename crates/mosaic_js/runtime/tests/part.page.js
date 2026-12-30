@@ -52,7 +52,7 @@ const properties = [
 ];
 let begins = 0;
 startParts({
-  _about: 'books 1.0.0', _css: ':host { display: block } .L { position: fixed; margin: 0 } [popover]:not(:popover-open) { display: none } #more { color: #000 } .root[data-dark="1"] #more { color: #fff }',
+  _about: 'books 1.0.0', _css: ':host { display: block } .root { all: initial; display: block } .L { position: fixed; margin: 0 } [popover]:not(:popover-open) { display: none } #more { color: #000 } .root[data-dark="1"] #more { color: #fff }',
   _begin: () => {
     begins++;
     for (const [type, f] of [['click', m.onClick], ['pointerdown', m.onPointerDown], ['pointermove', m.onPointerMove], ['pointerup', m.onPointerUp], ['pointercancel', m.onPointerCancel],
@@ -356,6 +356,16 @@ test('layers: the page and its focus', async () => {
   await open(beside), same(focus(), 'page'), inside(beside, '#in').focus(), await input('press', 'ArrowDown'), same(heard.splice(0), []);
   page.focus(), await input('press', 'ArrowDown'), same(heard.splice(0), ['ArrowDown']), await input('click', ...middle(page)), await pause(0), same([taken(), focus()], [['shut books-beside'], 'page']);
   document.removeEventListener('keydown', hear), el.remove(), await pause(0), taken(), guests._page.length = 0;
+});
+
+test('the size of a text, whatever the page says', async () => {
+  const el = stage('<books-review title="a"></books-review><style></style>'), size = () => (m.ruler._new = new Map, m.textSize('a few words', { $family: 'system', $size: 14, $line: 20, $weight: 400, $tracking: 0, $italic: false, $tabular: false, $ligatures: true }, 60, 0));
+  const plain = size();
+  same([plain.$lines, plain.$width > 20], [2, true]);
+  el.lastChild.textContent = '* { letter-spacing: 9px; word-spacing: 9px; text-transform: uppercase; text-indent: 9px; white-space: nowrap } html > * { zoom: 2 } m-ruler, books-review { display: none !important }';
+  same(size(), plain), el.remove(), await pause(0), same(document.querySelector('m-ruler'), null), taken();
+  // Again for the next one.
+  stage('<books-review title="a"></books-review>'), same([size(), !!document.querySelector('m-ruler')], [plain, true]), stage().remove(), await pause(0), taken();
 });
 
 test('nothing stays behind', async () => {
