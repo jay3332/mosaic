@@ -1,4 +1,5 @@
 //! What appears at the pointer or with the focus, as 1.4.13 has it: whether it stays while the pointer is on it, and whether Escape closes it.
+//! That is a layer, or a text at the pointer that lies on something else.
 
 use std::collections::HashMap;
 
@@ -12,7 +13,7 @@ use mosaic_scene::{
 };
 
 use super::running::{Seen, place};
-use super::views::{around, contents, inside, meet, role};
+use super::views::{Area, around, contents, inside, meet, role, text};
 use super::walk::whereabouts;
 use crate::stage::Stage;
 
@@ -24,6 +25,7 @@ const TRIES: usize = 3;
 
 /// What to do.
 const ESCAPE: &str = "Give the `Layer` an `on dismiss` that closes it.";
+const LAYER: &str = "Show it in a `Layer` with `hover_only: true`, which Escape closes and the pointer can go onto.";
 const HOVER: &str = "Close it a while after the pointer has left, and not while it is on what is in the layer. `Tooltip` does that for a \
                      few words, and a `Layer` with `hover_only: true` for anything else.";
 
@@ -107,6 +109,7 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
     if still.iter().any(|layer| !before.contains(layer)) {
         return Ok(None);
     }
+    let texts = shown_texts(stage.session().scene());
     if !show(stage.session(), node, by)? {
         return Ok(None);
     }
@@ -116,7 +119,10 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
     };
     let came = new(stage.session());
     let Some(first) = came.first() else {
-        return Ok(None);
+        return match by {
+            By::Pointer => try_texts(stage, node, &texts),
+            By::Focus => Ok(None),
+        };
     };
     let span = place(stage, Some(*first));
     let mut goes = false;
@@ -137,13 +143,7 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
     let has_to_close = has_to_close(stage.session().scene(), &came);
     let mut stays = false;
     if has_to_close {
-        let escape = Keys {
-            named: NamedKey::Escape,
-            text: String::new(),
-            modifiers: Modifiers::default(),
-        };
-        stage.session().act(&Action::Press(escape))?;
-        stage.session().advance(SOON)?;
+        press_escape(stage.session())?;
         stays = !new(stage.session()).is_empty();
     }
     let at = match by {
@@ -167,6 +167,117 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
         (false, false) => return Ok(Some((span, None))),
     };
     Ok(Some((span, Some((message, change)))))
+}
+
+/// The same for texts that are no layer, once the pointer is there. `before` are those from before that.
+fn try_texts(stage: &mut Stage, node: NodeId, before: &[NodeId]) -> Result<Option<Came>, Trap> {
+    let covering = |session: &mut Session| on_something(session.scene(), node, before);
+    let Some(first) = covering(stage.session()).first().copied() else {
+        return Ok(None);
+    };
+    let span = place(stage, Some(first));
+    let is_new = |scene: &Scene| {
+        let now = shown_texts(scene);
+        now.iter().any(|text| !before.contains(text))
+    };
+    let mut goes = false;
+    if let Some((at, size)) = stage.session().scene().visible_part(first) {
+        let middle = Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        point(stage.session(), PointerAction::Move, middle);
+        stage.session().advance(SOON)?;
+        goes = !is_new(stage.session().scene());
+    }
+    leave(stage.session())?;
+    // What stays has another reason, and so has what doesn't come a second time.
+    if is_new(stage.session().scene()) || !show(stage.session(), node, By::Pointer)? {
+        return Ok(None);
+    }
+    if covering(stage.session()).is_empty() {
+        return Ok(None);
+    }
+    press_escape(stage.session())?;
+    let stays = !covering(stage.session()).is_empty();
+    let message = match (goes, stays) {
+        (true, true) => {
+            "the text that appears here at the pointer covers something and isn't closed by Escape, and it goes away when the pointer moves onto it"
+        }
+        (true, false) => {
+            "the text that appears here at the pointer goes away when the pointer moves onto it"
+        }
+        (false, true) => {
+            "the text that appears here at the pointer covers something and isn't closed by Escape"
+        }
+        (false, false) => return Ok(Some((span, None))),
+    };
+    let wrong = (message.to_owned(), LAYER.to_owned());
+    Ok(Some((span, Some(wrong))))
+}
+
+fn press_escape(session: &mut Session) -> Result<(), Trap> {
+    let escape = Keys {
+        named: NamedKey::Escape,
+        text: String::new(),
+        modifiers: Modifiers::default(),
+    };
+    session.act(&Action::Press(escape))?;
+    session.advance(SOON)
+}
+
+/// The texts that can be seen, without those in layers.
+fn shown_texts(scene: &Scene) -> Vec<NodeId> {
+    let layers: Vec<NodeId> = scene.open_layers().collect();
+    let all = inside(scene, scene.root(), &layers).into_iter();
+    all.filter(|node| scene.is_placed(*node) && !text(scene, *node).is_empty())
+        .filter(|node| scene.visible_part(*node).is_some() && !is_clear(scene, *node))
+        .collect()
+}
+
+/// Whether nothing of a view is painted, however large it is.
+fn is_clear(scene: &Scene, node: NodeId) -> bool {
+    around(scene, node).any(|outer| scene.prop(outer, PropId::Opacity) == Value::F32(0.0))
+}
+
+/// The texts that weren't there before and lie on something that was: a text, a field, or a picture in the view that the pointer is on. Not
+/// on a picture that has texts in front of it anyway, and without messages, which are read out.
+fn on_something(scene: &Scene, pointed: NodeId, before: &[NodeId]) -> Vec<NodeId> {
+    let new = shown_texts(scene).into_iter();
+    let new: Vec<NodeId> = new.filter(|text| !before.contains(text)).collect();
+    if new.is_empty() {
+        return new;
+    }
+    let area = |node: &NodeId| scene.visible_part(*node);
+    let texts: Vec<Area> = before.iter().filter_map(area).collect();
+    let is_free = |picture: &Area| !texts.iter().any(|text| meet(text, picture));
+    let layers: Vec<NodeId> = scene.open_layers().collect();
+    let all = inside(scene, scene.root(), &layers).into_iter();
+    let others = all.filter(|node| scene.is_placed(*node) && !is_clear(scene, *node));
+    let others = others.filter_map(|node| {
+        let area = area(&node)?;
+        let counts = match scene.kind(node)? {
+            NodeKind::TextInput => true,
+            NodeKind::Image | NodeKind::Canvas => {
+                around(scene, node).any(|outer| outer == pointed) && is_free(&area)
+            }
+            _ => false,
+        };
+        counts.then_some(area)
+    });
+    let under: Vec<Area> = texts.iter().copied().chain(others).collect();
+    let covers =
+        |text: &NodeId| area(text).is_some_and(|area| under.iter().any(|other| meet(&area, other)));
+    new.into_iter()
+        .filter(|text| !around(scene, *text).any(|outer| is_message(scene, outer)))
+        .filter(covers)
+        .collect()
+}
+
+/// Whether a view is read out when it changes.
+fn is_message(scene: &Scene, node: NodeId) -> bool {
+    let is_live = match scene.prop(node, PropId::Live) {
+        Value::Enum(live) => live != Live::Off as u8,
+        _ => false,
+    };
+    is_live || matches!(role(scene, node), Role::Alert | Role::Status)
 }
 
 fn open(session: &mut Session) -> Vec<NodeId> {
@@ -233,11 +344,7 @@ fn place_in(scene: &Scene, layer: NodeId) -> Option<Point> {
 /// Whether there has to be a way to close it: it covers something, and doesn't say what is wrong with something that was entered.
 fn has_to_close(scene: &Scene, layers: &[NodeId]) -> bool {
     let mut parts = layers.iter().flat_map(|layer| inside(scene, *layer, &[]));
-    let is_said = |node: NodeId| match scene.prop(node, PropId::Live) {
-        Value::Enum(live) => live != Live::Off as u8,
-        _ => false,
-    };
-    if parts.any(|node| is_said(node) || matches!(role(scene, node), Role::Alert | Role::Status)) {
+    if parts.any(|node| is_message(scene, node)) {
         return false;
     }
     // The layer itself is larger by the distance to what it belongs to.

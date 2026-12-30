@@ -498,6 +498,72 @@ fn what_appears_at_the_pointer_stays_until_escape() {
     none(&once);
 }
 
+/// The same for texts that aren't in a layer.
+#[test]
+fn texts_over_others_at_the_pointer_close_with_escape() {
+    let card = |shown: &str| {
+        let views = format!(
+            "  state over = false
+  Column(gap: 8px, pad: 40px, align: .start) {{
+    Box(on hover(inside) => over = inside) {{
+      Text(\"Pears\")
+      {shown}
+    }}
+    Text(\"Apples\")
+  }}"
+        );
+        findings("1.4.13", &views)
+    };
+    let bubble = "Box(background: color.surface, pad: 8px) { Text(\"Green ones\") }";
+    let found = card(&format!("if over {{ Box(offset_y: 24px) {{ {bubble} }} }}"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("isn't closed by Escape"), "{found:?}");
+    none(&card(&format!(
+        "Layer(anchor: .below, hover_only: true) {{ {bubble} }}"
+    )));
+    // Beside the others it hides nothing, and what is read out is a message.
+    none(&card("if over { Text(\"Green ones\", offset_x: 80px) }"));
+    none(&card(&format!(
+        "if over {{ Box(offset_y: 24px, live: .polite) {{ {bubble} }} }}"
+    )));
+    // A picture behind everything isn't what they are about.
+    none(&findings(
+        "1.4.13",
+        "  state over = false
+  Box {
+    Marks(width: 400px, height: 300px)
+    Row(gap: 8px, pad: 40px, on hover(inside) => over = inside) {
+      Text(\"Pears\")
+      if over { Text(\"Green ones\") }
+    }
+  }
+}
+draw Marks {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.fill) }",
+    ));
+}
+
+#[test]
+fn the_panel_of_a_chart_closes_with_escape() {
+    let chart = "  Column(pad: 20px) {
+    Chart(label: \"Visitors\", names: [\"Monday\", \"Tuesday\"], series: [Series(\"Visitors\", [120.0, 180.0])])
+  }";
+    none(&findings("1.4.13", chart));
+    // As it was: a panel in the chart, which only the pointer can close by leaving.
+    let own = "  state over = false
+  Column(pad: 20px) {
+    Box(width: 200px, height: 100px, on hover(inside) => over = inside) {
+      Marks(width: .fill, height: .fill)
+      if over { Box(background: color.surface) { Text(\"Tuesday: 180\") } }
+    }
+  }
+}
+draw Marks {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.fill) }";
+    let found = findings("1.4.13", own);
+    assert!(found[0].contains("isn't closed by Escape"), "{found:?}");
+}
+
 /// Phones make text larger and stay as narrow as they are. A window of a computer can be wider.
 #[test]
 fn large_text_in_a_narrow_window() {
