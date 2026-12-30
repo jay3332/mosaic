@@ -418,6 +418,12 @@ impl<'p> Gen<'p> {
                 self.hears(Listener::Outside);
             }
         }
+        // Nobody gets into a tooltip, and nothing is in front of it.
+        let is_tooltip =
+            Self::is_hint(style) && constant(style, PropId::Hidden).and_then(boolean) == Some(true);
+        if !is_tooltip || has(style, PropId::Z) {
+            self.uses(Of::STACK);
+        }
         // A tooltip takes no keys, and no press beside it does anything to it.
         if is_modal != Some(false) && has(style, PropId::Modal) {
             self.uses(Of::MODAL);

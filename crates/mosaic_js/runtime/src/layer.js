@@ -27,29 +27,31 @@ export const placeAll = () => {
  * removed together with it.
  */
 export const openLayer = (o, el, at, shown, hidden) => {
-  let back;
+  let back;                                                                                       //?STACK
   el._layer = at;
   at._point = pointed._at;                                      //?POINTER
   now._first.push([0, () => {
     if (!el.isConnected) return;
-    back = document.activeElement;
+    back = document.activeElement;                                                                //?STACK
     // Layers inside of it were ready before it, and are in front of it.
-    const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];
-    [el, ...inside].forEach((n, i) => { n._layer._nr = numbers[i] });
+    const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];   //?STACK
+    [el, ...inside].forEach((n, i) => { n._layer._nr = numbers[i] });                             //?STACK
     layers.push(el);
-    orderLayers();
+    orderLayers();                                                                                //?STACK
+    if (!at._shown) el.showPopover();
     shown?.();
     placeLayer(el);
     (placing._sizes ||= new ResizeObserver(placeLayers)).observe(el);
     if (!placing._runs) placeAll();
   }]);
   undo(o, () => {
-    const i = layers.indexOf(el), focus = document.activeElement;
+    const focus = document.activeElement;                                                         //?STACK
+    const i = layers.indexOf(el);
     if (i < 0) return;
     layers.splice(i, 1);
     placing._sizes.unobserve(el);
     hidden?.();
-    if (back?.isConnected && (el.contains(focus) || focus === document.body)) back.focus({ preventScroll: true });
+    if (back?.isConnected && (el.contains(focus) || focus === document.body)) back.focus({ preventScroll: true });   //?STACK
   });
 };
 /**
@@ -70,7 +72,9 @@ export const orderLayers = changed => {
   late.forEach(el => {
     nodes(el).forEach(n => n.showPopover());
     // The browser moves the focus into a dialog each time. Only the first time is meant, and not behind another one.
-    if (!el._layer._shown && !isBehind(document.activeElement)) focus = document.activeElement;
+    let isMeant = !el._layer._shown;
+    isMeant &&= !isBehind(document.activeElement);                                                //?MODAL
+    if (isMeant) focus = document.activeElement;
     el._layer._shown = true;
   });
   if (!placing._moves) return;

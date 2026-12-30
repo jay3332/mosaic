@@ -33,13 +33,13 @@ export const setFocused = (target, isGone) => {
 };
 /** Tab also goes to links in something that is disabled. */
 export const onFocusIn = e => {
-  if (placing._moves) return;                                                                                         //?LAYER
+  if (placing._moves) return;                                                                                         //?STACK
   if (isBehind(e.target)) return;                                                                                     //?MODAL
   isDisabled(e.target) ? e.target.blur() : setFocused(e.target);
 };
 /** When the window loses the keyboard, the view keeps it. */
 export const onFocusOut = e => {
-  if (placing._moves) return;                                                                                       //?LAYER
+  if (placing._moves) return;                                                                                       //?STACK
   // In a turn, it is because the view was removed.
   if (!e.relatedTarget && document.activeElement !== e.target) setFocused(undefined, now._busy);
 };
@@ -195,7 +195,7 @@ export const checkKeys = () => {
 export const onKeyUp = e => releaseKeys(h => h._at === (e.code || e.key) || e.key === 'Meta' && isApple());
 /** `focusin` and `focusout`. On the way from one view to another, nothing has the focus for a moment. */
 export const onKeysMoved = e => {
-  if (placing._moves) return;                                                                                         //?LAYER
+  if (placing._moves) return;                                                                                         //?STACK
   if (e.type === 'focusin' || !e.relatedTarget) checkKeys();
 };
 /** `blur` of the window: another one hears of what happens to the keys now. */

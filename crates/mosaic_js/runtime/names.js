@@ -46,6 +46,7 @@ export const parts = {
   SHARED: '`shared`',
   SHOW: 'ENTER, SHARED or LAYER',
   LAYER: '`Layer`',
+  STACK: 'layers other than tooltips, which have an order and can have the focus',
   MODAL: 'layers that are `modal`, or can be',
   DISMISS: 'layers with `dismiss`, or MODAL, which take keys and hear of presses beside them',
   POINTER: '`Layer(anchor: .pointer)`, or an `anchor` that is computed',

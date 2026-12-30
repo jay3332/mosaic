@@ -253,6 +253,10 @@ impl<'p> Gen<'p> {
                 self.hears(Listener::Chosen);
             }
         }
+        // The focus is away for a moment when something is picked up.
+        if self.runtime.parts.has(Of::LAYER) && self.runtime.parts.has(Of::CARRY) {
+            self.uses(Of::STACK);
+        }
         let mut out = Vec::new();
         let found: Vec<Listener> = self.views.listeners.iter().copied().collect();
         for listener in &found {

@@ -376,6 +376,36 @@ fn layers_that_take_nothing() {
     }
 }
 
+/// Tooltips come one after the other, and nobody gets into one. All other layers have an order, and give back the focus.
+#[test]
+fn layers_with_an_order() {
+    for (view, is_there) in [
+        ("IconButton(.x, label: \"a\", on click => n += 1)", false),
+        (
+            "Box(size: 10px) { Layer(hover_only: true, hidden: true) { Text(\"b\") } }",
+            false,
+        ),
+        (
+            "Box(size: 10px) { Layer(hover_only: true) { Text(\"b\") } }",
+            true,
+        ),
+        (
+            "Box(size: 10px) { Layer(hover_only: true, hidden: true, z: 1) { Text(\"b\") } }",
+            true,
+        ),
+        ("if n > 0 { Layer(anchor: .below) { Text(\"b\") } }", true),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Button(\"a\", on click => n += 1)\n {view}\n }} }}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "openLayer"), "{view}");
+        assert_eq!(has(&output, "orderLayers"), is_there, "{view}");
+        let script = output.text("app.js").expect("a script");
+        assert_eq!(script.contains("back.focus("), is_there, "{view}");
+    }
+}
+
 /// Views of a program, whether its script has a say in links, and whether it follows some of them itself.
 const LINKS: &[(&str, bool, bool, &str)] = &[
     (

@@ -78,7 +78,7 @@ const USES: &[Use] = {
         Use {
             name: "layers",
             word: "`Layer`",
-            parts: &[LAYER, MODAL, DISMISS, POINTER],
+            parts: &[LAYER, STACK, MODAL, DISMISS, POINTER],
             modules: &["layer"],
             ..NO_USE
         },
