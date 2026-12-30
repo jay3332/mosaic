@@ -469,7 +469,9 @@ pub(crate) fn came(number: u32, made: Made) {
         };
         for scene in rt.windows.iter_mut().filter_map(|window| window.scene()) {
             match &picture {
-                Some(picture) => scene.set_image(ImageRef(number), Some(picture.clone())),
+                Some(picture) => {
+                    scene.set_image(ImageRef(number), Some(picture.clone()));
+                }
                 None => scene.no_image(ImageRef(number)),
             }
         }
@@ -480,7 +482,17 @@ pub(crate) fn came(number: u32, made: Made) {
 #[cfg(any(feature = "picture", feature = "camera"))]
 pub(crate) fn frame_is_there(line: i32, film: &'static Film) {
     arrive(Arrival::Frame(line, film));
+    #[cfg(feature = "terminal")]
+    if IS_SLOW.load(std::sync::atomic::Ordering::Relaxed) {
+        // The thread that makes them leaves out those that are late by then.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
+
+/// Whether ten pictures in a second are enough, as in a terminal, which gets each as text.
+#[cfg(all(feature = "terminal", any(feature = "picture", feature = "camera")))]
+pub(crate) static IS_SLOW: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// A picture that stays the same for the program while what it shows changes. The camera has the number 0.
 #[cfg(any(feature = "picture", feature = "camera"))]

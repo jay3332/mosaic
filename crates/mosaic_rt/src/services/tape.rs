@@ -201,7 +201,10 @@ mod heard {
             Some(films) => {
                 // SAFETY: it is the function below.
                 unsafe { films() };
-                WITH_FILMS.get().map_or(deck, |more| more(deck))
+                match WITH_FILMS.get() {
+                    Some(more) => more(deck),
+                    None => deck,
+                }
             }
             None => deck,
         };

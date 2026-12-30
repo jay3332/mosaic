@@ -160,3 +160,5 @@ component Page {
     Video(film, label: "Six", muted: false)
   }
 }
+>> syntax.missing_type 4:12 `silent`: a property needs its type: `silent: T`
+>>   fix (likely): add `: bool`: 4:18 `` -> `: bool`
