@@ -29,7 +29,11 @@ export const play = (el, from, to, m, options) => {
 export const partIn = name => /color|background|shadow/i.test(name) ? 2 : /opacity|filter/i.test(name) ? 3 : /^(translate|transform|scale|rotate)$/.test(name) ? 0 : 1;
 /** The same with an animation for each part that has a motion of its own. */
 export const playParts = (el, from, to, m, options) => {
-  if (!m._parts) return [play(el, from, to, m, options)];
+  if (m._parts) return playEach(el, from, to, m, options);      //?MOTIONS
+  return [play(el, from, to, m, options)];
+};
+/** For one that has `_parts`. */
+export const playEach = (el, from, to, m, options) => {
   const only = (look, i) => Object.fromEntries(Object.entries(look).filter(([name]) => partIn(name) === i));
   return m._parts.map((part, i) => [only(from, i), only(to, i), part]).filter(([a, b]) => Object.keys({ ...a, ...b })[0]).map(([a, b, part]) => play(el, a, b, part, options));
 };
@@ -50,9 +54,13 @@ export const collapsed = el => {
 /** The look and, with `size`, the size that a view has now, which an animation can start from. */
 export const lookNow = (el, size) => {
   const { opacity, transform, width, height } = getComputedStyle(el);
-  return { opacity, transform, ...size && { width, height, minWidth: '0px', minHeight: '0px', overflow: 'clip' } };
+  if (size) return { opacity, transform, width, height, minWidth: '0px', minHeight: '0px', overflow: 'clip' }; //?COLLAPSE
+  return { opacity, transform };
 };
-export const lookOf = (el, t) => t._collapse ? { ...t._look, ...collapsed(el) } : t._look;
+export const lookOf = (el, t) => {
+  if (t._collapse) return { ...t._look, ...collapsed(el) };     //?COLLAPSE
+  return t._look;
+};
 
 /** `_nodes`: what was added since the last frame, or `undefined` when nothing waits for the next one. */
 export const fresh = { _nodes: undefined, _frame: undefined };
@@ -175,7 +183,7 @@ export const leave = b => {
     el.inert = el._leaves = true;
     freshNodes();
     // It keeps its place among the others if it collapses, or else its place on the screen.
-    if (el._exit?._collapse) el.style.flexShrink = 0;
+    if (el._exit?._collapse) el.style.flexShrink = 0;           //?COLLAPSE
     if (!el._exit?._collapse && !el._layer) {                   //?STAGE
       el.classList.add('leaves');                               //?STAGE
       for (const name in at._box) el.style.setProperty(name, at._box[name], 'important'); //?STAGE
@@ -202,8 +210,10 @@ export const playNow = () => {
   entering.forEach((old, el) => {
     if (!el.isConnected) return;
     const t = el._enter, look = old?.isConnected && lookNow(old, t._collapse || old._exit?._collapse);
+    let end = {};
+    if (t._collapse || look?.height) end = lookNow(el, true);   //?COLLAPSE
     // One that was going away disappears, and the new one goes on from there.
-    if (look || isNear(el.getBoundingClientRect(), t._collapse)) comes.push([el, look || lookOf(el, t), t._collapse || look?.height ? lookNow(el, true) : {}, t._motion, { fill: 'backwards' }]);
+    if (look || isNear(el.getBoundingClientRect(), t._collapse)) comes.push([el, look || lookOf(el, t), end, t._motion, { fill: 'backwards' }]);
   });
   const goes = leaving.splice(0).map(([el, nodes, over]) => {   //?EXIT
     const size = el._exit?._collapse;                           //?EXIT

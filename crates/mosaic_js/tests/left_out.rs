@@ -434,6 +434,34 @@ component Popup {{ Layer(anchor: .below) {{ Text(\"b\") }} }}"
     }
 }
 
+/// What becomes smaller as it goes, and what has a motion for each part, is known from the transition, unless it is computed.
+#[test]
+fn how_views_go_away() {
+    for (exit, collapses, has_parts) in [
+        (".fade", false, false),
+        (
+            "Transition(opacity: 0%, motion: linear(200ms))",
+            false,
+            false,
+        ),
+        ("Transition(opacity: 0%, collapse: true)", true, false),
+        (
+            "Transition(opacity: 0%, motion: Motions(linear(200ms), opacity: linear(100ms)))",
+            false,
+            true,
+        ),
+        ("if n > 5 { .fade } else { .expand }", true, true),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Button(\"a\", on click => n += 1)\n if n > 0 {{ Text(\"b\", exit: {exit}) }}\n }} }}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "leave"), "{exit}");
+        assert_eq!(has(&output, "collapsed"), collapses, "{exit}");
+        assert_eq!(has(&output, "playEach"), has_parts, "{exit}");
+    }
+}
+
 /// Views of a program, whether its script has a say in links, and whether it follows some of them itself.
 const LINKS: &[(&str, bool, bool, &str)] = &[
     (

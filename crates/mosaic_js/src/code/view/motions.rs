@@ -290,6 +290,14 @@ impl<'p> Gen<'p> {
         if let Some(var) = self.views.scripts.get(text) {
             return (*var).into();
         }
+        if name != "_motion" {
+            if text.contains("_collapse:true") {
+                self.uses(Of::COLLAPSE);
+            }
+            if text.contains("_parts:[") {
+                self.uses(Of::MOTIONS);
+            }
+        }
         let var = self.var(name.trim_start_matches('_'));
         self.views.scripts.insert(text.to_owned(), var);
         let mut e = read::own_expression(text, &mut self.script.vars)
