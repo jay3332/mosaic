@@ -104,7 +104,9 @@ impl Gen {
                 }
             }
             calls.push(format!("{name}()"));
-            given.extend((scene.given.into_iter()).map(|(name, made)| Action::Given(name, made.into())));
+            given.extend(
+                (scene.given.into_iter()).map(|(name, made)| Action::Given(name, made.into())),
+            );
             steps.extend(scene.steps.into_iter().map(|step| Action::Raw(step.into())));
         }
         (items, calls, steps, given)
@@ -311,7 +313,11 @@ impl Gen {
         let mut steps = self.places(&ids);
         steps.push(self.sizes());
         steps.extend(self.places(&ids));
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// What depends on `self.width`: branches, a watch, a computed value and a rule.
@@ -341,7 +347,11 @@ impl Gen {
             steps.push(self.sizes());
             steps.extend(places.clone());
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Themes in themes, templates that use others, and rules.
@@ -390,7 +400,11 @@ impl Gen {
         steps.extend(self.places(&ids));
         steps.push(format!("view.find(.switch, \"{id}\").click()"));
         steps.extend(self.places(&ids));
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Items that come, go and move, with motion.
@@ -448,7 +462,11 @@ impl Gen {
                 self.rng.pick(&[0, 16, 50, 1000, 5000])
             ));
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Something in front of the rest, that closes.
@@ -515,7 +533,11 @@ impl Gen {
                 "print(\"{id} ${{view.has(.button, \"{inner}\")}}\")"
             ));
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Stops of the Tab key, in groups and out of them.
@@ -575,7 +597,11 @@ impl Gen {
                 }
             });
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Handlers for keys, from the inside out.
@@ -614,7 +640,11 @@ impl Gen {
             });
             steps.push(format!("print(view.by_id(\"{count}\").text)"));
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Texts and pictures from the clipboard, for a field whose program knows its selection and for the views around it.
@@ -660,7 +690,11 @@ impl Gen {
             });
         }
         steps.push(format!("print(view.find(.text_field, \"{field}\").value)"));
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Keys that stay down, while the view that used one loses the focus, is disabled or goes away.
@@ -705,7 +739,11 @@ impl Gen {
             });
         }
         steps.extend(down.iter().map(|key| format!("view.release({key})")));
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Commands with the same keys in several places, some of them off or not there, beside a field that stores what was typed first.
@@ -755,7 +793,11 @@ impl Gen {
             });
             steps.push(format!("print(view.by_id(\"{count}\").text)"));
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Files and texts from other programs, for views in views that don't always take them.
@@ -803,7 +845,11 @@ impl Gen {
             });
             steps.push(format!("print(view.by_id(\"{count}_text\").text)"));
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// The wheel over a view that perhaps listens to it, in a gesture or by itself, and is disabled now and then. A list around it moves if nobody
@@ -863,7 +909,11 @@ impl Gen {
                 format!("view.by_id(\"{inner}{end}\").scroll(by: Point({x}px, {y}px))")
             });
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// A gesture with phases, that claims presses or not.
@@ -917,7 +967,11 @@ impl Gen {
                 format!("view.by_id(\"{id}\").drag(by: Point({x}px, {y}px))")
             });
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// A list that is scrolled, perhaps lazy. How many items a lazy list makes is left open, so
@@ -951,7 +1005,11 @@ impl Gen {
                 }
             });
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// A list that a finger pulls down beyond its start, perhaps again before it has gone back. What is new in it is seen while the finger still
@@ -989,7 +1047,11 @@ impl Gen {
                 }
             });
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// `drag`, `hover` and the `pointer_` events of views in views, with buttons that are disabled
@@ -1050,7 +1112,11 @@ impl Gen {
                 ),
             });
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Two lists whose items go from one to the other and back, by the mouse and by keys. The first item can perhaps not be carried.
@@ -1126,7 +1192,11 @@ impl Gen {
             }
             steps.push(format!("print(view.by_id(\"{said}\").text)"));
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 
     /// Text in parts, and what assistive technology is told.
@@ -1158,6 +1228,10 @@ impl Gen {
             ));
             steps.push("print(view.spoken.join(\" | \"))".to_string());
         }
-        Scene { items, steps, ..Scene::default() }
+        Scene {
+            items,
+            steps,
+            ..Scene::default()
+        }
     }
 }

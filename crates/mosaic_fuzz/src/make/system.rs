@@ -44,7 +44,7 @@ impl Gen {
         // Two calls at the same time, or one after the other.
         let both = match self.chance(50) {
             true => format!(
-                "let (a, b) = await together(() => secrets.get(\"{key}\"), () => secrets.get(\"other\"))\n        \
+                "let (a, b) = await (secrets.get(\"{key}\"), secrets.get(\"other\"))\n        \
                  print(\"{same} ${{said(a)}} ${{said(b)}}\")"
             ),
             false => format!(
@@ -104,7 +104,8 @@ impl Gen {
             "view.show()".into(),
             "print(view.text)".into(),
         ]);
-        let after = format!("if view.has(.button, \"{off}\") {{ print(view.by_id(\"{heard}\").text) }}");
+        let after =
+            format!("if view.has(.button, \"{off}\") {{ print(view.by_id(\"{heard}\").text) }}");
         let mut steps = self.steps(5, 14, &all, &after);
         // What comes after this scene wants to see something.
         steps.push("view.show()".into());
@@ -119,7 +120,16 @@ impl Gen {
     /// What is done with a gamepad, whose stand-in is called `gamepad`.
     fn pad_steps(&mut self) -> Vec<String> {
         const BUTTONS: &[&str] = &[
-            ".south", ".east", ".up", ".down", ".left", ".right", ".left_shoulder", ".right_shoulder", ".left_trigger", ".menu",
+            ".south",
+            ".east",
+            ".up",
+            ".down",
+            ".left",
+            ".right",
+            ".left_shoulder",
+            ".right_shoulder",
+            ".left_trigger",
+            ".menu",
         ];
         let kind = self.one_of(&[".xbox", ".playstation", ".nintendo", ".other"]);
         let (a, b) = (self.one_of(BUTTONS), self.one_of(BUTTONS));
@@ -136,7 +146,10 @@ impl Gen {
             format!("print(\"pad ${{gamepad.connect(\"Pad {pad}\", kind: {kind})}}\")"),
             format!("gamepad.disconnect({pad})"),
             format!("gamepad.rumble(strong: 0.{pad})"),
-            format!("gamepad.fail({})", self.one_of(&[".refused", ".unsupported"])),
+            format!(
+                "gamepad.fail({})",
+                self.one_of(&[".refused", ".unsupported"])
+            ),
         ]
     }
 
@@ -146,7 +159,9 @@ impl Gen {
         let modal = self.chance(50);
         let used = self.one_of(&[".right", ".left", ".enter"]);
         let button = |label: &str| {
-            format!("Button(on click => print(\"{label}\"), on focus => print(\"{label} focus\")) {{ \"{label}\" }}")
+            format!(
+                "Button(on click => print(\"{label}\"), on focus => print(\"{label} focus\")) {{ \"{label}\" }}"
+            )
         };
         let items = vec![format!(
             "component {name} {{\n  consume gamepad\n  state {open} = false\n  mount {{ await gamepad.as_keys() }}\n  Column(gap: space.sm) {{\n    \
@@ -159,7 +174,9 @@ impl Gen {
             button(&inside),
         )];
         let mut all = self.pad_steps();
-        for key in [".down", ".down", ".up", ".left", ".right", ".south", ".south", ".east"] {
+        for key in [
+            ".down", ".down", ".up", ".left", ".right", ".south", ".south", ".east",
+        ] {
             all.push(format!("gamepad.press({key})"));
         }
         all.push("clock.advance(450ms)".into());
@@ -203,7 +220,10 @@ impl Gen {
         steps.push("print(speech.said.join(\" | \"))".into());
         let given = match self.rng.below(6) {
             0 => "TestSpeech()".to_owned(),
-            1 => format!("TestSpeech(fails: {})", self.one_of(&[".refused", ".no_voice", ".unsupported"])),
+            1 => format!(
+                "TestSpeech(fails: {})",
+                self.one_of(&[".refused", ".no_voice", ".unsupported"])
+            ),
             _ => "TestSpeech(waits: true)".to_owned(),
         };
         Scene {
@@ -239,7 +259,10 @@ impl Gen {
         let why = self.one_of(&[".refused", ".unsupported", ".unavailable", ".unavailable"]);
         all.extend([
             format!("location.move({}.5, -2.25)", self.rng.below(80)),
-            format!("location.move(1.5, {}.0, accuracy: 3.0)", self.rng.below(80)),
+            format!(
+                "location.move(1.5, {}.0, accuracy: 3.0)",
+                self.rng.below(80)
+            ),
             format!("location.fail({why})"),
             "clock.advance(5s)".into(),
             "clock.advance(31s)".into(),
@@ -307,11 +330,15 @@ impl Gen {
         let [a, b, c] = [(); 3].map(|()| *self.rng.pick(&letters));
         let group = self.one_of(&["", ", group: \"x\""]);
         let settings = match self.chance(50) {
-            true => format!(", settings: Command(\"{four}\", keys: Shortcut(\",\"), run: () => print(\"{four}\"))"),
+            true => format!(
+                ", settings: Command(\"{four}\", keys: Shortcut(\",\"), run: () => print(\"{four}\"))"
+            ),
             false => String::new(),
         };
         let more = match self.chance(60) {
-            true => format!(", menus: [BarMenu(\"{inner}\", [Command(\"{three} ${count}\", keys: Shortcut(\"{c}\"), run: () => print(\"{three}\"))])]"),
+            true => format!(
+                ", menus: [BarMenu(\"{inner}\", [Command(\"{three} ${count}\", keys: Shortcut(\"{c}\"), run: () => print(\"{three}\"))])]"
+            ),
             false => String::new(),
         };
         let items = vec![format!(
@@ -323,15 +350,31 @@ impl Gen {
              Text(\"${count} ${off} ${field}\", id: \"{count}\")\n  }}\n}}"
         )];
         let mut all = Vec::new();
-        for label in [&first, &first, &second, &inner, &one, &two, &format!("{second} it"), &four] {
+        for label in [
+            &first,
+            &first,
+            &second,
+            &inner,
+            &one,
+            &two,
+            &format!("{second} it"),
+            &four,
+        ] {
             for does in ["click", "hover"] {
                 all.push(format!(
                     "if view.has(.menu_item, \"{label}\") && !view.find(.menu_item, \"{label}\").disabled {{ view.find(.menu_item, \"{label}\").{does}() }}"
                 ));
             }
         }
-        for key in [".down", ".down", ".up", ".left", ".right", ".right", ".enter", ".escape", ".home", ".end", ".tab"] {
+        for key in [
+            ".down", ".down", ".up", ".left", ".right", ".right", ".enter", ".escape", ".home",
+            ".end", ".tab",
+        ] {
             all.push(format!("view.press({key})"));
+        }
+        // On a page, this key is for the menus of the browser.
+        if self.set.measures {
+            all.push("view.press(.f10)".into());
         }
         for letter in [a, b, c, ","] {
             all.push(format!("view.shortcut(\"{letter}\")"));
@@ -374,7 +417,9 @@ impl Gen {
         let mut all: Vec<String> = [&full, &full, &say, &on, &on]
             .map(|label| format!("view.find(.button, \"{label}\").click()"))
             .into();
-        all.push(format!("if view.text.contains(\"{on}\") {{ view.hide()\nview.show() }}"));
+        all.push(format!(
+            "if view.text.contains(\"{on}\") {{ view.hide()\nview.show() }}"
+        ));
         // Without the question, nothing would be there for the next steps.
         let mut steps = self.steps(4, 10, &all, &format!("print(view.by_id(\"{asks}\").text)"));
         steps.push("print(view.announced.join(\" | \"))".into());

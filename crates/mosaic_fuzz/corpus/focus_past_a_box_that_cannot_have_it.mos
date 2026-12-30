@@ -30,3 +30,14 @@ test "cell" {
     print("${key.name} ${place(view)}")
   }
 }
+
+// prints "in"
+// prints "tab cell"
+// prints "enter cell Edit"
+// prints "f2 cell Edit"
+// prints "out"
+// prints "tab other"
+// prints "f2 "
+// prints "in"
+// prints "tab cell Edit"
+// ends
