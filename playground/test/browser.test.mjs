@@ -27,7 +27,8 @@ before(async () => {
     else answer.writeHead(404).end();
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  browser = await chromium.launch();
+  // The last test opens the module outside of a worker, which Chromium allows only up to 8 MB. The playground itself always has a worker.
+  browser = await chromium.launch({ args: ['--enable-features=WebAssemblyUnlimitedSyncCompilation'] });
   page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
 });
