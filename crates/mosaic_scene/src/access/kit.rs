@@ -353,6 +353,7 @@ impl Scene {
         self.access.now = old.now;
         self.access.later = old.later;
         self.access.voices = old.voices;
+        self.access.uikit = old.uikit;
         let root = self.root();
         let update = self.access_update().unwrap_or(AccessUpdate {
             changed: Vec::new(),
