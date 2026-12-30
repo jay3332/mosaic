@@ -202,8 +202,11 @@ impl Person<'_> {
                 other => return Err(other),
             }
             if frame.next.is_none_or(|next| next > self.now) {
-                // As in a test: works in the background arrive when nothing else is left. How much time they get in a window depends on the machine.
-                if !self.rt.finish_work() {
+                // As in a test: works in the background arrive when nothing else is left, also what the system has done. How much time they get in a
+                // window depends on the machine.
+                if let Some((id, answer)) = self.rt.platform().finished() {
+                    self.rt.finished(id, answer);
+                } else if !self.rt.finish_work() {
                     break;
                 }
                 frames = 0;
