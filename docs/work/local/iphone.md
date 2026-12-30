@@ -1,7 +1,7 @@
 # What a test on iPhone and iPad found
 
 Status: working
-Updated: Wed Dec 30 05:19:23 UTC 2026
+Updated: Wed Dec 30 05:39:35 UTC 2026
 Paths: crates/mosaic_shell/src/apple, crates/mosaic_scene/src/access, the setting `text_scale` of an `app` in all crates that know settings, std/ui/fields.mos, std/ui/pickers.mos, examples
 
 The report of the test is [ios-simulator-2026-12-29.md](../findings/ios-simulator-2026-12-29.md). Each finding was looked up in the code before anything was changed. There was no Mac for this work: what is said about UIKit comes from the source of `accesskit_ios` 0.3.0 and our shell, which compiles for `aarch64-apple-ios` with and without `accessibility`. Nothing of it has run on an iPhone or in a simulator yet.
@@ -41,7 +41,9 @@ The report also says that a `Slider` needs `float`. It takes an `int`, a `px` an
 
 ## 3. A text field that UIKit knows to be edited
 
-`accesskit_ios` shows a field as having the keyboard only after the shell has named the view that gets the text, with `set_text_input_view`. Our shell never did. Now it does when that view gets or loses the keys. The view is one point large, because assistive technology passes over views without a size, uses the text positions of the library, and says dots for a password. Whether `typeText` works with it has to be tried.
+`accesskit_ios` shows a field as having the keyboard only after the shell has named the view that gets the text, with `set_text_input_view`. Our shell never did. Now it does when that view gets or loses the keys. The view is one point large, because assistive technology passes over views without a size, uses the text positions of the library, and says dots for a password.
+
+That wasn't enough: in the simulators of the iPhone and the iPad, `typeText` refused with "Neither element nor any descendant has keyboard focus". So the test asks for the right thing, and the program was wrong. The library takes the first tree by itself when the system asks for it, and our window learned which item has the focus only from later changes. A program that changed nothing after that never named the view. Now the first tree tells it, too.
 
 That the keyboard was outside of the screen isn't a mistake of ours, as far as can be said without a Mac: the simulator with a window takes the keyboard of the Mac for one that is connected, and iOS shows none then. Without a window, and on two other devices, it was there.
 
@@ -101,8 +103,8 @@ After the merge with the shared branch, `cargo check --workspace --tests` has no
 
 ## Open
 
-- **Don't merge this branch now.** It holds code for one look at the simulator: `apple/ios/look.rs` with its call in `window.rs`, `testDiagnose` in `Tests.swift`, and a part of `ios.sh` that ends with success before the real tests run. All of it goes away again.
-- `testTyping` fails on the iPhone simulator: the keyboard is up and the field is found, but `hasKeyboardFocus` never becomes true. The cause isn't known yet. The look compares our field with a `UITextField` and with three changes to what our field says, and tries `typeText` on each. It compiles for iOS and hasn't run.
+- `testTyping` has to pass on the simulators with the repair of section 3. It compiles for iOS and hasn't run there. If the field still doesn't have the keyboard, the next question is what `accesskit_ios` says for a field whose view is known.
+- The blank first picture of `sketch`: the job that starts examples on iOS passed, and its log says nothing about it.
 
 
 - Everything on iOS has to be seen on a Mac: `typeText`, traits, frames, a change of the text size, the two pictures of `phone.py`.
