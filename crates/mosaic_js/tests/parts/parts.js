@@ -11,7 +11,7 @@ html { font: italic 40px/3 serif; letter-spacing: 9px; word-spacing: 9px; color:
 m-body, .m, .root, .a, .C { display: none !important }`;
 const page = (style, body) => `<!doctype html><meta charset=utf-8><style>body { margin: 0; background: white; height: 600px } ${style}
 books-review, book-list { display: block; position: absolute; left: 20px; top: 20px; width: 500px } #field { position: absolute; left: 20px; top: 500px }</style><body>${body}<input id=field>
-<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>`;
+<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>${body.includes('<books-radio') ? '<script type=module src=/radio.js></script>' : ''}`;
 const review = '<books-review id=one title=Emma stars=4></books-review>';
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://x'), name = url.pathname.slice(1);
@@ -156,6 +156,22 @@ const checks = {
     await p.waitForFunction(() => one.shadowRoot.querySelector('m-body').dataset.dark === '1');
     await p.emulateMedia({ colorScheme: 'light' }), await p.waitForFunction(() => one.shadowRoot.querySelector('m-body').dataset.dark === '0');
     same(await ground(p), ['0', color]);
+  },
+  /** A sound ends with the element that has it, and begins again only when somebody wants that. */
+  async sound(open) {
+    const p = await open('<books-radio id=one></books-radio>' + review.replace('id=one', 'id=two style="top: 250px"')), button = p.locator('#one :is(button, [role=button])');
+    await p.evaluate(() => {
+      const { play } = HTMLMediaElement.prototype, n = 160000, wave = new DataView(new ArrayBuffer(44 + n)), text = (at, s) => [...s].forEach((c, i) => wave.setUint8(at + i, c.charCodeAt()));
+      HTMLMediaElement.prototype.play = function () { globalThis.tape = this; return play.call(this) };
+      text(0, 'RIFF'), text(8, 'WAVEfmt '), text(36, 'data');
+      for (const [at, v] of [[4, 36 + n], [16, 16], [20, 1 | 1 << 16], [24, 8000], [28, 8000], [32, 1 | 8 << 16], [40, n]]) wave.setUint32(at, v, true);
+      new Uint8Array(wave.buffer, 44).fill(128), one.address = URL.createObjectURL(new Blob([wave], { type: 'audio/wav' })), globalThis.kept = one;
+    });
+    await button.click(), await p.waitForFunction(() => globalThis.tape?.currentTime > 0 && !tape.paused), same(await button.textContent(), 'pause');
+    await p.evaluate(() => { kept.remove() }), await p.waitForFunction(() => tape.paused);
+    same(await p.evaluate(() => [tape.isConnected, two.isConnected]), [false, true]);
+    await p.evaluate(() => { document.body.append(kept) }), await p.waitForFunction(() => /play/.test(kept.shadowRoot.textContent));
+    same(await p.evaluate(() => tape.paused), true), await button.click(), await p.waitForFunction(() => !tape.paused);
   },
   /** An index that comes from outside is looked at. Then the program has stopped, and the page goes on. */
   async stops(open) {

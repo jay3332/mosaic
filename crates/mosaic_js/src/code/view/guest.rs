@@ -1,7 +1,10 @@
 //! Components as elements for pages of others: `define` in `runtime/src/part.js` for each, and what the program does before the first one is there.
 
+use std::collections::HashSet;
+
 use mosaic_base::Span;
-use mosaic_ir::{CellKind, CompId, Ty, TyId};
+use mosaic_ir::visit::{Visitor, read as walk};
+use mosaic_ir::{CellKind, CompId, FuncId, Program, ServiceId, Ty, TyId};
 use mosaic_locale::Locale;
 
 use super::events::Listener;
@@ -81,6 +84,14 @@ pub(crate) const LATER: &[(&str, &[&str])] = &[
         "a page",
         &["ADOPT", "hearLaunches", "run", "runAdopted", "runAgain"],
     ),
+];
+
+/// Services that would go on being heard, or listening, without anything that can stop them, and what puts them to rest.
+const RESTS: &[(&str, &str)] = &[
+    ("player", "restTapes"),
+    ("sounds", "restSounds"),
+    ("microphone", "restMicrophone"),
+    ("camera", "restCamera"),
 ];
 
 impl Gen<'_> {
@@ -196,13 +207,23 @@ impl Gen<'_> {
             props.push(ours(about));
         }
         let events = element.events.iter().map(|name| js::Expr::str(name));
-        vec![
+        let mut args = vec![
             js::Expr::str(&element.tag),
             make.into(),
             js::Func::arrow(Vec::new(), body).into(),
             js::Expr::Array(props),
             js::Expr::Array(events.collect()),
-        ]
+        ];
+        let used = services_in(program, comp);
+        let rests = RESTS.iter().filter(|(service, _)| {
+            let service = program.library_service(service);
+            service.is_some_and(|(id, _)| used.contains(&id))
+        });
+        let rests: Vec<_> = rests.map(|(_, name)| self.of_runtime(*name)).collect();
+        if !rests.is_empty() {
+            args.push(js::Expr::Array(rests));
+        }
+        args
     }
 
     /// What makes a value of a property from one of the page, and the other way around if it isn't the same.
@@ -277,6 +298,53 @@ impl Gen<'_> {
                     at,
                 }));
             }
+        }
+    }
+}
+
+/// All services that a component uses, or something in it, or one of these services.
+fn services_in(program: &Program, comp: CompId) -> HashSet<ServiceId> {
+    #[derive(Default)]
+    struct Search {
+        services: HashSet<ServiceId>,
+        comps: HashSet<CompId>,
+        funcs: HashSet<FuncId>,
+        next: Vec<CompId>,
+        next_funcs: Vec<FuncId>,
+        next_services: Vec<ServiceId>,
+    }
+    impl Visitor for Search {
+        fn comp_id(&mut self, id: &CompId, _: Option<&Vec<TyId>>) {
+            if self.comps.insert(*id) {
+                self.next.push(*id);
+            }
+        }
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+            if self.funcs.insert(*id) {
+                self.next_funcs.push(*id);
+            }
+        }
+        fn service_id(&mut self, id: &ServiceId) {
+            if self.services.insert(*id) {
+                self.next_services.push(*id);
+            }
+        }
+    }
+    let mut search = Search::default();
+    search.comp_id(&comp, None);
+    loop {
+        if let Some(id) = search.next.pop() {
+            walk::walk_component(&mut search, &program.comps[id]);
+        } else if let Some(id) = search.next_funcs.pop() {
+            walk::walk_func(&mut search, &program.funcs[id]);
+        } else if let Some(id) = search.next_services.pop() {
+            for (made, comp) in program.comps.iter_enumerated() {
+                if comp.implements.as_ref().is_some_and(|of| of.service == id) {
+                    search.comp_id(&made, None);
+                }
+            }
+        } else {
+            return search.services;
         }
     }
 }
@@ -362,6 +430,7 @@ mod tests {
             "eachLazy",
             "fillLazy",
             "fillScreen",
+            "frameIn",
             "freshNodes",
             "hearLaunches",
             "heardNow",
@@ -369,6 +438,7 @@ mod tests {
             "keepAwake",
             "keyPlace",
             "layText",
+            "leaveHome",
             "locateDevice",
             "lookAround",
             "lookForDevice",
@@ -380,12 +450,15 @@ mod tests {
             "onKeyDown",
             "playNow",
             "pressForPad",
+            "restCamera",
+            "restTapes",
             "sayText",
             "sayTitle",
             "scrollFor",
             "scrollerOf",
             "setAround",
             "setDark",
+            "showTape",
             "startPage",
             "surroundings",
             "typeForPad",

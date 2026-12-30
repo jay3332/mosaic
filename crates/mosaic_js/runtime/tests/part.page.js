@@ -1,7 +1,7 @@
 // Components as elements of a page that somebody else has written, with GUEST.
 import * as m from 'mosaic';
 import { same, test } from './check.js';
-import { frames, pause, until } from './page.js';
+import { frames, pause, until, wave } from './page.js';
 
 const { mark, guests, define, startParts, template, changed, child, gone, start, emit } = m;
 let log = [];
@@ -267,6 +267,33 @@ test('another library with the same name', async () => {
   startParts({ _about: 'books 2.0.0' });
   same(await told(() => reviews()), ["<books-review> is there already, from books 1.0.0, so the one from books 2.0.0 isn't used"]);
   same(customElements.get('books-review') === before, true);
+});
+
+test('nothing is heard, and nobody listens, without a part that has to do with it', async () => {
+  define('books-radio', up => { const o = child(up); o._n = template('<p>Radio</p>')(); return o }, () => [], [], [], [m.restTapes, m.restSounds, m.restMicrophone, m.restCamera]);
+  const el = stage('<books-radio></books-radio><books-radio></books-radio><books-review title="a"></books-review>'), [a, b] = el.children, { mediaSession } = navigator;
+  await input('click', 5, 5);
+  m.loadTape(1, 1, wave(20000), 0, true), m.beginSound(1, wave(20000), 1, 1, 0, 0), m.openMicrophone(1, 60000), m.openCamera(1, true);
+  m.showTape(1, 'a', '', '', undefined, 20000, 0, 1, true, false);
+  const { _e: e, _news: news } = m.tapes.get(1), take = m.hearings.get(1);
+  await until(() => e.currentTime > 0 && m.sounding._playing.get(1)?._source && take._recorder?.state === 'recording' && m.seeing._stream);
+  const streams = [take._stream, m.seeing._stream], areOn = () => streams.map(stream => stream.getTracks().some(track => track.readyState === 'live'));
+  // Another one that has to do with it is still there.
+  a.remove(), await pause(20);
+  same([e.paused, m.sounding._playing.size, mediaSession.playbackState, areOn()], [false, 1, 'playing', [true, true]]);
+  // Only moved.
+  el.prepend(b), await pause(20), same([e.paused, areOn()], [false, [true, true]]);
+  document.head.append(e), b.remove(), await until(() => news.some(one => one.$what === 10));
+  same([e.paused, e.isConnected, m.sounding._playing.size, mediaSession.playbackState, m.hearings.size, areOn()], [true, false, 0, 'none', 0, [false, false]]);
+  same(m.seeing._news.at(-1).$what, 6);
+  // The services go on, and could begin again.
+  m.closeCamera(1), m.runTape(1, true), m.beginSound(2, wave(100), 1, 1, 0, 0), m.openMicrophone(2, 60000), m.openCamera(2, true);
+  m.showTape(1, 'a', '', '', undefined, 20000, 0, 1, true, false);
+  await pause(100);
+  same([e.paused, m.sounding._playing.size, mediaSession.playbackState, m.hearings.get(2)._stream, m.seeing._stream], [true, 0, 'none', undefined, undefined]);
+  m.closeMicrophone(2, false), m.closeCamera(2);
+  el.append(b), m.runTape(1, true), await until(() => !e.paused);
+  m.closeTape(1), el.remove(), await pause(0), taken();
 });
 
 test('nothing stays behind', async () => {

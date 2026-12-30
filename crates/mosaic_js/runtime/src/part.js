@@ -130,6 +130,7 @@ export const appear = p => {
   }
   p._body.dataset.dark = +guests._dark;
   guests._all.add(p);
+  p._of._rests.forEach(rest => rest(false));
   guests._watch?.(p._root);
   for (const [type, f, isFirst] of guests._hears) p._root.addEventListener(type, f, isFirst);
   freshNodes().add(p._body);                                   //?ENTER
@@ -144,6 +145,8 @@ export const vanish = p => {
   top._in.splice(top._in.indexOf(o), 1);
   p._body.textContent = '';
   guests._all.delete(p);
+  // The services go on without it, and nobody could stop what is still heard.
+  for (const rest of p._of._rests) if (![...guests._all].some(other => other._of._rests.includes(rest))) rest(true);
   if (!guests._all.size) listenToPage('removeEventListener');
 };
 /** Gives the component what has changed: all at once when the code of the page has ended, or after the turn in which it runs. */
@@ -198,14 +201,14 @@ export const library = Symbol.for('mosaic.library');
 /**
  * Makes an element of a component. `make(up, values, send)` makes an instance, `usual()` gives the values of properties without one, and `events` are the names of events that
  * browsers send too. A property is `{ _name, _attribute, _kind, _take, _give, _type, _needed }`: its field, its attribute if it has one and how that is read, what checks a value
- * and what makes one for the page, `an \`int\`` for people, and whether it has no default.
+ * and what makes one for the page, `an \`int\`` for people, and whether it has no default. `rests` are `restTapes` and the like, for what it or something in it uses.
  */
-export const define = (tag, make, usual, props, events) => {
+export const define = (tag, make, usual, props, events, rests = []) => {
   // On a server there are no elements.
   if (!globalThis.customElements) return;
   const other = customElements.get(tag);
   if (other) return console.warn(`<${tag}> is there already${other[library] ? `, from ${other[library]}` : ''}, so the one from ${guests._about} isn't used`);
-  const of = { _make: make, _usual: usual, _props: props, _events: events };
+  const of = { _make: make, _usual: usual, _props: props, _events: events, _rests: rests };
   // The class: browsers want to call it with `new`, and look at what it inherits.
   const Part = function () {
     const el = Reflect.construct(HTMLElement, [], Part);
