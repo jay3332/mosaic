@@ -1,6 +1,6 @@
 //! Going on where something isn't known.
 //!
-//! What needs the time stops with [`Stop::Unknown`]. Where that comes out of an expression that only gives a value, as [`Browser::is_quiet`] finds out, the
+//! What needs the time or the size of a text stops with [`Stop::Unknown`]. Where that comes out of an expression that only gives a value, as [`Browser::is_quiet`] finds out, the
 //! expression has a value that isn't known, and the program goes on with it. If it ends up in a node, that is a hole. If a place for blocks depends on it, the
 //! place stays empty with a [`GAP`] before it, and the runtime makes its blocks anew. [`super::room`] says what isn't shown around both.
 
@@ -68,12 +68,14 @@ const REMEMBER: &[&str] = &[
     "keep",
     "lend",
     "localeOf",
+    "makeRuler",
     "ownList",
     "ownMap",
     "ownSet",
     "ownStruct",
     "share",
     "stop",
+    "textSize",
     "turnTime",
 ];
 

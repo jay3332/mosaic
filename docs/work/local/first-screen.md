@@ -1,7 +1,7 @@
 # First screens with places left out
 
 Status: working
-Updated: 2026-12-30 16:29 UTC
+Updated: 2026-12-30 16:33 UTC
 Paths: crates/mosaic_js/src/first/, crates/mosaic_js/src/site/pages.rs, crates/mosaic_js/src/code/view/surroundings.rs, crates/mosaic_js/src/code/view/plan/sizes.rs, crates/mosaic_js/src/runtime.rs, crates/mosaic_js/src/explain.rs, crates/mosaic_js/runtime/src/block.js, crates/mosaic_js/runtime/names.js, crates/mosaic_js/runtime/README.md, crates/mosaic_js/tests/
 
 The page of a program has its first screen as HTML, if that can be known when it is built. Two things kept too much out of it.
@@ -28,7 +28,8 @@ The texts that need the day come first, then the measured ones, each as a commit
 
 ## Not confirmed
 
-- Nothing of this branch has been compiled, and no test of it has run. The texts that need the day are written, with tests in `tests/pages.rs`, `tests/views.rs` and `src/first/room.rs`.
+- Nothing of this branch has been compiled, and no test of it has run. That goes for the texts that need the day and for the measured ones, with their tests in `tests/pages.rs`, `tests/views.rs` (`first_screens_with_places_left_out`, in a browser) and `src/first/room.rs`.
+- The sizes of `board`, `mail`, `dashboard` and `jetsnack` before and after have to be written down here when there is a command with it.
 
 ## Questions
 

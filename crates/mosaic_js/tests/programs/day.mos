@@ -1,4 +1,4 @@
-//! Pages that need the day: what they have before the script runs, and that nothing moves after it.
+//! Pages that need the day or the size of a text: what they have before the script runs, and that nothing moves after it.
 
 struct Letter { from: string, sent: Date }
 
@@ -55,10 +55,30 @@ component Week {
   }
 }
 
+/// Only the browser knows how wide a word is.
+component Names {
+  state names = ["Wren", "Nightingale"]
+
+  Column(width: .fill, height: .fill) {
+    Text("Names", font: font.title)
+    Row(gap: 8px, height: 40px, width: 400px) {
+      for name in names {
+        Box(width: font.body.longest_word(name), height: 40px, background: color.surface) { Text(name) }
+      }
+    }
+    if font.body.measure(names[1]).width > 60px {
+      Text("One is long")
+    } else {
+      Text("All are short")
+    }
+  }
+}
+
 app Days {
   title = "Days"
   provide Post = Post()
   route "/" => Letters()
   route "/week" => Week()
+  route "/names" => Names()
   window Main(width: 900px, height: 700px) { Router() }
 }

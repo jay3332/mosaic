@@ -1,7 +1,7 @@
 //! What a program shows at first, as HTML: by section 16 of the runtime's README.
 //!
 //! The generated script itself is run here, with a page that has no layout, until it has made its views. So the HTML has the same nodes as the browser would
-//! make, and nothing is written down twice. What depends on the visitor isn't known here, see [`visitor`]. A program that has to know the time for its first
+//! make, and nothing is written down twice. What depends on the visitor isn't known here, see [`visitor`]. A program that has to know the time or how large a text is for its first
 //! screen has all but the places that depend on it in its HTML, see [`left_out`], or if nothing would be left, no HTML at all.
 //!
 //! The parts: [`value`] has the values of JavaScript, [`run`] calls, expressions and statements, [`ops`] operators, [`library`], [`text`] and [`regex`] what the language has for lists, numbers and texts, [`dom`] nodes,

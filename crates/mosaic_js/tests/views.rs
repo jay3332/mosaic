@@ -1032,19 +1032,20 @@ fn first_screens() {
     assert_eq!(found, wanted, "{folder}");
 }
 
-/// What needs the day is left out alone. Nothing moves when it comes, and the script keeps everything else.
+/// What needs the day or the size of a text is left out alone. Nothing moves when it comes, and the script keeps everything else.
 #[test]
-fn first_screens_without_the_day() {
+fn first_screens_with_places_left_out() {
     let path = "crates/mosaic_js/tests/programs/day.mos";
     let app = build(path, &Entry::App, false);
     if !common::has_browser() {
         return;
     }
     let folder = app.folder.to_str().expect("a path that is text");
-    let found = browser("left_out.mjs", &[folder, "/", "/week"]);
+    let found = browser("left_out.mjs", &[folder, "/", "/week", "/names"]);
     let seen = [
         "[\"Letters\",\"2 letters\",\"The week\"]",
         "[\"The week\",\"Shop\",\"at the canal\",\"The end\"]",
+        "[\"Names\"]",
     ];
     assert_eq!(found.len(), seen.len(), "{folder}: {found:?}");
     for (page, seen) in found.iter().zip(seen) {

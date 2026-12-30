@@ -400,11 +400,52 @@ fn a_text_that_needs_the_day_leaves_out_only_its_place() {
     assert!(!output.empty.is_empty());
     assert!(!shows(&page(&output, "app.js")));
 
-    // Who asks for no time has nothing of this.
+    // Nobody asks for the time or measures here.
     let output = build(&format!(
         "component Main {{ state n = 0\n Column {{ Text(\"$n\"); Button(on click => n += 1) {{ \"More\" }} }} }}\n{APP}"
     ));
     assert!(output.empty.is_empty() && !shows(&page(&output, "app.js")));
+}
+
+/// How large a text is depends on the fonts of the visitor. A box of a fixed size around it keeps the rest where it is.
+#[test]
+fn a_measured_text_leaves_out_only_its_place() {
+    let with = |views: &str| {
+        let main =
+            "component Main {\n  state name = \"Wren\"\n  Column(width: .fill, height: .fill)";
+        build(&format!("{main} {{ {views} }}\n}}\n{APP}"))
+    };
+    let measured = "Box(width: font.body.longest_word(name)) { Text(name) }";
+
+    let output = with(&format!(
+        "Text(\"Above\")\nRow(height: 40px) {{ {measured} }}\nText(\"Below\")"
+    ));
+    let html = page(&output, "index.html");
+    assert!(output.empty.is_empty(), "{:?}", output.empty);
+    assert!(
+        html.contains("Above</p>") && html.contains("Below</p>"),
+        "{html}"
+    );
+    assert_eq!(html.matches("visibility:hidden").count(), 1, "{html}");
+
+    // Nobody knows whether there is room for it.
+    let output = with(
+        "Text(\"Above\")\nif font.body.measure(name).width > 40px { Text(\"Long\") } else { Text(\"Short\") }",
+    );
+    let html = page(&output, "index.html");
+    assert!(
+        html.contains("Above</p>") && html.contains("<!--?-->"),
+        "{html}"
+    );
+    assert!(!html.contains("Long") && !html.contains("Short"), "{html}");
+
+    // Nothing would be left to be seen.
+    let output = with(measured);
+    let why = output.empty.first().map(|(_, why)| why.as_str());
+    assert!(
+        why.is_some_and(|why| why.contains("how large a text is")),
+        "{why:?}"
+    );
 }
 
 /// An option can't have anything in it that is used by itself, and a row of a grid can.

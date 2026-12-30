@@ -1,7 +1,7 @@
 //! What isn't known before somebody looks at the page.
 //!
 //! Most of it gets a likely value here, and a condition in the page: whoever it isn't right for gets an empty page, which the script fills. So the first visit
-//! of somebody with an English browser and a wide window has everything at once, and nobody sees something wrong. There are no likely values for the time:
+//! of somebody with an English browser and a wide window has everything at once, and nobody sees something wrong. There are no likely values for the time and for sizes of texts:
 //! see [`super::left_out`].
 
 use std::rc::Rc;
@@ -31,6 +31,8 @@ const WIDTH: f64 = 1280.0;
 const HEIGHT: f64 = 800.0;
 
 const TIME: &str = "the time";
+/// What nobody knows without the fonts of the visitor.
+const ROOM: &str = "how large a text is";
 /// What dates ask for.
 pub(super) const DAY: &str = "what day it is";
 
@@ -71,7 +73,7 @@ pub(super) fn unknown_about(v: &V<'_>) -> Option<&'static str> {
 
 /// Whether a page that has nothing because of this could have all but the places that depend on it.
 pub fn can_be_left_out(wait: &Wait) -> bool {
-    [TIME, DAY].contains(&wait.what.as_str())
+    [TIME, DAY, ROOM].contains(&wait.what.as_str())
 }
 
 /// `matchMedia(query).matches`
@@ -317,6 +319,15 @@ impl<'a> Browser<'a> {
             self.set_at(&around, &V::str(name), value)?;
         }
         Ok(V::Undefined)
+    }
+
+    /// What `textSize` in ruler.js gives, and whether there is something to measure with.
+    pub fn measured(&self) -> Result<'a> {
+        if self.leaves_out {
+            Ok(unknown(ROOM))
+        } else {
+            asks(ROOM)
+        }
     }
 
     /// What `lookOut` in env.js gives: the window is in front.

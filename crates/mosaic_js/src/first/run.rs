@@ -245,7 +245,10 @@ impl<'a> Browser<'a> {
             return Ok(value.clone());
         }
         let name = self.script.vars.name(var);
-        let is_known = matches!(name.as_str(), "lookAround" | "lookOut" | "hearLaunches");
+        let is_known = matches!(
+            name.as_str(),
+            "lookAround" | "lookOut" | "hearLaunches" | "makeRuler" | "textSize"
+        );
         if is_known && self.runtime(name.as_str()) == Some(var) {
             return Ok(V::object(Kind::Global(name)));
         }

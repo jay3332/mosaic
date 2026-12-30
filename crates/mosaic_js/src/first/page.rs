@@ -735,6 +735,7 @@ impl<'a> Browser<'a> {
             }
             "lookAround" => self.look_around(),
             "lookOut" => self.look_out(),
+            "makeRuler" | "textSize" => self.measured(),
             "hearLaunches" => {
                 self.waits_for("what the browser opens");
                 Ok(V::Undefined)
