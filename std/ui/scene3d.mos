@@ -481,6 +481,89 @@ export enum Cover {
   case shadow
 }
 
+/// A model from a file, such as `Model(asset("chair.glb"))`. It is there once it is loaded.
+export component Model {
+  property data: ModelData
+  /// Other colors for materials of the file, by their names there. All else stays.
+  property colors: Map<string, Color> = [:]
+  /// Other materials in place of those of the file, by their names there.
+  property materials: Map<string, Material> = [:]
+  /// The movement that it makes, again and again. `animate` fades from one to another.
+  property clip: string? = none
+  /// Movements that stand still at a moment: 0 is the beginning and 1 the end. `animate` goes from one moment to another.
+  property poses: Map<string, float> = [:]
+  /// The point of it that lies at `at`: `.bottom` stands there. `none` is the 0 of the file.
+  property origin: Align? = none
+  /// More things in it, and each [ModelPart] of it that is different here.
+  property children: ScenePart? = none
+
+  Figure(
+    picture: data.source,
+    room: (data.low, data.high),
+    playing: (1.0, letters(clip ?? "")),
+    poses: poses.entries.map(pose => (letters(pose.0), pose.1)),
+    tints: colors.entries.map(tint => (letters(tint.0), tint.1)),
+    materials: materials.entries.map(new => (letters(new.0), new.1)),
+    origin: origin,
+  ) {
+    if let more = children { more }
+  }
+}
+
+/// A part of the [Model] that it is in, with all that the file has in it. Its `at`, angles, `scale` and `opacity` come on top of
+/// what the file says, and things in it go along with it. With `opacity: 0%, inert: true` it isn't there.
+export component ModelPart {
+  /// As in the file.
+  property name: string
+  /// More things in it.
+  property children: ScenePart? = none
+
+  Limb(called: letters(name)) {
+    if let more = children { more }
+  }
+}
+
+/// The codes of the letters of a name.
+func letters(name: string) -> List<int> = name.chars().map(c => c.code)
+
+/// What a [Model] is made of.
+intrinsic component Figure {
+  property picture: image
+  property room: (float3, float3)
+  property playing: (float, List<int>)
+  property poses: List<(List<int>, float)>
+  property tints: List<(List<int>, Color)>
+  property materials: List<(List<int>, Material)>
+  property origin: Align?
+  property children: ScenePart
+}
+
+/// What a [ModelPart] is made of.
+intrinsic component Limb {
+  property called: List<int>
+  property children: ScenePart
+}
+
+/// What is in a glTF file: `asset("chair.glb")`.
+export struct ModelData {
+  /// The names of its movements, and how long they are.
+  clips: Map<string, Duration>
+  /// The names of its materials.
+  materials: List<string>
+  /// The names of its parts.
+  parts: List<string>
+  /// How many triangles it has.
+  triangles: int
+  /// The corner of the box around it with the smallest places, while nothing in it moves.
+  low: float3
+  /// The other corner of this box.
+  high: float3
+  source: image
+
+  /// Its width, height and depth.
+  computed size: float3 = high - low
+}
+
 /// A lamp besides the one of the environment. Of what things accept it has `at`, `animate`, `enter`, `exit` and `id`.
 export component Light {
   /// How it shines.

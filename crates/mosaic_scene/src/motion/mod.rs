@@ -347,7 +347,10 @@ pub(crate) fn next(scene: &Scene) -> Option<f64> {
     if scene.scrolls_at_edge() {
         return Some(now);
     }
-    let mut first: Option<f64> = None;
+    let mut first = crate::space::next_step(scene);
+    if first.is_some_and(|at| at <= now) {
+        return Some(now);
+    }
     for &ix in &scene.motion.active {
         let Some(moving) = moving(scene, ix) else {
             continue;
@@ -415,6 +418,7 @@ impl Scene {
                 all.endless.push(id);
             }
         }
+        all.endless.extend(crate::space::played(self));
         all
     }
 

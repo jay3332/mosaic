@@ -707,6 +707,8 @@ impl Visitor for Look<'_> {
             | NodeKind::Lamp
             | NodeKind::Pin
             | NodeKind::Backdrop
+            | NodeKind::Figure
+            | NodeKind::Limb
             | NodeKind::Custom => {}
         }
         walk_node(self, block, node);
