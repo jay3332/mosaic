@@ -160,3 +160,12 @@ component Page {
     Video(film, label: "Six", muted: false)
   }
 }
+>> warning access.captions 7:5 `Video(film, label: "One")`: this video says nothing about its captions
+>>   note: who can't hear it doesn't know what is said: give it a WebVTT file, such as `captions: asset.text("film.vtt")`
+>>   note: if nobody speaks in it, and no other sound of it matters, write `captions: none`
+>> warning access.captions 11:5 `Video(film, label: "Five", muted: silent)`: this video says nothing about its captions
+>>   note: who can't hear it doesn't know what is said: give it a WebVTT file, such as `captions: asset.text("film.vtt")`
+>>   note: if nobody speaks in it, and no other sound of it matters, write `captions: none`
+>> warning access.captions 12:5 `Video(film, label: "Six", muted: false)`: this video says nothing about its captions
+>>   note: who can't hear it doesn't know what is said: give it a WebVTT file, such as `captions: asset.text("film.vtt")`
+>>   note: if nobody speaks in it, and no other sound of it matters, write `captions: none`
