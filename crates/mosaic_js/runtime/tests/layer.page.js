@@ -554,12 +554,13 @@ test('Scroll: some that go sideways together', async () => {
 });
 test('Scroll: Tab gets to one that goes sideways while there is more to see', () => {
   const inner = '<p style="margin:0;height:9px;width:500px"></p>', box = (more, inside) => `<div class=scroll ${more}><div class=Sx style="width:100px;overflow:auto hidden">${inside}</div></div>`;
-  const [a, b, c, d] = page(`<div>${box('aria-label=Plan', inner)}${box('', `<div role=table aria-label=Prices>${inner}</div>`)}${box('role=list aria-label=Few', inner)}${box('', inner + '<button>x</button>')}</div>`)
+  const section = box('aria-label=Rooms', inner).replace(/^<div(.*)div>$/, '<section$1section>');
+  const [a, b, c, d, e] = page(`<div>${box('aria-label=Plan', inner)}${box('', `<div role=table aria-label=Prices>${inner}</div>`)}${box('role=list aria-label=Few', inner)}${box('', inner + '<button>x</button>')}${section}</div>`)
     .querySelectorAll('.Sx'), said = el => ['tabindex', 'role', 'aria-label'].map(name => el.getAttribute(name));
   const look = key => m.stopSideways({ key });
   // Other keys change nothing. The event when the page is loaded has no key.
   look('a'), same(said(a), [null, null, null]);
-  look(), same([a, b, c, d].map(said), [['0', 'group', 'Plan'], ['0', 'group', 'Prices'], ['0', null, null], [null, null, null]]), same(a.style.outlineOffset, '-2px');
+  look(), same([a, b, c, d, e].map(said), [['0', 'group', 'Plan'], ['0', 'group', 'Prices'], ['0', null, null], [null, null, null], ['0', null, null]]), same(a.style.outlineOffset, '-2px');
   // All of it can be seen, or a control in it is gone.
   a.firstChild.style.width = '50px', d.lastChild.remove(), look('Tab'), same([said(a)[0], said(d)[0]], [null, '0']);
   // One that the program wants stays.
