@@ -89,7 +89,10 @@ const WORDS: &[(&str, &str)] = &[
     ("document.elementFromPoint(", "atPoint("),
     ("document.addEventListener(type, ", "hear(type, "),
     ("document.addEventListener('pointer", "hear('pointer"),
-    ("new MutationObserver(ask).observe(document, ", "watchRoots(ask, "),
+    (
+        "new MutationObserver(ask).observe(document, ",
+        "watchRoots(ask, ",
+    ),
     ("e.relatedTarget", "goesTo(e)"),
     ("p._from.target", "p._target"),
     ("document.dir ===", "guests._way ==="),
@@ -472,7 +475,9 @@ mod tests {
         assert_eq!(there, here);
         let (_, words) = names.split_once("export const words = [").expect("words");
         let (words, _) = words.split_once("];").expect("their end");
-        let here = WORDS.iter().map(|(from, to)| format!("[{from:?}, {to:?}],"));
+        let here = WORDS
+            .iter()
+            .map(|(from, to)| format!("[{from:?}, {to:?}],"));
         let there = words.lines().map(str::trim).filter(|line| !line.is_empty());
         assert_eq!(there.collect::<Vec<_>>(), here.collect::<Vec<_>>());
     }
