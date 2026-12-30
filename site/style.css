@@ -148,8 +148,8 @@ td:first-child code{white-space:nowrap}
 .seek input{flex:1;min-width:0;height:64px;font-size:20px;outline:0;appearance:none}
 .seek input::placeholder{color:var(--mute);opacity:1}
 .seek p{color:var(--mute);white-space:nowrap}
-.text .packages{display:grid;align-content:start;margin:0;padding:0;list-style:none;gap:var(--g);background:var(--j)}
-.text .packages li{display:grid;gap:12px 24px;align-items:center;max-width:none;margin:0;padding:18px var(--pad);background:var(--t);overflow-wrap:anywhere}
+.text .packages{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;margin:0;padding:0;list-style:none;gap:var(--g);background:var(--j)}
+.text .packages li{display:grid;grid-template-columns:minmax(0,1fr);gap:12px 24px;align-items:center;max-width:none;margin:0;padding:18px var(--pad);background:var(--t);overflow-wrap:anywhere}
 .text .packages [hidden]{display:none}
 .packages b{font-weight:600;font-size:calc(var(--text)*1.2);color:var(--ink);margin-inline-end:.4em}.packages span{color:var(--mute)}
 .text .packages .code pre{padding:14px 96px 14px 18px}.packages .copy{display:block;opacity:1;height:44px;inset:3px 3px auto auto;border-radius:22px}
