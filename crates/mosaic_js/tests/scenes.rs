@@ -485,12 +485,12 @@ component App {{
   state is_over = false
   state last = float3(0, 0, 1)
 
-  // Pins can stick out of their scene. On a page they are over what comes after it.
   Column(align: .start, gap: 40px) {{
     Scene3D("Things", camera: bind camera, wheel_zooms: {zooms}, size: 260px, background: #ffffff{more}) {{
 {inside}      Mesh(.sphere(0.06), at: last, material: Material(#000000, lit: false), inert: true)
     }}
-    Row(gap: 10px) {{
+    // Pins can stick out of their scene. On a page they are over what comes after it, but not over what is a layer, too.
+    Row(gap: 10px, opacity: 99%) {{
       Key("a", on click => a = !a)
       Key("b", on click => b = !b)
       Box(size: 20px, background: if is_over {{ #000000 }} else {{ #c0c0c0 }})
@@ -563,13 +563,10 @@ fn random_scenes() {
         };
         let file = folder.join(format!("{seed}.mos"));
         std::fs::write(&file, dice.program()).expect("a file");
-        let mut steps: Vec<String> = (0..12).map(|_| dice.step()).collect();
-        if let Ok(own) = std::env::var("STEPS") {
-            steps = own.split(';').map(String::from).collect();
-        }
+        let steps: Vec<String> = (0..12).map(|_| dice.step()).collect();
         let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
         let path = file.to_str().expect("a path that is text");
-        let ways = [(seed % 2 == 0 || std::env::var("DEV").is_ok(), "soft")];
+        let ways = [(seed % 2 == 0, "soft")];
         let found = differ(path, (300.0, 350.0), &steps, &ways);
         if !found.is_empty() {
             wrong.push(format!("{seed}: {steps:?}\n{}", found.join("\n")));
