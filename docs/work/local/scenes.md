@@ -1,7 +1,7 @@
 # Things in space, in the joined state
 
 Status: working
-Updated: 2026-12-30 02:30 UTC
+Updated: 2026-12-30 03:21 UTC
 Paths: `std/ui/scene3d.mos`, `crates/mosaic_space`, `crates/mosaic_scene/src/space`, `crates/mosaic_abi/src/space.rs`, `crates/mosaic_check/src/body/view/space.rs`, chapter 21
 
 By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.md) step by step. Steps 1 and 2 were made on 24 and 25 December and stood on branches of their own.
@@ -31,9 +31,27 @@ By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.m
   - In a window, another thread loads models, and those that a scene begins with appear together. A clip gets 30 pictures a second, none with less motion or while nobody sees it, and stands at its beginning in tests.
   - The product page and the preview of the design are tests, on a small model that `crates/mosaic_3d/tests/chair.py` makes.
 
+- **Step 6**: a graphics card paints scenes in windows, in `mosaic run` and in native programs.
+  - The processor begins. When it has painted for 0.3 s altogether, another thread opens a card with OpenGL or Metal, and takes over once it is open. So a program with a small scene that rests never opens one. If the card goes away, the processor goes on.
+  - With a card, every picture has all pixels and the best shadows at once, and what moves without end gets 30 pictures a second instead of 10.
+  - `Scene3D` is a reason for the renderer in a program, as `pixel` and `backdrop_blur` are. `renderer = "software"` leaves it out, and `MOSAIC_RENDERER=cpu` doesn't use it. Tests and `mosaic render` always paint on the processor.
+
+| 100 balls, one of them turns, until the program has the pixels | Processor, 4 threads | Card |
+| --- | --: | --: |
+| 960 by 600 | 59 ms, with fewer pixels | 1.1 ms |
+| 1920 by 1080 | 53 ms, with fewer pixels | 2.4 ms |
+
+`cargo run -p mosaic_space --features gpu --example speed`, one run on Linux with a large card from NVIDIA, built for development, which slows down the processor more than the card.
+
+- **Step 8**, for native programs and libraries:
+  - `mosaic build` makes programs with scenes and models. The feature `space` of `mosaic_rt` has the renderer, and only programs with a scene, or with `ModelData.read`, get it.
+  - All values of things are numbers for the runtime: `mos_number`, then `mos_set_numbers`. Constants and values of themes are tables in the program. `MOS_INTERFACE` is 47.
+  - The eight programs with things in space run natively and in the interpreter. Trees, values, tests and all pixels are the same, also after 40 steps of somebody who presses, drags and types at random.
+
 ## Different from the design
 
 - `Shape.heights` takes a list of numbers, and not an `image`. A picture has 8 bits for each number, or is another kind of value, and nobody could compare two of them.
+- A card gives its picture back to the program, which paints it into the window like any other picture. The design has scenes as textures of the window's own device. Reading and sending the pixels costs about a millisecond here, and pins, presses and the processor that takes over again work in one way for both. On a card with little memory of its own, or for large windows on phones, the direct way can still be worth it.
 - Motion lives in `mosaic_scene`, not in `mosaic_space`.
 - `Model` and `ModelPart` are components around built-in views, as names and lists of them go to the scene as numbers.
 - `ModelError` has a `message` only. A file whose text is right but whose meshes are damaged is `.ok`, and isn't seen: reading all of it takes as long as loading it.
@@ -42,13 +60,15 @@ By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.m
 
 ## What isn't there yet
 
-- Steps 6 to 8: the card; lines, `surface`; native programs, terminals and pages. A build for one of these targets says so.
+- Step 7: lines and `surface`.
+- The window doesn't take the picture of a scene from the card directly, see *Different from the design*.
+- Terminals and pages. A build for one of them says so, also when a program only calls `ModelData.read`.
 - A drawing (SVG) as a `picture` has the pixels of its own size, however large the thing is.
 - `material` of a thing in tests can't be asked for.
 
 ## How it was tested
 
-On Linux: all tests of `mosaic_scene`, `mosaic_space`, `mosaic_abi` and the scenes in `mosaic_interp`; the golden cases of the checker. On GitHub, before motion was added: `mosaic_3d` and `mosaic_space`.
+On Linux, for native programs: `blocks_with_scenes` and `scenes` of `mosaic_c --test programs`. Before: all tests of `mosaic_scene`, `mosaic_space`, `mosaic_abi` and the scenes in `mosaic_interp`; the golden cases of the checker. On GitHub, before motion was added: `mosaic_3d` and `mosaic_space`.
 
 What nobody looked at: a window on a real screen, where another thread paints. The tests ask that thread for pictures and compare them with those painted at once.
 

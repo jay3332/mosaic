@@ -1,0 +1,23 @@
+// Chapter 13, "Hovering": a view that is smaller while the mouse is on it comes and goes. A frame looks three times and no more, so the program goes on.
+component App {
+  Column {
+    Box(id: "top", width: 100px, pad: space.sm, when hovered { set pad = 0px }, on hover(inside) => print("top $inside")) { Box(width: 20px, height: 16px) }
+    Box(id: "next", width: 100px, height: 40px, on hover(inside) => print("next $inside"))
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.by_id("top").hover()
+  print("still there")
+}
+
+// prints "top true"
+// prints "top false"
+// prints "next true"
+// prints "next false"
+// prints "top true"
+// prints "top false"
+// prints "next true"
+// prints "still there"
+// ends

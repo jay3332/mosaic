@@ -375,7 +375,7 @@ fn cover(scene: &mut Scene, ix: u32) -> Option<()> {
         let new = file.as_ref().map(|(id, _)| *id);
         if new != given {
             let file = file.as_ref().map(|(id, bytes)| File { id: *id, bytes });
-            let mut keeper = scene.spaces.as_mut()?.keeper.get_mut();
+            let keeper = scene.spaces.as_mut()?.keeper.get_mut();
             keeper.load(number, file);
             scene.nodes[ix].thing()?.given = new;
             mark(scene, ix, true);

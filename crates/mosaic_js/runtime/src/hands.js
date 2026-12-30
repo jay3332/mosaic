@@ -10,7 +10,7 @@ import { placeNodes } from './block.js';
 import { carryAlong, carrying } from './carry.js';
 import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
+import { canScroll, isDisabled, isLink, isMirrored, isNews, nearest, isApple, press } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers, placing } from './layer.js';
 import { lookOver, setSight, sight, surroundings } from './env.js';
@@ -18,8 +18,9 @@ import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
 import { titleIn } from './service.js';
 
-/** `_view`: the window that a test looks at. `_over`: what the mouse is on. `_time`: how much time has passed, in ms. */
-export const hands = { _view: undefined, _over: undefined, _time: 0 };
+/** `_view`: the window that a test looks at. `_over`: what the mouse is on, and `_at` where it is. `_looks`, `_left`: see `isNews`. `_time`: how much time has
+ * passed, in ms. */
+export const hands = { _view: undefined, _over: undefined, _at: undefined, _looks: 0, _left: undefined, _time: 0 };
 
 /** Names of the std's `Role`, by number. */
 export const ROLES = [
@@ -43,6 +44,16 @@ export const TAGS = {
 /** Those whose name is the text in them. */
 export const NAMED = 'text heading link button checkbox switch radio option tab menu_item tree_item cell column_header'.split(' ');
 
+/** What has changed in the page since everything was at rest: only then is there something to do in a frame without motion. */
+export const mutations = { _seen: undefined, _some: false };
+export const hasChanged = () => {
+  if (!mutations._seen) {
+    mutations._seen = new MutationObserver(() => { mutations._some = true });
+    mutations._seen.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    return true;
+  }
+  return mutations._seen.takeRecords().length > 0 || mutations._some;
+};
 /** Lets the program go on until nothing is left to do, also with what a browser tells it after a frame. */
 export const rest = () => {
   for (let round = 0, old; ; round++) {
@@ -67,7 +78,12 @@ export const rest = () => {
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
     if (sizes === old && !isMoved
       && !now._first.length                                                                                         //?AFTER
-    ) return document.activeElement === document.body || tabGoesOnAt(document.activeElement);
+      && !lookUnderMouse()
+    ) {
+      hasChanged();
+      mutations._some = false;
+      return document.activeElement === document.body || tabGoesOnAt(document.activeElement);
+    }
     old = sizes;
     if (round === 100) stop('turn.endless', 'the program needs one frame after the other, without an end');
   }
@@ -225,7 +241,7 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
     fillWindow(view);
   });
   inside._moves = usual;
-  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves || !nextWait()) rest() }, _next: nextWait };
+  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves || !nextWait() || hasChanged()) rest() }, _next: nextWait };
   waits._after = viewWaits;
   followMedia();
   rest();
@@ -523,13 +539,26 @@ export const dispatch = (target, Kind, type, more) => {
 export const mouse = (type, [x, y, target], more) => dispatch(target, globalThis.PointerEvent, type, {
   clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...more,
 });
-export const moveTo = (at, more) => {
+export const goOnto = at => {
   const old = hands._over, target = at[2];
-  hands._over = target;
-  if (old !== target) {
-    if (old?.isConnected) mouse('pointerout', [at[0], at[1], old], { relatedTarget: target });
-    mouse('pointerover', at, { relatedTarget: old?.isConnected ? old : null });
-  }
+  hands._over = target, hands._at = at;
+  if (old === target) return false;
+  if (old?.isConnected) mouse('pointerout', [at[0], at[1], old], { relatedTarget: target });
+  mouse('pointerover', at, { relatedTarget: old?.isConnected ? old : null });
+  return true;
+};
+/**
+ * After a frame: views may have moved under a mouse that stays where it is, for which `lookUnder` waits for a frame of the browser. While a press is claimed,
+ * the mouse belongs to that view. True if it is on something else.
+ */
+export const lookUnderMouse = () => {
+  if (!hands._at || press._of.get(1)?._owner) return false;
+  const [x, y] = hands._at, el = document.elementFromPoint ? document.elementFromPoint(x, y) : document.elementNearPoint(x, y);
+  return !!el && isNews(hands, el, hands._over) && goOnto([x, y, el]);
+};
+export const moveTo = (at, more) => {
+  hands._looks = 0, hands._left = undefined;
+  goOnto(at);
   mouse('pointermove', at, { button: -1, ...more });
   rest();
 };

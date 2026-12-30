@@ -138,10 +138,10 @@ const FOCUS: &str = "color.focus";
 const ALL: [&str; 7] = [ENTER, EXIT, SETTLE, SURFACE, COLOR, FONT, FOCUS];
 
 /// The tokens that the library uses by itself.
-pub(super) fn tokens(program: &Program) -> Vec<TokenId> {
+pub(super) fn tokens(program: &Program) -> Vec<(TokenId, bool)> {
     (program.tokens.iter_enumerated())
         .filter(|(_, token)| ALL.contains(&token.name.as_str()))
-        .map(|(id, _)| id)
+        .map(|(id, _)| (id, false))
         .collect()
 }
 

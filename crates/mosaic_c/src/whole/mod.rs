@@ -433,7 +433,14 @@ pub fn library(whole: &Whole) -> Result<PathBuf, Error> {
         target, optimize, ..
     } = *whole.options;
     let (fronts, cache) = (whole.fronts, whole.cache);
-    (whole.library).get(target, optimize, fronts, false, false, whole.options, cache)
+    (whole.library).get(
+        target,
+        optimize,
+        fronts,
+        library::Has::default(),
+        whole.options,
+        cache,
+    )
 }
 
 /// Leaves what the program uses, and improves it.
@@ -495,19 +502,16 @@ pub fn link_with(output: &Output, whole: &Whole, compiler: &Compiler) -> Result<
         _ if whole.options.develop => Optimize::Balanced,
         level => level,
     };
-    let (has_card, has_kernels) = (output.card.is_some(), output.kernels);
-    let library = (whole.library).get(
-        target,
-        level,
-        whole.fronts,
-        has_card,
-        has_kernels,
-        whole.options,
-        whole.cache,
-    )?;
+    let has = library::Has {
+        card: output.card.is_some(),
+        kernels: output.kernels,
+        space: output.space,
+    };
+    let library =
+        (whole.library).get(target, level, whole.fronts, has, whole.options, whole.cache)?;
     let mut link = vec![library.to_string_lossy().into_owned()];
     link.extend_from_slice(whole.link);
-    link.extend(library::needs(target.system, has_card || has_kernels).map(str::to_owned));
+    link.extend(library::needs(target.system, has.card || has.kernels).map(str::to_owned));
     let options = Options {
         page: target.system == System::Wasm,
         ..whole.options.clone()
