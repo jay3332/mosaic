@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 12:43 UTC
+Updated: 2026-12-30 13:46 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -85,7 +85,9 @@ The two merge with one conflict, the list of parts in `mosaic_js/src/runtime.rs`
 | --- | --- |
 | `mosaic_c --test golden` | 2 passed, `small_programs` fails with the two files below |
 | `mosaic_js`, all tests, in Chromium | 240 passed, 1 failed: `fields_of_events_that_nobody_reads`, repaired in e0fb65cd9 |
-| `mosaic_scene`, `mosaic_check`, `mosaic_cli` | Not through yet |
+| `mosaic_c`, up to `locale` | 80 passed, and only `small_programs` failed |
+| `mosaic_c --test programs` | **No result.** With 6 threads it needed more than the 12 GB that a run may have here, and was killed. It goes on with 3 threads |
+| `mosaic_scene`, `mosaic_check`, `mosaic_cli` | Not begun on this state. They run on f6997b941 |
 
 - `values.c` is written anew in cb8e39e54, which `local/six-together` and `local/for-main` have.
 - `views.c` **is still the old one.** The program has 24 themes now and not 4, one set for each of 6 sizes of text. It comes from 282881d71, since which every program follows the size of text without a line in its `app`. `local/for-main` doesn't have that commit, and passes there. That it isn't left out of a small program is meant so: `asks-the-system.md` calls it the one exception, and `text_scale = 1` turns it off. So the file is to be written anew, on `local/tries-repairs`. The one on `local/video` (79de8dfb9) has the films of that branch in it.
