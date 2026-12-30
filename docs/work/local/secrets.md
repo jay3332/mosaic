@@ -1,7 +1,7 @@
 # Secrets in the place of the system
 
 Status: working
-Updated: 2026-12-30 04:06 UTC
+Updated: 2026-12-30 04:12 UTC
 Paths: `std/core/secrets.mos`, `crates/mosaic_secrets`, `crates/mosaic_rt/src/services/{secrets,keystore}.rs`, `crates/mosaic_rt/src/stop.rs`, `crates/mosaic_interp/src/runtime/secrets.rs`, `docs/design/secrets.md`
 
 The service `secrets`: small texts, such as the token of somebody who has signed in, where the system keeps its own. [The design](../../design/secrets.md).
@@ -18,12 +18,17 @@ The service `secrets`: small texts, such as the token of somebody who has signed
 
 ## How it was tested
 
-No run yet.
+No run has passed yet, so nothing in Rust, C or JavaScript is confirmed.
+
+With an older command and a stand-in for the system: `secrets.mos` of the library, its tests, the example of the guide and the program for phones.
+
+Waiting: the crates on Linux, and `shell.yml`, where the test of `mosaic_secrets` uses the real keychain of macOS, the real file of Windows, and a GNOME keyring. After that `build.yml`, where `phone.py` starts a program that keeps a secret on a simulated iPhone and an Android emulator. That a program without `secrets` has nothing of it isn't measured yet.
 
 ## Not confirmed
 
 - Everything on a real phone, and every dialog of a system: nobody has answered one.
 - KWallet and KeePassXC.
+- The merge with `local/all-together` as it is now: `docs/design/tools.md` has a conflict.
 - What the design lists under *To be tried*.
 
 ## Questions
