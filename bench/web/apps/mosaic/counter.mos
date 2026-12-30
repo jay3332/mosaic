@@ -1,0 +1,18 @@
+//! A number and two buttons.
+
+app CounterApp {
+  title = "Counter"
+  window Main { Counter() }
+}
+
+component Counter {
+  state count = 0
+
+  Column(width: .fill, height: .fill, align: .center, justify: .center, gap: space.lg) {
+    Text("$count", font: font.display.numeric, live: .polite)
+    Row(gap: space.sm) {
+      Button(icon: .minus, disabled: count == 0, on click => count -= 1) { "Less" }
+      Button(use Primary, icon: .plus, on click => count += 1) { "More" }
+    }
+  }
+}

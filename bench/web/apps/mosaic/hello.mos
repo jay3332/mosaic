@@ -1,0 +1,6 @@
+//! A line of text.
+
+app HelloApp {
+  title = "Hello"
+  window Main { Text("Hello, world") }
+}
