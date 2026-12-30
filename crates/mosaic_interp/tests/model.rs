@@ -14,6 +14,7 @@ macro_rules! scenarios {
 scenarios! {
     a_condition_names_more_than_it_reads
     a_height_that_nobody_uses
+    a_lambda_that_names_the_width
     a_root_that_is_replaced
     await_that_does_not_wait
     branches_that_depend_on_the_width
@@ -25,6 +26,8 @@ scenarios! {
     disappearing_changes_what_comes_later
     event_for_something_that_is_gone
     gone_before_it_appears
+    gone_in_the_same_turn
+    inputs_that_are_computed
     items_of_a_list
     load_of_a_load
     load_that_counts_its_runs

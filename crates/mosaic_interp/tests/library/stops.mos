@@ -122,3 +122,58 @@ test "a value of a service" {
   view.find(.button, "milk").click()
   expect view.text.starts_with("milk and 0 more")
 }
+
+/// Without any marks, `average` would stop the program, but then the call doesn't read it.
+component Report {
+  state marks: List<int> = []
+  computed average = marks.sum() / marks.count
+  async computed report = write_report()
+  Column {
+    Button(on click => marks.push(4)) { "mark" }
+    Button(on click => marks = []) { "clear" }
+    Text(report.value ?? "")
+  }
+  async func write_report() -> string {
+    if marks.is_empty { return "nothing yet" }
+    return "$average on average"
+  }
+}
+
+test "an input without a value" {
+  let view = render Report()
+  expect view.text.ends_with("nothing yet")
+  view.find(.button, "mark").click()
+  expect view.text.ends_with("4 on average")
+  view.find(.button, "clear").click()
+  expect view.text.ends_with("nothing yet")
+}
+
+service store {
+  state items = ["a", "bb"]
+  func drop_last() { items.pop() }
+}
+
+component Items {
+  consume store
+  Column {
+    Button(on click => store.drop_last()) { "less" }
+    for i in 0..<store.items.count { Item(i: i) }
+  }
+}
+
+component Item {
+  property i: int
+  consume store
+  async computed length = measure(store.items[i])
+  Text("${store.items[i]} ${length.value ?? 0}")
+  watch store.items[i] { print("another item $i") }
+  async func measure(item: string) -> int { return item.count }
+}
+
+test "what is removed in the same turn" {
+  let view = render Items()
+  view.find(.button).click()
+  expect view.text == "less\na 1"
+  view.find(.button).click()
+  expect view.text == "less"
+}

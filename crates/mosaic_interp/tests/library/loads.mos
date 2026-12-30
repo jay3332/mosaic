@@ -1,0 +1,123 @@
+/// What starts an `async computed` again, and what doesn't.
+
+component Search {
+  consume clock
+  state text = "a"
+  computed query = text.trim()
+  async computed found = search(query)
+  Column {
+    Button(on click => text += " ") { "space" }
+    Button(on click => text += "b") { "letter" }
+    Text(if found is .loading { "loading" } else { "ready" })
+  }
+  async func search(what: string) -> int {
+    print("search \"$what\"")
+    defer print("over")
+    await clock.sleep(1s)
+    return what.count
+  }
+}
+
+test "a computed value that stays the same" {
+  let clock = TestClock()
+  let view = render Search() with { clock }
+  clock.advance(900ms)
+  view.find(.button, "space").click()
+  clock.advance(500ms)
+  expect view.text.ends_with("ready")
+  view.find(.button, "letter").click()
+  expect view.text.ends_with("loading")
+  clock.advance(1s)
+  expect view.text.ends_with("ready")
+}
+
+/// The call writes `items`, so `page` is no input. The other thing that `page` is made from is one.
+component Pages {
+  consume clock
+  state items: List<int> = []
+  state size = 2
+  computed page = items.count / size
+  async computed more = load()
+  Column {
+    Button(on click => size = 1) { "smaller" }
+    Text("${items.count} items, ${more.value ?? 0} is the last page")
+  }
+  async func load() -> int {
+    let asked = page
+    print("load the page $asked")
+    await clock.sleep(1s)
+    items.push(asked * 2)
+    items.push(asked * 2 + 1)
+    return asked
+  }
+}
+
+test "a computed value of what the call writes" {
+  let clock = TestClock()
+  let view = render Pages() with { clock }
+  clock.advance(5s)
+  expect view.text.ends_with("2 items, 0 is the last page")
+  view.find(.button).click()
+  clock.advance(5s)
+  expect view.text.ends_with("4 items, 2 is the last page")
+}
+
+service session {
+  state name: string? = none
+  func sign_in(who: string) { name = who }
+  func greeting() -> string { return "hello ${name ?? "nobody"}" }
+}
+
+async func load_mail() -> string needs { session } {
+  if let name = session.name { return "mail of $name" }
+  return "nobody's mail"
+}
+
+func owner() -> string needs { session } { return session.name ?? "nobody" }
+
+/// What a function of the module reads of the service is an input, whoever calls it. What a function of the service reads isn't.
+component Mail {
+  consume session
+  async computed mail = load_mail()
+  async computed room = open_room()
+  async computed greeting = greet()
+  Column {
+    Button(on click => session.sign_in("Ana")) { "sign in" }
+    Text("${mail.value ?? "-"}, ${room.value ?? "-"}, ${greeting.value ?? "-"}")
+  }
+  async func open_room() -> string { return "room of ${owner()}" }
+  async func greet() -> string { return session.greeting() }
+}
+
+test "what functions read of a service" {
+  let view = render Mail()
+  expect view.text.ends_with("nobody's mail, room of nobody, hello nobody")
+  view.find(.button).click()
+  expect view.text.ends_with("mail of Ana, room of Ana, hello nobody")
+}
+
+component Room {
+  Box(width: 300px) { Panel() }
+}
+
+component Panel {
+  Column(width: 100%) {
+    let is_wide = () => self.width > 350px
+    if is_wide() { Part(number: 1) } else { Part(number: 2) }
+  }
+}
+
+component Part {
+  property number: int
+  async computed content = load(number)
+  Text("${content.value ?? 0}")
+  async func load(what: int) -> int {
+    print("load part $what")
+    return what
+  }
+}
+
+test "a lambda that names the width" {
+  let view = render Room()
+  expect view.text == "2"
+}

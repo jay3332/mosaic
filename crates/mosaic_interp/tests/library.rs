@@ -232,6 +232,14 @@ fn values_that_stop() {
     );
 }
 
+/// What an `async computed` takes for its inputs.
+#[test]
+fn loads() {
+    const PRINTED: &str =
+        "search \"a\"\nover\nsearch \"a b\"\nover\nload the page 0\nload the page 2\nload part 2";
+    check("loads.mos", include_str!("library/loads.mos"), PRINTED);
+}
+
 /// Each rung needs both values of the one below. Were the ones that stop worked out again for everybody who asks, the work would double with
 /// each rung, and the limit for the steps would end the program.
 #[test]

@@ -27,10 +27,7 @@ component Line {
   computed own = store.items[i]
   async computed given = measure(store.items[i])
   async computed named = look()
-  Text(
-    "${store.items[i]} ${given.value ?? 0} ${named.value ?? "-"}",
-    on disappear => print("line $i goes"),
-  )
+  Text("${store.items[i]} ${given.value ?? 0} ${named.value ?? "-"}", on disappear => print("line $i goes"))
   watch store.items[i] { print("another item in line $i") }
   async func measure(item: string) -> int {
     print("measure $item")

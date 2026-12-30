@@ -15,8 +15,9 @@ const click = words => turn([...document.querySelectorAll('#stage button')].find
 const column = (up, use) => { const o = child(up); use(o, o._n = box()); return o };
 
 const scenarios = {};
-// In a browser frames never follow each other without time in between, so this one goes on, and the page can be used.
-const notHere = ['sizes_that_never_settle'];
+// In a browser frames never follow each other without time in between, so the first one goes on, and the page can be used. In the others, a `watch` or
+// `async computed` has something whose value can't be worked out for a moment. Here it stops the program at once: nothing puts it off yet.
+const notHere = ['sizes_that_never_settle', 'gone_in_the_same_turn', 'inputs_that_are_computed'];
 Object.entries(globalThis.scenarios).forEach(([name, lines]) => notHere.includes(name) || test(name.replaceAll('_', ' '), async () => {
   if (!scenarios[name]) throw Error('not compiled yet');
   log = [], clock = testClock();
@@ -243,6 +244,22 @@ scenarios.branches_that_depend_on_the_width = () => [up => {
   (o._u = d => choose(r, known ? width >= 800 ? 0 : 1 : 2, d))(-1);
   return o;
 }];
+scenarios.a_lambda_that_names_the_width = () => [up => column(up, (o, n) => {
+  const Part = (up, start) => {
+    const o = child(up);
+    load(o, 1, false, () => start, function* () { print(`load the part from ${start}`); return start }), startLoads(o), o._n = text(line, `from ${start}`);
+    return o;
+  };
+  const Table = up => {
+    const o = child(up), n = o._n = box();
+    let known, width = innerWidth;
+    n.style.width = '100%', watchSize(o, n, w => { known = 1, width = w, mark(o, 1) }, 1);
+    const r = spot(o, undefined, n, (b, start) => { b._n = Part(b, start)._n }, -1, start => start);
+    o._u = d => { if (known) eachKeyed(r, [0, 200, 600].filter(start => start < width), d) };
+    return o;
+  };
+  n.style.width = '300px', put(n, Table(o), null);
+})];
 scenarios.a_root_that_is_replaced = () => [up => {
   const o = child(up);
   let known, width = innerWidth;

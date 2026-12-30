@@ -6,9 +6,7 @@ component App {
 
 component Table {
   Row(width: 100%) {
-    for start in [0, 200, 600].filter(start => 1px * start < self.width) key start {
-      Part(start: start)
-    }
+    for start in [0, 200, 600].filter(start => 1px * start < self.width) key start { Part(start: start) }
   }
 }
 
