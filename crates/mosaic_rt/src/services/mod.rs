@@ -8,6 +8,7 @@ pub(crate) mod clock;
 pub(crate) mod disk;
 #[cfg(test)]
 mod disk_tests;
+mod door;
 pub(crate) mod files;
 pub(crate) mod folder;
 pub(crate) mod gamepad;

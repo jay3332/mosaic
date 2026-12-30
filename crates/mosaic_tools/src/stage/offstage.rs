@@ -121,6 +121,14 @@ impl Platform for Offstage {
         self.memory.random()
     }
 
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        self.memory.secret(bytes)
+    }
+
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        self.memory.open_door(path, language, text)
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         if self.folders.is_some() {
             return self.memory.start(id, request);

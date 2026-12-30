@@ -84,6 +84,10 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::Photo(_) => (asked, "a photo".to_owned()),
         Request::NewsOfMicrophone(_) => ("waits for", "news of the microphone".to_owned()),
         Request::Pad => ("waits for", "a gamepad".to_owned()),
+        Request::Hear(port) => (
+            "waits for",
+            format!("a browser at port {port} of this computer"),
+        ),
         // Never the text itself.
         Request::Secret(name, ask) => match ask {
             SecretAsk::Get => (asked, format!("the secret {name:?}")),
@@ -220,6 +224,10 @@ impl<P: Platform> Platform for Watched<P> {
         self.inner.random()
     }
 
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        self.inner.secret(bytes)
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         let (kind, what) = request_of(&request);
         self.trace.note(kind, || what.clone());
@@ -273,6 +281,19 @@ impl<P: Platform> Platform for Watched<P> {
     fn set_title(&mut self, window: u32, title: &str) {
         self.trace.note("title", || format!("{title:?}"));
         self.inner.set_title(window, title);
+    }
+
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        let port = self.inner.open_door(path, language, text);
+        if let Some(port) = port {
+            let what = || format!("at port {port} of this computer for {path}");
+            self.trace.note("listens", what);
+        }
+        port
+    }
+
+    fn close_door(&mut self, port: i32) {
+        self.inner.close_door(port);
     }
 
     fn tape(&mut self, call: TapeCall) {

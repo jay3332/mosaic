@@ -1,0 +1,107 @@
+//! What OAuth says: which questions a program asks, and which answers it takes. Nothing here waits or remembers.
+
+import sign_in.{Provider, SignInError}
+import std.hash.{sha256}
+
+/// What the service has given. It is kept as JSON.
+export struct Tokens {
+  access: string
+  /// With this one, others can be had.
+  renewal: string? = none
+  /// When the first one ends, in milliseconds since 1970. Without it, nobody knows.
+  until: float? = none
+}
+
+/// Base64 without the signs that mean something in an address.
+export func for_address(data: Bytes) -> string =
+  data.base64().replace("+", with: "-").replace("/", with: "_").replace("=", with: "")
+
+/// What the service sees of the secret, before it sees the secret itself (RFC 7636, `S256`).
+export func challenge(secret: string) -> string = for_address(sha256(secret.to_bytes()))
+
+/// The whole address that is opened in the browser.
+export func question(provider: Provider, state: string, secret: string) -> string {
+  let asked = UrlQuery.from(
+    [
+      ("response_type", "code"),
+      ("client_id", provider.client),
+      ("redirect_uri", provider.back),
+      ("state", state),
+      ("code_challenge", challenge(secret)),
+      ("code_challenge_method", "S256"),
+    ]
+      .concat(if provider.scopes.is_empty { [] } else { [("scope", provider.scopes.join(" "))] })
+      .concat(provider.more),
+  )
+  return "${provider.authorize}${if provider.authorize.contains("?") { "&" } else { "?" }}${asked.text}"
+}
+
+/// Whether the browser comes back to a port of this computer, and not through the system.
+export func is_local(back: string) -> bool = back.starts_with(here)
+
+const here = "http://127.0.0.1/"
+
+/// `/signed-in` of `com.example.shelf:/signed-in` and of `http://127.0.0.1/signed-in`.
+export func path_of(back: string) -> string {
+  if is_local(back) { return back.slice(here.count - 1) }
+  var path = back.slice((back.index_of(":") ?? -1) + 1)
+  while path.starts_with("/") { path = path.slice(1) }
+  return "/$path"
+}
+
+/// The code in the place that the browser has opened, or `none` if this is no answer to our question. A name that is there twice counts as wrong.
+export func code_in(place: string, provider: Provider, state: string) -> Result<string, SignInError>? {
+  let whole = place.split("#")[0]
+  let told = UrlQuery(whole.slice((whole.index_of("?") ?? whole.count - 1) + 1))
+  if told.all("state") != [state] { return none }
+  if let issuer = provider.issuer, told.all("iss") != [issuer] { return .error(.wrong_sender) }
+  if let code = told.get("error") {
+    return .error(if code == "access_denied" {
+      .refused
+    } else {
+      .service(code, told.get("error_description") ?? "")
+    })
+  }
+  let codes = told.all("code")
+  return if codes.count == 1 && codes[0] != "" { .ok(codes[0]) } else { .error(no_answer) }
+}
+
+const no_answer: SignInError = .http(.failed("The service has sent an answer that can't be read"))
+
+export func request(address: string, client: string, fields: List<(string, string)>) -> Request = Request(
+  address,
+  method: .post,
+  headers: ["Accept": "application/json"],
+  body: .form(fields.concat([("client_id", client)]).map(field => (field.0, Body.text(field.1)))),
+  // Elsewhere, somebody else would get the code.
+  redirects: false,
+  max_size: 1mb,
+)
+
+/// What the address for tokens answers, with the names of RFC 6749.
+struct Told {
+  access_token: string = ""
+  token_type: string = ""
+  expires_in: float? = none
+  refresh_token: string? = none
+  error: string? = none
+  error_description: string? = none
+}
+
+export func tokens_in(sent: Result<Response, HttpError>, asked: Instant) -> Result<Tokens, SignInError> {
+  let text = match sent {
+    case ok(answer) => answer.text
+    case error(.status(_, body)) => body
+    case error(_) => ""
+  }
+  let read = json.decode<Told>(text).value
+  // Some services say it with the status 200.
+  if let told = read, let code = told.error { return .error(.service(code, told.error_description ?? "")) }
+  if let .error(why) = sent { return .error(.http(why)) }
+  // Only 200 is a yes. A redirect comes here too, and isn't followed.
+  if let .ok(answer) = sent, answer.status != 200 { return .error(no_answer) }
+  let told = read else { return .error(no_answer) }
+  if told.access_token == "" || told.token_type.lower() != "bearer" { return .error(no_answer) }
+  let until = told.expires_in.map(seconds => (asked + 1s * seconds).ms)
+  return .ok(Tokens(told.access_token, renewal: told.refresh_token, until: until))
+}
