@@ -19,12 +19,12 @@ define_index! {
 
 /// Files of the standard library, parsed once for the whole process. They have the first ids in every project. Tokens and comments, a
 /// third of the memory, are left out: see [`Project::parsed`].
-static STD_TREES: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
+static STD_TREES: LazyLock<Vec<Arc<Kept>>> = LazyLock::new(|| {
     let trees: Vec<OnceLock<_>> = STD.iter().map(|_| OnceLock::new()).collect();
     let sizes = STD.iter().map(|(_, text)| text.len());
     on_threads(sizes.collect(), |i| {
         let parsed = mosaic_syntax::parse(FileId(i as u32), STD[i].1);
-        let tree = Arc::new(Parsed {
+        let tree = Kept::new(Parsed {
             // A copy has no spare room in its lists.
             module: parsed.module.clone(),
             tokens: Vec::new(),
@@ -36,6 +36,22 @@ static STD_TREES: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
     let trees = trees.into_iter().map(OnceLock::into_inner);
     trees.map(|tree| tree.expect("each was parsed")).collect()
 });
+
+/// What there is of a file after it was parsed. A new text makes a new one, so nothing in it can be older than the rest.
+#[derive(Debug)]
+struct Kept {
+    parsed: Arc<Parsed>,
+    outline: Outline,
+}
+
+impl Kept {
+    fn new(parsed: Parsed) -> Arc<Self> {
+        Arc::new(Self {
+            outline: Outline::of(&parsed.module),
+            parsed: Arc::new(parsed),
+        })
+    }
+}
 
 /// The same with tokens and comments, for the files that somebody has asked for them.
 static STD_PARSED: LazyLock<Vec<OnceLock<Arc<Parsed>>>> =
@@ -74,7 +90,7 @@ pub(crate) struct File {
     /// The last part of it, by which it is imported: `track_row`.
     pub name: Symbol,
     /// Made at the first use, and again after a change. One of the library has only the tree, as in [`STD_TREES`].
-    parsed: OnceLock<Arc<Parsed>>,
+    kept: OnceLock<Arc<Kept>>,
     /// Taken out again. Ids stay as they are.
     removed: bool,
 }
@@ -221,7 +237,7 @@ impl Project {
             package,
             path: path.into(),
             name: Symbol::new(module.rsplit('/').next().unwrap_or(module)),
-            parsed: OnceLock::new(),
+            kept: OnceLock::new(),
             removed: false,
         };
         if package == STD_PACKAGE {
@@ -279,7 +295,7 @@ impl Project {
         let entry = &mut self.files[FileIx(file.0)];
         entry.removed &= !is_module;
         if *self.sources.file(file).text != *text {
-            entry.parsed = OnceLock::new();
+            entry.kept = OnceLock::new();
             self.sources.update(file, text);
         }
     }
@@ -357,24 +373,24 @@ impl Project {
     pub(crate) fn has_usual_library(&self) -> bool {
         let mut files = self.files.iter().zip(STD_TREES.iter());
         files.all(|(file, usual)| {
-            !file.removed && file.parsed.get().is_some_and(|p| Arc::ptr_eq(p, usual))
+            !file.removed && file.kept.get().is_some_and(|kept| Arc::ptr_eq(kept, usual))
         })
     }
 
     /// The syntax tree of a file.
     pub fn tree(&self, file: FileId) -> &Module {
-        &self.kept(file).module
+        &self.kept(file).parsed.module
     }
 
     /// What the parser has said about a file.
     pub fn mistakes(&self, file: FileId) -> &[Diagnostic] {
-        &self.kept(file).diagnostics
+        &self.kept(file).parsed.diagnostics
     }
 
     /// Tokens, comments and syntax tree of a file. A file of the library is parsed once more for its tokens and comments, so take
     /// [`Self::tree`] for all files if that is enough.
     pub fn parsed(&self, file: FileId) -> &Arc<Parsed> {
-        let parsed = self.kept(file);
+        let parsed = &self.kept(file).parsed;
         // The last token is always the end of the file.
         if !parsed.tokens.is_empty() {
             return parsed;
@@ -383,13 +399,14 @@ impl Project {
         STD_PARSED[file.0 as usize].get_or_init(|| Arc::new(mosaic_syntax::parse(file, text)))
     }
 
-    /// What is kept of a file after it was parsed.
-    fn kept(&self, file: FileId) -> &Arc<Parsed> {
+    pub(crate) fn outline(&self, file: FileId) -> &Outline {
+        &self.kept(file).outline
+    }
+
+    fn kept(&self, file: FileId) -> &Arc<Kept> {
         let text = &self.sources.file(file).text;
-        let entry = &self.files[FileIx(file.0)];
-        entry
-            .parsed
-            .get_or_init(|| Arc::new(mosaic_syntax::parse(file, text)))
+        let kept = &self.files[FileIx(file.0)].kept;
+        kept.get_or_init(|| Kept::new(mosaic_syntax::parse(file, text)))
     }
 
     /// Ids of the files that are there.
@@ -403,7 +420,7 @@ impl Project {
     /// Parses every file that hasn't been, on several threads when that pays off.
     pub fn parse_all(&self) {
         let files = self.files();
-        let files = files.filter(|f| self.files[FileIx(f.0)].parsed.get().is_none());
+        let files = files.filter(|f| self.files[FileIx(f.0)].kept.get().is_none());
         let files: Vec<FileId> = files.collect();
         let sizes = files.iter().map(|f| self.sources.file(*f).text.len());
         on_threads(sizes.collect(), |i| {

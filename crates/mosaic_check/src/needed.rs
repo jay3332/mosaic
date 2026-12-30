@@ -41,21 +41,15 @@ pub(crate) fn needed(project: &Project, of: &Set<FileId>) -> Set<FileId> {
         if written.contains(&entry.name) || own.iter().any(clashes) {
             finder.add(file);
         }
-        for item in &project.tree(file).items {
-            let mut has_written = false;
-            names(item, &mut |name| has_written |= written.contains(&name));
-            if has_written || changes_itself(item) {
-                finder.add(file);
-            }
-            match &item.kind {
-                ItemKind::Theme(_) => finder.add(file),
-                ItemKind::App(_) if root.is_none_or(|root| entry.package == root) => {
-                    finder.add(file);
-                }
-                ItemKind::Extend(_) => extending.push((file, item)),
-                _ => {}
-            }
+        let outline = project.outline(file);
+        if outline.is_for_all
+            || outline.has_app && root.is_none_or(|root| entry.package == root)
+            || outline.names.iter().any(|name| written.contains(name))
+        {
+            finder.add(file);
         }
+        let items = &project.tree(file).items;
+        extending.extend(outline.extending.iter().map(|i| (file, &items[*i as usize])));
     }
     for file in of {
         finder.add(*file);
@@ -130,6 +124,38 @@ fn outside(project: &Project, file: FileId) -> Vec<&str> {
     }
     parts.extend(text.get(start..));
     parts
+}
+
+/// What looks at other files have to know of a file. It is found once, after the file was parsed.
+#[derive(Debug)]
+pub(crate) struct Outline {
+    /// The names that its items give to the module.
+    names: Box<[Symbol]>,
+    /// It has a theme, or functions that change what they are called on.
+    is_for_all: bool,
+    has_app: bool,
+    /// Which of its items extend a type.
+    extending: Box<[u32]>,
+}
+
+impl Outline {
+    pub fn of(module: &Module) -> Self {
+        let mut found = Vec::new();
+        let mut extending = Vec::new();
+        for (i, item) in module.items.iter().enumerate() {
+            names(item, &mut |name| found.push(name));
+            if matches!(item.kind, ItemKind::Extend(_)) {
+                extending.push(i as u32);
+            }
+        }
+        let has = |is_one: fn(&Item) -> bool| module.items.iter().any(is_one);
+        Self {
+            names: found.into(),
+            is_for_all: has(changes_itself) || has(|item| matches!(item.kind, ItemKind::Theme(_))),
+            has_app: has(|item| matches!(item.kind, ItemKind::App(_))),
+            extending: extending.into(),
+        }
+    }
 }
 
 /// All names that are written in some files, with those in strings.
