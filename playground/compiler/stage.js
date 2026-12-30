@@ -279,10 +279,10 @@ export class Stage {
       this.#isLeaving = key === 'Escape';
       if (key === 'Tab' && isLeaving) return;
       const command = isApple ? metaKey : ctrlKey && !event.getModifierState('AltGraph');
-      // These are the browser's: a new tab, the address, loading the page again. And with `v` it gives the text without asking anybody.
+      // These are the browser's: a new tab, the address, loading the page again, the whole screen, its tools. And with `v` it gives the text without asking anybody.
       // Shortcuts are the same with Greek or Cyrillic letters on the keyboard.
       const base = /^[^\0-\u024f]$/.test(key) ? /^(?:Key|Digit)(.)$/.exec(event.code)?.[1].toLowerCase() ?? key : [...key].length === 1 ? key.toLowerCase() : undefined;
-      if (command && !/^([aczxyb]|Arrow\w+|Home|End|Backspace|Delete|Enter)$/i.test(base ?? key) || /^F\d+$/.test(key)) return;
+      if (command && !/^([aczxyb]|Arrow\w+|Home|End|Backspace|Delete|Enter)$/i.test(base ?? key) || /^F(5|11|12)$/.test(key)) return;
       this.#lastTouched = performance.now();
       event.preventDefault();
       down.set(event.code || key, { key, base });

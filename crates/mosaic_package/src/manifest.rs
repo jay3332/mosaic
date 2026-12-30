@@ -1,7 +1,7 @@
 //! What `mosaic.toml` says.
 
 use mosaic_base::diagnostic::closest;
-use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
+use mosaic_base::{Ask, Diagnostic, FileId, FixStatus, Span};
 
 use super::edit::after_blanks;
 use super::git::without_password;
@@ -75,7 +75,7 @@ pub struct AssetFolder {
 /// category = "productivity"
 ///
 /// [publish.permissions]
-/// camera = "To scan the codes of parcels."
+/// contacts = "To send a parcel to somebody you know."
 /// ```
 ///
 /// What an `app` says itself isn't here: its title, icon, identifier and version. Permissions that follow from the program aren't either.
@@ -178,14 +178,11 @@ pub const CATEGORIES: &[&str] = &[
     "weather",
 ];
 
-/// What people are asked for.
+/// What people are asked for, without what has a reason in the `app`: [`mosaic_base::ASKS`].
 pub const PERMISSIONS: &[&str] = &[
     "bluetooth",
     "calendars",
-    "camera",
     "contacts",
-    "location",
-    "microphone",
     "notifications",
     "photos",
 ];
@@ -802,13 +799,20 @@ impl Reader<'_> {
                     continue;
                 }
                 "permissions" => {
-                    let example = "`camera = \"To scan codes.\"`";
+                    let example = "`contacts = \"To invite others.\"`";
                     for entry in self
                         .table(value, example)
                         .iter()
                         .flat_map(|table| &table.entries)
                     {
-                        if !PERMISSIONS.contains(&&*entry.key) {
+                        if let Some(ask) = Ask::of_service(&entry.key) {
+                            let setting = ask.setting;
+                            let message = format!("the reason for `{}` is in the `app`", entry.key);
+                            self.errors
+                                .push(Diagnostic::error(CODE, entry.span, message).note(format!(
+                                    "write `{setting} = \"…\"` in it, and leave this out"
+                                )));
+                        } else if !PERMISSIONS.contains(&&*entry.key) {
                             self.unknown(entry, PERMISSIONS);
                         } else if let Some(reason) = self.said(&entry.value) {
                             publish.permissions.push((entry.key.clone(), reason));

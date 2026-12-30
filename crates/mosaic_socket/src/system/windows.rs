@@ -9,13 +9,9 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Networking::WinHttp::*;
 
-use crate::protocol::{Address, BROKEN, LARGEST};
+use crate::protocol::{Address, BROKEN, LARGEST, WRONG};
 use crate::shared::{Leaving, Shared};
 use crate::{Call, Data, News, Tell};
-
-/// Windows doesn't say what is wrong with it.
-const WRONG: &str =
-    "The connection was closed because of the server: it sent something that isn't allowed";
 
 /// A handle that is closed when nothing needs it any more.
 struct Handle(*mut c_void);

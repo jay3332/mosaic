@@ -1,0 +1,52 @@
+// Taps that a finger feels: `std.haptics`.
+
+import std.haptics.{Tap, haptics}
+import std.test.{TestHaptics}
+import std.ui.{Button}
+
+component Stars {
+  consume haptics
+  state count = 3
+  func choose(stars: int) {
+    if stars == count { return }
+    count = stars
+    haptics.tap(if stars == 5 { .impact } else { .selection })
+  }
+  Column {
+    Text("$count stars")
+    for n in 1..5 key n { Button("$n", on click => choose(n)) }
+  }
+}
+
+component All {
+  consume haptics
+  Button(
+    on click {
+      for tap in [Tap.selection, .impact, .success, .warning, .error] { haptics.tap(tap) }
+    },
+  ) { "All" }
+}
+
+test "a tap for each star" {
+  let haptics = TestHaptics()
+  let view = render Stars() with { haptics }
+  expect haptics.taps.is_empty
+  view.find(.button, "4").click()
+  view.find(.button, "4").click()
+  view.find(.button, "5").click()
+  expect haptics.taps == [.selection, .impact]
+  expect view.text.contains("5 stars")
+}
+
+test "every tap, in its order" {
+  let haptics = TestHaptics()
+  let view = render All() with { haptics }
+  view.find(.button, "All").click()
+  expect haptics.taps == [.selection, .impact, .success, .warning, .error]
+}
+
+test "without anything that can be felt, the program goes on" {
+  let view = render Stars()
+  view.find(.button, "1").click()
+  expect view.text.contains("1 stars")
+}

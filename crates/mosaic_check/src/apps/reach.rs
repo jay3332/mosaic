@@ -3,7 +3,7 @@
 //! All calls are followed from the windows and routes of the app. Code that only runs when `system.platform()` is another
 //! target is left out, so a program can have something else for each.
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Ask, Diagnostic, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     BinaryOp, BlockId, Code, CompId, CompKind, Const, Expr, ExprKind, ExternId, FuncBody, FuncId,
@@ -15,17 +15,19 @@ use crate::externs::Lang;
 use crate::hash::Set;
 use crate::text::list_of_names;
 
-/// Something that a target doesn't have, and the first place that leads to it.
-struct Missing {
-    what: What,
-    at: Span,
+/// Something that a target doesn't have or asks people about, and the first place that leads to it.
+pub(super) struct Missing {
+    pub what: What,
+    pub at: Span,
 }
 
-enum What {
+pub(super) enum What {
     /// A function of a library whose language doesn't run there.
     Extern(FuncId, Lang),
     /// A platform view without an `impl`.
     Platform(CompId),
+    /// A service that people are asked about.
+    Asks(&'static Ask),
 }
 
 impl Checker<'_> {
@@ -45,14 +47,15 @@ impl Checker<'_> {
                 continue;
             }
             for missing in Reach::of(&self.program, target.name) {
-                let diagnostic = self.not_there(target.name, target.span, &missing);
-                self.report(diagnostic);
+                if let Some(diagnostic) = self.not_there(target.name, target.span, &missing) {
+                    self.report(diagnostic);
+                }
             }
         }
     }
 
-    fn not_there(&self, target: Symbol, span: Span, missing: &Missing) -> Diagnostic {
-        match missing.what {
+    fn not_there(&self, target: Symbol, span: Span, missing: &Missing) -> Option<Diagnostic> {
+        Some(match missing.what {
             What::Extern(func, lang) => {
                 let of = &self.program.funcs[func];
                 Diagnostic::error(
@@ -83,12 +86,14 @@ impl Checker<'_> {
                     "add an `impl {target}` to it, or show something else when `system.platform()` is `\"{target}\"`"
                 ))
             }
-        }
+            // Only a build needs the reason: see [`super::reasons`].
+            What::Asks(_) => return None,
+        })
     }
 }
 
 /// Follows everything that can run on one target.
-struct Reach<'p> {
+pub(super) struct Reach<'p> {
     program: &'p Program,
     target: Symbol,
     seen: Set<Item>,
@@ -110,7 +115,7 @@ enum Item {
 }
 
 impl<'p> Reach<'p> {
-    fn of(program: &'p Program, target: Symbol) -> Vec<Missing> {
+    pub fn of(program: &'p Program, target: Symbol) -> Vec<Missing> {
         let Some(app) = &program.app else {
             return Vec::new();
         };
@@ -180,6 +185,14 @@ impl<'p> Reach<'p> {
                 }
             }
             Item::Service(id) => {
+                let service = &program.services[id];
+                let ask = Ask::of_service(service.name.as_str());
+                if let Some(ask) = ask.filter(|_| service.is_library) {
+                    self.found.push(Missing {
+                        what: What::Asks(ask),
+                        at: self.at,
+                    });
+                }
                 if let Some(comp) = program.services[id].default {
                     self.visit(Item::Comp(comp), self.at);
                 }

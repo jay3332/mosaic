@@ -135,6 +135,28 @@ export async func pick(names: List<string>) -> string? needs { cli } =
 
 It takes as many lines as it needs, not the whole window, and stays there when the answer has come. If somebody presses Escape, the result is `none`. It is the same in a script that runs at night, where nobody can be asked, so say what happens then.
 
+A view that only shows something has no answer, so `cli.show` gets no type for one:
+
+```mosaic src/report.mos
+import std.cli.{cli}
+
+component Report {
+  property lines: List<string>
+  event done()
+  Column {
+    for line in lines { Text(line) }
+    Button("Close", on click => done())
+  }
+}
+
+export async func report(lines: List<string>) needs { cli } {
+  if await cli.show(close => Report(lines, on done => close())) { return }
+  for line in lines { cli.print(line) }
+}
+```
+
+It stays until it calls `close()` or somebody presses Escape. The result is `false` where there is nobody to show it to.
+
 The view doesn't get into the result: in `cd "$(pick)"`, the list is in the terminal and only the name goes to `cd`. [`pick.mos`](../../examples/command_line/pick.mos) picks one of the lines that it reads.
 
 In a test, `render CliView()` is what is shown at the moment. `TestCli(at_terminal: true)` is a command line where somebody can answer:

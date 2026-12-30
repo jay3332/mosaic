@@ -9,10 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use mosaic_interp::platform::{Answer, FileFailure, NotAwake, OperationId, Request};
+use mosaic_interp::platform::{
+    Answer, FileFailure, Located, LocationCall, NotAwake, OperationId, Request,
+};
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
-use mosaic_scene::{Ask, DropItem, Frame, Input, Size};
+use mosaic_scene::{Ask, DropItem, Frame, Input, Locator, Size};
 use mosaic_shell::accesskit::TreeUpdate;
 use mosaic_shell::{
     App, Content, Damage, Dialog, DialogKind, Event, Form, Notice, Options, PixelFormat, PxRect,
@@ -27,6 +29,7 @@ use mosaic_tools::{Exit, Failure};
 
 use crate::access::Told;
 use crate::live::Live;
+use crate::messages::Messages;
 use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
@@ -83,7 +86,11 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         waiting: Vec::new(),
         filling: Vec::new(),
         awake: Vec::new(),
+        messages: Messages::default(),
+        menus: Vec::new(),
+        shown_menus: String::new(),
         is_awake: false,
+        locator: Locator::default(),
         renderer: Renderer::new(),
         is_first: true,
         has_begun: has_begun.clone(),
@@ -141,7 +148,14 @@ struct Windows {
     filling: Vec<Filling>,
     /// What keeps the screen on, each with the number of its window.
     awake: Vec<(OperationId, u32)>,
+    /// What waits for a choice in menus, with its window.
+    menus: Vec<(OperationId, u32, String)>,
+    /// Those in the bar of the system.
+    shown_menus: String,
     is_awake: bool,
+    /// What wants to know where the device is.
+    locator: Locator<OperationId>,
+    messages: Messages,
     renderer: Renderer,
     /// Nobody has seen anything yet.
     is_first: bool,
@@ -178,6 +192,7 @@ impl Windows {
                 name: std::env::consts::OS,
                 language,
                 files_in: None,
+                shows_messages: true,
                 bell: self.bell.clone(),
             },
             dog,
@@ -208,6 +223,9 @@ impl Windows {
             self.waiting.clear();
             self.filling.clear();
             self.awake.clear();
+            self.locator.forget(|_| true);
+            self.messages.clear(cx);
+            self.menus.clear();
         }
         match result {
             Ok(()) => self.arrange(cx),
@@ -342,6 +360,24 @@ impl Windows {
         if std::mem::replace(&mut self.is_awake, wanted) != wanted {
             cx.keep_awake(wanted);
         }
+        let mut windows = self.views.iter();
+        let is_seen = windows.any(|view| shown.use_window(view.number) && shown.can_be_seen());
+        if let Some((exact, reason)) = self.locator.question() {
+            cx.ask_location(exact, reason);
+        }
+        if let Some(exact) = self.locator.change(is_seen) {
+            cx.locate(exact);
+        }
+        if Shell::HAS_MENU_BAR && shown.is_in_front() {
+            let mut all = self.menus.iter();
+            let menus =
+                all.find(|(_, number, _)| shown.use_window(*number) && shown.has_keyboard());
+            let menus = menus.map_or("", |(.., menus)| menus.as_str());
+            if self.shown_menus != menus {
+                cx.set_menus(&mosaic_shell::MenuEntry::read(menus));
+                self.shown_menus = menus.to_owned();
+            }
+        }
         let has_tool = shown.has_tool();
         for view in &mut self.views {
             let title = title_of(&view.says, has_tool);
@@ -445,6 +481,7 @@ impl Windows {
             }
             Wish::Close(number) => self.ask_to_close(cx, number, true),
             Wish::Open(url) => drop(cx.open_url(&url)),
+            Wish::Tap(tap) => mosaic_shell::tap(tap),
             Wish::Copy(text) => cx.write_clipboard(&text),
             Wish::Paste(id) => self.waiting.push((cx.read_clipboard(), Waiting::Text(id))),
             Wish::Ask(id, Request::ChooseFiles { types, many }) => {
@@ -501,7 +538,26 @@ impl Windows {
                 self.fill_screen(cx, id, window, on);
             }
             Wish::Ask(id, Request::KeepAwake { window }) => self.awake.push((id, window)),
-            Wish::Sleep(id) => self.awake.retain(|(other, _)| *other != id),
+            Wish::Ask(id, Request::MenuChoice { window, menus }) if Shell::HAS_MENU_BAR => {
+                self.menus.push((id, window, menus.to_string()));
+            }
+            Wish::Sleep(id) => {
+                self.awake.retain(|(other, _)| *other != id);
+                self.menus.retain(|(other, ..)| *other != id);
+                self.locator.forget(|other| *other == id);
+            }
+            Wish::Ask(id, Request::Location(LocationCall::Allowed { exact, reason })) => {
+                self.locator.ask(id, exact, reason.to_string());
+            }
+            Wish::Ask(id, Request::Location(LocationCall::Measured { exact, since })) => {
+                let known = self.locator.wait(id, exact, since);
+                let now = cx.now();
+                if let (Some(place), Some(shown)) = (known, &mut self.shown) {
+                    shown.answer(id, Answer::Location(Located::At(place)), now);
+                }
+            }
+            Wish::Message(message) => self.messages.show(cx, message),
+            Wish::TakeBack(which) => self.messages.take_back(cx, &which),
             Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
                     kind: DialogKind::Save,
@@ -797,6 +853,47 @@ impl App for Windows {
             Notice::ClipboardForms(request, forms) => self.found_forms(cx, request, &forms),
             Notice::ClipboardContent(request, content) => self.pasted(request, content, now),
             Notice::Dialog(request, paths) => self.answered(request, None, &paths, now),
+            Notice::LocationAllowed(answer) => {
+                let answer = answer.map_or_else(Located::Not, |()| Located::Allowed);
+                for asked in self.locator.answered() {
+                    if let Some(shown) = &mut self.shown {
+                        shown.answer(asked, Answer::Location(answer), now);
+                    }
+                }
+            }
+            Notice::Location(found) => {
+                for asked in self.locator.found(found) {
+                    if let Some(shown) = &mut self.shown {
+                        let located = found.map_or_else(Located::Not, Located::At);
+                        shown.answer(asked, Answer::Location(located), now);
+                    }
+                }
+            }
+            Notice::Notification(request, event) => {
+                let first = self.views.first().map(|view| view.window);
+                if let (Some(told), Some(shown)) =
+                    (self.messages.heard(request, event), &mut self.shown)
+                {
+                    if let Some(place) = told.opens {
+                        first.into_iter().for_each(|window| cx.focus_window(window));
+                        if place.starts_with('/') {
+                            shown.open_place(&place, now);
+                        }
+                    }
+                    if let Some((id, answer)) = told.answer {
+                        shown.answer(id, answer, now);
+                    }
+                }
+            }
+            Notice::Menu(number) => {
+                let mut all = self.menus.iter();
+                let at = all.position(|(.., menus)| *menus == self.shown_menus);
+                if let (Some(at), Some(shown)) = (at, &mut self.shown) {
+                    let (asked, ..) = self.menus.remove(at);
+                    let number = number.to_string();
+                    shown.answer(asked, Answer::Text(Some(number.as_str().into())), now);
+                }
+            }
             Notice::NotAwake(why) => {
                 self.is_awake = false;
                 let why = match why {

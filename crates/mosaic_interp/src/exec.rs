@@ -51,6 +51,10 @@ impl Runtime {
         self.count_exit();
         if let Err(trap) = &mut result {
             self.say_callers(trap, depth);
+            if self.stops.is_some() && self.stack.frames.len() > depth {
+                self.stack.unwind(depth + 1);
+                self.stopped_in = Some(self.stack.save(0).0);
+            }
             self.stack.unwind(depth);
         }
         result

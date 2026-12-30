@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Idx, Span, Symbol};
-use mosaic_ir::outside::FromOutside;
+use mosaic_ir::outside::{FromOutside, place_of_message};
 use mosaic_ir::stops::{args_can_stop, before_call, cell_can_stop, value_can_stop};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
@@ -69,6 +69,10 @@ impl Facts {
                 match &e.kind {
                     ExprKind::CallService(service, i, _) => {
                         self.1.called.insert((*service, *i));
+                        if place_of_message(self.0, e).is_some() {
+                            let all = PLACE.iter();
+                            (self.1.called).extend(all.filter_map(|what| what.find(self.0)));
+                        }
                     }
                     ExprKind::ServiceCell(service, i) => {
                         self.1.read.insert((*service, *i));
@@ -112,7 +116,7 @@ impl Facts {
     }
 }
 
-/// What `view.open` and `view.open_files` in a test call in the program, the first one that it has.
+/// What `view.open` and others in a test call in the program, the first one that it has.
 pub(super) fn opens(program: &Program, id: FuncId) -> Option<&'static [FromOutside]> {
     let FuncBody::Intrinsic(name) = &program.funcs[id].body else {
         return None;
@@ -120,10 +124,13 @@ pub(super) fn opens(program: &Program, id: FuncId) -> Option<&'static [FromOutsi
     opened_by(&mosaic_ir::intrinsics::normalized(name.as_str()))
 }
 
+/// What tells the program that somebody wants to see a place in it.
+pub(super) const PLACE: [FromOutside; 2] = [FromOutside::Arrive, FromOutside::Push];
+
 /// The same for the name of the library function.
 pub(super) fn opened_by(name: &str) -> Option<&'static [FromOutside]> {
     match name {
-        "testview.open" => Some(&[FromOutside::Arrive, FromOutside::Push]),
+        "testview.open" | "testnotifications.lead" => Some(&PLACE),
         "testview.open_files" => Some(&[FromOutside::ArriveFiles]),
         _ => None,
     }

@@ -1,0 +1,125 @@
+// Texts that are read aloud: `std.speech`.
+
+import std.speech.{speech}
+import std.tasks.{within}
+import std.test.{TestSpeech}
+import std.ui.{Button}
+
+component Recipe {
+  consume speech
+  state step = 1
+  state reads = false
+  state note = ""
+  Column {
+    Text("Step $step. $note")
+    Button("Read", on click => reads = true)
+    Button("Stop", on click => reads = false)
+    if reads {
+      Reader(on_end: problem => {
+        reads = false
+        note = problem
+      })
+    }
+  }
+}
+
+component Reader {
+  consume speech
+  property on_end: (string) -> void
+  mount {
+    let result = await speech.say("Peel the onions", language: "en-GB")
+    on_end(match result {
+      case ok => "done"
+      case error(problem) => "${problem.message}"
+    })
+  }
+}
+
+component Two {
+  consume speech, clock
+  state ended: List<string> = []
+  async func read(text: string) {
+    let result = await speech.say(text)
+    ended.push(if result == .ok { text } else { "no" })
+  }
+  Column {
+    Button("One", on click => read("one"))
+    Button("Two", on click => read("two"))
+    Button(
+      "Short",
+      on click {
+        let result = await within(5s, () => speech.say("three"))
+        ended.push(if result == none { "cut" } else { "whole" })
+      },
+    )
+    Button("Nothing", on click => read(" "))
+    Text(ended.join(" "))
+  }
+}
+
+test "a text is read to its end" {
+  let speech = TestSpeech(waits: true)
+  let view = render Recipe() with { speech }
+  view.find(.button, "Read").click()
+  expect speech.now == "Peel the onions"
+  expect speech.languages == ["en-GB"]
+  speech.finish()
+  expect speech.now == none
+  expect view.text.contains("done")
+}
+
+test "a voice stops with its component" {
+  let speech = TestSpeech(waits: true)
+  let view = render Recipe() with { speech }
+  view.find(.button, "Read").click()
+  expect speech.now == "Peel the onions"
+  view.find(.button, "Stop").click()
+  expect speech.now == none
+  expect !view.text.contains("done")
+}
+
+test "one after another, in the language of the program" {
+  let speech = TestSpeech(waits: true)
+  let view = render Two() with { speech }
+  view.find(.button, "One").click()
+  view.find(.button, "Two").click()
+  expect speech.said == ["one"]
+  speech.finish()
+  expect speech.said == ["one", "two"]
+  expect speech.now == "two"
+  speech.finish()
+  expect view.text.contains("one two")
+  expect speech.languages.all(tag => tag.starts_with("en"))
+  expect speech.languages.all(tag => !tag.contains("-u-"))
+}
+
+test "a text that takes too long is cut" {
+  let speech = TestSpeech(waits: true)
+  let clock = TestClock()
+  let view = render Two() with { speech, clock }
+  view.find(.button, "Short").click()
+  expect speech.now == "three"
+  clock.advance(6s)
+  expect speech.now == none
+  expect view.text.contains("cut")
+}
+
+test "nothing is read of an empty text" {
+  let speech = TestSpeech()
+  let view = render Two() with { speech }
+  view.find(.button, "Nothing").click()
+  expect speech.said.is_empty
+}
+
+test "a problem comes with words for people" {
+  let speech = TestSpeech(fails: .no_voice)
+  let view = render Recipe() with { speech }
+  view.find(.button, "Read").click()
+  expect view.text.contains("There is no voice for this language")
+}
+
+test "without a stand-in, a text ends at once" {
+  let view = render Recipe()
+  view.find(.button, "Read").click()
+  expect view.text.contains("done")
+}

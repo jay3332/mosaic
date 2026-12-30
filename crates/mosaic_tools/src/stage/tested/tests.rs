@@ -182,6 +182,7 @@ fn what_a_test_says_itself_is_refused() {
         ("with", "http=FakeHttp"),
         ("locale", "de"),
         ("time", "2027-01-01T10:00"),
+        ("terminal", ""),
     ] {
         let (text, exit) = seen(None, "a row opens", &[(name, value)]);
         has(

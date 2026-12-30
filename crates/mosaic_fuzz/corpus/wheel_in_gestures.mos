@@ -1,0 +1,48 @@
+// Chapter 13, "Gestures": `on wheel` in a phase, before the handler of the view itself. Pages refused such a gesture.
+gesture Turn {
+  event turned(by: px)
+  state sum = 0px
+  when slow {
+    on wheel(w) {
+      sum += w.delta.y
+      turned(sum)
+      if sum >= 30px { go fast }
+    }
+  }
+  when fast {
+    on wheel(w) {
+      turned(w.delta.y * 10)
+      sum = 0px
+      go slow
+    }
+  }
+}
+
+component App {
+  Column(on wheel(_) => print("around")) {
+    Box(
+      id: "both",
+      size: 40px,
+      use Turn(on turned(by) => print("both $by")),
+      on wheel(w) => print("own ${w.delta.x} ${w.delta.y}"),
+    )
+    Box(id: "alone", size: 40px, use Turn(on turned(by) => print("alone $by")))
+    Box(id: "none", size: 40px)
+  }
+}
+
+test "script" {
+  let view = render App()
+  for by in [20px, 15px, 1px, 5px] { view.by_id("alone").scroll(Point(0px, by)) }
+  view.by_id("both").scroll(Point(3px, 20px))
+  view.by_id("none").scroll(Point(0px, 7px))
+}
+
+// prints "alone 20px"
+// prints "alone 35px"
+// prints "alone 10px"
+// prints "alone 5px"
+// prints "both 20px"
+// prints "own 3px 20px"
+// prints "around"
+// ends

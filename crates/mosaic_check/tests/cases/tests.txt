@@ -368,3 +368,45 @@ test "e" with { clock } { expect true }
 >>   fix (likely): use `store`: 7:26 `stroe` -> `store: …`
 >> test.with 8:17 `clock`: `clock` alone is short for `clock: clock`, and nothing here has this name
 >>   fix (likely): give the one for tests: 8:22 `` -> `: TestClock()`
+
+## the type of a rendered component, and of what stands in for a service
+component Page { Text("a") }
+func click(view: TestView) { view.press(.enter) }
+func disk() -> TestFiles = TestFiles()
+test "a" {
+  let view = render Page()
+  expect view.has(.row, "Ana")
+}
+>> type.arguments 2:18 `TestView`: `TestView` needs 1 type in `< >`, as in `TestView<E>`
+>>   note: a view has the events of its component, so a function that takes any of them has a type parameter: `func save<E>(view: TestView<E>)`
+>> type.not_a_type 3:16 `TestFiles`: `TestFiles` is an implementation of a service, not a type
+>>   note: no function takes or gives one: a test makes its own, as in `let made = TestFiles(…)`, and a function or `const` can give what stands in the parentheses
+>> type.unknown_implied 6:20 `row`: `Role` has nothing named `.row`
+>>   fix (likely): use `.table_row`: 6:20 `row` -> `table_row`
+
+## what stands in for a service of a whole test
+service notes { state last: string = ""; func add(text: string) }
+service Kept for notes {
+  state last: string = ""
+  state all: List<string> = []
+  func add(text: string) { all.push(text); last = text }
+}
+func write() needs { notes, clock } { notes.add("${clock.now().ms}") }
+component Page { Text("a") }
+test "all of it" with { notes: Kept(), clock: TestClock() } {
+  write()
+  clock.advance(1s)
+  write()
+  let view = render Page() with { clock }
+  expect view.text == "a" && notes.all.count == 2
+  let moved = () => clock.advance(1s)
+  moved()
+}
+test "neither has it" with { clock: TestClock() } { clock.advanced(1s) }
+test "without one" { notes.last = "a"; print(notes.all) }
+test "another name" with { clock: TestClock() } { let clock = 3; print("$clock") }
+>> type.unknown_member 18:59 `advanced`: the service `clock` has no member `advanced`
+>>   fix (likely): use `advance`: 18:59 `advanced` -> `advance`
+>> assign.target 19:22 `notes.last`: this is a value of a service, which only the service changes, so nothing can be assigned to it
+>> type.unknown_member 19:52 `all`: the service `notes` has no member `all`
+>>   note: it has `add` and `last`

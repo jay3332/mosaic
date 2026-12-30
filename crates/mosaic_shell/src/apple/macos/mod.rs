@@ -16,6 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use block2::StackBlock;
+use mosaic_abi::Tap;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::{
@@ -24,9 +25,9 @@ use objc2::{
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
     NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSColor,
-    NSColorSpace, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardTypeString,
-    NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace, NSWorkspaceDidWakeNotification,
-    NSWorkspaceWillSleepNotification,
+    NSColorSpace, NSEvent, NSEventModifierFlags, NSEventType, NSMenuItem, NSPasteboard,
+    NSPasteboardTypeString, NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace,
+    NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSCopying, NSNotification, NSNotificationCenter, NSObject, NSPoint,
@@ -214,6 +215,13 @@ declare_class!(
     }
 
     unsafe impl Delegate {
+        #[method(mosaicMenu:)]
+        fn chosen_in_menu(&self, item: &NSMenuItem) {
+            // SAFETY: a plain query.
+            let number = unsafe { item.tag() };
+            reactor::post(Item::Notice(Notice::Menu(number as u32)));
+        }
+
         #[method(mosaicSettings:)]
         fn settings_changed(&self, _: &NSNotification) {
             update_appearance();
@@ -532,6 +540,36 @@ pub(crate) fn watch_session(_: &mut dyn Backend) {
 thread_local! {
     /// What the system calls the time in which the screen stays on.
     static AWAKE: RefCell<Option<Retained<NSObject>>> = const { RefCell::new(None) };
+}
+
+/// The system does it while a finger is on the trackpad.
+pub(crate) fn tap(tap: Tap) {
+    /// `NSHapticFeedbackPattern`
+    const GENERIC: isize = 0;
+    const ALIGNMENT: isize = 1;
+    /// `NSHapticFeedbackPerformanceTimeNow`
+    const NOW: usize = 1;
+    let pattern = if tap == Tap::Selection {
+        ALIGNMENT
+    } else {
+        GENERIC
+    };
+    // SAFETY: the class always has a performer, and the method has these types.
+    unsafe {
+        let performer: Retained<NSObject> =
+            msg_send_id![class!(NSHapticFeedbackManager), defaultPerformer];
+        let _: () = msg_send![
+            &performer,
+            performFeedbackPattern: pattern,
+            performanceTime: NOW
+        ];
+    }
+}
+
+pub(crate) fn set_menus(menus: &[crate::MenuEntry]) {
+    if let Some(state) = state() {
+        menu::set(state.mtm, &application(state.mtm), menus);
+    }
 }
 
 pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {

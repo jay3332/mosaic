@@ -22,6 +22,7 @@ mod parts;
 #[cfg(feature = "quick")]
 mod quick;
 mod script;
+mod uses;
 mod web;
 
 pub(crate) use native::{FROM_SOURCE, has_source};

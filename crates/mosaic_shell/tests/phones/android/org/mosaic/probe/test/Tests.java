@@ -655,6 +655,9 @@ public final class Tests extends Instrumentation {
         motion(MotionEvent.ACTION_HOVER_MOVE, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE, 0, 0, place);
         line = waitFor("Pointer", "kind: Mouse", "phase: Move");
         near(line, "x", 520 / scale, 0.01f);
+        // Android 16 refuses each event that doesn't go with those before, and for it all events of tests come from one device. Without this, no other pointer
+        // could begin to hover any more.
+        motion(MotionEvent.ACTION_HOVER_EXIT, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE, 0, 0, place);
     }
 
     private void keys() throws Exception {
@@ -1055,7 +1058,7 @@ public final class Tests extends Instrumentation {
         check(anywhere("Never") == null, "one that was taken back is there");
         shell("cmd statusbar collapse");
         // Also after it has been shown.
-        tell("unplan+soon%0Aplan+after+20000+After%7Ctext");
+        tell("unplan+soon%0Aplace+/chats/7%0Aplan+after+20000+After%7Ctext");
         waitFor("notice Notification(RequestId(3), Planned)");
         String pid = shell("pidof " + PROBE);
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
@@ -1071,7 +1074,24 @@ public final class Tests extends Instrumentation {
         check(anywhere("Soon") == null, "the one that was taken away is there");
         tapOn("After");
         waitFor("start Appearance");
-        waitFor("Focus(true)");
+        waitFor("notice Place(\"/chats/7\")");
+        // One that is shown at once, of a program that has ended meanwhile.
+        tell("place+/chats/8%0Anotify+Eighth%7Ctext%7CYes");
+        waitFor("notice Notification(RequestId(1), Shown)");
+        String second = shell("pidof " + PROBE);
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
+        waitFor("notice Suspended");
+        until("the process is gone again", () -> {
+            shell("am kill --user 0 " + PROBE);
+            return !second.equals(shell("pidof " + PROBE));
+        });
+        openShade("eighth", "Eighth");
+        tapOn("Eighth");
+        waitFor("start Appearance");
+        waitFor("notice Place(\"/chats/8\")");
+        // Another program can't send one.
+        shell("am start -W -n " + ACTIVITY + " -a dev.mosaic.NOTIFICATION -d mosaic-notification:a/1/0 --es dev.mosaic.place /chats/9");
+        check(find(2_000, "notice Place") == null, "a place from somebody else counts");
     }
 
     private void awake() throws Exception {

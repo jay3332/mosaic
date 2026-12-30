@@ -44,7 +44,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         url_schemes: vec!["mosaic-hello".into()],
         permissions: vec![
             (Permission::Internet, String::new()),
-            (Permission::Camera, "To see who says hello.".into()),
+            (
+                Permission::Ask(mosaic_base::Ask::of_service("camera").expect("it is one of them")),
+                "To see who says hello.".into(),
+            ),
         ],
         license: include_str!("../../../LICENSE").into(),
         notices: "Here are the notices of others.".into(),

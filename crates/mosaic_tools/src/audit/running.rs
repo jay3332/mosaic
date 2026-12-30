@@ -7,7 +7,9 @@ use mosaic_scene::{Modifiers, NamedKey, NodeId, ProblemKind};
 
 use super::{Finding, is_allowed};
 use crate::answer::Failure;
-use crate::stage::{Extent, Play, Refusal, Stage, Subject, Surroundings, components, test_names};
+use crate::stage::{
+    self, Extent, Play, Refusal, Stage, Subject, Surroundings, components, test_names,
+};
 use crate::workspace::Workspace;
 use mosaic_check::codes::wcag::CRITERIA;
 
@@ -151,9 +153,7 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
 
 /// Whether the program only runs in terminals.
 pub(super) fn is_in_cells(workspace: &Workspace) -> bool {
-    let app = workspace.checked().program.app.as_ref();
-    let targets = app.map_or(&[][..], |app| &app.targets);
-    !targets.is_empty() && targets.iter().all(|target| target.as_str() == "terminal")
+    stage::is_only_in_cells(&workspace.checked().program)
 }
 
 /// The start of the program, and the end of every test.

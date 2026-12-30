@@ -540,6 +540,83 @@ component Around {
     }
 }
 
+/// What a program for the command line shows is in a terminal, where everything is on whole cells.
+#[test]
+fn a_terminal_has_no_small_controls() {
+    let source = "\
+import std.cli.{cli}
+app Small {
+  run = main
+}
+async func main(args: List<string>) -> int needs { cli } {
+  await cli.show<bool>(answer => Shown())
+  return 0
+}
+component Shown {
+  state name = \"\"
+  Column {
+    TextField(\"Name\", value: bind name)
+    ListRow(title: \"Ada\", on click => {})
+  }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let mut stage = open_one(&small, "Shown", &[]);
+    assert_eq!(
+        stage.notes().problems_text(Style::default()),
+        "problems: none\n"
+    );
+}
+
+/// A program that is only made for terminals is seen as it is there. Any other is if somebody wants that.
+#[test]
+fn a_program_for_terminals_is_shown_in_cells() {
+    let shown = "\
+export component Shown {
+  Column(pad: 16px) {
+    Text(\"four\")
+    Text(\"日本\")
+  }
+}
+";
+    let app = "app Small {\n  targets { terminal }\n  window Main { Shown() }\n}\n";
+    let only_there = workspace(&[("main.mos", &format!("{app}{shown}"))]);
+    let anywhere = workspace(&[("main.mos", shown)]);
+    let texts = |stage: &mut Stage| -> Vec<(f32, f32, f32, f32)> {
+        let lines = stage.tree().lines.into_iter();
+        let texts = lines.filter(|line| line.view.name.as_str() == "Text");
+        let places = texts.map(|line| match line.view.place {
+            mosaic_scene::Place::At(at, size) => (at.x, at.y, size.width, size.height),
+            _ => panic!("a text has a place"),
+        });
+        places.collect()
+    };
+    let cells = [(16.0, 16.0, 608.0, 16.0), (16.0, 32.0, 608.0, 16.0)];
+    let mut all = [
+        open_one(&only_there, "Shown", &[]),
+        open_one(&anywhere, "Shown", &[("terminal", "")]),
+    ];
+    for stage in &mut all {
+        assert_eq!(texts(stage), cells);
+        assert_eq!(stage.size(), (640.0, 64.0));
+        let picture = stage.picture(2.0, None);
+        assert_eq!((picture.width(), picture.height()), (1280, 128));
+        // Something is in the first and the last of the cells with letters, and nothing is beside them.
+        let has_ink = |column: i32, row: i32| {
+            let (left, top) = (column * 16, row * 32);
+            let pixels = (0..16 * 32).map(|at| picture.get(left + at % 16, top + at / 16));
+            pixels.filter(|pixel| *pixel != picture.get(0, 0)).count() > 0
+        };
+        assert!(has_ink(2, 1) && has_ink(5, 1));
+        assert!(!has_ink(1, 1) && !has_ink(6, 1) && !has_ink(0, 3));
+    }
+    assert_eq!(
+        open_one(&only_there, "main.mos", &[]).size(),
+        (640.0, 384.0)
+    );
+    assert_ne!(texts(&mut open_one(&anywhere, "Shown", &[])), cells);
+}
+
 /// Nobody can change a line of the library, but the one that uses it.
 #[test]
 fn problems_inside_the_library_are_told_where_it_is_used() {

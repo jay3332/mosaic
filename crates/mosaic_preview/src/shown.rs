@@ -120,6 +120,16 @@ impl Shown {
         !self.pane().is_hidden
     }
 
+    /// Whether the window that everything is about now has the keyboard.
+    pub fn has_keyboard(&self) -> bool {
+        !self.pane().is_away
+    }
+
+    /// Whether one of its windows has it.
+    pub fn is_in_front(&self) -> bool {
+        self.panes.iter().any(|pane| !pane.is_away)
+    }
+
     /// Whether the window that everything is about now fills the screen.
     pub fn is_full(&self) -> bool {
         self.pane().is_full
@@ -504,6 +514,14 @@ impl Shown {
     pub fn answer(&mut self, id: OperationId, answer: Answer, now: f64) {
         if let Some(program) = &mut self.program {
             program.answer(id, answer);
+        }
+        self.look_for_stop(now);
+    }
+
+    /// Shows a place in the program.
+    pub fn open_place(&mut self, address: &str, now: f64) {
+        if let Some(program) = &mut self.program {
+            program.open_place(address);
         }
         self.look_for_stop(now);
     }

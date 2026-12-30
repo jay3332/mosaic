@@ -1,0 +1,613 @@
+//! Gamepads: which ones are there, how their sticks are held, and what is pressed.
+//!
+//! A game reads them once per frame:
+//! ```mosaic
+//! import std.gamepad.{gamepad}
+//!
+//! component Ship {
+//!   consume gamepad, clock
+//!   state x = 100.0
+//!   mount {
+//!     while true {
+//!       let time = await clock.frame()
+//!       x += gamepad.read().left.x * 300 * (time / 1s)
+//!     }
+//!   }
+//!   Text("The ship is at $x")
+//! }
+//! ```
+//!
+//! An ordinary program lets a gamepad do what the keyboard does, with `mount { await gamepad.as_keys() }`.
+
+import core.services.{clock, router}
+import core.tasks.{first, until}
+
+/// A button by its place, because each maker prints something else on it: see `Pad.sign`.
+export enum PadButton {
+  /// The lowest of the four on the right, which says yes nearly everywhere.
+  case south
+  /// The right one of the four, which goes back nearly everywhere.
+  case east
+  case west
+  case north
+  /// The buttons at the back, above the triggers.
+  case left_shoulder
+  case right_shoulder
+  /// A trigger counts as pressed from the half on. `PadReading.left_trigger` says how far it is pulled.
+  case left_trigger
+  case right_trigger
+  /// The small button to the left of the middle: *View*, *Create* or *−*.
+  case view
+  /// The small button to the right of the middle: *Menu*, *Options* or *+*.
+  case menu
+  /// A stick that is pressed down.
+  case left_stick
+  case right_stick
+  /// The cross.
+  case up
+  case down
+  case left
+  case right
+  /// The one with the sign of the maker. Most systems keep it for themselves.
+  case home
+}
+
+/// Whose signs are on a gamepad.
+export enum PadKind {
+  case xbox
+  case playstation
+  case nintendo
+  /// Another maker, or nobody knows.
+  case other
+}
+
+/// Why no gamepad can be read: `gamepad.problem`.
+export enum PadProblem {
+  /// There are no gamepads here, such as in a terminal, or in a page inside of another one that doesn't allow them.
+  case unsupported
+  /// One is connected, but the system doesn't let the program read it. On Linux, the person has to sit at the computer or be in the group `input`.
+  case refused
+
+  /// For people.
+  computed message: Words = match self {
+    case unsupported => "Gamepads don't work here"
+    case refused => "This program may not read the gamepad"
+  }
+}
+
+/// A gamepad that is connected.
+export struct Pad {
+  /// It stays the same as long as the gamepad is connected. The first one has 1, and each new one the lowest that is free.
+  number: int
+  /// As its maker calls it, or the system.
+  name: string
+  kind: PadKind
+  /// Whether `gamepad.rumble` does something.
+  can_rumble: bool = false
+
+  /// What is printed on a button: `south` is `A`, `✕` or `B`. A gamepad of the kind `other` gets the signs of an Xbox one, because most have them.
+  func sign(button: PadButton) -> string = match kind {
+    case playstation => match button {
+      case south => "✕"
+      case east => "○"
+      case west => "□"
+      case north => "△"
+      case left_shoulder => "L1"
+      case right_shoulder => "R1"
+      case left_trigger => "L2"
+      case right_trigger => "R2"
+      case view => "Create"
+      case menu => "Options"
+      case left_stick => "L3"
+      case right_stick => "R3"
+      case home => "PS"
+      case _ => arrow(button)
+    }
+    case nintendo => match button {
+      case south => "B"
+      case east => "A"
+      case west => "Y"
+      case north => "X"
+      case left_shoulder => "L"
+      case right_shoulder => "R"
+      case left_trigger => "ZL"
+      case right_trigger => "ZR"
+      case view => "−"
+      case menu => "+"
+      case left_stick => "LS"
+      case right_stick => "RS"
+      case home => "Home"
+      case _ => arrow(button)
+    }
+    case xbox | other => match button {
+      case south => "A"
+      case east => "B"
+      case west => "X"
+      case north => "Y"
+      case left_shoulder => "LB"
+      case right_shoulder => "RB"
+      case left_trigger => "LT"
+      case right_trigger => "RT"
+      case view => "View"
+      case menu => "Menu"
+      case left_stick => "LS"
+      case right_stick => "RS"
+      case home => "Home"
+      case _ => arrow(button)
+    }
+  }
+}
+
+func arrow(button: PadButton) -> string = match button {
+  case up => "↑"
+  case down => "↓"
+  case left => "←"
+  case _ => "→"
+}
+
+/// A button that somebody has pressed.
+export struct PadPress {
+  /// The number of the gamepad.
+  pad: int
+  button: PadButton
+}
+
+/// How a gamepad is held at one moment: `gamepad.read()`.
+export struct PadReading {
+  /// Where a stick points, as on the screen: `x` to the right and `y` down. It is never longer than 1, and exactly 0 while nobody touches the stick.
+  left: float2 = float2.zero
+  right: float2 = float2.zero
+  /// How far a trigger is pulled, from 0 to 1.
+  left_trigger: float = 0
+  right_trigger: float = 0
+  /// One bit for each button, in the order of the cases.
+  private held: int = 0
+
+  /// Whether a button is down.
+  func holds(button: PadButton) -> bool = has(held, place(button))
+}
+
+/// The gamepads that are connected. A program that has no window with the keyboard hears nothing of them: then nobody touches them, as far as
+/// it knows.
+///
+/// In a browser, a gamepad is there only after somebody has pressed a button of it. So ask for that.
+export service gamepad {
+  consume pad_port, clock, router
+  /// Those that are there, in the order of their numbers.
+  state pads: List<Pad> = []
+  /// Why none can be read. `none` also means that nobody has connected one.
+  state problem: PadProblem? = none
+
+  /// How a gamepad is held now, for a game that asks in each frame. Without a number, it is all gamepads together: the stick that is pushed
+  /// furthest, and every button that is down on any. Nothing is held if it isn't there.
+  ///
+  /// Views don't follow it, because a stick moves some hundred times in a second. A `state` that a loop with `clock.frame()` sets does that.
+  func read(pad: int? = none) -> PadReading {
+    var all = PadReading()
+    if !window.active { return all }
+    for each in pads {
+      if pad != none && pad != each.number { continue }
+      let one = reading(axes_of(each.number))
+      all = PadReading(
+        left: longer(all.left, one.left),
+        right: longer(all.right, one.right),
+        left_trigger: max(all.left_trigger, one.left_trigger),
+        right_trigger: max(all.right_trigger, one.right_trigger),
+        held: all.held | one.held,
+      )
+    }
+    return all
+  }
+
+  /// Calls `press` for each button that somebody presses, on any gamepad. It ends with the component that calls:
+  /// ```
+  /// mount { await gamepad.listen(press => { if press.button == .north { search() } }) }
+  /// ```
+  /// It is called `listen` because presses are events. What tells of a value that changes is called `follow`, as `location.follow`.
+  async func listen(press: (PadPress) -> void) {
+    var at = total
+    while true {
+      await more(at)
+      while at < total {
+        let event = event_at(at)
+        at += 1
+        if event.is_down && event.button < buttons.count { press(PadPress(event.pad, buttons[event.button])) }
+      }
+    }
+  }
+
+  /// Makes keys of what gamepads do, until the component that calls goes away. The cross and the left stick are the arrow keys, which repeat
+  /// while they are held, `south` is Enter, `east` is Escape, and the shoulder buttons are Tab and Shift+Tab. So lists, menus, sliders and dialogs work as with a keyboard. An arrow that
+  /// nobody uses goes to the nearest view on that side, and an Escape that nobody uses goes back: `router.back()`.
+  /// ```
+  /// mount { await gamepad.as_keys() }
+  /// ```
+  /// The first component of an ordinary program calls this. A game calls it in its menu, but not while somebody plays. If several wait here, the
+  /// one that came last does it.
+  async func as_keys() {
+    typists += 1
+    let me = typists
+    typing.push(me)
+    defer typing = typing.filter(one => one != me)
+    var at = total
+    // The arrow that is held, what holds it, and how long until it comes again.
+    var (arrow, holder, pause) = (0, Event(0, 0, is_down: true), 0s)
+    var is_held = false
+    while true {
+      let has_news = if is_held { await soon(at, pause) } else { await more(at) }
+      if !has_news {
+        pause = 100ms
+        await type(arrow, repeated: true)
+        continue
+      }
+      let event = event_at(at)
+      at += 1
+      if typing.last != me {
+        is_held = false
+        continue
+      }
+      if !event.is_down {
+        if event.pad == holder.pad && event.button == holder.button { is_held = false }
+        continue
+      }
+      match event.button {
+        case 0 => await type(enter, repeated: false)
+        case 1 => if !await type(escape, repeated: false) { go_back() }
+        case 4 => await type(tab_back, repeated: false)
+        case 5 => await type(tab, repeated: false)
+        case 12..15 | 17..20 {
+          arrow = if event.button < 16 { event.button - 12 } else { event.button - 17 }
+          holder = event
+          pause = 400ms
+          is_held = true
+          await type(arrow, repeated: false)
+        }
+        case _ {}
+      }
+    }
+  }
+
+  /// Shakes a gamepad for a moment, or all of them without a number. `strong` is the heavy motor and `weak` the light one, from 0 to 1. It does
+  /// nothing where `Pad.can_rumble` is false. A new one takes the place of the last.
+  func rumble(pad: int? = none, strong: float = 0.5, weak: float = 0.5, time: Duration = 200ms) {
+    for each in pads {
+      if each.can_rumble && (pad == none || pad == each.number) {
+        shake(each.number, strong.clamp(0, 1), weak.clamp(0, 1), max(time, 0s))
+      }
+    }
+  }
+
+  // `TestGamepad` has its own of these, except for `type`.
+
+  private async func news() -> PadNews = await pad_port.next()
+  private func axes_of(pad: int) -> PadAxes = pad_port.axes(pad)
+  private func shake(pad: int, strong: float, weak: float, time: Duration) {
+    pad_port.rumble(pad, strong, weak, time)
+  }
+  private async func rest(time: Duration) { await clock.sleep(time) }
+  private func go_back() { router.back() }
+  private async func type(key: int, repeated: bool) -> bool = await pad_port.type(key, repeated)
+
+  /// What was pressed and let go lately, and how much that is since the beginning.
+  private state events: List<Event> = []
+  private state total = 0
+  /// Those that are down now.
+  private state down: List<Event> = []
+  /// The calls of `as_keys` that wait, the newest at the end.
+  private state typing: List<int> = []
+  private state typists = 0
+
+  private func event_at(at: int) -> Event = events[at - (total - events.count)]
+  private async func more(than: int) -> bool {
+    await until(() => total > than)
+    return true
+  }
+  /// `false` when the time has passed before.
+  private async func soon(than: int, limit: Duration) -> bool = await first(() => more(than), async () => {
+    await rest(limit)
+    return false
+  })
+
+  private func note(event: Event) {
+    down = down.filter(one => one.pad != event.pad || one.button != event.button)
+    if event.is_down { down.push(event) }
+    // Everybody who listens has heard of the older ones.
+    if events.count >= 128 { events = events.slice(64) }
+    events.push(event)
+    total += 1
+  }
+
+  private func let_go(of: (Event) -> bool) {
+    for event in down.filter(of) { note(Event(event.pad, event.button, is_down: false)) }
+  }
+
+  private func hear(news: PadNews) {
+    match news.what {
+      case came {
+        let kind: PadKind = match news.code {
+          case 0 => .xbox
+          case 1 => .playstation
+          case 2 => .nintendo
+          case _ => .other
+        }
+        let others = pads.filter(pad => pad.number != news.pad)
+        pads = others.concat([Pad(news.pad, news.name, kind, news.can_rumble)]).sorted(pad => pad.number)
+        problem = none
+      }
+      case gone {
+        pads = pads.filter(pad => pad.number != news.pad)
+        let_go(event => event.pad == news.pad)
+      }
+      case down => note(Event(news.pad, news.code, is_down: true))
+      case up => let_go(event => event.pad == news.pad && event.button == news.code)
+      case unsupported => problem = .unsupported
+      case refused => if pads.is_empty { problem = .refused }
+    }
+  }
+
+  mount {
+    while true {
+      await until(() => window.active)
+      // While another program has the keyboard, nobody asks, and so nothing looks at the gamepads.
+      let next = await first<PadNews?>(() => news(), async () => {
+        await until(() => !window.active)
+        return none
+      })
+      if let some = next { hear(some) } else { let_go(_ => true) }
+    }
+  }
+}
+
+/// A gamepad in a test. At the beginning, one of the kind `xbox` is connected, with the number 1.
+///
+/// ```mosaic
+/// import std.gamepad.{gamepad}
+/// import std.test.{TestGamepad}
+///
+/// component Jumps {
+///   consume gamepad
+///   state count = 0
+///   mount { await gamepad.listen(press => { if press.button == .south { count += 1 } }) }
+///   Text("$count jumps")
+/// }
+///
+/// test "south jumps" {
+///   let pad = TestGamepad()
+///   let view = render Jumps() with { gamepad: pad }
+///   pad.press(.south)
+///   expect view.text == "1 jumps"
+/// }
+/// ```
+///
+/// With `as_keys`, an arrow that is held repeats only if the test says how time passes: `TestGamepad(sleep: clock.sleep)`, with the `TestClock` that
+/// the view gets too.
+export service TestGamepad for gamepad {
+  /// Waits for some time, as `clock.sleep` of a `TestClock` does.
+  property sleep: (async (Duration) -> void)? = none
+  state pads: List<Pad> = [Pad(1, "Xbox Wireless Controller", .xbox, can_rumble: true)]
+  /// What the program has asked for with `rumble`, the oldest first, once for each gamepad.
+  state rumbles: List<Rumble> = []
+  /// How many times `east` was pressed with `as_keys` and nobody had a use for Escape. A program goes back then, but a test has a router of its own.
+  state backs: int = 0
+
+  /// Presses a button and lets it go.
+  func press(button: PadButton, pad: int = 1) {
+    hold(button, pad)
+    let_go_of(button, pad)
+  }
+  /// Presses a button that stays down until `let_go_of`.
+  func hold(button: PadButton, pad: int = 1) {
+    if button == .left_trigger {
+      pull(left: 1, pad: pad)
+    } else if button == .right_trigger {
+      pull(right: 1, pad: pad)
+    } else {
+      turn_button(place(button), is_down: true, pad: pad)
+    }
+  }
+  /// Lets a button go.
+  func let_go_of(button: PadButton, pad: int = 1) {
+    if button == .left_trigger {
+      pull(left: 0, pad: pad)
+    } else if button == .right_trigger {
+      pull(right: 0, pad: pad)
+    } else {
+      turn_button(place(button), is_down: false, pad: pad)
+    }
+  }
+  /// Moves the sticks, which stay there: `pad.tilt(left: float2(1, 0))` is all the way to the right. One that isn't given stays where it is.
+  func tilt(left: float2? = none, right: float2? = none, pad: int = 1) {
+    let axes = axes_of(pad)
+    let (l, r) = (left ?? float2(axes.left_x, axes.left_y), right ?? float2(axes.right_x, axes.right_y))
+    set(pad, axes.with(left_x: l.x, left_y: l.y, right_x: r.x, right_y: r.y))
+    // Where the stick points as one of four arrows, as the runtimes of all systems find it.
+    let old = arrows.find(one => one.0 == pad)?.1 ?? 0
+    let (across, along) = (l.x.abs(), l.y.abs())
+    let to = if max(across, along) < (if old == 0 { 0.5 } else { 0.4 }) {
+      0
+    } else if across > along {
+      if l.x < 0 { 19 } else { 20 }
+    } else if l.y < 0 {
+      17
+    } else {
+      18
+    }
+    if to != old {
+      if old != 0 { tell(PadNews(.up, pad, old)) }
+      if to != 0 { tell(PadNews(.down, pad, to)) }
+      arrows = arrows.filter(one => one.0 != pad).concat([(pad, to)])
+    }
+    settle()
+  }
+  /// Pulls the triggers, from 0 to 1, which stay there.
+  func pull(left: float? = none, right: float? = none, pad: int = 1) {
+    let axes = axes_of(pad)
+    set(pad, axes.with(left_trigger: left ?? axes.left_trigger, right_trigger: right ?? axes.right_trigger))
+    let after = axes_of(pad)
+    turn_button(6, after.left_trigger >= 0.5, pad)
+    turn_button(7, after.right_trigger >= 0.5, pad)
+  }
+  /// Connects another one, and gives its number.
+  func connect(
+    name: string = "Xbox Wireless Controller",
+    kind: PadKind = .xbox,
+    can_rumble: bool = true,
+  ) -> int {
+    var number = 1
+    while pads.any(pad => pad.number == number) { number += 1 }
+    tell(PadNews(.came, number, place_of(kind), name, can_rumble))
+    settle()
+    return number
+  }
+  /// Takes one away.
+  func disconnect(pad: int = 1) {
+    forget(pad)
+    settle()
+  }
+  /// The system says that there are no gamepads, or that the program may not read them. All that were there are gone.
+  func fail(why: PadProblem) {
+    for pad in pads { forget(pad.number) }
+    tell(PadNews(if why == .refused { .refused } else { .unsupported }, 0))
+    settle()
+  }
+  /// The program goes on with that before the test does.
+  private intrinsic func settle()
+
+  /// What the program hasn't heard yet.
+  private state coming: List<PadNews> = []
+  private state all_axes: List<(int, PadAxes)> = []
+  /// Where each left stick points: 17 to 20, or 0.
+  private state arrows: List<(int, int)> = []
+
+  private func tell(news: PadNews) { coming.push(news) }
+  private func forget(pad: int) {
+    all_axes = all_axes.filter(one => one.0 != pad)
+    arrows = arrows.filter(one => one.0 != pad)
+    tell(PadNews(.gone, pad))
+  }
+  private func set(pad: int, axes: PadAxes) {
+    all_axes = all_axes.filter(one => one.0 != pad).concat([(pad, axes)])
+  }
+  private func turn_button(button: int, is_down: bool, pad: int) {
+    let axes = axes_of(pad)
+    if has(axes.held, button) != is_down {
+      set(pad, axes.with(held: axes.held ^ (1 << button)))
+      tell(PadNews(if is_down { .down } else { .up }, pad, button))
+    }
+    settle()
+  }
+
+  private async func news() -> PadNews {
+    await until(() => !coming.is_empty)
+    return coming.remove(0)
+  }
+  private func axes_of(pad: int) -> PadAxes = all_axes.find(one => one.0 == pad)?.1 ?? PadAxes()
+  private func shake(pad: int, strong: float, weak: float, time: Duration) {
+    rumbles.push(Rumble(pad, strong, weak, time))
+  }
+  private async func rest(time: Duration) {
+    // Without a clock, the time never comes.
+    if let wait = sleep { await wait(time) } else { await until(() => backs < 0) }
+  }
+  private func go_back() { backs += 1 }
+}
+
+/// What a program has asked for with `gamepad.rumble`: see `TestGamepad.rumbles`.
+export struct Rumble {
+  /// The number of the gamepad.
+  pad: int
+  strong: float
+  weak: float
+  time: Duration
+}
+
+/// A button that went down or up. 17 to 20 are the left stick, when it points up, down, left or right.
+struct Event {
+  pad: int
+  button: int
+  is_down: bool
+}
+
+const buttons: List<PadButton> = [
+  .south, .east, .west, .north, .left_shoulder, .right_shoulder, .left_trigger, .right_trigger, .view, .menu,
+  .left_stick, .right_stick, .up, .down, .left, .right, .home,
+]
+
+func place(button: PadButton) -> int = buttons.index_of(button) ?? 0
+func place_of(kind: PadKind) -> int = match kind {
+  case xbox => 0
+  case playstation => 1
+  case nintendo => 2
+  case other => 3
+}
+func has(held: int, button: int) -> bool = held & (1 << button) != 0
+func longer(a: float2, b: float2) -> float2 = if b.length > a.length { b } else { a }
+
+/// A gamepad without the small movements that its sticks make by themselves.
+func reading(axes: PadAxes) -> PadReading = PadReading(
+  left: steady(axes.left_x, axes.left_y),
+  right: steady(axes.right_x, axes.right_y),
+  left_trigger: ((axes.left_trigger - 0.05) / 0.9).clamp(0, 1),
+  right_trigger: ((axes.right_trigger - 0.05) / 0.9).clamp(0, 1),
+  held: axes.held,
+)
+
+/// Up to 0.15 a stick is at rest, and from there it goes evenly to 1, which it reaches at 0.95: many never get to the end.
+func steady(x: float, y: float) -> float2 {
+  let stick = float2(x, y)
+  let length = stick.length
+  return if length <= 0.15 { float2.zero } else { stick / length * min((length - 0.15) / 0.8, 1) }
+}
+
+/// The keys that a gamepad stands for. 0 to 3 are up, down, left and right.
+const enter = 4
+const escape = 5
+const tab = 6
+const tab_back = 7
+
+/// What has happened to a gamepad. (abi)
+enum PadChange {
+  /// It is there now. The `code` is its kind.
+  case came
+  case gone
+  /// The button `code` went down or up.
+  case down
+  case up
+  /// There are no gamepads here.
+  case unsupported
+  /// There is one that the program may not read.
+  case refused
+}
+
+/// (abi)
+struct PadNews {
+  what: PadChange
+  pad: int
+  code: int = 0
+  name: string = ""
+  can_rumble: bool = false
+}
+
+/// The sticks from -1 to 1, with `y` down, and the triggers from 0 to 1, as the gamepad says them. (abi)
+struct PadAxes {
+  left_x: float = 0
+  left_y: float = 0
+  right_x: float = 0
+  right_y: float = 0
+  left_trigger: float = 0
+  right_trigger: float = 0
+  /// One bit for each button.
+  held: int = 0
+}
+
+/// Gamepads as every platform has them.
+service pad_port {
+  /// The next thing that happens. Only one call at a time. While nobody waits, nothing looks at the gamepads, and what has changed meanwhile comes
+  /// with the next call.
+  async intrinsic func next() -> PadNews
+  /// How a gamepad is held now.
+  intrinsic func axes(pad: int) -> PadAxes
+  intrinsic func rumble(pad: int, strong: float, weak: float, time: Duration)
+  /// Gives the window with the keyboard a key once this turn is over, and says whether something has used it.
+  async intrinsic func type(key: int, repeated: bool) -> bool
+}

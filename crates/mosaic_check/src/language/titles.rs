@@ -1,4 +1,4 @@
-//! Titles of the program and its windows in all languages.
+//! Titles of the program and its windows in all languages, and why it wants what the system asks people about.
 //!
 //! Systems show them before the program runs, and stores without running it at all. So they are worked out here, as those in the program's
 //! own language are.
@@ -8,6 +8,7 @@ use mosaic_ir::{Code, Const, ExprKind};
 
 use crate::checker::Checker;
 use crate::consts::STEPS;
+use crate::language::Titled;
 
 /// A title, as it is written.
 #[derive(Clone)]
@@ -15,8 +16,7 @@ pub(super) struct Title {
     pub code: Code,
     /// What it is, for translators.
     pub what: &'static str,
-    /// The window that has it, by its number. Without one it is that of the program.
-    pub window: Option<usize>,
+    pub of: Titled,
 }
 
 impl Checker<'_> {
@@ -30,21 +30,32 @@ impl Checker<'_> {
                 if let (Outcome::Done, Some(value)) = evaluator.code(&title.code)
                     && let ExprKind::Const(Const::Str(text)) = &value.kind
                 {
-                    found.push((i, *tag, title.window, text.to_string(), value));
+                    found.push((i, *tag, title.of, text.to_string(), value));
                 }
             }
         }
         let Some(app) = &mut self.program.app else {
             return;
         };
-        for (i, tag, window, text, value) in found {
-            let (own, others) = match window {
-                None if i == 0 => {
+        for (i, tag, of, text, value) in found {
+            let (own, others) = match of {
+                Titled::App if i == 0 => {
                     app.title = text;
                     continue;
                 }
-                None => (Some(app.title.as_str()), &mut app.titles),
-                Some(window) => {
+                Titled::App => (Some(app.title.as_str()), &mut app.titles),
+                Titled::Reason(ask) => {
+                    let mut reasons = app.reasons.iter_mut();
+                    let Some(reason) = reasons.find(|reason| reason.ask == ask) else {
+                        continue;
+                    };
+                    if i == 0 {
+                        reason.text = text;
+                        continue;
+                    }
+                    (Some(reason.text.as_str()), &mut reason.others)
+                }
+                Titled::Window(window) => {
                     let Some(window) = app.windows.get_mut(window) else {
                         continue;
                     };

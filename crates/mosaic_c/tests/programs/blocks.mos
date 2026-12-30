@@ -296,6 +296,16 @@ test "what a test has around everything" with { clock: TestClock(at: Instant(500
   expect moment() == "at 5000"
 }
 
+test "a clock around everything can be moved" with { clock: TestClock(at: Instant(5000.0)), size: 3 } {
+  let view = render Shows()
+  view.find(.button).click()
+  clock.advance(1s)
+  expect moment() == "at 6000"
+  expect view.text == "size 3, light, 5000\nwait\nwaited"
+  let other = render Shows() with { clock }
+  expect other.text == "size 3, light, 6000\nwait\nnothing yet"
+}
+
 test "nothing is around the next one" {
   expect moment() == "at 0"
   expect (render Shows()).text == "size 1, light, 0\nwait\nnothing yet"

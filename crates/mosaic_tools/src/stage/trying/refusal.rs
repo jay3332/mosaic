@@ -24,7 +24,10 @@ pub(super) fn target_of(action: &Action) -> Option<&Target> {
         | Action::Focus(target)
         | Action::Drag(target, _)
         | Action::Scroll(target, _)
-        | Action::Type(Some(target), _) => Some(target),
+        | Action::Drop(target, _)
+        | Action::Type(Some(target), _)
+        | Action::Paste(Some(target), _)
+        | Action::Select(Some(target), ..) => Some(target),
         _ => None,
     }
 }
@@ -58,7 +61,7 @@ pub(super) fn before(action: &Action, found: &Found, seen: &Seen) -> Option<Stri
         if uses && one.item.is_disabled {
             return Some(format!("{} is disabled", named(one.item)));
         }
-        let types = matches!(action, Action::Type(..));
+        let types = matches!(action, Action::Type(..) | Action::Select(..));
         return (types && !takes_text(view, &seen.moment)).then(|| {
             let fields = items.iter().filter(|one| is_field(one.item));
             let fields: Vec<_> = fields.take(MOST).map(|one| named(one.item)).collect();
@@ -371,6 +374,13 @@ pub(super) fn without_effect(action: &Action, view: Option<u64>, seen: &Seen) ->
         let is_used = is_used(view?, &events, &seen.moment.views)?;
         return (!is_used).then(|| format!("neither it nor a view around it handles {what}"));
     }
+    if let Action::Drop(..) = action {
+        // A text field takes no more than what is typed or pasted.
+        let views = &seen.moment.views;
+        let at = views.iter().position(|one| Some(one.number) == view)?;
+        let is_used = around(views, at).any(|view| view.events.contains(&EventId::Drop));
+        return (!is_used).then(|| "neither it nor a view around it handles `drop`".to_owned());
+    }
     let has_focus = !seen.moment.focus.is_empty();
     let listens = |name: &str| {
         let mut events = seen.tree.lines.iter().flat_map(|line| &line.view.events);
@@ -382,6 +392,13 @@ pub(super) fn without_effect(action: &Action, view: Option<u64>, seen: &Seen) ->
         {
             Some("nothing has the focus, and nothing listens to keys".to_owned())
         }
+        Action::Paste(..) if !has_focus && !listens("paste") => {
+            Some("nothing has the focus, and nothing handles `paste`".to_owned())
+        }
+        Action::Select(None, ..) if !has_focus => {
+            Some("nothing has the focus. Name the text field: `select \"Name\" 0,5`".to_owned())
+        }
+        Action::Select(..) => Some("only what is selected, for the next action".to_owned()),
         Action::Type(None, _) if !has_focus => {
             Some("nothing has the focus. Name the text field: `type \"Name\" \"Ana\"`".to_owned())
         }

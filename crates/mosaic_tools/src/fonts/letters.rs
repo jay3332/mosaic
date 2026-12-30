@@ -169,6 +169,8 @@ fn gives(name: &str) -> Option<Gives> {
         | "unit_text" | "weekday_text" => Gives::Language,
         "decode_picture"
         | "encode_picture"
+        | "location.allowed"
+        | "location.measured"
         | "next_turn"
         | "until_holds"
         | "first_of"
@@ -223,7 +225,11 @@ fn gives(name: &str) -> Option<Gives> {
         | "http.open"
         | "json.decode"
         | "storage.get"
+        | "window.menu_choice"
         | "string.from_bytes"
+        | "vault.get"
+        | "vault.remove"
+        | "vault.set"
         | "wire.open"
         | "wire.receive" => Gives::Any,
         _ => return None,
@@ -813,6 +819,7 @@ mod tests {
         "Instant",
         "List",
         "Map",
+        "MessageAnswer",
         "NotAwake",
         "Ratio",
         "Rect",
@@ -821,6 +828,7 @@ mod tests {
         "Set",
         "ShareResult",
         "Size",
+        "Spoken",
         "StorageProblem",
         "TextSize",
         "Theme",

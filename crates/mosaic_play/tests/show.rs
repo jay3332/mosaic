@@ -247,6 +247,24 @@ fn keys_that_are_let_go() {
 }
 
 #[test]
+fn keys_that_type_nothing() {
+    let mut play = Play::new();
+    let text =
+        "component A {\n  Box(size: 40px, on key(k) { print(\"${k.named.name} ${k.text}\") })\n}\n";
+    show(&mut play, text, "");
+    frame(&mut play, 0);
+    let typed = r#"{"do": "input", "events": [
+        {"event": "key", "key": "F1", "time": 10},
+        {"event": "key", "key": "F12", "time": 11},
+        {"event": "key", "key": "Insert", "time": 12},
+        {"event": "key", "key": "ContextMenu", "time": 13}
+    ]}"#;
+    ask(&mut play, typed);
+    let printed = strings(&frame(&mut play, 20), "printed");
+    assert_eq!(printed, ["f1 ", "f12 ", "insert ", "menu "]);
+}
+
+#[test]
 fn whether_somebody_looks() {
     let mut play = Play::new();
     let text = "component A {\n  watch (window.visible, window.active) { print(\"${window.visible} ${window.active}\") }\n  Box(size: 40px)\n}\n";

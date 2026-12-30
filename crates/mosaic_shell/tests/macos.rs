@@ -1153,6 +1153,15 @@ fn notifications_have_numbers() {
     std::thread::sleep(Duration::from_secs(1));
     let list = center.list();
     assert!(!list.contains("Fifth, "), "{list}");
+    // Nobody waits for one that was planned, so its place is told.
+    probe.tell("place /chats/7?a=b c");
+    probe.tell("plan soon 2000 Soon|text");
+    probe.wait_for(&["notice Notification(RequestId(4), Planned)"]);
+    center.act("Soon, ", "AXPress");
+    probe.wait_for(&["notice Place(\"/chats/7?a=b c\")"]);
+    probe.tell("notify Sixth|text");
+    center.act("Sixth, ", "AXPress");
+    probe.wait_for(&["notice Notification(RequestId(5), Clicked)"]);
     let more = probe.wait(&["notice Notification"], Duration::from_secs(1));
     assert_eq!(more, None);
 }

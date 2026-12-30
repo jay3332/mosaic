@@ -10,7 +10,7 @@ use super::page::Titled;
 use super::tests::Rendered;
 use super::{Props, Runtime, open};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
-use crate::platform::{Answer, OperationId, StorageProblem};
+use crate::platform::{Answer, OperationId, PadNews, StorageProblem};
 use crate::value::Theme;
 use crate::views::{NodeView, Root};
 use crate::{Code, Str, Trap, Value};
@@ -566,6 +566,11 @@ impl Runtime {
         });
     }
 
+    /// Whether the program is shown in a terminal, wherever it runs now.
+    pub(crate) fn is_in_terminal(&self) -> bool {
+        self.is_terminal
+    }
+
     /// Whether a window has dark colors.
     pub(crate) fn is_dark_in(&self, window: u32) -> bool {
         self.windows[window as usize].around.dark
@@ -764,7 +769,10 @@ impl Runtime {
 
     /// When something is due that needs no frame.
     pub fn wake_without_frame_at(&self) -> Option<f64> {
-        let waiting = !self.known.is_empty() || !self.storage.is_known() || self.has_work();
+        let waiting = !self.known.is_empty()
+            || !self.typed.is_empty()
+            || !self.storage.is_known()
+            || self.has_work();
         let timer = self.timers.first(None);
         if waiting {
             Some(timer.map_or(self.time, |timer| timer.min(self.time)))
@@ -790,6 +798,30 @@ impl Runtime {
             task.pending.take();
             self.go_on("a finished operation", &task, value);
         }
+        self.type_keys() || some
+    }
+
+    /// Gives the window with the keyboard the keys that the program has for it. True if there were some.
+    fn type_keys(&mut self) -> bool {
+        let typed = std::mem::take(&mut self.typed);
+        let some = !typed.is_empty();
+        for (_, task, key, repeated) in typed {
+            // Another key may have ended what waits for this one.
+            if task.pending.take().is_none() {
+                continue;
+            }
+            // Each view of a test has the keyboard. The last one is the one that it looks at.
+            let front = self.windows.iter().rposition(|window| {
+                !window.is_closed && window.top.is_some() && window.around.sight.is_active()
+            });
+            let is_used = front.is_some_and(|window| {
+                let time = self.window_time(window as u32);
+                self.with_host(window as u32, |scene, host| {
+                    scene.press_for_pad(time, key, repeated, host)
+                })
+            });
+            self.go_on("a key of a gamepad", &task, is_used.into());
+        }
         some
     }
 
@@ -798,6 +830,11 @@ impl Runtime {
         let Some(open::Operation { task, .. }) = self.operations.remove(&id.0) else {
             return;
         };
+        match answer {
+            Answer::Pad(PadNews::Came { pad, .. }) => self.pads.push(pad),
+            Answer::Pad(PadNews::Gone(pad)) => self.pads.retain(|other| *other != pad),
+            _ => {}
+        }
         if let Some(at) = self.filling.iter().position(|(other, ..)| *other == id) {
             // The cell is new before the program goes on, whatever the platform tells first.
             let (_, window, on) = self.filling.remove(at);

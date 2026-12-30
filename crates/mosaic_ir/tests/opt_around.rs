@@ -240,6 +240,7 @@ fn app(main: CompId, routes: Vec<CompId>) -> App {
         schemes: Vec::new(),
         file_types: Vec::new(),
         once: None,
+        reasons: Vec::new(),
         provides: vec![],
         contexts: vec![],
         on_stop: None,

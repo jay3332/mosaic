@@ -1738,3 +1738,111 @@ fn notifications_have_numbers() {
     let soon = Duration::from_millis(500);
     assert_eq!(d.probe.wait(&["notice"], soon), None);
 }
+
+/// Entries of the registry that an installer would write.
+struct Registered(Vec<String>);
+
+impl Registered {
+    fn set(&mut self, key: &str, name: Option<&str>, value: &str) {
+        let key = format!(r"HKLM\Software\Classes\{key}");
+        let mut command = Command::new("reg");
+        command.args(["add", &key, "/f", "/t", "REG_SZ", "/d", value]);
+        match name {
+            Some(name) => command.args(["/v", name]),
+            None => command.arg("/ve"),
+        };
+        output(&mut command);
+        self.0.push(key);
+    }
+}
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        for key in &self.0 {
+            let _ = Command::new("reg").args(["delete", key, "/f"]).output();
+        }
+    }
+}
+
+/// Does what the system does when somebody clicks a notification: calls the class of the program, and starts that if it doesn't run.
+fn click_from_outside(class: u128, words: &str) {
+    use std::ffi::c_void;
+    use windows_sys::Win32::System::Com::{
+        CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    };
+    use windows_sys::core::{GUID, HRESULT, IUnknown_Vtbl, PCWSTR};
+    #[repr(C)]
+    struct Callback {
+        base: IUnknown_Vtbl,
+        activate:
+            unsafe extern "system" fn(*mut c_void, PCWSTR, PCWSTR, *const c_void, u32) -> HRESULT,
+    }
+    const CALLBACK: GUID = GUID::from_u128(0x53e31837_6600_4a81_9395_75cffe746f94);
+    let (id, words) = (wide("org.mosaic.Probe"), wide(words));
+    let mut object: *mut c_void = null_mut();
+    // SAFETY: the types are those of the interface, and the strings end with zero.
+    unsafe {
+        CoInitializeEx(null_mut(), COINIT_MULTITHREADED as u32);
+        let result = CoCreateInstance(
+            &GUID::from_u128(class),
+            null_mut(),
+            CLSCTX_LOCAL_SERVER,
+            &CALLBACK,
+            &raw mut object,
+        );
+        assert!(result >= 0, "no object: {result:#x}");
+        let methods = &**object.cast::<*const Callback>();
+        let result = (methods.activate)(object, id.as_ptr(), words.as_ptr(), null_mut(), 0);
+        assert!(result >= 0, "not called: {result:#x}");
+        (methods.base.Release)(object);
+    }
+}
+
+#[test]
+fn a_click_on_a_notification_of_another_run_tells_its_place() {
+    let _alone = alone();
+    if in_wine() || std::env::var_os("CI").is_none() {
+        left_out("others may use this computer: `CI` isn't set");
+        return;
+    }
+    const CLASS: u128 = 0x8d1f0c52_60a4_4be5_9a37_5d1e6b0c7a21;
+    let folder = Folder::new("clicked");
+    // The system starts it with variables of its own, so a script says where the lines go.
+    let (script, log) = (folder.join("start.cmd"), folder.join("log.txt"));
+    let lines = format!(
+        "@set PROBE_LOG={}\r\n@set PROBE_SECONDS=20\r\n@\"{}\" %*\r\n",
+        log.display(),
+        probe_path(".exe").display()
+    );
+    std::fs::write(&script, lines).unwrap();
+    let class = "{8D1F0C52-60A4-4BE5-9A37-5D1E6B0C7A21}";
+    let mut registered = Registered(Vec::new());
+    registered.set(
+        r"AppUserModelId\org.mosaic.Probe",
+        Some("CustomActivator"),
+        class,
+    );
+    let server = format!("cmd.exe /c \"{}\"", script.display());
+    registered.set(&format!(r"CLSID\{class}\LocalServer32"), None, &server);
+
+    // One that runs.
+    let mut d = Desktop::start(&[]);
+    click_from_outside(CLASS, "default|old|7|0|/chats/7|a");
+    d.probe.wait_for(&[r#"notice Place("/chats/7|a")"#]);
+    // A button of another run opens it, too, and one without a place says nothing.
+    click_from_outside(CLASS, "1|old|7|0|/chats/8");
+    d.probe.wait_for(&[r#"notice Place("/chats/8")"#]);
+    click_from_outside(CLASS, "default");
+    let soon = Duration::from_millis(500);
+    assert_eq!(d.probe.wait(&["notice"], soon), None);
+    drop(d);
+
+    // One that has ended.
+    click_from_outside(CLASS, "default|old|7|0|/chats/9");
+    until("the program was started for it", || {
+        std::fs::read_to_string(&log).is_ok_and(|text| text.contains(r#"notice Place("/chats/9")"#))
+    });
+    until("it has ended", || {
+        std::fs::read_to_string(&log).is_ok_and(|text| text.lines().any(|l| l.starts_with("end ")))
+    });
+}

@@ -703,7 +703,7 @@ double mos_child_natural_width(mos_child child) { return MOS_UNUSED(child), 100;
 
 typedef struct waiting {
   mos_op *op;
-  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_ENTRY, FILE_ENTRIES, FILE_CHOOSE, YES, SHARED, THERE, CHANGED } what;
+  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_ENTRY, FILE_ENTRIES, FILE_CHOOSE, YES, SHARED, CHOSEN, THERE, CHANGED } what;
   mos_str a, b;
   double since; // for a frame
   struct waiting *next;
@@ -811,6 +811,11 @@ static void finish_one(waiting **p) {
       break;
     }
     case CHANGED: finish(p, NULL); break;
+    case CHOSEN: {
+      int32_t opened = -1;
+      finish(p, &opened);
+      break;
+    }
     case SHARED: {
       uint8_t how = 0;
       finish(p, &how);
@@ -866,10 +871,15 @@ bool mos_window_announce(mos_node inside, mos_str text, bool urgent) {
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
 void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // nobody wants to close it
 void mos_window_keep_awake(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // it stays on
+void mos_window_menu_choice(mos_op *op, mos_str menus, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(menus), MOS_UNUSED(inside); } // nobody chooses
 void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside) {
   MOS_UNUSED(inside), printf("  full screen: %s\n", on ? "on" : "off"), later(op, YES, NULL, NULL);
 }
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
+void mos_haptics_tap(uint8_t tap) { printf("  tap %d\n", tap); }
+void mos_speech_utter(mos_op *op, mos_str text, mos_str language) {
+  printf("  reads %.*s in %.*s\n", FAKE_TEXT(text), FAKE_TEXT(language)), later(op, SHARED, NULL, NULL);
+}
 void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
   MOS_UNUSED(instance);
@@ -932,13 +942,22 @@ void mos_http_open(mos_op *op, int32_t line, const mos_request *r) { MOS_UNUSED(
 bool mos_http_is_there(int32_t line) { MOS_UNUSED(line); return false; }
 void mos_http_hear(mos_op *op, int32_t line, double timeout) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(timeout); }
 void mos_http_close(int32_t line) { MOS_UNUSED(line); }
+void mos_location_allowed(mos_op *op, bool is_exact, mos_str reason) { MOS_UNUSED(op), MOS_UNUSED(is_exact), MOS_UNUSED(reason); }
+void mos_location_measured(mos_op *op, bool is_exact, double since) { MOS_UNUSED(op), MOS_UNUSED(is_exact), MOS_UNUSED(since); }
 int32_t mos_http_left(int32_t line) { MOS_UNUSED(line); return 0; }
+void mos_secrets_get(mos_op *op, mos_str name) { MOS_UNUSED(op), MOS_UNUSED(name); }
+void mos_secrets_set(mos_op *op, mos_str name, mos_str value) { MOS_UNUSED(op), MOS_UNUSED(name), MOS_UNUSED(value); }
+void mos_secrets_remove(mos_op *op, mos_str name) { MOS_UNUSED(op), MOS_UNUSED(name); }
 void mos_socket_open(mos_op *op, int32_t line, mos_str url, mos_strs protocols) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(protocols), printf("  socket: %.*s\n", FAKE_TEXT(url)); }
 void mos_socket_receive(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
 void mos_socket_send(mos_op *op, int32_t line, mos_str text) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(text); }
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(data); }
 void mos_socket_close(int32_t line) { MOS_UNUSED(line); }
 void mos_socket_online(mos_op *op) { MOS_UNUSED(op); }
+void mos_pad_next(mos_op *op) { MOS_UNUSED(op); }
+void mos_pad_axes(int32_t pad, mos_pad_state *state) { MOS_UNUSED(pad), *state = (mos_pad_state){0}; }
+void mos_pad_rumble(int32_t pad, double strong, double weak, double time) { MOS_UNUSED(pad), MOS_UNUSED(strong), MOS_UNUSED(weak), MOS_UNUSED(time); }
+void mos_pad_type(mos_op *op, int32_t key, bool repeated) { MOS_UNUSED(op), MOS_UNUSED(repeated), printf("  pad key: %d\n", key); }
 void mos_picture_decode(mos_op *op, mos_bytes file, int32_t max_side, int32_t max_pixels) { MOS_UNUSED(op), MOS_UNUSED(file), MOS_UNUSED(max_side), MOS_UNUSED(max_pixels); }
 void mos_picture_encode(mos_op *op, mos_bytes pixels, int32_t width) { MOS_UNUSED(op), MOS_UNUSED(pixels), MOS_UNUSED(width); }
 void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
@@ -961,9 +980,13 @@ void mos_files_entries(mos_op *op, mos_str folder) { later(op, FILE_ENTRIES, fol
 void mos_files_pick(mos_op *op, mos_str name, bool is_folder) { MOS_UNUSED(name), MOS_UNUSED(is_folder), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
-void mos_notifications_ask(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
+void mos_notifications_request(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
 void mos_notifications_schedule(mos_op *op, mos_str title, mos_str text, double at, mos_str id) { printf("  plans %.*s for %g: %.*s: %.*s\n", FAKE_TEXT(id), at, FAKE_TEXT(title), FAKE_TEXT(text)), later(op, SHARED, NULL, NULL); }
+void mos_notifications_listen(void) { printf("  hears of messages\n"); }
+void mos_notifications_show_place(mos_op *op, mos_str title, mos_str text, mos_str to) { printf("  notification: %.*s: %.*s, leads to %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(to)), later(op, YES, NULL, NULL); }
+void mos_notifications_schedule_place(mos_op *op, mos_str title, mos_str text, double at, mos_str id, mos_str to) { printf("  plans %.*s for %g: %.*s: %.*s, leads to %.*s\n", FAKE_TEXT(id), at, FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(to)), later(op, SHARED, NULL, NULL); }
+void mos_notifications_question(mos_op *op, mos_str title, mos_str text, mos_strs buttons, mos_str to, mos_str id) { printf("  asks %.*s: %.*s: %.*s, %u buttons, leads to %.*s\n", FAKE_TEXT(id), FAKE_TEXT(title), FAKE_TEXT(text), buttons->head.count, FAKE_TEXT(to)), later(op, CHOSEN, NULL, NULL); }
 void mos_notifications_withdraw(mos_str id) { printf("  takes back %.*s\n", FAKE_TEXT(id)); }
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, SHARED, NULL, NULL); }
 
@@ -1059,7 +1082,10 @@ double mos_color_contrast(mos_color c, mos_color o) { return fabs(part(c, 24) - 
 void mos_warned(const char *code, const char *message, const char *file, uint32_t line) { printf("%s: %s, at %s:%u\n", code, message, file ? file : "?", line); }
 
 void (*fake_stopping)(const char *code);
+// A stop frees nothing, and `exit` looks for leaks: what it says must not look like one, whatever the compiler still keeps of it.
+static const char *volatile last_message;
 void mos_stopped(const char *code, const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn) {
+  last_message = message;
   if (fake_stopping) fake_stopping(code);
   printf("stopped: %s: %.*s", code, (int)bytes, message);
   if (file) printf(", at %s:%u", file, line);

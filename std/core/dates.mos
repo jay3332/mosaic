@@ -157,6 +157,11 @@ export struct DateRange {
   /// The whole month that a day is in.
   static func month(of: Date) -> DateRange =
     DateRange(of.first_of_month, of.first_of_month.plus_months(1).plus_days(-1))
+  /// The whole week that a day is in. It begins with the day that weeks begin with in the `locale` around it, or with `starts`.
+  static func week(of: Date, starts: Weekday? = none) -> DateRange {
+    let before = (of.weekday.number - (starts ?? Locale.current().first_weekday).number).modulo(7)
+    return DateRange(of.plus_days(-before), of.plus_days(6 - before))
+  }
   /// How many days it has.
   computed count: int = last.days_since(first) + 1
   /// Whether a day is in it.
@@ -313,6 +318,21 @@ test "dates go around months, years and leap days" {
     let number = i * 83 - 800000
     expect Date.from_day_number(number).day_number == number
   }
+}
+
+test "moments have an order" {
+  let (first, second) = (Instant(1.0), Instant(2.0))
+  expect first < second && second >= first && !(second < first)
+  expect max(first, second) == second && [second, first].sorted() == [first, second]
+  expect first + 1ms in first..second
+}
+
+test "a week begins with the day that is asked for, or with that of the language" {
+  // A Sunday.
+  let day = Date(2026, 3, 1)
+  expect DateRange.week(of: day, starts: .monday) == DateRange(Date(2026, 2, 23), day)
+  expect DateRange.week(of: day, starts: .sunday) == DateRange(day, Date(2026, 3, 7))
+  expect DateRange.week(of: day) == DateRange.week(of: day, starts: Locale.current().first_weekday)
 }
 
 test "dates are read strictly" {

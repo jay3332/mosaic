@@ -13,6 +13,7 @@ macro_rules! scenarios {
 
 scenarios! {
     a_condition_names_more_than_it_reads
+    a_defer_that_stops
     a_height_that_nobody_uses
     a_root_that_is_replaced
     a_rule_in_a_view_that_is_given
@@ -32,6 +33,7 @@ scenarios! {
     load_that_never_waits
     mount_changes_state
     mounts_that_never_end
+    one_of_two_calls_stops_at_its_end
     order_of_making_and_removing
     reload_in_a_defer
     reload_while_loading

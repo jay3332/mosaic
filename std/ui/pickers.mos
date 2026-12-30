@@ -142,7 +142,11 @@ const widest_list = 360px
 /// The surface of a list that opens.
 component EntryPanel {
   property children: View
+  /// Takes away what is chosen, with a button at the end.
+  property clear: (() -> void)? = none
   event scroll?(top: px)
+  /// Tab goes on to what comes after the field, or something was taken away.
+  event leave?()
   Column(
     pad_y: space.xs,
     background: color.surface_raised,
@@ -152,7 +156,33 @@ component EntryPanel {
     color: color.text,
   ) {
     // Half of an entry at the end says that there are more.
-    Scroll(max_height: control.entry * 9.5, pad_x: space.xs, on change(p) => scroll(p.offset.y)) { children }
+    Scroll(
+      max_height: control.entry * 9.5,
+      pad_x: space.xs,
+      on change(p) => scroll(p.offset.y),
+      on key(k) {
+        if k.is(.tab) && (k.modifiers.shift || clear == none) { leave() }
+        return false
+      },
+    ) { children }
+    if let take_away = clear {
+      Column(pad_x: space.xs, pad_top: space.xs, gap: space.xs) {
+        Divider()
+        Button(
+          use Quiet,
+          use Small,
+          align_self: .end,
+          on click {
+            take_away()
+            leave()
+          },
+          on key(k) {
+            if k.is(.tab) && !k.modifiers.shift { leave() }
+            return false
+          },
+        ) { "Clear" }
+      }
+    }
   }
 }
 
@@ -297,6 +327,8 @@ export component Select<T: Equatable> {
   property value: T?
   /// Something else than words, such as a flag or a picture beside the name.
   property row: ((T) -> View)? = none
+  /// Takes the choice away. With it, there is a button for that below the list: `clear: () => city = none`.
+  property clear: (() -> void)? = none
   /// Shown while there is no value.
   property placeholder: Words = "Choose"
   /// A line of help below it.
@@ -318,7 +350,9 @@ export component Select<T: Equatable> {
   computed chosen_at = if let chosen = value { options.index_of(chosen) } else { none }
   /// About as wide as the longest name, so that what stands beside it seldom moves with a choice.
   computed widest =
-    7px * min(options.fold(placeholder.count, (most, option) => max(most, name(option).count)), 24)
+    font.small.size
+    / 2
+    * min(options.fold(placeholder.count, (most, option) => max(most, name(option).count)), 24)
 
   Field(
     label: if hide_label { "" } else { label },
@@ -326,6 +360,12 @@ export component Select<T: Equatable> {
     error: error,
     named: true,
     width: if hide_label { .auto } else { .fill },
+    // What stands beside it in a `Flow` goes to the next line before nobody can read the choice.
+    min_width: if hide_label {
+      .auto
+    } else {
+      min(widest, 56px) + 2 * space.md + space.xs + control.icon + 2px
+    },
     on label_click => focus.to("choice"),
   ) {
     if quiet {
@@ -401,12 +441,8 @@ export component Select<T: Equatable> {
         enter: Transition(opacity: 0%, scale: 0.97),
         exit: .fade,
         on dismiss => start = none,
-        on key(k) {
-          if k.is(.tab) { start = none }
-          return false
-        },
       ) {
-        EntryPanel {
+        EntryPanel(clear: if value == none { none } else { clear }, on leave => start = none) {
           if options.is_empty {
             Row(use Entry, cursor: .auto, color: color.text_muted) { Text("Nothing to choose from") }
           }
@@ -1446,6 +1482,30 @@ test "a list that opens closes with a choice" {
   expect !view.has(.option, "Free")
 }
 
+component Home {
+  state city: string? = "Berlin"
+  Select("City", options: ["Amsterdam", "Berlin"], name: c => c, value: bind city, clear: () => city = none)
+}
+
+test "a choice can be taken away where that is asked for" {
+  let view = render Home() at (320px, 400px)
+  let city = view.find(.combo_box, "City")
+  city.click()
+  expect view.find(.option, "Berlin").focused
+  view.press(.tab)
+  expect view.find(.button, "Clear").focused
+  view.press(.tab, modifiers: Modifiers(shift: true))
+  expect view.find(.option, "Berlin").focused
+  view.press(.tab)
+  view.press(.enter)
+  expect city.value == "Choose" && city.focused && !view.has(.option)
+  // There is nothing to take away now.
+  view.press(.down)
+  expect view.has(.option, "Amsterdam") && !view.has(.button, "Clear")
+  view.press(.tab)
+  expect !view.has(.option)
+}
+
 test "an arrow key only changes a list, and Enter decides" {
   let view = render ListBox(label: "Fruit", items: ["Apple", "Pear"], name: s => s, value: "Apple")
   view.find(.option, "Apple").focus()
@@ -1453,6 +1513,16 @@ test "an arrow key only changes a list, and Enter decides" {
   expect view.events == [.change("Pear")]
   view.press(.enter)
   expect view.events == [.change("Pear"), .change("Pear"), .choose("Pear")]
+}
+
+test "in a Flow, a Select goes to the next line before nobody can read the choice" {
+  let view = render Flow(gap: space.md) {
+    TextField("Name", value: "", width: 200px, on change {})
+    Select("City", options: ["Amsterdam", "Berlin"], name: c => c, value: "Berlin", on change {})
+  }
+  view.resize(width: 280px, height: 400px)
+  let name = view.find(.text_field, "Name")
+  expect view.find(.combo_box, "City").bounds.y > name.bounds.y + name.bounds.height
 }
 
 test "a whole name counts without Enter" {

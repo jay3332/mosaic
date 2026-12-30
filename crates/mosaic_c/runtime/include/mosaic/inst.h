@@ -51,6 +51,12 @@ typedef struct mos_kind {
   mos_str (*title)(mos_inst *i); // `page(title: …)`; gives null as long as that needs a size which isn't known
   const void *(*provided)(mos_frame *f, uint32_t pos, uint32_t id); // what views at `pos` get for a service or context
   mos_visit *visit; // for frames that can be part of a circle: see there
+  // Code of the program can ask for what is around its instance, also after that was removed: at the end of a task, or in a function that others keep.
+  // Then what was removed keeps what it was in. All kinds of a program say the same.
+  bool looks_around;
+  // Only with that: the innermost service that the frame provides to views at `pos`, or null. It goes with these views, and later ones have another,
+  // so for what was removed there it takes the place of `up`. It provides itself then, and has its own `up`.
+  mos_frame *(*provider)(mos_frame *f, uint32_t pos);
 } mos_kind;
 #define MOS_END UINT32_MAX
 
@@ -58,9 +64,10 @@ struct mos_frame {
   uint32_t owners; // the place where it is shown, closures, view values, and the queue
   uint16_t pos;    // its position in `up`
   uint8_t flags;
-  bool keeps_self; // an item that was removed while something still owns it: now it owns its `self` too
+  uint8_t keeps;   // what it owns besides its cells
   const mos_kind *kind;
-  mos_frame *up;   // where it is shown; null for the main component of a window and for services
+  // Where it is shown; null for the main component of a window and for services. See `provider` for what was removed.
+  mos_frame *up;
   uint32_t index;  // among the items of its `for`
   uint32_t hash;   // of its key
   mos_node parent; // the node it is in
@@ -77,6 +84,11 @@ enum {
   MOS_FRAME_EMPTY = 32,  // its cells were released, though it still has owners
   MOS_FRAME_UNSEEN = 64, // waits for its first layout; when it is removed before, it doesn't disappear
   MOS_FRAME_NEW = 128,   // its views are being made, one after the other: until they are all there, `root` is the node that comes behind them
+};
+
+enum {
+  MOS_KEEPS_SELF = 1,  // an item that was removed while something still owns it: now it owns its `self` too
+  MOS_KEEPS_UP = 2,    // the same for `up`, where the kind says `looks_around`
 };
 
 // An instance of a component or service.
@@ -330,7 +342,8 @@ mos_view mos_route_none(mos_str path); // no route fits: says so, and shows noth
 //
 // This needs a `visit` for the kinds that can be part of a circle, which most programs don't have. Draw an arrow from each kind of frame to every
 // service that it consumes, every frame that provides a context to it, and every type of its cells, from types to the types in them, and from each type
-// of functions, and from View, to every frame in which a function or view of that type is written: what is on a circle of arrows needs one. A `visit`
+// of functions, and from View, to every frame in which a function or view of that type is written: what is on a circle of arrows needs one. Where kinds
+// say `looks_around`, there is also an arrow from each kind of frame to every other, because what was removed keeps what it was in. A `visit`
 // calls mos_see for each counted block that its block owns and that needs a `visit` itself. A missing one only means that a circle isn't found.
 void mos_see(mos_visitor *v, const void *block, mos_visit *contents); // `block` may be null
 void mos_frame_visit(const void *frame, mos_visitor *v);              // `contents` for a frame

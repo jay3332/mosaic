@@ -7,8 +7,8 @@ use super::naming::Case;
 use super::recover::is_closer;
 use super::{Ctx, Parser};
 use crate::ast::{
-    Alias, Const, Context, Expr, ExprKind, Ident, Import, ImportName, Item, ItemKind, Number,
-    NumberValue, StrLit, StrPart, Test, Type, Unit,
+    Alias, BinaryOp, Block, Const, Context, Expr, ExprKind, Ident, Import, ImportName, Item,
+    ItemKind, Number, NumberValue, StmtKind, StrLit, StrPart, Test, Type, UnaryOp, Unit,
 };
 use crate::token::TokenKind as T;
 
@@ -776,7 +776,7 @@ impl Parser<'_> {
     }
 }
 
-/// The type of a literal, for fixes.
+/// The type of a literal, of a comparison, and of an `if` with a literal in each branch, for fixes.
 fn literal_type(expr: &Expr) -> Option<&'static str> {
     Some(match &expr.kind {
         ExprKind::Number(Number { value, unit }) => match unit {
@@ -795,6 +795,28 @@ fn literal_type(expr: &Expr) -> Option<&'static str> {
         ExprKind::Bool(_) => "bool",
         ExprKind::Char(_) => "char",
         ExprKind::Color(_) => "Color",
+        ExprKind::Paren(inner) => literal_type(inner)?,
+        ExprKind::Is(..) | ExprKind::Unary(UnaryOp::Not, _) => "bool",
+        ExprKind::Binary(op, ..) => match op {
+            BinaryOp::Or
+            | BinaryOp::And
+            | BinaryOp::Eq
+            | BinaryOp::Ne
+            | BinaryOp::Lt
+            | BinaryOp::Gt
+            | BinaryOp::Le
+            | BinaryOp::Ge
+            | BinaryOp::In => "bool",
+            _ => return None,
+        },
+        ExprKind::If(i) => {
+            let of = |block: &Block| match &block.stmts.last()?.kind {
+                StmtKind::Expr(value) => literal_type(value),
+                _ => None,
+            };
+            let ty = of(&i.then)?;
+            (of(i.or_else.as_ref()?) == Some(ty)).then_some(ty)?
+        }
         _ => return None,
     })
 }

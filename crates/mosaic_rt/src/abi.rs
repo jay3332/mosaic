@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 47;
+pub const INTERFACE: u32 = 56;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -900,6 +900,51 @@ pub struct SocketNews {
     pub data: *mut List<u8>,
 }
 
+/// `mos_located`
+#[repr(C)]
+pub struct Located {
+    /// 0 for a place, 1 refused, 2 unsupported, 3 unavailable.
+    pub what: i32,
+    /// Degrees to the north.
+    pub latitude: f64,
+    /// Degrees to the east.
+    pub longitude: f64,
+    /// Meters around it.
+    pub accuracy: f64,
+    /// When it was measured, in ms since 1970.
+    pub at: f64,
+}
+
+/// `mos_pad_news`
+#[repr(C)]
+pub struct PadNews {
+    /// Came, gone, down, up, unsupported, refused.
+    pub what: u8,
+    pub pad: i32,
+    /// The button, or the kind of the gamepad.
+    pub code: i32,
+    pub name: TextRef,
+    pub can_rumble: bool,
+}
+
+/// `mos_pad_state`
+#[repr(C)]
+#[derive(Default)]
+pub struct PadState {
+    pub sticks: [f64; 4],
+    pub triggers: [f64; 2],
+    pub held: i32,
+}
+
+/// `mos_secret_told`
+#[repr(C)]
+pub struct SecretTold {
+    /// Done, a text, nothing, unsupported, locked, refused, failed.
+    pub what: u8,
+    /// The secret, or why it has failed.
+    pub text: TextRef,
+}
+
 /// `mos_converted`
 #[repr(C)]
 pub struct Converted {
@@ -1163,6 +1208,7 @@ impl App {
     }
 
     /// The place that an address with one of the schemes of the program leads to, without the `/` that it begins with.
+    #[cfg(feature = "runtime")]
     pub fn place_of<'a>(&self, address: &'a str) -> Option<&'a str> {
         mosaic_abi::Address::of_program(address, self.all_schemes())
     }

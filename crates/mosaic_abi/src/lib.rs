@@ -7,10 +7,12 @@
 
 mod address;
 mod day;
+mod location;
 mod space;
 
 pub use address::Address;
 pub use day::Day;
+pub use location::{NoLocation, Place};
 pub use space::{Around, Between, File, Kept, Met, Pixels, Shot, Space, Spot, Take};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
@@ -616,6 +618,38 @@ impl PropId {
             Self::Opacity | Self::Blur | Self::BackdropBlur | Self::Playing => Part::Opacity,
             _ => return None,
         })
+    }
+}
+
+named_enum! {
+    /// What a tap of the device says: `std/core/haptics.mos`.
+    pub enum Tap {
+        /// Another value is chosen.
+        Selection = "selection",
+        /// Something has met something.
+        Impact = "impact",
+        /// It has worked.
+        Success = "success",
+        /// It has worked, but somebody should look.
+        Warning = "warning",
+        /// It hasn't worked.
+        Error = "error",
+    }
+}
+
+named_enum! {
+    /// What became of a text that was to be read aloud: `Spoken` in `std/core/speech.mos`.
+    pub enum Spoken {
+        /// It was read to its end.
+        Done = "done",
+        /// Nothing here can speak.
+        Unsupported = "unsupported",
+        /// The system doesn't want to.
+        Refused = "refused",
+        /// There is no voice for the language.
+        NoVoice = "no_voice",
+        /// Something else is wrong.
+        Failed = "failed",
     }
 }
 

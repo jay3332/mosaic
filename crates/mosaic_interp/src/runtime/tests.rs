@@ -228,8 +228,16 @@ impl Runtime {
     }
 
     fn run_body(&mut self, func: FuncId) -> Result<(), Trap> {
-        self.is_body = self.program.funcs[func].is_async;
-        let Some(task) = self.call_func(func, None, &mut [])? else {
+        let program = self.program.clone();
+        let of = &program.funcs[func];
+        self.is_body = of.is_async;
+        let mut stand_ins = Vec::with_capacity(of.params as usize);
+        for param in of.locals.iter().take(of.params as usize) {
+            if let mosaic_ir::Ty::Service(service, _) = *program.types.get(param.ty) {
+                stand_ins.push(Value::Service(self.service_for(None, service)?));
+            }
+        }
+        let Some(task) = self.call_func(func, None, &mut stand_ins)? else {
             return Ok(());
         };
         while !task.is_done() {
@@ -241,7 +249,7 @@ impl Runtime {
                     self.resume(&task, None)?;
                     true
                 }
-                None => self.do_what_is_left()?,
+                None => self.do_what_is_left()? || self.let_test_go()?,
             };
             if !went_on && !task.is_done() && self.ready_outside.is_empty() {
                 return Err(Trap::new(
@@ -255,7 +263,14 @@ impl Runtime {
 
     /// Whether the code of a test has changed something that the program follows. What somebody waits for with `until` may be shown nowhere.
     fn has_news(&mut self) -> Result<bool, Trap> {
-        Ok(self.is_unsettled() || self.may_let_one_go()?)
+        if self.is_unsettled() {
+            return Ok(true);
+        }
+        // As in the turn that would follow, where nobody can look at a view.
+        let before = std::mem::replace(&mut self.is_in_turn, true);
+        let may_go = self.may_let_one_go();
+        self.is_in_turn = before;
+        may_go
     }
 
     /// The code of a test is about to do something with the program, which first follows what that code has changed.

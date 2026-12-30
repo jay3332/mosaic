@@ -141,6 +141,7 @@ fn says_why_not() {
             "button \"Ask\" is no text field. There is none",
         ),
         ("back", "there is no place to go back to: "),
+        ("pad south", "nothing here listens to a gamepad"),
         ("set count 3", "`App` has no property `count`, and no other"),
     ];
     for (action, why) in refusals {
@@ -191,6 +192,43 @@ fn says_when_nothing_happens() {
             &["focus \"Ask\"", "focus: button \"Ask\""],
             &["wait 1s", "nothing changed"],
         ],
+    );
+}
+
+#[test]
+fn presses_a_gamepad() {
+    let folder = Folder::package(
+        "import std.gamepad.{gamepad}
+
+component Films {
+  consume gamepad
+  state chosen = \"\"
+  mount { await gamepad.as_keys() }
+  mount { await gamepad.listen(press => { if press.button == .north { chosen = \"nothing\" } }) }
+  Column {
+    for name in [\"Tides\", \"Salt\"] key name { Button(name, on click => chosen = name) }
+    Text(\"${gamepad.pads.count} here, chosen: $chosen\")
+  }
+}
+",
+    );
+    let actions = "pad down; pad down; pad south; pad left_shoulder; pad north";
+    let answer = folder.run(&["try", "Films", actions]).ended(0);
+    check(
+        &answer,
+        &[
+            &["pad down", "focus: button \"Tides\""],
+            &["pad down", "focus: button \"Salt\""],
+            &["pad south", "chosen: \"\" -> \"Salt\""],
+            &["pad left_shoulder", "focus: button \"Tides\""],
+            &["pad north", "-> \"nothing\""],
+        ],
+    );
+    assert!(answer.contains("1 here"), "{answer}");
+    let error = folder.run(&["try", "Films", "pad soth"]).ended(2);
+    assert!(
+        error.contains("`soth` is no button of a gamepad. Is it `south`? There are: south, east, "),
+        "{error}"
     );
 }
 

@@ -66,6 +66,17 @@ fn a_password_that_is_typed_at_once() {
 }
 
 #[test]
+fn a_password_that_is_pasted() {
+    let (text, _) = after("paste \"Password\" \"hunter2\"; focus \"Name\"; paste \"hunter2\"");
+    assert!(text.contains("> paste \"Password\" •••\n"), "{text}");
+    assert!(text.contains("> paste •••\n"), "{text}");
+    let (text, _) = after("focus \"Password\"; paste \"hunter2\"; select 0,4");
+    assert!(text.contains("> paste •••\n"), "{text}");
+    let (text, _) = after("paste \"Name\" \"Ada\"");
+    assert!(text.contains("> paste \"Name\" \"Ada\"\n"), "{text}");
+}
+
+#[test]
 fn a_password_that_is_typed_key_by_key() {
     let keys: Vec<String> = WORD.chars().map(|key| format!("press {key}")).collect();
     let (text, _) = after(&format!("focus \"Password\"; {}", keys.join("; ")));
@@ -157,6 +168,9 @@ fn a_selection_in_a_password() {
     let steps = Steps::read(actions).unwrap();
     let answer = tried(&program, actions);
     let text = answer.text(Default::default());
+    // That it has changed is told, also when the keyboard only selects.
+    let changed = "App.chosen: ••• -> •••\n";
+    assert_eq!(text.matches(changed).count(), 2, "{text}");
     // One line, and not one for each key.
     let sent = "Secret sent selection_change(•••)\n";
     let first = text.split("> press").next().unwrap();
@@ -343,6 +357,43 @@ fn a_password_outlives_an_edit() {
     let all = everything(&mut stage);
     assert!(all.contains("Welcome, •••!"), "{all}");
     is_clean("the program", &all);
+}
+
+/// A token that the system keeps is hidden like a password: nobody has typed it.
+#[test]
+fn a_text_of_the_service_secrets() {
+    let program = include_str!("keeps.mos");
+    let is_clean = |what: &str, text: &str| assert!(!text.contains("4f9a81"), "{what}: {text}");
+    let actions = "click button \"Keep\"; click button \"Ask\"; click button \"Tell\"";
+    let steps = Steps::read(actions).unwrap();
+    let answer = tried(program, actions);
+    let text = answer.text(Default::default());
+    is_clean("the answer", &text);
+    is_clean("JSON", &answer.json().to_string());
+    assert!(text.contains("App.token: \"\" -> •••"), "{text}");
+    assert!(text.contains("\"Bearer •••\""), "{text}");
+
+    let mut stage = stage(program);
+    stage.session().trace();
+    for told in &steps.all {
+        stage.session().act(&told.action).unwrap();
+    }
+    let all = everything(&mut stage);
+    is_clean("the program", &all);
+    assert!(all.contains("goes on with •••"), "{all}");
+    assert!(all.contains("kept the secret"), "{all}");
+    assert!(all.contains("https://example.com/me?token=•••"), "{all}");
+    is_clean("its tree", &format!("{:?}", stage.tree()));
+
+    let steps =
+        Steps::read("click button \"Keep\"; click button \"Ask\"; click button \"Break\"").unwrap();
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", program)]);
+    let subject = Subject::find(&workspace, "App").unwrap();
+    let updates = Updates::of(&workspace, &subject, &Surroundings::default(), &steps).unwrap();
+    let text = updates.text(Default::default());
+    assert!(text.contains("no user has •••"), "{text}");
+    is_clean("why --updates", &text);
 }
 
 const ASKS: &str = r#"import std.http.{Request}

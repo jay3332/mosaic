@@ -176,7 +176,7 @@ features! {
     keys,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
     looks,
-    /// Layout, themes, layers, focus, gestures and more whose behavior isn't predicted here. Four
+    /// Layout, themes, layers, focus, commands, gestures, dropping and more whose behavior isn't predicted here. Four
     /// of ten programs with an interface have some, and the parts of Mosaic are compared with each
     /// other for them.
     scenes,

@@ -387,6 +387,11 @@ impl Session {
         self.runtime.settle_now()
     }
 
+    /// Presses a button of a gamepad: see [`Runtime::press_pad`].
+    pub(super) fn press_pad(&mut self, button: i32) -> Result<(), Trap> {
+        self.runtime.press_pad(button)
+    }
+
     /// Changes what the person prefers.
     pub fn set_look(&mut self, look: Look) {
         self.setup.look = look;
@@ -728,18 +733,25 @@ impl Session {
 
     /// What people will have trouble with once nothing moves anymore. With `touch`, controls have to be large enough for fingers.
     pub fn problems(&mut self, touch: bool) -> Vec<Problem> {
-        self.checked(Checks { touch, each: false })
+        self.checked(Checks {
+            touch,
+            ..Checks::default()
+        })
     }
 
     /// The same, where each view with a problem comes by itself.
     pub fn each_problem(&mut self) -> Vec<Problem> {
         self.checked(Checks {
-            touch: false,
             each: true,
+            ..Checks::default()
         })
     }
 
     fn checked(&mut self, checks: Checks) -> Vec<Problem> {
+        let checks = Checks {
+            in_cells: self.runtime.is_in_terminal(),
+            ..checks
+        };
         let commands = self.runtime.commands_in(self.window);
         let look = |scene: &mut Scene| {
             scene.know_commands(commands);
@@ -772,6 +784,11 @@ impl Session {
             let size = Size::new(whole.width, height.min(whole.height));
             paint_part(scene, size, scene.scale())
         })
+    }
+
+    /// Looks at the scene of the window while everything in it is where it comes to rest, for whoever paints it in another way.
+    pub fn at_rest<R>(&mut self, look: impl FnOnce(&mut Scene) -> R) -> R {
+        self.runtime.at_rest(self.window, look)
     }
 
     /// The same as a PNG file.

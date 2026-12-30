@@ -3,6 +3,8 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use mosaic_abi::{NoLocation, Place};
+
 use crate::clipboard::{Content, Form};
 use crate::geometry::{Metrics, Point};
 use crate::key::{Modifiers, NamedKey, Physical};
@@ -263,7 +265,7 @@ pub enum Drop {
 }
 
 /// Something that happened to the program rather than to one window.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Notice {
     /// [`Shell::appearance`](crate::Shell::appearance) changed.
     Appearance,
@@ -280,6 +282,9 @@ pub enum Notice {
     Dialog(RequestId, Vec<PathBuf>),
     /// Something happened to the notification with this number, from [`Shell::show_notification`](crate::Shell::show_notification).
     Notification(RequestId, NotificationEvent),
+    /// The user clicked a notification of an earlier run, or one that was planned, with this [`Notification::place`](crate::Notification::place). Only
+    /// after [`Shell::hear_places`](crate::Shell::hear_places), and never on Linux.
+    Place(String),
     /// Files or addresses the system wants opened with this program (macOS, iOS, Android).
     Open(Vec<String>),
     /// The program went to the background and may be ended without another word: save what matters. Windows have no surface
@@ -289,8 +294,15 @@ pub enum Notice {
     Resumed,
     /// Memory is short: free what can be made again.
     LowMemory,
+    /// The answer to [`Shell::ask_location`](crate::Shell::ask_location).
+    LocationAllowed(Result<(), NoLocation>),
+    /// Where the device is, from [`Shell::locate`](crate::Shell::locate) on: the first place, and each new one. After an error nothing more comes, and nothing
+    /// tries again by itself.
+    Location(Result<Place, NoLocation>),
     /// The screen doesn't stay on, or not any longer, after [`Shell::keep_awake`](crate::Shell::keep_awake). Nothing tries again by itself.
     NotAwake(NotAwake),
+    /// Something was chosen in the menus of [`Shell::set_menus`](crate::Shell::set_menus): its number.
+    Menu(u32),
     /// The computer goes to sleep: save what matters, now and in this call. It sleeps when the call returns, or when the patience of the system ends:
     /// after 5 seconds on Linux, 2 on Windows and 30 on macOS, if nobody has set it otherwise. Only for programs with
     /// [`Shell::watch_session`](crate::Shell::watch_session), and never on phones, which say `Suspended`.
