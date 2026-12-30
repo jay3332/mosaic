@@ -661,7 +661,8 @@ fn what_has_a_name_has_a_role() {
         "role=img aria-label=Monday",
         "role=group aria-label=Three",
         "role=group aria-label=Days",
-        "role=img aria-label=\"Count 0\"",
+        // What changes is set by the script, the name first.
+        "aria-label=\"Count 0\" role=img",
     ] {
         assert!(html.contains(tag), "{tag}: {html}");
     }
