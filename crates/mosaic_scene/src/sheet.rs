@@ -83,6 +83,8 @@ impl Group {
             P::Source | P::Fit | P::Data | P::StrokeWidth => Self::Content,
             P::At
             | P::Picture
+            | P::Follow
+            | P::InFront
             | P::Turn
             | P::Tilt
             | P::Roll

@@ -9,6 +9,7 @@ mod beside;
 mod camera;
 mod made;
 mod numbers;
+mod shown;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,12 +18,13 @@ use mosaic_3d::{
     Cover, Environment, Id, Light, Material, Matrix, Mesh, Painter, Place, Scene, Thing, Turn,
     Vec3, vec3,
 };
-use mosaic_abi::{Align, Around, Between, NodeKind, Pixels, PropId, Shot, Take};
+use mosaic_abi::{Align, Around, Between, Met, NodeKind, Pixels, PropId, Shot, Spot, Take};
 
 use beside::{Beside, Job};
 use camera::Sight;
 use made::{Film, Form, Kept, Surroundings, WHITE};
 use numbers::Numbers;
+use shown::{Shown as Picture, Things};
 
 /// Everything in the scenes of one window.
 #[derive(Default)]
@@ -38,6 +40,8 @@ pub struct Space {
     pictures: Kept<Film>,
     painter: Painter,
     beside: Option<Beside>,
+    /// How many were ever made.
+    made: u64,
 }
 
 /// A scene or a thing. A scene is at the origin.
@@ -46,6 +50,8 @@ struct One {
     /// What it is in. A list that still has it after it went elsewhere doesn't count.
     around: Option<u32>,
     inside: Vec<u32>,
+    /// No other one had this number, also not if it has the place of one that is gone.
+    made: u64,
     place: Place,
     /// Nothing for a group.
     shown: Option<Shown>,
@@ -80,6 +86,9 @@ struct World {
     /// How many things it had, and the room that they took.
     count: usize,
     around: Option<Around>,
+    /// What the renderer calls them, and the last picture.
+    things: Arc<Things>,
+    shown: Option<Picture>,
 }
 
 impl World {
@@ -94,6 +103,8 @@ impl World {
             arranged: false,
             count: 0,
             around: None,
+            things: Arc::default(),
+            shown: None,
         }
     }
 }
@@ -136,6 +147,25 @@ impl Space {
         self.worlds.get_mut(&number)
     }
 
+    /// The last picture of the scene that something is in.
+    fn picture_of(&mut self, number: u32) -> Option<(&mut Picture, u64)> {
+        let made = self.one(number)?.made;
+        Some((self.world(number)?.shown.as_mut()?, made))
+    }
+
+    /// From where a scene is seen now that everything is where it belongs.
+    fn sight(&mut self, scene: u32) -> Option<Sight> {
+        let world = self.settle(scene)?;
+        let mut sight = world.sight;
+        if let Some((matrix, origin)) = (sight.follow)
+            .and_then(|number| world.things.find(number))
+            .and_then(|(id, origin)| Some((world.scene.matrix(id)?, origin)))
+        {
+            sight.middle += matrix.point(origin);
+        }
+        Some(sight)
+    }
+
     /// Gives the renderer what has changed in a scene, and finds out how much room everything takes.
     fn settle(&mut self, scene: u32) -> Option<&mut World> {
         let world = self.worlds.get_mut(&scene)?;
@@ -161,6 +191,7 @@ impl Space {
             };
             follow(&mut open, one, parent);
         }
+        let mut things = Things::default();
         let mut corners = Vec::new();
         let (mut count, mut has_new) = (0, false);
         while let Some((number, parent)) = open.pop() {
@@ -195,6 +226,7 @@ impl Space {
                 }
             };
             one.object = Some(object);
+            things.add(number, one.made, object, one.origin);
             let matrix = parent.matrix * place.matrix();
             // Lights, and floors that aren't seen, don't have to be in the picture.
             if let Some(Shown::Mesh(form, material)) = &one.shown
@@ -214,6 +246,7 @@ impl Space {
         }
         let is_same = !has_new && count == world.count;
         world.count = count;
+        world.things = Arc::new(things);
         world.around = Some(camera::around(&corners, world.around.filter(|_| is_same)));
         Some(world)
     }
@@ -286,8 +319,10 @@ impl mosaic_abi::Space for Space {
             self.ones.push(None);
             self.ones.len() as u32 - 1
         });
+        self.made += 1;
         self.ones[number as usize] = Some(One {
             opacity: 1.0,
+            made: self.made,
             ..One::default()
         });
         if kind == NodeKind::SceneView {
@@ -342,6 +377,7 @@ impl mosaic_abi::Space for Space {
                 turn: number_of(PropId::Turn),
                 tilt: number_of(PropId::Tilt),
                 parallel: number_of(PropId::Parallel) != 0.0,
+                follow: value(PropId::Follow).map(|mut n| n.next() as u32),
             };
             let numbers = value(PropId::Environment).unwrap_or(Numbers(&[]));
             let light = Surroundings::new(numbers, &mut self.lights);
@@ -428,8 +464,13 @@ impl mosaic_abi::Space for Space {
         }
         // Its memory is kept for the next picture.
         let mut painter = std::mem::take(&mut self.painter);
-        let world = self.settle(scene);
-        if let Some((world, larger)) = world.and_then(|w| w.sight.view(shot).map(|v| (w, v))) {
+        let sight = self.sight(scene).unwrap_or_default();
+        let mut world = self.worlds.get_mut(&scene);
+        if let Some(world) = &mut world {
+            let (copy, things) = (world.scene.clone(), world.things.clone());
+            world.shown = Some(Picture::new(copy, things, &sight, shot));
+        }
+        if let Some((world, larger)) = world.and_then(|w| sight.view(shot).map(|v| (w, v))) {
             let mut view = larger.view;
             view.background = world.light.background;
             let picture = painter.paint(&mut world.scene, &view);
@@ -444,10 +485,13 @@ impl mosaic_abi::Space for Space {
         let Some(beside) = self.beside.take_if(|beside| beside.is_there()) else {
             return false;
         };
-        if let Some(world) = self.settle(scene) {
+        if let Some(sight) = self.sight(scene)
+            && let Some(world) = self.worlds.get_mut(&scene)
+        {
             world.scene.update();
             let (copy, background) = (world.scene.clone(), world.light.background);
-            let job = Job::new(scene, copy, world.sight, background, *shot);
+            let things = world.things.clone();
+            let job = Job::new(scene, copy, things, sight, background, *shot);
             beside.ask(job, is_calm);
         }
         self.beside = Some(beside);
@@ -461,8 +505,63 @@ impl mosaic_abi::Space for Space {
         let (all, more) = beside.finished();
         for done in all {
             take(done.number, done.size, &done.pixels);
+            if let Some(world) = self.worlds.get_mut(&done.number) {
+                world.shown = Some(done.shown);
+            }
         }
         more
+    }
+
+    fn meet(&mut self, scene: u32, point: [f32; 2], counts: &dyn Fn(u32) -> bool) -> Option<Met> {
+        let shown = self.worlds.get_mut(&scene)?.shown.as_mut()?;
+        let ones = &self.ones;
+        shown.meet(point, &|number, made| {
+            let one = ones.get(number as usize).and_then(Option::as_ref);
+            one.is_some_and(|one| one.made == made) && counts(number)
+        })
+    }
+
+    fn ray(&mut self, scene: u32, point: [f32; 2], within: u32) -> Option<([f32; 3], [f32; 3])> {
+        let shown = self.worlds.get_mut(&scene)?.shown.as_mut()?;
+        let (from, to) = shown.ray(point)?;
+        if within == scene {
+            return Some((from.array(), to.array()));
+        }
+        let (shown, made) = self.picture_of(within)?;
+        let (world, origin) = shown.matrix(within, made)?;
+        let back = world.inverse()?;
+        // The difference first, because both can be far away from the origin.
+        let from = back.vector(from - world.at) - origin;
+        Some((from.array(), back.vector(to).normalized().array()))
+    }
+
+    fn within(
+        &mut self,
+        thing: u32,
+        at: [f32; 3],
+        normal: [f32; 3],
+    ) -> Option<([f32; 3], [f32; 3])> {
+        if self.worlds.contains_key(&thing) {
+            return Some((at, normal));
+        }
+        let (shown, made) = self.picture_of(thing)?;
+        let (world, origin) = shown.matrix(thing, made)?;
+        let (at, normal) = (Vec3::from(at), Vec3::from(normal));
+        let place = world.inverse()?.vector(at - world.at) - origin;
+        // Directions along the surface go back with the inverse, so what is at right angles to them doesn't.
+        let turned = [world.x, world.y, world.z].map(|axis| axis.dot(normal));
+        let normal = Vec3::from(turned).normalized_or(normal);
+        Some((place.array(), normal.array()))
+    }
+
+    fn area(&mut self, thing: u32) -> Option<[f32; 4]> {
+        let (shown, made) = self.picture_of(thing)?;
+        shown.area(thing, made)
+    }
+
+    fn spot(&mut self, thing: u32) -> Option<Spot> {
+        let (shown, made) = self.picture_of(thing)?;
+        shown.spot(thing, made)
     }
 }
 
@@ -671,6 +770,77 @@ mod tests {
         space.arrange(group, &[]);
         space.arrange(scene, &[red]);
         assert_eq!((space.around(scene), picture(&mut space, scene)), wanted);
+    }
+
+    #[test]
+    fn a_point_of_the_picture_leads_to_a_thing() {
+        for mut space in [Space::new(), Space::beside()] {
+            let scene = scene(&mut space);
+            let group = space.add(NodeKind::Group);
+            let values: [(PropId, &[f32]); 3] = [
+                (PropId::At, &[1.0, 0.0, 0.0]),
+                (PropId::Turn, &[90.0]),
+                (PropId::Scale, &[2.0]),
+            ];
+            space.describe(group, &values);
+            // Its lower side is at the 0 of the group, and it is 4 high in the scene.
+            let one = block(&mut space, [1.0, 2.0, 1.0], [0.0; 3], 1.0);
+            space.arrange(scene, &[group]);
+            space.arrange(group, &[one]);
+            assert_eq!(space.meet(scene, [32.0, 24.0], &|_| true), None);
+            let shot = Shot {
+                width: 64,
+                height: 48,
+                room: [0, 0, 64, 48],
+            };
+            if space.ask(scene, &shot, false) {
+                while space.finished(&mut |_, _, _| {}) {
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+            } else {
+                picture(&mut space, scene);
+            }
+            let spot = space.spot(one).unwrap();
+            assert_eq!(spot.place, [1.0, 0.0, 0.0]);
+            // The place lies in the block's lower side, so the block hides it only from above.
+            let [x, y, depth] = spot.seen.unwrap();
+            assert!(depth > 7.0 && x > 32.0 && y > 20.0, "{spot:?}");
+            let [left, top, right, bottom] = space.area(group).unwrap();
+            assert_eq!(space.area(one), Some([left, top, right, bottom]));
+            assert!(left < x && x < right && top < y && y < bottom);
+
+            let point = [(left + right) / 2.0, (top + bottom) / 2.0];
+            let met = space.meet(scene, point, &|_| true).unwrap();
+            assert_eq!(met.number, one);
+            assert_eq!(space.meet(scene, [0.5, 0.5], &|_| true), None);
+            assert_eq!(space.meet(scene, point, &|number| number != group), None);
+            // The ray through the point goes through the place, whatever it counts in.
+            for number in [scene, group, one] {
+                let (at, normal) = space.within(number, met.at, met.normal).unwrap();
+                let (eye, way) = space.ray(scene, point, number).unwrap();
+                let (at, eye, way) = (Vec3::from(at), Vec3::from(eye), Vec3::from(way));
+                let beside = (at - eye).cross(way).length();
+                assert!(
+                    beside < 1e-4 && (at - eye).dot(way) > 0.0,
+                    "{number}: {beside}"
+                );
+                assert!((Vec3::from(normal).length() - 1.0).abs() < 1e-5);
+                assert!(Vec3::from(normal).dot(way) < 0.0);
+            }
+            // In the block, places count from its lower side.
+            let (at, _) = space.within(one, met.at, met.normal).unwrap();
+            assert!((at[1] - met.at[1] / 2.0).abs() < 1e-5, "{at:?} {met:?}");
+
+            // It answers for the picture, also after the thing went on. But one that is gone isn't in it anymore, nor is another one
+            // with its number.
+            put(&mut space, one, [1.0, 2.0, 1.0], [50.0, 0.0, 0.0], 1.0);
+            assert_eq!(space.meet(scene, point, &|_| true), Some(met));
+            space.remove(one);
+            assert_eq!(space.add(NodeKind::Mesh), one);
+            assert_eq!(space.meet(scene, point, &|_| true), None);
+            assert_eq!(space.area(one), None);
+            assert_eq!(space.spot(one), None);
+        }
     }
 
     #[test]

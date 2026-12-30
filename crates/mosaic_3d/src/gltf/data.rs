@@ -309,12 +309,13 @@ impl<'a> Data<'a> {
         own: Option<&'a [u8]>,
         file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
         used: usize,
+        most: usize,
     ) -> Result<Self> {
         let mut data = Self {
             json,
             buffers: Vec::new(),
             unpacked: Vec::new(),
-            left: MOST,
+            left: most,
             passing: PASSING,
         };
         data.spend(used, 1)?;

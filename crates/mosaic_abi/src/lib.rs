@@ -11,7 +11,7 @@ mod space;
 
 pub use address::Address;
 pub use day::Day;
-pub use space::{Around, Between, Kept, Pixels, Shot, Space, Take};
+pub use space::{Around, Between, Kept, Met, Pixels, Shot, Space, Spot, Take};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {
@@ -80,6 +80,10 @@ named_enum! {
         Mesh = "Mesh",
         /// A light in space.
         Lamp = "Lamp",
+        /// Flat views at a place in space, as large as they are.
+        Pin = "Pin",
+        /// Flat views as large as a scene, behind all things in it.
+        Backdrop = "Backdrop",
     }
 }
 
@@ -87,7 +91,15 @@ impl NodeKind {
     /// Whether it is a thing in space. Those stand only in a [`NodeKind::SceneView`] and in each other, and layout
     /// doesn't know them.
     pub const fn is_thing(self) -> bool {
-        matches!(self, Self::Group | Self::Mesh | Self::Lamp)
+        matches!(
+            self,
+            Self::Group | Self::Mesh | Self::Lamp | Self::Pin | Self::Backdrop
+        )
+    }
+
+    /// Whether it isn't laid out with what is around it, but by itself: a layer, or flat views in a scene.
+    pub const fn is_laid_out_alone(self) -> bool {
+        matches!(self, Self::Layer | Self::Pin | Self::Backdrop)
     }
 }
 
@@ -506,6 +518,12 @@ props! {
     Beam = "beam": Numbers, Paint, animatable;
     /// What lies on a mesh, multiplied with the color of its material.
     Picture = "picture": Image, Paint;
+    /// The `id` of the thing that the camera goes along with. Its middle counts from there.
+    Follow = "follow": Str, Paint;
+    /// A [`Tristate`]: whether the wheel comes closer without a key, only with one, or never.
+    WheelZooms = "wheel_zooms": Enum, Meaning;
+    /// Whether a pin is shown also if something hides its place.
+    InFront = "in_front": Numbers, Paint;
 }
 
 impl PropId {
@@ -618,6 +636,8 @@ named_enum! {
         Pull = "pull",
         /// A scene has another size, or what is in it takes more room or less.
         Measure = "measure",
+        /// The wheel wants to come closer to what a scene shows, or go away from it.
+        WheelZoom = "wheel_zoom",
     }
 }
 

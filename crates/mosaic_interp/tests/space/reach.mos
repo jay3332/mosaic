@@ -1,0 +1,214 @@
+//! Things that people press, turn and drag.
+
+import scene3d.{Camera, Drag3D, Group, Material, Mesh, Pin, Scene3D}
+
+/// Seen from straight ahead: 94px for each length of 1.
+const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
+
+func plain(color: Color) -> Material = Material(color, lit: false)
+
+/// A place in tenths.
+func tenths(place: float3) -> string {
+  let tenth = (v: float) => (v * 10).round()
+  return "${tenth(place.x)} ${tenth(place.y)} ${tenth(place.z)}"
+}
+
+component Boxes {
+  state pressed = "nothing"
+  state place = float3.zero
+
+  Column(align: .start) {
+    Scene3D("Two boxes", camera: front, size: 200px, background: #ffffff) {
+      Group(at: float3(-0.5, 0, 0)) {
+        Mesh(
+          .box(0.6, 0.6, 0.6),
+          label: "Red",
+          material: plain(#ff0000),
+          on click(hit) {
+            pressed = "red"
+            place = hit.at
+          },
+          when hovered { set material = plain(#00ff00) },
+        )
+      }
+      Mesh(
+        .box(0.6, 0.6, 0.6),
+        at: float3(0.5, 0, 0),
+        label: "Blue",
+        material: plain(#0000ff),
+        on click(hit) {
+          pressed = "blue"
+          place = hit.scene_at
+        },
+      ) {
+        Pin(at: float3(0, 0.3, 0), origin: .bottom) { Text("$$4") }
+      }
+    }
+    Text("$pressed at ${tenths(place)}")
+  }
+}
+
+test "a press tells where" {
+  let view = render Boxes() at (200px, 260px)
+  view.find(.button, "Red").click()
+  expect view.has(.text, "red at 0 0 3")
+  view.find(.button, "Blue").click()
+  expect view.has(.text, "blue at 5 0 3")
+}
+
+test "keys press things too" {
+  let view = render Boxes() at (200px, 260px)
+  view.press(.tab)
+  expect view.find(.button, "Red").focused
+  view.press(.enter)
+  expect view.has(.text, "red at 0 0 3")
+  view.press(.tab)
+  view.press(.space)
+  expect view.has(.text, "blue at 5 0 3")
+}
+
+test "flat views stand at their place" {
+  let view = render Boxes() at (200px, 260px)
+  let text = view.find(.text, "$$4").bounds
+  expect (text.x + text.width / 2 - 147px).abs() <= 1px
+  expect (text.y + text.height - 72px).abs() <= 1px
+}
+
+component Turned {
+  state camera = Camera(shows: 2)
+  Column(align: .start) {
+    Scene3D("A box", camera: bind camera, size: 200px) { Mesh(.box(1, 1, 1)) }
+    Text("${(camera.turn / 1deg).round()} ${(camera.tilt / 1deg).round()} ${camera.zoom}")
+  }
+}
+
+test "hands and keys turn the camera" {
+  let view = render Turned() at (200px, 260px)
+  view.find(.group, "A box").drag(by: Point(50px, 0px))
+  expect view.has(.text, "-45 15 1")
+  let turn = view.find(.slider, "Turn")
+  expect turn.value == "315 degrees"
+  turn.focus()
+  view.press(.right)
+  expect view.has(.text, "-30 15 1")
+  view.type("+")
+  expect view.has(.text, "-30 15 1.25")
+}
+
+component Table {
+  state at = float3(-0.5, 0, 0)
+  state seen = "nothing"
+  state camera = front
+  Column(align: .start) {
+    Scene3D("A table", camera: bind camera, size: 200px) {
+      Mesh(.panel(0.4, 0.4), at: at, label: "Card", on drag(d) {
+        if d.phase is .moved { at = d.across(float3(0, 0, 1)) }
+        seen = d.over.map(hit => tenths(hit.at)) ?? "nothing"
+      })
+      Mesh(.panel(1, 2), at: float3(0.5, 0, -0.5))
+    }
+    Text("${tenths(at)} over $seen")
+    if camera == front { Text("still") }
+  }
+}
+
+test "a thing is dragged, and the camera stays" {
+  let view = render Table() at (200px, 260px)
+  view.find(.image, "Card").drag(by: Point(94px, 0px))
+  expect view.has(.text, "5 0 0 over 5 0 -5")
+  expect view.has(.text, "still")
+}
+
+component Followed {
+  state x = 0.0
+  state name = "ball"
+  Column(align: .start) {
+    Scene3D("A race", camera: front.with(look_at: none, follow: name), size: 200px) {
+      Group(at: float3(1, 0, 0)) {
+        Mesh(.sphere(0.2), at: float3(x, 0, 0), id: "ball", label: "Ball", on click => x += 5)
+      }
+      Mesh(.sphere(0.2), label: "Zero", on click => name = "")
+    }
+    Text("$x")
+  }
+}
+
+test "the camera goes along" {
+  let view = render Followed() at (200px, 260px)
+  let middle = () => view.find(.button, "Ball").bounds.x + view.find(.button, "Ball").bounds.width / 2
+  expect (middle() - 100px).abs() <= 1px
+  view.find(.button, "Ball").click()
+  expect view.has(.text, "5")
+  expect (middle() - 100px).abs() <= 1px
+}
+
+component Near {
+  state camera = Camera(shows: 2)
+  Column(align: .start) {
+    Scene3D("Near", camera: bind camera, wheel_zooms: true, size: 200px) { Mesh(.box(1, 1, 1)) }
+    Text(if camera.zoom > 1 { "nearer" } else { "as before" })
+  }
+}
+
+test "the wheel comes closer" {
+  let view = render Near() at (200px, 260px)
+  view.find(.group, "Near").scroll(by: Point(0px, -100px))
+  expect view.has(.text, "nearer")
+}
+
+component Through {
+  state pressed = "nothing"
+  state is_off = false
+  Column(align: .start) {
+    Scene3D("Glass", camera: front, size: 200px) {
+      Mesh(.panel(1, 1), at: float3(0, 0, 0.5), material: plain(#ffffff40), inert: true)
+      Mesh(.panel(0.8, 0.8), label: "Back", disabled: is_off, on click => pressed = "back", on hover(inside) {
+        if inside { pressed = "hovered" }
+      })
+      Pin(at: float3(0, 0, 0.6)) { Text("label") }
+    }
+    Text(pressed)
+    Button(on click => is_off = true) { "Off" }
+  }
+}
+
+test "presses go through what is inert, and through words" {
+  let view = render Through() at (200px, 300px)
+  view.find(.button, "Back").hover()
+  expect view.has(.text, "hovered")
+  view.find(.button, "Back").click()
+  expect view.has(.text, "back")
+  view.find(.button, "Off").click()
+  expect view.find(.button, "Back").disabled
+  view.find(.button, "Back").click()
+  // The pointer comes, but nothing is pressed.
+  expect !view.has(.text, "back")
+}
+
+/// How far it went for each px that it was dragged, at the first step and at the last.
+component Away {
+  state at = float3.zero
+  state first = 0.0
+  state last = 0.0
+  state camera = Camera(tilt: 0deg)
+  Column(align: .start) {
+    Scene3D("Far", camera: bind camera, size: 200px) {
+      Mesh(.sphere(0.5), at: at, label: "Ball", on drag(d) {
+        let way = d.pointer.offset.x / 1px
+        if d.phase is .moved && way > 0 {
+          at = d.across(float3(0, 0, 1))
+          last = at.x / way
+          if first == 0 { first = last }
+        }
+      })
+      Mesh(.sphere(0.5), at: float3(0, 0, -3))
+    }
+    Text(if (last / first - 1).abs() < 0.05 { "as fast" } else { "$first and $last" })
+  }
+}
+
+test "the camera doesn't go away from what is dragged out of the picture" {
+  let view = render Away() at (200px, 260px)
+  view.find(.image, "Ball").drag(by: Point(90px, 0px))
+  expect view.has(.text, "as fast")
+}

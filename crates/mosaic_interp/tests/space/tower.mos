@@ -1,0 +1,79 @@
+//! Slabs slide over a tower. A press lets one go, and what sticks out is cut off.
+
+import scene3d.{Camera, Material, Mesh, Pin, Scene3D}
+
+/// Its edges, seen from above. Each is 1 high.
+struct Slab {
+  left: float = -3
+  right: float = 3
+  back: float = -3
+  front: float = 3
+
+  func moved(x: float = 0, z: float = 0) -> Slab = Slab(left + x, right + x, back + z, front + z)
+  /// The part of it that lies on another one.
+  func on(below: Slab) -> Slab? {
+    let part =
+      Slab(max(left, below.left), min(right, below.right), max(back, below.back), min(front, below.front))
+    return if part.left < part.right && part.back < part.front { part } else { none }
+  }
+}
+
+export component Tower {
+  consume clock
+  state tower = [Slab()]
+  /// Since the last press.
+  state time = 0s
+  state playing = false
+  computed top = tower.last ?? Slab()
+  computed way = 9 * (360deg * (time / 3s)).cos()
+  /// The one that moves, along X and along Z in turn.
+  computed sliding = if tower.count % 2 == 1 { top.moved(x: way) } else { top.moved(z: way) }
+  computed slabs = if playing { tower.concat([sliding]) } else { tower }
+
+  watch playing {
+    while playing {
+      let passed = await clock.frame()
+      time += passed
+    }
+  }
+
+  func press() {
+    if !playing {
+      tower = [Slab()]
+      playing = true
+    } else if let landed = sliding.on(top) {
+      tower.push(landed)
+    } else {
+      playing = false
+    }
+    time = 0s
+  }
+
+  Scene3D(
+    if playing { "A tower of ${tower.count - 1} slabs" } else { "Start a tower" },
+    camera: Camera(turn: 45deg, tilt: 30deg, look_at: float3(0, tower.count, 0), shows: 9),
+    animate: motion.settle,
+    background: raw gradient([#f6d6a8, #e88f7a]),
+    fill: true,
+    on click => press(),
+  ) {
+    for (level, slab) in slabs.enumerated() key level {
+      Mesh(
+        .box(slab.right - slab.left, 1, slab.front - slab.back),
+        at: float3((slab.left + slab.right) / 2, level, (slab.back + slab.front) / 2),
+        material: Material(oklch(0.72, 0.13, level * 9 % 360)),
+      )
+    }
+    Pin(at: float3(0, tower.count + 3, 0), in_front: true) { Text("${tower.count - 1}", font: font.display) }
+  }
+}
+
+test "a press at the right moment lands, and a miss ends it" {
+  let clock = TestClock()
+  let view = render Tower() with { clock } at (400px, 700px)
+  view.find(.button, "Start a tower").click()
+  clock.advance(750ms)
+  view.find(.button, "A tower of 0 slabs").click()
+  view.find(.button, "A tower of 1 slabs").click()
+  expect view.has(.button, "Start a tower")
+}

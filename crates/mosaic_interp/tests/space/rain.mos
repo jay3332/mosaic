@@ -1,0 +1,72 @@
+//! Rain in three cities, as bars that can be turned.
+
+import scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+
+/// `rain` is in mm, for each month.
+struct City { name: string, rain: List<float> }
+
+const cities = [
+  City("Rome", [67, 73, 58, 81, 53, 34, 19, 37, 73, 113, 115, 81]),
+  City("Lisbon", [100, 85, 53, 68, 54, 16, 4, 6, 33, 101, 127, 127]),
+  City("Oslo", [55, 41, 52, 48, 60, 79, 95, 102, 88, 92, 82, 56]),
+]
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+export component RainChart {
+  state camera = Camera(turn: 32deg, tilt: 28deg)
+  computed tints = [color.data_1, color.data_2, color.data_3]
+
+  Scene3D(
+    "Rain in three cities, month by month",
+    camera: camera,
+    // From below there is nothing to see.
+    on camera_change(c) => camera = c.with(tilt: c.tilt.clamp(5deg, 80deg)),
+    height: 420px,
+    pad: space.xl,
+  ) {
+    for (row, city) in cities.enumerated() key city.name {
+      Group(at: float3(0, 0, row * 2), role: .list, label: city.name, focus_group: .horizontal) {
+        Pin(at: float3(-0.8, 0, 0), origin: .end) { Text(city.name, font: font.label) }
+        for (i, mm) in city.rain.enumerated() key i {
+          Bar(at: float3(i, 0, 0), month: months[i], mm: mm, tint: tints[row])
+        }
+      }
+    }
+    for (i, name) in months.enumerated() {
+      Pin(at: float3(i, 0, 5), origin: .top) { Text(name, font: font.caption, color: color.text_muted) }
+    }
+  }
+}
+
+component Bar {
+  property month: string
+  property mm: float
+  property tint: Color
+  /// Whether somebody points at it, or went there with the arrow keys.
+  state marked = false
+  computed name = "$month: ${mm.round()} mm"
+
+  Mesh(
+    .box(0.7, mm / 25, 0.7),
+    origin: .bottom,
+    material: Material(if marked { tint.lighter(0.1) } else { tint }),
+    animate: motion.settle,
+    role: .list_item,
+    label: name,
+    focusable: true,
+    on hover(inside) => marked = inside,
+    on focus => marked = true,
+    on blur => marked = false,
+  ) {
+    if marked {
+      Pin(at: float3(0, mm / 25, 0), origin: .bottom, in_front: true) { Badge(name) }
+    }
+  }
+}
+
+test "tells the number of a bar" {
+  let view = render RainChart() at (700px, 420px)
+  expect view.find(.list, "Lisbon").find_all(.list_item).count == 12
+  view.find(.list, "Oslo").find(.list_item, "Aug: 102 mm").hover()
+  expect view.text.contains("Aug: 102 mm")
+}

@@ -103,7 +103,7 @@ impl ViewKind {
 
     /// The kind of what stands in a node.
     pub const fn in_node(node: NodeKind) -> Self {
-        if node.is_thing() || matches!(node, NodeKind::SceneView) {
+        if node.is_thing() && !node.is_laid_out_alone() || matches!(node, NodeKind::SceneView) {
             Self::Thing
         } else {
             Self::Flat

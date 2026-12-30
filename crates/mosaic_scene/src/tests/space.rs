@@ -276,7 +276,7 @@ fn the_program_hears_how_much_room_there_is() {
     let heard = |world: &mut World| -> Vec<(NodeId, Size, f32)> {
         let calls = world.host.take().into_iter();
         let seen = calls.filter_map(|call| match call {
-            Call::Event(node, EventId::Measure, EventData::Seen(Seen { size, around })) => {
+            Call::Event(node, EventId::Measure, EventData::Seen(Seen { size, around, .. })) => {
                 Some((node, size, around.radius))
             }
             _ => None,
@@ -313,7 +313,7 @@ fn the_program_hears_how_much_room_there_is() {
 }
 
 #[test]
-fn things_are_nowhere_in_the_window() {
+fn things_take_no_room_in_the_window() {
     let mut world = world();
     let spec = scene()
         .is(Role::Image)
@@ -323,7 +323,10 @@ fn things_are_nowhere_in_the_window() {
     let scene = world.add(spec);
     world.check();
     let thing = world.child(scene, 0);
-    assert_eq!(world.scene.rect(thing), None);
+    // Its box is that of the scene while nobody knows where it is seen.
+    let around = world.scene.rect(thing);
+    assert_eq!(around, world.scene.rect(scene));
+    assert!(around.is_some());
     let tree = "SceneView image \"Rain\" 100x60  on hover\n  Mesh in space\n    Mesh in space\n";
     assert_eq!(world.scene.dump(scene), tree);
     assert_eq!(world.at(scene), [0.0, 0.0, 100.0, 60.0]);

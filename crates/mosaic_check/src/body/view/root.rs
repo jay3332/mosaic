@@ -555,11 +555,7 @@ impl<'a> Body<'_, 'a> {
 
     /// `semantics(role: .slider, label: label)`
     fn semantics(&mut self, args: &'a [ast::Arg]) -> Sheet {
-        if self.holds.kind == ViewKind::Thing {
-            self.no_meaning_of_thing(args);
-            return Sheet::default();
-        }
-        let every = self.c.every(ViewKind::Flat);
+        let every = self.c.every(self.holds.kind);
         let mut ranked = Ranked::default();
         let mut given: Vec<(Symbol, Span)> = Vec::new();
         for arg in args {

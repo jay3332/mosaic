@@ -184,6 +184,8 @@ pub(super) fn fact(scene: &Scene, ix: u32) -> Fact {
         NodeKind::Text if !paragraph(scene, node).is_empty() => Role::Text,
         NodeKind::Image | NodeKind::Icon | NodeKind::SceneView if is_labelled => Role::Image,
         NodeKind::Text | NodeKind::Span | NodeKind::Image | NodeKind::Icon => Role::None,
+        // With an item in it, it becomes a group.
+        _ if node.is_boxless() && is_labelled => Role::Image,
         _ if is_labelled => Role::Group,
         _ => Role::None,
     };

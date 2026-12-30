@@ -234,11 +234,12 @@ impl<'a> Checker<'a> {
             return every;
         }
         if path.parts.len() == 1 && self.lookup(module, name.name).is_none() {
-            let others = self.others.iter();
-            let views = others.filter(|other| other.is_view());
-            let views = views.filter(|o| o.module == module || self.modules[o.module].is_std);
-            let names = views.map(|o| self.index.definitions[o.def].name.as_str());
-            let names = names.collect();
+            let views = self.others.iter().filter(|other| other.is_view());
+            let names = views.map(|o| self.index.definitions[o.def].name);
+            let mut names: Vec<Symbol> = names.collect();
+            // One that has to be imported first is no better.
+            names.retain(|name| self.lookup(module, *name).is_some());
+            let names = names.iter().map(|name| name.as_str()).collect();
             self.unknown_of(*name, module, Wanted::View, names);
             return None;
         }

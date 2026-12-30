@@ -295,7 +295,7 @@ impl Scene {
     }
 
     /// Whether it is a control or has `focusable`, or keys can pick it up.
-    pub(super) fn wants_keys(&self, ix: u32) -> bool {
+    pub(crate) fn wants_keys(&self, ix: u32) -> bool {
         self.wants_keys_with(ix, &self.part(ix))
     }
 
