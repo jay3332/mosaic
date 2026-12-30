@@ -34,7 +34,7 @@ const WAITING: usize = 8;
 
 /// So many steps the program may take while somebody goes through a window once. Most take a few thousand for each press of Tab, but some
 /// compute in every frame, and never end.
-const STEPS: u64 = if cfg!(test) { 400_000 } else { 20_000_000 };
+const STEPS: u64 = if cfg!(test) { 2_000_000 } else { 20_000_000 };
 
 /// A drawing with `pixel` may take so many steps. That is less than a second.
 const PIXEL_STEPS: u64 = if cfg!(test) { 50_000 } else { 2_000_000 };

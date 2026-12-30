@@ -870,7 +870,7 @@ component Main {
   mount {
     while true {
       await clock.frame()
-      for i in 0..<5000 { sum = i }
+      for i in 0..<20_000 { sum = i }
     }
   }
   Column(pad: 20px, gap: 20px, align: .start) {
