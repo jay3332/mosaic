@@ -233,8 +233,10 @@ impl Runtime {
         let Some(of_app) = of_app.and_then(|app| app.windows.get(window as usize)) else {
             return false;
         };
-        let is_closed = self.windows.get(window as usize).map(|w| w.is_closed);
-        if self.stopped.is_some() || is_closed != Some(true) {
+        let is_closed = |at: usize| self.windows.get(at).map(|window| window.is_closed);
+        // Without the first one, the program has ended.
+        let is_over = self.stopped.is_some() || is_closed(0) != Some(false);
+        if is_over || is_closed(window as usize) != Some(true) {
             return false;
         }
         self.enter();
