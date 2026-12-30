@@ -34,8 +34,4 @@ Bytes of the tokens on Linux, counted in the C that was written before:
 
 ## Questions
 
-None.
-
-## For others
-
-- The list of a program's themes also has those that it never shows, in all sizes: 48 of 72 in each of these programs, with 24 bytes each.
+- The list of themes also has those that a program never shows, in all sizes: 48 of 72 in each of these programs, 1152 bytes. Should they go? Their numbers would change.
