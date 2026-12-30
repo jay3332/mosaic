@@ -251,6 +251,27 @@ final class Tests: XCTestCase {
         waitFor("notice Clipboard", "copied ")
     }
 
+    /// The system shows them while Command is held, and on newer iPads in a bar. Whoever hears the keys, it happens once.
+    func testMenus() {
+        start()
+        tell("menus")
+        Thread.sleep(forTimeInterval: 2)
+        for (key, number) in [("j", 0), (",", 4)] {
+            let before = lines().count
+            app.typeKey(key, modifierFlags: .command)
+            let isIt = { (line: String) in
+                line.contains("notice Menu(\(number))")
+                    || line.contains("Key(") && line.contains("pressed: true") && line.contains("base: \"\(key)\"")
+            }
+            until("somebody hears it") { self.lines().dropFirst(before).contains(where: isIt) }
+            Thread.sleep(forTimeInterval: 1)
+            let heard = lines().dropFirst(before).filter(isIt)
+            print("a menu is chosen with", heard)
+            XCTAssertEqual(heard.count, 1)
+        }
+        picture("menus")
+    }
+
     func testDialogs() {
         start()
         shows("before the dialogs")
