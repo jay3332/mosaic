@@ -9,7 +9,7 @@ import { mark, piece } from './pieces.mjs';
 
 /** The parts of the site, in the order of the bar at the top. The specification is part of the reference there. The menu of a phone has
     those that are `small` too. */
-const BAR = [['guide/', 'Guide'], ['tutorials/', 'Tutorials'], ['reference/', 'Reference'], ['examples/', 'Examples'], ['play/', 'Playground'], ['agents/', 'Agents'], ['status', 'What works', true]];
+const BAR = [['guide/', 'Guide'], ['tutorials/', 'Tutorials'], ['reference/', 'Reference'], ['examples/', 'Examples'], ['play/', 'Playground'], ['agents/', 'Agents'], ['packages', 'Packages', true], ['status', 'What works', true]];
 
 export function layout({ site, root, command, address, repository, assets, highlight }) {
   const logo = mark();
@@ -33,7 +33,7 @@ ${page.path === undefined ? `<base href="${new URL(address).pathname}">\n<meta n
 ${landing || page.path === undefined ? '' : `<link rel=alternate type=text/markdown href="${href(`${page.path.replace(/\/$/, '')}.md`)}">\n`}${(landing ? fonts.slice(0, 1) : fonts).map(f => `<link rel=preload href="${href(f)}" as=font type=font/woff2 crossorigin>`).join('\n')}
 <script>try{document.documentElement.dataset.theme=localStorage.theme||''}catch{}</script>
 ${landing ? `<style>${assets['style.css'].data}${assets['landing.css'].data}</style>` : `<link rel=stylesheet href="${href(assets['style.css'].address)}">`}${page.path?.startsWith('spec/') ? `\n<link rel=stylesheet href="${href(assets['spec.css'].address)}">` : ''}
-<script src="${href(assets['script.js'].address)}" data-root="${href('') || './'}" defer></script>${page.icons ? `\n<script src="${href(assets['icons.js'].address)}" type=module></script>` : ''}
+<script src="${href(assets['script.js'].address)}" data-root="${href('') || './'}" defer></script>${page.icons ? `\n<script src="${href(assets['icons.js'].address)}" type=module></script>` : ''}${page.packages ? `\n<script src="${href(assets['packages.js'].address)}" type=module></script>` : ''}
 <script type=speculationrules>{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </head>
 <body class=${landing ? 'landing' : 'document'}>
@@ -62,6 +62,7 @@ ${foot(page, href)}
     const line = [
       page.path ? `<a href="${href(`${page.path.replace(/\/$/, '')}.md`)}">This page as Markdown</a>` : `<a href="${repository}/tree/main/site/src">This site in Mosaic</a>`,
       `<a href="${repository}${source ? `/blob/main/${source}` : ''}">${source ? 'Its source on GitHub' : 'GitHub'}</a>`,
+      `<a href="${href('packages')}">Packages</a>`,
       `<a href="${href('status')}">What works</a>`,
       `<a href="${repository}/blob/main/LICENSE">MIT license</a>`,
     ];

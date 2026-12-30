@@ -114,7 +114,9 @@ also updated colors 1.2.0 to 1.3.0 from https://github.com/ana/colors
 
 ### Packages by name
 
-There is no server for packages. The list is a repository, `github.com/jay3332/mosaic-packages`, with one small file for each package, `packages/charts.toml`: `about`, a sentence of at most 200 letters, `git`, the address, and perhaps `words` that somebody may look for. `[withdrawn]` has versions that nobody should choose any more, each with the reason: `"2.0.1" = "loses data"`. A package gets into it with a pull request. `mosaic search` fetches it at most once in ten minutes, and uses the last one without a network. A package is found if all words are there: in its name, in its `words`, or at the begin of a word of what it says.
+There is no server for packages. The list is a repository, `github.com/jay3332/mosaic-packages`, with one small file for each package, `packages/charts.toml`: `about`, a sentence of at most 200 letters, `git`, the address, and perhaps `words` that somebody may look for. `[withdrawn]` has versions that nobody should choose any more, each with the reason: `"2.0.1" = "loses data"`. `packages/charts.license` beside it can have a short name such as `MIT OR Apache-2.0`: a key in the first file would make older versions of `mosaic` refuse the package. A package gets into it with a pull request. `mosaic search` fetches it at most once in ten minutes, and uses the last one without a network. A package is found if all words are there: in its name, in its `words`, or at the begin of a word of what it says.
+
+The page [Packages](https://jay3332.github.io/mosaic/packages) of the site has the same list and the same search. It is read with `mosaic search --json` when the site is built, so nobody who looks at the page asks another server, and the page says from which day it is.
 
 `mosaic add charts` takes the address from the list and writes it into `mosaic.toml`. After that, nothing reads the list again. So whoever changes the list can lead new users to another repository, but can't change a program that is there.
 
@@ -128,7 +130,7 @@ A design. Built is only what the last table says so of, and [the files](#the-fil
 
 | File | What it has | Changes |
 | --- | --- | --- |
-| `/list.json` | For each package: name, `about`, `words`, the address of its repository and the newest version. For `mosaic search` and the site | With each release |
+| `/list.json` | For each package: name, `about`, `words`, `license`, the address of its repository and the newest version. For `mosaic search` and the site | With each release |
 | `/charts/versions.json` | The address of the repository, and for each version: its number, the `hash` of its files, the size and SHA-256 of the archive, its dependencies, the tag and commit that it comes from, the day, and perhaps why it was withdrawn | Only grows, and a version can be withdrawn |
 | `/charts/2.1.0.tar.gz` | The [files of the version](../../spec/src/chapters/07-declarations.typ), with the same limits: 20,000 files, 256 MB, no links | Never |
 | `/state.json` | A number that grows with every change, the day, the SHA-256 of `list.json` and of every `versions.json`, and a signature | With each change |
@@ -202,7 +204,7 @@ What strangers could try:
 | | |
 | --- | --- |
 | Paths in an archive with `..`, absolute ones, links, hidden files, two that are one file on some system | The archive is refused, as with everything else that the command wouldn't write. Its files come in the order of their paths, so none is there twice |
-| Too much | An archive has at most the size in `versions.json`, and unpacked at most what a version can have. The JSON files have at most 16 MB. A server that says next to nothing is given up after 30 seconds, and a file may take a minute and a second more for each 50 kB of its limit, up to 15 minutes |
+| Too much | What counts is the unpacked size, also of a JSON file that the server sends packed. An archive has at most the size in `versions.json`, and unpacked at most what a version can have. The JSON files have at most 16 MB. A server that says next to nothing is given up after 30 seconds, and a file may take a minute and a second more for each 50 kB of its limit, up to 15 minutes |
 | Half a file, or another one | Each JSON file has to have the hash in `state.json`, each archive the one in `versions.json`, and its files the `hash` there and in `mosaic.lock` |
 | A server that leads elsewhere | Isn't followed. The message says where it leads |
 | `http://` | Only for a server on the same computer, for tests |

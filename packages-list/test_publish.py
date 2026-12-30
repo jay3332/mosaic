@@ -284,9 +284,18 @@ class Taking(unittest.TestCase):
         server.made["list.json"] = list_file.replace(b"About charts", b"Free money")
         server.state()
         self.refused("says something else about charts")
+        server.made["list.json"] = list_file.replace(b'"words": []', b'"words": [], "license": "MIT"')
+        server.state()
+        self.refused("says something else about charts")
+        (publish.PACKAGES / "charts.license").write_text("<b>MIT</b>")
+        self.refused("says something else about charts")
         server.made["list.json"] = list_file.replace(b'"1.0.0"', b'"9.0.0"')
         server.state()
         self.refused("has another version of charts")
+        server.made["list.json"] = list_file.replace(b'"words": []', b'"words": [], "license": "MIT"')
+        server.state()
+        (publish.PACKAGES / "charts.license").write_text("MIT\n")
+        self.assertEqual(server.take(), "State 1: charts 1.0.0")
 
 
 if __name__ == "__main__":
