@@ -1004,8 +1004,10 @@ app Notes {
 component Settings { Text("Settings") }
 component Home {
   consume window
-  Text("Home")
-  Button("Settings", on click => window.open(.settings))
+  Column {
+    Text("Home")
+    Button("Settings", on click => window.open(.settings))
+  }
 }
 
 app Notes {
