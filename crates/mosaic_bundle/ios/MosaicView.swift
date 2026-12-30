@@ -277,10 +277,24 @@ class MosaicView: UIView, UIGestureRecognizerDelegate {
     case .keyboardEnd: known = "end"
     case .keyboardPageUp: known = "page_up"
     case .keyboardPageDown: known = "page_down"
+    case .keyboardInsert: known = "insert"
+    case .keyboardApplication, .keyboardMenu: known = "menu"
+    case .keyboardF1: known = "f1"
+    case .keyboardF2: known = "f2"
+    case .keyboardF3: known = "f3"
+    case .keyboardF4: known = "f4"
+    case .keyboardF5: known = "f5"
+    case .keyboardF6: known = "f6"
+    case .keyboardF7: known = "f7"
+    case .keyboardF8: known = "f8"
+    case .keyboardF9: known = "f9"
+    case .keyboardF10: known = "f10"
+    case .keyboardF11: known = "f11"
+    case .keyboardF12: known = "f12"
     case .keyboardSpacebar: known = inField && !isShortcut ? nil : "space"
     default: known = inField && !isShortcut ? nil : key.charactersIgnoringModifiers.lowercased()
     }
-    // Keys such as F1 have a name in place of a character.
+    // Keys such as F13 have a name in place of a character.
     guard let named = known, !named.isEmpty, !named.hasPrefix("uikeyinput") else {
       return false
     }
@@ -454,8 +468,9 @@ private nonisolated func stops(_ context: UnsafeMutableRawPointer?, _ code: Unsa
 final class MosaicLoop: NSObject {
   static let shared = MosaicLoop()
 
-  /// Hears what a component wants from the system: "open" with an address, "copy", "share", "title", "close", or "notify" with a title and a text in
-  /// two lines. It says whether that is done. If not, the first three happen as usual, and the others don't.
+  /// Hears what a component wants from the system: "open" with an address, "copy", "share", "tap" with what it says such as
+  /// "success", "title", "close", or "notify" with a title and a text in two lines. It says whether that is done. If not, the first four happen as
+  /// usual, and the others don't.
   var onAsk: (_ what: String, _ text: String) -> Bool = { _, _ in false }
 
   private let views = NSHashTable<MosaicView>.weakObjects()
@@ -519,6 +534,14 @@ final class MosaicLoop: NSObject {
       if let address = URL(string: text) { UIApplication.shared.open(address) }
     case "copy":
       UIPasteboard.general.string = text
+    case "tap":
+      switch text {
+      case "selection": UISelectionFeedbackGenerator().selectionChanged()
+      case "impact": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+      case "warning": UINotificationFeedbackGenerator().notificationOccurred(.warning)
+      default: UINotificationFeedbackGenerator().notificationOccurred(.error)
+      }
     case "share":
       guard let view = views.allObjects.first(where: { $0.window != nil }) else { return }
       var top = view.window?.rootViewController

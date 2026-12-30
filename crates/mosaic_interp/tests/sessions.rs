@@ -5,15 +5,19 @@ mod common;
 use std::rc::Rc;
 use std::time::Duration;
 
-use mosaic_abi::Role;
+use mosaic_abi::{Place, Role};
 use mosaic_base::Span;
 use mosaic_base::json::Json;
+use mosaic_check::Project;
 use mosaic_interp::data::Data;
-use mosaic_interp::platform::{HttpResponse, Memory, Nowhere, Platform};
+use mosaic_interp::platform::{
+    Answer, HttpResponse, Located, LocationCall, Memory, Nowhere, OperationId, Platform, Request,
+};
 use mosaic_interp::tools::{
     Action, Given, Recording, Session, Setup, Target, difference, show_items,
 };
 use mosaic_interp::{Code, Look, Options, Trap};
+use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::{CompId, Program};
 use mosaic_scene::{Input, Size, Str};
 
@@ -967,4 +971,152 @@ fn time_passes_beside_work_that_never_ends() {
     session.advance(50.0).unwrap();
     assert_eq!(session.now(), 50.0);
     assert_eq!(session.stopped(), None);
+}
+
+/// A device that is somewhere.
+#[derive(Debug, Default)]
+struct Somewhere {
+    rest: Memory,
+    answers: Vec<(OperationId, Answer)>,
+}
+
+impl Platform for Somewhere {
+    fn random(&mut self) -> f64 {
+        self.rest.random()
+    }
+    fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
+        let located = match request {
+            Request::Location(LocationCall::Allowed { .. }) => Located::Allowed,
+            Request::Location(LocationCall::Measured { since, .. }) if since < 1000.0 => {
+                let place = Place::checked(59.3293, -18.0686, 30.0, 1000.0);
+                Located::At(place.expect("a place"))
+            }
+            // It doesn't move.
+            Request::Location(_) => return Ok(()),
+            other => return self.rest.start(id, other),
+        };
+        self.answers.push((id, Answer::Location(located)));
+        Ok(())
+    }
+    fn finished(&mut self) -> Option<(OperationId, Answer)> {
+        self.answers.pop().or_else(|| self.rest.finished())
+    }
+    fn stored(&mut self, key: &str) -> Option<Str> {
+        self.rest.stored(key)
+    }
+    fn store(&mut self, key: &str, value: Option<&Str>) {
+        self.rest.store(key, value);
+    }
+    fn copy_text(&mut self, text: &str) -> bool {
+        self.rest.copy_text(text)
+    }
+    fn name(&self) -> &str {
+        self.rest.name()
+    }
+    fn language(&self) -> &str {
+        self.rest.language()
+    }
+    fn print(&mut self, line: &str) {
+        self.rest.print(line);
+    }
+}
+
+#[test]
+fn nobody_hears_where_the_device_is() {
+    // The real library, because what the device says goes through it.
+    let source = r#"
+import std.location.{Place, location}
+
+component App {
+  consume location
+  state place: Place? = none
+  if let place = place { Text("${place.latitude} and ${place.longitude}, ${place.accuracy}") }
+  mount { let _ = await location.follow(moved: new => place = new) }
+}
+"#;
+    let checked = mosaic_check::check(&Project::single("place.mos", source));
+    let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let mut session = Session::record(
+        Rc::new(program),
+        Box::new(Somewhere::default()),
+        setup("App"),
+        common::options(),
+    )
+    .unwrap();
+    session.advance(16.0).unwrap();
+    // The person sees it, and whoever asks with a tool doesn't.
+    let shown = session.tree();
+    assert!(shown.contains("59.3293 and -18.0686, 30"), "{shown}");
+    assert_eq!(
+        session.secrets().hide("59.3293 and -18.0686, 30"),
+        "••• and -•••, 30"
+    );
+    let recording = session.recording().unwrap().to_text();
+    assert!(!recording.contains("59.3"), "{recording}");
+    assert!(!recording.contains("18.06"), "{recording}");
+}
+
+/// Tokens can get other values under way: code and styles see them, also in a part with another theme, and in what is made from them.
+#[test]
+fn tokens_change_under_way() {
+    let source = r#"
+theme Light {
+  look { dark = false }
+  font { body = Font(size: 15px, line: 21px, weight: 400) }
+  control { high = 32px, square = control.high }
+  color { surface = #ffffff }
+}
+theme Small: Light { control { high = 20px } }
+app Main { theme = Light; window Main() { App() } }
+component Told {
+  property name: string
+  Text("$name ${control.high / 1px} ${control.square / 1px}", height: control.high)
+}
+component App {
+  Column { Told(name: "all"); Column(theme: Small) { Told(name: "part") } }
+}
+"#;
+    let checked = mosaic_check::check(&Project::single("main.mos", source));
+    let wrong = checked.diagnostics.iter().filter(|d| d.is_error());
+    let wrong: Vec<_> = wrong.map(|d| &d.message).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let mut session = Session::start(
+        Rc::new(program),
+        Box::new(Memory::default()),
+        Setup {
+            size: Size::new(300.0, 400.0),
+            ..Setup::default()
+        },
+        common::options(),
+    )
+    .unwrap();
+    let mut shows = |tokens: &[(&str, f64)], all: [&str; 2]| {
+        let tokens = tokens.iter();
+        let tokens = tokens.map(|(name, value)| ((*name).to_owned(), Data::Float(*value)));
+        session.set_tokens(tokens.collect()).unwrap();
+        session.advance(16.0).unwrap();
+        let shown = session.tree();
+        for part in all {
+            assert!(shown.contains(part), "{part}:\n{shown}");
+        }
+        let mut texts = session.items();
+        texts.retain(|item| item.role == Role::Text);
+        let scene = session.scene();
+        let size = |node| scene.rect(node).map(|(_, size)| size.height);
+        let heights = texts.iter().filter_map(|item| size(item.node));
+        heights.collect::<Vec<f32>>()
+    };
+    let usual = ["all 32 32", "part 20 20"];
+    assert_eq!(shows(&[], usual), [32.0, 20.0]);
+    let given = [("control.high", 50.0)];
+    assert_eq!(shows(&given, ["all 50 50", "part 50 50"]), [50.0, 50.0]);
+    assert_eq!(shows(&[], usual), [32.0, 20.0]);
+    assert!(
+        session
+            .set_tokens(vec![("control.low".to_owned(), Data::Float(1.0))])
+            .is_err()
+    );
 }

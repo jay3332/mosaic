@@ -251,6 +251,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Text.max_lines", "clamp truncate linelimit"),
     ("Text.overflow", "truncate ellipsis"),
     ("TextArea", "multiline textbox input editor"),
+    ("TextChange.between", "diff difference patch compare"),
     ("TextDirection", "rtl ltr"),
     (
         "TextField",
@@ -409,11 +410,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "loop repeat iterate each foreach vfor valuekey list rendering render",
     ),
     ("func", "function method fn define usecallback generic"),
+    ("gamepad", "controller joystick joypad xinput dualshock"),
     (
         "gesture",
         "recognizer swipe touch gesturedetector pointerinput",
     ),
     ("gradient", "background fade linear"),
+    (
+        "haptics.tap",
+        "haptic feedback vibrate vibration vibrator buzz taptic rumble",
+    ),
     ("http", "network fetch request api ajax download"),
     (
         "if",
@@ -430,6 +436,12 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("lambda", "closure arrow anonymous function"),
     ("layout", "custom arrange measure custommultichildlayout"),
     ("let", "variable val assign deep clone copy"),
+    (
+        "location",
+        "geolocation gps position coordinates latitude longitude corelocation locationmanager",
+    ),
+    ("location.follow", "watchposition track"),
+    ("location.now", "getcurrentposition where am i"),
     ("log", "console debug print"),
     ("look.dark", "mode night"),
     (
@@ -447,6 +459,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("none", "null nil undefined"),
     ("notifications", "push alert"),
+    (
+        "notifications.ask",
+        "actions action buttons click answer reply clicked",
+    ),
+    (
+        "notifications.request",
+        "permission allow requestpermission",
+    ),
     (
         "notifications.schedule",
         "plan later reminder remind alarm timed local notification alarmmanager",
@@ -468,6 +488,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("router.back", "previous go"),
     ("router.replace", "redirect"),
     (
+        "secrets",
+        "keychain keystore keyring credentials token password securestorage encrypted",
+    ),
+    (
         "self.width",
         "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery query orientation resize responsive screen window size",
     ),
@@ -476,6 +500,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "store global singleton shared changenotifier collectasstate definestore environmentobject keepalive observable observableobject observedobject pinia redux riverpod stateflow stateobject viewmodel writable zustand bloc jotai mock fake stub",
     ),
     ("spec", "prove verify invariant"),
+    (
+        "speech.say",
+        "text to speech tts voice utterance synthesizer narrate read aloud speak",
+    ),
     ("spring", "animation bounce"),
     (
         "state",

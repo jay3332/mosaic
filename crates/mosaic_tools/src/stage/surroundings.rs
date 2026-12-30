@@ -42,7 +42,8 @@ pub struct Surroundings {
     pub reduced_motion: bool,
     /// People use fingers, so controls have to be larger, and nothing can hover.
     pub touch: bool,
-    /// The program is in a terminal, and has its themes for that. Whoever shows it there also gives it the fonts of `mosaic_tui`.
+    /// The program is in a terminal, and has its themes for that. Whoever shows it there also gives it the fonts of `mosaic_tui`, as a
+    /// [`Stage`](super::Stage) does. It does so for a program that is only made for terminals in any case.
     pub terminal: bool,
     /// Services by name, each with the implementation that takes its place.
     pub services: Vec<(String, String)>,
@@ -82,6 +83,11 @@ impl Extent {
     pub const DESK: Self = Self {
         width: 1280.0,
         height: Some(800.0),
+    };
+    /// 80 columns and 24 rows, as terminals have if nobody changes them.
+    pub const TERMINAL: Self = Self {
+        width: 640.0,
+        height: Some(384.0),
     };
 }
 
@@ -186,6 +192,12 @@ impl Setting {
         None,
         "For fingers, which need larger controls and can't hover",
     );
+    /// Cells.
+    pub const TERMINAL: Self = setting(
+        "terminal",
+        None,
+        "In the cells of a terminal, each 8 by 16 px. A program that is only made for one always is",
+    );
     /// Stand-ins for services.
     pub const WITH: Self = setting(
         "with",
@@ -207,7 +219,7 @@ impl Setting {
     );
 
     /// All of them, in the order of the help.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::PROPS,
         Self::SIZE,
         Self::DARK,
@@ -218,6 +230,7 @@ impl Setting {
         Self::TEXT_SCALE,
         Self::REDUCED_MOTION,
         Self::TOUCH,
+        Self::TERMINAL,
         Self::WITH,
         Self::TIME,
         Self::AFTER,
@@ -254,6 +267,7 @@ impl Surroundings {
                 "text-scale" => texts = each(several(), |text| number(name, text, 0.5, 4.0))?,
                 "reduced-motion" => one.reduced_motion = true,
                 "touch" => one.touch = true,
+                "terminal" => one.terminal = true,
                 "with" => one.services = services(value)?,
                 "time" => one.time = time(value)?,
                 "after" => afters.push(Steps::read(value)?.to_string()),
@@ -351,6 +365,7 @@ impl Surroundings {
         }
         parts.extend(self.reduced_motion.then(|| "reduced motion".to_owned()));
         parts.extend(self.touch.then(|| "touch".to_owned()));
+        parts.extend(self.terminal.then(|| "terminal".to_owned()));
         parts.extend(
             self.services
                 .iter()

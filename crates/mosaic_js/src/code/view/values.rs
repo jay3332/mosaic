@@ -596,7 +596,7 @@ impl<'p> Gen<'p> {
 
     /// `(o, value) => service(o, 'arrivals', …).arrive(value)`: tells the program that is shown what comes from outside, with the first of these functions
     /// that it has. Without one it is `undefined`.
-    fn told_from_outside(&mut self, whats: &[FromOutside]) -> js::Expr {
+    pub(in crate::code) fn told_from_outside(&mut self, whats: &[FromOutside]) -> js::Expr {
         let program = self.program;
         let mut whats = whats.iter().filter_map(|what| what.find(program));
         let Some((service, method)) = whats.next() else {

@@ -12,14 +12,15 @@ use mosaic_c::whole::{self, Card, Front, Library, Whole};
 use mosaic_c::{NO_CONTEXT, Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
+use mosaic_ir::Optimize;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{FuncBody, Optimize, Program};
 use mosaic_rt::notices::Notice;
 
 use super::about::about;
 use super::folder::Folder;
 use super::native_fonts::{How as Fonts, native_files};
+use super::uses::Uses;
 use super::{Content, Options, Said, level, parts, scene_in};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
@@ -49,6 +50,14 @@ pub fn build(
     let what = "programs in a terminal";
     if in_terminal && let Some(found) = scene_in(&checked.program, &only, what) {
         return Ok(Err(vec![found]));
+    }
+    let uses = match target {
+        "ios" | "macos" | "android" if !in_terminal => Uses::of(checked, target, false),
+        _ => Uses::default(),
+    };
+    let unsaid = mosaic_check::reasons(workspace.project(), &checked.program, target, &uses.asks);
+    if !unsaid.is_empty() {
+        return Ok(Err(unsaid));
     }
     let cache = Loader::default().cache.join("build");
     let optimize = options.optimize.as_deref().map_or(app.optimize, level);
@@ -88,14 +97,16 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
-    about.plays_in_background =
-        matches!(target, "android" | "ios") && plays_in_background(checked, target);
-    if target == "android" && uses_network(checked, false) {
-        about
-            .permissions
-            .push((mosaic_bundle::Permission::Internet, String::new()));
+    about.plays_in_background = uses.background && target != "macos";
+    if target == "android" {
+        if uses.network {
+            about
+                .permissions
+                .push((mosaic_bundle::Permission::Internet, String::new()));
+        }
+        about.reads_aloud = uses.voices;
+        about.copies_pictures = uses.pictures;
     }
-    about.copies_pictures = target == "android" && uses(checked, false, "clipboard.write_picture");
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
         about.files.clone_from(files);
@@ -321,46 +332,6 @@ fn shown_letters(
     let _step = progress::begin(What::Optimizing);
     let program = mono_with(checked.program.clone(), &only).ok()?;
     Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
-}
-
-/// Whether something that isn't left out of a program for Android needs the network, for which it has to have the permission.
-pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
-    android(checked, is_library).is_some_and(|program| {
-        calls(&program, "http.")
-            || calls(&program, "wire.")
-            || calls(&program, "tape.load") && whole::plays_from_elsewhere(&program)
-    })
-}
-
-/// Whether something that isn't left out of a program for Android calls a function of the system whose name begins like this.
-fn uses(checked: &Checked, is_library: bool, start: &str) -> bool {
-    android(checked, is_library).is_some_and(|program| calls(&program, start))
-}
-
-/// What of a program is in one for Android.
-fn android(checked: &Checked, is_library: bool) -> Option<Program> {
-    let only = MonoOptions {
-        target: Some(Symbol::new("android")),
-        exported: is_library,
-        ..MonoOptions::app()
-    };
-    mono_with(checked.program.clone(), &only).ok()
-}
-
-fn calls(program: &Program, start: &str) -> bool {
-    program.funcs.iter().any(
-        |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with(start)),
-    )
-}
-
-/// Whether the sound of the program goes on while nobody looks at it, which phones have to know.
-fn plays_in_background(checked: &Checked, target: &str) -> bool {
-    let only = MonoOptions {
-        target: Some(Symbol::new(target)),
-        ..MonoOptions::app()
-    };
-    let left = mono_with(checked.program.clone(), &only);
-    left.is_ok_and(|program| whole::plays_in_background(&program))
 }
 
 /// Packages for Linux, beside the program itself, which whoever makes one for a distribution wants to have.

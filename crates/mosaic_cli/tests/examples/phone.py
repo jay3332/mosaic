@@ -16,7 +16,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 # With what a screen reader finds in it.
-PROGRAMS = [("todo", ROOT / "examples/todo.mos", "New item"), ("album", ROOT / "examples/album.mos", None)]
+PROGRAMS = [
+    ("todo", ROOT / "examples/todo.mos", "New item"),
+    ("album", ROOT / "examples/album.mos", None),
+    ("secrets", Path(__file__).parent / "secrets.mos", "All secrets are fine"),
+]
 
 
 def run(*command, **more):
@@ -33,10 +37,10 @@ def build(system, path, out):
     print(run(mosaic, "build", path, "--target", system, "--out", out).decode(), end="")
 
 
-def launch(device, id):
+def launch(device, id, *options):
     """Right after a program was installed, the simulator sometimes finds no process for it. The program hasn't run then, and starts the next time."""
     for _ in range(3):
-        done = subprocess.run(["xcrun", "simctl", "launch", device, id], capture_output=True, timeout=900)
+        done = subprocess.run(["xcrun", "simctl", "launch", *options, device, id], capture_output=True, timeout=900)
         text = (done.stdout + done.stderr).decode(errors="replace")
         if not done.returncode:
             return
@@ -58,14 +62,16 @@ def on_ios(name, _, out, pictures):
     run("xcrun", "simctl", "bootstatus", device, "-b")
     project = next(out.glob("*/*.xcodeproj"))
     made = out.parent / f"{name}-app"
-    settings = [f"SYMROOT={made}", "CODE_SIGNING_ALLOWED=NO"]
+    # The keychain of the simulator is only there for an app that is signed, if only by this computer.
+    signed = ["CODE_SIGN_STYLE=Manual", "CODE_SIGN_IDENTITY=-"] if name == "secrets" else ["CODE_SIGNING_ALLOWED=NO"]
     # As the store wants it, and for the simulator.
     for sdk in ("iphoneos", "iphonesimulator"):
-        run("xcodebuild", "-quiet", "-project", project, "-alltargets", "-configuration", "Release", "-sdk", sdk, *settings)
+        run("xcodebuild", "-quiet", "-project", project, "-alltargets", "-configuration", "Release", "-sdk", sdk, f"SYMROOT={made}", *(signed if sdk == "iphonesimulator" else ["CODE_SIGNING_ALLOWED=NO"]))
     app = next(made.glob("Release-iphonesimulator/*.app"))
     id = run("plutil", "-extract", "CFBundleIdentifier", "raw", app / "Info.plist").decode().strip()
     run("xcrun", "simctl", "install", device, app)
-    launch(device, id)
+    said = pictures / f"ios-{name}.log"
+    launch(device, id, f"--stderr={said}")
     time.sleep(8)
     run("xcrun", "simctl", "io", device, "screenshot", pictures / f"ios-{name}.png")
     # It follows the size of text of the person while it runs, if its `app` says so.
@@ -75,7 +81,7 @@ def on_ios(name, _, out, pictures):
     run("xcrun", "simctl", "ui", device, "content_size", "large")
     there = run("xcrun", "simctl", "spawn", device, "launchctl", "list").decode()
     if f"UIKitApplication:{id}[" not in there:
-        sys.exit(f"{name} has ended by itself")
+        sys.exit(f"{name} has ended by itself\n{said.read_text() if said.exists() else ''}")
     run("xcrun", "simctl", "terminate", device, id)
 
 

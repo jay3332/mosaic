@@ -265,6 +265,7 @@ test "goes on after a break" {
 }
 ```
 
+- In the test, `server` and `clock` are what the page gets, and what you move. For functions without a view, write them behind the name of the test: `test "…" with { clock: TestClock() } { … }`.
 - The pauses get longer, from 1 second to 30, or are as long as the server wants them. So a server that is gone isn't asked all the time.
 - It ends when the server says so: with the status 204, or with an error such as 404. All others can get better.
 - `problem` is for people: it gets the error, and `none` when the connection is there again.
@@ -418,6 +419,107 @@ test "somebody doesn't want to be recorded" {
 - A recording is a WAV file with 48 kB for each second. `memo.data` has it, for `files.save_as("memo.wav", data)` or to send it to a server.
 - Pages can record only with HTTPS, or on your own computer.
 
+## Read a text aloud
+
+`speech.say` reads a text with a voice of the system, and is over with its last word. Here it reads one step of a recipe after the other, for somebody whose hands are in the dough:
+
+```mosaic
+import std.speech.{speech}
+import std.test.{TestSpeech}
+
+const steps = ["Peel the onions", "Heat the oil", "Wait until they are golden"]
+
+component Recipe {
+  state reads = false
+  Column {
+    Button(if reads { "Stop" } else { "Read to me" }, on click => reads = !reads)
+    if reads { Reader() }
+  }
+}
+
+component Reader {
+  consume speech
+  state step = 0
+  state note = ""
+  Column {
+    Text(steps[step])
+    if note != "" { Text(note) }
+  }
+
+  mount {
+    for (i, text) in steps.enumerated() {
+      step = i
+      if let .error(problem) = await speech.say(text, language: "en") {
+        note = "${problem.message}"
+        return
+      }
+    }
+  }
+}
+
+test "it reads step by step, and stops at once" {
+  let speech = TestSpeech(waits: true)
+  let view = render Recipe() with { speech }
+  view.find(.button, "Read to me").click()
+  expect speech.now == "Peel the onions"
+  speech.finish()
+  expect speech.now == "Heat the oil"
+  view.find(.button, "Stop").click()
+  expect speech.now == none
+}
+```
+
+- The voice stops with its component, also in the middle of a word. So a component that is there as long as it reads needs nothing else for its "Stop".
+- `language` is the one of the text. Without it, the text is in the language of your program. A French word needs `language: "fr"`, or a voice reads it as if it were English.
+- Not every device can do it: some have no voice for a language, a Linux needs speech-dispatcher, and a browser only reads after somebody has pressed something on the page. `problem.message` says it to people.
+- A second `say` waits for the first.
+- It isn't for screen readers. Whoever uses one hears your program already, and would hear two voices at once. [For everybody](09-input.md#for-everybody) says what helps them.
+
+## Where the device is
+
+The weather here, the way home, the shops near by: `location` knows where the device is.
+
+```mosaic
+import std.location.{LocationError, Place, location}
+import std.test.{TestLocation}
+
+export component Shops {
+  consume location
+  state place: Place? = none
+  state problem: LocationError? = none
+
+  Column(pad: space.xl, gap: space.md) {
+    Button(
+      "Shops near me",
+      on click => match await location.now() {
+        case ok(found) => place = found
+        case error(why) => problem = why
+      },
+    )
+    if let place = place {
+      Text("I look within ${(place.accuracy / 1000).round() + 5} km.")
+    }
+    if let problem = problem { Text(problem.message) }
+  }
+}
+
+test "the shops are looked for where the device is" {
+  let device = TestLocation()
+  let view = render Shops() with { location: device }
+  view.find(.button, "Shops near me").click()
+  device.move(59.33, 18.07, accuracy: 2000)
+  expect view.text.contains("within 7 km")
+}
+```
+
+- The person is asked at the first call. So call it when they press something that needs it, and not when the program opens: who doesn't know what it is for says no.
+- `now()` finds a rough place, within a few kilometers. That is enough for the weather and for shops, and more people allow it. Only a map that shows the way needs `now(.exact)`.
+- To follow the device, let a component wait: `mount { problem = await location.follow(.exact, new => place = new) }`. It ends with the component, and nothing is measured while nobody can see the program.
+- For phones and the Mac, your `app` says why you want to know, as `location_reason = "To show the shops near you."`. The person reads that when they are asked. Without it, Mosaic doesn't build the app for them, and tells you the line to write.
+- Always have another way, such as a field for the name of a town. Some people say no, and some devices don't know it.
+
+Where somebody is says a lot about them. Keep only the place that you need now, and no list of places. Send it to a server only if the person expects that, in a body and not in an address, because addresses are written into logs. Mosaic helps: its tools and recordings show `•••` instead of the numbers.
+
 ## What comes from outside
 
 A program can rely on what it has calculated itself. A file that somebody chose, an answer of a server and a text in a field can hold anything. Some of that would stop the program: a division of whole numbers by zero, a position that a list doesn't have, a sum that is larger than an `int`. So look at such values where they come in, and once:
@@ -461,7 +563,7 @@ If the program stops all the same, nothing goes on, and nobody can catch it. But
 - `await (load_book(a), load_book(b))` waits for both, which takes as long as the slower one.
 - `await isbns.map_async(isbn => load_book(isbn), at_once: 4)` does it for a whole list, four at a time.
 - `await within(5s, () => load_book(isbn))` gives `none` when it takes longer than five seconds, and cancels the work. `await first(() => load_book(a), () => load_book(b))` gives what comes first, and cancels the other one. Both come from `import std.tasks.{first, within}`, and take functions because they start the work themselves.
-- `await until(() => !is_saving)` goes on as soon as the condition holds, at once if it does already. If several wait, only one goes on at a time. So with `is_saving = true` on the next line, one saves after the other. It comes from `import std.tasks.{until}`. For a time, use `clock.sleep`.
+- `await until(() => !is_saving)` goes on as soon as the condition holds, at once if it does already. If several wait, only one goes on at a time. So with `is_saving = true` on the next line, one saves after the other. It comes from `import std.tasks.{until}`. For a time, use `clock.sleep`. In a test, the condition can be about a view: `await until(() => view.text.contains("Saved"))`.
 - `spawn send()` starts something and doesn't wait. In a handler that doesn't wait for anything else, `send()` alone does the same.
 
 ## Compute for a long time

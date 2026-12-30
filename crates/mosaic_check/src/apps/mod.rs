@@ -11,6 +11,7 @@ mod exports;
 mod links;
 mod opens;
 mod reach;
+mod reasons;
 mod router;
 mod routes;
 mod site;
@@ -29,6 +30,7 @@ use crate::index::DefinitionId;
 
 pub use exports::{Exports, exports};
 pub(crate) use links::Link;
+pub use reasons::reasons;
 pub(crate) use router::ROUTER;
 pub(crate) use routes::Address;
 pub use start::start;

@@ -78,6 +78,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
             language,
             files_in: None,
             is_silent: true,
+            shows_messages: false,
             bell,
         },
         dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
@@ -238,7 +239,12 @@ impl Hidden {
                         }
                     }
                     // Tools hear of them.
-                    Wish::Title(..) | Wish::Open(_) | Wish::Sleep(_) => {}
+                    Wish::Title(..)
+                    | Wish::Open(_)
+                    | Wish::Sleep(_)
+                    | Wish::Message(_)
+                    | Wish::TakeBack(_)
+                    | Wish::Tap(_) => {}
                     Wish::Copy(text) => self.clipboard = Some(Str::new(&text)),
                     Wish::Paste(id) => {
                         self.shown

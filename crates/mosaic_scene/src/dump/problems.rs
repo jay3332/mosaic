@@ -87,8 +87,12 @@ pub struct Problem {
     pub more: u32,
     /// Whether it is one for certain. What a drag does, a button somewhere else may do as well, and only a person can say so.
     pub is_sure: bool,
-    /// The problem in words, with a way to solve it.
+    /// The problem in words, with a way to solve it: [`wrong`](Self::wrong) and [`change`](Self::change).
     pub message: String,
+    /// What is wrong, as a sentence.
+    pub wrong: String,
+    /// What to do about it, as one or more sentences. Empty if nothing simple is known.
+    pub change: String,
 }
 
 impl Problem {
@@ -248,15 +252,24 @@ impl Scene {
         }
         let id = |n: usize| self.nodes.id(sight.all[n].ix);
         all.iter()
-            .map(|found| Problem {
-                kind: found.kind,
-                node: found.span.map_or(id(found.at), |ix| self.nodes.id(ix)),
-                other: found.other.map(id),
-                found: found.found,
-                needed: found.needed,
-                more: found.more,
-                is_sure: found.is_sure,
-                message: message(&sight, found),
+            .map(|found| {
+                let (wrong, change) = words(&sight, found);
+                let mut message = [wrong.as_str(), &change].join(" ").trim_end().to_owned();
+                if found.more > 0 {
+                    let _ = write!(message, " (And {} more like it.)", found.more);
+                }
+                Problem {
+                    kind: found.kind,
+                    node: found.span.map_or(id(found.at), |ix| self.nodes.id(ix)),
+                    other: found.other.map(id),
+                    found: found.found,
+                    needed: found.needed,
+                    more: found.more,
+                    is_sure: found.is_sure,
+                    message,
+                    wrong,
+                    change,
+                }
             })
             .collect()
     }
@@ -335,8 +348,10 @@ fn cut(text: &str) -> String {
     out
 }
 
-fn message(sight: &Sight<'_>, found: &Found) -> String {
+/// What is wrong, and what to do about it.
+fn words(sight: &Sight<'_>, found: &Found) -> (String, String) {
     let mut out = String::new();
+    let mut change = String::new();
     let me = called(sight, found.at);
     let other = found.other.map(|other| called(sight, other));
     let other = other.as_deref().unwrap_or("the window");
@@ -351,12 +366,12 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
                 "" => "the edge".to_owned(),
                 side => format!("the {side} edge"),
             };
-            let _ = write!(out, "{me} reaches {by}px beyond {edge} of {other}. ");
+            let _ = write!(out, "{me} reaches {by}px beyond {edge} of {other}.");
             let is_across = matches!(found.side, Some(Side::Left | Side::Right));
             let in_row = found
                 .other
                 .is_some_and(|n| sight.node(n).kind == NodeKind::Row);
-            out.write_str(match node.kind {
+            change.write_str(match node.kind {
                 NodeKind::Text if in_row => {
                     "Give it `fill: true`, so that it gets the space that is left and wraps."
                 }
@@ -367,20 +382,18 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
                 _ => "Put it into a `Scroll`, or don't limit the height around it.",
             })
         }
-        ProblemKind::Overlap => write!(
-            out,
-            "{me} is on top of {other}, by {by}px. Put both into a `Row` or `Column`, or give one of them more space."
-        ),
-        ProblemKind::CutText => match found.other {
-            Some(_) => write!(
-                out,
-                "{by}px of {me} are cut off by {other}. Give it more space, let it wrap, or use `overflow: .ellipsis`."
-            ),
-            None => write!(
-                out,
-                "{me} ends before it is over, without a sign of that. Use `overflow: .ellipsis`, or let it wrap."
-            ),
-        },
+        ProblemKind::Overlap => {
+            change.push_str("Put both into a `Row` or `Column`, or give one of them more space.");
+            write!(out, "{me} is on top of {other}, by {by}px.")
+        }
+        ProblemKind::CutText if found.other.is_some() => {
+            change.push_str("Give it more space, let it wrap, or use `overflow: .ellipsis`.");
+            write!(out, "{by}px of {me} are cut off by {other}.")
+        }
+        ProblemKind::CutText => {
+            change.push_str("Use `overflow: .ellipsis`, or let it wrap.");
+            write!(out, "{me} ends before it is over, without a sign of that.")
+        }
         ProblemKind::BrokenWord => {
             let [first, rest] = found
                 .parts
@@ -389,7 +402,8 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             quote(&mut out, "", &format!("{first}{rest}"));
             let _ = write!(out, " in {me} has no room in one line, so");
             quote(&mut out, " ", rest);
-            out.write_str(" is below it. Give the text more space, let what is beside it shrink or go below it, or use `overflow: .ellipsis`.")
+            change.push_str("Give the text more space, let what is beside it shrink or go below it, or use `overflow: .ellipsis`.");
+            out.write_str(" is below it.")
         }
         ProblemKind::Small => {
             // As in `small`.
@@ -397,12 +411,13 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             let ink = sight.all[found.at].ink.filter(|_| stands_out);
             let r = ink.unwrap_or_else(|| node.rect());
             let (w, h) = (short(r.width), short(r.height));
+            let _ = write!(out, "{me} is {w}x{h}px, too small to hit.");
             write!(
-                out,
-                "{me} is {w}x{h}px, too small to hit. Make it at least {least}px in both directions, with `pad` or `min_width` and `min_height`."
+                change,
+                "Make it at least {least}px in both directions, with `pad` or `min_width` and `min_height`."
             )
         }
-        ProblemKind::Contrast => contrast_message(&mut out, found, &me),
+        ProblemKind::Contrast => contrast_words(&mut out, &mut change, found, &me),
         ProblemKind::NoName => {
             let has_placeholder = sight
                 .tree
@@ -412,15 +427,16 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             if has_placeholder {
                 out.push_str(", and its placeholder goes away when people type");
             }
-            out.write_str(". Say what it is with `label`.")
+            change.push_str("Say what it is with `label`.");
+            out.write_str(".")
         }
         ProblemKind::Keyboard => {
             let event = found.event.map_or("a pointer", EventId::name);
             let _ = write!(
                 out,
-                "{me} listens to `{event}`, but can't be reached with the keyboard. "
+                "{me} listens to `{event}`, but can't be reached with the keyboard."
             );
-            out.write_str(match found.is_sure {
+            change.write_str(match found.is_sure {
                 true => {
                     "Put a button for the same into it, or make it `focusable` and listen to `key`."
                 }
@@ -434,49 +450,58 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             if let crate::Value::Str(to) = sight.scene.value(ix, mosaic_abi::PropId::Href) {
                 quote(&mut out, "", &cut(&to));
             }
-            write!(
-                out,
-                " in {me} leads nowhere. A link is a place in the program, like \"/notes\", or an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`."
-            )
+            change.push_str(
+                "A link is a place in the program, like \"/notes\", or an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`.",
+            );
+            write!(out, " in {me} leads nowhere.")
         }
         ProblemKind::Shortcut => {
             let item = sight.tree.get(sight.scene.nodes.id(sight.all[found.at].ix));
             let keys = item.map_or("the same keys", |item| &*item.keys);
+            change.push_str("Give one of them other keys. In rows that are `focusable`, the one in the row with the focus counts.");
             write!(
                 out,
-                "{other} and {me} both have {keys} here, and the one that comes first counts. Give one of them other keys. In rows that are `focusable`, the one in the row with the focus counts."
+                "{other} and {me} both have {keys} here, and the one that comes first counts."
             )
         }
         ProblemKind::Empty => {
             let r = node.rect();
             let (w, h) = (short(r.width), short(r.height));
-            write!(
-                out,
-                "{me} takes up {w}x{h}px with nothing in it. Say why it is empty, or leave it out."
-            )
+            change.push_str("Say why it is empty, or leave it out.");
+            write!(out, "{me} takes up {w}x{h}px with nothing in it.")
         }
         ProblemKind::FocusRing => match found.detail {
-            Detail::NoRing => write!(
-                out,
-                "Nothing shows that {me} has the keyboard focus. Set `focus_ring` on it or around it, or change it `when focus_visible`."
-            ),
-            Detail::FaintRing => write!(
-                out,
-                "The focus ring of {me} can hardly be seen: its contrast is {by}:1. Use another `focus_ring` color."
-            ),
-            _ => write!(
-                out,
-                "{other} cuts off the focus ring of {me}, which needs {least}px around it. Give {other} some `pad`."
-            ),
+            Detail::NoRing => {
+                change.push_str(
+                    "Set `focus_ring` on it or around it, or change it `when focus_visible`.",
+                );
+                write!(out, "Nothing shows that {me} has the keyboard focus.")
+            }
+            Detail::FaintRing => {
+                change.push_str("Use another `focus_ring` color.");
+                write!(
+                    out,
+                    "The focus ring of {me} can hardly be seen: its contrast is {by}:1."
+                )
+            }
+            _ => {
+                let _ = write!(change, "Give {other} some `pad`.");
+                write!(
+                    out,
+                    "{other} cuts off the focus ring of {me}, which needs {least}px around it."
+                )
+            }
         },
     };
-    if found.more > 0 {
-        let _ = write!(out, " (And {} more like it.)", found.more);
-    }
-    out
+    (out, change)
 }
 
-fn contrast_message(out: &mut String, found: &Found, me: &str) -> std::fmt::Result {
+fn contrast_words(
+    out: &mut String,
+    change: &mut String,
+    found: &Found,
+    me: &str,
+) -> std::fmt::Result {
     let what = match found.detail {
         Detail::Outline => "The outline of ",
         _ => "",
@@ -492,7 +517,7 @@ fn contrast_message(out: &mut String, found: &Found, me: &str) -> std::fmt::Resu
     if let Some((front, behind)) = found.colors
         && let Some(better) = contrast::enough(front, behind, found.needed)
     {
-        let _ = write!(out, " #{:06x} would be enough.", better >> 8);
+        let _ = write!(change, "#{:06x} would be enough.", better >> 8);
     }
     Ok(())
 }

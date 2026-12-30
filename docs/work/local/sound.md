@@ -10,7 +10,7 @@ Finished but for the last round of tests. `local/menus` up to its repairs for iP
 
 Whoever goes on: read [the handover](https://github.com/jay3332/mosaic/blob/local/menus/docs/work/local/handover.md) first.
 
-Sections 15 and 22 of [additions](../../design/additions.md), on `local/sound`.
+Sections 15 and 23 of [additions](../../design/additions.md), on `local/sound`.
 
 ## Done
 

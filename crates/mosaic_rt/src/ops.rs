@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use mosaic_abi::Spoken;
+
 use crate::abi::{self, FileDone, FileError, FileResult, FileValue, Op, TextRef};
 use crate::core::{Aside, give_bytes, give_list, give_new, mos_finished};
 use crate::events::give_file;
@@ -87,6 +89,8 @@ pub(crate) enum Answer {
     Shared(Sharing),
     NotAwake(NotAwake),
     Scheduled(Scheduled),
+    /// What became of a text that was to be read aloud.
+    Spoken(Spoken),
     /// Text of the clipboard.
     Text(Option<String>),
     /// The picture on the clipboard, as a PNG file.
@@ -251,16 +255,16 @@ fn work_in_order(job: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// What the end of the program waits for besides, if it uses a service that needs it.
+/// What the end of the program waits for besides, if it uses services that need it.
 static AT_END: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
-/// Has the end of the program wait until this is done.
+/// Has the end of the program wait until this is done. A library that another program opens again has more than one end, so a service may say it often.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn at_end(wait: fn()) {
-    AT_END
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(wait);
+    let mut all = AT_END.lock().unwrap_or_else(PoisonError::into_inner);
+    if !all.iter().any(|other| ptr::fn_addr_eq(*other, wait)) {
+        all.push(wait);
+    }
 }
 
 /// Waits until everything that was asked for in order is done, so that the end of the program doesn't cut a file off.
@@ -313,6 +317,8 @@ pub(crate) struct Ops {
     pub menus: Vec<(Ticket, usize, String)>,
     /// Work that is given up when nobody waits for it.
     costly: HashMap<Ticket, Dropped>,
+    /// What ends when it is dropped, such as a voice.
+    held: Vec<(Ticket, Box<dyn std::any::Any>)>,
 }
 
 impl Ops {
@@ -349,6 +355,17 @@ impl Ops {
         let ticket = self.add(op);
         self.listening.push(ticket);
         ticket
+    }
+
+    /// Keeps this as long as the program waits.
+    pub fn hold(&mut self, ticket: Ticket, what: Box<dyn std::any::Any>) {
+        self.held.push((ticket, what));
+    }
+
+    /// What the program waits for there perhaps never comes.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn only_listens(&mut self, ticket: Ticket) {
+        self.listening.push(ticket);
     }
 
     /// The program waits until somebody wants to close this window.
@@ -416,7 +433,12 @@ impl Ops {
     }
 
     /// Whether the program still waits for this.
-    #[cfg(any(feature = "test", feature = "command-line"))]
+    #[cfg(any(
+        feature = "desktop",
+        feature = "test",
+        feature = "command-line",
+        target_family = "wasm"
+    ))]
     pub fn waits(&self, ticket: Ticket) -> bool {
         self.waiting.contains_key(&ticket)
     }
@@ -425,6 +447,7 @@ impl Ops {
         let op = self.waiting.remove(&ticket)?;
         self.tickets.remove(&op);
         self.costly.remove(&ticket);
+        self.held.retain(|(other, _)| *other != ticket);
         self.listening.retain(|other| *other != ticket);
         Some(op)
     }
@@ -478,6 +501,7 @@ pub extern "C" fn mos_op_dropped(op: *mut Op) {
         rt.ops.closing.retain(|(other, _)| *other != ticket);
         rt.ops.listening.retain(|other| *other != ticket);
         rt.ops.awake.retain(|(other, _)| *other != ticket);
+        rt.ops.held.retain(|(other, _)| *other != ticket);
         rt.ops.menus.retain(|(other, ..)| *other != ticket);
         if let Some(dropped) = rt.ops.costly.remove(&ticket) {
             dropped.0.store(true, Ordering::Relaxed);
@@ -618,6 +642,7 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
         Answer::Shared(how) => done(op, how as u8),
         Answer::NotAwake(why) => done(op, why as u8),
         Answer::Scheduled(who) => done(op, who as u8),
+        Answer::Spoken(how) => done(op, how as u8),
         Answer::Changed => done(op, ()),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);

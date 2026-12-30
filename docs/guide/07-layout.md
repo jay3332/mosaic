@@ -30,7 +30,7 @@ If there is space left along the main axis, `justify:` says where: `.end` moves 
 | `.fill` | All the space that is left |
 | `.hug` | As large as what is inside, never stretched |
 
-`min_width`, `max_width` and the same for heights are limits: a length, a percentage of the container, or `.hug`. `width: 50%, min_width: .hug` is half as wide as the container, but never narrower than what is inside. In a `Row`, `min_width: .hug` keeps a label whole while a long text beside it breaks.
+`min_width`, `max_width` and the same for heights are limits: a length, a percentage of the container, or `.hug`. `width: 50%, min_width: .hug` is half as wide as the container, but never narrower than what is inside. A percentage needs a container that has a width of its own: `max_width: 85%` of a text in a `Column` that is only as wide as this text breaks every line of it. Then the limit belongs on the `Column`, and `mosaic why` says so. In a `Row`, `min_width: .hug` keeps a label whole while a long text beside it breaks.
 
 On web pages, two limits do something else than in a window. An `Image` with `max_height: 50%` gets narrower there and is seen whole, where a window cuts it at the top and the bottom. With a `width` in px it is cut in both. And in a view with `min_height: .hug` or `max_height: .hug`, a child with `height: 50%` is only as high as what is inside it.
 
@@ -106,6 +106,25 @@ export component App {
 ![The same row twice in a narrow place: first the title ends in dots, then it wraps onto three lines](short-of-space.png)
 
 `fill: true` alone makes nothing narrower than its longest word, so a long name or address can push the rest out of the row. With `min_width: 0px` it gets narrower, and the word breaks.
+
+Without `fill: true`, everything in the row gives away some of its width. Then the words of a `Button`, `Badge`, `Switch`, `Checkbox`, `RadioGroup`, `MenuButton` or `Link` wrap as well, because of a long text beside them. `min_width: .hug` keeps them in one line:
+
+```mosaic
+export component App {
+  Column(pad: space.lg, gap: space.md, width: 300px) {
+    Row(gap: space.md) {
+      Text("The Strange Case of Dr Jekyll and Mr Hyde")
+      Button(on click {}) { "Give it back" }
+    }
+    Row(gap: space.md) {
+      Text("The Strange Case of Dr Jekyll and Mr Hyde")
+      Button(min_width: .hug, on click {}) { "Give it back" }
+    }
+  }
+}
+```
+
+In the first row the button has two lines, and in the second one only the title has more. If both don't fit in a narrow window, use a `Flow` in place of the `Row`.
 
 If something doesn't fit at all, it sticks out at the end. It is never cut silently, and `mosaic tree` tells you about it.
 

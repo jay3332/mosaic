@@ -16,6 +16,8 @@ use jni::objects::{JByteArray, JClass, JIntArray, JObject, JObjectArray, JString
 use jni::refs::Global;
 use jni::{Env, JavaVM, jni_sig, jni_str};
 
+use mosaic_abi::Spoken;
+
 use super::http::{Call, Reply};
 use crate::ops::HttpProblem;
 #[cfg(feature = "desktop")]
@@ -75,7 +77,7 @@ fn introduce(env: &mut Env, services: JClass) -> Result<()> {
 }
 
 /// Calls something in Java. What it throws ends in the log.
-fn java<R>(call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Option<R> {
+pub(super) fn java<R>(call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Option<R> {
     let class = CLASS.get()?;
     let result =
         JavaVM::singleton().and_then(|vm| vm.attach_current_thread(|env| call(env, class)));
@@ -127,6 +129,56 @@ pub(crate) fn ask_to_record() -> bool {
         .z()
     })
     .unwrap_or(false)
+}
+
+/// Reads a text aloud, until it is over or stopped. On a thread that has time.
+pub(super) fn speak(text: &str, language: &str, stop: &mosaic_speech::Stop) -> Spoken {
+    let begun = java(|env, class| {
+        let (text, language) = (env.new_string(text)?, env.new_string(language)?);
+        env.call_static_method(
+            class,
+            jni_str!("speak"),
+            jni_sig!((text: JString, language: JString) -> jint),
+            &[(&text).into(), (&language).into()],
+        )?
+        .i()
+    });
+    let number = match begun {
+        Some(number) if number < 0 => number,
+        other => return of_java(other),
+    };
+    loop {
+        if stop.is_set() {
+            java(|env, class| {
+                env.call_static_method(
+                    class,
+                    jni_str!("hush"),
+                    jni_sig!((number: jint) -> void),
+                    &[number.into()],
+                )?;
+                Ok(())
+            });
+            return Spoken::Done;
+        }
+        let how = java(|env, class| {
+            env.call_static_method(
+                class,
+                jni_str!("spoken"),
+                jni_sig!((number: jint) -> jint),
+                &[number.into()],
+            )?
+            .i()
+        });
+        if how != Some(-1) {
+            return of_java(how);
+        }
+        std::thread::sleep(mosaic_speech::PAUSE);
+    }
+}
+
+fn of_java(how: Option<i32>) -> Spoken {
+    how.and_then(|how| Spoken::from_u8(how.try_into().ok()?))
+        .unwrap_or(Spoken::Failed)
 }
 
 /// A file that comes with the program. It isn't in a folder: it is still in the package.

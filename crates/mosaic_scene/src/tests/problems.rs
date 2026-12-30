@@ -810,6 +810,10 @@ fn texts_that_only_look_as_if_they_overlap() {
         over(text("Below"), card.with([text("Above")])),
         over(text("Gone").f(PropId::Opacity, 0.0), text("There")),
         over(
+            text("Seen"),
+            text("Clear").p(PropId::Color, Value::Color(0)),
+        ),
+        over(
             text("This is read"),
             text("And this too").f(PropId::OffsetX, 30.0),
         ),

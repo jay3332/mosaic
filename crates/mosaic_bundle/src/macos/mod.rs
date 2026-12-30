@@ -120,6 +120,9 @@ fn contents(app: &App, programs: &[&Program], is_signed_later: bool) -> Result<T
         // As a disk image has it, or the file there wouldn't be the one that is in the signature.
         tree.given(format!("Contents/Resources/{}", decompose(name)), data);
     }
+    for (name, data) in reasons_in_languages(app) {
+        tree.file(format!("Contents/Resources/{name}"), data);
+    }
     let licenses = app.licenses();
     if !licenses.is_empty() {
         tree.file("Contents/Resources/Licenses.txt", licenses);
@@ -178,25 +181,41 @@ fn common_info(app: &App, documents: Vec<Plist>) -> Dict {
         info.set("CFBundleURLTypes", vec![Plist::from(schemes)]);
     }
     for (permission, reason) in &app.permissions {
-        let keys: &[&str] = match permission {
-            Permission::Camera => &["NSCameraUsageDescription"],
-            Permission::Microphone => &["NSMicrophoneUsageDescription"],
-            Permission::Location => &[
-                "NSLocationWhenInUseUsageDescription",
-                "NSLocationUsageDescription",
-            ],
-            Permission::Photos => &["NSPhotoLibraryUsageDescription"],
-            Permission::Contacts => &["NSContactsUsageDescription"],
-            Permission::Calendars => &[
-                "NSCalendarsFullAccessUsageDescription",
-                "NSCalendarsUsageDescription",
-            ],
-            Permission::Bluetooth => &["NSBluetoothAlwaysUsageDescription"],
-            Permission::Internet | Permission::Notifications => &[],
-        };
+        let keys = keys(*permission);
         keys.iter().for_each(|key| info.set(key, reason.as_str()));
     }
     info
+}
+
+/// Where the property lists have the reason for a permission.
+fn keys(permission: Permission) -> &'static [&'static str] {
+    match permission {
+        Permission::Ask(ask) => ask.plist,
+        Permission::Photos => &["NSPhotoLibraryUsageDescription"],
+        Permission::Contacts => &["NSContactsUsageDescription"],
+        Permission::Calendars => &[
+            "NSCalendarsFullAccessUsageDescription",
+            "NSCalendarsUsageDescription",
+        ],
+        Permission::Bluetooth => &["NSBluetoothAlwaysUsageDescription"],
+        Permission::Internet | Permission::Notifications => &[],
+    }
+}
+
+/// The reasons in the other languages of the app, as files beside its own: `de.lproj/InfoPlist.strings`.
+fn reasons_in_languages(app: &App) -> Vec<(String, Vec<u8>)> {
+    let languages = app.languages.iter().skip(1);
+    let files = languages.filter_map(|language| {
+        let mut texts = Dict::new();
+        for (_, permission, reason) in app.reasons.iter().filter(|(of, ..)| of == language) {
+            for key in keys(*permission) {
+                texts.set(key, reason.as_str());
+            }
+        }
+        let name = format!("{language}.lproj/InfoPlist.strings");
+        (!texts.is_empty()).then(|| (name, Plist::from(texts).file()))
+    });
+    files.collect()
 }
 
 /// What an entry for a kind of file says on both systems.

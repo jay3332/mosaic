@@ -37,7 +37,7 @@ export component Screen {
               on click => leave(parent),
             ) { parent_title }
           }
-          Row(width: .fill, gap: space.lg) {
+          Flow(width: .fill, gap: space.lg) {
             Heading(title, level: 1, fill: true)
             if let buttons = actions { buttons }
           }

@@ -335,7 +335,8 @@ pub const COMMANDS: &[Command] = &[
         name: "audit",
         about: "Says for each criterion of WCAG what is wrong, what holds and what a person has to look at",
         details: "The compiler decides some criteria. Others are tried in the running program: as it starts and at the end of each test, \
-                  wide and narrow, light and dark, with large text and with the Tab key. For the rest it asks. In a package it writes \
+                  wide and narrow, light and dark, with large text, with more space between letters, with the pointer and with the Tab \
+                  key. For the rest it asks. What it only advises breaks nothing. In a package it writes \
                   `audit.md`, where people answer the questions, and `audit.json` for programs. An answer counts until what it is about \
                   changes. `[standards]` in `mosaic.toml` says which version of WCAG is meant, or it is 2.2 AA.",
         arguments: &[Argument {
@@ -499,7 +500,7 @@ pub const COMMANDS: &[Command] = &[
                   `--test \"a long name\"` shows what a test has on the screen at its end, or where it fails, with the reason and the exit \
                   code 1. If a component is named too, only the first one of these in each window that the test has rendered. The test \
                   runs as with `mosaic test`, and what comes after it is up to the options: `--size` changes the size of its windows then, \
-                  as `resize` does, and `--dark` their colors. Only `--theme` and `--text-scale` count from its start. Properties, stand-ins, \
+                  as `resize` does, `--text-scale` that of text, and `--dark` their colors. Only `--theme` counts from its start. Properties, stand-ins, \
                   language and time are up to the test.",
         arguments: &[seeing::WHAT],
         options: &TREE,
@@ -515,6 +516,8 @@ pub const COMMANDS: &[Command] = &[
                   Ghostty, iTerm2, WezTerm, and those with Sixel. `--after` shows states: `--after '' --after 'hover button \"Save\"'` is \
                   one picture as it begins, and one with the mouse on the button. `--test \"a long name\"` shows the end of a test, so every \
                   state that a test reaches can be seen. Everything else is as in `mosaic tree`.\n\n\
+                  `--terminal` shows the cells of a terminal, 80 by 24 of them if there is no `--size`. A program that is only made for \
+                  terminals is always shown like that.\n\n\
                   `--target device` shows a whole program as it begins on a small device, painted by the C that runs there too. What a \
                   device can't do is an error.",
         arguments: &[seeing::WHAT],
@@ -526,10 +529,14 @@ pub const COMMANDS: &[Command] = &[
         name: "try",
         about: "Uses a program as a person would, and shows what each action changes",
         details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `context_menu`, `hover`, `focus`, \
-                  `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
+                  `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `pad south` for a gamepad, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
+                  `paste \"Hello\"`, `paste picture shot.png`, `drop #files file notes.txt`, `select \"Note\" 0,5`, \
                   `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
                   A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \
                   `button \"Delete\" 2`. Time stands still but for `wait`, and nothing reaches the network, files or the clock.\n\n\
+                  `paste` gives a text in quotes, `file` with paths, or `picture` with the path of a PNG file to what has the focus, or to \
+                  the view that is named before it: `paste \"Note\" \"Hello\"`. `drop` does the same with texts and files for the view under \
+                  the mouse. `select` counts characters, and `select all` takes all of them.\n\n\
                   `wait text \"Saved\"` waits until something says this, `wait gone \"Loading\"` until nothing does any more, and `wait idle` \
                   until no request, motion or timer is left. Each takes ten seconds at most, or as long as it says: `wait idle 45s`.\n\n\
                   In a program that is running, everything happens as if a person did it, with a real clock, network and files.",

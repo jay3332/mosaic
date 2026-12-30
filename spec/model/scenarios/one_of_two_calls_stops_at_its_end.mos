@@ -1,0 +1,34 @@
+/// The calls that something waits for are cancelled from the last to the first. If the last one stops, the first one doesn't end any more.
+component App {
+  consume clock
+  state query = ""
+  Button(on click => query += "r") { "type" }
+
+  watch query {
+    defer print("the search ends")
+    await (wait("left"), wait("right"))
+  }
+
+  async func wait(name: string) {
+    print("$name waits")
+    defer {
+      print("$name ends")
+      if name == "right" { panic("it can't end") }
+    }
+    await clock.sleep(1s)
+  }
+}
+
+test "one of two calls stops at its end" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "type").click()
+  view.find(.button, "type").click()
+}
+
+/* log
+left waits
+right waits
+right ends
+stops: program.panic
+*/

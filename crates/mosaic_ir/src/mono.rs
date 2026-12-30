@@ -328,8 +328,8 @@ impl<'a> Mono<'a> {
         self.new.usual = self.old.usual;
         self.new.hidden_themes = self.old.hidden_themes.clone();
 
-        for (_, id) in self.old.lang.structs.clone() {
-            if self.old.structs[id].generics.is_empty() {
+        for (name, id) in self.old.lang.structs.clone() {
+            if self.old.structs[id].generics.is_empty() && name != Lang::MARKDOWN_STYLE {
                 self.struct_id(id, Vec::new(), Span::default());
             }
         }

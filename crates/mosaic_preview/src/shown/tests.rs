@@ -105,6 +105,7 @@ impl Screen {
                 language: "en-US".to_owned(),
                 files_in: None,
                 is_silent: true,
+                shows_messages: true,
                 bell: Bell::default(),
             },
             dog: Watchdog::new(PATIENCE).ok().map(Rc::new),

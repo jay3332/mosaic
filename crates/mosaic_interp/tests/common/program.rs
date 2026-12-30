@@ -316,6 +316,7 @@ impl Lower {
             schemes: Vec::new(),
             file_types: Vec::new(),
             once: None,
+            reasons: Vec::new(),
             on_stop: None,
             is_command: false,
             provides,

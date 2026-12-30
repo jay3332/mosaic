@@ -8,6 +8,7 @@ use mosaic_ir::proofs::Range;
 use mosaic_ir::{Conversion, Expr, ExprKind, IntTy, Ty, TyId};
 
 use super::expr::Held;
+use super::members::PLACE;
 use super::ops::fround;
 use super::{Gen, Want};
 use crate::Entry;
@@ -399,10 +400,32 @@ impl<'p> Gen<'p> {
                 let args = vec![next(), next()];
                 self.call("zoneOffset", args, at)
             }
+            "notifications.show" => {
+                let (title, text, to) = (next(), next(), next());
+                if is_nowhere(&to) {
+                    return self.call("showNotice", vec![title, text], at);
+                }
+                let go = self.told_from_outside(&PLACE);
+                self.call("noticeTo", vec![title, text, to, go], at)
+            }
+            "notifications.question" => {
+                let (title, text, _buttons, to, id) = (next(), next(), next(), next(), next());
+                let go = self.told_from_outside(&PLACE);
+                self.call("askNotice", vec![title, text, to, id, go], at)
+            }
             "notifications.schedule" => {
-                let (title, text, moment, id) = (next(), next(), next(), next());
+                let (title, text, moment, id, to) = (next(), next(), next(), next(), next());
                 let moment = self.part(moment, types[2], 0);
-                self.call("planNotice", vec![title, text, moment, id], at)
+                let mut args = vec![title, text, moment, id];
+                if !is_nowhere(&to) {
+                    self.uses(crate::runtime::Part::LEADS);
+                    args.extend([to, self.told_from_outside(&PLACE)]);
+                }
+                self.call("planNotice", args, at)
+            }
+            "testnotifications.lead" => {
+                let args = vec![next(), self.told_from_outside(&PLACE)];
+                self.call("leadTo", args, at)
             }
             "files.save_as" => {
                 let args = vec![next(), next()];
@@ -441,7 +464,11 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
-            "testhttp.settle" | "testsocket.settle" => self.call("testSettle", Vec::new(), at),
+            "testgamepad.settle"
+            | "testhttp.settle"
+            | "testlocation.settle"
+            | "testsocket.settle"
+            | "testspeech.settle" => self.call("testSettle", Vec::new(), at),
             // The last argument only says that the size depends on the fonts.
             "text_size" => {
                 let args = vec![next(), next(), next(), next()];
@@ -588,6 +615,11 @@ pub(super) fn big(value: i128) -> js::Expr {
     }
 }
 
+/// Whether the place that a message leads to is known to be none.
+fn is_nowhere(to: &js::Expr) -> bool {
+    matches!(to, js::Expr::Str(to) if to.as_str().is_empty())
+}
+
 /// What the outside is in tests: nothing but memory.
 fn in_test(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -609,10 +641,13 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.alter" => "testAlter",
         "files.differs" => "testDiffers",
         "files.choose" | "files.pick" => "testChoose",
-        "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
+        "files.save_as" | "notifications.request" | "notifications.show" => "testRefuse",
+        "notifications.question" => "testAsk",
         "share.send" | "notifications.schedule" => "testShare",
         "notifications.withdraw" => "idle",
+        "speech.utter" => "testSpeak",
         "storage.changed" | "window.keep_awake" => "testNever",
+        "location.allowed" | "location.measured" => "testPlace",
         "next_turn" => "testNextTurn",
         "window.announce" => "testSay",
         "window.closing" => "testClosing",
@@ -622,20 +657,27 @@ fn in_test(name: &str) -> Option<&'static str> {
         "clipboard.write_text" => "testCopy",
         "clipboard.read_picture" => "testPastePicture",
         "clipboard.write_picture" => "testCopyPicture",
-        "window.close" | "window.open_url" => "idle",
+        "window.close" | "window.open_url" | "haptics.tap" => "idle",
         "system.language" => "testLanguage",
         "tape.has_volume" => "testVolume",
         "tape.load" => "testLoad",
         "tape.news" => "testNews",
-        "tape.place" => "testPlace",
+        "tape.place" => "testTapePlace",
         "microphone.open" | "microphone.close" | "tape.hold" | "tape.show"
         | "tape.show_nothing" => "idle",
         "microphone.news" => "testMicrophone",
         "tape.follow" | "tape.run" | "tape.move" | "tape.adjust" | "tape.close" | "tape.begin"
         | "tape.end" | "tape.loudness" => "idle",
+        "vault.get" => "testSecret",
+        "vault.set" => "testKeepSecret",
+        "vault.remove" => "testForgetSecret",
         "wire.open" => "testSocket",
         "wire.close" => "idle",
         "wire.receive" | "wire.send" | "wire.send_bytes" | "wire.online" => "testNever",
+        "pad_port.next" => "testNever",
+        "pad_port.axes" => "padAxes",
+        "pad_port.rumble" => "idle",
+        "pad_port.type" => "testPadKey",
         _ => return None,
     })
 }
@@ -710,6 +752,8 @@ fn direct(name: &str) -> Option<&'static str> {
         "cli.screen" => "noInput",
         "clock.sleep" => "sleep",
         "until_holds" => "untilHolds",
+        "location.allowed" => "mayLocate",
+        "location.measured" => "locateDevice",
         "next_turn" => "nextTurn",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",
@@ -736,8 +780,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "files.differs" => "fileDiffers",
         "files.choose" => "openFiles",
         "files.pick" => "pickPlace",
-        "notifications.ask" => "askToNotify",
-        "notifications.show" => "showNotice",
+        "notifications.request" => "askToNotify",
         "notifications.withdraw" => "withdrawNotice",
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
@@ -763,18 +806,25 @@ fn direct(name: &str) -> Option<&'static str> {
         "tape.loudness" => "soundVolume",
         "clipboard.read_picture" => "readPicture",
         "clipboard.write_picture" => "writePicture",
+        "vault.get" | "vault.set" | "vault.remove" => "noVault",
         "window.announce" => "sayText",
         "wire.open" => "openLine",
         "wire.receive" => "receiveLine",
         "wire.send" | "wire.send_bytes" => "sendLine",
         "wire.close" => "closeLine",
         "wire.online" => "online",
+        "pad_port.next" => "nextPad",
+        "pad_port.axes" => "padAxes",
+        "pad_port.rumble" => "shakePad",
+        "pad_port.type" => "typeForPad",
         "window.close" => "closeWindow",
         "window.closing" => "stayOpen",
         "window.keep_awake" => "keepAwake",
         "window.menu_choice" => "noMenus",
         "window.set_full_screen" => "fillScreen",
         "window.open_url" => "openUrl",
+        "haptics.tap" => "tapDevice",
+        "speech.utter" => "readAloud",
         "focus.clear" => "clearFocus",
         "system.language" => "language",
         _ => return None,

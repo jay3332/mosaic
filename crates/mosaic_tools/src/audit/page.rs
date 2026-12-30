@@ -2,7 +2,8 @@
 
 use std::fmt::Write as _;
 
-use super::{Asked, Audit, Outcome, Row};
+use super::summary::{groups, seen};
+use super::{Asked, Audit, Finding, Outcome};
 use crate::report::count;
 
 /// The first line. A file without it was written by somebody else.
@@ -14,13 +15,21 @@ const ANSWER: &str = "Answer:";
 const BEFORE: &str = "> Before the last change: ";
 /// How each note begins that says what is wrong with an answer.
 const NOTE: &str = "<!-- the answer ";
-const SECTIONS: [&str; 6] = [
-    "## Broken",
+/// What breaks no criterion.
+const ADVICE: &str = "## Advice";
+const SECTIONS: [&str; 11] = [
+    "## Failed",
     "## For a person",
+    "## Passed",
+    "## Passed without a question",
+    "## Not applicable",
+    ADVICE,
+    "## Exceptions",
+    // What they were called at first.
+    "## Broken",
     "## Held",
     "## Held without a question",
     "## Nothing here is about these",
-    "## Exceptions",
 ];
 
 /// What somebody has said to a question.
@@ -193,13 +202,20 @@ impl Audit<'_> {
         for why in &self.not_tried {
             let _ = writeln!(out, "\nNot tried: {why}.");
         }
-        self.section(&mut out, "Broken", Outcome::Broken, "");
+        self.section(&mut out, "Failed", Outcome::Broken, "");
         let how = "Write `yes` or `no` behind `Answer:`, with your name and the day: `Answer: yes, Ada Lovelace, 2027-01-31`. What \
                    follows in the next lines is up to you. An answer counts until what it is about changes.";
         self.section(&mut out, "For a person", Outcome::Open, how);
-        self.section(&mut out, "Held", Outcome::Held, "");
-        self.table(&mut out, "Held without a question", Outcome::Held);
-        self.table(&mut out, "Nothing here is about these", Outcome::Absent);
+        self.section(&mut out, "Passed", Outcome::Held, "");
+        self.table(&mut out, "Passed without a question", Outcome::Held);
+        self.table(&mut out, "Not applicable", Outcome::Absent);
+        if !self.advice.is_empty() {
+            let _ = write!(
+                out,
+                "\n{ADVICE}\n\nThis breaks no criterion, and still makes it hard for somebody.\n"
+            );
+            self.findings(&mut out, &self.advice);
+        }
         if !self.exceptions.is_empty() {
             out.push_str("\n## Exceptions\n\n");
             for one in &self.exceptions {
@@ -231,28 +247,37 @@ impl Audit<'_> {
                 one.name,
                 one.level.name()
             );
-            self.findings(out, row);
+            self.findings(out, &row.findings);
             if let Some(asked) = &row.question {
                 self.question(out, asked);
             }
         }
     }
 
-    fn findings(&self, out: &mut String, row: &Row) {
-        if row.findings.is_empty() {
+    fn findings(&self, out: &mut String, findings: &[Finding]) {
+        if findings.is_empty() {
             return;
         }
         out.push('\n');
-        for finding in &row.findings {
+        for group in groups(findings) {
+            let finding = group.first;
             out.push_str("- ");
             if let Some(span) = finding.span {
                 let _ = write!(out, "`{}`: ", self.in_package(span));
             }
             out.push_str(&finding.message.replace('\n', " "));
-            if let Some(seen) = &finding.seen {
+            if let Some(seen) = seen(finding) {
                 let _ = write!(out, " ({seen})");
             }
             out.push('\n');
+            if !finding.change.is_empty() {
+                let _ = writeln!(out, "  - Change: {}", finding.change.replace('\n', " "));
+            }
+            if !group.also.is_empty() {
+                let places = group.also.iter().map(|span| self.in_package(*span));
+                let places: Vec<String> = places.map(|at| format!("`{at}`")).collect();
+                let _ = writeln!(out, "  - Also: {}", places.join(", "));
+            }
         }
     }
 

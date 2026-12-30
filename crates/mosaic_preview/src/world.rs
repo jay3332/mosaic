@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mosaic_interp::Code;
-use mosaic_interp::platform::{Answer, FileFailure, NotAwake, Request, Sharing};
+use mosaic_interp::platform::{
+    Answer, FileFailure, Located, NoLocation, NotAwake, Request, Sharing,
+};
 use mosaic_ir::Program;
 use mosaic_tools::run::system::{Around, Desk, System};
 
@@ -22,6 +24,8 @@ pub struct Place {
     pub files_in: Option<PathBuf>,
     /// Whether nothing is heard.
     pub is_silent: bool,
+    /// Whether whoever shows the program shows its messages, too.
+    pub shows_messages: bool,
     /// Rings when something has finished.
     pub bell: Bell,
 }
@@ -39,6 +43,7 @@ impl Place {
             is_silent: self.is_silent,
             // The time of a session begins with it.
             ago: 0.0,
+            shows_messages: self.shows_messages,
             wake: Arc::new(move || ring(&bell)),
         };
         System::new(around, program, desk)
@@ -58,6 +63,7 @@ pub fn shared_text(text: &str, url: &str) -> String {
 pub fn refused(request: &Request) -> Answer {
     match request {
         Request::Share { .. } => Answer::Shared(Sharing::Copied),
+        Request::Location(_) => Answer::Location(Located::Not(NoLocation::Unsupported)),
         Request::KeepAwake { .. } => Answer::NotAwake(NotAwake::Unsupported),
         Request::ChooseFiles { .. } => {
             tell::note("A program in a terminal can't let anybody choose files.");

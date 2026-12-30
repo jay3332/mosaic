@@ -452,6 +452,16 @@ fn registry(app: &App) -> Vec<(String, String, String)> {
         set(key.clone(), "URL Protocol", String::new());
         opens(set, &key);
     };
+    if app.has_places_in_notifications {
+        // Windows starts the server of this class when somebody clicks a notification of the app: `Shell::hear_places` has the other half.
+        let class = guid(&["notifications", &app.id]);
+        let key = format!("Classes\\AppUserModelId\\{}", app.id);
+        set(key.clone(), "DisplayName", registry_text(&app.name));
+        set(key, "CustomActivator", registry_text(&class));
+        let key = format!("Classes\\CLSID\\{class}");
+        set(key.clone(), "", registry_text(&app.name));
+        set(format!("{key}\\LocalServer32"), "", "\"[#F0]\"".to_owned());
+    }
     let is_shared = |s: &&String| SHARED_SCHEMES.contains(&s.as_str()) || s.starts_with("ms-");
     let (shared, own): (Vec<_>, Vec<_>) = app.url_schemes.iter().partition(is_shared);
     for scheme in own {
@@ -810,6 +820,24 @@ mod tests {
             value("RegisteredApplications", "org.example.a"),
             Some(place)
         );
+    }
+
+    #[test]
+    fn a_click_on_a_notification_can_start_the_app() {
+        let mut app = App::new("Tea", "org.example.tea", "1");
+        assert!(registry(&app).is_empty());
+        app.has_places_in_notifications = true;
+        let all = registry(&app);
+        let one = |name: &str| all.iter().find(|r| r.1 == name).unwrap();
+        let class = &one("CustomActivator").2;
+        assert_eq!(
+            one("CustomActivator").0,
+            "Classes\\AppUserModelId\\org.example.tea"
+        );
+        assert_eq!(one("DisplayName").2, "Tea");
+        let server = format!("Classes\\CLSID\\{class}\\LocalServer32");
+        let server = all.iter().find(|r| r.0 == server).unwrap();
+        assert_eq!(server.2, "\"[#F0]\"");
     }
 
     #[test]

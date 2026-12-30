@@ -183,6 +183,10 @@ macro_rules! interfaces {
 }
 
 interfaces! {
+    IGeolocator: 0xa9c3bf62_4524_4989_8aa9_de019d2e551f;
+    IGeolocatorStatics: 0x9a8e7571_2df5_4591_9f87_eb5fd894e9b7;
+    IPositionChangedEventArgs: 0x37859ce5_9d1e_46c5_bf3b_6ad8cac1a093;
+    IStatusChangedEventArgs: 0x3453d2da_8c93_4111_a205_9aecfc9be5c0;
     IInputPaneInterop: 0x75cf2c57_9195_4931_8332_f0b409e916af;
     IToastNotificationManagerStatics: 0x50ac103f_d235_4598_bbef_98fe4d1a3ad4;
     IToastNotificationManagerStatics2: 0x7ab93c52_0e48_4750_ba9d_1a4113981847;
@@ -326,6 +330,77 @@ pub(super) struct IToastActivatedEventArgs {
 pub(super) struct IToastDismissedEventArgs {
     base: IInspectable,
     pub Reason: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
+}
+
+/// Its id says what the result is, so nobody asks for it by that.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IAsyncOperation {
+    base: IInspectable,
+    pub SetCompleted: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    Completed: Unused,
+    pub GetResults: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IGeolocatorStatics {
+    base: IInspectable,
+    pub RequestAccessAsync: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IGeolocator {
+    base: IInspectable,
+    DesiredAccuracy: Unused,
+    pub SetDesiredAccuracy: unsafe extern "system" fn(*mut c_void, i32) -> HRESULT,
+    MovementThreshold: Unused,
+    SetMovementThreshold: Unused,
+    ReportInterval: Unused,
+    pub SetReportInterval: unsafe extern "system" fn(*mut c_void, u32) -> HRESULT,
+    LocationStatus: Unused,
+    GetGeopositionAsync: Unused,
+    GetGeopositionAsyncWithAgeAndTimeout: Unused,
+    pub PositionChanged: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut i64) -> HRESULT,
+    pub RemovePositionChanged: unsafe extern "system" fn(*mut c_void, i64) -> HRESULT,
+    pub StatusChanged: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut i64) -> HRESULT,
+    pub RemoveStatusChanged: unsafe extern "system" fn(*mut c_void, i64) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IPositionChangedEventArgs {
+    base: IInspectable,
+    pub Position: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IStatusChangedEventArgs {
+    base: IInspectable,
+    pub Status: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IGeoposition {
+    base: IInspectable,
+    pub Coordinate: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IGeocoordinate {
+    base: IInspectable,
+    pub Latitude: unsafe extern "system" fn(*mut c_void, *mut f64) -> HRESULT,
+    pub Longitude: unsafe extern "system" fn(*mut c_void, *mut f64) -> HRESULT,
+    Altitude: Unused,
+    pub Accuracy: unsafe extern "system" fn(*mut c_void, *mut f64) -> HRESULT,
+    AltitudeAccuracy: Unused,
+    Heading: Unused,
+    Speed: Unused,
+    pub Timestamp: unsafe extern "system" fn(*mut c_void, *mut i64) -> HRESULT,
 }
 
 /// Only its name is needed.

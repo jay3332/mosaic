@@ -4,8 +4,9 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, Heard, HttpFailure, NotAwake, OperationId, Platform, Request, Scheduled,
-    Sense, Sharing, Silence, SocketCall, SocketNews, TapeCall,
+    Answer, Chosen, FileFailure, Heard, HttpFailure, Located, NoLocation, NotAwake, OperationId,
+    PadNews, Platform, Request, Scheduled, SecretTold, Sense, Sharing, Silence, SocketCall,
+    SocketNews, Spoken, TapeCall,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -37,7 +38,9 @@ pub(super) struct Outside {
 impl Outside {
     pub fn new(wanted: &Wanted<'_>) -> Self {
         Self {
-            stage: wanted.is_on_stage.then(|| Offstage::new(&wanted.around)),
+            stage: wanted
+                .is_on_stage
+                .then(|| Offstage::new(&wanted.around, false)),
             told: 0,
             printed: Vec::new(),
             asked: Vec::new(),
@@ -119,9 +122,12 @@ impl Platform for Outside {
             | Request::SaveAs(..)
             | Request::CopyPicture(_)
             | Request::ShowAtPrompt => Answer::Agreed(false),
+            Request::Question { .. } => Answer::Chosen(Chosen::Refused),
             Request::Schedule { .. } => Answer::Scheduled(Scheduled::Refused),
             Request::KeepAwake { .. } => Answer::NotAwake(NotAwake::Unsupported),
+            Request::Speak { .. } => Answer::Spoken(Spoken::Unsupported),
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
+            Request::Location(_) => Answer::Location(Located::Not(NoLocation::Unsupported)),
             Request::Socket(SocketCall::Open { .. }) => Answer::Socket(SocketNews::Offline),
             Request::Socket(_) => return Ok(()),
             Request::NewsOfTape(line) => {
@@ -131,6 +137,8 @@ impl Platform for Outside {
             Request::PlaceOfTape(_) => Answer::Place(0.0),
             // A page that shows an example asks nobody for a microphone.
             Request::NewsOfMicrophone(_) => Answer::Microphone(Heard::new(Sense::Unsupported)),
+            Request::Pad => Answer::Pad(PadNews::Unsupported),
+            Request::Secret(..) => Answer::Secret(SecretTold::Unsupported),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
             Request::ReadClipboard | Request::ReadInput | Request::MenuChoice { .. } => {

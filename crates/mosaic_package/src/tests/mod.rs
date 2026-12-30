@@ -622,6 +622,36 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
+            "language = \"2027\"",
+            "language",
+            "`language` is the language of the texts, such as `\"de\"`",
+            Some("edition = \"2027\""),
+        ),
+        (
+            "edition = \"2027\"\nlanguage = \"2027\"",
+            "language",
+            "`language` is the language of the texts, such as `\"de\"`",
+            None,
+        ),
+        (
+            "edition = \"2028\"",
+            "\"2028\"",
+            "there is no edition `2028`",
+            None,
+        ),
+        (
+            "edition = 2027",
+            "2027",
+            "this should be a string, but it is a number",
+            None,
+        ),
+        (
+            "editions = \"2027\"",
+            "editions",
+            "`editions` has no meaning here",
+            Some("edition = \"2027\""),
+        ),
+        (
             "renderer = \"cpu\"",
             "\"cpu\"",
             "there is no `cpu` here",
@@ -706,10 +736,16 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
-            "[publish.permissions]\ncamra = \"To scan codes.\"",
-            "camra",
-            "`camra` has no meaning here",
-            Some("[publish.permissions]\ncamera = \"To scan codes.\""),
+            "[publish.permissions]\ncontact = \"To invite others.\"",
+            "contact",
+            "`contact` has no meaning here",
+            Some("[publish.permissions]\ncontacts = \"To invite others.\""),
+        ),
+        (
+            "[publish.permissions]\ncamera = \"To scan codes.\"",
+            "camera",
+            "the reason for `camera` is in the `app`",
+            None,
         ),
         (
             "source = \"../src\"",
@@ -1303,6 +1339,20 @@ fn addresses_of_the_same_repository() {
 }
 
 #[test]
+fn editions_of_the_language() {
+    let read =
+        |line: &str| read_manifest(FILE, &format!("name = \"a\"\nversion = \"1.0.0\"\n{line}"));
+    for line in ["", "edition = \"2027\"\n"] {
+        let (manifest, errors) = read(line);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(manifest.edition, "2027");
+    }
+    let (_, errors) = read("edition = \"2028\"\n");
+    let note = "This Mosaic knows `\"2027\"`. A newer Mosaic may know more.";
+    assert_eq!(errors[0].notes, [note]);
+}
+
+#[test]
 fn what_programs_are_painted_with() {
     for (line, renderer) in [
         ("", None),
@@ -1340,7 +1390,7 @@ fn how_large_scripts_may_be() {
 #[test]
 fn what_packages_say() {
     let text = "name = \"a\"\nversion = \"1.0.0\"\n[publish]\npublisher = \"Example\"\nmaintainer = \"Ada Example <ada@example.com>\"\n\
-                category = \"music\"\n[publish.permissions]\nmicrophone = \"To record.\"\n";
+                category = \"music\"\n[publish.permissions]\ncontacts = \"To invite others.\"\n";
     let (manifest, errors) = read_manifest(FILE, text);
     assert!(errors.is_empty(), "{errors:?}");
     let publish = manifest.publish;
@@ -1350,7 +1400,7 @@ fn what_packages_say() {
     assert_eq!(publish.category.as_deref(), Some("music"));
     assert_eq!(
         publish.permissions,
-        [("microphone".to_owned(), "To record.".to_owned())]
+        [("contacts".to_owned(), "To invite others.".to_owned())]
     );
 }
 

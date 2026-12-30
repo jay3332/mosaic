@@ -64,7 +64,7 @@ If you must know on what you are running, `system.platform()` says so. You need 
 
 ## In a terminal
 
-Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors and lines stay, shadows go away. A terminal also has a theme of its own, `terminal_theme`: see [chapter 8](08-look.md#your-own-theme). If your program can be used with the keyboard alone, it is ready for this.
+Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors and lines stay, shadows go away. A terminal also has a theme of its own, `terminal_theme`: see [chapter 8](08-look.md#your-own-theme). If your program can be used with the keyboard alone, it is ready for this. `mosaic render --terminal` and `mosaic tree --terminal` show it as it is there. A program with `targets { terminal }`, or one for the command line, is always shown like that.
 
 ## On a small device
 
@@ -133,7 +133,7 @@ Then these warnings are errors, and nobody ships with one by accident. `mosaic e
 ## Before you give it away
 
 - `mosaic check`, `mosaic test` and `mosaic prove`.
-- `mosaic audit` goes through every criterion of WCAG: what is wrong, what holds, and what a person has to look at. It tries the program at its start and at the end of each test, wide and narrow, light and dark, with large text and with the Tab key. It writes the questions for a person into the file `audit.md` in your package: write `yes` or `no` behind `Answer:`, with your name and the day. An answer counts until what it is about changes. Keep the file with your code, and `mosaic audit --complete` fails while a question is open.
+- `mosaic audit` goes through every criterion of WCAG: what is wrong, what holds, and what a person has to look at. It tries the program at its start and at the end of each test, wide and narrow, light and dark, with large text, with more space between lines and letters, with the pointer and with the Tab key. What is only advice, such as a table that takes 200 presses of Tab, breaks nothing. It writes the questions for a person into the file `audit.md` in your package: write `yes` or `no` behind `Answer:`, with your name and the day. An answer counts until what it is about changes. Keep the file with your code, and `mosaic audit --complete` fails while a question is open.
 - `mosaic tree --size 320,1280x800 --dark both`, and once more with `--text-scale 2`. It lists what people will have trouble with in a narrow window, in the dark, and with a text twice as large.
 - Try it once with the keyboard alone.
 - `mosaic diff` shows what behaves differently since the last version. At the top are things that changed although you didn't touch them.

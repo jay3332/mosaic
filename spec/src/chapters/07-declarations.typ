@@ -17,6 +17,7 @@ Each file whose name ends like this is a module (#sec("lexical")). A package tha
   [`name`], [required], [the name of the package: lower-case letters, digits and `_`, starting with a letter],
   [`version`], [required], [the #t("package version")[version] of the package, as a string],
   [`source`], [`"src"`], [the _source root_: the folder with the modules, relative to the package],
+  [`edition`], [the newest], [the edition of this language that the package is written in, as a string. `"2027"` is the only one],
   [`language`], [`"en"`], [the language that the texts of the package are written in (#sec("declarations-languages"))],
   [`dependencies.x`], [], [a package that imports find under the name `x` (#sec("declarations-dependencies"))],
   [`link.x`], [], [where the native library `x` is found (#sec("interop-extern"))],
@@ -141,7 +142,12 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `scene3d` is `ui/scene3d.mos` (#sec("space")). All of its items have to be imported, with `import scene3d` or `import scene3d.{Mesh, Scene3D}`.
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
 - `std.media` is `core/media.mos`, with `Media`, `PlayError`, `Replay`, `MicrophoneError`, and the services `sounds`, `player` and `microphone`, of which the first two have the implementations `Sounds` and `Player` (#sec("async-sound"), #sec("async-microphone")).
+- `std.haptics` is `core/haptics.mos`, with `Tap` and the service `haptics` (#sec("async-builtin")).
+- `std.speech` is `core/speech.mos`, with `SpeechError` and the service `speech` (#sec("async-builtin")).
+- `std.secrets` is `core/secrets.mos`, with `SecretError` and the service `secrets` (#sec("async-secrets")).
 - `std.sockets` is `core/sockets.mos`, with `Socket`, `SocketError` and the service `socket` (#sec("async-sockets")).
+- `std.location` is `core/location.mos`, with `Place`, `Precision`, `LocationError` and the service `location` (#sec("async-location")).
+- `std.gamepad` is `core/gamepad.mos`, with the service `gamepad` and its types (#sec("async-gamepads")).
 - `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).
 - `std.binary`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.num` and `std.paths` are the files of these names in `core`, such as `core/csv.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.
 

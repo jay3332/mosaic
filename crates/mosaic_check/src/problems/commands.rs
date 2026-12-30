@@ -11,6 +11,7 @@ use mosaic_syntax::{lex, token::TokenKind as T};
 
 use super::Look;
 use super::around::listens;
+use crate::text::whole_value;
 
 /// The function of the library that the handler for the keys of a view calls: see `body/view/command.rs`.
 const HEARS: &str = "hears";
@@ -472,11 +473,9 @@ impl Look<'_> {
             "this view doesn't know that it has a command",
         )
         .note("give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes");
-        let (from, to) = (command.span.start as usize, command.span.end as usize);
-        let text = self.sources.file(command.span.file).text.get(from..to);
+        let text = self.sources.slice(whole_value(self.sources, command.span));
         // What a `run` or a parameter around it names isn't there for an argument.
-        if let Some(text) = text
-            && matches!(only_name(command), ExprKind::Cell(_) | ExprKind::Global(_))
+        if matches!(only_name(command), ExprKind::Cell(_) | ExprKind::Global(_))
             && !text.contains('\n')
         {
             found = found.fix(

@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Answer, Memory, OperationId, Platform, Request, SocketCall, StorageProblem, TapeCall,
+    Answer, Memory, OperationId, PadAxes, Platform, Request, SocketCall, StorageProblem, TapeCall,
     decode_picture, has_same_picture,
 };
 use mosaic_interp::value::Image;
@@ -37,10 +38,13 @@ pub struct Offstage {
 }
 
 impl Offstage {
-    /// The outside for these surroundings.
-    pub fn new(around: &Surroundings) -> Self {
+    /// The outside for these surroundings, in a window or in the cells of a terminal.
+    pub fn new(around: &Surroundings, in_cells: bool) -> Self {
         let mut memory = Memory::default();
         memory.language.clone_from(&around.language);
+        if in_cells {
+            memory.name = "terminal".into();
+        }
         Self {
             memory,
             time: around.time,
@@ -127,6 +131,7 @@ impl Platform for Offstage {
                 return Ok(());
             }
             Request::Socket(SocketCall::Open { url, .. }) => format!("a connection to {url}"),
+            Request::Location(_) => "the place of the device".to_owned(),
             Request::Foreign { function, .. } => {
                 format!("`{}` of {}", function.name, function.source)
             }
@@ -162,6 +167,14 @@ impl Platform for Offstage {
         self.memory.close_http(line);
     }
 
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        self.memory.pad_axes(pad)
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        self.memory.rumble(pad, strong, weak, time);
+    }
+
     fn http_left(&mut self, line: i32) -> i32 {
         self.memory.http_left(line)
     }
@@ -188,6 +201,10 @@ impl Platform for Offstage {
 
     fn close_window(&mut self, window: u32) {
         self.memory.close_window(window);
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.memory.tap(tap);
     }
 
     fn open_url(&mut self, url: &str) {

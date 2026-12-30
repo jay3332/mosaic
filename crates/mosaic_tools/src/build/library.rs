@@ -15,10 +15,10 @@ use mosaic_check::package::Loader;
 
 use super::folder::Folder;
 use super::native::{
-    NOTICES, Ready, goals, links, notices, put, refused, runtime, take_along, unwritable,
-    uses_network, wrong,
+    NOTICES, Ready, goals, links, notices, put, refused, runtime, take_along, unwritable, wrong,
 };
 use super::native_fonts::{How as Fonts, native_files};
+use super::uses::Uses;
 use super::{Content, Options, Said, level};
 use crate::answer::Failure;
 use crate::workspace::{Workspace, check_all};
@@ -130,14 +130,20 @@ pub fn build(
         let step = progress::begin(What::Packing);
         step.now(if is_android { ".aar" } else { ".xcframework" });
         let packed = if is_android {
-            let uses_network = uses_network(checked, true);
-            for_android(name, made, taken.all, uses_network, folder.path())
+            let uses = Uses::of(checked, target, true);
+            for_android(name, made, taken.all, uses, folder.path())
         } else {
             take_along(&taken.all, &mut folder)?;
             if !taken.all.is_empty() {
                 let note =
                     "The app needs the files in `assets` too: add it to the project as a folder.";
                 content.notes.push(note.to_owned());
+            }
+            for ask in Uses::of(checked, target, true).asks {
+                content.notes.push(format!(
+                    "The `Info.plist` of the app has to say in `{}` why it wants the {}.",
+                    ask.plist[0], ask.service
+                ));
             }
             for_ios(name, made, folder.path())
         };
@@ -179,7 +185,7 @@ fn for_android(
     name: String,
     made: Vec<(Target, PathBuf, Built)>,
     files: Vec<mosaic_bundle::File>,
-    uses_network: bool,
+    uses: Uses,
     out: &Path,
 ) -> Result<Package, mosaic_bundle::Error> {
     let programs = made
@@ -195,7 +201,9 @@ fn for_android(
             .map(|class| (class.name, class.text))
             .collect(),
         files,
-        uses_network,
+        uses_network: uses.network,
+        reads_aloud: uses.voices,
+        asks: uses.asks,
     };
     android_library(&library, &programs, out)
 }

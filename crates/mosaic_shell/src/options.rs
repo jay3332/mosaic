@@ -309,6 +309,9 @@ pub struct Notification {
     pub text: String,
     /// The words on its buttons. More than two or three have no room on most systems. Some servers on Linux show none.
     pub actions: Vec<String>,
+    /// What it is about, in the words of the program, such as `/chats/7`. A click on it that no [`NotificationEvent`](crate::NotificationEvent) can tell
+    /// of comes as [`Notice::Place`](crate::Notice::Place) with this: the program has ended meanwhile, or the system has shown it at its time.
+    pub place: String,
 }
 
 /// What a file dialog is for.

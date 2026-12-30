@@ -300,6 +300,7 @@ fn usual_app(program: &Program) -> App {
         schemes: Vec::new(),
         file_types: Vec::new(),
         once: None,
+        reasons: Vec::new(),
         provides: Vec::new(),
         on_stop: None,
         is_command: false,

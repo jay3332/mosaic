@@ -1,0 +1,47 @@
+//! Short taps that a finger feels, on phones and on the trackpad of a Mac.
+//!
+//! ```mosaic
+//! import std.haptics.{haptics}
+//!
+//! component Rating {
+//!   consume haptics
+//!   state stars = 3
+//!   func choose(n: int) {
+//!     stars = n
+//!     haptics.tap(.selection)
+//!   }
+//!   Row {
+//!     for n in 1..5 key n { Button("$n", on click => choose(n)) }
+//!   }
+//! }
+//! ```
+
+/// What a tap says. How it feels is up to the system: people know its taps from other programs.
+export enum Tap {
+  /// Another value is chosen, by a wheel or a slider for example. Once for each step.
+  case selection
+  /// Something has met something: it has snapped into place, or is at its end.
+  case impact
+  /// It has worked, such as a payment.
+  case success
+  /// It has worked, but somebody should look.
+  case warning
+  /// It hasn't worked.
+  case error
+}
+
+/// Short taps that a finger feels. Nobody is asked for them.
+///
+/// iPhones and phones with Android have them. A Mac has them while a finger is on its trackpad, and browsers on Android after the person has touched the
+/// page once. Everywhere else, and when the person has switched them off, nothing happens, and nothing says so. So never let a tap be the only sign of
+/// something: show it as well.
+export service haptics {
+  /// Gives a tap now, for something that the person does or waits for. Of several at once, only one may be felt.
+  intrinsic func tap(tap: Tap)
+}
+
+/// Haptics for tests: `render Rating() with { haptics: TestHaptics() }`. Nothing is felt, and `taps` has all that was wanted, the last one at the end.
+export service TestHaptics for haptics {
+  state taps: List<Tap> = []
+  func tap(tap: Tap) { taps.push(tap) }
+}

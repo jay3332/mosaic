@@ -1,6 +1,6 @@
 //! A project for Xcode around a finished program. Only Xcode can sign for iPhones and give apps to the store, so it makes the `.ipa`.
 
-use super::{common_info, declaration, document, oldest, sign, type_id};
+use super::{common_info, declaration, document, oldest, reasons_in_languages, sign, type_id};
 use crate::icon::Icon;
 use crate::tree::Tree;
 use crate::xml::{Dict, Plist};
@@ -48,6 +48,9 @@ pub(crate) fn ios_project(
     tree.file("Files/PrivacyInfo.xcprivacy", privacy());
     // An app that collects something, or uses more functions that need a reason, brings its own file with this name.
     for (name, data) in app.read_files()? {
+        tree.file(format!("Files/{name}"), data);
+    }
+    for (name, data) in reasons_in_languages(app) {
         tree.file(format!("Files/{name}"), data);
     }
     let licenses = app.licenses();

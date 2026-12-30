@@ -9,9 +9,9 @@ use mosaic_abi::{EventId, NodeKind, Role};
 use mosaic_base::json::{Json, Reader, write_text};
 
 use super::{
-    Act, Cell, CellKind, Changed, Difference, Differs, Happened, Hello, Instance, Item, Keys,
-    Logged, Look, Lost, Moment, Named, Open, Paint, Pixels, Place, Problem, Question, Refused,
-    STATES, Scrolled, Sent, Spot, Stop, Until, View, WORDS, Wait, Waited, Window,
+    Act, Cell, CellKind, Changed, Difference, Differs, Handed, Happened, Hello, Instance, Item,
+    Keys, Logged, Look, Lost, Moment, Named, Open, Paint, Pixels, Place, Problem, Question,
+    Refused, STATES, Scrolled, Sent, Spot, Stop, Until, View, WORDS, Wait, Waited, Window,
 };
 
 /// The largest number that JSON is sure to keep.
@@ -554,6 +554,28 @@ impl Word for Named {
     }
 }
 
+/// A text by itself, `{"files": ["/tmp/a.txt"]}` or `{"picture": "/tmp/a.png"}`.
+impl Word for Handed {
+    fn write(&self, out: &mut String) {
+        match self {
+            Self::Text(text) => text.write(out),
+            Self::Files(paths) => object(out, |fields| fields.add("files", paths)),
+            Self::Picture(path) => object(out, |fields| fields.add("picture", path)),
+        }
+    }
+
+    fn read(json: &Json) -> Option<Self> {
+        let Json::Obj(fields) = json else {
+            return Word::read(json).map(Self::Text);
+        };
+        Some(match &fields[..] {
+            [(name, paths)] if name == "files" => Self::Files(Word::read(paths)?),
+            [(name, path)] if name == "picture" => Self::Picture(Word::read(path)?),
+            _ => return None,
+        })
+    }
+}
+
 /// The first field says what to do: `{"click": 17, "times": 2}`.
 impl Word for Act {
     fn write(&self, out: &mut String) {
@@ -570,6 +592,7 @@ impl Word for Act {
                 fields.add_some("in", view);
             }
             Self::Press(keys) => fields.add("press", keys),
+            Self::Pad(name) => fields.add("pad", name),
             Self::Drag { view, by } => {
                 fields.add("drag", view);
                 fields.add("by", by);
@@ -577,6 +600,18 @@ impl Word for Act {
             Self::Scroll { view, by } => {
                 fields.add("scroll", view);
                 fields.add("by", by);
+            }
+            Self::Paste { view, what } => {
+                fields.add("paste", what);
+                fields.add_some("in", view);
+            }
+            Self::Drop { view, what } => {
+                fields.add("drop", view);
+                fields.add("what", what);
+            }
+            Self::Select { view, part } => {
+                fields.add("select", part);
+                fields.add_some("in", view);
             }
             Self::Resize(size) => fields.add("resize", size),
             Self::Back => fields.add("back", &true),
@@ -602,6 +637,11 @@ impl Word for Act {
             ("by", by) => <[f32; 2]>::read(by),
             _ => None,
         };
+        let place = || match other {
+            None => Some(None),
+            Some(("in", view)) => Some(Some(Word::read(view)?)),
+            Some(_) => None,
+        };
         let is_alone = other.is_none();
         Some(match name.as_str() {
             "click" => Self::Click {
@@ -616,14 +656,26 @@ impl Word for Act {
             "hover" if is_alone => Self::Hover(Word::read(what)?),
             "focus" if is_alone => Self::Focus(Word::read(what)?),
             "type" => Self::Type {
-                view: match other {
-                    None => None,
-                    Some(("in", view)) => Some(Word::read(view)?),
-                    Some(_) => return None,
-                },
+                view: place()?,
                 text: Word::read(what)?,
             },
+            "paste" => Self::Paste {
+                view: place()?,
+                what: Word::read(what)?,
+            },
+            "drop" => match other? {
+                ("what", handed) => Self::Drop {
+                    view: Word::read(what)?,
+                    what: Word::read(handed)?,
+                },
+                _ => return None,
+            },
+            "select" => Self::Select {
+                view: place()?,
+                part: Word::read(what)?,
+            },
             "press" if is_alone => Self::Press(Word::read(what)?),
+            "pad" if is_alone => Self::Pad(Word::read(what)?),
             "drag" => Self::Drag {
                 view: Word::read(what)?,
                 by: by()?,
