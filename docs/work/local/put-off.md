@@ -1,7 +1,7 @@
 # What can't be worked out waits until the views are updated
 
 Status: working
-Updated: 2026-12-30 04:17 UTC
+Updated: 2026-12-30 04:28 UTC
 Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{text,stops}.rs`, `crates/mosaic_interp/src/runtime`, `crates/mosaic_js`, `crates/mosaic_c`, `crates/mosaic_fuzz/src/machine`, `crates/mosaic_prove/src/states/due.rs`
 
 `items[3]` with two items left, in the same turn in which the view that shows it goes away. This is question 7 of [`for-jay.md`](../for-jay.md), and `put-off.patch` taken up again after [`after-pass.md`](after-pass.md) and [`view-names.md`](view-names.md).
@@ -30,6 +30,7 @@ Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{t
 - Native programs: `mos_has_value` and `mos_put_off` in the runtime (`MOS_INTERFACE` 39), and the C for watches, `async computed`, computed values and contexts that could stop the program.
 - Random programs with an interface have a list in a service whose lines go away with their items (`mosaic_fuzz/src/make/going.rs`). Two of five programs with services have it, and some values in it are divisions by the number of items.
 - Most random programs of the page tests (`order.py`, `order.page.js`) have such a list too, with items and divisions in watches, computed values, arguments and inputs. `order.json` is new. `order.py` now skips programs that are too long before it runs them, so a hundred take four minutes instead of fifteen.
+- Native programs free the message of a stop that is caught. *Try* 52674094446, the first run with sanitizers, found that `input_that_always_stops.mos` leaked it. `panic` now gives its text away (`mos_stop_str`), after what was only needed to make the text has ended.
 - The prover says that it can't tell what happens after a value is put off. Before, it took for granted that the program had stopped.
 
 ## How it was tested
@@ -43,6 +44,21 @@ Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{t
 - Without the rule, random programs differ. Of the first 200 with an interface, 38 have a list that gets shorter, and 14 of them stop with `list.index` in the command without the rule. Of the 100 in `order.json`, 57 have a value that can stop, and 34 change when the rule is taken out of the model. If only arguments, only inputs, or the last start of what is still needed are left out, 11, 6 and 23 change. **Two wrong rules aren't found**: loads that start before watches at the end, and all that is put off starting at once instead of the first alone.
 - The model of `order.py` runs the 46 scenarios before it writes programs.
 - **Not run by anybody yet**: the new `order.page.js`, not even for its syntax, since there is no node here. The new lines of `going.rs` haven't been compiled. A program written by hand with such divisions does what it should in the interpreter.
+
+- **The message that is freed is untested**: neither the C nor the Rust has been compiled. `put_off` in `runtime/tests/turns.c` has a case for it, which checks that no block is left, and the corpus has the program that leaked.
+
+### What a caught stop leaves behind in native programs
+
+A stop is a `longjmp` over the functions that were running. Its message is freed now. What else they held at that moment stays until the program ends: lists, texts and function values that they had made, and an owner of what they had kept. `words.map(f)[i]` leaves the new list each time it is put off, and `items[i]` leaves nothing. It can't be freed from outside: a function may have stored a computed value or a constant just before it stopped, and that is in use, and an owner that was counted leaves no trace.
+
+| Who catches a stop | What happens to what was held |
+| --- | --- |
+| `mos_has_value` (`watch`, `async computed`) | Stays, but for the message |
+| Conditions of refinement types (`MOS_TRY`), styles of a view that goes away, constants that a work needs (`MOS_ATTEMPT_BEGIN`) | The same. They leaked the message too, and no longer do |
+| Works on another thread | All of it is freed when nobody waits for the work any more (`mos_own`), since nobody else knows it. Otherwise the stop ends the program |
+| Tests, `defer`, tasks | They catch nothing: the process ends, a test has one of its own, and no `defer` runs |
+
+So a run with sanitizers can still find leaks below `mos_has_value` in random programs with an interface. The lines of `going.rs` leave nothing: their values are items and divisions of whole numbers, whose messages are on the stack. The programs of `order.json` only run on pages, in no native program.
 
 ### Size of pages
 
@@ -76,6 +92,9 @@ How the rule works together with what others have added. This was only read, but
 - `--quick` can't come to a value that waits for the views: it refuses views, services with a state that is read, and async functions, each with a message.
 - Native programs in WebAssembly can't catch a stop. There, a value that should wait stops the program, with its message, as a condition of a type that stops always did.
 - `mosaic-fuzz run ui --parts page` says nothing when the command was built without the feature `js`, or when no part has that name: it compares nothing with it, and passes.
+- `mosaic build --quick` still leaves the message of a `panic` behind when a condition of a type catches it: `Fun::panic` in `mosaic_low/src/lower/expr.rs` calls `mos_stop`. `mos_stop_str` is there for it.
+- A foreign function that fails in a value that is put off leaves its answer behind (`mos_answer_given`).
+- `run.py` of the runtime compares `turns` in WebAssembly too, if `ziglang` is there. `put_off` can't pass there, since nothing catches a stop.
 - `whole.yml` tests `mosaic_fuzz` without the features `js` and `c`, so no run on GitHub compares random programs with pages or native programs unless it is asked to.
 - `computed_paths` of `mosaic_js` fails with `Maximum call stack size exceeded` in a function that calls itself 8226 times. It does so in the logs of other branches too.
 - Pages say "division by 0" where the interpreter and native programs say "division by zero".
