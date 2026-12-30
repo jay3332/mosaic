@@ -379,6 +379,7 @@ mod tests {
                     "random.",
                     "http.",
                     "wire.",
+                    "tape.",
                     "storage.",
                     "files.",
                     "clipboard.",

@@ -6,6 +6,7 @@
 mod memory;
 mod pictures;
 mod socket;
+mod tape;
 
 use std::any::Any;
 use std::fmt;
@@ -20,6 +21,7 @@ pub use pictures::{
     compare_picture, decode_picture, has_same_picture, picture_from, picture_of_values,
 };
 pub use socket::{SocketCall, SocketNews};
+pub use tape::{Silence, TapeCall, TapeNews, TapeWhat};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -78,6 +80,11 @@ pub trait Platform: Any {
     /// Closes a connection of a socket with the code 1000, or gives up connecting. Its number means nothing any more.
     fn close_socket(&mut self, line: i32) {
         let _ = line;
+    }
+
+    /// Does something with a player or a short sound. What becomes of it is asked for with [`Request::NewsOfTape`].
+    fn tape(&mut self, call: TapeCall) {
+        let _ = call;
     }
 
     /// Changes the title of a window.
@@ -264,6 +271,10 @@ pub enum Request {
     ShowAtPrompt,
     /// Something with a connection of a socket. The answer is [`Answer::Socket`].
     Socket(SocketCall),
+    /// What happens next to the player with this number. The answer is [`Answer::Tape`].
+    NewsOfTape(i32),
+    /// Where this player is. The answer is [`Answer::Place`].
+    PlaceOfTape(i32),
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
     Foreign {
         /// Which one.
@@ -296,6 +307,10 @@ pub enum Answer {
     Text(Option<Str>),
     /// What has happened to a connection.
     Socket(SocketNews),
+    /// What has happened to a player.
+    Tape(TapeNews),
+    /// A place in a recording, in milliseconds.
+    Place(f64),
     /// What a foreign function gave, as for [`Platform::foreign`].
     Foreign(Result<Value, Trap>),
 }

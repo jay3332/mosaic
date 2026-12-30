@@ -9,7 +9,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
     Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, Sharing,
-    SocketCall, StorageProblem, decode_picture, made_picture,
+    Silence, SocketCall, StorageProblem, TapeCall, decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -66,6 +66,9 @@ pub struct Memory {
     watching: Vec<(OperationId, Watched)>,
     /// What was changed while nobody waited.
     unseen: Vec<Watched>,
+    silence: Silence,
+    /// What the program has asked of its players and sounds.
+    pub tapes: Vec<TapeCall>,
 }
 
 /// Answers for one kind of request.
@@ -112,6 +115,8 @@ impl Default for Memory {
             ready: VecDeque::new(),
             watching: Vec::new(),
             unseen: Vec::new(),
+            silence: Silence::default(),
+            tapes: Vec::new(),
         }
     }
 }
@@ -286,6 +291,11 @@ impl Platform for Memory {
                 _ => Sharing::Cancelled,
             }),
             Request::Socket(call) => return no_network(&call),
+            Request::NewsOfTape(line) => {
+                self.silence.wait(id, line);
+                return Ok(());
+            }
+            Request::PlaceOfTape(_) => Answer::Place(0.0),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::ReadInput => Answer::Text(None),
             Request::ShowAtPrompt => Answer::Agreed(false),
@@ -308,10 +318,19 @@ impl Platform for Memory {
     }
 
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
-        self.ready.pop_front()
+        self.ready.pop_front().or_else(|| {
+            let (id, news) = self.silence.next()?;
+            Some((id, Answer::Tape(news)))
+        })
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        self.silence.call(&call);
+        self.tapes.push(call);
     }
 
     fn cancel(&mut self, id: OperationId) {
+        self.silence.cancel(id);
         self.ready.retain(|(other, _)| *other != id);
         self.watching.retain(|(other, _)| *other != id);
     }

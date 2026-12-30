@@ -7,6 +7,7 @@ mod files;
 mod http;
 mod socket;
 mod storage;
+mod tape;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,12 +21,13 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, StorageProblem,
-    decode_picture, picture_from, picture_of_values,
+    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, Silence, StorageProblem,
+    TapeCall, decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
+use mosaic_media::Output;
 use mosaic_scene::{ImageRef, Picture};
 use mosaic_socket::News;
 
@@ -33,6 +35,7 @@ use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
 use self::socket::{Sockets, told};
 use self::storage::Storage;
+use self::tape::Tapes;
 
 /// Something that the front end does for the program.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +61,9 @@ enum Found {
     File(Done),
     Agreed(bool),
     Socket(News),
+    Tape(mosaic_media::News),
+    /// Where a player is, in milliseconds.
+    Place(f64),
     /// Somebody else has changed a file.
     Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
@@ -169,6 +175,10 @@ pub struct System {
     requests: HashMap<OperationId, UnderWay>,
     /// None until the program has one.
     sockets: Option<Sockets>,
+    /// None until something sounds.
+    tapes: Option<Tapes>,
+    /// In place of them if nobody shall hear anything.
+    silence: Option<Silence>,
 }
 
 impl std::fmt::Debug for System {
@@ -192,6 +202,8 @@ pub struct Around {
     pub folder: PathBuf,
     /// Where the paths of its files begin, if not in that folder. For a program of the command line that is where somebody is.
     pub files_in: Option<PathBuf>,
+    /// Nothing is heard, because nobody knows that the program runs. Players go by the clock.
+    pub is_silent: bool,
     /// How many ms ago the time of the runtime began.
     pub ago: f64,
     /// Called on any thread when something has finished.
@@ -265,7 +277,21 @@ impl System {
             watch: Watch::new(),
             requests: HashMap::new(),
             sockets: None,
+            tapes: None,
+            // Tests of `mosaic run` say so, too.
+            silence: (around.is_silent || std::env::var_os("MOSAIC_SILENT").is_some())
+                .then(Silence::default),
         }
+    }
+
+    fn tapes(&mut self) -> &mut Tapes {
+        let tapes = self.tapes.get_or_insert_with(|| {
+            let name = self.agent.split('/').next().unwrap_or_default();
+            let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+            Tapes::new(name, Output::System, to_here, wake)
+        });
+        tapes.know(&self.desk.0.borrow().assets);
+        tapes
     }
 
     fn storage(&mut self) -> &mut Storage {
@@ -415,6 +441,16 @@ impl Platform for System {
                     .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
                 sockets.start(id, call, &self.agent);
             }
+            Request::NewsOfTape(line) => match &mut self.silence {
+                Some(silence) => silence.wait(id, line),
+                None => self.tapes().news(id, line),
+            },
+            Request::PlaceOfTape(line) => {
+                let place = self.tapes.as_ref().map_or(0.0, |tapes| tapes.place(line));
+                // It is an answer like any other, but nobody has to be woken for it: whoever starts something looks for answers next.
+                let _ = self.to_here.send((Some(id), Found::Place(place)));
+                (self.wake)();
+            }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
             // The program that shows them needs no permission.
             Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
@@ -457,15 +493,31 @@ impl Platform for System {
                 Found::Agreed(done) => Answer::Agreed(done),
                 Found::Changed => Answer::Changed,
                 Found::Socket(news) => Answer::Socket(told(news)),
+                Found::Tape(news) => Answer::Tape(tape::told(news)),
+                Found::Place(place) => Answer::Place(place),
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);
             return Some((id, answer));
         }
-        None
+        let (id, news) = self.silence.as_mut()?.next()?;
+        Some((id, Answer::Tape(news)))
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        match &mut self.silence {
+            Some(silence) => {
+                silence.call(&call);
+                (self.wake)();
+            }
+            None => self.tapes().call(call),
+        }
     }
 
     fn cancel(&mut self, id: OperationId) {
+        if let Some(silence) = &mut self.silence {
+            silence.cancel(id);
+        }
         if let Some(under_way) = self.requests.remove(&id) {
             under_way.give_up();
         }
@@ -592,6 +644,7 @@ mod tests {
             utc_offset: |_| 3_600_000.0,
             folder: folder.path().to_owned(),
             files_in: None,
+            is_silent: true,
             ago: 0.0,
             wake: Arc::new(|| {}),
         };

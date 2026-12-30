@@ -4,8 +4,8 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, HttpFailure, OperationId, Platform, Request, Sharing, SocketCall,
-    SocketNews,
+    Answer, FileFailure, HttpFailure, OperationId, Platform, Request, Sharing, Silence, SocketCall,
+    SocketNews, TapeCall,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -26,6 +26,7 @@ pub(super) struct Outside {
     /// What the program wants from the page.
     pub asked: Vec<(String, Json)>,
     answers: VecDeque<(OperationId, Answer)>,
+    silence: Silence,
     stored: HashMap<String, Str>,
     language: String,
     random: u64,
@@ -41,6 +42,7 @@ impl Outside {
             printed: Vec::new(),
             asked: Vec::new(),
             answers: VecDeque::new(),
+            silence: Silence::default(),
             stored: HashMap::new(),
             language: wanted.around.language.clone(),
             random: wanted.seed,
@@ -107,6 +109,11 @@ impl Platform for Outside {
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
             Request::Socket(SocketCall::Open { .. }) => Answer::Socket(SocketNews::Offline),
             Request::Socket(_) => return Ok(()),
+            Request::NewsOfTape(line) => {
+                self.silence.wait(id, line);
+                return Ok(());
+            }
+            Request::PlaceOfTape(_) => Answer::Place(0.0),
             Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))
@@ -119,12 +126,23 @@ impl Platform for Outside {
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
         match &mut self.stage {
             Some(stage) => stage.finished(),
-            None => self.answers.pop_front(),
+            None => self.answers.pop_front().or_else(|| {
+                let (id, news) = self.silence.next()?;
+                Some((id, Answer::Tape(news)))
+            }),
+        }
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        match &mut self.stage {
+            Some(stage) => stage.tape(call),
+            None => self.silence.call(&call),
         }
     }
 
     fn cancel(&mut self, id: OperationId) {
         self.answers.retain(|(other, _)| *other != id);
+        self.silence.cancel(id);
         if let Some(stage) = &mut self.stage {
             stage.cancel(id);
         }

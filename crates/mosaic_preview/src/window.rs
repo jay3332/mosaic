@@ -153,6 +153,7 @@ impl Windows {
                 name: std::env::consts::OS,
                 language,
                 files_in: None,
+                is_silent: false,
                 bell: self.bell.clone(),
             },
             dog,

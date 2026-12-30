@@ -291,6 +291,16 @@ fn answer(answer: &Answer) -> Json {
         ),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Socket(news) => one("socket", socket(news)),
+        Answer::Tape(news) => one(
+            "tape",
+            list([
+                (news.what as u32).into(),
+                news.number.into(),
+                num(news.place),
+                news.text.as_str().into(),
+            ]),
+        ),
+        Answer::Place(place) => one("place", num(*place)),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
 }
@@ -336,6 +346,16 @@ fn read_answer(json: &Json) -> Option<Answer> {
         }),
         "text" => Answer::Text(text(value)),
         "socket" => Answer::Socket(read_socket(value)?),
+        "tape" => match value.as_arr()? {
+            [what, number, place, text] => Answer::Tape(TapeNews {
+                what: *TapeWhat::ALL.get(usize::try_from(what.as_i64()?).ok()?)?,
+                number: number.as_i64()?.try_into().ok()?,
+                place: read_num(place)?,
+                text: string(text)?,
+            }),
+            _ => return None,
+        },
+        "place" => Answer::Place(read_num(value)?),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,
     })

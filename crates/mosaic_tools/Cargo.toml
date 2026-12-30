@@ -38,6 +38,7 @@ mosaic_c = { path = "../mosaic_c" }
 mosaic_js = { path = "../mosaic_js" }
 # Only for the notices of what it is made of.
 mosaic_rt = { path = "../mosaic_rt", default-features = false }
+mosaic_media = { path = "../mosaic_media" }
 mosaic_socket.workspace = true
 mosaic_tui = { path = "../mosaic_tui" }
 # Only for `quick`.

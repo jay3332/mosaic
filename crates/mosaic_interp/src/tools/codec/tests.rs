@@ -149,6 +149,13 @@ fn answers_can_be_read_again() {
         Answer::Socket(SocketNews::Text(text("a"))),
         Answer::Socket(SocketNews::Bytes(vec![0, 200])),
         Answer::Socket(SocketNews::Closed(1001, "a".into())),
+        Answer::Tape(TapeNews {
+            what: TapeWhat::Failed,
+            number: 3,
+            place: 0.5,
+            text: "a".into(),
+        }),
+        Answer::Place(1500.25),
         Answer::Text(None),
         Answer::Text(Some(text("a"))),
         Answer::Foreign(Ok(Value::some(Value::Int(i64::MIN)))),

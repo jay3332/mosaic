@@ -98,6 +98,7 @@ impl Checker<'_> {
         let (given, one, other) = match wanted {
             Wanted::Picture | Wanted::Icon => ("picture", "night.png", "day.png"),
             Wanted::Model => ("model", "chair.glb", "table.glb"),
+            Wanted::Media => ("recording", "rain.mp3", "wind.mp3"),
             Wanted::Text => ("text", "long.md", "short.md"),
             Wanted::Bytes => ("bytes", "long.pdf", "short.pdf"),
             Wanted::Value => ("value", "summer.json", "winter.json"),

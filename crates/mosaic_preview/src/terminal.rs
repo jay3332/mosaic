@@ -145,6 +145,7 @@ impl Terminal {
                 name: "terminal",
                 language,
                 files_in: None,
+                is_silent: false,
                 bell: self.bell.clone(),
             },
             dog,

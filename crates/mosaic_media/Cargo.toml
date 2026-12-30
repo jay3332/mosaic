@@ -19,6 +19,8 @@ mp3 = []
 vorbis = []
 # What the system decodes: AAC, and much more on most of them.
 system = []
+# How long a file is, also of those that only the system decodes. For tools that build programs.
+about = []
 
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
 libc = "0.2"

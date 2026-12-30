@@ -30,6 +30,7 @@ mod locale;
 mod look;
 mod numbers;
 pub(crate) use numbers::quick_math;
+mod media;
 mod services;
 mod sockets;
 pub(crate) mod sorting;
@@ -98,6 +99,7 @@ const TABLES: &[&Table] = &[
     look::TABLE,
     numbers::TABLE,
     services::TABLE,
+    media::TABLE,
     sockets::TABLE,
     test::TABLE,
     text::TABLE,

@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
-use mosaic_interp::platform::{Answer, OperationId, Platform, Request, SocketCall, StorageProblem};
+use mosaic_interp::platform::{
+    Answer, OperationId, Platform, Request, SocketCall, StorageProblem, TapeCall,
+};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
 use mosaic_live::Happened;
@@ -38,6 +40,8 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
             SocketCall::Online => ("waits for", "the network".to_owned()),
         },
+        Request::NewsOfTape(_) => ("waits for", "news of a player".to_owned()),
+        Request::PlaceOfTape(_) => (asked, "where a player is".to_owned()),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
         Request::ReadInput => ("read", "the input".to_owned()),
         Request::ShowAtPrompt => (asked, "an answer below the prompt".to_owned()),
@@ -204,6 +208,19 @@ impl<P: Platform> Platform for Watched<P> {
     fn set_title(&mut self, window: u32, title: &str) {
         self.trace.note("title", || format!("{title:?}"));
         self.inner.set_title(window, title);
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        match &call {
+            TapeCall::Load { address, .. } if !address.is_empty() => {
+                self.trace.note("plays", || format!("{address:?}"));
+            }
+            TapeCall::Begin { address, .. } => {
+                self.trace.note("sounded", || format!("{address:?}"));
+            }
+            _ => {}
+        }
+        self.inner.tape(call);
     }
 
     fn close_socket(&mut self, line: i32) {
