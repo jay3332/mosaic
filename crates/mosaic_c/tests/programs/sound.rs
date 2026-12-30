@@ -88,7 +88,7 @@ tree",
         .filter(|text| text.contains("ms of") || text.contains("isn't there"))
         .collect();
     let wanted = [
-        "0 at 328ms of 1000ms, plays",
+        "0 at 312ms of 1000ms, plays",
         "0 at 400ms of 1000ms, waits",
         "1 at 0ms of 500ms, plays",
         "1 at 500ms of 500ms, waits",

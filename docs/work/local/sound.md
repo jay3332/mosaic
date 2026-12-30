@@ -1,7 +1,7 @@
 # Sound
 
 Status: ready
-Updated: 2026-12-30 15:30 UTC
+Updated: 2026-12-30 19:07 UTC
 Paths: std/core/media.mos, std/ui/player.mos, crates/mosaic_media/src/{about,deck}.rs, crates/mosaic_media/src/record, crates/mosaic_media/tools/pretend.py, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_js/runtime/src/{sound,microphone}.js, crates/mosaic_rt/src/services/{tape,microphone}.rs, crates/mosaic_c/src/whole/sound.rs, crates/mosaic_tools/src/run/system/tape.rs, examples/memos.mos
 
 Sections 15 and 24 of [additions](../../design/additions.md), on `local/sound`.
@@ -85,6 +85,7 @@ The microphone does the same, and the lock screen shows nothing any more.
 6. `hushAtStop` belongs to what needs the page, and names stood twice in `mosaic_tools/src/fonts/letters.rs`.
 7. A link in chapter 15 led nowhere, and the bindings call a type `Player` of a JavaScript library `XPlayer` now, because Mosaic has one. Their test has another example.
 8. The example of `microphone` in the comments of the library said `.ok`, which `Result` doesn't have. No test compiled the examples there. `the_library` in `mosaic_check/tests/documents.rs` does it now with all that are whole programs; most are only parts of one, and those stay unchecked.
+9. A test of a native program showed a place of a recording that was 16 ms too late or not, by how busy the computer was. The window without a screen let time go on before the program had heard that the recording is loaded. It hears that first now: 3040 of 3040 runs show the same place, with up to 120 at once. Before, 257 of 1500 had the other one.
 
 **Tested** on `local/seven-together`: this branch, `local/settings-window`, `local/scene-lines` and the newest common state.
 
