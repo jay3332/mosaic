@@ -1029,6 +1029,11 @@ fn roles_get_what_they_promise() {
     assert_eq!(of("2.5.3", &called("Channel", "CH $n")).len(), 1);
     none(&of("2.5.3", &called("Channel", "Channel $n")));
     none(&of("2.5.3", &called("Channel", "$n")));
+    none(&of("2.5.3", &called("CH", "Ctrl+C: CH $n")));
+    none(&of(
+        "2.5.3",
+        "DateField(label: \"Due\", value: none, on change(day) {})",
+    ));
     // It works as long as somebody holds it, and hears of no click.
     let held = |size: u32| {
         format!(

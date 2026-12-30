@@ -1,7 +1,7 @@
 //! What roles promise to whoever doesn't see the screen: a list has entries and a table rows (1.3.1), a slider has a value (4.1.2), and a button is called what is written on
 //! it (2.5.3). The checker knows the last one only for texts that are always the same.
 
-use mosaic_abi::{PropId, Role};
+use mosaic_abi::{PropId, Role, Tristate};
 use mosaic_scene::{AccessActions, AccessNode, AccessTree, NodeId, Scene, Value};
 
 use super::running::{Seen, place};
@@ -73,8 +73,10 @@ fn other_words(scene: &Scene, item: &AccessNode) -> Option<String> {
         item.role,
         Role::Button | Role::Link | Role::MenuItem | Role::Tab
     );
+    // On what opens something is often what was chosen there.
+    let is_choice = item.expanded != Tristate::Unset || !item.value.is_empty();
     let name = plain(&words(scene, item.node, PropId::Label));
-    if !is_called || name.is_empty() {
+    if !is_called || is_choice || name.is_empty() {
         return None;
     }
     let layers: Vec<NodeId> = scene.open_layers().collect();
@@ -93,10 +95,17 @@ fn other_words(scene: &Scene, item: &AccessNode) -> Option<String> {
         .filter(|text| text.chars().filter(|c| c.is_alphabetic()).count() >= 2);
     let texts: Vec<String> = texts.collect();
     let length: usize = texts.iter().map(|text| text.chars().count()).sum();
-    if length > LONGEST || texts.iter().any(|text| name.contains(&plain(text))) {
+    let is_in = |text: &String| {
+        let text = plain(text);
+        name.contains(&text) || text.contains(&name)
+    };
+    if length > LONGEST || texts.iter().any(is_in) {
         return None;
     }
-    texts.into_iter().next()
+    // What stands beside a field is its name, and on it is what was chosen.
+    let mut all = inside(scene, scene.root(), &[]).into_iter();
+    let is_beside = all.any(|node| scene.is_placed(node) && plain(&text(scene, node)) == name);
+    texts.into_iter().next().filter(|_| !is_beside)
 }
 
 /// The words alone, without what is between them.
