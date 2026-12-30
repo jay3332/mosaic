@@ -159,6 +159,8 @@ component NowPanel {
   // Also when it is a group above that rests
   computed is_running = config.tree.is_running(monitor.id)
   computed status = if is_running { record.status } else { none }
+  /// For the word in large letters. On a phone with large text there is none.
+  computed has_room = self.width >= font.number.size * 9
 
   Panel(width: .fill) {
     let bar = Column(width: .fill, gap: space.sm) {
@@ -169,16 +171,16 @@ component NowPanel {
       Row(
         height: font.number.line + 16px,
         min_width: 140px,
-        pad_x: space.xl,
+        pad_x: if has_room { space.xl } else { space.md },
         justify: .center,
         radius: radius.full,
         background: status_color(status),
         color: on_status_color(status),
-        font: font.number,
+        font: if has_room { font.number } else { font.heading },
         live: .polite,
         animate: motion.quick,
       ) {
-        Text(if is_running { texts.status_name(status) } else { texts.paused }, overflow: .clip)
+        Text(if is_running { texts.status_name(status) } else { texts.paused }, overflow: .ellipsis)
       }
     if self.width >= 560px {
       Row(gap: space.xl, width: .fill) {

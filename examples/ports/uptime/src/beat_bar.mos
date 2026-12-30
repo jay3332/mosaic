@@ -48,7 +48,11 @@ export component BeatBar {
   /// What stands below. Without room for five beats it is nothing.
   property times: BarTimes = .hidden
   consume wall
+  /// The place that was marked last. It stays when the pointer goes on to the note.
   state marked: int? = none
+  state is_over = false
+  /// Keys have marked it.
+  state is_by_key = false
 
   computed places = max((self.width / size_of.step).floor(), 1)
   computed shown: List<Beat> = beats.slice(max(beats.count - places, 0))
@@ -59,6 +63,7 @@ export component BeatBar {
   /// What is left of the width. In a list all bars end at the same place.
   computed blank = (self.width - size_of.step * places) / if size_of is .small { 1.0 } else { 2.0 }
   computed blank_after = self.width - size_of.step * places - blank
+  computed shown_mark: int? = if is_over || is_by_key { marked } else { none }
   computed newest: float = beats.last?.at.ms ?? 0.0
 
   Column(width: .fill, gap: if size_of is .big { space.xs } else { space.xxs }) {
@@ -67,14 +72,17 @@ export component BeatBar {
       height: size_of.height * 1.5,
       role: .image,
       label: texts.beats_text(beats),
-      value_text: marked_beat().map(b => tell(b)) ?? "",
+      value_text: beat_at(shown_mark).map(b => tell(b)) ?? "",
       focusable: size_of is .big,
       radius: radius.sm,
-      cursor: if marked_beat() == none { .auto } else { .pointer },
-      on pointer_move(p) => marked = index_at(p.position.x),
-      on hover(inside) => if !inside { marked = none },
-      on focus => if marked == none && !shown.is_empty { marked = empty },
-      on blur => marked = none,
+      cursor: if beat_at(marked) == none { .auto } else { .pointer },
+      on pointer_move(p) {
+        marked = index_at(p.position.x)
+        is_by_key = false
+      },
+      on hover(inside) => is_over = inside,
+      on focus => if !is_over && !shown.is_empty { mark(empty) },
+      on blur => is_by_key = false,
       on key(k) => turn(k),
     ) {
       // A new one pushes the others along
@@ -86,12 +94,15 @@ export component BeatBar {
           pad_end: max(blank_after, 0px),
           enter: Transition(offset_x: size_of.step, motion: motion.enter),
         ) {
-          BeatMarks(statuses, size_of: size_of, marked: marked, width: .fill, height: .fill)
+          BeatMarks(statuses, size_of: size_of, marked: shown_mark, width: .fill, height: .fill)
         }
       }
-      if let i = marked, let beat = marked_beat() {
-        Box(offset_x: blank + size_of.step * i, width: size_of.step, height: .fill, hidden: true) {
-          BeatNote(beat)
+      if let i = marked, let beat = beat_at(marked) {
+        let x = blank + size_of.step * i
+        Box(offset_x: x, width: size_of.step, height: .fill, hidden: true) {
+          // It is as wide as the bar, so the pointer is still in this box when it goes to the next beat, and the note stays.
+          Box(offset_x: -x, width: self.width, height: .fill)
+          BeatNote(beat, is_by_key: is_by_key)
         }
       }
     }
@@ -112,7 +123,11 @@ export component BeatBar {
     }
   }
 
-  func marked_beat() -> Beat? = if let i = marked { shown.get(i - empty) } else { none }
+  func beat_at(place: int?) -> Beat? = if let i = place { shown.get(i - empty) } else { none }
+  func mark(place: int) {
+    marked = place
+    is_by_key = true
+  }
   func index_at(x: px) -> int? {
     let i = ((x - blank) / size_of.step).floor()
     return if i >= empty && i < places { i } else { none }
@@ -121,17 +136,17 @@ export component BeatBar {
   func turn(k: Key) -> bool {
     if shown.is_empty { return false }
     let last = places - 1
-    let now = marked ?? last
+    let now = shown_mark ?? last
     if k.is(.left) {
-      marked = max(now - 1, empty)
+      mark(max(now - 1, empty))
     } else if k.is(.right) {
-      marked = min(now + 1, last)
+      mark(min(now + 1, last))
     } else if k.is(.home) {
-      marked = empty
+      mark(empty)
     } else if k.is(.end) {
-      marked = last
-    } else if k.is(.escape) && marked != none {
-      marked = none
+      mark(last)
+    } else if k.is(.escape) && is_by_key {
+      is_by_key = false
     } else {
       return false
     }
@@ -145,32 +160,44 @@ export component BeatBar {
 /// What a beat said, above it.
 component BeatNote {
   property beat: Beat
+  /// Then it is there without the pointer.
+  property is_by_key: bool
+  if is_by_key {
+    Layer(use NotePlace) { BeatWords(beat) }
+  } else {
+    // Like a `Tooltip`: the pointer can go onto it, and Escape closes it.
+    Layer(use NotePlace, hover_only: true) { BeatWords(beat) }
+  }
+}
+
+template NotePlace for Layer {
+  set anchor = .above_center
+  set gap = space.xs
+  set hidden = true
+  set max_width = 300px
+  set enter = Transition(opacity: 0%, motion: motion.quick)
+}
+
+component BeatWords {
+  property beat: Beat
   consume wall
-  Layer(
-    anchor: .above_center,
-    gap: space.xs,
-    hidden: true,
-    max_width: 300px,
-    enter: Transition(opacity: 0%, motion: motion.quick),
+  Column(
+    pad_x: space.md,
+    pad_y: space.sm,
+    gap: space.xxs,
+    radius: radius.md,
+    background: color.surface_raised,
+    border: color.line,
+    shadow: shadow.lg,
+    font: font.caption,
+    color: color.text,
   ) {
-    Column(
-      pad_x: space.md,
-      pad_y: space.sm,
-      gap: space.xxs,
-      radius: radius.md,
-      background: color.surface_raised,
-      border: color.line,
-      shadow: shadow.lg,
-      font: font.caption,
-      color: color.text,
-    ) {
-      Row(gap: space.xs) {
-        Box(size: 8px, radius: radius.full, background: status_color(beat.status))
-        Text(texts.status_name(beat.status), font: font.caption.semibold)
-      }
-      Text(wall.text(beat.at), font: font.caption.numeric, color: color.text_muted)
-      if beat.message != "" { Text(beat.message, max_lines: 4, overflow: .ellipsis) }
+    Row(gap: space.xs) {
+      Box(size: 8px, radius: radius.full, background: status_color(beat.status))
+      Text(texts.status_name(beat.status), font: font.caption.semibold)
     }
+    Text(wall.text(beat.at), font: font.caption.numeric, color: color.text_muted)
+    if beat.message != "" { Text(beat.message, max_lines: 4, overflow: .ellipsis) }
   }
 }
 
@@ -178,4 +205,17 @@ test "a bar is described in words" {
   expect texts.beats_text([]) == "Heartbeat history: No data"
   let beats = [Beat(.up, at: Instant(0.0)), Beat(.down, at: Instant(1.0)), Beat(.pending, at: Instant(2.0))]
   expect texts.beats_text(beats) == "Heartbeat history: 3 checks, 1 up, 1 down"
+}
+
+test "the pointer and the arrow keys go from beat to beat" {
+  let beats = [Beat(.up, at: Instant(0.0)), Beat(.down, at: Instant(60000.0), message: "gone")]
+  let view = render BeatBar(beats, size_of: .big) with { clock: TestClock(at: Instant(120000.0)) } at (400px, 100px)
+  let bar = view.find(.image)
+  expect bar.value == ""
+  view.press(.tab)
+  expect bar.value.starts_with("Up")
+  view.press(.right)
+  expect bar.value.starts_with("Down") && bar.value.ends_with("gone")
+  view.press(.escape)
+  expect bar.value == ""
 }
