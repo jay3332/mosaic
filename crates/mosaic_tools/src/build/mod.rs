@@ -254,6 +254,13 @@ fn build_here(path: &Path, options: &Options) -> Result<Ended, Failure> {
             ));
         }
     }
+    // Before the work, which takes long for some of them.
+    for target in &targets {
+        let found = mosaic_check::missing_calls(&checked.program, target);
+        if !found.is_empty() {
+            return Ok(wrong(workspace, found));
+        }
+    }
     let mut made = Vec::new();
     progress::plan(&targets);
     for target in &targets {

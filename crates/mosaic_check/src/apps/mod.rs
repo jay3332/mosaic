@@ -32,6 +32,7 @@ use crate::index::DefinitionId;
 pub use exports::{Exports, exports};
 pub(crate) use later::plain_use;
 pub(crate) use links::Link;
+pub use reach::missing_calls;
 pub use reasons::reasons;
 pub(crate) use router::ROUTER;
 pub(crate) use routes::Address;

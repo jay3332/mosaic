@@ -555,6 +555,32 @@ fn says_what_it_leaves_out() {
 }
 
 #[test]
+fn says_which_calls_a_target_does_not_have() {
+    let app = "extern c \"beep.h\" {\n  func beep()\n}\ncomponent Hello {\n  consume system\n  Button(\"Beep\", on click => beep())\n}\napp Small {\n  window Main { Hello() }\n}\n";
+    let folder = Folder::package(app);
+    let build = || folder.run(&["build", "-t", "web"]);
+    let ran = build();
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let told = format!("{}{}", ran.out, ran.err);
+    for part in [
+        "extern.target",
+        "the app calls `beep`, which is written in C and can't run on `web`",
+        "src/main.mos:6:",
+        "until it has `targets`",
+    ] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
+    assert!(!folder.path().join("dist/web").exists());
+    let asks = "if system.platform() != \"web\" { beep() }";
+    folder.write(
+        "src/main.mos",
+        app.replace("=> beep()", &format!("=> {asks}")),
+    );
+    let ran = build();
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+}
+
+#[test]
 fn says_what_takes_the_space_in_a_page() {
     let folder = Folder::package(APP);
     let ran = folder.run(&["build", "-t", "web", "--explain-size", "--json"]);

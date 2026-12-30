@@ -68,7 +68,7 @@ include = ["vendor/zlib"]
 sources = ["vendor/zlib/crc32.c"]
 ```
 
-Without `sources`, the library of the system is used. C works everywhere except in a browser.
+Without `sources`, the library of the system is used. C works everywhere except in a browser. If your program calls it there, `mosaic build` says so: name the `targets` of your app without `web`, or ask `system.platform()` before the call.
 
 For Rust it is the same with `extern rust "image" version "0.25"`, and Mosaic builds the package for you.
 

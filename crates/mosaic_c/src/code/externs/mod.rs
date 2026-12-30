@@ -176,6 +176,12 @@ impl<'p> Fun<'_, 'p> {
             "rust" => ("Rust", self.cx.fits_packed(library, index)),
             "js" => ("JavaScript", self.cx.fits_packed(library, index)),
             other => {
+                let other = match other {
+                    "swift" => "Swift",
+                    "kotlin" => "Kotlin",
+                    "wasm" => "WebAssembly",
+                    other => other,
+                };
                 self.problem(e.span, format!("`{name}` is a {other} function of {:?}. Programs in C can call C, Rust and JavaScript", of.source));
                 return false;
             }

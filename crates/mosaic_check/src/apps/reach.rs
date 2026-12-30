@@ -56,24 +56,8 @@ impl Checker<'_> {
 
     fn not_there(&self, target: Symbol, span: Span, missing: &Missing) -> Option<Diagnostic> {
         Some(match missing.what {
-            What::Extern(func, lang) => {
-                let of = &self.program.funcs[func];
-                Diagnostic::error(
-                    "extern.target",
-                    span,
-                    format!(
-                        "the app calls `{}`, which is written in {} and can't run on `{target}`",
-                        of.name,
-                        lang.name()
-                    ),
-                )
-                .label(missing.at, "called here")
-                .note(format!(
-                    "{} runs on {}; call something else when `system.platform()` is `\"{target}\"`",
-                    lang.name(),
-                    list_of_names(lang.targets().iter()),
-                ))
-            }
+            What::Extern(func, lang) => calls_elsewhere(&self.program, target, span, func, lang)
+                .label(missing.at, "called here"),
             What::Platform(comp) => {
                 let of = &self.program.comps[comp];
                 Diagnostic::warning(
@@ -90,6 +74,44 @@ impl Checker<'_> {
             What::Asks(_) => return None,
         })
     }
+}
+
+/// That the app calls a function in a language that a target doesn't have.
+fn calls_elsewhere(
+    program: &Program,
+    target: Symbol,
+    span: Span,
+    func: FuncId,
+    lang: Lang,
+) -> Diagnostic {
+    let message = format!(
+        "the app calls `{}`, which is written in {} and can't run on `{target}`",
+        program.funcs[func].name,
+        lang.name()
+    );
+    Diagnostic::error("extern.target", span, message).note(format!(
+        "{} runs on {}; call something else when `system.platform()` is `\"{target}\"`",
+        lang.name(),
+        list_of_names(lang.targets().iter()),
+    ))
+}
+
+/// What an app that is built for a target calls there and can't. For a target that it names, the checker has said it.
+pub fn missing_calls(program: &Program, target: &str) -> Vec<Diagnostic> {
+    if program.externs.is_empty() {
+        return Vec::new();
+    }
+    let target = Symbol::new(target);
+    let missing = Reach::of(program, target).into_iter();
+    let found = missing.filter_map(|missing| match missing.what {
+        What::Extern(func, lang) => Some(
+            calls_elsewhere(program, target, missing.at, func, lang).note(format!(
+                "an app is built for everything until it has `targets`, so name them if it isn't for `{target}`"
+            )),
+        ),
+        _ => None,
+    });
+    found.collect()
 }
 
 /// Follows everything that can run on one target.
