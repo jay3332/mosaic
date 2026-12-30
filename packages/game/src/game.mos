@@ -120,7 +120,7 @@ export component Game<W: Playable> {
   /// Which keys do what. Players can change them, if this is a state.
   property keys: Map<W.Action, List<Trigger>> = [:]
   /// What else is held now. It is asked before the steps of each picture: `held_on` of `game.pads` says it for a gamepad.
-  property held: (() -> List<W.Action>)? = none
+  property held: (async () -> List<W.Action>)? = none
   /// Buttons for fingers, from start to end. They appear with the first touch, or if nothing can hover.
   property buttons: List<TouchButton<W.Action>> = []
   /// How many steps there are in a second.
@@ -158,20 +158,20 @@ export component Game<W: Playable> {
   mount {
     while true {
       await until(() => !paused)
-      pass(await clock.frame())
+      await pass(await clock.frame())
     }
   }
   watch paused { hands.let_go_all() }
   watch replay { used = 0 }
 
   /// Makes the steps for this time.
-  func pass(time: Duration) {
+  async func pass(time: Duration) {
     if paused { return }
     let due = ((owed + time) / length).floor()
     // What is less than a step stays, so that no time is lost while everything is quick enough.
     owed = owed + time - length * float(due)
     if due < 1 { return }
-    if replay == none, let ask = held { hands.follow(ask()) }
+    if replay == none, let ask = held { hands.follow(await ask()) }
     var now = world
     var made: List<Input<W.Action>> = []
     let count = min(due, most_steps)

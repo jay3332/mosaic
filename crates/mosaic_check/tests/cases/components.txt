@@ -1743,3 +1743,58 @@ import std.ui.{Button}
 >> view.statement 15:34 `return`: every view in a block is shown, so there is nothing to return
 >> syntax.block_value 16:10 `{`: a block is not a value here
 >>   note: braces with views are for what takes a `View`
+
+## fixes that replace a member replace all of it
+theme Dense {
+  look { dark = false }
+  color { surface = #ffffff }
+  control { small = 12px }
+}
+enum Look { case plain; const tiny: px = 10px; const pale: Color = #999999 }
+component Page {
+  Column {
+    Button("a", height: control.small, on click => print("a"))
+    Button("b", height: Look.tiny, on click => print("b"))
+    Box(width: control.small, height: control.small, label: "c", on click => print("c"))
+    Text("d", color: color.surface, background: raw #ffffff)
+    Text("e", color: Look.pale, background: raw #ffffff)
+    Text("f", color: .white, background: raw #ffffff)
+  }
+}
+app Hello { theme = Dense; window Main() { Page() } }
+>> access.small_target 9:33 `small`: `Button` is only 12px high, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 9:25 `control.small` -> `24px`
+>> access.small_target 10:30 `tiny`: `Button` is only 10px high, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 10:25 `Look.tiny` -> `24px`
+>> warning access.small_view 11:24 `small`: this is only 12px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 11:16 `control.small` -> `24px`, 11:39 `control.small` -> `24px`
+>> warning access.contrast 12:28 `surface`: this text can't be read well: its contrast is 1, and it needs 4.5
+>>   12:53 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 12:22 `color.surface` -> `raw #767676`
+>> warning access.contrast 13:27 `pale`: this text can't be read well: its contrast is 2.84, and it needs 4.5
+>>   13:49 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 13:22 `Look.pale` -> `raw #767676`
+>> warning access.contrast 14:23 `white`: this text can't be read well: its contrast is 1, and it needs 4.5
+>>   14:46 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 14:22 `.white` -> `raw #767676`
+
+## the same for the background of a text
+theme Mine {
+  look { dark = false }
+  color { accent = #003366; on_accent = #ffffff; tint = color.accent.lighter(60%) }
+}
+component Page { Text("Hello", color: color.on_accent, background: color.tint) }
+app Hello { theme = Mine; window Main() { Page() } }
+>> theme.contrast 5:74 `tint`: `color.on_accent` can't be read well on this color in `Mine`: the contrast is 1.24, and it needs 4.5
+>>   note: the nearest color with the same hue and enough contrast is `#6b7887`
+>>   fix (likely): use `#6b7887` in every theme: 5:68 `color.tint` -> `raw #6b7887`
+
+## the same for a size
+enum Sizes { case plain; const own: Extent = .hug }
+component Own { Column(width: Sizes.own) { Box(width: self.width / 2, height: 20px) } }
+>> layout.cyclic 2:55 `self.width`: `self.width` is only known if the width of `Own` doesn't depend on what it shows
+>>   2:37 `own`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 2:31 `Sizes.own` -> `.fill`

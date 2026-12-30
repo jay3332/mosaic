@@ -74,6 +74,29 @@ const NOT_FOUND: Status = -25300;
 const NO_DEFAULT_KEYCHAIN: Status = -25307;
 const INTERACTION_NOT_ALLOWED: Status = -25308;
 
+/// What is kept for an empty text. Empty data has no address, and for the keychain in a file that means that the data doesn't change: it says
+/// that all went well, and the old secret is still there. This byte is in no text in UTF-8.
+///
+/// <https://developer.apple.com/documentation/security/seckeychainitemmodifycontent(_:_:_:_:)>: "Pass `NULL` if you do not need to modify the data."
+const EMPTY: &[u8] = &[0xff];
+
+fn kept(text: &str) -> &[u8] {
+    match text {
+        "" => EMPTY,
+        text => text.as_bytes(),
+    }
+}
+
+fn read(kept: Vec<u8>) -> Told {
+    if kept == EMPTY {
+        return Told::Text(String::new());
+    }
+    match String::from_utf8(kept) {
+        Ok(text) => Told::Text(text),
+        Err(_) => Told::Failed("the secret is no text".to_owned()),
+    }
+}
+
 /// Something of Core Foundation that belongs to us.
 struct Own(Ref);
 
@@ -187,17 +210,14 @@ impl Place {
             (status, Own(found))
         };
         match status {
-            DONE => match String::from_utf8(found.bytes()) {
-                Ok(text) => Told::Text(text),
-                Err(_) => Told::Failed("the secret is no text".to_owned()),
-            },
+            DONE => read(found.bytes()),
             NOT_FOUND => Told::Nothing,
             status => problem(status),
         }
     }
 
     fn set(&self, name: &str, text: &str) -> Told {
-        let data = Own::data(text.as_bytes());
+        let data = Own::data(kept(text));
         // Twice, because the same program may run a second time and do the same.
         for _ in 0..2 {
             match self.update(name, &data) {
@@ -271,6 +291,15 @@ fn problem(status: Status) -> Told {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_text_is_kept_as_nothing() {
+        for text in ["", "a", "ü"] {
+            assert!(!kept(text).is_empty());
+            assert!(read(kept(text).to_vec()) == Told::Text(text.into()));
+        }
+        assert!(matches!(read(vec![0xff, 0xff]), Told::Failed(_)));
+    }
 
     #[test]
     fn problems_are_told_apart() {

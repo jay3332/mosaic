@@ -3,7 +3,7 @@
 import std.gamepad.{Pad, PadButton, PadPress, gamepad}
 import std.num.{float2}
 import std.test.{Rumble, TestClock, TestGamepad}
-import std.ui.{Button}
+import std.ui.{Button, Slider, TextField}
 
 /// Shows who is there and what is pressed.
 component Lobby {
@@ -195,6 +195,32 @@ test "a gamepad goes from view to view and presses" {
   expect view.find(.button, "Rice").focused
 }
 
+component Form {
+  consume gamepad
+  state volume = 5.0
+  mount { await gamepad.as_keys() }
+  Column {
+    Button("First", on click {})
+    Slider("Volume", value: volume, low: 0, high: 10, on change(v) => volume = v)
+    Button("Last", on click {})
+  }
+}
+
+test "the shoulder buttons lead past what uses the arrows" {
+  let pad = TestGamepad()
+  let view = render Form() with { gamepad: pad }
+  pad.press(.down)
+  pad.press(.down)
+  expect view.find(.slider, "Volume").focused
+  pad.press(.down)
+  expect view.find(.slider, "Volume").focused
+  pad.press(.right_shoulder)
+  expect view.find(.button, "Last").focused
+  pad.press(.left_shoulder)
+  pad.press(.left_shoulder)
+  expect view.find(.button, "First").focused
+}
+
 test "east closes what is in front, and goes back" {
   let pad = TestGamepad()
   let view = render Shop(has_menu: true) with { gamepad: pad }
@@ -212,4 +238,37 @@ test "every kind has its signs" {
   expect signs(.east) == "B ○ A B"
   expect signs(.menu) == "Menu Options + Menu"
   expect signs(.up) == "↑ ↑ ↑ ↑"
+}
+
+component Page {
+  consume gamepad
+  state name = "Kim"
+  mount { await gamepad.as_keys() }
+  Scroll(height: 200px) {
+    Column {
+      TextField("Name", value: name, on change(v) => name = v)
+      for food in ["Bread", "Rice"] {
+        Column(height: 150px) { Button(food, on click {}) }
+      }
+      Box(height: 300px)
+    }
+  }
+}
+
+test "an arrow leaves a field, and scrolls only if nothing is there" {
+  let clock = TestClock()
+  let pad = TestGamepad(sleep: clock.sleep)
+  let view = render Page() with { gamepad: pad, clock }
+  pad.press(.down)
+  expect view.find(.text_field, "Name").focused
+  pad.press(.down)
+  expect view.find(.button, "Bread").focused
+  pad.press(.down)
+  expect view.find(.button, "Rice").focused
+  clock.advance(1s)
+  let before = view.find(.button, "Rice").bounds.y
+  pad.press(.down)
+  clock.advance(1s)
+  expect view.find(.button, "Rice").focused
+  expect view.find(.button, "Rice").bounds.y < before
 }

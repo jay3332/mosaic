@@ -50,6 +50,7 @@ In words: under the theme $T$, a token has the value of its nearest definition, 
 - A replaced token keeps its type: the new value must fit.
 - A token that is not in `Plain` has a value in every theme: where neither the theme $T$ nor one that it extends defines it, that of the theme that adds the token, evaluated under $T$. So libraries can have tokens. In two cases that is most likely a mistake, and an error, if the project itself adds the token: when a theme of the project has no value for it, and when the `app` sets no `theme`.
 - The themes that the program uses are the light and the dark one of the app, every theme whose name stands in an expression, and the `dark` and `light` forms of all these if the program uses them.
+- A theme is one of tests if only tests, `explore`s and what these alone use name it, and the `app` doesn't set it. In a package without an `app`, everything that the package exports counts as used by the program. A theme of tests is checked together with what these tests and `explore`s show, and says nothing about other code.
 
 #error-rule("theme.cycle")[A token needs its own value, in a theme that the program uses.]
 #error-rule("theme.missing_token")[Code uses a token that a theme of the project adds, and a theme of the project that the program uses has no value for it, or the `app` sets no `theme`.]
@@ -137,7 +138,7 @@ The nearest theme that has a `use` for $C$ counts, and the others, further up, a
 
 == Contrast <style-contrast>
 
-A theme that the program uses must have readable colors. The following pairs of tokens are checked, if the theme or one that it extends has a value for both. The name of a group is left out where it is `color`:
+A theme that the program uses must have readable colors. In a theme of tests, only the colors that these tests show must be. The following pairs of tokens are checked, if the theme or one that it extends has a value for both. The name of a group is left out where it is `color`:
 
 #table(
   columns: (1fr, 1fr, auto),

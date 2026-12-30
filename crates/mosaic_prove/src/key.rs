@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use mosaic_abi::TEXT_SIZES;
 use mosaic_base::Idx;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
@@ -146,6 +147,9 @@ impl<'p> Uses<'p> {
         if let Some(app) = &program.app {
             for theme in [app.theme, app.dark_theme] {
                 self.say(format_args!("may use {}", program.themes[theme].name));
+            }
+            if app.follows_text_size {
+                self.say(format_args!("text in {TEXT_SIZES:?}"));
             }
         }
         let is_used = |name: &str| {

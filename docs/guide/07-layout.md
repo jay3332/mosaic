@@ -113,6 +113,25 @@ export component App {
 
 `fill: true` alone makes nothing narrower than its longest word, so a long name or address can push the rest out of the row. With `min_width: 0px` it gets narrower, and the word breaks.
 
+Without `fill: true`, everything in the row gives away some of its width. Then the words of a `Button`, `Badge`, `Switch`, `Checkbox`, `RadioGroup`, `MenuButton` or `Link` wrap as well, because of a long text beside them. `min_width: .hug` keeps them in one line:
+
+```mosaic
+export component App {
+  Column(pad: space.lg, gap: space.md, width: 300px) {
+    Row(gap: space.md) {
+      Text("The Strange Case of Dr Jekyll and Mr Hyde")
+      Button(on click {}) { "Give it back" }
+    }
+    Row(gap: space.md) {
+      Text("The Strange Case of Dr Jekyll and Mr Hyde")
+      Button(min_width: .hug, on click {}) { "Give it back" }
+    }
+  }
+}
+```
+
+In the first row the button has two lines, and in the second one only the title has more. If both don't fit in a narrow window, use a `Flow` in place of the `Row`.
+
 If something doesn't fit at all, it sticks out at the end. It is never cut silently, and `mosaic tree` tells you about it.
 
 ## In cells

@@ -1,4 +1,4 @@
-//! The menu every program has, whose keys work in all windows, and those that a program has besides.
+//! The menus every program has, whose keys work in all windows, and those that a program has besides.
 
 use std::cell::RefCell;
 
@@ -9,6 +9,20 @@ use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSMenu, NSMenu
 use objc2_foundation::{MainThreadMarker, NSProcessInfo, NSString};
 
 use crate::{MenuEntry, MenuItem, MenuKeys};
+
+/// What is done in fields, in the order of the menu, each with what does it and its letter. A line is after the second and the last but one. A capital
+/// letter wants Shift. The system adds dictation and emoji below.
+const EDITING: [(&str, &str, char); 6] = [
+    ("Undo", "undo:", 'z'),
+    ("Redo", "redo:", 'Z'),
+    ("Cut", "cut:", 'x'),
+    ("Copy", "copy:", 'c'),
+    ("Paste", "paste:", 'v'),
+    ("Select All", "selectAll:", 'a'),
+];
+
+/// The title of the menu for editing. A program that calls one of its own so gets [`EDITING`] at the beginning of it.
+const EDIT: &str = "Edit";
 
 /// What belongs to the program.
 #[derive(Default)]
@@ -35,9 +49,6 @@ pub(super) fn has_keys(event: &NSEvent) -> bool {
         return false;
     }
     OWN.with_borrow(|own| {
-        if own.keys.is_empty() {
-            return false;
-        }
         // SAFETY: plain queries of an event that is one of a key.
         let (text, held) = unsafe { (event.charactersIgnoringModifiers(), event.modifierFlags()) };
         let text = text.map_or(String::new(), |text| text.to_string().to_lowercase());
@@ -45,7 +56,46 @@ pub(super) fn has_keys(event: &NSEvent) -> bool {
             *key == text && flags.0 == held.0 & HELD
         };
         own.keys.iter().any(is_it)
+            || EDITING
+                .iter()
+                .map(|(.., letter)| keys_of(*letter))
+                .any(|one| is_it(&one))
     })
+}
+
+/// The keys of a part of [`EDITING`].
+fn keys_of(letter: char) -> (String, NSEventModifierFlags) {
+    let shift = match letter.is_uppercase() {
+        true => NSEventModifierFlags::NSEventModifierFlagShift.0,
+        false => 0,
+    };
+    let command = NSEventModifierFlags::NSEventModifierFlagCommand.0;
+    let key = letter.to_lowercase().to_string();
+    (key, NSEventModifierFlags(command | shift))
+}
+
+/// The items of [`EDITING`], with lines, but for those whose keys the program has given to something of its own.
+fn editing(
+    mtm: MainThreadMarker,
+    taken: &[(String, NSEventModifierFlags)],
+) -> Vec<Retained<NSMenuItem>> {
+    let mut items = Vec::new();
+    let mut has_line = true;
+    for (title, action, letter) in EDITING {
+        if matches!(title, "Cut" | "Select All") && !has_line {
+            items.push(NSMenuItem::separatorItem(mtm));
+            has_line = true;
+        }
+        let (key, flags) = keys_of(letter);
+        if taken.iter().any(|(k, f)| (k, f.0) == (&key, flags.0)) {
+            continue;
+        }
+        let one = item(mtm, title, Some(Sel::register(action)), &key);
+        one.setKeyEquivalentModifierMask(flags);
+        items.push(one);
+        has_line = false;
+    }
+    items
 }
 
 /// Puts the program's menus in the place of those from before.
@@ -64,7 +114,7 @@ pub(super) fn set(mtm: MainThreadMarker, app: &NSApplication, entries: &[MenuEnt
     };
     let mut own = Own::default();
     // The menus that are open in the list, each with what is in front of its next entry.
-    let mut open = vec![(bar, 1)];
+    let mut open = vec![(bar.clone(), 1)];
     let add =
         |own: &mut Own, menu: &Retained<NSMenu>, at: &mut isize, item: Retained<NSMenuItem>| {
             // SAFETY: the place is one of the menu: it counts what was put there.
@@ -113,6 +163,35 @@ pub(super) fn set(mtm: MainThreadMarker, app: &NSApplication, entries: &[MenuEnt
                 );
             }
         }
+    }
+    // Below its own Edit menu if it has one, and in one after File otherwise.
+    let is_outer = |menu: &Retained<NSMenu>| std::ptr::eq(&**menu, &*bar);
+    let edit = own.items.iter().find_map(|(menu, holder)| {
+        // SAFETY: plain queries.
+        let inner = unsafe { holder.submenu() }.filter(|_| is_outer(menu))?;
+        (unsafe { inner.title() }.to_string() == EDIT).then_some(inner)
+    });
+    let items = editing(mtm, &own.keys);
+    let (edit, mut at) = match edit {
+        Some(edit) => (edit, 0),
+        None => {
+            let edit = menu(mtm, EDIT);
+            let holder = item(mtm, EDIT, None, "");
+            holder.setSubmenu(Some(&edit));
+            // SAFETY: plain queries.
+            let first = unsafe { bar.itemAtIndex(1).and_then(|item| item.submenu()) };
+            let is_file = first.is_some_and(|menu| unsafe { menu.title() }.to_string() == "File");
+            add(&mut own, &bar, &mut (1 + isize::from(is_file)), holder);
+            (edit, 0)
+        }
+    };
+    // SAFETY: a plain query.
+    let has_more = unsafe { edit.numberOfItems() } > 0;
+    for one in items {
+        add(&mut own, &edit, &mut at, one);
+    }
+    if has_more && at > 0 {
+        add(&mut own, &edit, &mut at, NSMenuItem::separatorItem(mtm));
     }
     OWN.set(own);
 }
@@ -180,7 +259,7 @@ fn written(keys: &MenuKeys) -> Option<(String, NSEventModifierFlags)> {
     Some((letter.to_string(), NSEventModifierFlags(flags)))
 }
 
-/// Fills the menu bar: the program's own menu, and one for its windows. Everything else is up to the program, which hears of all other keys.
+/// Fills the menu bar: the program's own menu, one for editing, and one for its windows. Everything else is up to the program, which hears of all other keys.
 pub(super) fn create(mtm: MainThreadMarker, app: &NSApplication, name: &str) {
     let name = if name.is_empty() {
         NSProcessInfo::processInfo().processName().to_string()
@@ -241,6 +320,7 @@ pub(super) fn create(mtm: MainThreadMarker, app: &NSApplication, name: &str) {
         bar.addItem(&item);
     }
     app.setMainMenu(Some(&bar));
+    set(mtm, app, &[]);
     // SAFETY: both menus are in the bar.
     unsafe {
         app.setServicesMenu(Some(&services));

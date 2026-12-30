@@ -18,6 +18,7 @@ Why so strict? Rules that know nothing about a screen are short, and they can be
 ```toml mosaic.toml
 name = "snake"
 version = "0.1.0"
+edition = "2027"
 ```
 
 ```mosaic src/game.mos
@@ -291,6 +292,7 @@ The rules lack only two numbers, which we need soon: the points and the pace. At
 ```toml mosaic.toml
 name = "snake"
 version = "0.1.0"
+edition = "2027"
 ```
 
 ```mosaic src/game.mos
@@ -686,6 +688,7 @@ At the end come two tests that use the program like a person does. Here is all o
 ```toml mosaic.toml
 name = "snake"
 version = "0.1.0"
+edition = "2027"
 ```
 
 ```mosaic src/game.mos

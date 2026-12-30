@@ -58,6 +58,7 @@ fn from_java(name: &str) -> String {
         ("int", "jint"),
         ("long", "jlong"),
         ("float", "jfloat"),
+        ("double", "jdouble"),
         ("String", "JString"),
         ("String[]", "[JString]"),
         ("long[]", "[jlong]"),

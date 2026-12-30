@@ -332,6 +332,7 @@ impl<'a> Checker<'a> {
             .themes
             .named
             .iter()
+            .filter(|(id, _)| self.is_shown(**id))
             .map(|(id, at)| (*id, *at))
             .collect();
         named.sort_unstable_by_key(|(_, at)| (at.file, at.start));

@@ -156,7 +156,13 @@ export component TextField {
       // The cross ends as far from the outline as the magnifier begins, and not the ground around it.
       pad_end: if secret { space.xs } else if has_cross { space.md - space.xs } else { space.md },
       gap: space.sm,
-      on pointer_down => focus.to("input"),
+      on pointer_down(p) {
+        if !(p.kind is .touch) { focus.to("input") }
+      },
+      // A finger may be about to scroll, and then this isn't called.
+      on pointer_up(p) {
+        if p.kind is .touch { focus.to("input") }
+      },
     ) {
       if let mark = icon { Icon(mark, size: control.icon) }
       if let start = lead { start }
@@ -242,7 +248,13 @@ export component TextArea {
       pad_x: space.md,
       // Its first line is as far from the outline as the line of a `TextField`.
       pad_y: max((control.height - font.small.line) / 2 - 1px, 0px),
-      on pointer_down => focus.to("input"),
+      on pointer_down(p) {
+        if !(p.kind is .touch) { focus.to("input") }
+      },
+      // A finger may be about to scroll, and then this isn't called.
+      on pointer_up(p) {
+        if p.kind is .touch { focus.to("input") }
+      },
     ) {
       TextInput(
         id: "input",
@@ -412,7 +424,8 @@ export component Checkbox {
       hint: if error == "" { hint } else { error },
       checked: if mixed { .mixed } else { value },
       width: .hug,
-      min_width: control.target,
+      // With words, it is never narrower than its box and the longest of them.
+      min_width: if hide_label { control.target } else { .auto },
       justify: if hide_label { .center } else { .start },
       align: .start,
       gap: space.sm,
@@ -632,7 +645,7 @@ component RadioLine {
     align: .start,
     gap: space.sm,
     // Without words it is a circle, and can still be hit.
-    min_width: control.small,
+    min_width: if label == "" { control.small } else { .auto },
     pad_y: space.xxs,
     pad_end: if fills { 0px } else { space.xs },
     radius: radius.xs,
@@ -1012,7 +1025,18 @@ export component NumberField {
         wish: space.md + space.xs + digit * max(max("$low".count, "$high".count), 2) + 2px,
         height: 100%,
       ) {
-        Row(height: 100%, pad_start: space.md, pad_end: space.xs, on pointer_down => focus.to("input")) {
+        Row(
+          height: 100%,
+          pad_start: space.md,
+          pad_end: space.xs,
+          on pointer_down(p) {
+            if !(p.kind is .touch) { focus.to("input") }
+          },
+          // A finger may be about to scroll, and then this isn't called.
+          on pointer_up(p) {
+            if p.kind is .touch { focus.to("input") }
+          },
+        ) {
           TextInput(
             id: "input",
             role: .stepper,
@@ -1535,6 +1559,60 @@ test "a word that is wider than a phone breaks beside a box and a circle" {
   let circles = render RadioGroup(label: "Work", options: [word, "None"], name: it => it, value: "None")
   circles.resize(width: 320px, height: 200px)
   expect circles.find(.radio, word).bounds.width <= 320px
+}
+
+/// Each control beside a text that would fill the row alone.
+component Crowded {
+  property whole: bool
+  computed least: Extent = if whole { .hug } else { .auto }
+  Column(width: 320px) {
+    Beside {
+      Button(id: "0", min_width: least, on click {}) { "Two words here" }
+    }
+    Beside { Badge("Two words here", id: "1", min_width: least) }
+    Beside {
+      Switch("Two words here", id: "2", min_width: least, value: true, on change {})
+    }
+    Beside {
+      Checkbox("Two words here", id: "3", min_width: least, value: true, on change {})
+    }
+    Beside {
+      RadioGroup(
+        label: "Words",
+        id: "4",
+        min_width: least,
+        hide_label: true,
+        options: ["Two words here"],
+        name: words => words,
+        value: "Two words here",
+        on change {},
+      )
+    }
+  }
+}
+component Beside {
+  property children: View
+  Row(id: "row", gap: space.sm) {
+    children
+    Text("A long text beside it, which takes more room than there is in this row, and in the next one, too")
+  }
+}
+
+test "a checkbox is never narrower than its words" {
+  let view = render Beside {
+    Checkbox("Two words here", id: "box", value: true, on change {})
+  }
+  view.resize(width: 320px, height: 200px)
+  let (box, words) = (view.by_id("box").bounds, view.find(.text, "Two words here").bounds)
+  expect words.height > 20px && words.x + words.width <= box.x + box.width
+}
+
+test "beside a long text, the label of every control breaks, and `.hug` keeps it in one line" {
+  let (broken, whole) = (render Crowded(whole: false), render Crowded(whole: true))
+  for i in 0..<5 {
+    let (narrow, wide) = (broken.by_id("$i").bounds, whole.by_id("$i").bounds)
+    expect wide.height <= 36px && narrow.height >= wide.height + 24px
+  }
 }
 
 test "signs of Chinese and parts with hyphens go to the next line before anything sticks out" {

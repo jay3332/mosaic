@@ -10,7 +10,7 @@ use super::page::Titled;
 use super::tests::Rendered;
 use super::{Props, Runtime, open};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
-use crate::platform::{Answer, OperationId, StorageProblem};
+use crate::platform::{Answer, OperationId, PadNews, StorageProblem};
 use crate::value::Theme;
 use crate::views::{NodeView, Root};
 use crate::{Code, Str, Trap, Value};
@@ -106,6 +106,8 @@ pub struct Look {
     pub rtl: Option<bool>,
     /// The main pointer can be over something without pressing it, as a mouse can and a finger can't.
     pub can_hover: bool,
+    /// The size of text that the person wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program without `text_scale` doesn't follow it.
+    pub text_size: u8,
 }
 
 impl Default for Look {
@@ -115,6 +117,7 @@ impl Default for Look {
             reduced_motion: false,
             rtl: None,
             can_hover: true,
+            text_size: 0,
         }
     }
 }
@@ -533,6 +536,7 @@ impl Runtime {
 
     /// The person prefers something else now, for all windows.
     pub fn set_look(&mut self, look: Look) {
+        let is_text_as_before = self.look.text_size == look.text_size;
         let rtl = self.is_right_to_left(look);
         // The language of the system can be another one now.
         let is_same = |window: &Window| window.around.rtl == rtl;
@@ -552,8 +556,9 @@ impl Runtime {
                 scene.set_reduced_motion(look.reduced_motion);
                 scene.set_can_hover(look.can_hover);
                 scene.set_rtl(rtl);
-                if was_dark != look.dark {
+                if was_dark != look.dark || !is_text_as_before {
                     rt.show_theme(window)?;
+                    rt.show_parts(window)?;
                     let top = rt.windows[window as usize].top.clone();
                     rt.services
                         .iter()
@@ -805,7 +810,7 @@ impl Runtime {
     fn type_keys(&mut self) -> bool {
         let typed = std::mem::take(&mut self.typed);
         let some = !typed.is_empty();
-        for (_, task, named, repeated) in typed {
+        for (_, task, key, repeated) in typed {
             // Another key may have ended what waits for this one.
             if task.pending.take().is_none() {
                 continue;
@@ -817,7 +822,7 @@ impl Runtime {
             let is_used = front.is_some_and(|window| {
                 let time = self.window_time(window as u32);
                 self.with_host(window as u32, |scene, host| {
-                    scene.press_for_pad(time, named, repeated, host)
+                    scene.press_for_pad(time, key, repeated, host)
                 })
             });
             self.go_on("a key of a gamepad", &task, is_used.into());
@@ -830,6 +835,11 @@ impl Runtime {
         let Some(open::Operation { task, .. }) = self.operations.remove(&id.0) else {
             return;
         };
+        match answer {
+            Answer::Pad(PadNews::Came { pad, .. }) => self.pads.push(pad),
+            Answer::Pad(PadNews::Gone(pad)) => self.pads.retain(|other| *other != pad),
+            _ => {}
+        }
         if let Some(at) = self.filling.iter().position(|(other, ..)| *other == id) {
             // The cell is new before the program goes on, whatever the platform tells first.
             let (_, window, on) = self.filling.remove(at);

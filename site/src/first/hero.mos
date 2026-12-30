@@ -80,7 +80,6 @@ component Word {
     text,
     font: letters(size, 0.96, -0.037, 600),
     color: color.text,
-    wrap: .off,
     hidden: true,
     pad_start: sizes.tile - size * back,
     pad_bottom: size * 0.06,

@@ -1,21 +1,9 @@
 //! The gamepads of `std/core/gamepad.mos`.
 
-use mosaic_scene::NamedKey;
-
 use super::Intrinsic::{Later, Now};
 use super::{Table, Wait};
 use crate::Value;
 use crate::platform::{Answer, PadNews, Request};
-
-/// The keys that a gamepad stands for, by the numbers that the library has for them.
-const KEYS: [NamedKey; 6] = [
-    NamedKey::Up,
-    NamedKey::Down,
-    NamedKey::Left,
-    NamedKey::Right,
-    NamedKey::Enter,
-    NamedKey::Escape,
-];
 
 pub(super) const TABLE: &Table = &[
     (
@@ -50,7 +38,7 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "pad_port.type",
-        Later(|_, a| Ok(Wait::Key(KEYS[a[0].as_int() as usize], a[1].as_bool()))),
+        Later(|_, a| Ok(Wait::Key(a[0].as_int() as usize, a[1].as_bool()))),
     ),
 ];
 

@@ -116,11 +116,12 @@ fn read_size(json: &Json) -> Option<Size> {
 fn look(look: Look) -> Json {
     let rtl = look.rtl.map_or(Json::Null, Json::from);
     let (dark, reduced_motion) = (look.dark.into(), look.reduced_motion.into());
-    list([dark, reduced_motion, rtl, look.can_hover.into()])
+    let text_size = i64::from(look.text_size).into();
+    list([dark, reduced_motion, rtl, look.can_hover.into(), text_size])
 }
 
 fn read_look(json: &Json) -> Option<Look> {
-    let [dark, reduced_motion, rtl, can_hover] = json.as_arr()? else {
+    let [dark, reduced_motion, rtl, can_hover, text_size] = json.as_arr()? else {
         return None;
     };
     Some(Look {
@@ -128,6 +129,7 @@ fn read_look(json: &Json) -> Option<Look> {
         reduced_motion: reduced_motion.as_bool()?,
         rtl: rtl.as_bool(),
         can_hover: can_hover.as_bool()?,
+        text_size: text_size.as_i64()?.try_into().ok()?,
     })
 }
 
@@ -256,6 +258,7 @@ fn action(action: &Action) -> Json {
             };
             list(["shortcut".into(), key.as_str().into()])
         }
+        Action::Pad(name) => list(["pad".into(), name.as_str().into()]),
         Action::Drag(target, by) => list(["drag".into(), self::target(target), point(*by)]),
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Paste(target, handed) => list([
@@ -308,6 +311,7 @@ fn read_action(json: &Json) -> Option<Action> {
             modifiers: read_modifiers(held)?,
         }),
         ("shortcut", [key]) => Action::shortcut(&string(key)?),
+        ("pad", [name]) => Action::Pad(string(name)?),
         ("drag", [target, by]) => Action::Drag(read_target(target)?, read_point(by)?),
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("paste", [target, handed]) => {

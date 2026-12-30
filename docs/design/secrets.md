@@ -40,6 +40,7 @@ service account {
 | `.failed(message)` | Anything else, such as a full disk or a file that can't be read any more. Never has the secret in it | Shows the message |
 
 - **Asynchronous**, because the system may show a dialog and wait for a person. What one program starts is done in its order, so a `get` after a `set` finds the new text.
+- **An empty text is a text.** The keychain in a file takes empty data as "[no need to modify the data](https://developer.apple.com/documentation/security/seckeychainitemmodifycontent(_:_:_:_:))" and says that all went well, so the old secret would stay. There, one byte that is in no text stands for the empty one.
 - **All or nothing.** A `set` that fails leaves the text before as it was. The keychain and the Secret Service change one item in one step. Where we keep a file, the new one is written beside the old one, and takes its name when it is whole and on the disk.
 - **Texts only.** Bytes go in as `data.base64()`, and `Bytes.from_base64` brings them back. A second pair of functions would say nothing new.
 - **Names are not secret.** Every system keeps them readable. So no address of a person belongs in one.
@@ -137,7 +138,7 @@ test "says that nobody stays signed in" {
 
 ## What it costs
 
-A program without `secrets` has no code of it on any system but the question named above, and a page not one byte. On Linux it needs the session bus from the first call on, on Windows one more function of the system, on macOS and iOS the framework `Security`. `MOS_INTERFACE` 55.
+A program without `secrets` has no code of it on any system but the question named above, and a page not one byte. On Linux it needs the session bus from the first call on, on Windows one more function of the system, on macOS and iOS the framework `Security`. `MOS_INTERFACE` 56, together with the other services.
 
 ## To be tried
 

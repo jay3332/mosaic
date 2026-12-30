@@ -60,7 +60,9 @@ export component Inbox {
 
 component LetterRow {
   property letter: Letter
-  Row(pad_x: space.lg, pad_y: space.md, gap: space.md) {
+  /// Large text on a phone leaves no room for the day beside the words.
+  computed is_narrow = self.width < font.body.size * 16
+  Row(width: .fill, pad_x: space.lg, pad_y: space.md, gap: space.md) {
     Avatar(name: letter.from)
     Column(fill: true, gap: space.xxs) {
       Text(letter.from, font: if letter.read { font.small } else { font.label.semibold }, overflow: .ellipsis)
@@ -70,8 +72,14 @@ component LetterRow {
         color: if letter.read { color.text_muted } else { color.text },
         overflow: .ellipsis,
       )
+      if is_narrow { Day(letter: letter) }
     }
-    Text(letter.sent.text(.day_short), font: font.caption, color: color.text_muted)
+    if !is_narrow { Day(letter: letter) }
     if !letter.read { Dot(tone: .accent) }
   }
+}
+
+component Day {
+  property letter: Letter
+  Text(letter.sent.text(.day_short), font: font.caption, color: color.text_muted)
 }

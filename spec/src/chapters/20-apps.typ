@@ -20,7 +20,7 @@ component NoteList { "All notes" }
 component Note { property id: string = ""; "Note $id" }
 ```
 
-Settings have the form `name = e`, with a constant expression:
+Settings have the form `name = e`, with a constant expression, except for `text_scale` and `run`:
 
 #table(
   columns: (auto, auto, 1.1fr, 1.6fr),
@@ -34,6 +34,7 @@ Settings have the form `name = e`, with a constant expression:
   [`dark_theme`], [`Theme`], [made from `theme`], [See #sec("style-themes")],
   [`terminal_theme`], [`Theme`], [`TerminalTheme`], [The theme for the target `terminal`],
   [`terminal_dark_theme`], [`Theme`], [made from `terminal_theme`], [The same for terminals that say that their background is dark. `dark` says there what the terminal says, and is true if it says nothing],
+  [`text_scale`], [`float`], [1], [Always `system.text_scale`: see below],
   [`fidelity`], [`Fidelity`], [`.balanced`], [See #sec("apps-fidelity")],
   [`optimize`], [`Optimize`], [`.balanced`], [See #sec("apps-optimize")],
   [`schemes`], [`List<string>`], [`[]`], [How the app's own addresses begin: with `["todo"]`, the system opens `todo:/lists/7` with it. See #sec("apps-arrivals")],
@@ -45,6 +46,10 @@ Settings have the form `name = e`, with a constant expression:
 
 `provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")), or a value for the context `s` (#sec("components-contexts")).
 `on stop(p) { … }` runs when the program has stopped (#sec("execution-last-moment")).
+
+*The size of text of the person.* With `text_scale = system.text_scale`, texts and controls are as large as the person has chosen for all programs of the device. Let $s$ be the size that is chosen there, where 1 is the usual one. The program takes the nearest of the steps 1, 1.15, 1.3, 1.5, 1.75 and 2. In all themes, also in those of parts, the fields `size` and `line` of the tokens `font.*` and the lengths of the tokens `control.*` are the values of the theme multiplied by this step and rounded to half a pixel. A token that is made from others is made from their new values, except for those of `font.*` and `control.*` themselves, which are larger once and not twice. When the person chooses another size, the tokens change as they do between light and dark. Nothing else in a program is larger, such as a font that it makes itself.
+
+On a page the step is always 1, because the browser makes its texts larger by itself, and in a terminal, which has one size of text. `mosaic prove` shows for a program with this setting that a statement holds in every step.
 
 #error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 *Reasons.* The build of an app for `ios`, `macos` or `android` needs `location_reason` if the app uses the service `location` there, and the same for `camera` and `microphone`. It uses a service there if one of its functions can be reached from the windows, routes, `provide`s and `on stop` of the `app`, without what a comparison of `system.platform()` with a constant leaves out. The system shows the reason to the person, in the language of the app that fits. Nothing else needs a reason.

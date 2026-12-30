@@ -28,7 +28,7 @@ use crate::event::{
 };
 use crate::field::Field;
 use crate::geometry::Point;
-use crate::key::{Modifiers, NamedKey};
+use crate::key::{Modifiers, NamedKey, Physical};
 
 /// What the text system did with a key.
 #[derive(Default)]
@@ -157,6 +157,37 @@ declare_class!(
                 self.update_modifiers(&event);
                 self.send(Event::Key(keys::key(&event, true)));
             }
+        }
+
+        // What somebody chooses in the menu Edit does what its keys do.
+        #[method(undo:)]
+        fn undo(&self, _sender: Option<&AnyObject>) {
+            self.press(Physical::KeyZ, 'z', false);
+        }
+
+        #[method(redo:)]
+        fn redo(&self, _sender: Option<&AnyObject>) {
+            self.press(Physical::KeyZ, 'z', true);
+        }
+
+        #[method(cut:)]
+        fn cut(&self, _sender: Option<&AnyObject>) {
+            self.press(Physical::KeyX, 'x', false);
+        }
+
+        #[method(copy:)]
+        fn copy(&self, _sender: Option<&AnyObject>) {
+            self.press(Physical::KeyC, 'c', false);
+        }
+
+        #[method(paste:)]
+        fn paste(&self, _sender: Option<&AnyObject>) {
+            self.press(Physical::KeyV, 'v', false);
+        }
+
+        #[method(selectAll:)]
+        fn select_all(&self, _sender: Option<&AnyObject>) {
+            self.press(Physical::KeyA, 'a', false);
         }
 
         #[method(mouseMoved:)]
@@ -479,6 +510,21 @@ impl View {
 
     fn send(&self, event: Event) {
         self.with(|w| w.event(event));
+    }
+
+    /// Lets the program hear a letter with Command, as if somebody had typed it.
+    fn press(&self, physical: Physical, letter: char, shift: bool) {
+        let before = self.ivars().modifiers.get();
+        let held = Modifiers {
+            shift,
+            meta: true,
+            ..Modifiers::default()
+        };
+        self.set_modifiers(held);
+        for pressed in [true, false] {
+            self.send(Event::Key(keys::letter(physical, letter, held, pressed)));
+        }
+        self.set_modifiers(before);
     }
 
     fn set_modifiers(&self, new: Modifiers) {

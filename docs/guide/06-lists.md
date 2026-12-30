@@ -242,6 +242,8 @@ What has been scrolled far away is taken out, together with its state. Whatever 
 
 A `Table` with more than 200 rows does this by itself, and its head stays in sight.
 
+With the keyboard, a `Table` is one stop for Tab, even if each of its rows has buttons in it. The arrow keys go from row to row and from cell to cell, Enter or F2 goes to the button or field in a cell, and Escape comes back to the cell. You write nothing for that.
+
 `1..10_000` are the numbers from 1 to 10,000. `0..<10` begins with 0 and ends with 9.
 
 ---

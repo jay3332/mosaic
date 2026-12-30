@@ -1,7 +1,6 @@
 //! Gamepads in a game. Only a game that imports this has the code for them.
 
-import std.gamepad.{PadButton, Reading}
-import std.num.{float2}
+import std.gamepad.{PadButton, PadReading}
 
 /// What is held on a gamepad, for the `held` of a `Game`. The left stick counts as the cross, from the half on.
 ///
@@ -14,11 +13,11 @@ import std.num.{float2}
 ///   Game(
 ///     world: bind world,
 ///     keys: [.left: [.key(.left)], .right: [.key(.right)], .jump: [.key(.space)]],
-///     held: () => held_on(gamepad.read(), [.left: [.left], .right: [.right], .jump: [.south]]),
+///     held: async () => held_on(gamepad.read(), [.left: [.left], .right: [.right], .jump: [.south]]),
 ///   )
 /// }
 /// ```
-export func held_on<A: Hashable>(reading: Reading, buttons: Map<A, List<PadButton>>) -> List<A> {
+export func held_on<A: Hashable>(reading: PadReading, buttons: Map<A, List<PadButton>>) -> List<A> {
   var all: List<A> = []
   for (action, places) in buttons {
     if places.any(button => reading.holds(button) || points(reading.left, button)) { all.push(action) }

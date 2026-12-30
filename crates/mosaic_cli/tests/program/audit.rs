@@ -11,7 +11,7 @@ fn the_page_keeps_the_answers() {
     let folder = Folder::package(MAIN);
     let text = folder.run(&["audit"]).ended(0);
     assert!(
-        text.contains("The questions for a person are in audit.md\n"),
+        text.contains("The questions with their places are in audit.md\n"),
         "{text}"
     );
     assert!(
@@ -31,7 +31,7 @@ fn the_page_keeps_the_answers() {
     let rows = json.at("criteria").and_then(Json::as_arr).unwrap();
     let is_title = |row: &&Json| row.at("number").and_then(Json::as_str) == Some("2.4.2");
     let title = rows.iter().find(is_title).unwrap();
-    assert_eq!(title.at("outcome").and_then(Json::as_str), Some("held"));
+    assert_eq!(title.at("outcome").and_then(Json::as_str), Some("passed"));
     assert!(
         folder
             .read("audit.md")
@@ -76,7 +76,11 @@ fn a_page_of_somebody_else_stays() {
 fn a_file_alone_gets_no_page() {
     let folder = Folder::new(&[("hello.mos", MAIN)]);
     let text = folder.run(&["audit", "hello.mos"]).ended(0);
-    assert!(text.contains(" for hello, 1 state tried, "), "{text}");
+    assert!(
+        text.starts_with("WCAG 2.2 AA for hello: nothing failed\n"),
+        "{text}"
+    );
+    assert!(text.contains("are in `mosaic audit --json`\n"), "{text}");
     assert!(!text.contains("wrote "), "{text}");
     assert!(!folder.path().join("audit.md").exists());
 }

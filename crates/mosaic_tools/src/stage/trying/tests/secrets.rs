@@ -381,7 +381,8 @@ fn a_text_of_the_service_secrets() {
     let all = everything(&mut stage);
     is_clean("the program", &all);
     assert!(all.contains("goes on with •••"), "{all}");
-    assert!(all.contains("kept the secret"), "{all}");
+    let kept = r#""kind":"kept","what":"the secret \"token\"""#;
+    assert!(all.contains(kept), "{all}");
     assert!(all.contains("https://example.com/me?token=•••"), "{all}");
     is_clean("its tree", &format!("{:?}", stage.tree()));
 

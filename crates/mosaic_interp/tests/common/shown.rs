@@ -41,7 +41,8 @@ impl Shown {
         Self::run(target, super::lower(source), options, changes)
     }
 
-    fn run(target: &str, program: Program, options: Options, changes: bool) -> Self {
+    /// Starts a program that is there already.
+    pub fn run(target: &str, program: Program, options: Options, changes: bool) -> Self {
         let mut platform = Memory::default();
         target.clone_into(&mut platform.name);
         let program = Rc::new(program);

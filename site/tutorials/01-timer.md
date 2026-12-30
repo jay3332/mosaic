@@ -508,6 +508,7 @@ The timer is blue, because nobody has said anything else. It should be warm whil
 ```toml mosaic.toml
 name = "rounds"
 version = "0.1.0"
+edition = "2027"
 ```
 
 ```mosaic src/main.mos

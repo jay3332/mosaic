@@ -84,6 +84,8 @@ pub enum Act {
     },
     /// Presses a key.
     Press(Keys),
+    /// Presses a button of a gamepad, by its name in `PadButton`.
+    Pad(String),
     /// Drags a view.
     Drag {
         /// The view.

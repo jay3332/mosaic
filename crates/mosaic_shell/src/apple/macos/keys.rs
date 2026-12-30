@@ -3,6 +3,7 @@
 use objc2_app_kit::{NSEvent, NSEventModifierFlags};
 
 use super::super::keys::{Typed, only_text, plain, with_text};
+use super::super::now;
 use crate::event::Key;
 use crate::key::{Modifiers, Physical, base_character, from_mac};
 
@@ -32,6 +33,22 @@ fn without_text(event: &NSEvent, pressed: bool) -> Key {
     // SAFETY: plain queries.
     let (code, time) = unsafe { (event.keyCode(), event.timestamp() * 1000.0) };
     plain(from_mac(code), modifiers(event), pressed, time)
+}
+
+/// A letter that nobody has typed, together with other keys.
+pub(super) fn letter(physical: Physical, letter: char, held: Modifiers, pressed: bool) -> Key {
+    let base = letter.to_string();
+    let typed = match held.shift {
+        true => letter.to_uppercase().to_string(),
+        false => base.clone(),
+    };
+    let typed = Typed {
+        all: typed.clone(),
+        shift: typed.clone(),
+        option: typed,
+        base,
+    };
+    with_text(plain(physical, held, pressed, now()), typed)
 }
 
 /// Reads a press or release.

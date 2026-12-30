@@ -33,7 +33,7 @@ export component Editor {
   Dialog(
     title: if is_new { "New event" } else { "Change event" },
     on close,
-    actions: Row(gap: space.sm) {
+    actions: Flow(gap: space.sm, justify: .end) {
       if !is_new {
         Button(use Quiet, icon: .trash, on click => remove()) { "Delete" }
       }

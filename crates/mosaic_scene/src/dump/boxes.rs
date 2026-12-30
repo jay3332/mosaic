@@ -27,6 +27,10 @@ pub(super) fn cut_texts(sight: &Sight<'_>, out: &mut Vec<Found>) {
         if seen.lines.is_empty() || seen.is_moving {
             continue;
         }
+        // Nobody misses a space.
+        if paragraph(sight.scene, node).trim().is_empty() {
+            continue;
+        }
         let paragraph = text.block.paragraph.borrow();
         if paragraph.is_truncated() && text.overflow != Overflow::Ellipsis {
             let line = paragraph.lines().last().map_or(0.0, |line| line.height());
@@ -407,7 +411,7 @@ pub(super) fn overlaps(sight: &Sight<'_>, out: &mut Vec<Found>) {
     let mut lines: Vec<Line> = Vec::new();
     for n in 0..sight.all.len() {
         let seen = &sight.all[n];
-        if seen.lines.is_empty() || seen.is_moving || seen.is_tilted {
+        if seen.lines.is_empty() || seen.is_moving || seen.is_tilted || is_clear(sight, n) {
             continue;
         }
         let layer = sight.outermost(n);
@@ -477,6 +481,15 @@ pub(super) fn is_shaded(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
             width > 0.0 && height > 0.0 && !falls.intersect(area).is_empty()
         })
     })
+}
+
+/// Whether nobody sees the letters of a text or a field, because they have no color.
+fn is_clear(sight: &Sight<'_>, n: usize) -> bool {
+    let node = sight.node(n);
+    let mut children = node.children.for_layout().iter();
+    let nodes = &sight.scene.nodes;
+    // A span has its own.
+    node.inherited.color & 0xff == 0 && !children.any(|&ix| nodes[ix].kind == NodeKind::Span)
 }
 
 /// Whether something painted after a view hides a part of it, given in pixels of the window: also a layer in front of it.

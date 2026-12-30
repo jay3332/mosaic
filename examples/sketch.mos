@@ -101,37 +101,41 @@ export component App {
     Row(
       role: .toolbar,
       label: "Tools",
-      height: control.bar,
+      min_height: control.bar,
       pad_x: space.lg,
-      gap: space.xl,
+      pad_y: space.sm,
       border_bottom: color.line,
     ) {
-      Row(role: .radio_group, label: "Ink", gap: space.sm, focus_group: .horizontal) {
-        for (i, tint) in inks.enumerated() {
-          Box(
-            role: .radio,
-            label: "Ink ${i + 1}",
-            checked: ink == i,
-            size: control.small,
-            radius: radius.full,
-            background: tint,
-            cursor: .pointer,
-            animate: motion.quick,
-            border: Border(if ink == i { color.surface } else { .clear }, 3px),
-            shadow: if ink == i { Shadow([ShadowLayer(0px, 0px, 0px, 2px, color: tint)]) } else { .off },
-            on click => ink = i,
-          )
+      // Large text on a phone needs more than one line.
+      Flow(fill: true, gap: space.xl, line_gap: space.sm, justify: .between) {
+        Row(gap: space.xl) {
+          Flow(role: .radio_group, label: "Ink", gap: space.sm, focus_group: .horizontal) {
+            for (i, tint) in inks.enumerated() {
+              Box(
+                role: .radio,
+                label: "Ink ${i + 1}",
+                checked: ink == i,
+                size: control.small,
+                radius: radius.full,
+                background: tint,
+                cursor: .pointer,
+                animate: motion.quick,
+                border: Border(if ink == i { color.surface } else { .clear }, 3px),
+                shadow: if ink == i { Shadow([ShadowLayer(0px, 0px, 0px, 2px, color: tint)]) } else { .off },
+                on click => ink = i,
+              )
+            }
+          }
+          if is_wide {
+            Box(width: 200px) {
+              Pen(width: pen, ink: inks[ink], on change(width) => pen = width)
+            }
+          }
         }
-      }
-      if is_wide {
-        Box(width: 200px) {
-          Pen(width: pen, ink: inks[ink], on change(width) => pen = width)
+        Row(gap: space.xs) {
+          IconButton(icon: .undo_2, label: "Undo", disabled: !drawing.can_undo, on click => drawing.undo())
+          IconButton(icon: .redo_2, label: "Redo", disabled: !drawing.can_redo, on click => drawing.redo())
         }
-      }
-      Spacer()
-      Row(gap: space.xs) {
-        IconButton(icon: .undo_2, label: "Undo", disabled: !drawing.can_undo, on click => drawing.undo())
-        IconButton(icon: .redo_2, label: "Redo", disabled: !drawing.can_redo, on click => drawing.redo())
       }
     }
     Box(

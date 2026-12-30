@@ -5,6 +5,7 @@
 //! and themes it is wrong for, with the nearest color that is right for all of them.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Idx, IndexVec, Span, Symbol};
@@ -12,9 +13,10 @@ use mosaic_ir::const_intrinsics::{chroma, color_hex, contrast, covered, hue, lig
 use mosaic_ir::opt::evaluate::{Evaluator, TokenValues};
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::visit::Visitor;
-use mosaic_ir::{Const, Expr, ExprKind, FuncBody, FuncId, ThemeId, TokenId, TypeTable};
+use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, ThemeId, TokenId, TypeTable};
 use mosaic_syntax::ast;
 
+use super::shown::InTests;
 use super::values::Used;
 use crate::checker::Checker;
 use crate::consts::STEPS;
@@ -45,12 +47,14 @@ impl Pair {
 }
 
 /// The colors of a theme that is checked.
-pub(super) struct Colors {
+pub(crate) struct Colors {
     pub theme: ThemeId,
     /// The theme in a window.
     pub pile: PileId,
     pub values: TokenValues,
     pub is_dark: bool,
+    /// All that it is looked at with, if only tests show it.
+    pub within: Option<Arc<InTests>>,
 }
 
 /// What a theme says, or could say, about a color.
@@ -70,6 +74,18 @@ struct Low {
 }
 
 impl Colors {
+    /// Whether all of these tokens can be there under this theme.
+    pub(super) fn shows(&self, tokens: &[TokenId]) -> bool {
+        let is_there = |tests: &Arc<InTests>| tokens.iter().all(|t| tests.tokens.contains(t));
+        self.within.as_ref().is_none_or(is_there)
+    }
+
+    /// Whether a component can be shown under this theme.
+    pub(crate) fn is_around(&self, comp: CompId) -> bool {
+        let tests = self.within.as_ref();
+        tests.is_none_or(|tests| tests.comps.contains(&comp))
+    }
+
     /// The contrast of a pair, as if a token had another color.
     pub fn contrast(
         &self,
@@ -238,6 +254,9 @@ impl<'a> Checker<'a> {
         for (of, colors) in all.iter().enumerate() {
             for pair in &pairs {
                 let given = [pair.front, pair.behind];
+                if !colors.shows(&given) {
+                    continue;
+                }
                 let is_given = given.iter().all(|t| self.giver(colors.theme, *t).is_some());
                 let Some(contrast) = colors.contrast(*pair, surface, None) else {
                     continue;
@@ -446,6 +465,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
                 pile: colors.pile,
                 values,
                 is_dark: colors.is_dark,
+                within: colors.within.clone(),
             };
             let made = self.made_from.get(&colors.theme);
             let comes_from = |token: TokenId| {
@@ -460,7 +480,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
             };
             let pairs = self.pairs.iter().filter(|pair| {
                 let tokens = [pair.front, pair.behind];
-                tokens.into_iter().any(comes_from) && !has_another(tokens)
+                tokens.into_iter().any(comes_from) && !has_another(tokens) && colors.shows(&tokens)
             });
             let mut pairs = pairs
                 .filter_map(|pair| Some(new.contrast(*pair, self.surface, None)? >= pair.least()));
@@ -487,7 +507,8 @@ impl<'a> Contrasts<'_, 'a, '_> {
         });
         let touched: Vec<Pair> = touched.collect();
         let holds = |colors: &Colors, color: u32| {
-            touched.iter().all(|pair| {
+            let there = |pair: &&Pair| colors.shows(&[pair.front, pair.behind]);
+            touched.iter().filter(there).all(|pair| {
                 let other = Some((say.token, color));
                 // Another color can't be asked to cure what has another cause.
                 let now = colors.contrast(*pair, self.surface, other);

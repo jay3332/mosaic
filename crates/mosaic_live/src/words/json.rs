@@ -592,6 +592,7 @@ impl Word for Act {
                 fields.add_some("in", view);
             }
             Self::Press(keys) => fields.add("press", keys),
+            Self::Pad(name) => fields.add("pad", name),
             Self::Drag { view, by } => {
                 fields.add("drag", view);
                 fields.add("by", by);
@@ -674,6 +675,7 @@ impl Word for Act {
                 part: Word::read(what)?,
             },
             "press" if is_alone => Self::Press(Word::read(what)?),
+            "pad" if is_alone => Self::Pad(Word::read(what)?),
             "drag" => Self::Drag {
                 view: Word::read(what)?,
                 by: by()?,

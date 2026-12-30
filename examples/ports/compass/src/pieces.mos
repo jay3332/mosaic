@@ -52,7 +52,7 @@ export component Margins {
 /// The first line of a screen: what it is about, and the way to the first screen.
 export component TopLine {
   property children: View
-  Row(gap: space.md, pad_top: space.gutter) {
+  Flow(gap: space.md, pad_top: space.gutter) {
     children
     HomeButton()
   }

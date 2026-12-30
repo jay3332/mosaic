@@ -362,7 +362,7 @@ fn what_other_programs_give() {
     );
     assert_eq!(
         states(&format!("drop #files file {notes}")),
-        ["got: [] -> [\"file a b.txt 3\"]"]
+        ["got: [] -> [\"file a b.txt 3b\"]"]
     );
     assert_eq!(states("drop #files \"x\""), ["got: [] -> [\"x\"]"]);
     std::fs::remove_dir_all(&folder).unwrap();
@@ -379,7 +379,9 @@ fn what_other_programs_cannot_give() {
     let answer = text("select 0,1");
     assert!(answer.contains("`select \"Name\" 0,5`"), "{answer}");
     let answer = text("select #files 0,1");
-    assert!(answer.contains("is no text field. There is"), "{answer}");
+    let fields = r#"There is text_field "Note", text_field "Password""#;
+    let why = format!("#files is no text field. {fields}");
+    assert!(answer.contains(&why), "{answer}");
     let answer = text("drop #files file /nowhere/a.txt");
     assert!(
         answer.contains("can't be done: `/nowhere/a.txt` can't be read"),

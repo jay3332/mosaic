@@ -335,7 +335,8 @@ pub const COMMANDS: &[Command] = &[
         name: "audit",
         about: "Says for each criterion of WCAG what is wrong, what holds and what a person has to look at",
         details: "The compiler decides some criteria. Others are tried in the running program: as it starts and at the end of each test, \
-                  wide and narrow, light and dark, with large text and with the Tab key. For the rest it asks. In a package it writes \
+                  wide and narrow, light and dark, with large text, with more space between letters, with the pointer and with the Tab \
+                  key. For the rest it asks. What it only advises breaks nothing. In a package it writes \
                   `audit.md`, where people answer the questions, and `audit.json` for programs. An answer counts until what it is about \
                   changes. `[standards]` in `mosaic.toml` says which version of WCAG is meant, or it is 2.2 AA.",
         arguments: &[Argument {
@@ -528,7 +529,7 @@ pub const COMMANDS: &[Command] = &[
         name: "try",
         about: "Uses a program as a person would, and shows what each action changes",
         details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `context_menu`, `hover`, `focus`, \
-                  `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
+                  `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `pad south` for a gamepad, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
                   `paste \"Hello\"`, `paste picture shot.png`, `drop #files file notes.txt`, `select \"Note\" 0,5`, \
                   `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
                   A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \

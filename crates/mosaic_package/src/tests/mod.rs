@@ -622,6 +622,36 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
+            "language = \"2027\"",
+            "language",
+            "`language` is the language of the texts, such as `\"de\"`",
+            Some("edition = \"2027\""),
+        ),
+        (
+            "edition = \"2027\"\nlanguage = \"2027\"",
+            "language",
+            "`language` is the language of the texts, such as `\"de\"`",
+            None,
+        ),
+        (
+            "edition = \"2028\"",
+            "\"2028\"",
+            "there is no edition `2028`",
+            None,
+        ),
+        (
+            "edition = 2027",
+            "2027",
+            "this should be a string, but it is a number",
+            None,
+        ),
+        (
+            "editions = \"2027\"",
+            "editions",
+            "`editions` has no meaning here",
+            Some("edition = \"2027\""),
+        ),
+        (
             "renderer = \"cpu\"",
             "\"cpu\"",
             "there is no `cpu` here",
@@ -1312,6 +1342,20 @@ fn addresses_of_the_same_repository() {
         same("https://github.com/ana/charts"),
         same("https://github.com/ana/charts2")
     );
+}
+
+#[test]
+fn editions_of_the_language() {
+    let read =
+        |line: &str| read_manifest(FILE, &format!("name = \"a\"\nversion = \"1.0.0\"\n{line}"));
+    for line in ["", "edition = \"2027\"\n"] {
+        let (manifest, errors) = read(line);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(manifest.edition, "2027");
+    }
+    let (_, errors) = read("edition = \"2028\"\n");
+    let note = "This Mosaic knows `\"2027\"`. A newer Mosaic may know more.";
+    assert_eq!(errors[0].notes, [note]);
 }
 
 #[test]

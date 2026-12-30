@@ -25,6 +25,8 @@ pub struct Manifest {
     pub source: String,
     /// The value of `source` if it is written, and otherwise the start of the file.
     pub source_span: Span,
+    /// `edition`: one of [`EDITIONS`], for the rules of the language that the package is written with. The newest if it isn't there.
+    pub edition: &'static str,
     /// `language`: the one that the texts of the package are written in, with its place. English if it isn't there.
     pub language: Option<(String, Span)>,
     /// `renderer`: one of [`RENDERERS`], for programs with a window. Without it, the build decides.
@@ -152,6 +154,9 @@ pub fn read_size(text: &str) -> Option<u64> {
     let number: f64 = number.parse().ok()?;
     Some((number * unit).round() as u64)
 }
+
+/// The editions of the language, the newest last.
+pub const EDITIONS: &[&str] = &["2027"];
 
 /// What a program with a window is painted with: the graphics card, or the processor alone.
 pub const RENDERERS: &[&str] = &["gpu", "software"];
@@ -309,6 +314,7 @@ impl Reader<'_> {
             version: Version::default(),
             source: "src".into(),
             source_span: start,
+            edition: newest_edition(),
             language: None,
             renderer: None,
             max_script: None,
@@ -339,6 +345,21 @@ impl Reader<'_> {
                     if let Some(path) = self.inner_path(value) {
                         manifest.source = path;
                     }
+                }
+                "edition" => {
+                    if let Some(edition) = self.edition(value) {
+                        manifest.edition = edition;
+                    }
+                }
+                "language" if is_year(value) => {
+                    let message = "`language` is the language of the texts, such as `\"de\"`";
+                    let mut error = Diagnostic::error(CODE, entry.span, message)
+                        .note("The version of Mosaic's own language is `edition`.");
+                    if value.as_str().is_some() && table.get("edition").is_none() {
+                        error =
+                            error.fix(FixStatus::Likely, "use `edition`", entry.span, "edition");
+                    }
+                    self.errors.push(error);
                 }
                 "language" => {
                     let tag = self.string(value).map(str::to_owned);
@@ -397,6 +418,7 @@ impl Reader<'_> {
                         "name",
                         "version",
                         "source",
+                        "edition",
                         "language",
                         "renderer",
                         "max_script",
@@ -897,6 +919,24 @@ impl Reader<'_> {
         points
     }
 
+    fn edition(&mut self, value: &Value) -> Option<&'static str> {
+        let text = self.string(value)?;
+        let found = EDITIONS.iter().find(|edition| **edition == text);
+        if found.is_none() {
+            let known: Vec<String> = EDITIONS
+                .iter()
+                .map(|name| format!("`\"{name}\"`"))
+                .collect();
+            let message = format!("there is no edition `{text}`");
+            self.errors
+                .push(Diagnostic::error(CODE, value.span, message).note(format!(
+                    "This Mosaic knows {}. A newer Mosaic may know more.",
+                    known.join(", ")
+                )));
+        }
+        found.copied()
+    }
+
     fn renderer(&mut self, value: &Value) -> Option<String> {
         // It is one letter away from its opposite.
         let better = (value.as_str() == Some("cpu")).then_some("software");
@@ -1010,6 +1050,22 @@ impl Reader<'_> {
             error = error.note(format!("The keys are {}.", known.join(", ")));
         }
         self.errors.push(error);
+    }
+}
+
+/// The one that a package has if it doesn't say another.
+fn newest_edition() -> &'static str {
+    EDITIONS.last().expect("there is at least one edition")
+}
+
+/// `"2027"` or `2027`, which is no language that people speak.
+fn is_year(value: &Value) -> bool {
+    match &value.kind {
+        toml::Kind::Int(_) => true,
+        toml::Kind::Str(text) => {
+            !text.is_empty() && text.bytes().all(|letter| letter.is_ascii_digit())
+        }
+        _ => false,
     }
 }
 

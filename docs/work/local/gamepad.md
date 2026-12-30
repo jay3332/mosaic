@@ -1,7 +1,7 @@
 # Gamepads
 
 Status: working
-Updated: 2026-12-30 04:07 UTC
+Updated: 2026-12-30 05:55 UTC
 Paths: `docs/design/gamepad.md`, `std/core/gamepad.mos`, `crates/mosaic_gamepad`, and the places of a service in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_shell` and `mosaic_tools`
 
 The plan is [the design](../../design/gamepad.md). `MOS_INTERFACE` is 53 here.
@@ -14,13 +14,15 @@ The plan is [the design](../../design/gamepad.md). `MOS_INTERFACE` is 53 here.
 - **Pages**: `gamepad.js`, which looks once per frame while a gamepad is connected and the page has the keyboard.
 - **Native programs**: the crate `mosaic_gamepad` with Windows (`Windows.Gaming.Input`), Linux (evdev), macOS and iOS (GameController) and Android (the class `Gamepads`). On Windows and Linux one thread, which begins with the first question and ends half a second after the last.
 - **In the package `game`**: `held` of a `Game`, and `held_on` in `game.pads`.
+- **`as_keys` has Tab and Shift+Tab** on the shoulder buttons, because up and down don't lead past a `Slider`, a `NumberField` or a `Select`.
+- **`mosaic try 'pad south'`** presses a button and lets it go, by its name in `PadButton`, also in a program that is running. A gamepad is connected with the first one. It is over at once, so a game that calls `read` in each frame doesn't see it: `TestGamepad` holds buttons.
 - Guide (*Input*), skill, specification.
 
 ## How it was tested
 
-- `crates/mosaic_interp/tests/library/gamepad.mos` has ten tests with `TestGamepad`, which run in the interpreter, in pages and in native programs.
+- `crates/mosaic_interp/tests/library/gamepad.mos` has twelve tests with `TestGamepad`, which run in the interpreter, in pages and in native programs. Ten have passed in the interpreter. The ones for text fields and scrolling, and for the shoulder buttons, are new. They fail with the program from before, as they should, and haven't run with the new one yet. Nor has the test of `pad` in `mosaic_cli/tests/program/trying.rs`.
 - `gamepad.page.js` plays `navigator.getGamepads` in a browser. `crates/mosaic_gamepad/src/tests.rs` plays the events of Linux and Android, the tables for Windows, and who gets which news.
-- The tests of the package `game` pass with a stand-in for the service.
+- The tests of the package `game` and of its four examples pass with the service itself.
 
 **Not confirmed: nobody has tried this with a real gamepad, on any system.** Above all:
 - Windows: gamepads of Sony and Nintendo, which come through a table with SDL's numbers, and a Switch Pro over a cable.
@@ -35,25 +37,4 @@ None.
 
 ## For others
 
-- **Scene (input):** an arrow key scrolls before anything else gets it. For a gamepad and for a remote control, an arrow that no handler, group or slider uses should go to the nearest view in that direction, and scroll only if there is none. On a keyboard it should go on scrolling, so the scene has to know where the key comes from. `Scene::press_for_pad` in `mosaic_scene/src/input/by_place.rs` is what a gamepad calls, and has the rule for the nearest view, but the key has scrolled before it gets there. Pages have the right order already. This test shows what happens now: the page scrolls by 40, and *Bread* keeps the focus. `press` stands for the key of a gamepad here:
-
-```mosaic
-component Page {
-  state chosen = ""
-  Scroll(height: 200px) {
-    Column {
-      Text("Chosen: $chosen")
-      for name in ["Bread", "Rice", "Beans"] {
-        Column(height: 150px) { Button(name, on click => chosen = name) }
-      }
-    }
-  }
-}
-
-test "an arrow goes to the next view before it scrolls" {
-  let view = render Page()
-  view.find(.button, "Bread").focus()
-  view.press(.down)
-  expect view.find(.button, "Rice").focused
-}
-```
+Nothing.

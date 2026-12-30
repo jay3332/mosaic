@@ -491,6 +491,9 @@ fn audit(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure
     let known = look_at(workspace, &given.unwrap_or_default(), false);
     let known = known.map_err(|refusal| seeing::refused(refusal, workspace))?;
     let mut out = known.overview(Style::default());
+    if known.is_cut() {
+        out.push_str("\n`mosaic audit --json` has all places of what failed\n");
+    }
     if known.count(Outcome::Open) > 0 {
         out.push_str("\nFor a person:");
     }

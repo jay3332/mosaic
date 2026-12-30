@@ -412,6 +412,12 @@ fn values_that_stop() {
     );
 }
 
+/// The keyboard in a `Table`: one stop for Tab, and arrow keys from cell to cell.
+#[test]
+fn keys_of_a_table() {
+    check("table_keys.mos", include_str!("library/table_keys.mos"), "");
+}
+
 /// The same for a `watch` and an `async computed`, together with what else ends or changes something in the same turn.
 #[test]
 fn values_that_wait_for_the_views() {
@@ -1731,6 +1737,11 @@ answer: false, full screen: false";
 fn windows_that_fill_the_screen() {
     check("full.mos", include_str!("library/full.mos"), FULL);
     check("full_each.mos", include_str!("library/full_each.mos"), "");
+}
+
+#[test]
+fn controls_with_large_text() {
+    check("large_text.mos", include_str!("library/large_text.mos"), "");
 }
 
 #[test]

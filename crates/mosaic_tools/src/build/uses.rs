@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn a_program_that_loads_nothing_asks_for_nothing() {
-        assert!(!asks("component Home { \"Hello\" }\n"));
+        assert!(!asks("export component Home { \"Hello\" }\n"));
         assert!(!asks(OWN));
     }
 
@@ -185,7 +185,7 @@ export component Here {
   Text(note)
   mount {
     if system.platform() != "android" {
-      note = if let ok(place) = await location.now() { "Within ${place.accuracy} m" } else { "?" }
+      note = if let .ok(place) = await location.now() { "Within ${place.accuracy} m" } else { "?" }
     }
   }
 }
@@ -195,7 +195,7 @@ app Around {
 }
 "#;
 
-    const REQUEST: &str = r#"component Home {
+    const REQUEST: &str = r#"export component Home {
   consume http
   state text = ""
   mount {
@@ -207,7 +207,7 @@ app Around {
 
     const SOCKET: &str = r#"import std.sockets.{Socket, socket}
 
-component Home {
+export component Home {
   provide socket = Socket("wss://example.com/rooms/5") { Room() }
 }
 
@@ -219,12 +219,12 @@ component Room {
 
     const ADDRESSED: &str = r#"const site = "https://example.com"
 
-component Home { Image(image.url("$site/cover.png"), label: "A desert") }
+export component Home { Image(image.url("$site/cover.png"), label: "A desert") }
 "#;
 
     const TYPED: &str = r#"import std.ui.{TextField}
 
-component Home {
+export component Home {
   state address = ""
   Column {
     TextField("Address", value: bind address)
@@ -235,7 +235,7 @@ component Home {
 
     const OWN: &str = r#"const drawing = "%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/%3E"
 
-component Home {
+export component Home {
   Column {
     Image(image.url("data:image/svg+xml,$drawing"), label: "Nothing")
     Image(image.pixels([255, 0, 0, 255], width: 1), label: "Red")
@@ -243,7 +243,7 @@ component Home {
 }
 "#;
 
-    const PAGE: &str = r#"component Home {
+    const PAGE: &str = r#"export component Home {
   page(title: "Cakes", picture: image.url("https://example.com/cake.jpg"))
   Text("Cakes")
 }

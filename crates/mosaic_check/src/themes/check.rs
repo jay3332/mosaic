@@ -34,6 +34,7 @@ impl Checker<'_> {
         for effects in std::mem::take(&mut self.themes.effects) {
             self.value_effects(&effects);
         }
+        self.find_shown_themes();
         self.lonely_colors();
         self.misspelled_tokens();
         let circles = self.theme_circles();
@@ -98,7 +99,11 @@ impl Checker<'_> {
         let mut lacking: Map<ThemeId, Vec<(TokenId, Span)>> = Map::default();
         for theme in &used {
             let mut missing: Vec<(TokenId, Span)> = Vec::new();
-            for (token, at) in self.needed_tokens(*theme, &places) {
+            let mut places = places.clone();
+            if let Some(tests) = self.in_tests(theme.id) {
+                places.retain(|token, _| tests.tokens.contains(token));
+            }
+            for (token, at) in self.needed_tokens(*theme, places) {
                 if self.lacks(*theme, token) {
                     missing.push((token, at));
                 }
@@ -160,9 +165,8 @@ impl Checker<'_> {
     }
 
     /// Tokens that code uses under a theme, and those that their values are made from.
-    fn needed_tokens(&self, theme: UsedTheme, places: &Map<TokenId, Span>) -> Vec<(TokenId, Span)> {
-        let mut all: Map<TokenId, Span> = places.clone();
-        let mut todo: Vec<TokenId> = places.keys().copied().collect();
+    fn needed_tokens(&self, theme: UsedTheme, mut all: Map<TokenId, Span>) -> Vec<(TokenId, Span)> {
+        let mut todo: Vec<TokenId> = all.keys().copied().collect();
         while let Some(token) = todo.pop() {
             if self.lacks(theme, token) || !self.is_asked(theme.id, token) {
                 continue;
@@ -350,6 +354,7 @@ impl Checker<'_> {
     fn evaluate_themes(&mut self, circles: &Map<ThemeId, BTreeSet<TokenId>>) {
         let mut stops: Vec<(Span, Diagnostic)> = Vec::new();
         let mut all = Vec::new();
+        let mut usual = None;
         let stacks = Stacks::of(&self.program);
         let window = stacks.window(Window::default());
         {
@@ -376,15 +381,19 @@ impl Checker<'_> {
                     pile,
                     values,
                     is_dark: is_dark.unwrap_or(false),
+                    within: self.in_tests(theme).cloned(),
                 });
+            }
+            // What tests show in another theme is shown in the usual one, too.
+            if !all.is_empty() && all.iter().all(|colors: &Colors| colors.within.is_some()) {
+                usual = Some(stacks.table(&self.program, &mut evaluator, window));
             }
         }
         self.diagnostics.extend(stops.into_iter().map(|(_, d)| d));
         let low = self.contrasts(&stacks, &all);
         self.check_shades(&all, &low);
         self.check_asked(&all);
-        let themes: Vec<TokenValues> = all.into_iter().map(|colors| colors.values).collect();
-        self.problems(&themes);
+        self.problems(&all, usual.as_ref());
     }
 
     fn token_stops(

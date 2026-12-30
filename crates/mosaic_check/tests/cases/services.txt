@@ -1417,19 +1417,21 @@ import std.json
 component A {
   consume notifications
   state said = ""
-  Button("Go") on click {
-    let may = await notifications.ask()
-    let is_shown = await notifications.show("Tea", to: "/teas")
-    await notifications.show("Tea", to: "https://ana.example")
-    await notifications.show("Tea", to: "tea")
-    await notifications.ask("Tea", buttons: ["a", "b", "c", "d"], to: "/tea")
-    said = match await notifications.ask("Tea", buttons: ["Again", "Later"], to: "/tea/green", id: "tea") {
-      case button(0) => "again"
-      case button(_) => "later"
-      case opened | closed | refused => "$may $is_shown"
-    }
+  Column {
+    Button("Go", on click => {
+      let may = await notifications.ask()
+      let is_shown = await notifications.show("Tea", to: "/teas")
+      await notifications.show("Tea", to: "https://ana.example")
+      await notifications.show("Tea", to: "tea")
+      await notifications.ask("Tea", buttons: ["a", "b", "c", "d"], to: "/tea")
+      said = match await notifications.ask("Tea", buttons: ["Again", "Later"], to: "/tea/green", id: "tea") {
+        case button(0) => "again"
+        case button(_) => "later"
+        case opened | closed | refused => "$may $is_shown"
+      }
+    })
+    Text(said)
   }
-  Text(said)
 }
 app Shop {
   route "/" => A()

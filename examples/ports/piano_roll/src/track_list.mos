@@ -145,7 +145,7 @@ component TrackRow {
     ) {
       Icon(category_of(patch.program, track.is_rhythm).icon, size: 18px)
     }
-    Column(fill: true, gap: space.xxs) {
+    Column(fill: true, min_width: 0px, gap: space.xxs) {
       Row(gap: space.sm, align: .baseline, width: .fill) {
         Text(
           name,

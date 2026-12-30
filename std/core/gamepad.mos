@@ -28,25 +28,33 @@ export enum PadButton {
   case south
   /// The right one of the four, which goes back nearly everywhere.
   case east
+  /// The left one of the four.
   case west
+  /// The upper one of the four.
   case north
-  /// The buttons at the back, above the triggers.
+  /// The left one of the buttons at the back, above the triggers.
   case left_shoulder
+  /// The right one of them.
   case right_shoulder
   /// A trigger counts as pressed from the half on. `PadReading.left_trigger` says how far it is pulled.
   case left_trigger
+  /// The one on the right, with `PadReading.right_trigger`.
   case right_trigger
   /// The small button to the left of the middle: *View*, *Create* or *−*.
   case view
   /// The small button to the right of the middle: *Menu*, *Options* or *+*.
   case menu
-  /// A stick that is pressed down.
+  /// The left stick, pressed down.
   case left_stick
+  /// The right stick, pressed down.
   case right_stick
-  /// The cross.
+  /// Up on the cross.
   case up
+  /// Down on the cross.
   case down
+  /// Left on the cross.
   case left
+  /// Right on the cross.
   case right
   /// The one with the sign of the maker. Most systems keep it for themselves.
   case home
@@ -54,8 +62,11 @@ export enum PadButton {
 
 /// Whose signs are on a gamepad.
 export enum PadKind {
+  /// A, B, X and Y, with A at the bottom.
   case xbox
+  /// Cross, circle, square and triangle, with the cross at the bottom.
   case playstation
+  /// A, B, X and Y, with B at the bottom.
   case nintendo
   /// Another maker, or nobody knows.
   case other
@@ -217,7 +228,7 @@ export service gamepad {
   }
 
   /// Makes keys of what gamepads do, until the component that calls goes away. The cross and the left stick are the arrow keys, which repeat
-  /// while they are held, `south` is Enter and `east` is Escape. So lists, menus, sliders and dialogs work as with a keyboard. An arrow that
+  /// while they are held, `south` is Enter, `east` is Escape, and the shoulder buttons are Tab and Shift+Tab. So lists, menus, sliders and dialogs work as with a keyboard. An arrow that
   /// nobody uses goes to the nearest view on that side, and an Escape that nobody uses goes back: `router.back()`.
   /// ```
   /// mount { await gamepad.as_keys() }
@@ -253,6 +264,8 @@ export service gamepad {
       match event.button {
         case 0 => await type(enter, repeated: false)
         case 1 => if !await type(escape, repeated: false) { go_back() }
+        case 4 => await type(tab_back, repeated: false)
+        case 5 => await type(tab, repeated: false)
         case 12..15 | 17..20 {
           arrow = if event.button < 16 { event.button - 12 } else { event.button - 17 }
           holder = event
@@ -560,6 +573,8 @@ func steady(x: float, y: float) -> float2 {
 /// The keys that a gamepad stands for. 0 to 3 are up, down, left and right.
 const enter = 4
 const escape = 5
+const tab = 6
+const tab_back = 7
 
 /// What has happened to a gamepad. (abi)
 enum PadChange {

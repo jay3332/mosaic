@@ -47,6 +47,13 @@ func email_problem(email: string) -> string {
   return ""
 }
 
+app SettingsApp {
+  title = "Settings"
+  // Texts and controls are as large as the person wants them in all programs.
+  text_scale = system.text_scale
+  window Main { App() }
+}
+
 export component App {
   consume settings, toasts
   state draft: Settings = settings.saved

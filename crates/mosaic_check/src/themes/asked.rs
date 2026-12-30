@@ -81,7 +81,8 @@ impl Checker<'_> {
                 continue;
             }
             for pair in &pairs {
-                if self.giver(colors.theme, pair.front).is_some() {
+                let is_there = colors.shows(&[pair.front, pair.behind]);
+                if !is_there || self.giver(colors.theme, pair.front).is_some() {
                     continue;
                 }
                 let Some(contrast) = colors.contrast(*pair, surface, None) else {

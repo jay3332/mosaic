@@ -72,9 +72,8 @@ export component TopBar {
     role: .navigation,
     label: "Main",
     width: .fill,
-    height: control.bar,
+    min_height: control.bar,
     pad_x: space.xl,
-    gap: space.xs,
     background: color.surface,
     border_bottom: Border(color.line),
     when self.width < 600px { set pad_x = space.md },
@@ -83,50 +82,54 @@ export component TopBar {
     let narrow = self.width < 800px
     // The narrowest phones have no room for two links with all their space, or for one next to the menu.
     let tiny = self.width < 360px
-    Text(
-      app_name,
-      font: font.heading,
-      role: .link,
-      href: Place.home.path,
-      cursor: .pointer,
-      when hovered { set color = color.text_accent },
-    )
-    Spacer()
-    if let viewer = session.viewer {
-      let mine = Place.profile(viewer.cred.username)
-      let name = viewer.cred.username.text
-      if narrow {
-        if !tiny { BarLink("New Post", to: .new_article) }
-        // Not a `MenuButton`, because that shows the name, and a long one doesn't fit.
-        Button(use Quiet, label: name, expanded: menu, pad_x: space.sm, on click => menu = !menu) {
-          Avatar(name: name, photo: picture(viewer.avatar), diameter: 28px, hidden: true)
-          Icon(.chevron_down, size: control.icon, color: color.text_muted)
-          if menu {
-            Menu(label: name, on close => menu = false) {
-              if tiny {
-                MenuItem("New Post", icon: .pencil, on click => router.push(Place.new_article.path))
+    // Large text on a phone needs a second line for the links.
+    Flow(fill: true, gap: space.xs, justify: .between) {
+      Text(
+        app_name,
+        font: font.heading,
+        role: .link,
+        href: Place.home.path,
+        cursor: .pointer,
+        when hovered { set color = color.text_accent },
+      )
+      Row(gap: space.xs) {
+        if let viewer = session.viewer {
+          let mine = Place.profile(viewer.cred.username)
+          let name = viewer.cred.username.text
+          if narrow {
+            if !tiny { BarLink("New Post", to: .new_article) }
+            // Not a `MenuButton`, because that shows the name, and a long one doesn't fit.
+            Button(use Quiet, label: name, expanded: menu, pad_x: space.sm, on click => menu = !menu) {
+              Avatar(name: name, photo: picture(viewer.avatar), diameter: 28px, hidden: true)
+              Icon(.chevron_down, size: control.icon, color: color.text_muted)
+              if menu {
+                Menu(label: name, on close => menu = false) {
+                  if tiny {
+                    MenuItem("New Post", icon: .pencil, on click => router.push(Place.new_article.path))
+                  }
+                  MenuItem("Home", icon: .house, on click => router.push(Place.home.path))
+                  MenuItem("My Profile", icon: .user, on click => router.push(mine.path))
+                  MenuItem("Settings", icon: .settings, on click => router.push(Place.settings.path))
+                  MenuItem("Sign out", icon: .log_out, on click => session.sign_out())
+                }
               }
-              MenuItem("Home", icon: .house, on click => router.push(Place.home.path))
-              MenuItem("My Profile", icon: .user, on click => router.push(mine.path))
-              MenuItem("Settings", icon: .settings, on click => router.push(Place.settings.path))
-              MenuItem("Sign out", icon: .log_out, on click => session.sign_out())
             }
+          } else {
+            BarLink("Home", to: .home)
+            BarLink("New Post", to: .new_article)
+            BarLink("Settings", to: .settings)
+            BarLink(name, to: mine) {
+              Avatar(name: name, photo: picture(viewer.avatar), diameter: 24px, hidden: true)
+            }
+            BarLink("Sign out", to: .sign_out)
           }
+        } else {
+          if !narrow { BarLink("Home", to: .home) }
+          let around = if tiny { space.xs } else { space.md }
+          BarLink("Sign in", to: .sign_in, pad_x: around)
+          BarLink("Sign up", to: .sign_up, pad_x: around)
         }
-      } else {
-        BarLink("Home", to: .home)
-        BarLink("New Post", to: .new_article)
-        BarLink("Settings", to: .settings)
-        BarLink(name, to: mine) {
-          Avatar(name: name, photo: picture(viewer.avatar), diameter: 24px, hidden: true)
-        }
-        BarLink("Sign out", to: .sign_out)
       }
-    } else {
-      if !narrow { BarLink("Home", to: .home) }
-      let around = if tiny { space.xs } else { space.md }
-      BarLink("Sign in", to: .sign_in, pad_x: around)
-      BarLink("Sign up", to: .sign_up, pad_x: around)
     }
   }
 }

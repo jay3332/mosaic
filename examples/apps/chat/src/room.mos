@@ -128,7 +128,7 @@ export component RoomView {
   func name(id: string) -> string = room.people.find(p => p.id == id)?.name ?? "Somebody"
 
   Column(width: .fill, height: .fill, role: .main) {
-    Row(height: control.bar, pad_x: space.lg, gap: space.md, border_bottom: color.line) {
+    Row(min_height: control.bar, pad_x: space.lg, gap: space.md, border_bottom: color.line) {
       if alone {
         IconButton(icon: .arrow_back, label: "All conversations", on click => back())
       }

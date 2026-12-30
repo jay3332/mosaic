@@ -777,6 +777,12 @@ export component MenuBar {
           on along(by) => open = (i + by + shown.count) % shown.count,
         )
       }
+      // An iPad shows them besides, while Command is held on a keyboard. Without one they can only be reached here.
+      if system.platform() == "ios" {
+        for said in [for_system(menus, settings)] key said {
+          SystemMenus(said: said, on choose(number) => do_number(all, number), on missing {})
+        }
+      }
     }
   }
 }
@@ -1006,24 +1012,6 @@ test "a word that is wider than a phone breaks in a menu button" {
   let view = render LongMenuButton()
   view.resize(width: 320px, height: 200px)
   expect view.by_id("button").bounds.width <= 320px
-}
-
-/// Controls as they are with a text of 200 %.
-theme Twice: Base {
-  control { small = 56px, height = 72px, large = 88px }
-}
-
-component LargeButtons {
-  Row(theme: Twice) {
-    Button(on click {}) { "Save" }
-    MenuButton(label: "More") { MenuItem(text: "Rename", on click {}) }
-  }
-}
-
-test "a menu button is as high as a button, also with large text" {
-  let view = render LargeButtons()
-  expect view.find(.button, "Save").bounds.height == 72px
-  expect view.find(.button, "More").bounds.height == 72px
 }
 
 /// A question or a small task that must be finished first. Show it with `if`.

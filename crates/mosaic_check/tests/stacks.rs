@@ -13,12 +13,28 @@ use mosaic_ir::{Program, Theme, ThemeId};
 
 const LIGHT_AND_DARK: [Window; 2] = [Window::new(false, false), Window::new(false, true)];
 
+/// With all of the library too.
 fn program(source: &str) -> Program {
     let options = MonoOptions {
         keep_all: true,
         ..MonoOptions::app()
     };
     mono_with(checked(source), &options).unwrap()
+}
+
+/// With all of its own components, and what they need of the library, whose tests have themes of their own.
+fn own(source: &str) -> Program {
+    let checked = checked(source);
+    let module = |path: &str| path.rsplit_once('.').map(|(module, _)| module.to_owned());
+    // `A` is always one of them.
+    let main = checked.comps.iter().find(|c| c.name.as_str() == "A");
+    let main = main.and_then(|c| module(c.path.as_str()));
+    let own = (checked.comps.iter()).filter(|c| module(c.path.as_str()) == main);
+    let options = MonoOptions {
+        roots: own.map(|c| c.path).collect(),
+        ..MonoOptions::app()
+    };
+    mono_with(checked, &options).unwrap()
 }
 
 /// As the checker leaves it.
@@ -63,7 +79,7 @@ const THEMES: &str = "theme Night: Base { look { dark = true } }\n\
 
 #[track_caller]
 fn assert_around(source: &str, expected: &str) {
-    let found = around(&program(&format!(
+    let found = around(&own(&format!(
         "{THEMES}{source}\napp Main {{ window Main {{ Page() }} }}\n"
     )));
     assert_eq!(found.trim_end(), expected.trim(), "\n{found}");
@@ -236,7 +252,7 @@ fn windows() {
 #[test]
 fn routes() {
     let pages = |window: &str| {
-        let found = around(&program(&format!(
+        let found = around(&own(&format!(
             "{THEMES}component P {{\n  property id: string\n  Column {{ Text(id); Row(theme: Small) {{ B() }} }}\n}}\n\
              app Main {{\n  route \"/\" => A()\n  route \"/pages/:id\" => P(id: route.id)\n  \
              window Main {{ {window} }}\n}}\n"

@@ -5,6 +5,7 @@
 //!
 //! - `values`: the code of values and functions, and what every theme gives to every token in the end.
 //! - `app`: the themes of the app, and which others the program uses.
+//! - `shown`: which of them only tests show.
 //! - `check`: circles, tokens without a value, and pairs of colors that can't be read.
 //! - `asked`: colors that components of the library use on the ground of a theme that doesn't give them.
 
@@ -17,6 +18,7 @@ pub(crate) mod list;
 pub(crate) mod literals;
 mod misspelled;
 mod shades;
+mod shown;
 mod uses;
 mod values;
 
@@ -46,6 +48,8 @@ pub(crate) struct Themes<'a> {
     pub by_item: Map<OtherId, ThemeId>,
     /// Themes whose names stand in expressions, with the first place of each.
     pub named: Map<ThemeId, Span>,
+    /// Who can show those, when all code is there.
+    shown: Option<shown::Shown>,
     /// `t.light` and `t.dark` are asked of a theme that only the running program knows.
     pub turned: [bool; 2],
     /// Templates that themes use for a component wherever it is shown.
@@ -102,6 +106,9 @@ impl<'a> Checker<'a> {
             spans: IndexVec::new(),
             span: theme.name.span,
         });
+        if self.modules[module].is_std && !self.others[id].item.exported {
+            self.program.hidden_themes.push(number);
+        }
         self.themes.infos.push(ThemeInfo {
             item: Some(id),
             module,
@@ -341,8 +348,15 @@ impl<'a> Checker<'a> {
     /// The name of a theme in an expression.
     pub fn theme_named(&mut self, id: OtherId, span: Span) -> Option<Expr> {
         let theme = *self.themes.by_item.get(&id)?;
-        self.themes.named.entry(theme).or_insert(span);
+        self.names_theme(theme, span);
         self.theme_value_of(theme, span)
+    }
+
+    /// Notes that a theme can be in force where the program says so. The library names some in its own tests, and no program has these.
+    fn names_theme(&mut self, theme: ThemeId, span: Span) {
+        if !self.project.is_std(span.file) {
+            self.themes.named.entry(theme).or_insert(span);
+        }
     }
 
     fn theme_value_of(&mut self, theme: ThemeId, span: Span) -> Option<Expr> {
@@ -361,7 +375,7 @@ impl<'a> Checker<'a> {
             return None;
         };
         let form = self.theme_form(ThemeId(number as u32), dark);
-        self.themes.named.entry(form).or_insert(span);
+        self.names_theme(form, span);
         self.theme_value_of(form, span)
     }
 

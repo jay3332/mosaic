@@ -10,7 +10,7 @@ use mosaic_scene::{Called, Host, Line, Scene, Size};
 
 use super::Runtime;
 use crate::instance::{GIVEN, Scope};
-use crate::platform::Platform;
+use crate::platform::{Answer, OperationId, PadNews, Platform};
 use crate::value::{List, Theme};
 use crate::views::scopes_in;
 use crate::{Code, Trap, Value};
@@ -176,6 +176,42 @@ impl Runtime {
             Ok(())
         });
         self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// Presses a button of a gamepad and lets it go. If there is none, one is connected before. The number is that of the case of `PadButton`.
+    pub(crate) fn press_pad(&mut self, button: i32) -> Result<(), Trap> {
+        if self.waits_for_pad().is_none() {
+            return Err(Trap::new(
+                Code::TestNotFound,
+                "nothing here listens to a gamepad: what is shown doesn't use `gamepad`, or another service takes its place"
+                    .to_owned(),
+            ));
+        }
+        let known = self.pads.first().copied();
+        let pad = known.unwrap_or(1);
+        let came = known.is_none().then(|| PadNews::Came {
+            pad,
+            kind: 0,
+            name: "Xbox Wireless Controller".to_owned(),
+            can_rumble: false,
+        });
+        let pressed = [PadNews::Down(pad, button), PadNews::Up(pad, button)];
+        for news in came.into_iter().chain(pressed) {
+            // The button may have closed what listened.
+            let Some(id) = self.waits_for_pad() else {
+                break;
+            };
+            self.platform.cancel(id);
+            self.finished(id, Answer::Pad(news));
+            self.settle_now()?;
+        }
+        Ok(())
+    }
+
+    fn waits_for_pad(&self) -> Option<OperationId> {
+        let mut operations = self.operations.iter();
+        let (id, _) = operations.find(|(_, operation)| operation.hears_pads)?;
+        Some(OperationId(*id))
     }
 
     /// Leaves the current place of the `router`, as the button of a phone or a browser does it.

@@ -29,6 +29,7 @@ Beside `src/main.mos`, make `src/log.mos`. It knows nothing about disks or scree
 ```toml mosaic.toml
 name = "logs"
 version = "0.1.0"
+edition = "2027"
 ```
 
 ```mosaic src/log.mos
@@ -244,6 +245,7 @@ The keyboard moves the choice. Here is the whole program so far, with `log.mos` 
 ```toml mosaic.toml
 name = "logs"
 version = "0.1.0"
+edition = "2027"
 ```
 
 ```mosaic src/log.mos
@@ -709,6 +711,7 @@ In a test, `files` is empty, so nothing depends on what is on your disk. To open
 ```toml mosaic.toml
 name = "logs"
 version = "0.1.0"
+edition = "2027"
 ```
 
 ```mosaic src/log.mos

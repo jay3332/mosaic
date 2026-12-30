@@ -33,6 +33,8 @@ pub enum Action {
     Press(Keys),
     /// `shortcut "s"`: the key together with the one for shortcuts, and with Shift in `shortcut "shift+z"`.
     Shortcut(String, bool),
+    /// `pad south`: a button of a gamepad, as `PadButton` names it.
+    Pad(String),
     /// `drag <view> 100,0`
     Drag(Target, Point),
     /// `scroll <view> 300` or `scroll <view> 0,300`: how far the content goes on, down or to the right.
@@ -129,6 +131,40 @@ const KEYS: [(&str, NamedKey); 28] = {
     ]
 };
 
+/// The buttons of a gamepad, in the order of `PadButton`.
+const PAD_BUTTONS: [&str; 17] = [
+    "south",
+    "east",
+    "west",
+    "north",
+    "left_shoulder",
+    "right_shoulder",
+    "left_trigger",
+    "right_trigger",
+    "view",
+    "menu",
+    "left_stick",
+    "right_stick",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+];
+
+/// The number of a button of a gamepad.
+fn pad_button(name: &str) -> Result<usize, Wrong> {
+    let at = PAD_BUTTONS.iter().position(|button| *button == name);
+    at.ok_or_else(|| {
+        let near = closest(name, PAD_BUTTONS).map(|near| format!(" Is it `{near}`?"));
+        Wrong(format!(
+            "`{name}` is no button of a gamepad.{} There are: {}",
+            near.unwrap_or_default(),
+            PAD_BUTTONS.join(", ")
+        ))
+    })
+}
+
 impl Action {
     /// A time as `wait` takes it, `30s` or `500ms`, in ms.
     pub fn duration(text: &str) -> Option<f64> {
@@ -144,7 +180,7 @@ impl Action {
     }
 
     /// The words that actions begin with.
-    pub const VERBS: [&str; 17] = [
+    pub const VERBS: [&str; 18] = [
         "click",
         "double_click",
         "context_menu",
@@ -153,6 +189,7 @@ impl Action {
         "type",
         "press",
         "shortcut",
+        "pad",
         "drag",
         "scroll",
         "paste",
@@ -218,6 +255,13 @@ impl Action {
             "shortcut" => match rest {
                 [Word::Plain(key) | Word::Quoted(key)] => Self::shortcut(key),
                 _ => return Err(needs("a key, like `shortcut s` or `shortcut shift+z`")),
+            },
+            "pad" => match rest {
+                [Word::Plain(name)] => {
+                    pad_button(name)?;
+                    Self::Pad(name.clone())
+                }
+                _ => return Err(needs("a button of a gamepad, like `pad south` or `pad right`")),
             },
             "drag" | "scroll" => {
                 let example = format!("a view and how far: `{verb} \"Volume\" 100,0`");
@@ -381,6 +425,11 @@ impl Action {
                 Hands::new(session).press(keys.named, text, keys.modifiers)
             }
             Self::Shortcut(key, shift) => Hands::new(session).shortcut(key, *shift),
+            Self::Pad(name) => {
+                let button =
+                    pad_button(name).map_err(|wrong| Trap::new(Code::TestNotFound, wrong.0))?;
+                session.press_pad(button as i32)
+            }
             Self::Drag(target, by) => {
                 let node = find(session, target)?;
                 Hands::new(session).drag(node, *by, None, 0.0)
@@ -467,6 +516,7 @@ impl fmt::Display for Action {
             Self::Press(keys) => write!(f, "press {keys}"),
             Self::Shortcut(key, true) => write!(f, "shortcut {}", quoted(&format!("shift+{key}"))),
             Self::Shortcut(key, false) => write!(f, "shortcut {}", quoted(key)),
+            Self::Pad(name) => write!(f, "pad {name}"),
             Self::Drag(target, by) => write!(f, "drag {target} {},{}", by.x, by.y),
             Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
             Self::Paste(None, handed) => write!(f, "paste {handed}"),

@@ -9,6 +9,7 @@ use mosaic_ir::{Attr, Const, Expr, ExprKind, Node, View};
 
 use super::around::Step;
 use super::{Look, has_any};
+use crate::text::whole_value;
 use crate::themes::contrast::{TEXT, nearest, shown_contrast};
 
 /// The contrast that large text needs.
@@ -102,14 +103,14 @@ impl Look<'_> {
         let better = nearest(now, |color| reached((color, below)) >= TEXT);
         if let Some(better) = better.filter(|_| is_one) {
             let hex = color_hex(better);
-            let start = front.span.start as usize;
-            let before = &self.sources.file(front.span.file).text[..start];
+            let at = whole_value(self.sources, front.span);
+            let before = &self.sources.file(at.file).text[..at.start as usize];
             let new = match before.trim_end().ends_with("raw") {
                 true => hex.clone(),
                 false => format!("raw {hex}"),
             };
             let title = format!("use `{hex}`, the nearest color that can be read");
-            found = found.fix(FixStatus::Likely, title, front.span, new);
+            found = found.fix(FixStatus::Likely, title, at, new);
         }
         self.found.push(found);
     }

@@ -91,7 +91,7 @@ component Title {
       "${album.artist} · ${album.year} · ${album.tracks.count} tracks, ${album.length.clock_text()}",
       color: color.text_muted,
     )
-    Row(gap: space.sm) {
+    Flow(gap: space.sm) {
       if deck.is_playing(album) {
         Button(use Primary, use Large, icon: .pause, on click => deck.toggle()) { "Pause" }
       } else {

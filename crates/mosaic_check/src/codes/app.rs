@@ -149,7 +149,7 @@ app Weather {
     error(
         "app.setting",
         "The app has no such setting, or it takes another value",
-        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize`, `schemes`, `file_types`, `once`, `run`, and the reasons `camera_reason`, `location_reason` and `microphone_reason`. Each is given once, with a constant value, except for `run`, which names a function.",
+        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once`, `run`, and the reasons `camera_reason`, `location_reason` and `microphone_reason`. Each is given once, with a constant value, except for `run`, which names a function.",
         r#"
 component Hello { Text("Hello") }
 
@@ -414,8 +414,9 @@ import std.ui.{Button}
 component Reminders {
   consume notifications
   state is_on = false
-  Button("Remind me", on click => is_on = await notifications.ask())
-  Text(if is_on { "On" } else { "Off" })
+  Button(on click => is_on = await notifications.ask()) {
+    if is_on { "Messages are on" } else { "Remind me" }
+  }
 }
 "#,
         r#"
@@ -424,8 +425,9 @@ import std.ui.{Button}
 component Reminders {
   consume notifications
   state is_on = false
-  Button("Remind me", on click => is_on = await notifications.request())
-  Text(if is_on { "On" } else { "Off" })
+  Button(on click => is_on = await notifications.request()) {
+    if is_on { "Messages are on" } else { "Remind me" }
+  }
 }
 "#,
     ),

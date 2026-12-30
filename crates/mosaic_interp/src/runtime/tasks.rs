@@ -323,9 +323,8 @@ impl Runtime {
                 self.held.push(task.clone());
                 Pending::Until(holds)
             }
-            Wait::Key(named, repeated) => {
-                self.typed
-                    .push_back((number, task.clone(), named, repeated));
+            Wait::Key(key, repeated) => {
+                self.typed.push_back((number, task.clone(), key, repeated));
                 Pending::Known(number)
             }
             Wait::Closing => {
@@ -348,9 +347,15 @@ impl Runtime {
                         // It only has an answer if it can't.
                         | Request::KeepAwake { .. }
                 );
+                let hears_pads = matches!(request, Request::Pad);
                 self.platform.start(id, request)?;
                 let task = task.clone();
-                self.operations.insert(id.0, Operation { task, listens });
+                let operation = Operation {
+                    task,
+                    listens,
+                    hears_pads,
+                };
+                self.operations.insert(id.0, operation);
                 Pending::Operation(id, finish, func)
             }
         })
