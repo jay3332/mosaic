@@ -30,10 +30,12 @@ Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_
 - **A view whose `href` leads nowhere, once more** (`ui` 84701). A page gave it the focus if another use of its component can be pressed.
 - **Arrows in a focus group** (`ui` 85735). On a page, Up from a view with `tab_index: -1`, which is no item of its group, led to the item before the last. Now it leads to the last, as in the scene.
 - **A layer whose `modal` can change, in the pages of Node** (`ui` 85880). The stand-in took it for a modal one, so the mouse counted as being on it wherever it was. In a `MenuBar`, `hover` for the title that the mouse was on already came once more.
+- **A key that several views get, on pages** (`ui` 86703). If the handler of a view removed or disabled something or moved the focus, and didn't use the key, the views around it heard of `blur`, `focus` and `key_up` before they got the key. Now that comes when all have had it, as in the scene and in the interpreter. Only programs with such handlers get code for it.
+- **A `computed` of a service that nobody needs, on pages** (`ui` 86857). `let other = service.part` left out the code of `part` in a release, also if that stops the program.
 - **The selection of a field** (`ui` 84426). A place in the middle of a character, what a range takes, the dots of a password and Shift with an arrow gave other places in the scene, in C and on pages. Now a place inside of a character stands in front of it, a range takes all of it, a password counts its dots, and Shift moves the end with the caret.
 - **`provide` in native programs** (`ui` 84765). `consume` gave the new value in the middle of a handler, though the interpreter and pages set it when the views are updated, so a proof that holds there didn't hold in C. Now it is set with the views everywhere, and the C got shorter. This settles the question in `joined.md` about a `watch` on a context.
 - **The check of the optimizer** told of mistakes that were none, after an input was folded away (`ui` 84157) and for a computed value that a call writes.
-- **Random programs:** the subject of a `match` got the wrong type where it isn't an optional any more (`nested` 975305), and layouts and grids had become rare because of the new parts.
+- **Random programs:** a trait's type got `int` where the trait asks for another trait (`nested` 978351), a constant became too large for those that are worked out from it (978760), and `float(match …)` got a branch with a division, which is an error (978063). The subject of a `match` got the wrong type where it isn't an optional any more (`nested` 975305), and layouts and grids had become rare because of the new parts.
 
 Mistakes in the scene, found with random scenes (`anything_at_any_time`). The numbers are those of `MOSAIC_FROM`:
 
@@ -42,9 +44,10 @@ Mistakes in the scene, found with random scenes (`anything_at_any_time`). The nu
 - The ring of a view in front of a `Scroll` moved along with what was scrolled under it (56068).
 - The drawing of a `Canvas` that goes away was moved to its corner when the fonts changed (37650).
 - A list stayed pulled by up to 1 px beyond its end after a tap, and by more after a press on its scroll bar (69170).
-- A field told twice that it lost the focus if its program moved it when it was asked for a command (25711).
-
-- In a terminal (`MOSAIC_TERMINAL=1`): letters of a font whose size is no number weren't painted again (7610, 7922); a view that says it is lower than a cell, but has a larger least height, was painted as a thin one (555); a drawing in half a cell can be in the next one, which stayed as it was (28902); spaces at the end of a line were marked as selected far beyond their text (29113).
+- A field told twice that it lost the focus if its program moved it when it was asked for a command (25711). If the program moved the field into something else then, that heard twice that it has the focus (61970 in a terminal).
+- A text that is too thin to have a pixel still showed a part of a letter, which stayed when it was removed (186942).
+- A handler of `hover` that never comes to rest could leave the focus in a view that is disabled by now (106865 in a terminal).
+- In a terminal (`MOSAIC_TERMINAL=1`): letters of a font whose size is no number weren't painted again (7610, 7922); a view that says it is lower than a cell, but has a larger least height, was painted as a thin one (555); a drawing in half a cell can be in the next one, which stayed as it was (28902); what shows the focus moved along with what was scrolled under it (68312); spaces at the end of a line were marked as selected far beyond their text (29113).
 
 Found with the other random tests of the scene, tried 20 to 40 times as long as usual (`MOSAIC_THOROUGH`), all about `carry`:
 
@@ -53,7 +56,7 @@ Found with the other random tests of the scene, tried 20 to 40 times as long as 
 - When what is around a carried view was removed, the view stayed on the screen.
 - The picture of a view in its old place kept an old caret or scroll bar while the view itself was outside of the window.
 
-False alarms of these tests are gone too (1e300 as a time, motions slower than anyone waits for, opacity -0, scrolls from right to left, states while pictures are asked for, a picture that stays until the next one is there, a hint that the pointer is on by now, the mouse in the frame in which something begins to move, 1 of 255 at an edge that is turned).
+False alarms of these tests are gone too (1e300 as a time, motions slower than anyone waits for, opacity -0, scrolls from right to left, states while pictures are asked for, a picture that stays until the next one is there, a hint that the pointer is on by now, the mouse in the frame in which something begins to move, 1 of 255 at an edge that is turned, corners that are rounder than their box, a line in a terminal that scrolls along itself, a mouse whose press nobody hears any more, and what changes while a drawing asks for a picture).
 
 ## How it was tested
 
@@ -69,6 +72,7 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
 ## Questions
 
 - The specification says that Tab selects the whole text of a `TextInput`. Chromium does this for a field of one line. In one of several lines it leaves the caret where it was, also on our pages. Tests on a page follow the specification, so they differ there from what a person sees. Should the page select it itself, or should the specification leave out fields of several lines, as browsers do?
+- `pointer_down` goes to several views, too. If the handler of an inner one moves the focus, `blur` and `focus` come on a page before the outer one hears of the press, and after it elsewhere. Repairing this as for keys needs care, because a press ends in the middle if something is disabled, and it costs all programs with both some bytes. Is that worth it?
 
 ## For others
 
@@ -87,12 +91,12 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
   component App {
     B()
   ```
-- **Checker, `refine.unproved` for a right program.** The number of items is known, but isn't seen if an item is a call with a lambda that calls a function with `needs { }`. Without `needs { }` it is seen.
+- **Checker, `refine.unproved` for a right program** (`ui` 87206, `nested` 978144). The number of items is known, but isn't seen if one item reads what another one can change, as a call that gets a lambda and a call of a function with `needs { }` do. `value_term` in `body/proof.rs` forgets the whole list then. It could forget only the items, because a list that is written down has as many as it has.
 
   ```mosaic
-  type Three = int[3]
+  func run<T>(f: () -> T) -> T = f()
   func one() -> int needs { } = 1
-  func a() { let a: Three = [[1].fold(0, (_, _) => one()), 9, 0] }
+  func a() { let a: int[3] = [run(() => 9), one(), 0] }
   ```
 - **Checker, `type.whole_division` for a conversion that is written down** (`ui` 84783). `float(n / 3)` is right, but with an `if` or a `match` in between the division is refused, and the note recommends the `float(…)` that is there.
 
@@ -109,4 +113,3 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
     print(texts.join(" "))
   }
   ```
-- **`mosaic_fuzz`, unfinished programs:** `floor_char_boundary` in `src/unfinished/mod.rs` is newer than the oldest Rust that the workspace names (1.90), so clippy gives three notes (`incompatible_msrv`).
