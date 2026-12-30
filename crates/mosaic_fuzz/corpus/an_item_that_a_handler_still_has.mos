@@ -1,0 +1,52 @@
+component App {
+  state all = [["a", "b"]]
+  state maybe: List<string>? = ["c"]
+  state words = ["one": ["d"]]
+  func add() {
+    all[0][1] += "x"
+    maybe?.push("y")
+    words["one"] = (words["one"] ?? []).concat(["z"])
+  }
+  Column {
+    for some in all key some {
+      Button(on click {
+        add()
+        print(some.join(" "))
+      }) { "go" }
+    }
+    if let some = maybe {
+      Button(on click {
+        add()
+        print(some.join(" "))
+      }) { "maybe" }
+    }
+    for (key, some) in words key key {
+      Button(on click {
+        add()
+        print("$key ${some.join(" ")}")
+      }) { "word" }
+    }
+    match all.first {
+      case none => Text("none")
+      case last => Button(on click {
+        add()
+        print(last.join(" "))
+      }) { "last" }
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  for name in ["go", "go", "maybe", "maybe", "word", "word", "last", "last"] { view.find(.button, name).click() }
+}
+
+// prints "a b"
+// prints "a bx"
+// prints "c y y"
+// prints "c y y y"
+// prints "one d z z z z"
+// prints "one d z z z z z"
+// prints "a bxxxxxx"
+// prints "a bxxxxxxx"
+// ends

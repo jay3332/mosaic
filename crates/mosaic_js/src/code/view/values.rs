@@ -342,12 +342,7 @@ impl<'p> Gen<'p> {
     pub(super) fn declare_view(&mut self, var: Var, id: BlockId) {
         let comp = self.current_comp();
         let names = self.program.comps[comp].blocks[id].params.clone();
-        let mut bound = Bound::default();
-        for id in &names {
-            let var = self.changing_var(self.program.comps[comp].cells[*id].name.as_str());
-            bound.vars.push(var);
-            bound.cells.push(vec![(*id, var.into())]);
-        }
+        let mut bound = self.bind_all(&names);
         if !names.is_empty() {
             bound.shape = Shape::List((0..names.len()).map(Some).collect());
         }

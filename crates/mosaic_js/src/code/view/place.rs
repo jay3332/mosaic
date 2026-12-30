@@ -235,12 +235,14 @@ impl<'p> Gen<'p> {
     }
 
     /// Variables for the names that a block has for a value, or for the parts of a list.
-    fn bind_all(&mut self, names: &[CellId]) -> Bound {
+    pub(super) fn bind_all(&mut self, names: &[CellId]) -> Bound {
         let comp = self.current_comp();
         let mut bound = Bound::default();
         for id in names {
-            let var = self.changing_var(self.program.comps[comp].cells[*id].name.as_str());
+            let cell = &self.program.comps[comp].cells[*id];
+            let var = self.changing_var(cell.name.as_str());
             bound.vars.push(var);
+            bound.types.push(cell.ty);
             bound.cells.push(vec![(*id, var.into())]);
         }
         if names.len() > 1 {
@@ -548,6 +550,7 @@ impl<'p> Gen<'p> {
                 let var = self.changing_var(name(self, *id));
                 shape.push(Some(bound.vars.len()));
                 bound.vars.push(var);
+                bound.types.push(self.program.comps[comp].cells[*id].ty);
                 bound.cells.push(vec![(*id, var.into())]);
             }
             if !bound.vars.is_empty() {
@@ -569,6 +572,7 @@ impl<'p> Gen<'p> {
         let parts = found.iter().map(|id| (*id, self.body.cells.read(*id)));
         bound.cells.push(parts.collect());
         bound.vars.push(var);
+        bound.types.push(ty);
         bound
     }
 
