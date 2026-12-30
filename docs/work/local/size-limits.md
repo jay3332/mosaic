@@ -1,7 +1,7 @@
 # Limits of a size that aren't lengths
 
-Status: working
-Updated: 2026-12-29 20:54 UTC
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: crates/mosaic_layout, crates/mosaic_scene/src/{look,restyle}.rs, crates/mosaic_js/src/css, spec/model, spec/src/chapters/11-layout.typ, docs/design/css-mapping.md
 
 `max_width: 100%`, `min_width: 50%`, `min_width: .hug` and the same for heights were accepted since 25 December and did nothing, in every target.
@@ -16,6 +16,7 @@ Paths: crates/mosaic_layout, crates/mosaic_scene/src/{look,restyle}.rs, crates/m
 ## How it was tested
 
 - Random trees with such limits: after changes against a new layout (`incremental.rs`), against the model, and in Chromium (`mosaic_js`, `css`).
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Questions
 

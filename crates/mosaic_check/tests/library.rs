@@ -67,6 +67,26 @@ fn what_only_an_app_uses_has_its_code() {
     }
 }
 
+/// What isn't there in JSON gets its default, also in a type of the library that no other code makes.
+#[test]
+fn types_of_the_library_have_their_defaults_for_json() {
+    let main = "import std.scene3d.{ModelData}\ncomponent Main { async computed read = ModelData.read([]); Text(\"${read.value?.triangles ?? 0}\") }\n";
+    let checked = mosaic_check::check_for(&Project::single("main.mos", main), &[]);
+    let wrong: Vec<_> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let mut structs = checked.program.structs.iter();
+    let about = structs
+        .find(|s| s.name == "AboutModel")
+        .expect("it is read");
+    let without = about.fields.iter().filter(|field| field.default.is_none());
+    let without: Vec<_> = without.map(|field| field.name).collect();
+    assert!(without.is_empty(), "{without:?}");
+}
+
 /// Puts types in the place of type parameters.
 fn subst(program: &mut Program, ty: TyId, args: &[TyId]) -> TyId {
     let old = program.types.get(ty).clone();

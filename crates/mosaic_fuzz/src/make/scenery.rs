@@ -69,6 +69,7 @@ impl Gen {
             (Gen::layered, false),
             (Gen::focused, false),
             (Gen::keyed_view, false),
+            (Gen::pasted, false),
             (Gen::gesture, false),
             (Gen::scrolled, true),
             (Gen::pulled, false),
@@ -594,6 +595,52 @@ impl Gen {
             });
             steps.push(format!("print(view.by_id(\"{count}\").text)"));
         }
+        Scene { items, steps }
+    }
+
+    /// Texts and pictures from the clipboard, for a field whose program knows its selection and for the views around it.
+    fn pasted(&mut self, name: &str) -> Scene {
+        let [field, outer, inner] = [(); 3].map(|()| self.text_name());
+        let taken = match self.rng.below(4) {
+            0 => format!("if text.count > 9 {{ {field} }} else {{ text }}"),
+            1 => "text.upper()".to_string(),
+            _ => "text".to_string(),
+        };
+        let most = self.one_of(&["", " max_length: 8,"]);
+        let items = vec![format!(
+            "component {name} {{\n  state {field} = \"abcd\"\n  state chosen = TextRange.at(0)\n  \
+             Column(on paste(all) => print(\"{outer} ${{all.count}}\")) {{\n    \
+             TextInput(\n      {field},\n      label: \"{field}\",{most}\n      selection: chosen,\n      \
+             on selection_change(range) {{\n        print(\"{field} ${{range.start}} ${{range.end}} ${{range.caret_first}}\")\n        \
+             chosen = range\n      }},\n      \
+             on change(text) {{\n        print(\"{field} $text\")\n        {field} = {taken}\n      }},\n    )\n    \
+             Box(id: \"{inner}\", height: 24px, focusable: true, on paste(all) => print(\"{inner} ${{all.count}}\"))\n  }}\n}}"
+        )];
+        let to_field = format!("view.find(.text_field, \"{field}\").focus()");
+        let mut steps = vec![to_field.clone()];
+        for _ in 0..self.rng.below(6) + 4 {
+            steps.push(match self.rng.below(8) {
+                0 => format!("view.by_id(\"{inner}\").focus()"),
+                1 => to_field.clone(),
+                2..=3 => format!(
+                    "view.select({})",
+                    self.one_of(&["0, 2", "1, 1", "2, 0", "3, 4"])
+                ),
+                4 => "view.type(\"é\")".to_string(),
+                _ => format!(
+                    "view.paste([{}])",
+                    self.one_of(&[
+                        ".text(\"xy\")",
+                        ".text(\"ab\")",
+                        ".text(\"👍🏽\"), .text(\"z\")",
+                        ".picture([137, 80]), .text(\"q r\")",
+                        ".picture([137, 80])",
+                        "",
+                    ])
+                ),
+            });
+        }
+        steps.push(format!("print(view.find(.text_field, \"{field}\").value)"));
         Scene { items, steps }
     }
 

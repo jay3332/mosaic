@@ -543,6 +543,34 @@ import std.ui.{Button}
     }
 }
 
+/// What a program for the command line shows is in a terminal, where everything is on whole cells.
+#[test]
+fn a_terminal_has_no_small_controls() {
+    let source = "\
+import std.cli.{cli}
+app Small {
+  run = main
+}
+async func main(args: List<string>) -> int needs { cli } {
+  await cli.show<bool>(answer => Shown())
+  return 0
+}
+component Shown {
+  state name = \"\"
+  Column {
+    TextField(\"Name\", value: bind name)
+    ListRow(title: \"Ada\", on click => {})
+  }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let mut stage = open_one(&small, "Shown", &[]);
+    assert_eq!(
+        stage.notes().problems_text(Style::default()),
+        "problems: none\n"
+    );
+}
+
 /// Nobody can change a line of the library, but the one that uses it.
 #[test]
 fn problems_inside_the_library_are_told_where_it_is_used() {

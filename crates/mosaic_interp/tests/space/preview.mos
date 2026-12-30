@@ -5,15 +5,24 @@ import std.scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
 import std.ui.{Button, DropZone, EmptyState, Select, Spinner}
 
 export component App {
+  consume files
   state file: (string, Bytes)? = none
+  state problem = "A file that ends in .glb"
+
+  async func open(chosen: File) {
+    match await files.read_bytes(chosen.path) {
+      case ok(data) => file = (chosen.name, data)
+      case error(e) => problem = e.message
+    }
+  }
 
   if let (name, data) = file {
     Preview(name: name, data: data, on close => file = none)
   } else {
     DropZone(
       title: "Drop a model here",
-      text: "A file that ends in .glb",
-      on files(items) => if let .file(name, data) = items.first { file = (name, data) },
+      text: problem,
+      on files(items) => if let .file(chosen) = items.first { open(chosen) },
     )
   }
 }

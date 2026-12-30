@@ -12,10 +12,10 @@ int32_t f_squared(Point_2 p) {
 }
 
 static const mos_type Point_2_type = {sizeof(Point_2), NULL, NULL};
-MOS_LIST(List_Point_2, Point_2, Point_2_type)
+MOS_LIST(List_Point, Point_2, Point_2_type)
 MOS_OPTIONAL(Opt_Point_2, Point_2);
 
-Opt_Point_2 f_nearest(List_Point_2 points, int32_t limit) {
+Opt_Point_2 f_nearest(List_Point points, int32_t limit) {
   Opt_Point_2 found = {.has = false};
   int32_t least = limit;
   MOS_EACH(Point_2, p, points) {

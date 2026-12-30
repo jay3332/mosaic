@@ -338,6 +338,7 @@ impl Runtime {
         }
         self.has_been(scope.plan.comp, cell, &old);
         self.has_been(scope.plan.comp, cell, &new);
+        let (old, new) = (self.told(scope, cell, &old), self.told(scope, cell, &new));
         let cell = &self.program.comps[scope.plan.comp].cells[cell];
         let show = |value: &Value| crate::value::show(&self.program, cell.ty, value);
         Some(Change {
@@ -371,7 +372,13 @@ impl Runtime {
             data,
             EventData::Text(_) | EventData::Edited { .. } | EventData::Range(_) | EventData::Key(_)
         );
-        let data = match is_typed && self.is_secret(window, view.id) {
+        // Views around the field hear its keys too.
+        let focused = match data {
+            EventData::Key(_) => self.windows[window as usize].scene.focused(),
+            _ => None,
+        };
+        let mut heard = [Some(view.id), focused].into_iter().flatten();
+        let data = match is_typed && heard.any(|node| self.is_secret(window, node)) {
             true => super::HIDDEN.to_owned(),
             false => describe(data),
         };
@@ -395,7 +402,10 @@ impl Runtime {
         if !args.is_empty() {
             let shown = event.params.iter().zip(args);
             let shown: Vec<_> = shown
-                .map(|((_, ty), value)| crate::value::show(&self.program, *ty, value))
+                .map(|((_, ty), value)| {
+                    let told = self.told_by(instance, *ty, value);
+                    crate::value::show(&self.program, *ty, &told)
+                })
                 .collect();
             let _ = write!(text, "({})", shown.join(", "));
         }

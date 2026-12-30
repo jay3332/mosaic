@@ -1,0 +1,2 @@
+{"rows":[[1,2],[3,4],[5,6]],"dots":[{"x":1,"y":2},{"x":3,"y":4}],"tones":["low","high","low"],"marks":["none_yet",{"at":{"0":1,"1":2}}],"flags":[true,false],"gaps":[null,7],"pairs":[[1,true],[2,false]],"colors":["#ff0000","#00ff0080"],"letters":["a","é","z"]}
+rows.1: the value isn't a `int[2]`

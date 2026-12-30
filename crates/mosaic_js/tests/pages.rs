@@ -507,6 +507,25 @@ import std.ui.{Link, Redirect}",
     assert_eq!(output.text("app.js"), None, "{:?}", output.needs);
 }
 
+/// It begins at its top, which is known before anything has a size.
+#[test]
+fn a_page_that_scrolls_has_a_first_screen() {
+    let output = build(
+        "component Home { Column(height: 3000px) { Text(\"rice and beans\") } }
+component Site { Scroll(width: .fill, height: .fill) { Router() } }
+app Restaurant {
+  route \"/\" => Home()
+  route \"/beans\" => Home()
+  window Main { Site() }
+}",
+    );
+    assert!(output.empty.is_empty(), "{:?}", output.empty);
+    for path in ["index.html", "beans/index.html"] {
+        let html = page(&output, path);
+        assert!(html.contains("rice and beans"), "{html}");
+    }
+}
+
 /// A redirect is a page without a script, so it isn't what asks for one.
 #[test]
 fn a_redirect_is_no_reason_for_a_script() {

@@ -35,7 +35,8 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("focus.clear", "mos_focus_clear", ACTS),
     ("http.hang_up", "mos_http_close", ACTS),
     ("http.is_there", "mos_http_is_there", SEES),
-    ("http.left", "mos_http_left", SEES),
+    // On a page, the first call says that somebody will ask, so it stays also where nobody looks at the number.
+    ("http.left", "mos_http_left", ACTS),
     ("http.new_line", "mos_http_line", ACTS),
     ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
     ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
@@ -104,6 +105,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ("storage.changed", "mos_storage_changed", "uint8_t"),
     ("window.closing", "mos_window_closing", "uint8_t"),
     ("window.keep_awake", "mos_window_keep_awake", "uint8_t"),
+    ("window.menu_choice", "mos_window_menu_choice", "mos_str"),
     (
         "window.set_full_screen",
         "mos_window_set_full_screen",
@@ -647,7 +649,10 @@ impl<'p> Fun<'_, 'p> {
         }
         if matches!(
             name,
-            "window.closing" | "window.keep_awake" | "window.set_full_screen"
+            "window.closing"
+                | "window.keep_awake"
+                | "window.menu_choice"
+                | "window.set_full_screen"
         ) {
             // Without a component around it, this is about the first window, as `window.close`.
             let host = self.host;

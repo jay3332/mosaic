@@ -111,6 +111,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/fixed_lists.mos",
     "crates/mosaic_interp/tests/library/keys.mos",
     "crates/mosaic_interp/tests/library/self_hovered.mos",
+    "crates/mosaic_interp/tests/library/hover_moved.mos",
     "crates/mosaic_interp/tests/library/selfs.mos",
     "crates/mosaic_interp/tests/library/case_numbers.mos",
     "crates/mosaic_interp/tests/library/compression.mos",
@@ -159,8 +160,10 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/pressed_at.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
     "crates/mosaic_interp/tests/library/carrying.mos",
+    "crates/mosaic_interp/tests/library/waits_for_views.mos",
     // The browser reads the pictures.
     "crates/mosaic_interp/tests/library/pictures.mos",
+    "crates/mosaic_interp/tests/library/pasting.mos",
 ];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
@@ -737,6 +740,9 @@ static EXAMPLES: LazyLock<Vec<String>> = LazyLock::new(|| {
     all.sort();
     let gallery = repository().join("crates/mosaic_tools/src/docs/gallery.mos");
     let gallery = std::fs::read_to_string(gallery).expect("a file");
+    // Pages can't show things in space yet.
+    let parts = (gallery.split("\n\n")).filter(|part| !part.contains(" Scene3D("));
+    let gallery = parts.collect::<Vec<_>>().join("\n\n");
     let app = "\napp Shown {\n  window Main {\n    Scroll(size: .fill) { Gallery() }\n  }\n}\n";
     let file = common::folder("gallery").join("gallery.mos");
     std::fs::write(&file, gallery + app).expect("a file");

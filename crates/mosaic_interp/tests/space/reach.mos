@@ -104,10 +104,15 @@ component Table {
   state camera = front
   Column(align: .start) {
     Scene3D("A table", camera: bind camera, size: 200px) {
-      Mesh(.panel(0.4, 0.4), at: at, label: "Card", on drag(d) {
-        if d.phase is .moved { at = d.across(float3(0, 0, 1)) }
-        seen = d.over.map(hit => tenths(hit.at)) ?? "nothing"
-      })
+      Mesh(
+        .panel(0.4, 0.4),
+        at: at,
+        label: "Card",
+        on drag(d) {
+          if d.phase is .moved { at = d.across(float3(0, 0, 1)) }
+          seen = d.over.map(hit => tenths(hit.at)) ?? "nothing"
+        },
+      )
       Mesh(.panel(1, 2), at: float3(0.5, 0, -0.5))
     }
     Text("${tenths(at)} over $seen")
@@ -165,9 +170,15 @@ component Through {
   Column(align: .start) {
     Scene3D("Glass", camera: front, size: 200px) {
       Mesh(.panel(1, 1), at: float3(0, 0, 0.5), material: plain(#ffffff40), inert: true)
-      Mesh(.panel(0.8, 0.8), label: "Back", disabled: is_off, on click => pressed = "back", on hover(inside) {
-        if inside { pressed = "hovered" }
-      })
+      Mesh(
+        .panel(0.8, 0.8),
+        label: "Back",
+        disabled: is_off,
+        on click => pressed = "back",
+        on hover(inside) {
+          if inside { pressed = "hovered" }
+        },
+      )
       Pin(at: float3(0, 0, 0.6)) { Text("label") }
     }
     Text(pressed)
@@ -196,14 +207,19 @@ component Away {
   state camera = Camera(tilt: 0deg)
   Column(align: .start) {
     Scene3D("Far", camera: bind camera, size: 200px) {
-      Mesh(.sphere(0.5), at: at, label: "Ball", on drag(d) {
-        let way = d.pointer.offset.x / 1px
-        if d.phase is .moved && way > 0 {
-          at = d.across(float3(0, 0, 1))
-          last = at.x / way
-          if first == 0 { first = last }
-        }
-      })
+      Mesh(
+        .sphere(0.5),
+        at: at,
+        label: "Ball",
+        on drag(d) {
+          let way = d.pointer.offset.x / 1px
+          if d.phase is .moved && way > 0 {
+            at = d.across(float3(0, 0, 1))
+            last = at.x / way
+            if first == 0 { first = last }
+          }
+        },
+      )
       Mesh(.sphere(0.5), at: float3(0, 0, -3))
     }
     Text(if (last / first - 1).abs() < 0.05 { "as fast" } else { "$first and $last" })

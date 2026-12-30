@@ -463,6 +463,30 @@ pub fn stop(
         }
         _ => trap.message().to_owned(),
     };
+    let found = why(sources, trap, message, missing);
+    tell_stop("stopped", sources, trap, &found);
+    Trouble {
+        problems: vec![found],
+        sources: sources.clone(),
+        is_stop: true,
+        ..Trouble::default()
+    }
+}
+
+/// Tells why code of a program stopped when it was ended for a change. `sources` are those from before the change, with which nothing is shown any
+/// more, so this is for the terminal only.
+pub fn late_stop(sources: &SourceMap, trap: &Trap, missing: &[(String, String)]) {
+    let found = why(sources, trap, trap.message().to_owned(), missing);
+    let found = found.note("the changed program goes on without this");
+    tell_stop("late_stop", sources, trap, &found);
+}
+
+fn why(
+    sources: &SourceMap,
+    trap: &Trap,
+    message: String,
+    missing: &[(String, String)],
+) -> Diagnostic {
     let place = report::stop_place(sources, trap, |span| report::is_of_program(sources, span));
     let (span, inside) = place.unwrap_or_default();
     let mut found = Diagnostic::error(trap.code().name(), span, message);
@@ -475,23 +499,21 @@ pub fn stop(
     }
     let mut missing = missing.iter();
     let hint = missing.find(|(service, _)| is_about(trap.message(), service));
-    if let Some((_, hint)) = hint {
-        found = found.note(hint);
+    match hint {
+        Some((_, hint)) => found.note(hint),
+        None => found,
     }
+}
+
+fn tell_stop(event: &str, sources: &SourceMap, trap: &Trap, found: &Diagnostic) {
     if found.span == Span::default() {
         let failure = Failure::tool(trap.message());
         tell::failed(&found.notes.iter().fold(failure, Failure::hint));
     } else {
-        let json = mosaic_tools::report::json(sources, &found);
-        tell::event("stopped", json, |style| {
-            mosaic_tools::report::text(sources, &found, style)
+        let json = mosaic_tools::report::json(sources, found);
+        tell::event(event, json, |style| {
+            mosaic_tools::report::text(sources, found, style)
         });
-    }
-    Trouble {
-        problems: vec![found],
-        sources: sources.clone(),
-        is_stop: true,
-        ..Trouble::default()
     }
 }
 

@@ -81,16 +81,21 @@ fn a_conversation() {
 #[test]
 fn ends() {
     let server = Server::start().unwrap();
+    // Windows, macOS and iOS only know that something is.
+    let wrong = if cfg!(any(windows, target_vendor = "apple")) {
+        "it sent something that isn't allowed"
+    } else {
+        "it uses bits that mean nothing"
+    };
     for (what, end) in [
         ("close 1001 later", News::Closed(1001, "later".into())),
         ("close 4000", News::Closed(4000, String::new())),
         ("drop", News::Closed(1006, String::new())),
         (
             "broken",
-            News::Failed(
-                "The connection was closed because of the server: it uses bits that mean nothing"
-                    .into(),
-            ),
+            News::Failed(format!(
+                "The connection was closed because of the server: {wrong}"
+            )),
         ),
     ] {
         let (mut lines, from) = lines();

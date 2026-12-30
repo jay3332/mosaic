@@ -191,7 +191,7 @@ If two wait for the same path, the one that has waited longest gets it, and only
 | Terminal | Arguments | A second program starts |
 | Pages | The address of the page | See below |
 
-**Pages** need nothing for places. For schemes and files, a page has to be installed, and Mosaic writes no manifest yet. With one: [`protocol_handlers`](https://wicg.github.io/manifest-incubations/) (only `web+todo` and a list of known schemes are allowed), `file_handlers` with `launchQueue`, and `launch_handler` for `once`. All three are experimental and not in all browsers.
+**Pages** need nothing for places. For schemes and files, a page has to be installed. A page with an icon can be: `mosaic build` writes a `manifest.json` for it. What is missing in that file for the rest: [`protocol_handlers`](https://wicg.github.io/manifest-incubations/) (only `web+todo` and a list of known schemes are allowed), `file_handlers` with `launchQueue`, and `launch_handler` for `once`. All three are experimental and not in all browsers.
 
 **From one program to another** (Linux, Windows) only between programs of the same user, at most 1000 addresses and 1 MB together, and the one that gets them checks each as if it came from outside. On Linux both sides ask the bus who the other is. On Windows the second one looks whose window it is, and the mutex is closed to other users, but the first one can't be sure who has sent a message. If there is no answer within two seconds, the second one starts normally.
 

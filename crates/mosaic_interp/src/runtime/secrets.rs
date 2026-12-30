@@ -3,6 +3,10 @@
 //! What is hidden is found by what it is and not by where it is, because a password goes on from its field: into a state, an event, a request or
 //! a line that is printed. So the runtime remembers what was in such a field, and [`Secrets::hide`] takes it out of every text that leaves the
 //! program. What a program makes of a password, such as its length, is something else, and is told.
+//!
+//! What is selected in such a field also says how long the password is, but `3` can't be found in other texts. So it is hidden by where it is: in
+//! every cell that the program hands to the `selection` of the field, and in the events of components with such a field in them. See
+//! `Runtime::told`.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -11,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_abi::{InputKind, NodeKind, PropId};
-use mosaic_ir::{BlockId, CellId, CompId};
+use mosaic_ir::{BlockId, CellId, CompId, Ty, TyId};
 use mosaic_scene::{NodeId, Scene, Str, Value as SceneValue};
 
 use super::Runtime;
@@ -29,6 +33,9 @@ pub const HIDDEN: &str = "•••";
 /// From so many characters on, a password is found inside of other texts. Something shorter is in too many of them, and only hidden where it is a
 /// value by itself.
 const LONG: usize = 4;
+
+/// So many structs in each other are looked through for a `TextRange`.
+const DEEP: usize = 4;
 
 /// So many texts are remembered. Every key that somebody presses in such a field makes one.
 const MOST: usize = 2000;
@@ -339,6 +346,64 @@ impl Runtime {
         self.bound().texts(comp, cell, value, &mut texts);
         let mut keeper = self.secrets.borrow_mut();
         texts.iter().for_each(|text| keeper.add_value(text));
+    }
+
+    /// The value of a cell as others hear it: without what is selected in a password.
+    pub(super) fn told(&self, scope: &Rc<Scope>, cell: CellId, value: &Value) -> Value {
+        let comp = scope.plan.comp;
+        if !self.has_range(self.program.comps[comp].cells[cell].ty, DEEP) {
+            return value.clone();
+        }
+        let now = |cell: CellId| {
+            let place = self.facts.places[comp][cell];
+            let is_own = place.block.is_none_or(|block| block == BlockId(0));
+            let slot = scope.instance().cells.get(place.index as usize);
+            Some(slot.filter(|_| is_own)?.value.borrow().clone())
+        };
+        self.bound().told(comp, cell, value, &now)
+    }
+
+    /// The same for something that an instance tells whoever uses it.
+    pub(super) fn told_by(&self, instance: &Rc<Scope>, ty: TyId, value: &Value) -> Value {
+        // Only the range itself, as fields and components around them tell it.
+        match self.has_range(ty, 1) && self.has_secret_field(instance) {
+            true if !matches!(value, Value::None) => Value::hidden(value),
+            _ => value.clone(),
+        }
+    }
+
+    /// Whether a field for passwords is shown somewhere in an instance.
+    fn has_secret_field(&self, instance: &Rc<Scope>) -> bool {
+        let Some(state) = self.windows.get(instance.inst().window as usize) else {
+            return false;
+        };
+        let views = state.nodes.iter().flatten();
+        views
+            .filter(|view| is_secret(&state.scene, view.id))
+            .any(|view| {
+                let mut at = Some(view.scope.clone());
+                while let Some(scope) = at {
+                    if Rc::ptr_eq(&scope, instance) {
+                        return true;
+                    }
+                    at = scope.above.borrow().upgrade();
+                }
+                false
+            })
+    }
+
+    /// Whether a value can have a `TextRange` in it, up to so many steps into it. Most have none, and need no further look.
+    fn has_range(&self, ty: TyId, deep: usize) -> bool {
+        match self.program.types.get(ty) {
+            Ty::Optional(inner) => self.has_range(*inner, deep),
+            Ty::Struct(id, _) => {
+                let decl = &self.program.structs[*id];
+                let mut fields = decl.fields.iter();
+                decl.name.as_str() == "TextRange"
+                    || deep > 1 && fields.any(|field| self.has_range(field.ty, deep - 1))
+            }
+            _ => false,
+        }
     }
 
     /// Goes on from another runtime: what was typed there stays a secret.

@@ -12,8 +12,10 @@ const chair: ModelData = asset("chair.glb")
 const front = Camera(tilt: 0deg, look_at: float3(0, 1, 0), shows: 1.5, parallel: true)
 
 func is_near(a: Rect, x: px, y: px, width: px, height: px) -> bool =
-  (a.x - x).abs() <= 2px && (a.y - y).abs() <= 2px && (a.width - width).abs() <= 2px
-    && (a.height - height).abs() <= 2px
+  (a.x - x).abs() <= 2px
+  && (a.y - y).abs() <= 2px
+  && (a.width - width).abs() <= 2px
+  && (a.height - height).abs() <= 2px
 
 component Room {
   property lean: float = 0
@@ -86,8 +88,10 @@ component Named {
 
   Scene3D("A room", camera: front, size: 300px) {
     Model(chair) {
-      ModelPart(name, label: "Part", on click => {}) {
-        Pin(at: .zero) { Button(on click => {}) { "Here" } }
+      ModelPart(name, label: "Part", on click {}) {
+        Pin(at: .zero) {
+          Button(on click {}) { "Here" }
+        }
       }
     }
   }

@@ -146,22 +146,23 @@ fn changes_wait_for_the_answer_of_a_slow_service() {
 #[test]
 fn nothing_is_planned_on_linux() {
     let _alone = alone();
-    for (who, answer) in [(&[][..], "Unplanned"), (&["portal"], "Unplanned")] {
-        let Some((x, _, mut service, _bus)) = with_service("plan", who) else {
+    for who in [&[][..], &["portal"]] {
+        let Some((x, _, mut service, bus)) = with_service("plan", who) else {
             return;
         };
         let sandbox = [TOLD, ("FLATPAK_ID", "org.mosaic.Probe")];
         let mut probe = x.probe(if who.is_empty() { &[TOLD] } else { &sandbox });
         for number in 1..3 {
             probe.tell("plan tea 100 Tea|It is ready");
-            probe.wait_for(&[&format!("Notification(RequestId({number}), {answer})")]);
+            probe.wait_for(&[&format!("Notification(RequestId({number}), Unplanned)")]);
         }
         probe.tell("unplan tea");
         assert_eq!(service.wait(&["Notif"], SOON), None);
-        // Without a bus.
+        drop(probe);
+        // Without a bus. One that runs would be found in the folder of the session, also if nobody says its address.
+        drop(bus);
         let mut x = x;
         x.bus = None;
-        drop(probe);
         let mut probe = x.probe(&[TOLD]);
         probe.tell("plan tea 100 Tea|It is ready");
         probe.wait_for(&["Notification(RequestId(1), Refused)"]);

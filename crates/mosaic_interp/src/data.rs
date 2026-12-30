@@ -11,6 +11,7 @@ use mosaic_ir::{IntTy, Program, Ty, TyId};
 use mosaic_scene::Str;
 
 use crate::foreign::holds;
+use crate::runtime::HIDDEN;
 use crate::value::{Image, Theme, float_bits};
 use crate::{Cx, Fields, List, Map, Set, Value};
 
@@ -95,6 +96,8 @@ impl Data {
                 let fields = fields.map(|(field, part)| Some((field.name, of(field.ty, part)?)));
                 Self::Struct(decl.name, fields.collect::<Option<_>>()?)
             }
+            // See `Value::hidden`.
+            (Ty::Struct(..), Value::Enum(..)) => Self::Str(HIDDEN.into()),
             (Ty::Enum(id, _), Value::Enum(case, parts)) => {
                 let decl = &program.enums[*id];
                 let case = decl.cases.get(*case as usize)?;

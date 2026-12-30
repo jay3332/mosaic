@@ -18,7 +18,14 @@ struct Note { title: string, at: Place, tags: List<string> = [] }
 type Small = int where self >= 0 && self <= 9
 
 service Basket {
+  consume clock
   state items: List<string> = []
+  state holders = 0
+  async func hold() {
+    holders += 1
+    defer { holders -= 1 }
+    await clock.sleep(1h)
+  }
   func add(item: string) { items.push(item) }
 }
 
@@ -32,7 +39,7 @@ component Entry {
 }
 
 component Main {
-  consume Basket
+  consume Basket, clock
   state notes: List<Note> = []
   state shape: Shape = .dot
   state seen: Set<int> = []
@@ -49,11 +56,18 @@ component Main {
     case .circle(r) => "circle $r"
     case .named(name, n) => "$name $n"
   }
+  mount { await Basket.hold() }
+  mount {
+    defer {
+      if !notes.is_empty { panic("no end") }
+    }
+    await clock.sleep(1h)
+  }
   Column {
     Text("A: ${notes.map(n => "${n.title}@${n.at.x}${n.tags.join("+")}").join(",")}")
     Text("${shape_text}, ${seen.contains(2)}, ${names[Place(x: 1, y: 2)] ?? "-"}, $big, $small")
     Text("${maybe ?? "none"}, ${paint == #00ff00}, ${part}, ${act()}")
-    Text("item ${["a", "b", "c"][chosen]}, ${Basket.items.count}")
+    Text("item ${["a", "b", "c"][chosen]}, ${Basket.items.count}, ${Basket.holders}")
     Button(on click => {
       notes.push(Note(title: "n${notes.count}", at: Place(x: notes.count, y: 0)))
       notes[0].tags.push("t")
@@ -82,41 +96,41 @@ const CHANGES: &[(&str, &str, &str)] = &[
     (
         "",
         "",
-        "A: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, later | item c, 2 | Go | one | two | open",
+        "A: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, later | item c, 2, 1 | Go | one | two | open",
     ),
     // A function belongs to the program that made it.
     (
         "A: ",
         "B: ",
-        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
+        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2, 1 | Go | one | two | open",
     ),
     // What is new in a struct has its default, and a case can stand at another place.
     (
         "tags: List<string> = [] }",
         "tags: List<string> = []  more: int = 7 }",
-        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
+        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2, 1 | Go | one | two | open",
     ),
     (
         "case dot\n  case circle(radius: float)",
         "case circle(radius: float)\n  case dot",
-        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
+        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2, 1 | Go | one | two | open",
     ),
     // The value is still one of those that the type is for. Items stand in another order.
     (
         "self <= 9",
         "self <= 8",
-        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
+        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2, 1 | Go | one | two | open",
     ),
     (
         "[\"one\", \"two\"]",
         "[\"two\", \"three\", \"one\"]",
-        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | two | open | three | one",
+        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2, 1 | Go | two | open | three | one",
     ),
     // There is no third item any more, so the old state ends the program, and it starts again without.
     (
         "[\"a\", \"b\", \"c\"]",
         "[\"a\", \"b\"]",
-        "B: | dot, false, -, 1, 1 | none, false, 0, at first | item a, 0 | Go | two | three | one",
+        "B: | dot, false, -, 1, 1 | none, false, 0, at first | item a, 0, 1 | Go | two | three | one",
     ),
 ];
 

@@ -1,0 +1,26 @@
+//! Colors and materials of a theme, in space and beside it.
+
+import std.scene3d.{Camera, Light, Material, Mesh, Scene3D}
+import std.ui.{Base, Button}
+
+export component Lamps {
+  state is_lit = true
+
+  Column(align: .start, gap: space.md) {
+    Box(size: 40px, background: color.accent)
+    Scene3D("Two balls", size: 300px, background: color.surface, camera: Camera(shows: 4)) {
+      Light(.point(reach: 3), at: float3(0, 3, 2), color: color.accent)
+      Mesh(.sphere(1), at: float3(-1.2, 0, 0), material: Material(color.accent, roughness: 0.3))
+      Mesh(
+        .sphere(1),
+        at: float3(1.2, 0, 0),
+        material: if is_lit {
+          Material(color.accent, lit: false)
+        } else {
+          Material.glass(color.accent.faded(50%))
+        },
+      )
+    }
+    Button(on click => is_lit = !is_lit) { "Lit" }
+  }
+}

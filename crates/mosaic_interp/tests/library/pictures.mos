@@ -2,6 +2,7 @@
 
 import std.binary.{Bytes}
 import std.style.{ImageError, Pixels}
+import std.tasks.{until}
 
 const svg = "<svg xmlns='http://www.w3.org/2000/svg'"
 
@@ -80,32 +81,43 @@ test "what can't be read is an answer" {
   }
 }
 
-/// Shows the last picture that was pasted.
-component Pasted {
+/// What is known of the last picture that was pasted.
+service pasted {
   state said = ""
+  func say(text: string) { said = text }
+}
+
+component Pasted {
+  consume pasted
   Column(
     on paste(items) {
       for item in items {
         if let .picture(data) = item {
-          said = match await image.decode(data) {
+          let said = match await image.decode(data) {
             case ok(pixels) => "${pixels.width} by ${pixels.height}"
             case error(e) => e.message
           }
+          pasted.say(said)
         }
       }
     },
-  ) { Text(said, id: "said") }
+  ) { Text(pasted.said, id: "said") }
 }
 
 test "what is pasted can be anything" {
   let view = render Pasted()
   let file = (await Pixels(2, data: [255, 0, 0, 255, 0, 0, 255, 255]).png()).value ?? []
   view.paste([.picture(file)])
+  // A browser needs a moment for each.
+  await until(() => pasted.said != "")
   expect view.by_id("said").text == "2 by 1"
   // It begins like a PNG file, and isn't one.
   view.paste([.picture(file.slice(0, 8).concat("nothing of the kind".to_bytes()))])
-  expect view.by_id("said").text != "" && view.by_id("said").text != "2 by 1"
+  await until(() => pasted.said != "2 by 1")
+  let broken = view.by_id("said").text
+  expect broken != "" && broken != ImageError.unknown(none).message
   view.paste([.picture([])])
+  await until(() => pasted.said != broken)
   expect view.by_id("said").text == ImageError.unknown(none).message
 }
 

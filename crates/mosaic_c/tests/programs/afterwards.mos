@@ -1,0 +1,103 @@
+//! What is around a component still answers when that is gone: at the end of a task, `on disappear`, and in functions that others have kept.
+
+service diary {
+  func note(text: string) { print("default: $text") }
+}
+
+service Named for diary {
+  property name: string
+  consume diary
+  state count = 0
+  func note(text: string) {
+    count += 1
+    diary.note("$name $count, $text")
+  }
+}
+
+// These belong to no component, so they look around the one that calls them.
+func note(text: string) needs { diary } { diary.note(text) }
+
+async func work(name: string) needs { diary, clock } {
+  defer { note("$name ends") }
+  note("$name begins")
+  await clock.sleep(1h)
+}
+
+component Works {
+  property name: string
+  property keep: (() -> void) -> void = _ => {}
+  consume diary, clock
+  mount {
+    keep(() => note("$name is asked"))
+    defer { note("$name has ended") }
+    await work(name)
+  }
+  Text(name, on disappear => note("$name disappears"))
+}
+
+component Around {
+  property name: string
+  property children: View
+  provide diary = Named(name: name) {
+    Column { children }
+  }
+}
+
+/// The views in a branch go, and the component around them stays.
+component Page {
+  state shown = true
+  state kept: List<() -> void> = []
+  Column {
+    if shown {
+      Column {
+        provide diary = Named(name: "branch") {
+          Works("one", keep: f => kept.push(f))
+          for i in 0..<2 { Works("item $i") }
+        }
+        Around(name: "slot") {
+          Works("two", keep: f => kept.push(f))
+          Around(name: "inner") { Works("three", keep: f => kept.push(f)) }
+        }
+      }
+    }
+    Button("turn", on click => shown = !shown)
+    Button(
+      "ask",
+      on click {
+        for f in kept { f() }
+      },
+    )
+    Button("forget", on click => kept = [])
+  }
+}
+
+component Pages {
+  state shown = true
+  Column {
+    if shown { Page() }
+    Button("close", on click => shown = !shown)
+  }
+}
+
+test "a branch goes" {
+  let view = render Page() with { clock: TestClock(), diary: Named(name: "window") }
+  for name in ["turn", "ask", "turn", "turn", "ask", "forget", "turn"] {
+    print("- $name")
+    view.find(.button, name).click()
+  }
+  print("- the end")
+}
+
+test "a component goes with all that it has kept" {
+  let view = render Pages() with { clock: TestClock() }
+  for name in ["turn", "turn", "close", "close"] {
+    print("- $name")
+    view.find(.button, name).click()
+  }
+  print("- the end")
+}
+
+test "a window closes" {
+  render Around(name: "outside") { Works("only") } with { clock: TestClock(), diary: Named(name: "window") }
+  print("- the end")
+}

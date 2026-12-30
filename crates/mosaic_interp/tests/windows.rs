@@ -253,7 +253,10 @@ fn closed_windows_stay_closed_in_a_changed_program() {
     let open = |shown: &Shown| shown.rt.windows().collect::<Vec<_>>();
     shown.change(&changed);
     assert_eq!(open(&shown), [0, 1, 2]);
-    assert_eq!(shown.printed(), "first begins; new begins; second begins");
+    assert_eq!(
+        shown.printed(),
+        "second ends; first ends; first begins; new begins; second begins"
+    );
     assert_eq!(shown.labels(2), "second 1 1");
     // It is known also after it was closed for two versions.
     shown.change(THREE);

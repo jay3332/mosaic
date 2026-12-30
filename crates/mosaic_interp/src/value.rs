@@ -201,6 +201,12 @@ impl Value {
         Self::Struct(Fields::from(parts))
     }
 
+    /// Stands for a struct that nobody may hear of. No struct is an enum, so [`show`] and [`Data`](crate::data::Data) know it and write `•••`. It has
+    /// the struct in it, so that two of them are only equal if nothing has changed.
+    pub(crate) fn hidden(value: &Self) -> Self {
+        Self::case(0, [value.clone()])
+    }
+
     /// An enum case with a payload.
     pub fn case<const N: usize>(case: u32, payload: [Self; N]) -> Self {
         Self::Enum(case, Fields::from(payload))

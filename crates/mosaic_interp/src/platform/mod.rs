@@ -326,6 +326,14 @@ pub enum Request {
         /// Which one.
         window: u32,
     },
+    /// Shows menus in the bar of the system until [`Platform::cancel`], while this window has the keyboard. The answer is [`Answer::Text`]: the
+    /// number of what was chosen, or nothing where there is no such bar.
+    MenuChoice {
+        /// Which one.
+        window: u32,
+        /// The menus, as `mosaic_shell` reads them.
+        menus: Str,
+    },
     /// Shows a message of the system. The answer is [`Answer::Agreed`].
     Notify {
         /// First line.

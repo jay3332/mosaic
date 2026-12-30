@@ -21,7 +21,7 @@ mosaic_locale = { workspace = true, features = ["data"] }
 mosaic_paint.workspace = true
 mosaic_scene.workspace = true
 mosaic_shader.workspace = true
-mosaic_space.workspace = true
+mosaic_space = { workspace = true, features = ["gpu"] }
 mosaic_text.workspace = true
 
 [dev-dependencies]
@@ -34,6 +34,10 @@ required-features = ["check"]
 
 [[test]]
 name = "blocks"
+required-features = ["check"]
+
+[[test]]
+name = "bodies"
 required-features = ["check"]
 
 [[test]]
@@ -54,6 +58,10 @@ required-features = ["check"]
 
 [[test]]
 name = "themes"
+required-features = ["check"]
+
+[[test]]
+name = "under_way"
 required-features = ["check"]
 
 [[test]]

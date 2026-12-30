@@ -107,7 +107,7 @@ impl<'p> Fun<'_, 'p> {
             ExprKind::CallService(service, method, args) => {
                 match self.service_method(*service, *method) {
                     Some(func) => self.call(func, args, e)?,
-                    None => return self.missing("services with a state"),
+                    None => return self.missing("services with a state, a `mount` or a `watch`"),
                 }
             }
             ExprKind::ServiceCell(service, cell) => self.service_cell(*service, *cell, e.ty)?,

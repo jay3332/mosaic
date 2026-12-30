@@ -7,6 +7,7 @@
 use mosaic_abi::PropId;
 use mosaic_base::{Span, Symbol};
 use mosaic_interp::data::Data;
+use mosaic_interp::tools::HIDDEN;
 use mosaic_ir::style::Styles;
 use mosaic_ir::view::CellKind;
 use mosaic_ir::visit::{Visitor, each_expr, read};
@@ -213,6 +214,18 @@ impl<'a> Looker<'a> {
         }
     }
 
+    /// A value of a property. What is selected in a field for passwords says how long they are, so nobody hears of it.
+    fn written(&mut self, node: NodeId, prop: PropId, value: &Value) -> String {
+        let is_selection = matches!(
+            prop,
+            PropId::SelectionStart | PropId::SelectionEnd | PropId::CaretFirst
+        );
+        match is_selection && *value != Value::Unset && self.stage.session().is_secret(node) {
+            true => HIDDEN.to_owned(),
+            false => written(prop, value),
+        }
+    }
+
     /// Why a view has its value for a property that every view has.
     pub fn reason(&mut self, node: NodeId, layers: &[Layer], prop: PropId) -> Reason {
         let mut said = self.stage.session().scene().said(node, prop).into_iter();
@@ -266,14 +279,14 @@ impl<'a> Looker<'a> {
                     _ => Now::Weaker,
                 };
                 let value = entry.as_ref().and_then(|entry| entry.now.as_ref());
-                let value = value.map(|(_, value)| written(prop, value));
+                let value = value.map(|(_, value)| self.written(node, prop, value));
                 chain.push(self.said(layer, one, entry.as_ref(), now, value));
             }
         }
         let value = self.stage.session().scene().prop(node, prop);
         let mut reason = Reason {
             property: prop.name().to_owned(),
-            value: written(prop, &value),
+            value: self.written(node, prop, &value),
             chain,
             ..Reason::default()
         };
@@ -652,6 +665,8 @@ fn told(program: &Program, ty: TyId, value: &Data) -> String {
         (Ty::Dim(Dim::Ratio), Data::Float(part)) => number_of((part * 100.0) as f32) + "%",
         (Ty::Dim(Dim::Duration), Data::Float(time)) => number_of(*time as f32) + "ms",
         (Ty::Dim(dim), Data::Float(size)) => number_of(*size as f32) + dim.name(),
+        // Something hidden stands there as a text.
+        (Ty::Struct(..), Data::Str(hidden)) => hidden.to_string(),
         _ => value.to_string(),
     }
 }

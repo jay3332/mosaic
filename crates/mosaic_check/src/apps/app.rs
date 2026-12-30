@@ -388,9 +388,7 @@ impl<'a> Checker<'a> {
                     ),
                     // Not the next best one: `themes` beside a `theme` doesn't mean `schemes`.
                     None => match crate::text::similar(text, SETTINGS) {
-                        Some(better) if is_free(better) => {
-                            or_similar(diagnostic, *name, [better])
-                        }
+                        Some(better) if is_free(better) => or_similar(diagnostic, *name, [better]),
                         _ => diagnostic,
                     },
                 };

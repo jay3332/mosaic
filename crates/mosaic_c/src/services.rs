@@ -28,6 +28,10 @@ pub struct Services {
     /// Functions outside of components that start tasks, which belong to the instance that calls them, or that use services of which others can see
     /// another instance. They get the instance that calls them.
     placed: BitSet,
+    /// Whether such a function can look for what is around the instance.
+    looks_around: bool,
+    /// Services that components give to what they show.
+    in_views: BitSet,
 }
 
 /// The services that not all of the program sees the same instance of.
@@ -70,6 +74,8 @@ impl Services {
             instance: BitSet::new(),
             themed: BitSet::new(),
             placed: BitSet::new(),
+            looks_around: tests,
+            in_views: BitSet::new(),
         };
         services.plain = program
             .comps
@@ -82,6 +88,7 @@ impl Services {
             .map(|(id, _)| id.index())
             .collect();
         services.sort(program, &split);
+        services.in_views = split.some;
         services
     }
 
@@ -115,6 +122,16 @@ impl Services {
     /// Whether a function belongs to no component, but looks at values of the theme.
     pub fn is_themed(&self, func: FuncId) -> bool {
         self.themed.contains(func.index())
+    }
+
+    /// Whether code can ask for what is around the instance that has called it, which may be gone by then.
+    pub fn looks_around(&self) -> bool {
+        self.looks_around
+    }
+
+    /// Whether a component gives a service to what it shows.
+    pub fn is_in_views(&self, service: ServiceId) -> bool {
+        self.in_views.contains(service.index())
     }
 
     /// Whether a component keeps nothing, and all it has are functions.
@@ -187,6 +204,8 @@ impl Services {
                 .filter(|func| sees.contains(*func)),
         );
         self.placed = spread(placed, &is_free);
+        let asks_for_services = !self.placed.is_empty() && !split.some.is_empty();
+        self.looks_around |= asks_for_services || self.placed.intersects(&sees);
         self.themed = sees
             .iter()
             .filter(|func| !self.placed.contains(*func))
@@ -263,6 +282,7 @@ const OF_INSTANCES: &[&str] = &[
     "window.close",
     "window.closing",
     "window.keep_awake",
+    "window.menu_choice",
     "window.set_full_screen",
 ];
 

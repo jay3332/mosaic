@@ -191,6 +191,100 @@ async func case_waits() -> string needs {} {
     run(&project, &program, ends, &library, 4);
 }
 
+const PAIRS_H: &str = r#"
+typedef struct cup cup;
+typedef struct jar jar;
+cup *cup_open(int n);
+void cup_close(cup *c);
+int cup_size(cup *c);
+jar *jar_open(int n);
+void jar_close(jar *j);
+int jar_size(jar *j);
+int still_open(void);
+"#;
+
+const PAIRS_C: &str = r#"
+#include "pairs/pairs.h"
+#include <stdlib.h>
+struct cup { int n; };
+struct jar { int n; };
+static int left;
+cup *cup_open(int n) { cup *c = malloc(sizeof *c); c->n = n; left++; return c; }
+void cup_close(cup *c) { left--; free(c); }
+int cup_size(cup *c) { return c->n; }
+jar *jar_open(int n) { jar *j = malloc(sizeof *j); j->n = n * 10; left++; return j; }
+void jar_close(jar *j) { left--; free(j); }
+int jar_size(jar *j) { return j->n; }
+int still_open(void) { return left; }
+"#;
+
+/// All handles have one type in C, so what lists and maps need for them may only be written once.
+#[test]
+fn collections_of_two_types_of_handles() {
+    let source = r#"
+extern c "./pairs.h" {
+  type Cup = "cup *" close: cup_close
+  type Jar = "jar *" close: jar_close
+  func cup_open(n: int) -> Cup
+  func cup_close(cup: Cup)
+  func cup_size(cup: Cup) -> int
+  func jar_open(n: int) -> Jar
+  func jar_close(jar: Jar)
+  func jar_size(jar: Jar) -> int
+  func still_open() -> int
+}
+
+func case_lists() -> string needs {} {
+  var cups: List<Cup> = []
+  var jars: List<Jar> = []
+  for n in 1..<4 {
+    cups.push(cup_open(n))
+    jars.push(jar_open(n))
+  }
+  let more = cups.concat(cups)
+  cups.remove(at: 0)
+  return "${more.map(c => cup_size(c)).sum()} ${cups.count} ${jars.map(j => jar_size(j)).sum()}"
+}
+
+func case_optionals() -> string needs {} {
+  let cups: List<Cup?> = [cup_open(1), none]
+  let jars: List<Jar?> = [none, jar_open(2), none]
+  var sum = 0
+  for cup in cups { if let c = cup { sum += cup_size(c) } }
+  for jar in jars { if let j = jar { sum += jar_size(j) } }
+  return "$sum"
+}
+
+func case_maps() -> string needs {} {
+  var cups: Map<string, Cup> = [:]
+  var jars: Map<string, Jar> = [:]
+  var maybe_cups: Map<int, Cup?> = [:]
+  var maybe_jars: Map<int, Jar?> = [:]
+  for n in 1..<3 {
+    cups["$n"] = cup_open(n)
+    jars["$n"] = jar_open(n)
+    maybe_cups[n] = cups["1"]
+    maybe_jars[n] = jars["2"]
+  }
+  let sizes = cups.values.map(c => cup_size(c)).concat(jars.values.map(j => jar_size(j)))
+  return "${sizes.sum()} ${maybe_cups.count + maybe_jars.count}"
+}
+
+// When the ones before were closed is up to the program, but now all of them are.
+func case_all_are_closed() -> string needs {} = "${still_open()}"
+"#;
+    let (project, program) = build("pairs", source, ("pairs.h", PAIRS_H));
+    let ends = vec![value("12 2 60"), value("21"), value("33 4"), value("0")];
+    let library = [File {
+        name: "pairs.c".into(),
+        text: PAIRS_C.replace(
+            "pairs/pairs.h",
+            &format!("{}/pairs/pairs.h", env!("CARGO_TARGET_TMPDIR")),
+        ),
+    }];
+    run(&project, &program, ends, &library, 4);
+}
+
 const LEDGER: &str = r#"
 use std::cell::Cell;
 pub const LIMIT: u32 = 40;

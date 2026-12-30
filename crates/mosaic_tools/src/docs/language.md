@@ -117,6 +117,8 @@ func address(person: Person) -> string = person.email ?? "no address"
 
 An `async func` can wait, and so can handlers, `watch` and `mount`. `await f()?` waits and leaves on an error, `(await f()).map(…)` goes on with the result, and `await (f(), g())` waits for both. `spawn f()` doesn't wait.
 
+What waits is cancelled when its component goes away: a request in the `mount` of `Answer` ends when `if is_asking { Answer() }` takes it away. `std.tasks.first` and `within` cancel, too.
+
 ```mosaic
 import std.http.{HttpError}
 
@@ -242,7 +244,7 @@ func total<T: Priced>(items: List<T>) -> float = items.map(i => i.price()).sum()
 
 ## type, where
 
-`type` gives a type another name. With `where`, only values fit for which the condition holds: the compiler proves it, or asks for `Percent.from(x)`, which gives `Percent?`, or `Percent.clamp(x)`.
+`type` gives a type another name. With `where`, only values fit for which the condition holds: the compiler proves it, or asks for `Percent.from(x)`, which gives `Percent?`, or `Percent.clamp(x)`. A text can have a condition, too: `type Email = string where self.contains("@")`.
 
 ```mosaic
 type Percent = int where self >= 0 && self <= 100
@@ -646,7 +648,7 @@ gesture Swipe {
 
 ## app, route, window, targets
 
-The program: its settings, its places and its windows. The first `route` that fits an address is shown where `Router()` stands, with `route.id` for `:id`. A file without an `app` shows its only exported component.
+The program: its settings, such as `title`, `icon = "icon.png"` and `id`, its places and its windows. The first `route` that fits an address is shown where `Router()` stands, with `route.id` for `:id`. A file without an `app` shows its only exported component.
 
 ```mosaic
 app Shop {
@@ -663,7 +665,7 @@ app Shop {
 
 ## test, render, expect, with, at
 
-`render C() with { clock } at (390px, 844px)` shows a component without a window, with other services and in a size. Views are found as people find them, by role and name. Time stands still until `clock.advance(1s)`. `mosaic docs TestView` lists what a test can do.
+`render C() with { clock } at (390px, 844px)` shows a component without a window, with other services and in a size. Views are found as people find them, by role and name. Time stands still until `clock.advance(1s)`. `test "…" with { clock: TestClock() } { … }` gives it to the functions that the test calls itself. In the test, `clock` is then the service, which has no `advance`. `mosaic docs TestView` lists what a test can do.
 
 ```mosaic
 import std.ui.{TextField}
@@ -896,9 +898,7 @@ const most: ByteSize = 10mb
 
 ## image
 
-A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)` for red, green, blue and alpha of each pixel. An `Image` shows it. `asset.text("notes.md")` is the text of a file of the package.
-
-`await image.decode(data)` gives the size and the pixels of a file, or says why there are none, and `await pixels.png()` makes a file again.
+A picture: `asset("logo.png")` from the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)`. An `Image` shows it. `await image.decode(data)` gives the size and the pixels of a file, and `await pixels.png()` makes a file again. `asset.text("notes.md")` is the text of a file of the package.
 
 ```mosaic
 component Portrait {

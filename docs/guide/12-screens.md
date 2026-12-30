@@ -473,6 +473,34 @@ export component App {
 | `Dialog` | A question that must be answered now |
 | `CommandPalette` | Everything the program can do, found by typing |
 
+## The menu bar and settings
+
+A program for the desktop puts everything that it can do into a `MenuBar` at the top of its window:
+
+```mosaic
+import std.ui.{BarMenu, MenuBar}
+
+component Main {
+  state notes = ["Milk"]
+  state is_choosing = false
+  computed create = Command("New note", keys: Shortcut("n"), run: () => notes.push("A note"))
+  computed clear = Command("Delete all", group: "delete", disabled: notes.is_empty, run: () => notes = [])
+  computed choose = Command("Settings…", keys: Shortcut(","), run: () => is_choosing = true)
+
+  Column(align: .stretch) {
+    MenuBar(menus: [BarMenu("File", [create, clear])], settings: choose)
+    for note in notes key note { Text(note) }
+    if is_choosing {
+      Dialog("Settings", on close => is_choosing = false) { "What people can choose stands here." }
+    }
+  }
+}
+```
+
+On macOS, nothing of it is in the window. The menus are in the bar at the top of the screen, and `settings` is in the menu with the name of the program, where people look for it. Everywhere else it is a row of menus. The keys work in both cases, also while the menus are closed.
+
+A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu. What people have chosen belongs into [`storage`](10-shared-state.md).
+
 ## Several windows
 
 On a computer a program can have more than one `window`, each with a name and a size. All are opened at the start, and closing the first one ends the program. In a browser and on a phone there is only the first.

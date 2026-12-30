@@ -1134,6 +1134,11 @@ component Shots {
 }
 import std.binary.{Bytes}
 import std.input.{DropItem}
+>> match.missing 1:42 `match item`: no arm is for `picture(_)`
+>>   note: `case picture(data)` has the bytes of a PNG file, and `image.decode(data)` reads them. Only `on paste` brings one, so an `on drop` can have `case picture(_) {}`
+>>   fix (likely): add the arm: 3:31 `` -> `\n  case picture(_) => panic("not written yet")`
+>> event.unknown 9:8 `pasted`: neither `Column` nor views in general have an event `pasted`
+>>   note: here it is written as `paste`
 
 ## other words for what `files` does
 async func use_all(path: string) needs { files } {
@@ -1196,3 +1201,15 @@ component Main {
 }
 import std.input.{TextRange}
 import std.ui.{NumberField}
+>> type.mismatch 5:56 `at`: this is an `int`, and a `TextRange?` is expected
+>> component.unknown_argument 6:45 `caret`: `TextInput` has no property `caret`
+>>   note: it has `value`, `selection`, `placeholder`, `multiline`, `enter_submits`, `secure`, `text_direction`, `input`, `read_only`, `max_length`, `caret_color`, `selection_color`, `placeholder_color`, and the arguments that every view takes, such as `width` and `pad`
+>> event.unknown 7:48 `selectionchange`: neither `TextInput` nor views in general have an event `selectionchange`
+>>   fix (likely): use `selection_change`: 7:48 `selectionchange` -> `selection_change`
+>> event.unknown 8:48 `caret_change`: neither `TextInput` nor views in general have an event `caret_change`
+>>   fix (certain): use `selection_change`: 8:48 `caret_change` -> `selection_change`
+>> component.unknown_argument 9:68 `selection`: `NumberField` has no property `selection`
+>>   note: here it is written as `value: bind chosen`
+>>   note: `bind` reads a `state` and changes it: `value: bind chosen`.
+>> component.unknown_argument 10:16 `selection`: `Text` has no property `selection`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`

@@ -101,7 +101,10 @@ fn a_person_types_a_password() {
 fn a_password_with_a_selection() {
     let done = "  event done(word: string)\n";
     let program = PROGRAM
-        .replace(done, &format!("{done}  state chosen: TextRange? = none\n"))
+        .replace(
+            done,
+            &format!("{done}  state chosen: TextRange? = TextRange()\n"),
+        )
         .replace(".password, ", ".password, selection: bind chosen, ")
         + "\nimport std.input.{TextRange}\n";
     assert_eq!(program.matches("chosen").count(), 2);
@@ -112,11 +115,42 @@ fn a_password_with_a_selection() {
     shortcut(&mut open, "a");
     let moment = everything(&mut open);
     is_clean(&moment);
-    let told = |what: &str| moment.log.iter().any(|line| line.what.starts_with(what));
-    assert!(told("change") && told("selection_change"));
+    let lines: Vec<&str> = moment.log.iter().map(|line| line.what.as_str()).collect();
+    for what in ["change ", "selection_change "] {
+        assert!(lines.iter().any(|line| line.starts_with(what)), "{lines:?}");
+    }
     let mut selected = (moment.log.iter()).filter(|line| line.what.starts_with("selection_change"));
     // Nor where the caret is, which says how long it is.
     assert!(selected.all(|line| line.data == "•••"));
+    let (text, _) = moment.text();
+    assert!(!text.contains("TextRange("), "{text}");
+}
+
+/// What is around the field hears each key before the field does.
+#[test]
+fn a_view_around_a_password_hears_its_keys() {
+    let program = PROGRAM
+        .replace("  state copy = ", "  state keys = 0\n  state copy = ")
+        .replace(
+            "  Column {\n    TextField(label: \"Name\"",
+            "  Column(on key(_) { keys += 1; return false }) {\n    TextField(label: \"Name\"",
+        );
+    assert_eq!(program.matches("keys").count(), 2);
+    let folder = Folder::new("secret-keys", &program);
+    let mut open = Open::new(&folder);
+    open.tree();
+    type_it(&mut open);
+    let moment = everything(&mut open);
+    is_clean(&moment);
+    let mut keys = (moment.log.iter()).filter(|line| line.what.starts_with("key "));
+    assert_eq!(keys.next().expect("it is noted").data, "•••");
+    assert!(keys.all(|line| line.data == "•••"));
+    // Those for another field are told.
+    open.screen.click(Role::TextField, "Name");
+    open.screen.key(NamedKey::Character, "q");
+    let moment = everything(&mut open);
+    let mut keys = (moment.log.iter()).filter(|line| line.what.starts_with("key "));
+    assert_eq!(keys.next_back().expect("it is noted").data, "\"q\"");
 }
 
 /// The person looks at it, selects it, copies it, and pastes it where everybody can read it.

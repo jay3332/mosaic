@@ -587,17 +587,15 @@ export struct ModelData {
     if about.problem != "" { return .error(ModelError(about.problem)) }
     var clips: Map<string, Duration> = [:]
     for clip in about.clips { clips[clip.name] = clip.ms * 1ms }
-    return .ok(
-      ModelData(
-        clips: clips,
-        materials: about.materials,
-        parts: about.parts,
-        triangles: about.triangles,
-        low: place(about.low),
-        high: place(about.high),
-        source: image.bytes(data),
-      ),
-    )
+    return .ok(ModelData(
+      clips: clips,
+      materials: about.materials,
+      parts: about.parts,
+      triangles: about.triangles,
+      low: place(about.low),
+      high: place(about.high),
+      source: image.bytes(data),
+    ))
   }
 }
 

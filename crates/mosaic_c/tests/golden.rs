@@ -127,6 +127,19 @@ import std.http.{Request}
     assert!(made.contains("mos_http_send("));
 }
 
+/// On a page, nothing is counted unless somebody has asked before it is sent.
+#[test]
+fn an_upload_asks_before_it_begins() {
+    let source = "
+async func send_large(url: string) -> int needs { http, clock } {
+  let result = await http.upload(Request(url, method: .post, body: .text(\"a\")), sent: _ => { })
+  return result.value?.status ?? 0
+}
+";
+    let made = made("large.mos", source, true);
+    assert!(made.contains("(void)mos_http_left("));
+}
+
 #[test]
 fn small_programs() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");

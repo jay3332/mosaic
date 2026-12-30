@@ -492,7 +492,7 @@ import std.ui.{Button}
 >> type.mismatch 6:10 `"button"`: this is a `string`, and a `Role` is expected
 >>   fix (certain): use `.button`: 6:10 `"button"` -> `.button`
 >> type.unknown_member 7:5 `click`: `TestView<P.Event>` has no member `click`
->>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
+>>   note: one view in it has that: `v.find(.button, "Add").click`, or `v.by_id("add").click`
 >> type.unknown_member 8:12 `n`: `TestView<P.Event>` has no member `n`
 >>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
 >> type.unknown_member 9:12 `children`: `TestView<P.Event>` has no member `children`

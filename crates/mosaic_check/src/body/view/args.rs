@@ -613,8 +613,18 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return;
         }
+        // `selection` is the `value` of a `Select`. A `Text` has none, and in a `NumberField` with a `value` it isn't meant.
+        let is_about_another = |write: &str, hint: &str| {
+            let Some((property, _)) = write.split_once(": bind ") else {
+                return false;
+            };
+            let property = Symbol::new(property);
+            every.prop(property).is_none()
+                || (hint.starts_with("`bind`") && is_given(sig, args, property))
+        };
         if close.is_none()
             && let Some(found) = foreign_where(text, Place::Argument, has)
+            && !is_about_another(found.write, found.hint)
         {
             // What it is called in other components says nothing about this one.
             let may_have = |name: &str| {
