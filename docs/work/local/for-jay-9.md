@@ -1,7 +1,7 @@
 # From the ninth machine: what needs a decision, and what changes for programs
 
 Status: working
-Updated: 2026-12-29 21:13 UTC
+Updated: 2026-12-30 02:11 UTC
 Paths: none
 
 Each question has the answer that is built now or that I recommend. If you write nothing, it stays like that.
@@ -53,6 +53,9 @@ Each question has the answer that is built now or that I recommend. If you write
 | Every name of the library is known | 59 names are, and all others are imported. `mosaic fix` writes the imports |
 | `mosaic search` was another name for `mosaic docs` | It looks for packages |
 | `max_width: 100%`, `min_width: .hug` did nothing | They work, so a few layouts change |
+| A program's own `files` service had `move(from, to)` | Its `move` needs `overwrite: bool = false` too |
+| An address with any scheme led to its place, if a package had registered it by hand | Only those in the setting `schemes` do |
+| A program could always be started twice | On Linux and Windows, one with `schemes` is there once. `once = false` gives back what was before |
 
 ## Branches
 
