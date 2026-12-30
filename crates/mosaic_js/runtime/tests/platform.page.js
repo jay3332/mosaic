@@ -667,6 +667,15 @@ test('files that have no pixels', async () => {
   const outside = `${location.origin}/echo/200?drawing`, [red] = [await decode(svg(`<style>@import "${outside}1";</style><rect width="4" height="2" fill="red"/><image href="${outside}2" width="4" height="2"/><use href="${outside}3#a"/>`))];
   same([red.$what, [...red.$data.slice(0, 4)], await what(svg('<foreignObject width="4" height="2"><p xmlns="http://www.w3.org/1999/xhtml">a</p></foreignObject>')) % 2], [0, [255, 0, 0, 255], 0]);
   same(performance.getEntriesByType('resource').filter(entry => entry.name.includes('?drawing')).length, 0);
+  // Small files that would become large ones.
+  const laughs = nested => `<!DOCTYPE svg [<!ENTITY a0 "ha">${[...Array(9)].map((_, i) => `<!ENTITY a${i + 1} "${nested.replace('0', i).repeat(10)}">`).join('')}]><svg xmlns="http://www.w3.org/2000/svg"><desc>&a9;</desc></svg>`;
+  const uses = `<defs><rect id="g0" width="1" height="1"/>${[...Array(19)].map((_, i) => `<g id="g${i + 1}">${`<use href="#g${i}"/>`.repeat(10)}</g>`).join('')}</defs><use href="#g19"/>`;
+  const text = `<!DOCTYPE svg [<!ENTITY a "${'a'.repeat(1000)}">]><svg xmlns="http://www.w3.org/2000/svg"><desc>${'&a;'.repeat(1000)}</desc></svg>`;
+  const values = '<!DOCTYPE svg [<!ATTLIST g class CDATA "a">]><svg xmlns="http://www.w3.org/2000/svg"/>';
+  // What a comment has must not hide what is behind it.
+  same([await what(bytes(laughs('&a0;').replace('[', '[<!--<!ENTITY z "-->'))), await what(bytes(text.replace('[', '[<!--<!ENTITY a "">-->')))], [2, 2]);
+  same([await what(bytes(laughs('&a0;'))), await what(bytes(laughs('&#38;a0;'))), await what(bytes(text)), await what(bytes(values)), await what(svg(uses)), await what(svg('<g>'.repeat(200) + '</g>'.repeat(200)))], [2, 2, 2, 2, 2, 2]);
+  same([await what(svg('<g id="a"><use href="#a"/></g>')), await what(bytes('<!DOCTYPE svg [<!ENTITY ns "http://www.w3.org/2000/svg">]><svg xmlns="&ns;"/>'))], [0, 0]);
   const { getImageData } = CanvasRenderingContext2D.prototype;
   CanvasRenderingContext2D.prototype.getImageData = () => { throw new DOMException('no pixels', 'SecurityError') };
   try { same(await decode(svg('')), m.converted(2, 0, m.noBytes, 'no pixels')) } finally { CanvasRenderingContext2D.prototype.getImageData = getImageData }

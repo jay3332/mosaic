@@ -281,6 +281,7 @@ fn a_head_that_lies() {
     let sizes = [
         (u32::MAX >> 1, u32::MAX >> 1),
         (1 << 20, 1 << 20),
+        (60_000, 60_000),
         (8193, 8192),
     ];
     for (width, height) in sizes {
