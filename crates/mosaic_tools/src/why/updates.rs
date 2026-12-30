@@ -1,10 +1,11 @@
 //! Which views were updated by something that somebody did, and which state caused it.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use mosaic_abi::PropId;
 use mosaic_base::{SourceMap, Span};
-use mosaic_interp::tools::{Secrets, Turn};
+use mosaic_interp::tools::{HIDDEN, Secrets, Turn};
 
 use crate::live;
 use crate::stage::{
@@ -180,6 +181,14 @@ impl Update {
         for state in &mut self.states {
             secrets.hide_in(&mut state.from);
             secrets.hide_in(&mut state.to);
+        }
+        if self.action.contains(HIDDEN) {
+            // Each key makes the same code run once more, so numbers would say how long it is.
+            for state in &mut self.states {
+                let mut known = HashSet::new();
+                state.by.retain(|by| known.insert(by.clone()));
+            }
+            self.ran.iter_mut().for_each(|ran| ran.count = 1);
         }
     }
 
