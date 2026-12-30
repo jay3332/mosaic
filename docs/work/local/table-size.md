@@ -83,6 +83,6 @@ None.
 ## For others
 
 - `List.any` is a loop now. `crates/mosaic_c/tests/golden/values.c` and `crates/mosaic_check/tests/cases/optional.txt` may have to be written again.
-- This branch has `local/six-together` in it, up to fa612098e.
+- This branch has `local/six-together` in it, up to cc7a81726.
 - Still possible: `uncover` needs only the vertical half of `offsetFor`, and `ManyRows` costs about 3.4 kB compressed where rows can have the keyboard.
 - The site gives such a view a name now: code has that of its listing or "Code", and a table has the titles of its columns. The examples `board`, `compass` and `jetsnack` always have a button in theirs, and in `sqlime` the stop has the name of the table in it, "Result". So these needed no change.
