@@ -655,6 +655,9 @@ public final class Tests extends Instrumentation {
         motion(MotionEvent.ACTION_HOVER_MOVE, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE, 0, 0, place);
         line = waitFor("Pointer", "kind: Mouse", "phase: Move");
         near(line, "x", 520 / scale, 0.01f);
+        // Android 16 refuses each event that doesn't go with those before, and for it all events of tests come from one device. Without this, no other pointer
+        // could begin to hover any more.
+        motion(MotionEvent.ACTION_HOVER_EXIT, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE, 0, 0, place);
     }
 
     private void keys() throws Exception {
