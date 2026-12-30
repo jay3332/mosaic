@@ -6,7 +6,7 @@ Paths: crates/mosaic_scene/src/scene.rs, crates/mosaic_scene/src/input/hit.rs, c
 
 ## Done
 
-1. **What the sweep of `audit-overlap` left open has room at 320px and 200%.** In the usual size the pictures are the same to the last pixel, but for the box of a checkbox, which has another edge.
+1. **What the sweep of `audit-overlap` left open has room at 320px and 200%.** In the usual size the pictures are the same to the last pixel.
    - `piano_roll`: the toolbar breaks into lines, the roll and the lane below it keep the height that their words need and scroll together, and the icon of a track goes away where its name and "CH 1" need the room.
    - `fluid`: the panel grows with the text, so "Transparent" stays in one piece.
    - Previews `avatar`, `box`, `command_palette`, `grid`, `number_field` and `rating`: what stood in a row goes to the next line when it has to.
