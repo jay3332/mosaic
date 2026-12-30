@@ -1,6 +1,6 @@
 # What didn't work on Windows and macOS
-Status: working
-Updated: 2026-12-30 01:35 UTC
+Status: ready
+Updated: 2026-12-30 01:46 UTC
 Paths: `crates/mosaic_preview/src/line.rs`, `crates/mosaic_interp/src/runtime/frames.rs`, `crates/mosaic_c/src/driver/device.rs`, `crates/mosaic_cli/src/{commands.rs,scripts/mosaic.bash}`, `crates/mosaic_cli/tests/program/{command_line,shells}.rs`, `crates/mosaic_tools/src/workspace/tests.rs`
 
 Two runs of *Try* on commit `a187d21d6` had failures in `mosaic_tools`, `mosaic_cli`, `mosaic_mcp` and `mosaic_preview`. That commit didn't have the work of [file-watch](file-watch.md) yet, which had repaired groups 1 to 3 in `mosaic_tools` meanwhile. No run has had both that work and the tests of the other three crates.
@@ -29,7 +29,10 @@ Two runs of *Try* on commit `a187d21d6` had failures in `mosaic_tools`, `mosaic_
 **6. macOS, `shells::in_zsh`.** Only the test was wrong. The prompt has the name of the computer, which is so long there that the line breaks after `mosaic explain t`. The test has a short prompt now.
 - Proven with zsh 5.8.1 on Linux: with a computer name of that length and without `TERM`, the old script gives the same torn text, and the test passes now.
 
+## How it was tested
+On Linux: of `mosaic_cli` the tests about command lines, shells, sockets, `diff`, `live`, `running`, `usage` and devices; of `mosaic_tools` those of `workspace`, `diff`, `build::device` and `build::native_fonts`; `driver` of `mosaic_c`; `outside` and `seeing` of `mosaic_mcp`; `runtime` of `mosaic_interp`; all of `mosaic_preview`, each test in a process of its own, because together they need more memory than one program was allowed. `cargo check --workspace --tests` has no errors, and `mosaic_cli`, `mosaic_tools`, `mosaic_preview` and `mosaic_c` with their tests also pass `cargo check` for `x86_64-pc-windows-gnu`. Clippy complains about three places in `mosaic_c` and `mosaic_tools` that this didn't touch.
+
 ## Open
-- The runs on Windows and macOS.
+- The runs: `mosaic_cli mosaic_mcp mosaic_preview` on Windows, `mosaic_cli` on macOS. The new test about paths in `mosaic_tools` hasn't run on Windows.
 - In a window, `mosaic run` gives all answers of one turn of its loop the same time. That is only seen if so many come at once that they take long.
 - `docs::tests::every_component_can_be_shown` is repaired elsewhere.
