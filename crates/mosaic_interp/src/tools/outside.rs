@@ -10,7 +10,7 @@ use mosaic_scene::{ImageRef, Picture, Size, Str};
 
 use crate::data::Data;
 use crate::foreign::Name;
-use crate::platform::{Answer, OperationId, Platform, Request, StorageProblem};
+use crate::platform::{Answer, OperationId, PadAxes, Platform, Request, StorageProblem};
 use crate::value::Image;
 use crate::{Code, Trap, Value};
 
@@ -27,6 +27,8 @@ pub(super) enum Outside {
     /// Another reason why values can't be stored than before, or none any more, after as many changes.
     StorageProblem(u64, Option<StorageProblem>),
     Copied(bool),
+    /// How a gamepad is held.
+    Axes(PadAxes),
     Arguments(Vec<Str>),
     IsSo(bool),
     /// How many bytes of a body have left.
@@ -143,6 +145,16 @@ impl Platform for Recorder {
 
     fn close_http(&mut self, line: i32) {
         self.inner.close_http(line);
+    }
+
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        let axes = self.inner.pad_axes(pad);
+        self.note(Outside::Axes(axes));
+        axes
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        self.inner.rumble(pad, strong, weak, time);
     }
 
     fn http_left(&mut self, line: i32) -> i32 {
@@ -384,6 +396,10 @@ impl Platform for Player {
 
     fn copy_text(&mut self, _: &str) -> bool {
         answer!(self, "the clipboard", Copied).unwrap_or_default()
+    }
+
+    fn pad_axes(&mut self, _: i32) -> PadAxes {
+        answer!(self, "a gamepad", Axes).unwrap_or_default()
     }
 
     fn arguments(&self) -> Vec<Str> {

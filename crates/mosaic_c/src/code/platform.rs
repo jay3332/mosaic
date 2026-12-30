@@ -40,6 +40,8 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("http.left", "mos_http_left", ACTS),
     ("http.new_line", "mos_http_line", ACTS),
     ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
+    ("pad_port.axes", "mos_pad_axes", SEES),
+    ("pad_port.rumble", "mos_pad_rumble", ACTS),
     ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
     ("random.float", "mos_random_float", ACTS),
     ("storage.get", "mos_storage_get", SEES),
@@ -102,6 +104,8 @@ const LATER: &[(&str, &str, &str)] = &[
         "uint8_t",
     ),
     ("notifications.show", "mos_notifications_show", "bool"),
+    ("pad_port.next", "mos_pad_next", "mos_pad_news"),
+    ("pad_port.type", "mos_pad_type", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
     ("speech.utter", "mos_speech_utter", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
@@ -427,6 +431,12 @@ impl<'p> Fun<'_, 'p> {
                     ..Val::one(format!("({ty}){{mos_clock_now()}}"), fx)
                 }
             }
+            "pad_port.axes" => {
+                let pad = vals[0].text.clone();
+                self.written(e, "mos_pad_state", fx, |to| {
+                    format!("{function}({pad}, {to})")
+                })
+            }
             // The number of the time zone only says when to ask again.
             "zone_offset" => {
                 let ms = self.ms_of(&vals[0]);
@@ -460,21 +470,28 @@ impl<'p> Fun<'_, 'p> {
             .map(|(val, arg)| self.passed(val, arg.ty))
             .collect();
         texts[1] = format!("(const mos_font *){}", texts[1]);
+        self.written(e, "mos_text_size", fx, |to| {
+            format!("mos_text_measure({}, {to})", texts.join(", "))
+        })
+    }
+
+    /// The struct that a function of the library writes to a pointer. `library` is its name there.
+    fn written(
+        &mut self,
+        e: &Expr,
+        library: &str,
+        fx: Fx,
+        call: impl FnOnce(&str) -> String,
+    ) -> Val {
         let c_type = self.cx.ty(&mut self.needs, e.ty).to_owned();
         let (name, key) = self.temp();
         let (place, head) = self.declare(&name, key, &c_type);
         // Both are written by hand after the same declaration in std/core.
-        self.line(&format!("MOS_SAME_LAYOUT({c_type}, mos_text_size);"));
+        self.line(&format!("MOS_SAME_LAYOUT({c_type}, {library});"));
         if !head.is_empty() {
             self.line(&format!("{head}{place};"));
         }
-        self.stmt(
-            &format!(
-                "mos_text_measure({}, (mos_text_size *)&{place})",
-                texts.join(", ")
-            ),
-            fx,
-        );
+        self.stmt(&call(&format!("({library} *)&{place}")), fx);
         Val::place(place, Own::Plain, Fx::NONE)
     }
 

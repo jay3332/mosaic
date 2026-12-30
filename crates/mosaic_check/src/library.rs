@@ -158,7 +158,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 31] = [
+pub const MODULES: [Public; 34] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -218,6 +218,12 @@ pub const MODULES: [Public; 31] = [
         about: "What the services `files` and `storage` give",
         files: &[],
         main: "core.services",
+    },
+    Public {
+        name: "gamepad",
+        about: "Gamepads: sticks, buttons, and moving through a program with them",
+        files: &["core.gamepad"],
+        main: "core.gamepad",
     },
     Public {
         name: "haptics",
@@ -380,7 +386,7 @@ pub const MODULES: [Public; 31] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 38] = [
+const ELSEWHERE: [(&str, &str, &str); 40] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -414,6 +420,8 @@ const ELSEWHERE: [(&str, &str, &str); 38] = [
     ("core.sockets", "TestSocket", "test"),
     ("core.haptics", "TestHaptics", "test"),
     ("core.speech", "TestSpeech", "test"),
+    ("core.gamepad", "TestGamepad", "test"),
+    ("core.gamepad", "Rumble", "test"),
     ("ui.pickers", "search", "text"),
     ("ui.pickers", "match_score", "text"),
     ("", "Component", "test"),
@@ -435,7 +443,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 54] = [
+const OTHER_WORDS: [(&str, &str); 57] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -471,6 +479,9 @@ const OTHER_WORDS: [(&str, &str); 54] = [
     ("socket", "sockets"),
     ("websocket", "sockets"),
     ("ws", "sockets"),
+    ("gamepads", "gamepad"),
+    ("controller", "gamepad"),
+    ("joystick", "gamepad"),
     ("canvas", "drawing"),
     ("graphics", "drawing"),
     ("geometry", "drawing"),

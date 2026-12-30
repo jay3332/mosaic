@@ -44,7 +44,7 @@ use std::sync::atomic::AtomicBool;
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
-use mosaic_scene::{ImageRef, Picture, Ruler, Scene};
+use mosaic_scene::{ImageRef, NamedKey, Picture, Ruler, Scene};
 use mosaic_text::FontDb;
 
 use crate::cells::Facts;
@@ -206,6 +206,8 @@ pub struct Runtime {
     timers: time::Timers,
     /// What was there at once, and is given to those who wait in a later turn.
     known: VecDeque<(u64, Rc<Task>, Value)>,
+    /// Keys that the program gives its window in the next turn, and whether they repeat. They have numbers as `known`.
+    typed: VecDeque<(u64, Rc<Task>, NamedKey, bool)>,
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, open::Operation>,
 
@@ -461,6 +463,7 @@ impl Runtime {
             numbers: 1,
             timers: time::Timers::default(),
             known: VecDeque::new(),
+            typed: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),
             works: BTreeMap::new(),

@@ -7,7 +7,8 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Alteration, Answer, OperationId, PictureCall, Platform, Request, SocketCall, StorageProblem,
+    Alteration, Answer, OperationId, PadAxes, PictureCall, Platform, Request, SocketCall,
+    StorageProblem,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
@@ -63,6 +64,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
             SocketCall::Online => ("waits for", "the network".to_owned()),
         },
+        Request::Pad => ("waits for", "a gamepad".to_owned()),
         Request::Picture(PictureCall::Decode { data, .. }) => {
             ("read", format!("a picture of {} bytes", data.len()))
         }
@@ -246,6 +248,14 @@ impl<P: Platform> Platform for Watched<P> {
 
     fn close_http(&mut self, line: i32) {
         self.inner.close_http(line);
+    }
+
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        self.inner.pad_axes(pad)
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        self.inner.rumble(pad, strong, weak, time);
     }
 
     fn http_left(&mut self, line: i32) -> i32 {

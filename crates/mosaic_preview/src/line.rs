@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use mosaic_interp::platform::{Answer, OperationId, Platform, Request, StorageProblem};
+use mosaic_interp::platform::{Answer, OperationId, PadAxes, Platform, Request, StorageProblem};
 use mosaic_interp::tools::{Session, Setup};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Options, Str, Trap};
@@ -433,6 +433,14 @@ impl Platform for AtPrompt {
 
     fn close_http(&mut self, line: i32) {
         self.system.close_http(line);
+    }
+
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        self.system.pad_axes(pad)
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        self.system.rumble(pad, strong, weak, time);
     }
 
     fn http_left(&mut self, line: i32) -> i32 {

@@ -11,6 +11,7 @@
 //! | `track` | How fast a pointer moves |
 //! | `focus` | Which view has the keyboard, and how layers take it and give it back |
 //! | `order` | Where Tab and the arrow keys go |
+//! | `by_place` | Where the arrows of a gamepad go |
 //! | `keys` | Keys that no handler has used |
 //! | `command` | Keys of commands, which nothing else has used |
 //! | `wheel` | Everything that scrolls |
@@ -22,6 +23,7 @@
 //! The scene calls the functions here that aren't methods: see `README.md`.
 
 mod bars;
+mod by_place;
 mod carry;
 mod click;
 mod command;

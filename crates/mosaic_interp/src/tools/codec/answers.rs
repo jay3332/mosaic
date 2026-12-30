@@ -64,6 +64,10 @@ pub(in crate::tools) fn outside(outside: &Outside) -> Json {
             problem.map(storage_problem).into(),
         ]),
         Outside::Copied(done) => one("copied", (*done).into()),
+        Outside::Axes(axes) => {
+            let numbers = axes.sticks.iter().chain(&axes.triggers).map(|n| num(*n));
+            one("axes", list(numbers.chain([axes.held.into()])))
+        }
         Outside::Arguments(all) => {
             let all = all.iter().map(|word| word.as_str().into());
             one("arguments", list(all.collect::<Vec<Json>>()))
@@ -121,6 +125,18 @@ pub(in crate::tools) fn read_outside(json: &Json) -> Option<Outside> {
             Outside::StorageProblem(first.as_i64()?.try_into().ok()?, problem)
         }
         "copied" => Outside::Copied(first.as_bool()?),
+        "axes" => {
+            let [numbers @ .., held] = first.as_arr()? else {
+                return None;
+            };
+            let numbers: Vec<f64> = numbers.iter().filter_map(read_num).collect();
+            let (sticks, triggers) = numbers.split_first_chunk()?;
+            Outside::Axes(PadAxes {
+                sticks: *sticks,
+                triggers: triggers.try_into().ok()?,
+                held: held.as_i64()?.try_into().ok()?,
+            })
+        }
         "arguments" => Outside::Arguments(first.as_arr()?.iter().filter_map(text).collect()),
         "is_so" => Outside::IsSo(first.as_bool()?),
         "left" => Outside::Left(first.as_i64()?.try_into().ok()?),
@@ -264,6 +280,47 @@ fn socket(news: &SocketNews) -> Json {
     }
 }
 
+fn pad(news: &PadNews) -> Json {
+    match news {
+        PadNews::Came {
+            pad,
+            kind,
+            name,
+            can_rumble,
+        } => list([
+            "came".into(),
+            (*pad).into(),
+            (*kind).into(),
+            name.as_str().into(),
+            (*can_rumble).into(),
+        ]),
+        PadNews::Gone(pad) => list(["gone".into(), (*pad).into()]),
+        PadNews::Down(pad, button) => list(["down".into(), (*pad).into(), (*button).into()]),
+        PadNews::Up(pad, button) => list(["up".into(), (*pad).into(), (*button).into()]),
+        PadNews::Unsupported => list(["unsupported".into()]),
+        PadNews::Refused => list(["refused".into()]),
+    }
+}
+
+fn read_pad(json: &Json) -> Option<PadNews> {
+    let (kind, rest) = json.as_arr()?.split_first()?;
+    let number = |at: usize| i32::try_from(rest.get(at)?.as_i64()?).ok();
+    Some(match kind.as_str()? {
+        "came" => PadNews::Came {
+            pad: number(0)?,
+            kind: number(1)?,
+            name: string(rest.get(2)?)?,
+            can_rumble: rest.get(3)?.as_bool()?,
+        },
+        "gone" => PadNews::Gone(number(0)?),
+        "down" => PadNews::Down(number(0)?, number(1)?),
+        "up" => PadNews::Up(number(0)?, number(1)?),
+        "unsupported" => PadNews::Unsupported,
+        "refused" => PadNews::Refused,
+        _ => return None,
+    })
+}
+
 fn read_socket(json: &Json) -> Option<SocketNews> {
     let (kind, rest) = json.as_arr()?.split_first()?;
     let number = || rest.first()?.as_i64()?.try_into().ok();
@@ -346,6 +403,7 @@ fn answer(answer: &Answer) -> Json {
         ),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Socket(news) => one("socket", socket(news)),
+        Answer::Pad(news) => one("pad", pad(news)),
         Answer::Converted(made) => one("converted", result(made, converted, picture_failure)),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
@@ -410,6 +468,7 @@ fn read_answer(json: &Json) -> Option<Answer> {
         }),
         "text" => Answer::Text(text(value)),
         "socket" => Answer::Socket(read_socket(value)?),
+        "pad" => Answer::Pad(read_pad(value)?),
         "converted" => Answer::Converted(read_result(value, read_converted, read_picture_failure)?),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,

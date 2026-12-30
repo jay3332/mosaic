@@ -691,6 +691,32 @@ component Room {
 }
 ```]
 
+== Gamepads <async-gamepads>
+
+The service `gamepad` of the module `std.gamepad` has the gamepads that are connected to the device. Its default implementation asks the platform.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Member][What it does],
+  [`pads`], [A `List<Pad>` in the order of their numbers. A `Pad` has a `number`, a `name`, a `kind` (`xbox`, `playstation`, `nintendo` or `other`) and `can_rumble`. A new gamepad gets the lowest number from 1 on that none has],
+  [`problem`], [`none`, `.unsupported` if this platform has no gamepads, or `.refused` if one is connected that the program may not read],
+  [`read(pad)`], [A `Reading` of how the gamepad with this number is held now. Without a number, a button is down if it is down on any, and a stick is the one that is moved furthest. Nothing depends on it, so nothing runs again when a stick moves (#sec("execution-cells"))],
+  [`listen(press)`], [Calls `press` with a `Press` for each button that goes down while the call waits. It never returns],
+  [`as_keys()`], [Makes keys of what is pressed while the call waits, as described below. It never returns],
+  [`rumble(pad, strong, weak, time)`], [Shakes a gamepad whose `can_rumble` is `true`, or all of them. Otherwise it does nothing],
+)
+
+- A `PadButton` is a place: `south`, `east`, `west` and `north` are the four buttons on the right, whatever is written on them. `pad.sign(button)` is what the maker prints there.
+- In a `Reading`, `left` and `right` are vectors with a length of at most 1, whose `y` points down. For a stick at $v$ with $l = |v|$, the result is 0 if $l <= 0.15$, and otherwise $v / l times min((l - 0.15) / 0.8, 1)$. A trigger at $t$ gives $(t - 0.05) / 0.9$, limited to 0 to 1, and counts as a button that is down from $t = 0.5$ on.
+- While no window of the program has the keyboard, `read` gives a `Reading` in which nothing is held, no press is told, and what was held is let go.
+- While no component uses the service, the program doesn't look for gamepads.
+
+`as_keys` presses keys in the window that has the keyboard. `south` is Enter and `east` is Escape. The cross and the left stick are the arrow keys. The stick counts from 0.5 on and until it is below 0.4, in the direction in which it points furthest. An arrow that stays held is repeated after 400 ms, and then every 100 ms. If several calls wait, only the last one does this.
+- An arrow that nothing uses moves the focus. If nothing has it, it goes to the first view that Tab can go to. Otherwise it goes to one of those that begin behind the middle of the focused view, in the direction of the arrow. Of these it takes the one with the least $a + 2 b$, where $a$ is the distance to it in that direction and $b$ the distance beside it.
+- An Escape that nothing uses calls `router.back()`.
+
+A `TestGamepad` begins with one gamepad of the kind `xbox`. `press`, `hold` and `let_go_of` are for buttons, `tilt(left, right)` for sticks and `pull(left, right)` for triggers. `connect(name, kind, can_rumble)` gives the number of a new one, `disconnect(pad)` takes one away, and `fail(problem)` takes all. `rumbles` is what the program has asked for, and `backs` counts what would have been a call of `router.back()`. After each of these functions the program runs until it is idle. An arrow is repeated only with a `sleep`, as in `TestGamepad(sleep: clock.sleep)`.
+
 == Addresses <async-addresses>
 
 `Url` is a struct of the library with the parts of an address. `Url.parse(s)` gives them as the URL Standard of the WHATWG says for the text $s$ without a base, and `none` where its parser fails. `u.text()` is the way back, so `Url.parse(s)?.text()` is the address in the form that browsers give it.

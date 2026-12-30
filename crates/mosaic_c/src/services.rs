@@ -275,6 +275,7 @@ pub fn is_test_service(name: &str) -> bool {
     let name = &*mosaic_ir::intrinsics::normalized(name);
     [
         "testclock.",
+        "testgamepad.",
         "testhttp.",
         "testrandom.",
         "testsocket.",

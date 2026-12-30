@@ -843,6 +843,11 @@ fn services() {
 }
 
 #[test]
+fn gamepad() {
+    check("gamepad.mos", include_str!("library/gamepad.mos"), "");
+}
+
+#[test]
 fn sockets() {
     check("sockets.mos", include_str!("library/sockets.mos"), "");
     check("socket_rules.mos", &joined::socket_rules(), "");

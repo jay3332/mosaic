@@ -152,6 +152,7 @@ impl Runtime {
         self.held.clear();
         self.timers.clear();
         self.known.clear();
+        self.typed.clear();
         self.drop_works();
         self.frame_waiters.clear();
     }

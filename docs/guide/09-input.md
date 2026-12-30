@@ -375,6 +375,61 @@ The caret is then always where `selection` says, so a function that changes the 
 - `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
 - The ring around what has the focus is there for a reason. Don't take it away.
 
+## Gamepad
+
+On a television, or on a computer beside it, somebody has a gamepad in the hands and no keyboard. One line in the first component of a program lets it do what the arrow keys, Enter and Escape do:
+
+```mosaic
+import std.gamepad.{gamepad}
+
+export component Films {
+  consume gamepad
+  state chosen = ""
+
+  mount { await gamepad.as_keys() }
+
+  Column(gap: space.md) {
+    Row(gap: space.md) {
+      for name in ["Tides", "Lanterns", "Salt"] key name { Button(name, on click => chosen = name) }
+    }
+    if chosen != "" { Text("Now playing: $chosen") }
+    for pad in gamepad.pads { Text("${pad.name}: choose with ${pad.sign(.south)}") }
+  }
+}
+```
+
+The cross and the left stick go from view to view, the lowest of the four buttons presses, and the right one goes back. This doesn't come by itself, because in a game the same button jumps. A game calls `as_keys` in its menu, and it ends when the menu goes away.
+
+A game asks how the gamepad is held, once for each picture:
+
+```mosaic
+import std.gamepad.{gamepad}
+
+export component Ship {
+  consume gamepad, clock
+  state at = float2(100, 100)
+  state is_firing = false
+
+  mount {
+    while true {
+      let time = await clock.frame()
+      let pad = gamepad.read()
+      at += pad.left * (300 * (time / 1s))
+      is_firing = pad.holds(.south)
+    }
+  }
+
+  Text("${at.x.round()}, ${at.y.round()}${if is_firing { " fires" } else { "" }}")
+}
+```
+
+- **Buttons have places and no letters**: `.south`, `.east`, `.west` and `.north`, `.left_shoulder`, `.right_trigger`, `.menu` and so on. The lowest one is `A` on one gamepad, `B` on another and `✕` on a third. `pad.sign(.south)` is what this one has.
+- A stick that nobody touches gives exactly 0, though the real one never stands quite still.
+- `await gamepad.listen(press => …)` in a `mount` hears each press, for a program that isn't a game.
+- `gamepad.problem` says why there are none: `.unsupported` in a terminal, and `.refused` if the system doesn't let the program read them, as on Linux for somebody who isn't at the computer itself. A browser shows a gamepad only after somebody has pressed a button of it, so ask for that.
+- `gamepad.rumble(strong: 1, time: 300ms)` shakes those that can. `pad.can_rumble` says which ones, and on a Mac and an iPhone there are none so far.
+- In a test, `TestGamepad` is one: `pad.press(.south)`, `pad.tilt(left: float2(1, 0))`, `pad.connect("DualSense", kind: .playstation)`.
+
 ## For everybody
 
 About one person in six has a disability, and everybody has one sometimes: a broken arm, bright sun, a child asleep. Mosaic insists on the most important things and does others by itself.

@@ -860,6 +860,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_gamepad"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "jni",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "windows-link 0.2.1",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "mosaic_gpu"
 version = "0.1.0"
 dependencies = [
@@ -1082,6 +1095,7 @@ dependencies = [
  "libc",
  "mosaic_abi",
  "mosaic_compute",
+ "mosaic_gamepad",
  "mosaic_gpu",
  "mosaic_image",
  "mosaic_ir",
@@ -1232,6 +1246,7 @@ dependencies = [
  "mosaic_check",
  "mosaic_cranelift",
  "mosaic_font",
+ "mosaic_gamepad",
  "mosaic_image",
  "mosaic_interp",
  "mosaic_ir",

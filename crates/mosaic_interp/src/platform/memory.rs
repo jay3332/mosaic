@@ -410,6 +410,8 @@ impl Platform for Memory {
             Request::KeepAwake { .. } => return Ok(()),
             // Nobody hears it.
             Request::Speak { .. } => Answer::Spoken(Spoken::Done),
+            // And nobody has a gamepad.
+            Request::Pad => return Ok(()),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,

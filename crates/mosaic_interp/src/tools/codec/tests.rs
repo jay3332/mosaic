@@ -167,6 +167,14 @@ fn answers_can_be_read_again() {
         Answer::Spoken(Spoken::NoVoice),
         Answer::Scheduled(Scheduled::WhileRunning),
         Answer::Changed,
+        Answer::Pad(PadNews::Came {
+            pad: 1,
+            kind: 2,
+            name: "Pro Controller".into(),
+            can_rumble: true,
+        }),
+        Answer::Pad(PadNews::Up(1, 16)),
+        Answer::Pad(PadNews::Refused),
         Answer::Socket(SocketNews::Open),
         Answer::Socket(SocketNews::Refused(403)),
         Answer::Socket(SocketNews::Text(text("a"))),
@@ -195,6 +203,11 @@ fn answers_can_be_read_again() {
     let rest = [
         Outside::Epoch(1.7e12),
         Outside::Random(0.123_456_789),
+        Outside::Axes(PadAxes {
+            sticks: [0.25, -1.0, 0.0, 1.0],
+            triggers: [0.5, 0.0],
+            held: 1 << 16,
+        }),
         Outside::Started(Err(stop)),
         Outside::Stored(None),
         Outside::Left(i32::MAX),

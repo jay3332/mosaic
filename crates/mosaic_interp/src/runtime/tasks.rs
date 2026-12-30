@@ -281,6 +281,11 @@ impl Runtime {
                 self.held.push(task.clone());
                 Pending::Until(holds)
             }
+            Wait::Key(named, repeated) => {
+                self.typed
+                    .push_back((number, task.clone(), named, repeated));
+                Pending::Known(number)
+            }
             Wait::Closing => {
                 let window = self.window_of_caller();
                 self.closing.push((task.clone(), window));
@@ -307,7 +312,10 @@ impl Runtime {
         match pending {
             Pending::Timer(number) => self.timers.remove(*number),
             Pending::Work(number) => self.drop_work(*number),
-            Pending::Known(number) => self.known.retain(|(other, ..)| other != number),
+            Pending::Known(number) => {
+                self.known.retain(|(other, ..)| other != number);
+                self.typed.retain(|(other, ..)| other != number);
+            }
             Pending::Until(_) => self
                 .held
                 .retain(|task| task.state.get() != State::Cancelled),

@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 51;
+pub const INTERFACE: u32 = 53;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -898,6 +898,27 @@ pub struct SocketNews {
     pub text: TextRef,
     /// A message.
     pub data: *mut List<u8>,
+}
+
+/// `mos_pad_news`
+#[repr(C)]
+pub struct PadNews {
+    /// Came, gone, down, up, unsupported, refused.
+    pub what: u8,
+    pub pad: i32,
+    /// The button, or the kind of the gamepad.
+    pub code: i32,
+    pub name: TextRef,
+    pub can_rumble: bool,
+}
+
+/// `mos_pad_state`
+#[repr(C)]
+#[derive(Default)]
+pub struct PadState {
+    pub sticks: [f64; 4],
+    pub triggers: [f64; 2],
+    pub held: i32,
 }
 
 /// `mos_converted`

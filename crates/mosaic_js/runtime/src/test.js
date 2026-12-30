@@ -133,7 +133,7 @@ export const skip = (o, at, ms) => {
   inside._motion?._pass(by);
   advance(o, at, 0);
 };
-/** What the functions of `TestSocket` and `TestSpeech` end with: the program goes on until it is idle. In a turn, it does that anyway. */
+/** What the functions of `TestSocket`, `TestGamepad` and `TestSpeech` end with: the program goes on until it is idle. In a turn, it does that anyway. */
 export const testSettle = () => { if (!now._busy) untilIdle() };
 /** `random.float` of a `TestRandom`. */
 export const testFloat = (o, seed) => (o._random ||= randomFrom(seed))();
