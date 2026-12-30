@@ -120,19 +120,28 @@ const computed = el => {
 };
 
 /** The topmost element at a point, as `elementFromPoint` finds it in a browser, as far as places are known here. */
-const hitIn = (el, x, y) => {
+const hitIn = (el, x, y, left = 0, top = 0) => {
   const v = valuesOf(el);
   if (v.display === 'none' || el.inert || v['pointer-events'] === 'none' || v['content-visibility'] === 'hidden') return null;
-  const r = rectOf(el), isIn = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  // `left`, `top`: how far what is around it is scrolled.
+  const box = boxOf(el), isIn = x + left >= box.x && x + left < box.x + box.w && y + top >= box.y && y + top < box.y + box.h;
   // Nobody knows where in a text a part of it is.
   if (!isIn && /^(auto|scroll|hidden|clip)$/.test(v['overflow-x']) || isIn && el.hasAttribute('data-text')) return isIn ? el : null;
+  const { scrollLeft, scrollTop } = el;
   for (const c of [...el.children].reverse()) {
-    const hit = valuesOf(c).position !== 'fixed' && hitIn(c, x, y);
+    const hit = valuesOf(c).position !== 'fixed' && hitIn(c, x, y, left + scrollLeft, top + scrollTop);
     if (hit) return hit;
   }
   return isIn && v.visibility !== 'hidden' ? el : null;
 };
+/** What was asked last, and what was there: the same as long as nothing in the page has changed. */
+let asked = '', there = null;
 const elementNearPoint = (x, y) => {
+  const question = [x, y, state.version, state.scrolls, globalThis.innerWidth, globalThis.innerHeight].join();
+  if (question !== asked) asked = question, there = lookAt(x, y);
+  return there;
+};
+const lookAt = (x, y) => {
   const { body, documentElement } = state.window.document, front = [...body.querySelectorAll('*')].filter(el => valuesOf(el).position === 'fixed').reverse();
   for (const el of front) {
     if (!isShown(el) || el.closest('[inert]')) continue;

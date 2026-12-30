@@ -294,17 +294,17 @@ export const isNews = (now, el, old) => {
   else if (el !== now._left) now._left = now._looks === 3 ? el : undefined, now._looks = now._left ? 0 : now._looks + 1;
   return el !== old && el !== now._left;
 };
-/** For each `pointerover`. The first one of a mouse begins it. */
+/** For each `pointerover`. The first one of a mouse begins it. The events that tests make up don't, because `lookUnderMouse` looks for them. */
 export const noteMouse = e => {
-  if (e.pointerType === 'touch') return;
+  if (e.pointerType === 'touch' || !e.isTrusted) return;
   mouseNow._last = e, mouseNow._el = e.target;
   if (mouseNow._on) return;
   mouseNow._on = true;
   const ask = () => {
     if (mouseNow._last && !mouseNow._asked) mouseNow._asked = true, requestAnimationFrame(lookUnder);
   };
-  document.addEventListener('pointermove', e => { if (mouseNow._last?.pointerId === e.pointerId) mouseNow._last = e, mouseNow._looks = 0, mouseNow._left = undefined }, true);
-  document.addEventListener('pointerout', e => { if (!e.relatedTarget && e.pointerType !== 'touch') mouseNow._last = mouseNow._el = undefined }, true);
+  document.addEventListener('pointermove', e => { if (e.isTrusted && mouseNow._last?.pointerId === e.pointerId) mouseNow._last = e, mouseNow._looks = 0, mouseNow._left = undefined }, true);
+  document.addEventListener('pointerout', e => { if (e.isTrusted && !e.relatedTarget && e.pointerType !== 'touch') mouseNow._last = mouseNow._el = undefined }, true);
   new MutationObserver(ask).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   ['transitionend', 'animationend', 'load'].forEach(type => document.addEventListener(type, ask, true));
   addEventListener('resize', ask);
@@ -316,6 +316,7 @@ export const lookUnder = () => {
   if (!last || press._of.get(last.pointerId)?._owner) return;
   const { clientX, clientY, pointerId, pointerType, isPrimary } = last, el = document.elementFromPoint(clientX, clientY);
   if (!el || !isNews(mouseNow, el, old)) return;
+  mouseNow._el = el;
   const send = (to, type, relatedTarget) => to.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, clientX, clientY, pointerId, pointerType, isPrimary, relatedTarget }));
   if (old.isConnected) send(old, 'pointerout', el);
   send(el, 'pointerover', old.isConnected ? old : null);
