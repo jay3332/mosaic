@@ -141,6 +141,8 @@ pub(crate) struct Engine {
     part_index: Index,
     /// Variables whose bounds and definitions haven't been stated yet.
     pending: Vec<Var>,
+    /// Lists that were clauses and can be used again.
+    spare: Vec<Vec<Lit>>,
 
     trail: Vec<Lit>,
     decisions: Vec<Level>,

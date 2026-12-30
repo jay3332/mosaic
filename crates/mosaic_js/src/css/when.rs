@@ -882,8 +882,16 @@ fn can_be_one(mut said: Said, more: (bool, Nested)) -> bool {
     can_be
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many facts were compared with another one, which is most of what a search does.
+    static COMPARED: Cell<usize> = const { Cell::new(0) };
+}
+
 /// Whether a plain fact can't be true together with these.
 fn is_against(all: &All, term: &Term) -> bool {
+    #[cfg(test)]
+    COMPARED.set(COMPARED.get() + all.len());
     if let Fact::Content(_, true, inside) | Fact::Parent(_, inside) = &term.fact {
         // A view that is there once at most, or the one around: everything that is said about it is about the same one.
         let about = |t: &Term| match (&t.fact, &term.fact) {
