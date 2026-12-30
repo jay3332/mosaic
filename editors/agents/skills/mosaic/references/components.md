@@ -111,6 +111,8 @@ func tags(block: Block, usual: View) -> View = match block {
 
 **Lists.** A `RowList` shows many of the same, and with `on select(item)` one of them can be pressed; without a handler, rows don't answer. One that can be pressed or chosen needs a `label` that says what is in it. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…); Column { … } }`, because a `ListRow` is indented. `RowList` makes all rows at once, so show pages for more than a thousand. A `Table` with more than 200 rows makes only those near the visible part of the page or of the `Scroll` around it, and its head stays in sight. So keep what must survive scrolling outside of its cells, and for a table that scrolls alone write `Scroll(height: 400px) { Table(…) }`.
 
+**Keys of a table.** A `Table` is one stop for Tab, whatever is in its cells, so give it no `focus_group` and its buttons no `tab_index`. The arrow keys go through rows and cells, Enter or F2 goes to the first control in a cell, and Escape comes back to the cell. In a test, `view.find(.button, "Edit Ana").focus()` goes straight to one.
+
 **Choosing several.** The set holds keys, and the list draws the boxes. Shift and a press, Shift and the arrow keys, Control+A and Escape are there without another line.
 
 ```mosaic
