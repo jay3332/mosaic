@@ -207,9 +207,10 @@ test "a bar is described in words" {
   expect texts.beats_text(beats) == "Heartbeat history: 3 checks, 1 up, 1 down"
 }
 
-test "the pointer and the arrow keys go from beat to beat" {
+test "the arrow keys go from beat to beat" {
   let beats = [Beat(.up, at: Instant(0.0)), Beat(.down, at: Instant(60000.0), message: "gone")]
-  let view = render BeatBar(beats, size_of: .big) with { clock: TestClock(at: Instant(120000.0)) } at (400px, 100px)
+  let view =
+    render BeatBar(beats, size_of: .big) with { clock: TestClock(at: Instant(120000.0)) } at (400px, 100px)
   let bar = view.find(.image)
   expect bar.value == ""
   view.press(.tab)
@@ -218,4 +219,14 @@ test "the pointer and the arrow keys go from beat to beat" {
   expect bar.value.starts_with("Down") && bar.value.ends_with("gone")
   view.press(.escape)
   expect bar.value == ""
+}
+
+test "the beat under the pointer is told" {
+  let beats = (0..<22).map(i => Beat(.up, at: Instant(0.0), message: "answer $i"))
+  let view = render BeatBar(beats, size_of: .big) with { clock: TestClock() } at (400px, 100px)
+  let bar = view.find(.image)
+  bar.hover()
+  expect bar.value.ends_with("answer 11")
+  bar.click(at: Point(220px, 20px))
+  expect bar.value.ends_with("answer 12")
 }

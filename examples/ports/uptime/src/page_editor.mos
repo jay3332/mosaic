@@ -7,8 +7,8 @@ import pieces.{FormDialog}
 import public_page.{Entry, Group, PageTheme, PublicPage}
 import texts
 
-// Every line has the same height while the page is edited, so the place under the pointer can be worked out
-/// Of a line, and of what stands above the lines of a group. They grow with the buttons in them where text is large.
+/// Of a line, and of what stands above the lines of a group. All are the same, so the place under the pointer can be worked out, and they grow
+/// with the buttons in them where text is large.
 func line_height() -> px = control.height + space.lg
 const group_gap: px = 20px
 

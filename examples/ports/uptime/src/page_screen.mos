@@ -256,18 +256,19 @@ component OverallPanel {
     shadow: shadow.sm,
     live: .polite,
   ) {
-    let mark = Box(size: 40px, radius: radius.full, background: tint, color: tint.readable(), align: .center) {
-      Icon(
-        match overall_state {
-          case nothing => .circle_question_mark
-          case all_up => .check
-          case partial => .triangle_exclamation_point
-          case all_down => .x
-          case maintenance => .wrench
-        },
-        size: 22px,
-      )
-    }
+    let mark =
+      Box(size: 40px, radius: radius.full, background: tint, color: tint.readable(), align: .center) {
+        Icon(
+          match overall_state {
+            case nothing => .circle_question_mark
+            case all_up => .check
+            case partial => .triangle_exclamation_point
+            case all_down => .x
+            case maintenance => .wrench
+          },
+          size: 22px,
+        )
+      }
     let words = Text(texts.overall_title(overall_state, titles), font: font.heading, fill: true)
     // Large text needs all of the width on a phone
     if self.width >= font.heading.size * 12 {
