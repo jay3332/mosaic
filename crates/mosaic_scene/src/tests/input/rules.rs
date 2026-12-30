@@ -165,8 +165,8 @@ fn what_is_inert() {
         stage.key(NamedKey::Tab);
         around += stage.focused();
     }
-    // The column can be clicked.
-    assert_eq!(around, "abf");
+    // The column can be clicked. The field in the row had the focus, so what comes after the row is first.
+    assert_eq!(around, "fab");
     let inside = stage.node("d");
     stage.scene.focus(Some(inside), false);
     assert_ne!(stage.focused(), "d");

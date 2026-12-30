@@ -395,10 +395,10 @@ impl<'p> Plan<'p> {
 
     /// The bits of the computed cells that depend on a source.
     pub fn stales(&self, source: Source) -> u32 {
-        let cells = (self.from.iter())
+        (self.from.iter())
             .filter(|(_, from)| from.contains(&source))
-            .filter_map(|(cell, _)| self.stale.get(cell));
-        cells.fold(0, |all, bit| all | bit)
+            .filter_map(|(cell, _)| self.stale.get(cell))
+            .fold(0, |all, bit| all | bit)
     }
 
     /// Every bit of computed cells.

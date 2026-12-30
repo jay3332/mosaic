@@ -26,6 +26,10 @@ For a view $v$:
 
 In words: a minimum beats a maximum, and no box is smaller than its border and padding.
 Every length, weight and percentage that a program gives counts as 0 if it is NaN or below 0, and as $10^9$ if it is above that. No $w$ or $h$ in the table is above $10^9$ either.
+So children can't overlap because of a `gap`. It is pointed out where one is written that is below 0 whatever happens. They do overlap where each stands in a `Box` that is smaller than the child.
+
+#error-rule("style.gap", severity: "warning")[A `gap` or `line_gap` between children is a constant below 0, or a token with `-` in front.]
+
 `min_width`, `max_width`, `min_height`, `max_height`, `aspect` and `align_self` are unset unless the program sets them; a limit that is NaN is unset too. Setting `min_width: 0px` isn't the same as leaving it out.
 
 A limit is written like an extent (below), but it can't be a share of the free space:
@@ -425,12 +429,16 @@ A flow fills sideways if a child does, but never upright, and it can't be cut sh
 
 A `Scroll` lays its children out like a `Row` or a `Column` with unlimited space along its axis. It has no `gap`, `align` or `justify`: the gap is 0, children start at the start, and across the axis they are stretched. A child that is larger than the room for it begins at the start, whatever its `align_self` says, because nobody can scroll to what is before that.
 
-- *Vertical*: a column, with a height that counts as given and children that don't shrink. So $q = min(H(c), M)$ for all of them but icons, and a child that fills is at least as high as its content, and as high as the visible part if there is room.
-- *Horizontal*: a row in which nothing shrinks. $m$ of a child that fills is $N(c)$, for pictures too, unless `min_width` is set. Children are stretched up and down as in a row with `align: .stretch`.
+- *Vertical*: a column, with a height that counts as given and children that don't shrink. So $q = min(H(c), M)$ for all of them but icons, and a child that fills is at least as high as its content, and as high as the visible part if there is room. If its `min_height` is set, that takes the place of $q$, and the base is $H(c)$ instead of 0: it can make the child higher, but never less high than its content.
+- *Horizontal*: a row in which nothing shrinks. $m$ of a child that fills is $N(c)$, for pictures too, unless `min_width` is set. Then the child can be narrower than its content on one line, whose lines break. Children are stretched up and down as in a row with `align: .stretch`.
 - *Both*: like vertical. But a child whose $X$ is neither a length nor a percentage is at least $N(c)$ wide, unless its `min_width` is set.
 
 *What can be scrolled.* The size of the content goes from the edges of the children at the start and the top to those farthest from them, with the scroll's padding around. It is at least the scroll's own box without the border. Across its axis, a scroll that has only one has content of exactly that size, whatever sticks out. The visible part has the size of the box without the border.
-The position along an axis goes from 0 to the size of the content less the visible part. When the content becomes smaller, the position is limited again. When it becomes larger, the position stays, with one exception: with `stick_to_end`, a scroll that was within 1px of the end is at the end afterwards. With `.both` that is the end at the bottom, however far the scroll is sideways.
+The position along an axis goes from 0 to the size of the content less the visible part. When the content becomes smaller, the position is limited again. With `stick_to_end`, a scroll that was within 1px of the end is at the end afterwards. With `.both` that is the end at the bottom, however far the scroll is sideways.
+
+*Holding on.* When a layout gives something in a scroll another place, the scroll moves up or down as far as the view that it _holds_, so that this stays where it is on the screen. It isn't so at the top, where the scroll stays at the top, with `stick_to_end` at the end, while a `position` leads the scroll somewhere, while something is carried, and never sideways.
+Which view that is goes by the boxes before the layout, without what is new, leaves, is in a layer, or is `sticky`: from the scroll inward, each time the first child that ends more than 1px below the upper edge of the visible part. It ends at a view that begins at that edge or below, at a `Text`, another `Scroll`, and one without such a child. If children have another order than before, it ends at the view around them, so that sorting carries nobody away. A `Column` with `lazy: true` holds on to its items by itself.
+A page leaves this to the browser, which has the same rule in most cases. It doesn't hold on when a length of a view around the held one changes, like its padding, and may follow a view that is sorted. A browser without scroll anchoring doesn't do it at all. In a page, a scroll with a `Column` with `lazy: true` holds on to its items only when those change.
 A scroll that a `layout` leaves out keeps its position, and it is limited when the scroll is placed again.
 
 *Where the program wants it.* With `position`, the program says where a scroll is. A value does something when it is new: the first one, and each that differs from the one before. A value with the goal `.nowhere` is what a scroll has told. If its `offset` is within 1px of the one that this scroll told last, it does nothing. Otherwise the scroll goes to this offset, and `change` isn't called for the new offset alone.

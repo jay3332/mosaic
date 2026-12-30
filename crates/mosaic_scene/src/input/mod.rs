@@ -39,7 +39,7 @@ mod press;
 mod track;
 mod wheel;
 
-use mosaic_abi::{EventId, Interaction, PropId};
+use mosaic_abi::{EventId, Interaction, PropId, Role};
 
 use crate::look::{whole, yes};
 use crate::node::{Flags, bit, dirty};
@@ -105,6 +105,8 @@ struct Part {
     tab_index: i32,
     /// A `FocusGroup`.
     group: Option<u8>,
+    /// It is a cell of a table or a grid.
+    cell: bool,
     grip: bool,
 }
 
@@ -362,6 +364,7 @@ impl Scene {
             }
             PropId::Href => part.link = matches!(value, Value::Str(to) if !to.is_empty()),
             PropId::Grip => part.grip = yes(value),
+            PropId::Role => part.cell = *value == Value::Enum(Role::Cell as u8),
             PropId::TabIndex => part.tab_index = whole(value),
             PropId::FocusGroup => {
                 part.group = match value {

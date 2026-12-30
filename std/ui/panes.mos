@@ -385,9 +385,17 @@ export component Carousel {
     place = .at(x: min(step * seen * to.clamp(0, pages - 1), most))
   }
 
-  Column(role: .region, label: label, width: .fill, gap: space.sm) {
+  Column(width: .fill, gap: space.sm) {
     WithRing(by: space.xs) {
-      Scroll(id: "strip", axis: .horizontal, position: bind place, pad: space.xs) {
+      // This has the name, and not the view around it: it is what Tab leads to or into, and then a screen reader says the name.
+      Scroll(
+        id: "strip",
+        role: .region,
+        label: label,
+        axis: .horizontal,
+        position: bind place,
+        pad: space.xs,
+      ) {
         Slides(width: min(item_width, room), gap: gap, on resize(size) => whole = size.width) { children }
       }
     }
@@ -406,7 +414,7 @@ export component Carousel {
                 size: space.sm,
                 radius: radius.full,
                 animate: motion.quick,
-                background: if i == page { color.accent } else { color.track },
+                background: if i == page { color.track_filled } else { color.track },
               )
             }
           }
@@ -631,7 +639,7 @@ export component Steps {
           fill: true,
           height: 4px,
           radius: radius.xl,
-          background: if i <= current { color.accent } else { color.track },
+          background: if i <= current { color.track_filled } else { color.track },
           animate: motion.settle,
         )
       }
@@ -1603,10 +1611,9 @@ test "arrows lead through a carousel, and stop at its ends" {
 test "the ring around the first thing in a carousel isn't cut off" {
   let view = render Rooms()
   view.resize(width: 480px, height: 300px)
-  let rooms = view.find(.region, "Rooms").bounds
-  expect view.by_id("strip").bounds.x == rooms.x - 4px
-  expect view.by_id("strip").bounds.y == rooms.y - 4px
-  expect view.find(.text, "Kitchen").bounds.x == rooms.x + 17px
+  let strip = view.find(.region, "Rooms").bounds
+  expect strip.x == space.lg - 4px && strip.y == space.lg - 4px
+  expect view.find(.text, "Kitchen").bounds.x == strip.x + 21px
 }
 
 component Doors {

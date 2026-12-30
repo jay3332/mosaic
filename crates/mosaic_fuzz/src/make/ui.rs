@@ -362,7 +362,13 @@ impl Gen {
                     g.rng.below(params.len() + 1)
                 };
                 g.scopes.last_mut().expect("a block").truncate(count);
-                let body = g.reaction(2, true);
+                let mut body = Block::new();
+                if !g.provided.is_empty() && g.chance(60) {
+                    let place = g.rng.pick(&g.provided).clone();
+                    let value = g.expr(&place.ty, 1);
+                    body.push(Stmt::Assign(place, None, value));
+                }
+                body.extend(g.reaction(2, true));
                 Handler {
                     event: EventName::Own(i),
                     params: params[..count].to_vec(),
@@ -457,6 +463,20 @@ impl Gen {
             let PartKind::Context(ty, _) = self.p.parts[context].kind.clone() else {
                 unreachable!("a context")
             };
+            let is_state = |l: &&Local| l.is_member && l.is_var && l.ty == ty;
+            let states: Vec<Local> = self.locals().filter(is_state).cloned().collect();
+            if !states.is_empty() && self.chance(60) {
+                let state = self.rng.pick(&states).clone();
+                let value = self.read(&state);
+                self.provided.push(Place {
+                    root: Root::State(state.id),
+                    path: Vec::new(),
+                    ty,
+                });
+                let views = self.view_block(inner);
+                self.provided.pop();
+                return View::Provide(context, Provided::Value(value), views);
+            }
             let value = self.expr(&ty, 2);
             return View::Provide(context, Provided::Value(value), self.view_block(inner));
         }

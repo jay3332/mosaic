@@ -31,8 +31,8 @@ It also holds for the handlers of the block: in `if left < 10 { let few: Small =
 | `Computed` | computed when read and stale. A change is passed on only when the new value differs |
 | `Let` | If a handler or lambda names it (`Component::kept`): set when its block instance is made, and when views are updated, before the views of the block. Functions read this value without looking whether it is out of date. Any other is only read by views, and is like `Computed` |
 | `Async` | `loading`, then `failed` or `ready`. Runs again when a cell in `call.deps` has a different value than when the last run started, or on `reload()`. The old run is cancelled and the cell is `loading` again; `LastValue` keeps the last ready value |
-| `Context` | what the nearest `provide` gave when its views were updated last. It is set like a `Prop` |
-| `Service` | follows the service's cell |
+| `Context` | set by the provider when it updates, as a `Prop` |
+| `Service` | follows the provider's cell |
 | `Item`, `Bound`, `SlotParam` | set by whoever makes or updates the block instance |
 | `SelfWidth`, `SelfHeight` | size last given to the root node. Before the first layout they are **unknown**: they read as the window's size, and views that depend on them wait (see below) |
 | `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`; whether somebody looks at the window (`window.visible`, `window.active`), or at any window for a service; what the user speaks (`locale` without a `provide`); how often the fonts have changed (`fonts`, for `Font.measure`); `storage.problem` |

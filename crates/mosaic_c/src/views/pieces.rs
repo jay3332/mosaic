@@ -636,8 +636,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
                 let place = format!("{field}.value");
                 let views = self.views;
-                // Like a property, it is what it was when the views were updated last, whatever has changed since.
-                let mut body = t.aside(1, |t| {
+                let body = t.aside(1, |t| {
                     t.line(&format!("{field}.owner = f;"));
                     let value = t.value(&site, code, "value");
                     let flag = format!("{field}.has");
@@ -646,7 +645,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 });
                 t.braces("if (dirty == UINT32_MAX)", &body);
                 if bits != 0 {
-                    body = t.aside(1, |t| {
+                    let body = t.aside(1, |t| {
                         t.line(&format!("mos_walk(f, {});", provide.pos));
                         let value = t.value_of(&site, code, &code.expr, "value");
                         let ty = t.ty(value.ty);

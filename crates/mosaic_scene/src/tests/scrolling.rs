@@ -198,6 +198,114 @@ fn sticks_to_the_end_while_it_is_there() {
     world.check();
 }
 
+/// A scroll with a column of 20 rows, and its rows.
+fn long_page(world: &mut World) -> (NodeId, NodeId, Vec<NodeId>) {
+    let node = world.add(
+        scroll(Axis::Vertical)
+            .size(100.0, 100.0)
+            .with([column().with(rows(20))]),
+    );
+    let page = world.child(node, 0);
+    let all = (0..20).map(|n| world.child(page, n)).collect();
+    world.check();
+    (node, page, all)
+}
+
+#[test]
+fn holds_on_to_what_is_seen() {
+    let mut world = World::new(200.0, 100.0);
+    let (node, page, rows) = long_page(&mut world);
+    let head = block(100.0, 30.0, RED).build(&mut world.scene);
+    // At the start it stays there.
+    world.scene.insert(page, head, Some(rows[0]));
+    world.check();
+    assert_eq!((offset(&world, node).y, world.at(rows[0])[1]), (0.0, 30.0));
+    world.scene.remove(head);
+    world.check();
+
+    world.scene.scroll_to(node, Point::new(0.0, 50.0));
+    world.check();
+    assert_eq!(world.at(rows[2])[1], -10.0);
+    let head = block(100.0, 30.0, RED).build(&mut world.scene);
+    world.scene.insert(page, head, Some(rows[0]));
+    world.check();
+    assert_eq!(
+        (offset(&world, node).y, world.at(rows[2])[1]),
+        (80.0, -10.0)
+    );
+    // What comes below what is seen moves nothing.
+    let last = block(100.0, 30.0, RED).build(&mut world.scene);
+    world.scene.insert(page, last, Some(rows[3]));
+    world.check();
+    assert_eq!(offset(&world, node).y, 80.0);
+    world.scene.remove(head);
+    world.check();
+    assert_eq!(
+        (offset(&world, node).y, world.at(rows[2])[1]),
+        (50.0, -10.0)
+    );
+    // The next one takes the place of what is gone.
+    let next = world.at(last)[1];
+    world.scene.remove(rows[2]);
+    world.check();
+    assert_eq!((offset(&world, node).y, world.at(last)[1]), (30.0, next));
+}
+
+#[test]
+fn holds_on_to_what_is_inside() {
+    let mut world = World::new(200.0, 100.0);
+    let part = |slot| {
+        column().with([
+            block(100.0, 10.0, RED).slot(PropId::Height, slot),
+            block(100.0, 90.0, GREEN),
+        ])
+    };
+    let node = world.add(
+        scroll(Axis::Vertical)
+            .size(100.0, 100.0)
+            .with([column().with([part(0), part(1), part(2)])]),
+    );
+    let page = world.child(node, 0);
+    let grow = |world: &mut World, part: usize, height: f32| {
+        let head = world.child(world.child(page, part), 0);
+        world.set(head, part as u8, super::px(height));
+        world.check();
+    };
+    for part in 0..3 {
+        grow(&mut world, part, 10.0);
+    }
+    // In the second part of the second one.
+    world.scene.scroll_to(node, Point::new(0.0, 150.0));
+    world.check();
+    let seen = world.child(world.child(page, 1), 1);
+    for (part, height, expected) in [
+        (0, 50.0, 190.0),
+        (1, 30.0, 210.0),
+        (2, 70.0, 210.0),
+        (1, 0.0, 180.0),
+        (0, 10.0, 140.0),
+    ] {
+        grow(&mut world, part, height);
+        assert_eq!(offset(&world, node).y, expected);
+        assert_eq!(world.at(seen)[1], -40.0);
+    }
+}
+
+#[test]
+fn sorting_carries_nobody_away() {
+    let mut world = World::new(200.0, 100.0);
+    let (node, page, rows) = long_page(&mut world);
+    world.scene.scroll_to(node, Point::new(0.0, 50.0));
+    world.check();
+    for &row in &rows {
+        let first = world.child(page, 0);
+        world.scene.insert(page, row, Some(first));
+    }
+    world.check();
+    assert_eq!(world.child(page, 0), rows[19]);
+    assert_eq!(offset(&world, node).y, 50.0);
+}
+
 #[test]
 fn sticky_views_stay_in_their_section() {
     let section = || {

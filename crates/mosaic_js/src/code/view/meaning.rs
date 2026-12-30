@@ -633,13 +633,11 @@ impl<'p> Gen<'p> {
                 self.views.sets_links = true;
                 // Without an address, nothing else lets it have the focus or says that it is a link.
                 let is_all = host.element.is_link_stop && host.element.picks == 0;
-                let set = self.of_runtime(if is_all { "setOnlyLink" } else { "setLink" });
+                let set = self.of_runtime("setLink");
                 let has_role = element::has(style, PropId::Role) || host.role.is_some();
+                let stops = is_all.then(|| js::Expr::int(if has_role { 1 } else { 2 }));
                 self.set_when_new(stmts, value, bits, None, |value| {
-                    let mut args = vec![n, value];
-                    if is_all && !has_role {
-                        args.push(js::Expr::int(1));
-                    }
+                    let args = [n, value].into_iter().chain(stops).collect();
                     js::Expr::call(set, args, Span::default())
                 });
                 self.goes_inside(host);

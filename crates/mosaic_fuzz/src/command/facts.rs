@@ -18,13 +18,17 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
     quietly(|| {
         for seeds in seeds.chunks(TOGETHER) {
             let programs: Vec<Written> = seeds.iter().map(|s| program(*s, o.ways)).collect();
+            for (seed, written) in seeds.iter().zip(&programs) {
+                o.write(&format!("{seed}.mos"), &written.text)?;
+            }
             let judged = judge.judge(&programs);
             for ((seed, written), judged) in seeds.iter().zip(&programs).zip(judged) {
                 count.add(written, &judged);
                 (judged.findings.into_iter()).for_each(|finding| tally.add(*seed, finding));
             }
         }
-    });
+        Ok::<(), String>(())
+    })?;
     println!("{count}in {:.1?}\n", start.elapsed());
     tally.show(o, |_, seed| {
         if o.shrink {

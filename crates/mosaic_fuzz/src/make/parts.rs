@@ -102,16 +102,7 @@ impl Gen {
         ]);
         match way {
             1 => {
-                let event = self.rng.pick(&around.events).clone();
-                let args = event
-                    .params
-                    .iter()
-                    .map(|(_, ty)| self.expr(ty, inner))
-                    .collect();
-                vec![Stmt::Expr(Expr::new(
-                    Kind::Emit(event.name, args),
-                    Type::Void,
-                ))]
+                vec![self.emit(&around.events, inner)]
             }
             2 => {
                 let func = *self.rng.pick(&around.funcs);
@@ -192,6 +183,36 @@ impl Gen {
             8 => self.work(d).into_iter().collect(),
             _ => Vec::new(),
         }
+    }
+
+    fn emit(&mut self, events: &[Event], d: u32) -> Stmt {
+        let event = self.rng.pick(events).clone();
+        let args = (event.params.iter())
+            .map(|(_, ty)| self.expr(ty, d))
+            .collect();
+        Stmt::Expr(Expr::new(Kind::Emit(event.name, args), Type::Void))
+    }
+
+    /// The contexts that the component consumes, of types that fit.
+    fn consumed(&self, fits: impl Fn(&Self, &Type) -> bool) -> Vec<Expr> {
+        let given = self.around.iter().flat_map(|a| &a.given);
+        given
+            .filter(|e| matches!(e.kind, Kind::Consumed(_)) && fits(self, &e.ty))
+            .cloned()
+            .collect()
+    }
+
+    /// Tells the owner something, and prints a context behind it. What the owner provides may have changed by that, but the context has
+    /// its value until the views are updated.
+    fn read_too_early(&mut self) -> Vec<Stmt> {
+        let events = (self.around.as_ref()).map_or_else(Vec::new, |a| a.events.clone());
+        let contexts = self.consumed(|g, ty| g.is_describable(ty) || g.is_codable(ty));
+        if events.is_empty() || contexts.is_empty() || !self.chance(40) {
+            return Vec::new();
+        }
+        let event = self.emit(&events, 1);
+        let context = self.rng.pick(&contexts).clone();
+        vec![event, Stmt::Print(self.shown(context))]
     }
 
     fn sleep(&mut self) -> Stmt {
@@ -352,6 +373,7 @@ impl Gen {
                 let sleep = g.sleep();
                 block.insert(at, sleep);
             }
+            block.extend(g.read_too_early());
             if g.chance(50) || block.is_empty() {
                 block.push(g.print_stmt(1));
             }
@@ -779,8 +801,13 @@ impl Gen {
         }
         if self.has.watches {
             for _ in 0..self.rng.below(3) {
-                let ty = self.matching_type(|g, t| g.is_equatable(t));
-                let value = self.alone_of(&ty, 1);
+                let contexts = self.consumed(|g, ty| g.is_equatable(ty));
+                let value = if !contexts.is_empty() && self.chance(40) {
+                    self.rng.pick(&contexts).clone()
+                } else {
+                    let ty = self.matching_type(|g, t| g.is_equatable(t));
+                    self.alone_of(&ty, 1)
+                };
                 let body = self.reaction(2, true);
                 self.p.parts[part].members.push(Member::Watch(value, body));
             }

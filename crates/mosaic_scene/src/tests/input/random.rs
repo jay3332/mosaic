@@ -774,16 +774,61 @@ fn collect(plan: &Plan, group: Option<NodeId>, out: &mut Order) {
     }
 }
 
-/// Of each group, only the first stays.
-fn tab_order(plan: &Plan) -> Vec<NodeId> {
+/// Each group, and the one around it.
+fn collect_groups(plan: &Plan, around: Option<NodeId>, out: &mut Vec<(NodeId, Option<NodeId>)>) {
+    let node = plan.node.expect("named");
+    if plan.group {
+        out.push((node, around));
+    }
+    let around = if plan.group { Some(node) } else { around };
+    for inside in &plan.inside {
+        collect_groups(inside, around, out);
+    }
+}
+
+/// The item that each group had the focus in last. For the group around a row, that is the row.
+type Last = HashMap<NodeId, NodeId>;
+
+fn remember(plan: &Plan, mut node: NodeId, last: &mut Last) {
     let mut all = Vec::new();
     collect(plan, None, &mut all);
-    let mut seen = Vec::new();
-    all.retain(|&(_, _, group)| {
-        let new = group.is_none_or(|group| !seen.contains(&group));
-        seen.extend(group);
-        new
-    });
+    while let Some(&(_, _, Some(group))) = all.iter().find(|stop| stop.1 == node) {
+        last.insert(group, node);
+        node = group;
+    }
+}
+
+/// Of each group, one item stays: the one with the focus or around it, or the last one that had it, or the first. If something is in an item
+/// that is a group itself, that has to be the one of its own group, too.
+fn tab_order(plan: &Plan, scene: &Scene, last: &Last) -> Vec<NodeId> {
+    let mut all = Vec::new();
+    collect(plan, None, &mut all);
+    let mut groups = Vec::new();
+    collect_groups(plan, None, &mut groups);
+    let around: Vec<NodeId> =
+        std::iter::successors(scene.focused(), |&node| scene.parent(node)).collect();
+    let entry = |group: NodeId| {
+        let items = || (all.iter().filter(|stop| stop.2 == Some(group))).map(|stop| stop.1);
+        (around.iter().copied())
+            .find(|&node| items().any(|item| item == node))
+            .or_else(|| last.get(&group).copied())
+            .or_else(|| items().next())
+    };
+    let is_open = |mut group: Option<NodeId>| {
+        while let Some(at) = group {
+            let is_item = all.iter().any(|stop| stop.1 == at);
+            group = groups.iter().find(|one| one.0 == at).and_then(|one| one.1);
+            if is_item && group.is_some_and(|around| entry(around) != Some(at)) {
+                return false;
+            }
+        }
+        true
+    };
+    let is_there = |stop: &&(i32, NodeId, Option<NodeId>)| {
+        let is_entry = stop.2.is_none_or(|group| entry(group) == Some(stop.1));
+        is_entry && is_open(stop.2)
+    };
+    let all: Order = all.iter().filter(is_there).copied().collect();
     let mut order: Vec<NodeId> = Vec::new();
     for index in [1, 2, 0] {
         let these = all.iter().filter(|(i, ..)| *i == index);
@@ -803,7 +848,7 @@ fn tab_goes_where_a_simple_model_says() {
         let node = world.add(spec_of(&plan));
         name(&mut plan, node, &world.scene);
         world.frame();
-        let order = tab_order(&plan);
+        let order = tab_order(&plan, &world.scene, &Last::new());
         stops += order.len();
         let press = |world: &mut World, named, shift| {
             let time = world.now;
@@ -826,21 +871,24 @@ fn tab_goes_where_a_simple_model_says() {
             continue;
         }
         let count = order.len();
-        for n in 0..=count {
-            let to = press(&mut world, NamedKey::Tab, false);
-            assert_eq!(
-                to,
-                Some(order[n % count]),
-                "step {n}, seed {seed}\n{plan:#?}"
-            );
-        }
-        for n in (0..2 * count).rev() {
-            let to = press(&mut world, NamedKey::Tab, true);
-            assert_eq!(
-                to,
-                Some(order[n % count]),
-                "back {n}, seed {seed}\n{plan:#?}"
-            );
+        let mut last = Last::new();
+        for step in 0..=3 * count {
+            let back = step > count;
+            // What is a stop can depend on what has the focus.
+            let order = tab_order(&plan, &world.scene, &last);
+            let from = world.scene.focused();
+            let at = from.and_then(|node| order.iter().position(|&stop| stop == node));
+            let next = match at {
+                Some(at) if back => (at + order.len() - 1) % order.len(),
+                Some(at) => (at + 1) % order.len(),
+                None => {
+                    assert_eq!(from, None, "step {step}, seed {seed}\n{plan:#?}");
+                    0
+                }
+            };
+            let to = press(&mut world, NamedKey::Tab, back);
+            assert_eq!(to, Some(order[next]), "step {step}, seed {seed}\n{plan:#?}");
+            remember(&plan, order[next], &mut last);
         }
         // Inside of a group, arrow keys go to each.
         let mut all = Vec::new();
@@ -870,7 +918,7 @@ fn tab_goes_where_a_simple_model_says() {
         world.frame();
         assert_eq!(world.scene.focused(), None);
         let rank = |node: NodeId| before.iter().position(|&n| n == node);
-        let left = tab_order(&plan);
+        let left = tab_order(&plan, &world.scene, &Last::new());
         let mut all = Vec::new();
         collect(&plan, None, &mut all);
         let is_plain = |node: &NodeId| all.iter().any(|(index, n, _)| n == node && *index == 0);
