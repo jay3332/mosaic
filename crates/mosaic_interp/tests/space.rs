@@ -153,7 +153,10 @@ fn models_do_what_the_program_says() {
 #[test]
 fn a_model_moves_and_wears_other_colors() {
     let source = r##"
-import scene3d.{Camera, Material, Model, Scene3D}
+import std.num.{float3}
+import std.scene3d.{Camera, Material, Model, Scene3D}
+import std.style.{linear}
+import std.ui.{Button}
 component App {
   state slides = false
   state is_green = false

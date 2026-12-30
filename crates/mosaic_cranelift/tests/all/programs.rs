@@ -225,7 +225,6 @@ func other_even(row: int, more: List<int>, name: string) -> string {
   let text = "{\"row\": $row, \"more\": ${json.encode(more)}, \"name\": ${json.encode(name)}}"
   return match json.decode<Even>(text) { case ok(x) => json.encode([x])  case error(e) => "${e.path}: ${e.message}" }
 }
-import std.json
 "#;
 
 /// What `mosaic_c` tests the library with. It calls nearly all of it.

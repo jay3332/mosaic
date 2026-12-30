@@ -142,7 +142,6 @@ fn texts_and_lists() {
         func emptied(n: int) -> Set<int>? { var out: Set<int>? = Set.from([n]); for _ in 0..<n { out = none }; return out }
         func some_emptied() -> List<Set<int>?> = [emptied(0), emptied(1), emptied(2)]
         func same() { print(hello("print", 1)); print("") }
-        import std.json
     "#,
     );
 }
@@ -171,7 +170,6 @@ fn sets_out_of_json() {
         func words(text: string) -> Set<string>? = match json.decode<Set<string>>(text) { case ok(s) => s  case error(_) => none }
         func sets() -> List<Set<int>?> = [set("[1, 1]"), set("[1, 2, 1, 3, 2]"), set("[]"), set("[1, 1, true]")]
         func some_words() -> List<Set<string>?> = [words("[\"a\", \"b\", \"a\"]"), words("[\"a\", \"a\", 1]")]
-        import std.json
     "#,
     );
 }
@@ -186,7 +184,6 @@ fn conditions_that_stop() {
         func some() -> List<Half?> = [half(1), half(80), half(-5)]
         func zero() -> List<Half?> = [half(1), half(0)]
         func outside() -> string = match json.decode<List<Half>>("[1, 0]") { case ok(_) => "all"  case error(e) => "${e.path}: ${e.message}" }
-        import std.json
     "#,
     );
     assert!(ran.iter().all(|ran| matches!(ran.end, End::Value(_))));

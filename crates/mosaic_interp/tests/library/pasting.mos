@@ -1,6 +1,7 @@
 //! `on paste`, and pictures on the clipboard.
 
 import std.binary.{Bytes}
+import std.files.{File}
 import std.input.{DropItem}
 import std.test.{TestClipboard}
 import std.ui.{Button}

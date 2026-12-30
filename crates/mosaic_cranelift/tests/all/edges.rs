@@ -201,7 +201,4 @@ func cmp32c(a: float32) -> (bool, bool, bool, bool) = (a <= 0.1, a >= 0.1, a != 
 func tup32(a: float32) -> bool { let t: (float32, float32, int) = (0.1, a, 1); let u: (float32, float32, int) = (a, 0.1, 1); return t == u }
 func big32(a: float) -> (float32, float32) = ((a * 1e30).to_float32(), (a * 1e-40).to_float32())
 func assign32c(b: List<float32>, i: int) -> List<float32> { var x = b; x[i] += 0.1; x[i] *= 0.7; x[i] -= 0.3; x[i] %= 0.1; return x }
-import std.json
-import std.num.{clamp}
-import std.style.{rgb}
 "#;
