@@ -481,6 +481,9 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
     let own = sight.visible_box(n, &sight.own_box(n));
     for line in 0..paragraph.lines().len() {
         for run in paragraph.runs(line) {
+            if run.is_blank() {
+                continue;
+            }
             let r = band(&run);
             let r = Rect::new(r.x + x, r.y + y, r.width, r.height);
             let mut area = without_rim(sight, n, sight.visible_box(n, &r));

@@ -669,6 +669,19 @@ fn what_is_scaled_has_the_same_contrast() {
     }
 }
 
+/// Spaces have a color, and nobody sees it.
+#[test]
+fn blank_text_has_no_contrast() {
+    for (words, expected) in [
+        ("\u{a0}\u{a0}", &[][..]),
+        ("  ", &[]),
+        ("\u{a0}a", &[(Kind::Contrast, "\u{a0}a")]),
+    ] {
+        let words = text(words).color(0xf0d0_a0ff);
+        expect("blank", &mut plain([words]), expected);
+    }
+}
+
 /// A drawing that nobody computes says nothing about what is on it. What hides it is known again.
 #[test]
 fn nothing_is_known_on_a_picture_that_is_not_computed() {
