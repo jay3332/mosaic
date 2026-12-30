@@ -1,7 +1,6 @@
 //! The cells of components and what they are when nothing has set them: contexts, sizes, the window and the theme.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 use std::rc::Rc;
 
 use mosaic_abi::TEXT_SIZES;
@@ -16,7 +15,7 @@ use crate::scope::{Instance, Scope};
 use crate::value::Value;
 
 /// The sizes of text that the person can choose on one of the targets, steps of [`TEXT_SIZES`].
-pub(crate) fn text_sizes(program: &Program) -> Range<u8> {
+pub(crate) fn text_sizes(program: &Program) -> std::ops::Range<u8> {
     let has_sizes = |target: &Symbol| mosaic_abi::has_text_sizes(target.as_str());
     let follows = program.app.as_ref().is_some_and(|app| {
         app.follows_text_size && (app.targets.is_empty() || app.targets.iter().any(has_sizes))
