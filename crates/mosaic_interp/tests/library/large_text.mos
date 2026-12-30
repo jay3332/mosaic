@@ -1,7 +1,10 @@
 //! Controls of the library with a text of 200 %, and what is beside them. The library has no such theme itself: it would count as one of each program.
 
 theme Twice: Base {
-  font { small = Font(look.font, size: 28px, line: 40px), label = Font(look.font, size: 28px, line: 40px, weight: 500) }
+  font {
+    small = Font(look.font, size: 28px, line: 40px)
+    label = Font(look.font, size: 28px, line: 40px, weight: 500)
+  }
   control { small = 56px, height = 72px, large = 88px, icon = 32px, target = 48px }
 }
 

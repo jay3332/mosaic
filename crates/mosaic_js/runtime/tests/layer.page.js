@@ -648,6 +648,12 @@ test('lazy lists with items of different height keep what is on the screen in it
     same(all, all.map((_, i) => all[0] + i));
   }
 });
+test('lazy lists whose average height is a fraction end where their last item ends', async () => {
+  const { el, shown } = lazy(100, i => i < 5 ? 300 : 21);
+  for (let i = 0; i < 5; i++) el.scrollTop = el.scrollHeight, await frames(3);
+  const last = Array.from(el.querySelectorAll('p')).at(-1), left = el.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
+  same([shown().at(-1), left, el.scrollTop % 1], [99, 10, 0]);
+});
 /** A lazy list where each item may have state, several views and a place in the list. */
 const listed = (items, { key = v => v.id, uses = 0, height = () => 20, style = '', dress, body } = {}) => {
   let o, made = [], gone = [];
