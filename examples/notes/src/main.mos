@@ -1,0 +1,89 @@
+//! A small list of notes that stays in a database, with a search.
+
+import database.{Database, TestDatabase, database}
+import notes.{Note, notes}
+import std.time.{Date}
+import std.ui.{Button, Callout, Checkbox, Page, TextField}
+
+app Notes {
+  title = "Notes"
+  provide database = Database("notes.db", steps: [asset.text("tables/1.sql"), asset.text("tables/2.sql")])
+  window Main(title: "Notes", width: 480px, height: 640px) { NoteList() }
+}
+
+export component NoteList {
+  consume clock, notes
+
+  state title = ""
+  state problem = ""
+
+  async func add() {
+    if let .error(why) = await notes.add(title, clock.today) {
+      problem = why.message
+    } else {
+      title = ""
+      problem = ""
+    }
+  }
+
+  Page(title: "Notes") {
+    Column(gap: space.md) {
+      Row(gap: space.sm, align: .end) {
+        TextField(label: "New note", value: bind title, fill: true, on submit => add())
+        Button("Add", disabled: title.trim() == "", on click => add())
+      }
+      TextField(label: "Search", value: notes.search, on change(text) => notes.look_for(text))
+      if problem != "" { Callout(problem, tone: .danger) }
+      if let why = notes.problem { Callout(why.message, tone: .danger) }
+      for note in notes.shown key note.id {
+        Row(gap: space.sm, align: .center) {
+          Checkbox(
+            note.title,
+            value: note.done,
+            on change(done) {
+              if let .error(why) = await notes.set_done(note, done) { problem = why.message }
+            },
+          )
+          Spacer()
+          Text(note.made.text(), color: color.text_muted)
+        }
+      }
+      if notes.shown.any(note => note.done) {
+        Button(
+          "Remove what is done",
+          on click {
+            if let .error(why) = await notes.remove_done() { problem = why.message }
+          },
+        )
+      }
+    }
+  }
+}
+
+const some: List<Note> = [
+  Note(2, "Buy milk", done: false, made: Date(2026, 12, 30)),
+  Note(1, "Write to Emma", done: true, made: Date(2026, 12, 28)),
+]
+
+test "notes are added, and the list follows" {
+  let database = TestDatabase()
+  let view = render NoteList() with { database }
+  view.find(.text_field, "New note").type("Buy milk")
+  view.find(.button, "Add").click()
+  expect database.asked.last?.sql.starts_with("insert into note") ?? false
+  expect view.find(.text_field, "New note").value == ""
+  database.answer("from note", some)
+  database.change("note")
+  expect view.text.contains("Buy milk") && view.text.contains("Write to Emma")
+  view.find(.checkbox, "Buy milk").click()
+  expect database.asked.last?.values == "[true,2]"
+}
+
+test "what doesn't work is said" {
+  let database = TestDatabase()
+  database.fail("insert", .failed("database or disk is full"))
+  let view = render NoteList() with { database }
+  view.find(.text_field, "New note").type("Buy milk")
+  view.find(.button, "Add").click()
+  expect view.text.contains("full") && view.find(.text_field, "New note").value == "Buy milk"
+}

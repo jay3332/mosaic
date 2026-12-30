@@ -1,0 +1,41 @@
+# With the newest state of Mosaic, so a change of the language that this package doesn't fit shows here.
+name: Test
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  RUST_MIN_STACK: 16777216
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: jay3332/mosaic, path: mosaic, ref: local/whole-path }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: mosaic }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+      # For the library that programs are linked with, which is smaller with it.
+      - run: rustup component add rust-src && cargo build -p mosaic_cli
+        working-directory: mosaic
+      - run: sh sqlite/get.sh
+      - run: mosaic/target/debug/mosaic test . && mosaic/target/debug/mosaic test examples/notes
+      - run: MOSAIC="$PWD/mosaic/target/debug/mosaic" sh native/try.sh

@@ -1,0 +1,4 @@
+* text=auto eol=lf
+# The source of SQLite, as it was published.
+sqlite/sqlite3.* -text linguist-vendored
+*.mos linguist-language=Swift

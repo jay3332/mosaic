@@ -1,0 +1,113 @@
+//! Tests of what doesn't need SQLite. The rest is in `native`, a program that tests itself.
+
+import database.{Blob, DatabaseError, TestDatabase, Work, database, values}
+import std.binary.{Bytes}
+import std.time.{Date}
+import std.ui.{Button}
+
+struct Note {
+  id: int64
+  title: string
+  done: bool = false
+  due: Date? = none
+}
+
+service notes {
+  consume database
+  async computed all = open()
+  watch database.changes["note"] { all.reload() }
+  computed shown: List<Note> = all.value ?? []
+
+  async func open() -> Result<List<Note>, DatabaseError> =
+    await database.rows("select * from note where not done order by title")
+  async func add(title: string) -> Result<int64, DatabaseError> {
+    let written = await database.run("insert into note (title) values (?)", values(title))?
+    return .ok(written.id)
+  }
+  async func finish_all(ids: List<int64>) -> Result<int, DatabaseError> =
+    await database.all_or_none(async work => await finish(work, ids))
+  async func finish(work: Work, ids: List<int64>) -> Result<int, DatabaseError> {
+    var count = 0
+    for id in ids {
+      count += (await work.run("update note set done = true where id = ?", values(id))?).rows
+    }
+    return .ok(count)
+  }
+}
+
+component NoteList {
+  consume notes
+  state said = ""
+
+  Column {
+    for note in notes.shown key note.id { Text(note.title) }
+    if let .failed(why) = notes.all { Text(why.message) }
+    Button(
+      "Add",
+      on click {
+        said = match await notes.add("Tea") {
+          case ok(id) => "New: $id"
+          case error(why) => why.message
+        }
+      },
+    )
+    Text(said)
+  }
+}
+
+test "a view shows the rows, and follows the table" {
+  let database = TestDatabase()
+  database.answer("from note", [Note(9007199254740993, "Milk"), Note(2, "Bread", due: Date(2026, 12, 30))])
+  let view = render NoteList() with { database }
+  expect view.text.contains("Milk") && view.text.contains("Bread")
+  database.answer("from note", [Note(3, "Honey")])
+  database.change("tag")
+  expect !view.text.contains("Honey")
+  database.change("note")
+  expect view.text.contains("Honey") && !view.text.contains("Milk")
+}
+
+test "a mistake is shown" {
+  let database = TestDatabase()
+  database.fail("insert", .refused("UNIQUE constraint failed: note.title"))
+  let view = render NoteList() with { database }
+  view.find(.button, "Add").click()
+  expect view.text.contains("UNIQUE")
+  view.find(.button, "Add").click()
+  expect view.text.contains("New: 3")
+  expect database.asked.map(asked => asked.values) == ["[]", "\"Tea\"", "\"Tea\""]
+}
+
+test "several statements" {
+  let database = TestDatabase()
+  let ids: List<int64> = [4, 5]
+  let done = await database.all_or_none<int>(async work => {
+    var count = 0
+    for id in ids {
+      count += (await work.run("update note set done = true where id = ?", values(id))?).rows
+    }
+    return .ok(count)
+  })
+  expect done.value == 2 && database.asked.map(asked => asked.values) == ["4", "5"]
+}
+
+test "rows that don't fit" {
+  let database = TestDatabase()
+  database.answer("count", ["many"])
+  let count = await database.column<int>("select count(*) from note")
+  let .error(.wrong(why)) = count else { panic("it fits") }
+  expect why.contains("0")
+}
+
+test "a row or none" {
+  let database = TestDatabase()
+  expect (await database.first<Note>("select * from note")).or(Note(0, "")) == none
+  database.answer("note", [Note(1, "Milk")])
+  let first = await database.first<Note>("select * from note")
+  expect first.or(none)?.title == "Milk"
+}
+
+test "bytes" {
+  let all: List<Bytes> = [[], [0], [0, 255], [1, 2, 3]]
+  expect all.all(data => Blob.of(data).bytes == data)
+}

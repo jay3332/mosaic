@@ -1,0 +1,59 @@
+//! What the program asks its database.
+
+import database.{DatabaseError, database, values}
+import std.time.{Date}
+
+export struct Note {
+  id: int64
+  title: string
+  done: bool
+  made: Date
+}
+
+export service notes {
+  consume database
+
+  state search: string = ""
+  async computed found = find(search)
+  watch database.changes["note"] { found.reload() }
+  computed shown: List<Note> = found.value ?? []
+  computed problem: DatabaseError? = if let .failed(why) = found { why } else { none }
+
+  private async func find(search: string) -> Result<List<Note>, DatabaseError> {
+    let words = words_of(search)
+    if words == "" {
+      return await database.rows("select * from note order by done, id desc limit 500")
+    }
+    return await database.rows(with_words, values(words))
+  }
+
+  func look_for(text: string) { search = text }
+  async func add(title: string, day: Date) -> Result<void, DatabaseError> {
+    await database.run("insert into note (title, made) values (?, ?)", values((title.trim(), day)))?
+    return .ok
+  }
+  async func set_done(note: Note, done: bool) -> Result<void, DatabaseError> {
+    await database.run("update note set done = ? where id = ?", values((done, note.id)))?
+    return .ok
+  }
+  /// Gives how many are gone.
+  async func remove_done() -> Result<int, DatabaseError> {
+    let written = await database.run("delete from note where done")?
+    return .ok(written.rows)
+  }
+}
+
+const with_words: string = """
+  select note.* from note_word join note on note.id = note_word.rowid
+  where note_word match ? order by done, id desc limit 500
+  """
+
+/// What somebody types as a question for FTS5: each word may go on.
+export func words_of(search: string) -> string =
+  search.split(" ").filter(word => word != "").map(word => "\"${word.replace("\"", "\"\"")}\"*").join(" ")
+
+test "words are only words" {
+  expect words_of("") == "" && words_of("  ") == ""
+  expect words_of("buy mi") == "\"buy\"* \"mi\"*"
+  expect words_of("a\" OR b") == "\"a\"\"\"* \"OR\"* \"b\"*"
+}
