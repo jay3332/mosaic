@@ -494,6 +494,7 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `change`, `submit` | `_change`, `_submit` | the text |
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
+| `wheel` of a gesture | `onPhaseWheel(n0, w => …, () => phase === 1)` | the `Wheel`, in the phases that have a handler |
 | `drop` of files and text | `onDrop(n0, items => …)` | the `List<DropItem>` |
 | `drop` of what is carried | `takes(n0, 5, 7, (item, before) => …)` | see below |
 | `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |

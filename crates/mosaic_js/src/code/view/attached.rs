@@ -192,8 +192,8 @@ impl<'p> Gen<'p> {
             self.listen(event, false);
             let (name, argument) = match kind(event) {
                 Kind::Property(name, argument) => (name, argument),
-                Kind::Call(name) => (name, Argument::Same),
-                Kind::Other => {
+                _ if event == EventId::Wheel => ("onPhaseWheel", Argument::Same),
+                _ => {
                     self.missing("this event in a gesture");
                     continue;
                 }
@@ -247,7 +247,7 @@ impl<'p> Gen<'p> {
                 }
                 continue;
             }
-            if let Kind::Call(name) = kind(event) {
+            if event == EventId::Wheel {
                 // In the other phases it is for the views around.
                 let listens = |handlers: &Vec<Handler>| {
                     (handlers.iter()).any(|handler| handler.event == HandlerEvent::Scene(event))

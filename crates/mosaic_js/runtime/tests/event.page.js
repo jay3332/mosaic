@@ -374,7 +374,7 @@ test('wheel: a gesture hears of it before the view, and only in some phases', as
   let on = false;
   page(`<div id=a style="width:200px;height:200px"><div id=b style="height:50px"></div></div>`, (o, find) => {
     m.onWheel(find('#a'), () => log.push('a'));
-    m.onWheel(find('#b'), () => { log.push('b'), on = false }, () => on);
+    m.onPhaseWheel(find('#b'), () => { log.push('b'), on = false }, () => on);
   });
   await input('move', 20, 20), await input('wheel', 0, 30), await pause(100), same(taken(), ['a']);
   on = true, await input('wheel', 0, 30), await pause(100), same(taken(), ['b']);
