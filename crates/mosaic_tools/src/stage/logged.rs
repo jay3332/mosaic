@@ -6,6 +6,8 @@ use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_interp::tools::Action;
 use mosaic_live::{Logged, Program, Question, Stop};
+#[cfg(not(target_family = "wasm"))]
+use mosaic_tui::utc_offset;
 
 use super::notes::{stop_json, stop_text};
 use super::seen::OLD;
@@ -14,6 +16,12 @@ use crate::answer::{Answer, Exit, Failure};
 use crate::live;
 use crate::report::count;
 use crate::style::{Style, printable};
+
+/// The playground in a browser has no programs that run elsewhere, so nobody reads a time there.
+#[cfg(target_family = "wasm")]
+fn utc_offset(_: f64) -> f64 {
+    0.0
+}
 
 /// So many lines are shown to people. Programs get all of them.
 const MOST: usize = 200;
@@ -77,7 +85,7 @@ impl Lines {
     /// When a line began, as a clock in this place shows it: `14:02:11.250`.
     fn clock(&self, line: &Logged) -> String {
         let at = self.now - line.ago;
-        let ms = (at + mosaic_tui::utc_offset(at)).max(0.0) as u64;
+        let ms = (at + utc_offset(at)).max(0.0) as u64;
         let (s, ms) = (ms / 1000, ms % 1000);
         let (hours, minutes) = (s / 3600 % 24, s / 60 % 60);
         format!("{hours:02}:{minutes:02}:{:02}.{ms:03}", s % 60)

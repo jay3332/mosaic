@@ -40,7 +40,6 @@ export component Scene3D {
       camera_change(camera.nearer(p.times))
       return
     }
-    if p.let_go { return }
     // Right is right in every language here.
     let by = if direction is .right_to_left { Point(-p.by.x, p.by.y) } else { p.by }
     let moves = p.fingers > 1 || p.modifiers.shift
@@ -87,10 +86,8 @@ export component Scene3D {
             tilt: (camera.tilt + 15deg * y).clamp(-89deg, 89deg),
           )),
           // A tenth of the picture.
-          on move(x, y) => camera_change(moved(
-            Point(-x * seen.size.width / 10, y * seen.size.height / 10),
-            from: camera,
-          )),
+          on move(x, y) =>
+            camera_change(moved(Point(-x * seen.size.width / 10, y * seen.size.height / 10), from: camera)),
           on zoom(times) => camera_change(camera.nearer(times)),
         )
       }

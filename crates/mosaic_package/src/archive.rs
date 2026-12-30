@@ -141,8 +141,11 @@ impl Archive {
     }
 }
 
+/// The files of an archive by their paths, each with the place of its content.
+type Places = Vec<(String, Range<usize>)>;
+
 /// Finds the files with their contents, and what they need on a disk.
-fn files(tar: &[u8]) -> Result<(Vec<(String, Range<usize>)>, u64), String> {
+fn files(tar: &[u8]) -> Result<(Places, u64), String> {
     let damaged = || "its archive is damaged".to_owned();
     let (mut files, mut tree) = (Vec::new(), Tree::default());
     let mut long = None;
@@ -210,7 +213,7 @@ fn crc32(data: &[u8]) -> u32 {
         while at < 256 {
             let (mut value, mut bit) = (at as u32, 0);
             while bit < 8 {
-                value = value >> 1 ^ 0xedb8_8320 * (value & 1);
+                value = (value >> 1) ^ (0xedb8_8320 * (value & 1));
                 bit += 1;
             }
             table[at] = value;

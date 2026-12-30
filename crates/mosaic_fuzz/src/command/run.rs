@@ -1,12 +1,12 @@
 //! Writing right programs and comparing the parts with them.
 
 use std::collections::BTreeMap;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Instant;
 
 use super::{Options, case, chosen};
+use crate::caught::{caught, each, quietly};
 use crate::compare::Finding;
-use crate::compare::parts::{TOGETHER, panicked};
+use crate::compare::parts::TOGETHER;
 use crate::make::Case;
 
 /// Findings of many programs, by kind: how many, and the first.
@@ -54,22 +54,13 @@ impl Tally {
     }
 }
 
-/// Runs something that may panic, without a message on the screen.
-pub(super) fn quietly<T>(run: impl FnOnce() -> T) -> T {
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let result = run();
-    std::panic::set_hook(hook);
-    result
-}
-
 /// Shows a small program for each kind of finding of a program.
 fn show_shrunk(case: &Case, o: &Options) -> Result<(), String> {
     let mut parts = o.parts()?;
     quietly(|| {
         let mut look = |case: &Case| {
-            let alone = AssertUnwindSafe(|| parts.compare(std::slice::from_ref(case)).remove(0));
-            catch_unwind(alone).unwrap_or_else(|panic| vec![panicked(&*panic)])
+            let alone = || parts.compare(std::slice::from_ref(case)).remove(0);
+            caught(alone).unwrap_or_else(|finding| vec![finding])
         };
         for finding in look(case).iter().filter(|f| f.kind.contains(&o.kind)) {
             let start = Instant::now();
@@ -143,7 +134,7 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
     let mut parts = o.parts()?;
     let mut waiting: Vec<(u64, Case)> = Vec::new();
     for seed in o.from..o.from + o.count {
-        match catch_unwind(|| case(kind, seed, o.set)) {
+        match caught(|| case(kind, seed, o.set)) {
             Ok(case) => {
                 let case = case?;
                 if let Some((printed, end)) = &case.expected {
@@ -154,8 +145,7 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
                 length += case.source().len();
                 waiting.push((seed, case));
             }
-            Err(panic) => {
-                let why = panicked(&*panic);
+            Err(why) => {
                 tally.add(
                     seed,
                     Finding {
@@ -169,17 +159,8 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
             continue;
         }
         let (seeds, cases): (Vec<u64>, Vec<Case>) = waiting.drain(..).unzip();
-        let mut compare = |cases: &[Case]| {
-            catch_unwind(AssertUnwindSafe(|| parts.compare(cases))).map_err(|p| panicked(&*p))
-        };
-        // One of them panics, and nobody knows which.
-        let results = compare(&cases).unwrap_or_else(|_| {
-            let alone = cases.iter().map(|case| {
-                compare(std::slice::from_ref(case))
-                    .map_or_else(|panic| vec![panic], |mut found| found.remove(0))
-            });
-            alone.collect()
-        });
+        let compare = |cases: &[Case]| parts.compare(cases);
+        let results = each(&cases, compare, |finding| vec![finding], Case::source);
         for (seed, all) in seeds.iter().zip(results) {
             all.into_iter()
                 .for_each(|finding| tally.add(*seed, finding));

@@ -261,7 +261,8 @@ fn springs_go_on() {
     for (motion, hears) in [
         ("spring(120.0, 14.0)", true),
         ("linear(200ms)", false),
-        ("if on { linear(200ms) } else { .instant }", true),
+        ("if on { linear(200ms) } else { .instant }", false),
+        ("if on { spring(120.0, 14.0) } else { .instant }", true),
     ] {
         let source = format!(
             "component Main {{
@@ -272,6 +273,35 @@ fn springs_go_on() {
         let output = build(&source);
         assert_eq!(has(&output, "onTransition"), hears, "{motion}");
         assert!(!has(&output, "moves"), "{motion}");
+    }
+}
+
+/// What an event has is worked out only if the program reads it, also by comparing all of it.
+#[test]
+fn fields_of_events_that_nobody_reads() {
+    for (does, letters, clicks) in [
+        ("on key(k) => text = k.text", false, false),
+        ("on key(k) => text = k.base", true, false),
+        ("on key(k) => text = \"${k == Key(.enter)}\"", true, false),
+        (
+            "on pointer_down(p) => text = \"${p.position.x}\"",
+            false,
+            false,
+        ),
+        ("on pointer_down(p) => text = \"${p.clicks}\"", false, true),
+    ] {
+        let source = format!(
+            "import std.input.{{Key}}
+
+component Main {{
+  state text = \"\"
+  Box(size: 10px, label: \"a\", role: .group, focusable: true, {does})
+  Text(text)
+}}"
+        );
+        let output = build(&source);
+        assert_eq!(has(&output, "baseOf"), letters, "{does}");
+        assert_eq!(has(&output, "clicksOf"), clicks, "{does}");
     }
 }
 
