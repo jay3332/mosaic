@@ -1,0 +1,33 @@
+// Chapter 15, "Until something holds": what a test spawns waits in turns, and can look at views there. Natively that stopped the test.
+import std.tasks.{until}
+
+component App {
+  state count = 0
+  Column {
+    Button("more", on click => count += 1)
+    Text("$count", id: "count")
+  }
+}
+
+test "script" {
+  let view = render App()
+  let two = spawn until(() => view.by_id("count").text == "2")
+  let reads = async () => {
+    await until(() => view.by_id("count").text == "1")
+    print("reads ${view.by_id("count").text}")
+  }
+  let read = spawn reads()
+  print("nothing yet")
+  view.find(.button, "more").click()
+  print("pressed")
+  await read
+  view.find(.button, "more").click()
+  await two
+  print("both")
+}
+
+// prints "nothing yet"
+// prints "reads 1"
+// prints "pressed"
+// prints "both"
+// ends
