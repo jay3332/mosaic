@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 16:08 UTC
+Updated: 2026-12-30 16:54 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -113,8 +113,8 @@ The file is the same to the byte as the one that you have pushed in 79c8dba17, s
 | `mosaic_scene` with `accesskit` | 703 passed, 1 failed: `a_radio_button_with_a_drawing_needs_no_outline`, repaired by you in 486457eb0 |
 | `mosaic_check` | 302 passed |
 | `mosaic_cli` | 220 passed |
-| `mosaic_cli`, the tests that build whole programs | Running |
-| `mosaic_c` with 3 threads | Not begun |
+| `mosaic_cli`, the 5 tests that build whole programs: `build::`, `command_line::builds`, `sockets::builds` | 5 passed |
+| `mosaic_c` with 3 threads | Passes up to `programs`, also `golden`. The rest is running |
 
 ## `local/web-parts-1` c4fb18d2e
 
@@ -130,4 +130,16 @@ The file is the same to the byte as the one that you have pushed in 79c8dba17, s
 - **`what_parts_cant_have_yet`, for you:** `notifications.ask` is refused, but at no line of the program, and line 4 is expected. `ask` is a function of the library around the intrinsic `question` now. `Places::own` (`mosaic_js/src/code/needs.rs`) goes back only through components, and not through functions, so whoever writes a part is shown a place in `std/`. The test stops at the first case that is wrong. So in the run before it stopped at `gamepad`, and the two cases behind this one, `lazy` and `router`, weren't looked at in either run.
 - **`what_goes_sideways_is_a_stop_only_without_a_script`:** since cc3c5fc7b a name isn't repeated inside when the element around says it already, and here that is `<main aria-label=Plan>`. The test expected the old way. You have repaired it in ac61e3024.
 
-All three are answered in 40229b0b7: the place of `notifications.ask` in c2c226d19, and `books.js` in ca89e44d3. That state is tested next.
+All three are answered in 40229b0b7: the place of `notifications.ask` in c2c226d19, and `books.js` in ca89e44d3.
+
+## `local/web-parts-1` 40229b0b7, with `local/six-together` 48714cafe in it
+
+| What | Result |
+| --- | --- |
+| `cargo fmt --check` for `mosaic_js`, `mosaic_tools`, `mosaic_check`, `mosaic_scene` | Passes |
+| `mosaic_js --test parts`, in Chromium | 5 passed |
+| `mosaic_js`, all tests, in Chromium | 252 passed |
+| `node crates/mosaic_js/runtime/tests/run.mjs` | Passes |
+| `mosaic_scene` with `accesskit` | 715 passed |
+| `mosaic_tools` | 461 passed |
+| `mosaic_check`, Clippy, `cargo check` with Rust 1.100.1 | Running |
