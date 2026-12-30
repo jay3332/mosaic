@@ -1,0 +1,35 @@
+struct Yard { id: string, name: string }
+
+component App {
+  state yards = (1..5).map(n => Yard("r$n", "name $n"))
+  state some: Set<string> = ["r2"]
+  Column {
+    Button(on click {}) { "before" }
+    Scroll(height: 180px) {
+      Table(
+        label: "yards",
+        rows: yards,
+        key: r => r.id,
+        columns: [TableColumn("name", text: r => r.name, order: (x, y) => x.name.compare(y.name))],
+        on select(it) => print("select ${it.id}"),
+        chosen: some,
+        on chosen_change(now) => some = now,
+        on move(it, before) { print("${it.id} to ${before?.id ?? "the end"}"); yards.place(it, before: before, by: r => r.id) },
+        row: it => ListRow(it.name),
+      )
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "before").focus()
+  view.press(.tab)
+  view.press(.down, modifiers: Modifiers(shift: true))
+  view.press(.end)
+  let last = view.find(.table_row, "name 5").bounds
+  view.press(.down, modifiers: Modifiers(alt: true))
+  print("${view.find(.table_row, "name 5").bounds.y == last.y}")
+  view.find_all(.checkbox)[1].click()
+  print(view.text.words().join(" "))
+}

@@ -250,13 +250,13 @@ export const roomOf = (c, list) => {
   if (!c._rooms.has(list)) c._rooms.set(list, newRoom(list, c._size, c._look));
   return c._rooms.get(list);
 };
-/** Notes in `_rest` where something can go: what can be seen of the targets, those in front last, and the corners of their places. Leaves no room anywhere. */
-export const findPlaces = c => {
+/** Notes in `_rest` where something can go: what can be seen of the targets, those in front last, and the corners of their places. Leaves no room anywhere. `before` says how far something was scrolled when it was still as long. */
+export const findPlaces = (c, before) => {
   const targets = targetsOf(c), lists = new Map, scrolls = new Map, item = c._item;
   const clear = () => c._rooms.forEach(room => room.remove());
   targets.forEach(t => t._fits.forEach(({ _places: places }) => { if (places) lists.set(places._list, places._next) }));
   c._rooms.forEach((_, list) => { if (!list.isConnected) c._rooms.delete(list) });
-  for (let n of [...targets.map(t => t._el), ...lists.keys()]) for (; n && !scrolls.has(n); n = n.parentElement) scrolls.set(n, [n.scrollLeft, n.scrollTop]);
+  for (let n of [...targets.map(t => t._el), ...lists.keys()]) for (; n && !scrolls.has(n); n = n.parentElement) scrolls.set(n, before?.get(n) || [n.scrollLeft, n.scrollTop]);
   // With less in it, something may not be scrolled as far for the moment.
   const off = el => {
     let x = 0, y = 0;
@@ -359,10 +359,14 @@ export const followCarry = (c, isStill) => {
 /** After something has changed: finds the places again. */
 export const lookAgain = c => glideIn(c, c._rooms.keys(), () => {
   findPlaces(c);
+  stayScrolled(c);
+});
+/** Shows it where it is, with everything scrolled as far as before `findPlaces`. */
+export const stayScrolled = c => {
   followCarry(c, true);
   c._rest._scrolls.forEach(([x, y], el) => { if (el.scrollLeft !== x || el.scrollTop !== y) el.scrollLeft = x, el.scrollTop = y });
   if (c._chosen) showPlace(c, c._over);
-});
+};
 /** Lazy lists make the items that `stepsIn` asks for, and leave no space for what is lifted. */
 export const fillLists = c => {
   const all = new Set(c._rest._targets.flatMap(t => t._fits.map(fit => fit._places?._r)).filter(r => r?._lazy));
@@ -408,15 +412,17 @@ export const beginCarry = (from, start, p, step) => {
   if (c._home && isInTarget) c._home = 1;
   const item = c._item, list = item.parentNode, { x, y } = item.getBoundingClientRect();
   c._size = sizeOf(item), c._look = lookInList(item), c._grab = [x - start[0], y - start[1]];
+  const scrolls = new Map;
+  for (let n = list; n; n = n.parentElement) scrolls.set(n, [n.scrollLeft, n.scrollTop]);
   glideIn(c, [list], () => {
     const stand = c._home && (c._home > 1 ? pictureOf(item) : newRoom(list, c._size, c._look));
     c._lift = liftOut(item);
     if (stand) item.before(item._stand = stand);
     from.setAttribute('data-carried', '');
     document.documentElement.classList.add('carrying');
-    findPlaces(c);
+    findPlaces(c, scrolls);
     if (!p) c._chosen = homeIn(c);
-    followCarry(c, true);
+    stayScrolled(c);
     carrying._now = c;
     fillLists(c);
   });
@@ -491,7 +497,6 @@ export const landCarried = c => {
   glideIn(c, [...c._rooms.keys(), item.parentNode], () => {
     c._over?._el.removeAttribute('data-targeted');
     c._from.removeAttribute('data-carried');
-    document.documentElement.classList.remove('carrying');
     // One that the program has removed goes away from where it was let go, unless something else shows it.
     if (el !== item || !item._leaves) putHome(item);
     if (el !== item && item._leaves) item.remove();
@@ -501,6 +506,8 @@ export const landCarried = c => {
     lazies.forEach(r => fillLazy(r, 0));
     if (el.isConnected && !el._leaves) land(el, at);
   });
+  // Now that all is measured. Until then, a room that comes or goes scrolls nothing.
+  document.documentElement.classList.remove('carrying');
   onWay('removeEventListener');
   [item, el].forEach(n => seen.delete(n));
   const now = document.activeElement;
