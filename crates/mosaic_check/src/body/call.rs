@@ -436,7 +436,7 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn call_func(
+    pub(super) fn call_func(
         &mut self,
         func: FuncId,
         known: Vec<Option<TyId>>,
@@ -444,6 +444,9 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
         want: Want,
     ) -> Expr {
+        if self.has_no_answer(func, given, want) {
+            return self.show_alone(given, want);
+        }
         let sig = self.c.sig(func);
         if matches!(self.c.funcs[func].source, crate::decl::Source::Value(_)) && this.is_none() {
             // `List.empty()` for a constant: the parentheses are too much, or call what it is.

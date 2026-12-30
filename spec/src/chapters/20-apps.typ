@@ -274,6 +274,7 @@ In a program without `run`, there are no arguments and no input, `is_terminal` a
 - Ctrl+C ends the program as `SIGINT` does.
 - It is drawn on the output if that is a terminal, and otherwise on the standard error. If neither is one, or there is no terminal to type in, the result is `none` at once, and `view` isn't called.
 - One view is shown at a time. Another call waits until it has ended.
+- If its argument is a lambda without types, `T` isn't written, and no optional is expected of the call, there is no answer: in `cli.show(close => view)`, `close` is a `() -> void` that ends it, and so does Escape. The result is a `bool`: `false` where the result would be `none` at once, and otherwise `true`.
 - What the program writes meanwhile is written afterwards, in its order.
 
 In a test, `render CliView()` renders what is shown at the moment.

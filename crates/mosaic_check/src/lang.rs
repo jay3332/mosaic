@@ -64,6 +64,8 @@ pub(crate) struct Lang {
     pub cli: Option<ModuleId>,
     pub cli_parse: Option<FuncId>,
     pub cli_show: Option<FuncId>,
+    /// What `cli.show` is without a type for an answer.
+    pub cli_show_alone: Option<FuncId>,
     pub storage_save: Option<FuncId>,
     pub storage_load: Option<FuncId>,
     pub http_download: Option<FuncId>,
@@ -246,6 +248,7 @@ impl Checker<'_> {
             lang.cli = Some(id);
             lang.cli_parse = module.func(Symbol::new("parse"));
             lang.cli_show = module.func(Symbol::new("show"));
+            lang.cli_show_alone = module.func(Symbol::new("show_alone"));
         }
         drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();

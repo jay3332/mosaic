@@ -568,7 +568,7 @@ impl<'c, 'a> Body<'c, 'a> {
     fn mention(&mut self, what: Mention, span: Span) {
         self.c.uses(what);
         if let Mention::Func(func) = what
-            && self.c.lang.cli_show == Some(func)
+            && [self.c.lang.cli_show, self.c.lang.cli_show_alone].contains(&Some(func))
         {
             self.c.apps.shows_below = true;
         }

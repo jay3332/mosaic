@@ -2,10 +2,11 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::shape::{Source, Sources, shape_of};
-use mosaic_ir::{FuncId, ServiceId, TyId};
+use mosaic_ir::{Expr, FuncId, ServiceId, Ty, TyId};
 use mosaic_syntax::ast;
 
-use super::Body;
+use super::infer::Given;
+use super::{Body, Want};
 use crate::checker::Checker;
 
 impl Checker<'_> {
@@ -77,7 +78,38 @@ impl Checker<'_> {
     }
 }
 
-impl Body<'_, '_> {
+impl<'a> Body<'_, 'a> {
+    /// `cli.show(close => …)`: nothing says what type an answer has, so there is none.
+    pub(super) fn has_no_answer(&self, func: FuncId, given: Given<'a>, want: Want) -> bool {
+        let is_answer = |want: TyId| matches!(self.c.kind(want), Ty::Optional(_));
+        self.c.lang.cli_show == Some(func)
+            && given.type_args.is_empty()
+            && !want.is_some_and(is_answer)
+            && untyped_lambda(given).is_some()
+    }
+
+    /// Calls what `cli.show` is then.
+    pub(super) fn show_alone(&mut self, given: Given<'a>, want: Want) -> Expr {
+        let Some(func) = self.c.lang.cli_show_alone else {
+            return self.error(given.span);
+        };
+        let marks = self.c.diagnostics.len();
+        let shown = self.call_func(func, Vec::new(), None, given, want);
+        let close = untyped_lambda(given).and_then(|lambda| lambda.params.first());
+        let start = close.map(|close| format!("`{}` takes no arguments", close.name.name));
+        for diagnostic in self.c.diagnostics.iter_mut().skip(marks) {
+            if start
+                .as_ref()
+                .is_some_and(|start| diagnostic.message.starts_with(start))
+            {
+                *diagnostic = diagnostic
+                    .clone()
+                    .note("an answer needs a type: `cli.show<string>(answer => …)`");
+            }
+        }
+        shown
+    }
+
     /// Reports a type that can't be read from a command line. In a generic function it isn't known.
     pub(super) fn must_be_options(&mut self, ty: TyId, span: Span) {
         self.c.show_sources();
@@ -102,6 +134,20 @@ impl Body<'_, '_> {
         self.report(diagnostic.note(
             "a field can be a `bool`, a number, a text, a `Duration`, a day or a time, an enum, or a list of these",
         ));
+    }
+}
+
+/// The lambda that is the first argument of a call, if none of its parameters has a type.
+fn untyped_lambda<'a>(given: Given<'a>) -> Option<&'a ast::Lambda> {
+    let ast::ArgKind::Value { value, .. } = &given.args.first()?.kind else {
+        return None;
+    };
+    match &value.kind {
+        ast::ExprKind::Lambda(lambda) => {
+            let mut params = lambda.params.iter();
+            params.all(|param| param.ty.is_none()).then_some(&**lambda)
+        }
+        _ => None,
     }
 }
 
