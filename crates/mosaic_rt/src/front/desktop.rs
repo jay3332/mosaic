@@ -1138,7 +1138,10 @@ impl App for Program {
                     Way::Back => {
                         // As with the button of a phone: first that closes what is open.
                         let time = pointer.time;
-                        let key = keys::escape();
+                        let key = mosaic_scene::Key {
+                            named: mosaic_scene::NamedKey::Escape,
+                            ..Default::default()
+                        };
                         let is_done = self.input(cx, window, place, Input::Key { time, key });
                         if !is_done {
                             self.step_back(cx, window, place);
