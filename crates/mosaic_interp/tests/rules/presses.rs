@@ -249,7 +249,10 @@ component App {
     shown.pointer(0, Move, 0, 50.0, 60.0);
     shown.frame(600.0);
     shown.pointer(0, Up, 0, 50.0, 60.0);
-    shown.frame(1000.0);
+    // It only begins to go back in the first frame, however late that is, and nothing can press it on its way.
+    for _ in 0..3 {
+        shown.frame(2000.0);
+    }
     assert_eq!(memory(&mut shown.rt).tapped, []);
     shown.pointer(0, Down, 1, 50.0, 25.0);
     shown.frame(300.0);
