@@ -28,5 +28,26 @@ test "script" {
   round()
 }
 
-// prints "button in it\nbutton in 1\nlink 2 in 2\nlink 2 in 2\nbutton in 2\nbutton turn\nbefore, button | in it, button | 1 | in 1, button | 2 in 2, link | in 2, button | turn, button\nlink in it\nlink in it\nbutton in it\nbutton in 1\nlink 2 in 2\nlink 2 in 2\nbutton in 2\nbefore, button | in it, link | in it, button | 1 | in 1, button | 2 in 2, link | in 2, button | turn, button\nbutton in it\nbutton in 1\nlink 2 in 2\nlink 2 in 2\nbutton in 2\nbutton turn\nbefore, button | in it, button | 1 | in 1, button | 2 in 2, link | in 2, button | turn, button"
+// prints "button in it"
+// prints "button in 1"
+// prints "link 2 in 2"
+// prints "link 2 in 2"
+// prints "button in 2"
+// prints "button turn"
+// prints "before, button | in it, button | 1 | in 1, button | 2 in 2, link | in 2, button | turn, button"
+// prints "link in it"
+// prints "link in it"
+// prints "button in it"
+// prints "button in 1"
+// prints "link 2 in 2"
+// prints "link 2 in 2"
+// prints "button in 2"
+// prints "before, button | in it, link | in it, button | 1 | in 1, button | 2 in 2, link | in 2, button | turn, button"
+// prints "button in it"
+// prints "button in 1"
+// prints "link 2 in 2"
+// prints "link 2 in 2"
+// prints "button in 2"
+// prints "button turn"
+// prints "before, button | in it, button | 1 | in 1, button | 2 in 2, link | in 2, button | turn, button"
 // ends

@@ -31,5 +31,13 @@ test "script" {
   view.press(.tab)
 }
 
-// prints "tab\n0 4\nend\n4 4\ntab\nback\n0 4\nbox\ntab"
+// prints "tab"
+// prints "0 4"
+// prints "end"
+// prints "4 4"
+// prints "tab"
+// prints "back"
+// prints "0 4"
+// prints "box"
+// prints "tab"
 // ends

@@ -15,5 +15,7 @@ test "script" {
   view.by_id("beside").drop([.text("a"), .text("b")])
 }
 
-// prints "inner 1\ninner 1\naround 2"
+// prints "inner 1"
+// prints "inner 1"
+// prints "around 2"
 // ends

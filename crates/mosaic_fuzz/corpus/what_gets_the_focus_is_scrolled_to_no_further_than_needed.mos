@@ -22,5 +22,16 @@ test "script" {
   now()
 }
 
-// prints "1 -108px\n9 180px\n12 288px\n1 -216px\n9 72px\n12 180px\n1 36px\n9 324px\n12 432px\n1 -72px\n9 216px\n12 324px"
+// prints "1 -108px"
+// prints "9 180px"
+// prints "12 288px"
+// prints "1 -216px"
+// prints "9 72px"
+// prints "12 180px"
+// prints "1 36px"
+// prints "9 324px"
+// prints "12 432px"
+// prints "1 -72px"
+// prints "9 216px"
+// prints "12 324px"
 // ends
