@@ -1,7 +1,7 @@
 # What `mosaic audit` answers by itself
 
 Status: working
-Updated: 2026-12-30 20:22 UTC
+Updated: 2026-12-30 20:25 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_tools/src/stage, crates/mosaic_interp/src/runtime, crates/mosaic_interp/src/tools/session.rs, crates/mosaic_scene/src/dump/contrast.rs, crates/mosaic_text/src, crates/mosaic_js/src/code/view, crates/mosaic_cli/tests/examples, .github/workflows/pages.yml
 
 ## Contrast in `site/previews`
@@ -93,17 +93,17 @@ axe-core 4.14.1 over the pages of the 38 examples that have one, in light and da
 | `target-size` | `piano_roll`, buttons of 16 px | The same. The audit only knew buttons with a click |
 | `label-content-name-mismatch` | 14 examples | Most are cards, whose name doesn't have all that is on them. axe wants that, and WCAG doesn't, so the test leaves the rule out. The real ones are found now: "CH 1" called "Channel 1", "Glow" called "Back to files", "Panpot" called "CC10: Pan" |
 | `aria-allowed-attr` | `aria-valuetext` on pictures, headers of columns and combo boxes, `aria-selected` on cells | A mistake of the pages, which the audit can't see, because it looks at the program. Repaired in `mosaic_js` |
-| `aria-required-children` | `orders`, a view that scrolls between a table and its rows | Left: the page makes it a stop for Tab |
-| `aria-prohibited-attr` | `orca`, a `Text` with a `label` | Left: it is a `<p>`, which can't have one |
-| `target-size` | `glow`, three lines of 16 px | Left: no test ends where they are, so the audit never sees them |
+| `aria-required-children` | `orders`, a view that scrolls between a table and its rows | Not repaired yet: the page makes the view a stop for Tab, without a role that may stand in a grid |
+| `aria-prohibited-attr` | `orca`, a `Text` with a `label` | Not repaired yet: it is written as a `<p>` with `aria-label`, which ARIA forbids |
+| `target-size` | `glow`, three lines of 16 px | The example is repaired, they are 24 px high in a window. The audit never saw them, because no test ends where they are |
 | `page-has-heading-one`, `region`, `landmark-one-main`, `heading-order`, `aria-allowed-role` | 23 examples | Advice, and no criterion of WCAG |
 
 ## Checks
 
 - `mosaic audit` over the 42 programs with a build of `70781d00f`. After that, only the check of labels has changed: it took what was chosen in a field for its name, in `board`, `calendar` and the previews.
-- The five examples that weren't among the 42: `receipts` has a finding, a text in the color for mistakes with 3.5:1 on the dark picture of the camera. It is real and still there.
+- The five examples that weren't among the 42: `receipts` had a finding, a text in `danger` with 3.5:1 in dark. It is in `text_danger` now, and the audit finds nothing any more.
 - `mosaic check`, `fmt --check` and `test` for the examples that have changed.
-- The test with axe: 38 of 38 pages are fine in run 52829145963, for `bc59c236e`. The run itself is red for the two reasons below. The test with two pairs instead of four hasn't run yet.
+- The test with axe: 38 of 38 pages are fine in run 52829145963, for `bc59c236e`. The run itself is red for the reason below. The test with two pairs instead of four hasn't run yet.
 - Not yet: `Try` and Clippy for the crates, so no new test in Rust has run, and nobody has compared the changed pages with the interpreter. The last change to the check of labels is in no build yet.
 
-The three runs of Site here have two failures in tests of the site itself, whose files this branch doesn't touch: `examples/` has too little contrast in light, in the small picture of `memos`, and a list with 300 packages is 260 px too wide at 320 px.
+The three runs of Site here were red because of two tests of the site itself, whose repairs have come with `all-next`.
