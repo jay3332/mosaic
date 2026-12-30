@@ -2,7 +2,7 @@
 //! ends at the next empty line.
 
 import markdown.{Markdown}
-import scene3d.{Camera, Group, Light, Mesh, Pin, Scene3D}
+import scene3d.{Camera, Group, Light, Mesh, Model, ModelPart, Pin, Scene3D}
 
 struct Person {
   name: string
@@ -310,6 +310,15 @@ component Gallery {
       }
       Pin(at: float3(0, 5.5, 0), origin: .bottom) { "5 guests on Saturday" }
       Light(.point(reach: 6), at: float3(3, 6, 3))
+    }
+
+    // Model, ModelPart
+    Scene3D("A chair", height: 240px, camera: Camera(turn: 30deg)) {
+      Model(asset("chair.glb"), clip: "Hop", colors: ["Fabric": color.accent], origin: .bottom) {
+        ModelPart("Seat", label: "Seat", on click => is_open = true) {
+          Pin(at: float3(0, 1, 0)) { "Comes off for washing" }
+        }
+      }
     }
 
     // PhotoViewer

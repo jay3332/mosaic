@@ -23,6 +23,7 @@ const FIX_NOT_YET: &[&str] = &[];
 const ELSEWHERE: &[(&str, &str)] = &[
     ("app.missing", "running or building"),
     ("asset.outside", "the loader"),
+    ("space.name", "`asset`, as it needs a model"),
     ("export.name", "building a library"),
     ("export.type", "building a library"),
     ("extern.context", "building for a target"),

@@ -11,6 +11,8 @@ export const joinBytes = (a, b) => {
   both.set(a), both.set(b, a.length);
   return both;
 };
+/** Whether a file begins like a PNG file. */
+export const isPng = x => [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => x[i] === byte);
 /** A longer copy of the first `n`. */
 export const longer = (x, n) => {
   const y = new Uint8Array(Math.max(n * 2, 16));

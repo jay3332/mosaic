@@ -311,6 +311,7 @@ pub(crate) fn editor(input: &TextInput) -> (i32, i32) {
     };
     let lines = input.multiline && kind & 0xf == TEXT;
     let enter = match input.purpose {
+        _ if lines && input.enter_submits => 4,
         // The key keeps starting a new line.
         _ if lines => 0x4000_0000,
         Purpose::Search => 3,
@@ -593,5 +594,11 @@ mod tests {
         assert_eq!(field(Purpose::Search, false), (1, 3));
         // Numbers have no lines.
         assert_eq!(field(Purpose::Decimal, true), (0x3002, 6));
+        let chat = TextInput {
+            multiline: true,
+            enter_submits: true,
+            ..TextInput::default()
+        };
+        assert_eq!(editor(&chat), (0x2_c001, 4));
     }
 }

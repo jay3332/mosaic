@@ -11,6 +11,7 @@ pub mod containers;
 pub mod declare;
 pub mod entries;
 pub mod expr;
+pub mod going;
 pub mod items;
 pub mod lent;
 pub mod library;

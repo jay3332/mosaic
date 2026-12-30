@@ -21,6 +21,14 @@ pub trait Space {
     fn cover(&mut self, number: u32, picture: Option<Pixels<'_>>) {
         let _ = (number, picture);
     }
+    /// Gives a figure the file of its model, or takes it away. The model can come later than this.
+    fn load(&mut self, number: u32, file: Option<File<'_>>) {
+        let _ = (number, file);
+    }
+    /// Says what time it is, in seconds, for the clip that a figure plays. Until the first time, it stands at its beginning.
+    fn play(&mut self, number: u32, now: f64) {
+        let _ = (number, now);
+    }
     /// Calls `add` for the numbers that move on the way between two values of a property. Each one that this doesn't mention is at once what it
     /// is in the end.
     fn between(
@@ -119,6 +127,15 @@ pub struct Pixels<'a> {
     pub height: u32,
     /// Each `0xAABBGGRR` with the colors multiplied by the opacity.
     pub pixels: &'a [u32],
+}
+
+/// A file with a model.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct File<'a> {
+    /// No other file has this number.
+    pub id: u64,
+    /// What is in it.
+    pub bytes: &'a [u8],
 }
 
 /// Takes a finished picture of the scene with a number: its width, its height, and its pixels.

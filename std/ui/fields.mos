@@ -110,6 +110,8 @@ export component TextField {
   property label: Words
   /// What is in it. It only changes if you store what `change` gives, as `value: bind name` does.
   property value: string
+  /// What is selected in it, or where its caret is: `selection: bind selection`. With `none`, the default, the field keeps it itself.
+  property selection: TextRange? = none
   /// An example, shown while it is empty.
   property placeholder: Words = ""
   /// A line of help below it.
@@ -128,6 +130,8 @@ export component TextField {
   property children: View
   /// Somebody has typed, pasted or deleted something. This is the whole text then.
   event change(value: string)
+  /// Somebody selects something else or moves the caret. For typing it comes right before `change`, in the same turn.
+  event selection_change?(selection: TextRange)
   /// Enter was pressed.
   event submit?()
   consume focus
@@ -159,6 +163,7 @@ export component TextField {
       TextInput(
         id: "input",
         value: value,
+        selection: selection,
         label: label,
         hint: if error == "" { hint } else { error },
         placeholder: placeholder,
@@ -175,6 +180,7 @@ export component TextField {
         pad_y: space.xxs,
         on focus => typing = true,
         on blur => typing = false,
+        on selection_change,
         on change,
         on submit,
       )
@@ -202,6 +208,8 @@ export component TextArea {
   property label: Words
   /// What is in it. It only changes if you store what `change` gives, as `value: bind text` does.
   property value: string
+  /// What is selected in it, or where its caret is: `selection: bind selection`. With `none`, the default, the field keeps it itself.
+  property selection: TextRange? = none
   /// An example, shown while it is empty.
   property placeholder: Words = ""
   /// A line of help below it.
@@ -216,6 +224,8 @@ export component TextArea {
   property hide_label: bool = false
   /// Somebody has typed, pasted or deleted something. This is the whole text then.
   event change(value: string)
+  /// Somebody selects something else or moves the caret. For typing it comes right before `change`, in the same turn.
+  event selection_change?(selection: TextRange)
   /// Command+Enter or Control+Enter was pressed, or Enter with `enter_submits`.
   event submit?()
   consume focus
@@ -237,28 +247,21 @@ export component TextArea {
       TextInput(
         id: "input",
         value: value,
+        selection: selection,
         label: label,
         hint: if error == "" { hint } else { error },
         placeholder: placeholder,
         multiline: true,
+        enter_submits: enter_submits,
         min_height: font.small.line * rows,
         placeholder_color: color.text_muted,
         color: color.text,
         caret_color: color.accent,
         selection_color: color.selection,
         focus_ring: .clear,
+        on selection_change,
         on change,
-        // With the shortcut key of the system.
         on submit,
-        // While an input method composes a word, Enter is a key of its own, which doesn't come here.
-        on key(k) {
-          let is_control = k.modifiers.control && !k.command
-          if k.named != .enter || !is_control && !(enter_submits && k.is(.enter) && !k.modifiers.shift) {
-            return false
-          }
-          submit()
-          return true
-        },
       )
     }
   }
@@ -268,10 +271,14 @@ export component TextArea {
 export component SearchField {
   /// What is searched. `value: bind query` stores what somebody types.
   property value: string
+  /// What is selected in it, or where its caret is: `selection: bind selection`. With `none`, the default, the field keeps it itself.
+  property selection: TextRange? = none
   /// Says what is searched. It is the placeholder too.
   property label: Words = "Search"
   /// Somebody has typed something, or cleared it.
   event change(value: string)
+  /// Somebody selects something else or moves the caret. For typing it comes right before `change`, in the same turn.
+  event selection_change?(selection: TextRange)
   /// Enter was pressed.
   event submit?()
   consume focus
@@ -281,10 +288,12 @@ export component SearchField {
       id: "field",
       label: label,
       value: bind value,
+      selection: selection,
       placeholder: label,
       icon: .search,
       input: .search,
       hide_label: true,
+      on selection_change,
       on submit,
     ) {
       if value != "" {

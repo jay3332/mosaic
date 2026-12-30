@@ -60,6 +60,11 @@ impl<T> Kept<T> {
         self.by_key(key, || make(Numbers(numbers)))
     }
 
+    /// What was made under a key, if something still has it.
+    pub fn known(&self, key: &[u32]) -> Option<Arc<T>> {
+        self.all.get(key).and_then(Weak::upgrade)
+    }
+
     pub fn by_key(&mut self, key: Box<[u32]>, make: impl FnOnce() -> Arc<T>) -> Arc<T> {
         if let Some(found) = self.all.get(&key).and_then(Weak::upgrade) {
             return found;
@@ -374,18 +379,26 @@ pub(crate) fn between(kind: NodeKind, prop: PropId, from: &[f32], to: &[f32]) ->
             }
         }
         PropId::Material if same_length && to.len() == WHITE.len() => {
-            for first in [COLOR, GLOW] {
-                let whole = first + 3;
-                for part in 0..3 {
-                    let of = |n: &[f32]| n[first + part] * n[whole];
-                    add(first + part, K::Tint(3 - part as u8), of(from), of(to));
-                }
-                add(whole, K::Opacity, from[whole], to[whole]);
-            }
-            for at in PLAIN {
-                add(at, K::Plain, from[at], to[at]);
+            surface(from, to, &mut add);
+        }
+        // How much there is of a clip. Another one begins with nothing, and what was there before goes away meanwhile.
+        PropId::Playing => {
+            if let (Some(before), Some(after)) = (from.first(), to.first()) {
+                let is_same = from[1..] == to[1..];
+                add(0, K::Plain, if is_same { *before } else { 0.0 }, *after);
             }
         }
+        PropId::Poses if same_length => named(from, to, 1, &mut |at| {
+            add(at, K::Plain, from[at], to[at]);
+        }),
+        PropId::Tints if same_length => named(from, to, 4, &mut |at| {
+            tint(from, to, at, &mut add);
+        }),
+        PropId::Materials if same_length => named(from, to, WHITE.len(), &mut |at| {
+            let end = at + WHITE.len();
+            let (a, b) = (&from[at..end], &to[at..end]);
+            surface(a, b, &mut |i, kept, from, to| add(at + i, kept, from, to));
+        }),
         // Its strength and its lamp stand before the last number.
         PropId::Environment if from.len() > 3 && to.len() > 3 => {
             for back in [3, 2] {
@@ -399,6 +412,49 @@ pub(crate) fn between(kind: NodeKind, prop: PropId, from: &[f32], to: &[f32]) ->
         found.clear();
     }
     found
+}
+
+/// What a number that moves is added with: its place, how it is kept, and from where to where it goes.
+type Add<'a> = dyn FnMut(usize, mosaic_abi::Kept, f32, f32) + 'a;
+
+/// A color that begins at a place, with its opacity.
+fn tint(from: &[f32], to: &[f32], first: usize, add: &mut Add<'_>) {
+    use mosaic_abi::Kept as K;
+    let whole = first + 3;
+    for part in 0..3 {
+        let of = |n: &[f32]| n[first + part] * n[whole];
+        add(first + part, K::Tint(3 - part as u8), of(from), of(to));
+    }
+    add(whole, K::Opacity, from[whole], to[whole]);
+}
+
+/// All of a material.
+fn surface(from: &[f32], to: &[f32], add: &mut Add<'_>) {
+    for first in [COLOR, GLOW] {
+        tint(from, to, first, add);
+    }
+    for at in PLAIN {
+        add(at, mosaic_abi::Kept::Plain, from[at], to[at]);
+    }
+}
+
+/// Calls `each` for the places at which the values of a list begin that has a name before each one, with so many numbers. Nothing if the names
+/// aren't the same.
+fn named(from: &[f32], to: &[f32], count: usize, each: &mut dyn FnMut(usize)) {
+    let mut found = Vec::new();
+    let all = to.first().map_or(0, |all| *all as usize);
+    let mut at = 1;
+    for _ in 0..all {
+        let first = at + 1 + to.get(at).map_or(0, |letters| *letters as usize);
+        if first + count > to.len() || from[at..first] != to[at..first] {
+            return;
+        }
+        found.push(first);
+        at = first + count;
+    }
+    if from.first() == to.first() {
+        found.into_iter().for_each(each);
+    }
 }
 
 /// Where the numbers of a material stand that move: the first ones of its two colors, and the others.

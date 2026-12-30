@@ -664,7 +664,7 @@ fn fonts() -> FontDb {
 fn asked(ask: Ask) -> (String, Json) {
     let (name, json) = match ask {
         Ask::Copy(text) => ("copy", (&*text).into()),
-        Ask::Paste => ("paste", true.into()),
+        Ask::Paste { .. } => ("paste", true.into()),
         Ask::Cursor(cursor) => ("cursor", cursor.name().into()),
         Ask::Open(url) => ("open", (&*url).into()),
         Ask::TextInput(None) => ("field", false.into()),

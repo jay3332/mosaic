@@ -115,6 +115,23 @@ A light and a thing keep light from what is behind the thing, unless the light h
 
 The colors of the `picture` of a `Mesh` are multiplied with the color of its material, and its opacity with that of the color. It covers each side of a box, and the whole of a panel, a plane or a disc. It goes once around a ball, a cylinder, a cone, a capsule and a rod, from the back over the left side to the front. On `.triangles` its first pixel is everywhere. Until it is there, the thing has the picture from before, or none.
 
+== Models <space-models>
+
+`asset(path)` is a `ModelData` if the path ends with `.glb`. The file has the format glTF 2.0 and is complete by itself. The compiler reads it, and gives the names in it in the order of the file, each once. `low` and `high` are the corners of the box around it while nothing in it moves, and `size` is their difference.
+
+A `Model` shows the default scene of its file. The 0 of the file lies at `at`, or the point of the box from `low` to `high` that `origin` names. In layout, focus and the accessibility tree it is there at once, with this box. It is seen once it is loaded, and so is what is in it. The models that a scene has when it is first painted are seen together.
+
+- *Materials.* `materials` puts others in the place of those with these names. `colors` changes only the color of what is there then, and its opacity.
+- *Movements.* `clip` runs again and again, from the moment in which it is first seen. Each entry of `poses` holds a movement at a part of its length, from 0 to 1. Several movements are mixed: each place, angle and size in the file is the mean of what they give it, and what a movement doesn't mention stays as the file has it.
+- *In a program with less motion and in tests* a `clip` stands at its beginning.
+- *Other files.* With another `data`, it is seen again once that is loaded.
+
+A `ModelPart` stands for the node of the file with this name, the first one if there are several, in the innermost `Model` around it. Where the file and its movements put the node, the `at`, angles and `scale` of the `ModelPart` are applied within the node. Its `opacity` is multiplied with that of all that the node has in it. Its children are in the node, and move with it. In a `ModelPart` that stands in another, the name is still looked for in the whole model. If the file has no such node, or another `ModelPart` before it stands for that node, neither the part nor its children are seen.
+
+#error-rule("space.name")[A name that is written out as the `clip`, or as a key in `poses`, `colors` or `materials` of a `Model`, or as the name of a `ModelPart`, isn't in the file, and the `data` of the model is an `asset` or a constant with one.]
+
+At run time, names that the file doesn't have change nothing.
+
 == Motion in space <space-motion>
 
 #Sec("views-motion") holds for things and for scenes, with these additions.
@@ -126,6 +143,8 @@ The colors of the `picture` of a `Mesh` are multiplied with the color of its mat
   [`shape`, and `kind` of a `Light`], [each number, if it is the same case. `.heights` and `.triangles` change at once],
   [`material`, and `color` of a `Light`], [each number and each color],
   [`environment`], [`strength` and `lamp`. The rest changes at once],
+  [`clip`], [the share of each movement: the new one goes from 0 to 1, and those from before share the rest],
+  [`poses`, `colors` and `materials`], [each number and each color, if the names are the same and in the same order],
   [`camera`], [see below],
   [all others], [nothing: they change at once],
 )
@@ -141,8 +160,8 @@ A press or a pointer that is in the box of a `Scene3D` hits this:
 
 #algorithm("Hit in a scene", takes: [a point in the box of a `Scene3D`], gives: [a view])[
   + Go through the pins that are shown (#sec("space-pins")), from the front to the back. If a view in one is hit, and it or a view around it in the pin hears of presses, the pointer or the wheel, or can have the focus, that is the result.
-  + Follow the ray from the camera through the point, to the first surface of a `Mesh`. Leave out what is `inert` or in something `inert`, what has the material `.shadow`, and flat shapes that are met from behind and whose material doesn't have `both_sides`.
-  + If there is such a surface, the result is its `Mesh`.
+  + Follow the ray from the camera through the point, to the first surface of a `Mesh` or a `Model`, as it stands now. Leave out what is `inert` or in something `inert`, what has the material `.shadow`, and flat shapes that are met from behind and whose material doesn't have `both_sides`.
+  + If there is such a surface, the result is its `Mesh`. In a `Model` it is the innermost `ModelPart` whose node has the surface in it, or the `Model` if there is none.
   + Otherwise it is the scene.
 ]
 

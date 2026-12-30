@@ -3,7 +3,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::GetLastError;
@@ -105,7 +105,36 @@ impl Drop for Line {
 struct Socket {
     socket: Handle,
     _server: Handle,
-    _session: Handle,
+    _session: Arc<Handle>,
+}
+
+/// The session of all connections with the same name of the program, which is usually one.
+static SESSION: Mutex<Option<(String, Arc<Handle>)>> = Mutex::new(None);
+
+/// A session looks for a proxy in the network when it is used first, which can take seconds, and remembers what it has found. So one that connects
+/// again should have the same session.
+fn session(agent: &str) -> Result<Arc<Handle>, News> {
+    let mut last = SESSION.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, session)) = last.as_ref().filter(|(name, _)| name == agent) {
+        return Ok(session.clone());
+    }
+    let name = wide(agent);
+    let name = if agent.is_empty() {
+        ptr::null()
+    } else {
+        name.as_ptr()
+    };
+    let automatic = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
+    // SAFETY: the name ends with 0, and the handle is open.
+    let new = unsafe {
+        let new = Handle::new(WinHttpOpen(name, automatic, ptr::null(), ptr::null(), 0))?;
+        let ms = 30_000;
+        // Messages may take any time. What counts is that the server answers when it is asked whether it is there.
+        check(WinHttpSetTimeouts(new.0, ms, ms, ms, 0))?;
+        Arc::new(new)
+    };
+    *last = Some((agent.to_owned(), new.clone()));
+    Ok(new)
 }
 
 fn connect(call: &Call) -> Result<Socket, News> {
@@ -124,19 +153,10 @@ fn connect(call: &Call) -> Result<Socket, News> {
         }
         _ => (address.host.as_str(), usual),
     };
-    let (host, path, agent) = (wide(host), wide(&address.path), wide(&call.agent));
+    let (host, path) = (wide(host), wide(&address.path));
+    let session = session(&call.agent)?;
     // SAFETY: handles are open until the end of the function, and texts end with 0 or have the length that is given.
     unsafe {
-        let agent = if call.agent.is_empty() {
-            ptr::null()
-        } else {
-            agent.as_ptr()
-        };
-        let automatic = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
-        let session = Handle::new(WinHttpOpen(agent, automatic, ptr::null(), ptr::null(), 0))?;
-        let ms = 30_000;
-        // Messages may take any time. What counts is that the server answers when it is asked whether it is there.
-        check(WinHttpSetTimeouts(session.0, ms, ms, ms, 0))?;
         let server = Handle::new(WinHttpConnect(session.0, host.as_ptr(), port, 0))?;
         let request = Handle::new(WinHttpOpenRequest(
             server.0,

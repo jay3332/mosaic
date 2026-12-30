@@ -441,6 +441,7 @@ impl Gen {
             ".above",
             ".after",
             ".before",
+            ".caret",
             ".window",
             ".window_top",
             ".window_end",

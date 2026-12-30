@@ -1,6 +1,7 @@
 //! The standard library itself, compiled by the checker: the tests in `tests/library`, and `math.mos` against
 //! [`mosaic_ir::math`].
 
+mod common;
 #[path = "library/sockets/joined.rs"]
 mod joined;
 
@@ -219,6 +220,29 @@ const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90d
 #[test]
 fn text() {
     check_functions("text.mos", include_str!("library/text.mos"), TEXT);
+}
+
+/// Scenarios of the executable model in `spec/model`, like those in `model.rs`.
+#[test]
+fn scenarios_of_the_model() {
+    macro_rules! scenarios {
+        ($($name:ident)*) => {
+            [$((stringify!($name), include_str!(concat!("../../../spec/model/scenarios/", stringify!($name), ".mos")))),*]
+        };
+    }
+    let all = scenarios! {
+        a_lambda_that_names_the_width
+        gone_in_the_same_turn
+        inputs_that_are_computed
+    };
+    for (name, source) in all {
+        let options = MonoOptions {
+            tests: true,
+            ..MonoOptions::app()
+        };
+        let program = compile(&Project::single(name, source), &options);
+        common::check_program(name, source, &program);
+    }
 }
 
 #[test]
@@ -815,6 +839,12 @@ fn sockets() {
 fn answers_in_parts() {
     let source = include_str!("library/answers_in_parts.mos");
     check("answers_in_parts.mos", source, "");
+}
+
+#[test]
+fn streams_and_uploads() {
+    let source = include_str!("library/streams_and_uploads.mos");
+    check("streams_and_uploads.mos", source, "");
 }
 
 const BACKGROUND: &str = "got 13, now 310
@@ -1651,6 +1681,11 @@ fn keys_that_are_let_go() {
 #[test]
 fn keys_of_commands() {
     check("shortcuts.mos", include_str!("library/shortcuts.mos"), "");
+}
+
+#[test]
+fn selections_of_fields() {
+    check("selections.mos", include_str!("library/selections.mos"), "");
 }
 
 #[test]

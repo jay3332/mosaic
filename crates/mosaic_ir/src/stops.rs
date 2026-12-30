@@ -5,11 +5,13 @@
 //!
 //! A value that views may need stops the program only when one of them reads it. If it can't stop, it may be computed before anybody asks.
 
+use std::collections::HashSet;
+
 use mosaic_base::{BitSet, Idx};
 
 use crate::{
     BinaryOp, CellId, CellKind, CompId, Const, Expr, ExprKind, FuncBody, FuncId, Place, PlaceStep,
-    Program, Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
+    Program, ServiceId, Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
     types_util::underlying,
     visit::{Visitor, read},
 };
@@ -31,7 +33,7 @@ pub fn func_can_stop(program: &Program, func: FuncId, is_safe: &dyn Fn(&Expr) ->
 }
 
 /// Whether computing a value in the views of a component could stop the program, or never end. That counts for the cells too that are computed when
-/// it reads them. `has_value` says of a `let` that it isn't one of those, because it was computed before.
+/// it reads them. `has_value` says of a cell that it isn't one of those, because it was computed before.
 pub fn value_can_stop(
     program: &Program,
     comp: CompId,
@@ -44,15 +46,65 @@ pub fn value_can_stop(
     search.found
 }
 
+/// The same for the value of a cell of the component.
+pub fn cell_can_stop(
+    program: &Program,
+    comp: CompId,
+    cell: CellId,
+    is_safe: &dyn Fn(&Expr) -> bool,
+) -> bool {
+    let mut search = Search::new(program, is_safe, Some((comp, NOTHING)));
+    search.read_cell(cell);
+    search.found
+}
+
+/// Whether what is evaluated before the call of an `async computed` could stop the program, if its `inputs` have a value.
+pub fn args_can_stop(
+    program: &Program,
+    comp: CompId,
+    call: &Expr,
+    inputs: &[CellId],
+    is_safe: &dyn Fn(&Expr) -> bool,
+) -> bool {
+    let has_value = |id: CellId| inputs.contains(&id);
+    let mut search = Search::new(program, is_safe, Some((comp, &has_value)));
+    let (stmts, args) = before_call(call);
+    stmts.iter().for_each(|stmt| search.stmt(stmt));
+    args.iter().for_each(|arg| search.expr(arg));
+    search.found
+}
+
+/// What is evaluated before a call: statements, which are there for arguments in another order than the parameters, and the arguments.
+pub fn before_call(call: &Expr) -> (Vec<&Stmt>, &[Expr]) {
+    let (mut stmts, mut call) = (Vec::new(), call);
+    while let ExprKind::Block(before, Some(value)) = &call.kind {
+        stmts.extend(before);
+        call = value;
+    }
+    let args = match &call.kind {
+        ExprKind::Call(_, _, args)
+        | ExprKind::CallService(_, _, args)
+        | ExprKind::CallValue(_, args)
+        | ExprKind::Background(_, args) => &args[..],
+        _ => &[],
+    };
+    (stmts, args)
+}
+
+/// No cell was computed before.
+const NOTHING: &dyn Fn(CellId) -> bool = &|_| false;
+
 struct Search<'a> {
     program: &'a Program,
     is_safe: &'a dyn Fn(&Expr) -> bool,
-    /// For a value in views: whose they are, and which `let`s have their value.
+    /// For a value in views: whose they are, and which cells have their value.
     views: Option<(CompId, &'a dyn Fn(CellId) -> bool)>,
     /// Looks at each statement of a block.
     has_blocks: bool,
     /// Computed cells that were looked into.
     cells: BitSet,
+    /// Cells of services that were looked into.
+    services: HashSet<(ServiceId, u32)>,
     /// Functions that were looked into, and those of them of which nothing is left to look at.
     entered: BitSet,
     left: BitSet,
@@ -72,6 +124,7 @@ impl<'a> Search<'a> {
             has_blocks: views.is_some(),
             views,
             cells: BitSet::new(),
+            services: HashSet::new(),
             entered: BitSet::new(),
             left: BitSet::new(),
             globals: BitSet::new(),
@@ -129,7 +182,10 @@ impl<'a> Search<'a> {
                 false
             }
             ExprKind::CallMut(id, ..) if self.views.is_some() => self.call(*id, e),
-            ExprKind::Cell(id) => self.read_cell(*id),
+            ExprKind::Cell(id) if self.views.is_some() => {
+                self.read_cell(*id);
+                false
+            }
             ExprKind::Global(id) => {
                 if self.globals.insert(id.index()) {
                     self.expr(&self.program.globals[*id].value.expr);
@@ -155,24 +211,42 @@ impl<'a> Search<'a> {
         false
     }
 
-    /// Whether reading a cell could stop the program by itself. What it is computed from is looked at right away.
-    fn read_cell(&mut self, id: CellId) -> bool {
+    /// Looks at what a cell is computed from, if somebody has to compute it for whoever reads it.
+    fn read_cell(&mut self, id: CellId) {
         let Some((comp, has_value)) = self.views else {
-            return true;
+            return;
         };
-        let program = self.program;
-        match &program.comps[comp].cells[id].kind {
-            CellKind::Let(_) if has_value(id) => {}
-            CellKind::Computed(code) | CellKind::Let(code) => {
-                if self.cells.insert(id.index()) {
+        if has_value(id) || !self.cells.insert(id.index()) {
+            return;
+        }
+        let of = &self.program.comps[comp];
+        match &of.cells[id].kind {
+            CellKind::Computed(code) | CellKind::Let(code) => self.expr(&code.expr),
+            CellKind::Prop => {
+                let mut props = of.props.iter().filter(|prop| prop.cell == id);
+                if let Some(code) = props.find_map(|prop| prop.default.as_ref()) {
                     self.expr(&code.expr);
                 }
             }
-            // It can be computed there.
-            CellKind::Service(..) => return true,
+            CellKind::Service(service, index) => self.read_service(*service, *index),
             _ => {}
         }
-        false
+    }
+
+    /// The same for a cell of a service, in everything that could be provided for it.
+    fn read_service(&mut self, service: ServiceId, index: u32) {
+        if !self.services.insert((service, index)) {
+            return;
+        }
+        for (comp, of) in self.program.comps.iter_enumerated() {
+            let Some(own) = of.implements.as_ref().filter(|own| own.service == service) else {
+                continue;
+            };
+            let views = self.views.replace((comp, NOTHING));
+            let cells = std::mem::take(&mut self.cells);
+            self.read_cell(own.cells[index as usize]);
+            (self.views, self.cells) = (views, cells);
+        }
     }
 }
 

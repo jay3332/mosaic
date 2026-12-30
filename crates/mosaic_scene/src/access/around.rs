@@ -300,10 +300,10 @@ pub(super) fn focus(scene: &Scene, tree: &mut AccessTree) {
     // Who hears of keys pressed there.
     let mut at = Some(focused);
     let owner = loop {
-        let Some(ix) = at else { return };
+        let Some(ix) = at else { break None };
         let node = &scene.nodes[ix];
         if node.listens(EventId::Key) || is_list(tree.items[item].role) {
-            break ix;
+            break Some(ix);
         }
         at = match node.is_layer() {
             true => None,
@@ -326,15 +326,21 @@ pub(super) fn focus(scene: &Scene, tree: &mut AccessTree) {
 }
 
 /// Whether keys pressed at `focused`, which `owner` hears of, are likely to choose something in a list: it is `focused`
-/// itself, or in a layer that belongs to it, or there is little else in `owner` that they could be for.
-fn is_for(scene: &Scene, tree: &AccessTree, focused: u32, owner: u32, list: usize) -> bool {
+/// itself, or in a layer at its caret or one that belongs to `owner`, or there is little else in `owner` that they could be
+/// for.
+fn is_for(scene: &Scene, tree: &AccessTree, focused: u32, owner: Option<u32>, list: usize) -> bool {
     let Some(ix) = scene.nodes.find(tree.items[list].node) else {
         return false;
     };
+    let layer = scene.layer_of(ix);
+    if layer.and_then(|layer| scene.field_of_layer(layer)) == Some(focused) {
+        return true;
+    }
+    let Some(owner) = owner else { return false };
     if !scene.contains(owner, ix) {
         return false;
     }
-    if ix == focused || scene.layer_of(ix) != scene.layer_of(focused) {
+    if ix == focused || layer != scene.layer_of(focused) {
         return true;
     }
     let mut others = tree.items.iter().filter(|item| {

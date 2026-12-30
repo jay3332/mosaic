@@ -67,6 +67,7 @@ export component App {
 | `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)` | The pointer goes down, moves (pressed or not), goes up |
 | `wheel(w)` | The wheel or a trackpad moves over it |
 | `drop(items: List<DropItem>)` | Files or text are dropped on it. The type has to be there: `on drop(task: Task)` takes a view that carries a `Task` |
+| `paste(items)` | Ctrl+V or Command+V, while the focus is in it or nowhere: files, a picture, or text that isn't for a field |
 | `increment`, `decrement` | One step more or less is wanted, by an arrow key or a screen reader |
 | `focus`, `blur` | The keyboard comes to it or to something inside, or leaves |
 | `appear`, `disappear` | It is on the screen for the first time, or is taken away |
@@ -311,6 +312,28 @@ A button in a list has the same shortcut in each row. So if the row itself can h
 `IconButton` and `MenuItem` take a `command` too, and `CommandPalette` a list of them. The entries of a menu are only there while it is open. So give their commands to `commands` as well.
 
 A letter alone, such as `Shortcut.types("e")`, belongs in a row or a list that can have the focus. In `commands` around everything it runs wherever the focus is, and somebody who talks to the computer, or hits a key by mistake, does something without knowing it. For the whole window take `Shortcut("e")`, or let people turn the letters off.
+
+A text field keeps to itself what is selected in it. A program that works on that, as with a button for bold text, asks for it with `selection`:
+
+```mosaic
+export component Letter {
+  state text = "Dear Ana"
+  state selection = TextRange()
+
+  func bold() {
+    let more = "**${text.slice(selection.start, selection.end)}**"
+    text = "${text.slice(0, selection.start)}$more${text.slice(selection.end)}"
+    selection = selection.after(more)
+  }
+
+  Column(gap: space.md) {
+    TextArea(label: "Letter", value: bind text, selection: bind selection)
+    Button(command: Command("Bold", keys: Shortcut("b"), run: bold))
+  }
+}
+```
+
+The caret is then always where `selection` says, so a function that changes the text says where it goes: `selection.after(more)` is behind what was written. `Layer(anchor: .caret)` opens a list right there, and the focus stays in the field. [`mentions.mos`](../../examples/mentions.mos) names people that way, after an `@`.
 
 - `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 - A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.

@@ -35,6 +35,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("focus.clear", "mos_focus_clear", ACTS),
     ("http.hang_up", "mos_http_close", ACTS),
     ("http.is_there", "mos_http_is_there", SEES),
+    ("http.left", "mos_http_left", SEES),
     ("http.new_line", "mos_http_line", ACTS),
     ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
     ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
@@ -55,7 +56,17 @@ const NOW: &[(&str, &str, Fx)] = &[
 const LATER: &[(&str, &str, &str)] = &[
     ("cli.chunk", "mos_cli_chunk", "mos_str"),
     ("cli.screen", "mos_cli_screen", "bool"),
+    (
+        "clipboard.read_picture",
+        "mos_clipboard_read_picture",
+        "mos_bytes",
+    ),
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
+    (
+        "clipboard.write_picture",
+        "mos_clipboard_write_picture",
+        "bool",
+    ),
     ("clipboard.write_text", "mos_clipboard_write_text", "bool"),
     ("clock.frame", "mos_clock_frame", "double"),
     ("decode_picture", "mos_picture_decode", "mos_converted"),
