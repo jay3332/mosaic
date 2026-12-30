@@ -131,7 +131,7 @@ fn commands_for_what_is_missing() {
     assert_eq!(command("windows"), "sudo apt install gcc-mingw-w64-x86-64");
     assert_eq!(
         command("android"),
-        "sdkmanager \"build-tools;35.0.0\" \"platforms;android-35\" \"platform-tools\""
+        "sdkmanager \"build-tools;36.0.0\" \"platforms;android-36\" \"platform-tools\""
     );
     let text = doctor.text(Style::default());
     assert!(

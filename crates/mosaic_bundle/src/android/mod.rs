@@ -23,9 +23,10 @@ use std::path::Path;
 use std::process::Command;
 use xml::{Element, Proto, Value};
 
-/// The oldest version of Android on which the shell runs, and the newest for which it is made. Google Play wants a new one every year.
+/// The oldest version of Android on which the shell runs, and the newest for which it is made. Google Play wants a new one every year: 36 since
+/// August 31, 2026, so look again in August 2027. `tests/phones/android.sh` of the shell reads this number, and an emulator with it is in `shell.yml`.
 const OLDEST: u32 = 23;
-const NEWEST: u32 = 35;
+const NEWEST: u32 = 36;
 /// Newer phones have pages of this size, and older ones don't mind.
 const PAGE: u16 = 16384;
 
