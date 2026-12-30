@@ -19,7 +19,7 @@ Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, cra
 ## How it was tested
 
 - **The tests of the crates have not run yet**: `mosaic_scene`, `mosaic_tools`, `mosaic_mcp`, `mosaic_cli` and the page tests of `mosaic_js`. The runs 52691727903 (`653e22496`) and 52693585029 (`a9292e2b6`) only built the command. What is newer isn't built yet.
-- The programs of the new tests were tried by hand with the built command. The tests of the repaired examples pass.
+- The tests of the repaired examples pass, except for `mail`, which has none. The four repairs of false findings below are only seen in their old form so far: the built command still reports them.
 - All examples, the site and the previews were audited with the command from before and with that of `653e22496`, and I looked at every new finding, many of them in a picture. Left out are `ray_weekend`, which paints for a minute or more, `fluid`, and `uptime`, which didn't end within 100 s.
 - Four kinds were false and are repaired, each with a test: a text of nothing but spaces that is cut off, a background that is cut off while the letters are whole, letters without a color (the field of `CodeField`), and lists that got lower because the window kept its height.
 - Repaired in examples: `mail`, `pomodoro`, `sketch`, `chat`, `calendar` (the dialog), `player`, `conduit`, `puzzles`, `piano_roll` (the toolbar) and `sonner`. With text at 200 % on a phone, words or buttons were cut off, or lay on each other.
