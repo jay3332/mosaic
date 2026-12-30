@@ -38,11 +38,11 @@ const THREADS: usize = 8;
 const WAITING: usize = 8;
 
 /// So many steps the program may take while somebody goes through a window once, with Tab and then with the pointer. Most take a few thousand for each press of Tab, but some
-/// compute in every frame, and never end.
-const STEPS: u64 = if cfg!(test) { 2_000_000 } else { 20_000_000 };
+/// compute in every frame, and never end. No example that ends takes three million.
+const STEPS: u64 = if cfg!(test) { 2_000_000 } else { 10_000_000 };
 
-/// A drawing with `pixel` may take so many steps. That is less than a second.
-const PIXEL_STEPS: u64 = if cfg!(test) { 50_000 } else { 2_000_000 };
+/// A drawing with `pixel` may take so many steps. That is about half a second.
+const PIXEL_STEPS: u64 = if cfg!(test) { 50_000 } else { 1_000_000 };
 
 /// What was seen of a state with one thing around it.
 #[derive(Default)]
@@ -349,7 +349,8 @@ impl<'a> State<'a> {
         if !self.controls.iter().any(is_new) {
             return;
         }
-        if self.around.is_some() {
+        if self.around.is_some() && self.is_endless {
+            // It was stopped on the way.
             self.stage = None;
         }
         let Ok(stage) = self.stage_with(around) else {
