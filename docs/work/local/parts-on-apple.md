@@ -1,7 +1,7 @@
 # Answers in parts on macOS and iOS
 
-Status: working
-Updated: 2026-12-30 07:05 UTC
+Status: ready
+Updated: 2026-12-30 21:07 UTC
 Paths: crates/mosaic_rt/src/services/http/{flow,apple}.rs, std/core/services.mos, docs/design/cores.md
 
 From `local/six-together`. `mosaic_rt` ran on macOS for the first time since [http-parts.md](http-parts.md) (Try 52697827535), and five tests of `flow.rs` failed for two reasons.
@@ -28,9 +28,7 @@ What the system has handed over stays in memory until the program has taken it. 
 
 ## How it was tested
 
-Nothing was compiled. `rustfmt`, chapter 11 of the guide and the tutorials passed.
-
-To run: `mosaic_rt` on macOS, and once on Linux and Windows, because `flow.rs` is the same for all.
+[Run 52777046516](https://github.com/jay3332/mosaic/actions/runs/52777046516) ran `mosaic_rt` on macOS for `local/video` 27ff85cfd: all tests of `flow.rs` pass there, `a_short_answer_without_a_type`, `more_at_once_than_there_is_room` and `parts_come_before_the_end` among them. The files of `services/http` have not changed since. On Linux they pass in run 52804656702. On an iPhone itself nothing was tried.
 
 ## Questions
 
