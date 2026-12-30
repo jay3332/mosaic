@@ -632,6 +632,12 @@ component Other { Box(pad: Insets(8px, 16px), radius: Corners(8px)) { "a" } }
 >>   note: there are `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 2:55 `` -> `raw `
 
+## a distance in brackets with a member behind them
+struct Edge { é: (px, px) }
+component Card { property around: Insets; "a" }
+component Page { state edge = Edge(é: (space.md, space.md)); Card(around: (edge).é) }
+>> type.mismatch 3:75 `(edge).é`: this is a `(px, px)`, and an `Insets` is expected
+
 ## the pointer comes and leaves
 component Page { state is_on = false; Box(on hover(h) => is_on = h) { Text("a", color: if is_on { color.accent } else { color.text }) } }
 component Other { Box(on enter => print("a"), on leave => print("b")) { "a" } }

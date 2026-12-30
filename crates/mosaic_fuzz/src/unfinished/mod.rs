@@ -197,7 +197,7 @@ fn end_of_part(pieces: &[&str], start: usize, ends: &[&str]) -> usize {
 type Change = fn(&[&str], &mut Rng) -> Option<String>;
 
 /// What can be missing, and how often it is chosen.
-const WAYS: [(&str, u32, Change); 11] = [
+const WAYS: [(&str, u32, Change); 12] = [
     ("a line is missing", 4, |pieces, rng| {
         let text = pieces.concat();
         let lines: Vec<&str> = text.split_inclusive('\n').collect();
@@ -270,6 +270,15 @@ const WAYS: [(&str, u32, Change); 11] = [
         let mut pieces = pieces.to_vec();
         pieces[at] = pieces[other];
         Some(pieces.concat())
+    }),
+    // A place that is counted wrongly can be inside of such a letter.
+    ("a word has another letter everywhere", 2, |pieces, rng| {
+        let word = pieces[one(pieces, rng, is_word)?];
+        let changed = |piece: &&str| match *piece == word {
+            true => format!("{word}é"),
+            false => (*piece).to_string(),
+        };
+        Some(pieces.iter().map(changed).collect())
     }),
     ("a sign is another one", 2, |pieces, rng| {
         const SIGNS: [&str; 14] = [

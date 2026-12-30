@@ -1,7 +1,7 @@
 # Whatever somebody types, an answer
 
 Status: working
-Updated: 2026-12-30 08:32 UTC
+Updated: 2026-12-30 09:16 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_check/src/body/looks.rs
 
 `mosaic check`, `fmt`, `fix` and the server for editors must answer for every unfinished program, soon, and never crash.
@@ -24,8 +24,9 @@ Takes the programs of the repository, leaves something out, repeats it or swaps 
 | Where | What | State |
 | --- | --- | --- |
 | `themes/shown.rs` | A `draw` without `paint`, or a `layout` without `arrange`, beside a theme that is named | Repaired in `table-pages`, with a case |
-| `body/looks.rs` | Found by reading: a value in brackets that goes on behind them could be cut inside of a letter | Repaired, no program for it yet |
+| `body/looks.rs` | A pair in brackets with a member behind them that ends in `é`, where an `Insets` is expected: `Card(around: (edge).é)` | Repaired, with a case in `habits.txt` |
 
 ## Not confirmed
 
-Nothing here is compiled yet. The programs so far were tried with scripts and the command of fa612098e.
+- *Tool* 52714477546 has built 760430c26, and `hunt unfinished` works. No test of this branch has run yet.
+- What came after it isn't compiled: the case in `habits.txt`, and the way of damage that gives a word another letter everywhere.
