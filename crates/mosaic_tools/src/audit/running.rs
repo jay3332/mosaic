@@ -111,9 +111,9 @@ impl Around {
         !(self.surroundings.dark || self.is_only_about_room())
     }
 
-    /// Whether what is found with this one is said before the way with Tab in the one before: only colors are different, or text in a window
-    /// that is narrow already.
-    fn follows(&self, before: &Self) -> bool {
+    /// Whether the end of a test goes on from the one before to this one, and what is found with it is said before the way with Tab in that
+    /// one: only colors are different, or text in a window that is narrow already.
+    pub fn follows(&self, before: &Self) -> bool {
         self.surroundings.dark || self.is_narrow && self.has_large_text && before.is_narrow
     }
 }

@@ -7,7 +7,6 @@ use mosaic_interp::tools::{Action, Target};
 use mosaic_paint::Pixmap;
 
 use super::*;
-use crate::stage::Surroundings;
 use crate::testing::TestFolder;
 use crate::workspace::Workspace;
 

@@ -1035,6 +1035,42 @@ test \"shows words\" {
     );
 }
 
+/// Whoever makes text larger does it in a window that is there already. This one only measures itself when it gets another width.
+#[test]
+fn text_gets_larger_in_a_window_that_is_there() {
+    let main = "app Tried { window Main { Text(\"The start\") } }
+component Page {
+  state width = 0px
+  state high = 0px
+  Column(width: .fill, pad: 20px, align: .start, on resize(size) {
+    if size.width != width {
+      width = size.width
+      high = font.body.line
+    }
+  }) {
+    Box(width: 200px, height: high, clip: true) { Text(\"Many words\") }
+  }
+}
+test \"shows words\" {
+  let page = render Page() at (500px, 400px)
+  expect page.has(.text, \"Many words\")
+}
+";
+    let workspace = open(main);
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(audit.not_tried, Vec::<String>::new());
+    let row = audit
+        .rows
+        .iter()
+        .find(|row| row.criterion.number == "1.4.4");
+    let found = row.unwrap().findings.iter();
+    let seen: Vec<String> = found.flat_map(|finding| finding.seen.clone()).collect();
+    assert_eq!(
+        seen,
+        ["the test \"shows words\", 320 px wide, text at 200%"]
+    );
+}
+
 /// The row has another color under the pointer, and the edge of the box is gone then. In the row that is chosen it is gone without it.
 #[test]
 fn controls_can_be_seen_under_the_pointer() {

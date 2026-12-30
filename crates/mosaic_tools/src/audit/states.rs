@@ -2,8 +2,8 @@
 //! [`running`](super::running).
 //!
 //! It may take long until a program is in a state, such as the end of a test. So it goes there once, and looks at the same state with one
-//! thing around it after the other. In between it goes back, and compares what the program has and shows with what it had at first. Only if
-//! that isn't the same any more, it starts again.
+//! thing around it after the other. In between it goes back to the window that the test had, and compares what the program has and shows with
+//! what it had at first. Only if that isn't the same any more, it starts again.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,14 +14,16 @@ use mosaic_base::Span;
 use mosaic_base::progress::Step;
 use mosaic_interp::Code;
 use mosaic_interp::tools::Snapshot;
-use mosaic_scene::{FocusPast, NodeId, Point, PointerAction, Problem, ProblemKind, Scene};
+use mosaic_scene::{
+    FocusPast, Input, NodeId, Point, PointerAction, Problem, ProblemKind, Scene, Size,
+};
 
 use super::appearing::{self, Tried};
 use super::running::{Around, Seen, all_around, is_lost, name, place};
 use super::views::inside;
 use super::{fields, pointed, sideways, spacing, walk};
 use crate::answer::Failure;
-use crate::stage::{Play, Ready, Stage, Subject};
+use crate::stage::{Play, Ready, Stage, Subject, Surroundings};
 
 #[cfg(test)]
 mod tests;
@@ -35,7 +37,7 @@ const THREADS: usize = 8;
 /// So many states each thread keeps until it is their turn.
 const WAITING: usize = 8;
 
-/// So many steps the program may take while somebody goes through a window once. Most take a few thousand for each press of Tab, but some
+/// So many steps the program may take while somebody goes through a window once, with Tab and then with the pointer. Most take a few thousand for each press of Tab, but some
 /// compute in every frame, and never end.
 const STEPS: u64 = if cfg!(test) { 2_000_000 } else { 20_000_000 };
 
@@ -229,10 +231,12 @@ struct State<'a> {
     all_around: Vec<Around>,
     /// The program in this state.
     stage: Option<Stage>,
-    /// What it had and showed with the first of all that is around it.
+    /// What it had and showed at the end of its test, before anything was around it.
     first: Option<Shown>,
-    /// Nothing has happened since then.
-    is_untouched: bool,
+    /// What is around it, if it was only looked at with that.
+    seen_with: Option<usize>,
+    /// It never stops computing, so one more way through it is enough.
+    is_endless: bool,
     /// The controls in it whose edges are worth a look.
     controls: Vec<pointed::Kind>,
 }
@@ -262,7 +266,8 @@ impl<'a> State<'a> {
             all_around,
             stage: None,
             first: None,
-            is_untouched: false,
+            seen_with: None,
+            is_endless: false,
             controls: Vec::new(),
         }
     }
@@ -361,7 +366,7 @@ impl<'a> State<'a> {
                 pointed::look(stage, &new, &mut look.on_the_way);
             });
         }
-        self.is_untouched = false;
+        self.seen_with = None;
     }
 
     /// Looks at all windows without doing anything.
@@ -426,6 +431,10 @@ impl<'a> State<'a> {
         mut common: Option<&mut Option<Common>>,
     ) {
         let is_plain = self.all_around[around].is_plain();
+        if self.is_endless && !is_plain {
+            look.is_cut = true;
+            return;
+        }
         let (line, number) = (self.line, self.number);
         let Ok(stage) = self.stage_with(around) else {
             return;
@@ -435,21 +444,20 @@ impl<'a> State<'a> {
         }
         for window in stage.windows() {
             stage.session().use_window(window);
-            let stops = within_steps(stage, |stage| {
-                walk::walk(stage, is_plain, &mut look.on_the_way)
-            });
-            if let Some(stops) = stops
-                && let Some(common) = &mut common
-            {
-                let tried = &mut common.get_or_insert_with(|| line.wait(number)).tried;
-                within_steps(stage, |stage| {
+            within_steps(stage, |stage| {
+                let stops = walk::walk(stage, is_plain, &mut look.on_the_way);
+                if let Some(stops) = stops
+                    && let Some(common) = &mut common
+                {
+                    let tried = &mut common.get_or_insert_with(|| line.wait(number)).tried;
                     appearing::look(stage, &stops, tried, &mut look.on_the_way);
-                });
-            }
+                }
+            });
         }
         let stopped = stage.session().stopped();
         look.is_cut = stopped.is_some_and(|trap| trap.code() == Code::Interrupted);
-        self.is_untouched = false;
+        self.is_endless |= look.is_cut;
+        self.seen_with = None;
     }
 
     /// The program in its state with something around it.
@@ -462,41 +470,48 @@ impl<'a> State<'a> {
             };
             return Ok(self.stage.insert(stage));
         }
-        let surroundings = &self.all_around[around].surroundings;
-        let mut next = self.ready.show(&self.play, self.at, surroundings);
+        // Somebody makes text larger in a window that is there already, and a program may not see that.
+        let before = (around.checked_sub(1))
+            .filter(|before| self.all_around[around].follows(&self.all_around[*before]));
+        let is_there = self.stage.is_some() && before.is_some() && before == self.seen_with;
         let kept = match self.stage.take() {
-            Some(stage) if self.is_untouched => Some(stage),
+            Some(stage) if is_there => Some(stage),
             Some(stage) => self.back(stage),
             None => None,
         };
-        let is_first = self.first.is_none();
-        let stage = match kept {
-            Some(mut stage) => {
-                stage.go_on_in(next)?;
-                stage
-            }
-            None => {
-                next.passes = !is_first;
-                Stage::of(next)?
-            }
+        let mut stage = match kept {
+            Some(stage) => stage,
+            None => self.end()?,
         };
-        let stage = self.stage.insert(stage);
-        if is_first {
-            self.first = Some(Shown::of(stage));
+        for around in before.filter(|_| !is_there).into_iter().chain([around]) {
+            stage.go_on_in(self.play_in(&self.all_around[around].surroundings))?;
         }
-        self.is_untouched = is_first;
+        self.seen_with = Some(around);
+        Ok(self.stage.insert(stage))
+    }
+
+    fn play_in(&self, surroundings: &Surroundings) -> Play {
+        self.ready.show(&self.play, self.at, surroundings)
+    }
+
+    /// Runs the test.
+    fn end(&mut self) -> Result<Stage, Failure> {
+        let mut play = self.play_in(&Surroundings::default());
+        play.passes = self.first.is_some();
+        let mut stage = Stage::of(play)?;
+        self.first.get_or_insert_with(|| Shown::of(&mut stage));
         Ok(stage)
     }
 
-    /// Goes back to the state, if everything is still as it was.
+    /// Goes back to the end of the test, if everything is still as it was.
     fn back(&self, mut stage: Stage) -> Option<Stage> {
         let first = self.first.as_ref()?;
         if stage.session().stopped().is_some() != first.has_stopped {
             return None;
         }
-        let surroundings = &self.all_around[0].surroundings;
-        let play = self.ready.show(&self.play, self.at, surroundings);
-        stage.go_on_in(play).ok()?;
+        stage
+            .go_on_in(self.play_in(&Surroundings::default()))
+            .ok()?;
         first.put_back(&mut stage);
         (Shown::of(&mut stage) == *first).then_some(stage)
     }
@@ -513,6 +528,7 @@ struct Shown {
 #[derive(PartialEq)]
 struct OneWindow {
     number: u32,
+    size: Size,
     /// All of its views.
     views: String,
     /// The place of the view that has the focus among them.
@@ -536,6 +552,7 @@ impl Shown {
             let all = inside(scene, scene.root(), &[]);
             windows.push(OneWindow {
                 number,
+                size: scene.window_size(),
                 views: scene.dump(scene.root()),
                 focus: all.iter().position(|node| Some(*node) == focused),
                 past: scene.focus_past(),
@@ -551,7 +568,7 @@ impl Shown {
         }
     }
 
-    /// Puts the focus, what is scrolled and the pointer where they were. The rest is up to the program.
+    /// Gives the windows their size, and puts the focus, what is scrolled and the pointer where they were. The rest is up to the program.
     fn put_back(&self, stage: &mut Stage) {
         if self.has_stopped {
             return;
@@ -563,6 +580,14 @@ impl Shown {
                 continue;
             }
             session.use_window(window.number);
+            let resize = || Input::Resize {
+                size: window.size,
+                scale: 1.0,
+                insets: [0.0; 4],
+            };
+            if session.scene().window_size() != window.size {
+                session.input(resize());
+            }
             let scene = session.scene();
             let all = inside(scene, scene.root(), &[]);
             let focus = window.focus.and_then(|at| all.get(at).copied());
@@ -579,8 +604,7 @@ impl Shown {
             }
             if is_moved {
                 // The program hears of it with the next input.
-                let size = scene.window_size();
-                session.resize(size);
+                session.input(resize());
             }
             if session.scene().pointer() != window.pointer {
                 let action = match window.pointer {
