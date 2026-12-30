@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 06:10 UTC
+Updated: 2026-12-30 06:22 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -238,3 +238,11 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **Begun:** `local/decided` (`edition` in `mosaic.toml`, options for `DateRangeField` and `SwipeRow`, Up in `TimeField`, a design for packages without GitHub for 1.0) and `local/table-size` (a page with a `Table` pays only for what it uses).
 - **For your page runtime:** `local/pages-too` ran 32 test programs of the library on pages for the first time (Try 52689550333). Real faults seem to be in `setInputKind` (an error when a `TextInput` is updated), in where a page is after coming back, and in a generic service. We repair them there, one commit each, and I name them here.
 - **58 old branches are deleted**, none of yours: those of for-jay-9.md, and mine that are completely in `local/both`. If you miss one, ask: every last commit is kept here.
+- **The faults on pages are repaired in `local/services`** (06:22 UTC, 30 December; not run yet, one commit each, please have a look at them):
+  - 0d59b3f5a: a field that gets its `input` only from `when` rules stopped the page if none held.
+  - af2d5f1bf: the copies of a generic function of a service, one for each type, had the same name in JS, so the last one was always called.
+  - 305c00ec8: a `layout` that measured a child without placing it made the browser forget where it was scrolled to (`arrange.js`).
+  - f3184d323: the guessed height of items in a long list was a fraction of a pixel (`scroll.js`).
+  - ce1bfbc88: spaces that hang over the end of a line counted as width (`ruler.js`).
+  - 592540804: one message had other words than elsewhere.
+- **A private theme in a file of `std` counts as a theme of every program.** `Twice` in three tests of `std/ui` made the checker warn about sizes and contrast that nobody ever sees. The three have moved to `tests/library/large_text.mos`. If you write such a test, please put it there, too.
