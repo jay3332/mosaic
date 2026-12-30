@@ -228,9 +228,9 @@ export const placeLayer = el => {
   el.toggleAttribute('data-flipped', flipped);
 };
 
-// `hover_only`: a block that is there only while the pointer rests on what it is attached to, or that has the keyboard focus.
-/** `_kept`: whether the pointer is on the hint. */
-export const hints = { _on: null, _stop: undefined, _kept: false };
+// `hover_only`: a block that is there only while the pointer rests on what it is attached to, or while that has the focus because somebody has brought it there.
+/** `_kept`: whether the pointer is on the hint. `_left`: what had the focus when the window lost the keyboard. */
+export const hints = { _on: null, _stop: undefined, _kept: false, _left: undefined };
 /** `make` makes the layer, the last child of `anchor`. Gives the place, for updates with `choose(r, r._v, d)`. */
 export const hint = (up, anchor, make) => anchor._hint = spot(up, undefined, anchor, [make]);
 /** The same for the outermost view of a block, whose parent is known when the block is in the page. `at` is a node that stays in its place. */
@@ -252,7 +252,7 @@ export const isOnHint = e => {
 };
 /** For `keydown`, before anything else hears of it: Escape closes the hint alone. */
 export const onHintKey = e => {
-  if (e.key !== 'Escape' || e.isComposing || hints._on?._hint._v !== 0) return;
+  if (e.key !== 'Escape' || e.isComposing || hints._on?._hint._v !== 0 || !isHere(hints._on)) return;
   e.preventDefault(), e.stopImmediatePropagation(), onHint(e);
 };
 /** For `pointerover`, `pointerout`, `focusin`, `focusout` and `pointerdown` on the document, and `pointermove` once the pointer was on a hint. */
@@ -262,8 +262,11 @@ export const onHint = e => {
   if (moves && !hints._kept) return;
   hints._kept = points && isOnHint(e);
   if (hints._kept) return on('pointermove', onHint);
-  const inside = points || type === 'focusin' && e.target.matches(':focus-visible'),
+  // In a turn it is the program that moves the focus, or a layer that comes or goes. And nobody has moved it when the window gets the keyboard back.
+  const inside = points || type === 'focusin' && !now._busy && e.target !== hints._left && e.target.matches(':focus-visible'),
     node = inside ? nearest(e.target, n => n._hint) : type === 'pointerout' && e.relatedTarget ? hints._on : null;
+  if (type === 'focusin') hints._left = undefined;
+  if (type === 'focusout' && document.activeElement === e.target) hints._left = e.target;
   if (node === hints._on) return;
   hints._stop?.();
   const old = hints._on;

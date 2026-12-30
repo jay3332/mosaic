@@ -611,6 +611,8 @@ n0._motion = settle;                               // animate
 - The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, visit)` with its function `visit`, which may refuse; the first value of `history` is `visited()`. An empty `history` stands for `/`. Only the router of the standard library follows the browser, and only in an app. One that the program has written itself hears of links.
 - `route` blocks: `const [which, values] = route(['/', '/notes/:id', '/files/*rest'], place) || []`, then `choose(r, which ?? 9, d, values)`. The generator sorts the patterns as the specification says. Values that are the same text aren't new: compare them.
 
+- What a browser opens with an installed page: `hearLaunches(['web+todo'], go, take)` before `run`, only for a program with an icon and with `schemes` or `file_types`. `go(o, place)` and `take(o, paths)` tell the service `arrivals`, or the router. `manifest.json` has browsers load `./#opened=…` for an address. A page that is there gets it from `launchQueue`, as it gets files. Every address goes through `placeOfAddress`, whose rule is `Address::of_program` in `mosaic_abi`. A program with this has its script on all of its pages.
+
 ## 15. Platform services
 
 | Mosaic | Runtime |

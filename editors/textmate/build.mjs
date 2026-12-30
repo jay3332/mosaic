@@ -89,6 +89,14 @@ const brackets = {
 };
 
 /** Named parts of the grammar. */
+/** `= 4px` behind the type of a parameter, or of a field of a case. */
+const DEFAULT = {
+  begin: '=',
+  beginCaptures: { 0: { name: 'keyword.operator.assignment.mosaic' } },
+  end: '(?=[,)])',
+  patterns: include('$self'),
+};
+
 const repository = {
   ...brackets,
 
@@ -236,14 +244,18 @@ const repository = {
       begin: re`(?:\b(out|keep|mutating)[ \t]+)?(${NAME})\s*(:)`,
       beginCaptures: captures('storage.modifier.out', 'variable.parameter', 'punctuation.separator.type'),
       end: re`(?=[=,)]|$)`,
-      patterns: include('#types'),
+      patterns: [
+        {
+          // `out all: List<int> count: size`
+          begin: re`\b(count|free)(:)`,
+          beginCaptures: captures('keyword.other.memory', 'punctuation.separator'),
+          end: re`(?=[,)]|\b(?:count|free):|$)`,
+          patterns: include('$self'),
+        },
+        ...include('#types'),
+      ],
     },
-    {
-      begin: '=',
-      beginCaptures: { 0: { name: 'keyword.operator.assignment.mosaic' } },
-      end: '(?=[,)])',
-      patterns: include('$self'),
-    },
+    DEFAULT,
     ...words([NAME, 'variable.parameter'], [',', 'punctuation.separator']),
   ], 'meta.parameters'),
 
@@ -317,6 +329,7 @@ const repository = {
                     match: re`(${LOWER})\s*(:)`,
                     captures: captures('variable.parameter', 'punctuation.separator.type'),
                   },
+                  DEFAULT,
                   ...include('#types'),
                 ]),
               ],
@@ -429,7 +442,7 @@ const repository = {
   returns: {
     begin: '->',
     beginCaptures: { 0: { name: 'keyword.operator.arrow.mosaic' } },
-    end: re`(?=[={]|\bneeds\b|//|$)`,
+    end: re`(?=[={]|\b(?:needs\b|(?:count|free):)|//|$)`,
     patterns: include('#types'),
   },
   /** `: Light` */
@@ -547,6 +560,13 @@ const repository = {
         end: re`\}`,
         endCaptures: { 0: { name: 'punctuation.section.block.end.mosaic' } },
         patterns: include('#comments', '#argument', '$self'),
+      },
+      {
+        // `-> Bytes count: size free: "pack_free"`, but not `private count: int`
+        match: re`(?<=[\w?>)\]"] )(?<!private )(?:(count)(:)(?=[ \t]+[\p{L}\d(\-])|(free)(:)(?=[ \t]+"))`,
+        captures: captures(
+          'keyword.other.memory', 'punctuation.separator', 'keyword.other.memory', 'punctuation.separator',
+        ),
       },
       { include: '#use' },
       {

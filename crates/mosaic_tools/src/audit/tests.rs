@@ -479,6 +479,48 @@ component Main {{
 }
 
 /// What `mosaic audit` advises for an app that shows this.
+/// The test has its own window and usual text until its end, so it passes. What it leaves is looked at with everything around it.
+#[test]
+fn a_test_runs_as_it_always_does() {
+    let main = "app Tried { window Main { Text(\"The start\") } }
+component Rows {
+  state is_open = false
+  Column(pad: 20px, gap: 20px, align: .start) {
+    Button(on click => is_open = true) { if font.body.size > 20px { \"More, and larger\" } else { \"More\" } }
+    if is_open {
+      Row(height: 30px, clip: true) { Text(\"High enough\") }
+      Text(\"Faint\", opacity: 40%)
+    }
+  }
+}
+test \"opens\" {
+  let view = render Rows() at (400px, 300px)
+  view.find(.button, \"More\").click()
+  expect view.has(.text, \"Faint\")
+}
+";
+    let workspace = open(main);
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(audit.not_tried, Vec::<String>::new());
+    assert_eq!(audit.states, 2);
+    let seen = |number: &str| -> Vec<String> {
+        let row = audit.rows.iter().find(|row| row.criterion.number == number);
+        let found = row.unwrap().findings.iter();
+        found.flat_map(|finding| finding.seen.clone()).collect()
+    };
+    let faint = seen("1.4.3");
+    assert!(
+        faint.contains(&"the test \"opens\", 1280 px wide".to_owned()),
+        "{faint:?}"
+    );
+    assert!(
+        faint.contains(&"the test \"opens\", 1280 px wide, dark".to_owned()),
+        "{faint:?}"
+    );
+    let cut = seen("1.4.4");
+    assert_eq!(cut[0], "the test \"opens\", 1280 px wide, text at 200%");
+}
+
 fn advice(views: &str) -> Vec<String> {
     let main =
         format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");

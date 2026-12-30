@@ -717,6 +717,10 @@ impl<'a> Browser<'a> {
             }
             "lookAround" => self.look_around(),
             "lookOut" => self.look_out(),
+            "hearLaunches" => {
+                self.waits_for("what the browser opens");
+                Ok(V::Undefined)
+            }
             "clearTimeout" | "clearInterval" | "cancelAnimationFrame" => Ok(V::Undefined),
             "encodeURIComponent" => {
                 let text = self.text(args.first().unwrap_or(&V::Undefined))?;

@@ -1,8 +1,14 @@
 # The joined state, with threads and the command line
 
-Status: working
-Updated: 2026-12-30 06:18 UTC
+Status: stopped
+Updated: 2026-12-30 06:48 UTC
 Paths: conflicts only
+
+## Where it stopped, 2026-12-30 06:48 UTC
+
+`local/joined` itself wasn't moved. `local/menus` has all of it and is the newest common state.
+
+Whoever goes on: read [the handover](https://github.com/jay3332/mosaic/blob/local/menus/docs/work/local/handover.md) first.
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
 
@@ -17,6 +23,10 @@ The owner asked on 30 December how a program can use the menu bar of macOS and h
 | `local/settings-window` | A window of an `app` that opens when it is asked for, and *Settings…* with ⌘, on macOS |
 
 **Taken in since the last time:** scenes in native programs (`local/scenes`, `MOS_INTERFACE` 47). A program with a scene gets the feature `space` of `mosaic_rt`.
+
+## For the ninth machine: the eighth has stopped
+
+Everything that was reserved for the eighth machine is free: `sound`, `settings-window`, `video`, `scene-lines`, `menus`, `quick-library`. [handover.md](handover.md) says where each of them is and what comes first.
 
 ## For the ninth machine, 06:18 UTC, 30 December
 

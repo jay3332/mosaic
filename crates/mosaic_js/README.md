@@ -22,7 +22,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `src/small/` | Makes release scripts smaller, see below |
 | `src/css/` | Styles and the style sheet |
 | `src/first/` | Runs the script to get the first screen as HTML, see below |
-| `src/site/` | The pages of an app (`pages`), what is in their heads (`head`), `404.html`, `sitemap.xml` and `robots.txt` (`files`), links that lead nowhere (`links`) |
+| `src/site/` | The pages of an app (`pages`), what is in their heads (`head`), `404.html`, `sitemap.xml` and `robots.txt` (`files`), links that lead nowhere (`links`), what browsers open with an installed page (`launch`) |
 | `src/explain.rs` | `explain`: what each use of the runtime adds to a script. It leaves the parts and functions of one out and looks how much smaller the script is |
 | `runtime/` | The runtime itself, with its own tests and hand-written examples |
 | `runtime/dom/` | A small DOM for Node, in which test blocks run without a browser, see below |

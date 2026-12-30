@@ -316,6 +316,33 @@ test('hover_only', async () => {
   await input('press', 'Escape'), await until(() => heard.length), await input('move', 700, 500);
   await input('press', 'Tab'), await until(() => m.layers.length), same(document.activeElement.id, 'a'), a.blur(), await until(() => !m.layers.length);
 });
+test('hover_only: only for a focus that somebody moves', async () => {
+  listen();
+  ['pointerover', 'pointerout', 'focusin', 'focusout', 'pointerdown'].forEach(t => m.on(t, m.onHint));
+  await input('move', 700, 500);
+  let o, open = false;
+  const tip = (o, n, name) => m.hint(o, n, c => { c._n = m.template(`<div popover=manual class=L id=${name}>tip</div>`)(), m.openLayer(c, c._n, { _anchor: 7, _gap: 4 }) });
+  const stage = page('<div><button id=opener>open</button><button id=other>other</button><!></div>', p => {
+    o = p, tip(o, o._n.firstChild, 'first');
+    const r = m.spot(o, o._n.lastChild, undefined, [b => {
+      const n = b._n = m.template('<dialog class=L id=dialog><button id=cross>x</button><button id=more>more</button></dialog>')();
+      tip(b, n.firstChild, 'second'), m.openModal(b, n, { _anchor: 0, _gap: 0, _dismiss: () => { log.push('dialog'), open = false, mark(o, 1) } });
+    }]);
+    (o._u = d => m.choose(r, open ? 0 : 1, d))(-1);
+  }), find = name => stage.querySelector('#' + name), here = () => [document.activeElement.id, ...m.layers.map(el => el.id)];
+  const escape = async () => { await input('press', 'Escape'), await pause(50); return [taken(), here()] };
+  find('opener')._click = () => { open = true, mark(o, 1) };
+  await input('press', 'Tab'), await until(() => m.layers.length), same(here(), ['opener', 'first']);
+  // A dialog that begins at its cross, and the way back.
+  await input('press', 'Enter'), await pause(50), same([here(), find('cross').matches(':focus-visible')], [['cross', 'dialog'], true]);
+  same(await escape(), [['dialog'], ['opener']]);
+  await input('press', 'Enter'), await input('press', 'Tab'), await pause(50), same(here(), ['more', 'dialog']);
+  await input('press', 'Tab'), await until(() => m.layers.length === 2), same(here(), ['cross', 'dialog', 'second']);
+  same(await escape(), [[], ['cross', 'dialog']]), same(await escape(), [['dialog'], ['opener']]);
+  // The program.
+  turn(() => m.focusOn(find('other'))), await pause(50), same(here(), ['other']), turn(() => m.focusOn(find('opener'))), await pause(50), same(here(), ['opener']);
+  find('opener').blur();
+});
 
 /** A text field whose program changes what is typed with `take`. */
 const field = (take = v => v, html = '<input id=f>', more) => {

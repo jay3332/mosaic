@@ -46,6 +46,8 @@ The first build for a system compiles that part, which takes one to two minutes,
 
 A page whose `app` has an `icon` can also be installed: on phones from the browser's menu, on computers from its address bar. It then has its own window and stands among the other apps. The icon has to be an SVG, or a square PNG at least 192 pixels wide.
 
+An installed page also opens what the `app` names in `schemes` and `file_types`, as [chapter 12](12-screens.md#opened-from-outside) shows, without a line more. Chrome and Edge do this on computers, and ask the person first. Others don't yet, so have another way too, such as a button that opens a file. `mosaic build` tells you if a scheme has another name in browsers, or none.
+
 If something is missing on your computer for a system, you read what it is and how to get it. `mosaic doctor` says it for all of them at once.
 
 ## The same everywhere?

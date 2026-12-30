@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mosaic_base::json::Json;
 use mosaic_ir::stacks::PileId;
-use mosaic_ir::{CellId, CompId, Program, TyId};
+use mosaic_ir::{CellId, CompId, Program, TokenId, TyId};
 use mosaic_paint::{Pixmap, Renderer, png};
 use mosaic_scene::{Called, Checks, Host, Input, Line, NodeId, Problem, Scene, Size};
 
@@ -398,6 +398,19 @@ impl Session {
         self.note(|| Step::Look(look));
         self.runtime.set_look(look);
         let _ = self.runtime.settle_now();
+    }
+
+    /// Gives tokens other values while the program runs, as [`Setup::tokens`] does it from the start, in place of those that were given before.
+    /// A recording doesn't know of it.
+    ///
+    /// # Errors
+    /// When there is no such token, or the value isn't one for it.
+    pub fn set_tokens(&mut self, given: Vec<(String, Data)>) -> Result<(), Wrong> {
+        let tokens = tokens(&mut self.runtime, &self.program, &given)?;
+        self.setup.tokens = given;
+        self.runtime.set_tokens(tokens);
+        let _ = self.runtime.settle_now();
+        Ok(())
     }
 
     /// Has the person go to another time zone.
@@ -871,27 +884,14 @@ fn component(program: &Program, name: &str) -> Result<CompId, Wrong> {
 }
 
 /// Gives a runtime what is around its program.
-fn surround(runtime: &mut Runtime, program: &Program, setup: &Setup) -> Result<(), Wrong> {
-    let theme = match &setup.theme {
-        None => None,
-        Some(name) => {
-            let mut themes = program.themes.iter_enumerated();
-            let found = themes.find(|(_, theme)| theme.name.as_str() == name);
-            let Some((id, _)) = found else {
-                let names: Vec<_> = program.themes.iter().map(|t| t.name.as_str()).collect();
-                return Err(Wrong(format!(
-                    "there is no theme `{name}`. There are: {}",
-                    names.join(", ")
-                )));
-            };
-            Some(Theme {
-                id,
-                dark: setup.look.dark.then_some(true),
-            })
-        }
-    };
+/// The values that somebody gives tokens, by their names or the start of them.
+fn tokens(
+    runtime: &mut Runtime,
+    program: &Program,
+    given: &[(String, Data)],
+) -> Result<Vec<(TokenId, Value)>, Wrong> {
     let mut tokens = Vec::new();
-    for (name, value) in &setup.tokens {
+    for (name, value) in given {
         let is_it = |token: &str| {
             token
                 .strip_prefix(name.as_str())
@@ -913,6 +913,29 @@ fn surround(runtime: &mut Runtime, program: &Program, setup: &Setup) -> Result<(
             tokens.push((id, value));
         }
     }
+    Ok(tokens)
+}
+
+fn surround(runtime: &mut Runtime, program: &Program, setup: &Setup) -> Result<(), Wrong> {
+    let theme = match &setup.theme {
+        None => None,
+        Some(name) => {
+            let mut themes = program.themes.iter_enumerated();
+            let found = themes.find(|(_, theme)| theme.name.as_str() == name);
+            let Some((id, _)) = found else {
+                let names: Vec<_> = program.themes.iter().map(|t| t.name.as_str()).collect();
+                return Err(Wrong(format!(
+                    "there is no theme `{name}`. There are: {}",
+                    names.join(", ")
+                )));
+            };
+            Some(Theme {
+                id,
+                dark: setup.look.dark.then_some(true),
+            })
+        }
+    };
+    let tokens = tokens(runtime, program, &setup.tokens)?;
     for (service, implementation) in &setup.services {
         let found = program
             .services

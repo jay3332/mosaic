@@ -80,6 +80,17 @@ func pick(on: int) -> bool {
   //                                                            ^ constructor
 }
 
+extern c "a.h" {
+  func column_blob(row: Row, out problem: string? free: "free") -> Bytes? count: size(row) free: "pack_free"
+//                                                ^ keyword
+//                                                                        ^ keyword
+//                                                                               ^ function.call
+//                                                                                         ^ keyword
+  func free(count: int) -> int count: count
+//          ^ variable.parameter
+//                             ^ keyword
+}
+
 extern js "phase.js" { struct Phase { private Night: int } }
 //                                    ^ keyword.modifier
 //                                            ^ variable.member

@@ -137,6 +137,75 @@ fn can_be_installed_with_an_icon() {
     assert!(!folder.read("dist/web/index.html").contains("manifest"));
 }
 
+/// The manifest names what the `app` says, as browsers want it, and the build says what they don't take.
+#[test]
+fn an_installed_page_can_open_addresses_and_files() {
+    let main = |settings: &str| {
+        format!(
+            "app Tea {{\n{settings}  window Main {{ Teas() }}\n}}\n\
+             component Teas {{\n  consume arrivals\n  state count = 0\n  mount {{ while true {{ let files = await arrivals.opened(); count += files.count }} }}\n  Text(\"$count\")\n}}\n"
+        )
+    };
+    let build = |settings: &str| {
+        let folder = Folder::new(&[
+            ("mosaic.toml", MANIFEST),
+            ("src/main.mos", &main(settings)),
+            (
+                "icon.svg",
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>",
+            ),
+        ]);
+        let said = folder.run(&["build", "-t", "web"]).ended(0);
+        // Lines of notes are cut where the window ends.
+        (
+            folder,
+            said.split_whitespace().collect::<Vec<_>>().join(" "),
+        )
+    };
+    let icon = "  icon = \"icon.svg\"\n";
+    let schemes = "  schemes = [\"tea\", \"mailto\", \"com.example.tea\"]\n";
+    let files = "  file_types = [FileType(\"Tea list\", endings: [\"tea\", \"teas\"], mime: \"application/x-tea\"), FileType(\"Text\", endings: [\"txt\"], mime: \"text/plain\")]\n";
+    let (folder, said) = build(&format!("{icon}{schemes}{files}"));
+    let manifest = folder.read("dist/web/manifest.json");
+    let wanted = [
+        r##""protocol_handlers":[{"protocol":"web+tea","url":"./#opened=%s"},{"protocol":"mailto","url":"./#opened=%s"}]"##,
+        r#""file_handlers":[{"action":".","accept":{"application/x-tea":[".tea",".teas"],"text/plain":[".txt"]}}]"#,
+        r#""launch_handler":{"client_mode":["focus-existing","auto"]}"#,
+    ];
+    for part in wanted {
+        assert!(manifest.contains(part), "{part} is missing in {manifest}");
+    }
+    assert!(said.contains("with `web+tea:` instead of `tea:`"), "{said}");
+    assert!(
+        said.contains("can't open the page with `com.example.tea:`"),
+        "{said}"
+    );
+    assert!(!said.contains("mailto"), "{said}");
+    // As everywhere, a program with files alone can be there several times.
+    let (folder, said) = build(&format!("{icon}{files}"));
+    let manifest = folder.read("dist/web/manifest.json");
+    assert!(manifest.contains("file_handlers"), "{manifest}");
+    assert!(!manifest.contains("protocol_handlers"), "{manifest}");
+    assert!(!manifest.contains("launch_handler"), "{manifest}");
+    assert!(!said.contains("rowsers"), "{said}");
+    // Nothing is left out without a word.
+    let (folder, said) = build(schemes);
+    assert!(!folder.path().join("dist/web/manifest.json").exists());
+    assert!(
+        said.contains("The `schemes` of the `app` do nothing in browsers"),
+        "{said}"
+    );
+    // And without the settings, nothing of it is there.
+    let (folder, said) = build(icon);
+    let manifest = folder.read("dist/web/manifest.json");
+    assert!(
+        manifest.ends_with("\"type\":\"image/svg+xml\"}]}"),
+        "{manifest}"
+    );
+    assert!(!folder.read("dist/web/app.js").contains("launchQueue"));
+    assert!(!said.contains("rowsers"), "{said}");
+}
+
 /// A feed is worked out while building, with the days of its entries.
 #[test]
 fn writes_a_feed() {

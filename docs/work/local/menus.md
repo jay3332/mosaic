@@ -1,8 +1,14 @@
 # Menus and settings
 
-Status: working
-Updated: 2026-12-30 06:14 UTC
+Status: stopped
+Updated: 2026-12-30 06:48 UTC
 Paths: std/ui/overlays.mos, std/core/services.mos (window.menu_choice), crates/mosaic_shell/src/menus.rs, crates/mosaic_shell/src/apple/macos/menu.rs, crates/mosaic_rt/src/front/desktop.rs, crates/mosaic_preview/src/window.rs, docs/design/menus.md
+
+## Where it stopped, 2026-12-30 06:48 UTC
+
+Steps 1 to 3 are done, and step 4 is on `local/settings-window`. A real Mac chose the commands of *Edit* in a test. The menus on an iPad (`testMenus`) weren't seen to pass yet: run 52692974779, job iPad simulator.
+
+Whoever goes on: read [the handover](https://github.com/jay3332/mosaic/blob/local/menus/docs/work/local/handover.md) first.
 
 Steps 1 to 3 of [menus](../../design/menus.md): `MenuBar(menus: [BarMenu("File", [create])], settings: choose)`.
 
