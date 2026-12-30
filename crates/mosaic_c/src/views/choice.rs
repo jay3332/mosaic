@@ -428,9 +428,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 all |= self.plan.stales(super::plan::Source::Cell(cell));
             }
         }
-        super::codes::each_provided(&of.views, &mut |pos, _| {
-            all |= self.plan.gives.get(&pos).copied().unwrap_or(0);
-        });
         all
     }
 

@@ -188,9 +188,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let frame = self.frame();
         self.needs.add(Item::Inst(self.plan.id));
         let mut entries: Vec<(String, String)> = Vec::new();
-        if self.is_instance() {
-            self.given_functions();
-        }
         // What brings it up to date.
         let show = self.show();
         let has_show = !show.out.is_empty();
