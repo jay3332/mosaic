@@ -415,13 +415,12 @@ component Channels {
 
 /// What has the keyboard: a control or a row by its name, and a cell by its number.
 func spot(view: TestView<Channels.Event>) -> string {
-  for role in [Role.button, .switch, .radio, .slider, .table_row] {
-    if let found = view.find_all(role).find(v => v.focused) { return found.label.split(" Small")[0] }
+  for role in [Role.button, .switch, .radio, .slider] {
+    if let found = view.find_all(role).find(v => v.focused) { return found.label }
   }
-  for row in view.find_all(.table_row) {
-    if let at = row.find_all(.cell).find_index(v => v.focused) { return "cell $at" }
-  }
-  return "nothing"
+  // What is around the focus counts as `focused` too.
+  let row = view.find_all(.table_row).find(v => v.focused) else { return "nothing" }
+  return row.find_all(.cell).find_index(v => v.focused).map(at => "cell $at") ?? row.label.split(" Small")[0]
 }
 
 func spots(view: TestView<Channels.Event>, keys: List<NamedKey>) -> List<string> = keys.map(
