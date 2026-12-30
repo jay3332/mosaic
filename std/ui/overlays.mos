@@ -1001,7 +1001,11 @@ component BarTitle {
     when hovered || is_open { set background = color.hover },
     when pressed { set background = color.press },
     on hover(inside) => if inside { pointed() },
-    on click(p) => if is_open { close() } else { open(if p.kind is .mouse | .touch | .pen { 0 } else { 1 }) },
+    on click(p) => if is_open {
+      close()
+    } else {
+      open(if p.kind is .mouse | .touch | .pen { 0 } else { 1 })
+    },
     on key(k) {
       if is_open || !k.is(.down) && !k.is(.up) { return false }
       open(if k.is(.down) { 1 } else { -1 })
@@ -1016,7 +1020,7 @@ component BarTitle {
         along: by => move(by),
         begin: begin,
         on leave => close(),
-        on choose => choose(),
+        on choose,
       ) { BarEntries(menu) }
     }
   }
