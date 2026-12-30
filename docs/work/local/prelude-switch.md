@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: has `all-together` at `179a191de` (with `three-together`, `put-off`, `field-selection`, `http-again`, `paste-pictures`, models and quick builds) with all imports, not compiled; next a Tool build and the last round of tests
-Updated: 2026-12-30 03:37 UTC
+Status: has `all-together` at `727d64ab2` (with `three-together`, `put-off`, `field-selection`, `http-again`, `paste-pictures`, models and quick builds) with all imports, not compiled; next a Tool build and the last round of tests
+Updated: 2026-12-30 03:39 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
