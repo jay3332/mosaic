@@ -80,6 +80,7 @@ mod tests {
             ("PIN", NodeKind::Pin as u8),
             ("BACKDROP", NodeKind::Backdrop as u8),
             ("FIGURE", NodeKind::Figure as u8),
+            ("EXIT", PropId::Exit as u8),
             ("ORIGIN", PropId::Origin as u8),
             ("PICTURE", PropId::Picture as u8),
             ("IN_FRONT", PropId::InFront as u8),

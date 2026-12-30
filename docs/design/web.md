@@ -11,6 +11,7 @@ dist/web/index.html   the first screen as HTML, with the CSS it needs inside
 dist/web/app.js       one ES module: components and the parts of the runtime they use
 dist/web/app.css      the rest of the styles, when there is enough to be worth a file
 dist/web/assets/…     fonts and pictures, named by content
+dist/web/scene.js     only with a `Scene3D`, with scene.wasm and soft.wasm: what paints it, loaded when the first one comes into sight
 ```
 
 ## Components

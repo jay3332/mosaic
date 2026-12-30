@@ -30,7 +30,9 @@ component App {
           Pin(at: float3(0, -0.3, 0)) { Box(size: 10px, background: #000000) }
         }
         if has_ball {
-          Mesh(.sphere(0.3), at: float3(0, -0.5, 0), material: plain(#00a000), enter: Transition(opacity: 0%, scale: 0.2), exit: .fade, animate: linear(300ms))
+          Mesh(.sphere(0.3), at: float3(0, -0.5, 0), material: plain(#00a000), enter: Transition(opacity: 0%, scale: 0.2), exit: .fade, animate: linear(300ms)) {
+            Pin(at: float3(0, 0, 0.5)) { Box(size: 14px, background: #ffc000) }
+          }
         }
       }
       Scene3D(

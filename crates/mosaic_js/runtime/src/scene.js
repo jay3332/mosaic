@@ -16,6 +16,7 @@ export const SCENE = 15;
 export const PIN = 19;
 export const BACKDROP = 20;
 export const FIGURE = 21;
+export const EXIT = 58;
 export const ORIGIN = 136;
 export const PICTURE = 144;
 export const IN_FRONT = 146;
@@ -40,7 +41,7 @@ export const scenes = {
 
 /** An element is a scene or a thing of this kind. */
 export const thing = (n, kind) => {
-  n._kind = kind, n._told = [];
+  n._kind = kind, n._told = {};
   if (kind !== SCENE) return;
   scenes._all.add(n);
   askScenes();
@@ -163,15 +164,12 @@ export const wordsOf = bytes => {
 };
 /** `about_model`: what is in a file, as JSON. */
 export function* aboutModel(bytes) {
-  return yield wait(done => {
-    loadStage().then(() => {
-      const m = scenes._module, own = Uint8Array.from(bytes);
-      if (!m) return done('{"problem":"the page can\'t load what reads models"}');
-      giveWords(wordsOf(own));
-      const length = m.about(own.length);
-      done(new TextDecoder().decode(new Uint8Array(m.memory.buffer, m.text(), length)));
-    });
-  });
+  if (!scenes._module) yield wait(done => { loadStage().then(done) });
+  const m = scenes._module, own = Uint8Array.from(bytes);
+  if (!m) return '{"problem":"the page can\'t load what reads models"}';
+  giveWords(wordsOf(own));
+  const length = m.about(own.length);
+  return new TextDecoder().decode(new Uint8Array(m.memory.buffer, m.text(), length));
 }
 
 // Pictures and models.
@@ -184,6 +182,7 @@ export const cover = (n, address) => {
   let file = scenes._files.get(key);
   if (!file) {
     scenes._files.set(key, file = { _name: ++scenes._last, _words: undefined, _size: [0, 0], _length: 0, _waits: new Set });
+    if (scenes._test && isModel) return Object.assign(file, modelNow(address)), cover(n, address);   //?TESTED
     (isModel ? readModel : readCover)(address).then(found => {
       Object.assign(file, found);
       file._waits.forEach(n => { if (n._wants === address) (n._new ||= new Set).add(PICTURE), scenes._stale.add(n) });
@@ -197,6 +196,13 @@ export const cover = (n, address) => {
   giveWords(file._words);
   scenes._module.load(file._name, ...file._size, file._length);
   scenes._said.push(4, n._name, file._name);
+};
+/** The same at once, because a test looks at a scene when it is complete. */
+export const modelNow = address => {
+  const r = new XMLHttpRequest;
+  r.open('GET', address, false), r.overrideMimeType('text/plain;charset=x-user-defined'), r.send();
+  const bytes = Uint8Array.from(r.responseText, c => c.charCodeAt(0));
+  return { _words: r.status === 200 ? wordsOf(bytes) : undefined, _length: bytes.length };
 };
 export const readModel = async address => {
   const file = await fetch(address);
@@ -275,11 +281,11 @@ export const sayTree = () => {
       n._name = ++scenes._last, n._inside = '';
       named.set(n._name, n);
       said.push(0, n._name, n._kind);
-      n._new = new Set(n._told.keys());
+      n._new = new Set(Object.keys(n._told).map(Number));
       scenes._stale.add(n);
       if (n._sees || scenes._test) said.push(6, n._name, 1);
     }
-    const inside = n._kind === PIN || n._kind === BACKDROP ? [] : [...n.children].filter(n => n._kind);
+    const inside = n._kind === PIN || n._kind === BACKDROP ? [] : [...n.children].filter(n => n._kind && !n._leaves);
     inside.forEach(inner => { inner._around = n, visit(inner) });
     lists.push([n, inside]);
   };
@@ -290,7 +296,17 @@ export const sayTree = () => {
   named.forEach((n, name) => {
     if (here.has(n)) return;
     // What is around it takes it along.
-    if (n._kind === SCENE || here.has(n._around)) said.push(1, name);
+    if (n._kind === SCENE || here.has(n._around)) {
+      said.push(1, name);
+      // While the module lets it go away, its pins stay for the eyes.
+      if (toldOf(n, EXIT)) [n, ...n.querySelectorAll('.pinned')].forEach(el => {
+        if (el._kind !== PIN || !el._name || el.closest('.scene')) return;
+        el._leaves = el._name, el.inert = true, el.ariaHidden = 'true', el.removeAttribute('id');
+        const scene = n._around.closest('.scene');
+        scene.append(el);
+        scene._things = undefined;
+      });
+    }
     named.delete(name);
     n._name = n._sent = n._shown = undefined;
   });
@@ -393,8 +409,9 @@ export const placeInScene = n => {
     // Where the box begins that it is in.
     const outer = el.parentNode.closest(BOX + ',.scene')._corner || [0, 0];
     if (el._kind === PIN) {
-      const isThere = m.spot(el._name), [, , , , , , x, y, far, isFree, fade] = answers(11), inFront = !!toldOf(el, IN_FRONT)?.[0];
+      const isThere = m.spot(el._leaves || el._name), [, , , , , , x, y, far, isFree, fade] = answers(11), inFront = !!toldOf(el, IN_FRONT)?.[0];
       const isShown = isThere && far >= 0 && (isFree || inFront || el.contains(document.activeElement));
+      if (el._leaves && !isThere) el.remove();
       set(el, 'clipPath', isShown ? 'none' : '');
       if (isShown) {
         const [right, down] = originOf(toldOf(el, ORIGIN)?.[0]);
