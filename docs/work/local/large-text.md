@@ -1,7 +1,7 @@
 # Room for large text in piano_roll, fluid and the previews, links far from the start of a text, and two things with one name in the docs
 
 Status: working
-Updated: 2026-12-30 16:30 UTC
+Updated: 2026-12-30 16:35 UTC
 Paths: crates/mosaic_scene/src/scene.rs, crates/mosaic_scene/src/input/hit.rs, crates/mosaic_tools/src/docs, crates/mosaic_check/src/project.rs, crates/mosaic_lsp/src/completion, crates/mosaic_cli/src/complete.rs, examples/ports/piano_roll, examples/ports/fluid, site/previews, site/pages/reference.md
 
 ## Done
@@ -29,7 +29,8 @@ Paths: crates/mosaic_scene/src/scene.rs, crates/mosaic_scene/src/input/hit.rs, c
 - The command of run 52775331437, on 5470d6b66: `mosaic docs` with the names above, `mosaic audit` on programs with links far from the start of their line, on the previews and on `piano_roll`, where nothing fails, and the site without the specification, for which `check.mjs` has no problems.
 - With a command from before, which had all of `fluid` and `piano_roll` that is new: their tests, 57 and 298, and the audit of `fluid`, where nothing fails.
 - `mosaic_cli` and `mosaic_tools`: run 52789086603, on 6831eb886. One test failed, `a_package_comes_before_the_library`, because it expected too much of its own page. It has been corrected since and hasn't run again.
-- TODO: `mosaic_scene`, `mosaic_check` and `mosaic_lsp` in run 52788846033, and all of them in the next runs of `local/all-next`.
+- `mosaic_scene`, `mosaic_check` and `mosaic_lsp`: run 52788846033, on a39080473. All passed but `colors_are_those_of_the_checker` in `mosaic_lsp`, which is about `color.mark` and not from this branch.
+- No expected text has changed in either run. The next runs of `local/all-next` contain this branch and test all four again, with the corrected test.
 
 ## For others
 
