@@ -126,6 +126,20 @@ fn features(
     all.join(",")
 }
 
+/// All that a program can have of sound.
+#[cfg(test)]
+const EVERY_SOUND: [&str; 9] = [
+    "camera",
+    "microphone",
+    "picture",
+    "sound",
+    "flac",
+    "mp3",
+    "system-sound",
+    "vorbis",
+    "wav",
+];
+
 #[test]
 fn installed_libraries_have_what_programs_need() {
     let script = include_str!("../../../../tools/libraries.py");
@@ -147,17 +161,7 @@ fn installed_libraries_have_what_programs_need() {
             kernels,
             space: front == Front::Window,
             card: false,
-            sound: &[
-                "camera",
-                "microphone",
-                "picture",
-                "sound",
-                "flac",
-                "mp3",
-                "system-sound",
-                "vorbis",
-                "wav",
-            ],
+            sound: &EVERY_SOUND,
         };
         let plain = features(system, &[front], has, false, false);
         if front == Front::Window {
@@ -184,10 +188,15 @@ fn it_compiles_for_every_front() {
         card: true,
         kernels: true,
         space: true,
+        sound: &EVERY_SOUND,
     };
     let plain = Has::default();
-    let sets: [(&[Front], Has, bool); 7] = [
+    let only = |sound| Has { sound, ..plain };
+    let sets: [(&[Front], Has<'_>, bool); 10] = [
         (&[Front::Line], plain, false),
+        (&[Front::Line], only(&EVERY_SOUND), false),
+        (&[Front::Window], only(&["sound", "wav"]), false),
+        (&[Front::Window], only(&["microphone"]), false),
         (&[Front::Asks], plain, false),
         (&[Front::Terminal], plain, false),
         (&[Front::Window], plain, false),

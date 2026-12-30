@@ -472,7 +472,7 @@ impl Walk<'_, '_> {
             let size = mosaic_abi::TEXT_SIZES[usize::from(size)];
             inputs.push(Input {
                 path: "system.text_scale".into(),
-                value: Shown::Number(size.into(), None),
+                value: Shown::Number(size, None),
             });
         }
         for (name, is_set, usual) in [
