@@ -179,14 +179,15 @@ test('random programs', () => {
     const log = [], time = testClock();
     let stopped = false;
     const go = (i, f) => {
-      let end = [];
+      let end = [], why = '';
       try { f() } catch (e) {
+        why = e.stack;
         const [code] = /^(turn\.endless|list\.index|int\.divide_by_zero)(?=:)/.exec(e.message) || [];
         if (!code) throw e;
         stopped = true, end = ['stops: ' + code];
       }
       const [effects, shown] = expected[i], where = `program ${seed}, step ${i}${i ? ' ' + script[i - 1].join(' ') : ''}`;
-      same([...log.splice(0), ...end], effects, where);
+      same([...log.splice(0), ...end], effects, `${where} ${why}`);
       if (!stopped) same(picture(document.querySelector('#stage')), shown, where + ': what is shown');
     };
     go(0, () => program(up => compile(comps, log)(up, 1, 2)));

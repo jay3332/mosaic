@@ -407,8 +407,8 @@ impl<'w> Hands<'w> {
         })
     }
 
-    /// Turns the wheel over a view.
-    pub fn scroll(&mut self, node: NodeId, delta: Point) -> Result<(), Trap> {
+    /// Turns the wheel over a view, while these keys are held.
+    pub fn scroll(&mut self, node: NodeId, delta: Point, modifiers: Modifiers) -> Result<(), Trap> {
         let position = self.hover(node)?;
         let delta = self.movement(node, delta)?;
         self.window.act(&mut |scene, host, time| {
@@ -417,7 +417,7 @@ impl<'w> Hands<'w> {
                 position,
                 delta,
                 precise: true,
-                modifiers: Modifiers::default(),
+                modifiers,
             };
             scene.input(input, host);
         })
@@ -426,24 +426,44 @@ impl<'w> Hands<'w> {
     /// Puts a finger on a view, moves it down by a distance and lets go.
     pub fn pull(&mut self, node: NodeId, by: f32) -> Result<(), Trap> {
         let from = reach(self.window, node, None)?;
-        self.finger(PointerAction::Down, from)?;
+        self.finger(PointerAction::Down, 1, from)?;
         let mut at = from;
         for step in 1..=DRAG_STEPS {
             at.y = from.y + by * f32::from(step) / f32::from(DRAG_STEPS);
-            self.finger(PointerAction::Move, at)?;
+            self.finger(PointerAction::Move, 1, at)?;
         }
-        self.finger(PointerAction::Up, at)
+        self.finger(PointerAction::Up, 1, at)
     }
 
-    fn finger(&mut self, action: PointerAction, position: Point) -> Result<(), Trap> {
+    /// Puts two fingers on a view, moves them until they are so many times as far apart, and lifts them.
+    pub fn pinch(&mut self, node: NodeId, times: f32) -> Result<(), Trap> {
+        let middle = reach(self.window, node, None)?;
+        let part = visible_part(self.window.scene()?, node);
+        // Both have to be on the view when they come down.
+        let share = if times < 1.0 { 0.4 } else { 0.1 };
+        let from = part.map_or(0.0, |(_, size)| size.width) * share;
+        let mut both = |action, far: f32| {
+            self.finger(action, 1, Point::new(middle.x - far, middle.y))?;
+            self.finger(action, 2, Point::new(middle.x + far, middle.y))
+        };
+        both(PointerAction::Down, from)?;
+        let more = times.max(0.01) - 1.0;
+        for step in 1..=DRAG_STEPS {
+            let part = f32::from(step) / f32::from(DRAG_STEPS);
+            both(PointerAction::Move, from * (1.0 + more * part))?;
+        }
+        both(PointerAction::Up, from * (1.0 + more))
+    }
+
+    fn finger(&mut self, action: PointerAction, id: i32, position: Point) -> Result<(), Trap> {
         self.window.act(&mut |scene, host, time| {
             let input = Input::Pointer {
                 time,
                 action,
                 position,
                 kind: PointerKind::Touch,
-                // Not the mouse.
-                id: 1,
+                // The mouse is 0.
+                id,
                 button: Button::Primary,
                 pressure: if action == PointerAction::Up {
                     0.0

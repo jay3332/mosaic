@@ -1710,6 +1710,12 @@ export service router {
   /// Shows places that a browser has shown, the current one last: the person went back or forward with its buttons. Whoever runs the program
   /// calls it.
   func visit(places: List<string>) { wishes.push(Step(.visit(places))) }
+  /// Goes back as the button or the gesture of a phone does it, and says whether there is somewhere to go. With `only_asks` it stays. Whoever runs the
+  /// program calls it.
+  func step_back(only_asks: bool) -> bool {
+    if can_go_back && !only_asks { back() }
+    return can_go_back
+  }
 
   // How many calls of `leaving` wait, how often one was answered, and with what.
   private state holders = 0
@@ -2022,6 +2028,7 @@ export service window {
   intrinsic func open_url(url: string)
   /// What `MenuBar` of `std.ui` is made of: it shows these menus in the bar of the system as long as something waits here and the window has
   /// the keyboard, and gives the number of what was chosen in there. `none` where the system has no bar for all programs, which only macOS has.
+  /// They are grey while a `Dialog` or something else keeps keys from the first view of the component that calls.
   /// `mosaic_shell` says how the menus are written.
   async intrinsic func menu_choice(menus: string) -> string?
 }
@@ -2032,7 +2039,8 @@ export service focus {
   /// has one. If that view can't have it, the first one inside of it that can gets it.
   intrinsic func to(id: string)
   /// Gives the keyboard back to what had it before it came into the calling component, as Escape does in a search field above a list. If that is
-  /// gone, to what had it before that. Nothing happens if the keyboard is outside of the component.
+  /// gone, to what had it before that. If somebody had pressed beside everything before, nothing has it now. Nothing happens if the keyboard is
+  /// outside of the component.
   intrinsic func back()
   /// Takes the keyboard away from whatever has it.
   intrinsic func clear()

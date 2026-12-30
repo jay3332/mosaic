@@ -1,7 +1,7 @@
 # Web components, step 1
 
 Status: working
-Updated: 2026-12-30 07:46 UTC
+Updated: 2026-12-30 08:57 UTC
 Paths: `crates/mosaic_js`, `crates/mosaic_tools/src/build`, `crates/mosaic_check/src/{apps/exports.rs,codes}`, `spec/src/chapters/18-interop.typ`, `docs/design/web-parts.md`, `docs/guide`, `skills/mosaic/references/targets.md`, `.github/workflows/try.yml` (for a while)
 
 Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --target web` makes elements for any page. Written, and no run has passed yet.
@@ -16,14 +16,19 @@ Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --targe
 
 ## How it was tested
 
-No run has passed yet. The fourth (52696673947) compiled, no expected text of a page in `mosaic_js` changed, and the trial page of section 10 passed in Chromium, Firefox and WebKit. The package itself hasn't run in the three browsers yet.
+No run has passed yet. In the fifth (52707416002, d608ba63c) no expected text of a page in `mosaic_js` changed, all page tests of `part.js` and the trial page of section 10 passed, and the types were right. The package itself stopped at mistakes of its test: it looked for `<button>`, where the runtime makes `<a role=button>`. Now it goes on after a mistake, so that one run says everything.
 
 ## What was found
 
-- `Review` is 11,921 bytes with its styles, 5,693 packed (run 52696673947). The design expected about 8 kB.
+- `Review` is 11,887 bytes with its styles, 5,665 packed (run 52707416002). The design expected about 8 kB.
 - A view that appears under a mouse is hovered by `lookUnder`, of which the browser knows nothing. When the mouse went on to the page around, the part stayed hovered. It hears movements outside now, and sends the missing `pointerout` inside.
-- `TextField` and `IconButton` are refused, because they have a `tooltip` and a `live` text inside. `TextInput` and `Button` work. Step 3 has both. The message of the build names what to take instead.
+- `live` works on a view that is always there, because that is only an attribute. One that comes later needs a place in the page, and is refused. So a `TextField` works unless its `error` can appear, and `IconButton` is refused because of its `tooltip`. The message of the build names what to take instead.
 - Tab gets to a view that scrolls sideways in Safari only because the runtime sees the key. In a part it saw it only once the focus was inside. Now it listens at the window while a part is shown.
+
+## Found in the joint branch
+
+- A page that went from `/lists/7` to `/lists/8` of one route kept showing 7. `Facts::of` counted the properties of routes as changing only after it had passed changes on to the components inside. Routes go in first now. `an_installed_page_opens_addresses_and_files` has shown it.
+- Tests of the runtime that nobody had run with everything together: `extern.node.mjs` had an old sentence, a test of sideways scrolls in `layer.page.js` looked at the element around the scroll, and `order.page.js` dropped a service that has no nodes. After that, its program 4457 stops too early, for which the test says the place now.
 
 ## Questions
 

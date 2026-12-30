@@ -674,12 +674,14 @@ fn says_what_a_table_could_do_without() {
     let ask = ["build", "-t", "web", "--explain-size"];
     let ran = Folder::package(&main("")).run(&ask);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    // A line can end anywhere.
+    let said = ran.out.split_whitespace().collect::<Vec<_>>().join(" ");
     for part in [
         "What could be left out",
         "`Table` in src/main.mos:8:5",
         "`lazy: false` takes it out",
     ] {
-        assert!(ran.out.contains(part), "{part}: {}", ran.out);
+        assert!(said.contains(part), "{part}: {}", ran.out);
     }
     let ran = Folder::package(&main(", lazy: false")).run(&ask);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
@@ -926,8 +928,7 @@ fn makes_elements_for_pages() {
     let types = read("index.d.ts");
     assert!(types.contains("step?: number"), "{types}");
     let place = folder.path().join("dist/my-counter/lib-web");
-    let files = std::fs::read_dir(place).expect("a folder").count();
-    assert_eq!(files, 3, "there is no page");
+    assert!(!place.join("index.html").exists(), "there is no page");
 }
 
 /// What a part of another page can't have yet is an error with its place, and nothing is written.
@@ -944,13 +945,13 @@ fn says_what_elements_cant_have() {
     assert!(!folder.path().join("dist/lib-web/index.js").exists());
     // The message names what can be taken instead.
     let folder = Folder::package(
-        "import std.ui.{TextField}\n\nexport component Note {\n  state text = \"\"\n  TextField(label: \"a\", value: bind text)\n}\n",
+        "import std.ui.{TextField}\n\nexport component Note {\n  state text = \"\"\n  TextField(label: \"a\", value: bind text, error: text)\n}\n",
     );
     let ran = folder.run(&["build", "--lib", "-t", "web"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
     let said = [&*ran.out, &*ran.err].concat();
     assert!(said.contains("main.mos:5:3"), "{said}");
-    assert!(said.contains("`TextInput` and `Button` don't"), "{said}");
+    assert!(said.contains("a view that is always there"), "{said}");
 }
 
 /// As [`makes_programs`], with another library: `MOSAIC_EMBED_LIBRARY`.

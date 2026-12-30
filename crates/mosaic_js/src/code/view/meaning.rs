@@ -59,12 +59,18 @@ impl<'p> Gen<'p> {
         let describes = matches!(host.element.role, Some("img" | "group"))
             && element::has(style, P::ValueText)
             && !element::has(style, P::Hint);
-        if describes {
+        // An entry that opens something opens a menu, also in a bar of menus.
+        let opens = host.element.role == Some("menuitem") && element::has(style, P::Expanded);
+        let fixed = [
+            ("aria-valuetext", "", describes),
+            ("aria-haspopup", "menu", opens),
+        ];
+        for (name, value, _) in fixed.into_iter().filter(|(.., is_set)| *is_set) {
             match &mut html {
-                Some(html) => html.set("aria-valuetext", ""),
+                Some(html) => html.set(name, value),
                 None => {
                     let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                    let args = vec![js::Expr::str("aria-valuetext"), js::Expr::str("")];
+                    let args = vec![js::Expr::str(name), js::Expr::str(value)];
                     let set = js::Expr::method(n, "setAttribute", args);
                     self.once(vec![Stmt::expr(set)]);
                 }
@@ -133,6 +139,17 @@ impl<'p> Gen<'p> {
             if prop == P::TabIndex && is_left_out {
                 continue;
             }
+            // What isn't a control can't have the focus then, not even by `focus.to`, so it goes to what is inside.
+            let may_go = !host.element.has_own_focus()
+                && (focusable.is_some()
+                    || prop == P::Focusable && matches!(found, Found::Computed { .. }));
+            let without = || {
+                if may_go {
+                    js::Expr::Null
+                } else {
+                    js::Expr::int(-1)
+                }
+            };
             if let Some(Found::Computed {
                 mut stmts,
                 value: can,
@@ -151,7 +168,7 @@ impl<'p> Gen<'p> {
                         js::Expr::binary(Binary::Else, value, js::Expr::int(0))
                     }
                 };
-                let value = js::Expr::cond(can, at, js::Expr::int(-1));
+                let value = js::Expr::cond(can, at, without());
                 found = Found::Computed { stmts, value, bits };
             }
             let ty = self.type_of(style, layer, prop);
@@ -225,7 +242,7 @@ impl<'p> Gen<'p> {
                         let value = js::Expr::binary(Binary::Else, value, js::Expr::int(0));
                         words(&["", "polite", "assertive"]).index(value)
                     }
-                    P::Focusable => js::Expr::cond(value, js::Expr::int(0), js::Expr::int(-1)),
+                    P::Focusable => js::Expr::cond(value, js::Expr::int(0), without()),
                     _ => value,
                 }
             };
@@ -284,6 +301,16 @@ impl<'p> Gen<'p> {
                     // What the element says before the first change.
                     let first = (is_native && html.is_some()).then_some(js::Expr::Bool(false));
                     self.set_when_new(stmts, value, bits, first, |value| match attribute.dom {
+                        Some(name) if may_go => {
+                            let is_gone =
+                                js::Expr::binary(Binary::Eq, value.clone(), js::Expr::Null);
+                            let remove = js::Expr::method(
+                                n.clone(),
+                                "removeAttribute",
+                                vec![js::Expr::str(attribute.html)],
+                            );
+                            js::Expr::cond(is_gone, remove, js::Expr::assign(n.member(name), value))
+                        }
                         Some(name) if is_entry => {
                             let is_checked = js::Expr::assign(n.clone().member(name), value);
                             let role = js::Expr::cond(

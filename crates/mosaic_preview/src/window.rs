@@ -14,7 +14,7 @@ use mosaic_interp::platform::{
 };
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
-use mosaic_scene::{Ask, DropItem, Frame, Input, Locator, Size};
+use mosaic_scene::{Ask, DropItem, Frame, Input, Locator, NodeId, Size};
 use mosaic_shell::accesskit::TreeUpdate;
 use mosaic_shell::{
     App, Content, Damage, Dialog, DialogKind, Event, Form, Notice, Options, PixelFormat, PxRect,
@@ -88,7 +88,7 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         awake: Vec::new(),
         messages: Messages::default(),
         menus: Vec::new(),
-        shown_menus: String::new(),
+        shown_menus: Default::default(),
         is_awake: false,
         locator: Locator::default(),
         renderer: Renderer::new(),
@@ -134,6 +134,14 @@ struct Filling {
     until: f64,
 }
 
+/// Menus for the bar of the system.
+struct Menus {
+    /// As `mosaic_shell` reads them.
+    text: String,
+    /// The view that they belong to.
+    view: Option<NodeId>,
+}
+
 /// Shows a program, and each one that comes afterwards in its place.
 struct Windows {
     show: Show,
@@ -149,9 +157,9 @@ struct Windows {
     /// What keeps the screen on, each with the number of its window.
     awake: Vec<(OperationId, u32)>,
     /// What waits for a choice in menus, with its window.
-    menus: Vec<(OperationId, u32, String)>,
-    /// Those in the bar of the system.
-    shown_menus: String,
+    menus: Vec<(OperationId, u32, Menus)>,
+    /// Those in the bar of the system, and whether something is in front of what they belong to.
+    shown_menus: (String, bool),
     is_awake: bool,
     /// What wants to know where the device is.
     locator: Locator<OperationId>,
@@ -373,10 +381,16 @@ impl Windows {
             let mut all = self.menus.iter();
             let menus =
                 all.find(|(_, number, _)| shown.use_window(*number) && shown.has_keyboard());
-            let menus = menus.map_or("", |(.., menus)| menus.as_str());
+            let menus = menus.map(|(_, number, menus)| {
+                let is_there = shown.use_window(*number);
+                let mut view = menus.view.into_iter();
+                let behind = is_there && view.any(|view| !shown.hears_keys_at(view));
+                (menus.text.clone(), behind)
+            });
+            let menus = menus.unwrap_or_default();
             if self.shown_menus != menus {
-                cx.set_menus(&mosaic_shell::MenuEntry::read(menus));
-                self.shown_menus = menus.to_owned();
+                cx.set_menus(&mosaic_shell::MenuEntry::read(&menus.0, menus.1));
+                self.shown_menus = menus;
             }
         }
         let has_tool = shown.has_tool();
@@ -539,8 +553,16 @@ impl Windows {
                 self.fill_screen(cx, id, window, on);
             }
             Wish::Ask(id, Request::KeepAwake { window }) => self.awake.push((id, window)),
-            Wish::Ask(id, Request::MenuChoice { window, menus }) if Shell::HAS_MENU_BAR => {
-                self.menus.push((id, window, menus.to_string()));
+            Wish::Ask(
+                id,
+                Request::MenuChoice {
+                    window,
+                    view,
+                    menus,
+                },
+            ) if Shell::HAS_MENU_BAR => {
+                let text = menus.to_string();
+                self.menus.push((id, window, Menus { text, view }));
             }
             Wish::Sleep(id) => {
                 self.awake.retain(|(other, _)| *other != id);
@@ -888,7 +910,7 @@ impl App for Windows {
             }
             Notice::Menu(number) => {
                 let mut all = self.menus.iter();
-                let at = all.position(|(.., menus)| *menus == self.shown_menus);
+                let at = all.position(|(.., menus)| menus.text == self.shown_menus.0);
                 if let (Some(at), Some(shown)) = (at, &mut self.shown) {
                     let (asked, ..) = self.menus.remove(at);
                     let number = number.to_string();

@@ -11,7 +11,7 @@ html { font: italic 40px/3 serif; letter-spacing: 9px; word-spacing: 9px; color:
 m-body, .m, .root, .a, .C { display: none !important }`;
 const page = (style, body) => `<!doctype html><meta charset=utf-8><style>body { margin: 0; background: white; height: 600px } ${style}
 books-review, book-list { display: block; position: absolute; left: 20px; top: 20px; width: 500px } #field { position: absolute; left: 20px; top: 500px }</style><body>${body}<input id=field>
-<script>globalThis.heard = []; addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>`;
+<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>`;
 const review = '<books-review id=one title=Emma stars=4></books-review>';
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://x'), name = url.pathname.slice(1);
@@ -60,7 +60,7 @@ const checks = {
       return name;
     })), Array(5).fill('TypeError'));
     await p.evaluate(() => { for (const type of ['choose', 'click', 'play-all', 'tell']) list.addEventListener(type, e => heard.push([type, e.detail])) });
-    await p.locator('#list button').first().click();
+    await p.locator('#list [role=button]').first().click();
     same(await p.evaluate(() => heard.splice(0)), [['choose', { book: { name: 'Emma' }, at: 0 }]]);
     for (const id of ['own', 'play', 'tell']) await p.locator('#list #' + id).click();
     // The element sends one `click`, and not also those of the browser.
@@ -71,11 +71,11 @@ const checks = {
     const p = await open('<div id=other></div><book-list id=list></book-list>'), clicks = () => p.evaluate(() => kept.shadowRoot.getElementById('clicks')?.textContent);
     // An element that is taken out is no name of the window anymore.
     await p.evaluate(() => { globalThis.kept = list; list.books = [{ name: 'Emma' }] });
-    await p.locator('#list button').first().click();
+    await p.locator('#list [role=button]').first().click();
     await p.evaluate(() => other.append(kept)), same(await clicks(), 'clicks 1');
     await p.evaluate(() => { kept.remove(), document.body.append(kept) }), same(await clicks(), 'clicks 1');
     same(await p.evaluate(async () => { kept.remove(); await null; await null; return kept.shadowRoot.querySelector('m-body').childNodes.length }), 0);
-    await p.evaluate(() => { document.body.append(kept) }), same([await clicks(), await p.locator('#list button').first().textContent()], ['clicks 0', 'Emma 0']);
+    await p.evaluate(() => { document.body.append(kept) }), same([await clicks(), await p.locator('#list [role=button]').first().textContent()], ['clicks 0', 'Emma 0']);
   },
   /** A press that ends outside is no click, and leaves nothing pressed. */
   async presses(open) {
@@ -111,14 +111,14 @@ const checks = {
     await p.evaluate(() => field.focus()), await p.keyboard.press(save);
     // The page has heard each once, and the last one is its own.
     same([await p.evaluate(() => heard.splice(0)), (await said())[0]], [[true, false], '-, 0 to 0']);
-    await p.locator('#one button').focus();
+    await p.locator('#one [role=button]').focus();
     await p.evaluate(() => {
       const data = new DataTransfer;
       data.setData('text/plain', 'a'), one.shadowRoot.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, composed: true, cancelable: true }));
     });
     same((await said())[0], 'pasted 1, 0 to 0');
     // Tab gets to what is wide, also from the page. Safari has no stop there by itself.
-    const stops = () => p.evaluate(() => two.shadowRoot.querySelectorAll('[tabindex="0"]').length);
+    const stops = () => p.evaluate(() => two.shadowRoot.querySelectorAll('.Sx[tabindex="0"]').length);
     same(await stops(), 0), await p.evaluate(() => field.focus()), await p.keyboard.press('Tab'), same(await stops(), 1);
   },
   /** It looks the same in every page, and the page looks the same with it. */
@@ -171,6 +171,8 @@ const checks = {
 (async () => {
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const home = `http://127.0.0.1:${server.address().port}/`;
+  // All of them are tried, so that one run says everything.
+  const failed = [];
   for (const engine of (process.env.ENGINES || 'chromium').split(' ')) {
     const browser = await playwright[engine].launch();
     for (const [name, check] of Object.entries(checks)) {
@@ -187,7 +189,7 @@ const checks = {
         same(opened.flatMap(p => p.wrong), []);
       } catch (error) {
         const said = opened.flatMap(p => [...p.said, ...p.wrong]).join('\n');
-        throw Error(`${engine}, ${name}: ${error.stack}\n${said}`);
+        failed.push(`${engine}, ${name}: ${error.stack}\n${said}`);
       }
       for (const p of opened) await p.context().close();
     }
@@ -196,4 +198,5 @@ const checks = {
   // Without a browser it does nothing.
   await import(process.cwd() + '/index.js');
   server.close(), server.closeAllConnections();
+  if (failed[0]) throw Error(failed.join('\n\n'));
 })().catch(error => { console.log(error.message), process.exit(1) });

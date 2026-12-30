@@ -252,12 +252,15 @@ pub fn page(
     }))
 }
 
+/// Paths with `/`, and what is in the files.
+pub(super) type Files = Vec<(String, Vec<u8>)>;
+
 /// The files of a script with the addresses of what it imports, and those that belong to that.
 pub(super) fn generated(
     output: &mosaic_js::Output,
     imports: &Imports<'_>,
     workspace: &Workspace,
-) -> Result<(Vec<(String, Vec<u8>)>, Shipped), Failure> {
+) -> Result<(Files, Shipped), Failure> {
     let left = output.packages.iter().map(|name| name.as_str());
     let (shipped, paths) = imports.ship(left).map_err(failure)?;
     let mut files = Vec::new();

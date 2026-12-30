@@ -40,7 +40,7 @@ pub fn start(project: &Project, checked: &mut Checked) -> Result<(), Box<Diagnos
         dark_theme: usual.dark,
         terminal_theme: usual.terminal,
         terminal_dark_theme: usual.terminal_dark,
-        follows_text_size: false,
+        follows_text_size: true,
         size_themes: 0,
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),

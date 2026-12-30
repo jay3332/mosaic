@@ -90,7 +90,6 @@ export const parts = {
   DEV: 'development builds',
   AGAIN: 'pages of `mosaic run`, whose state goes on when the program was changed (`runAgain`)',
   TESTED: 'tests (`runTest`)',
-  WHEEL: '`wheel` in gestures (`onPhaseWheel`)',
   GUEST: 'components as elements for other pages (`define`)',
 };
 

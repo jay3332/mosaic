@@ -23,6 +23,7 @@ fn main() {
         store: Store {
             cache: default_cache(),
             offline: false,
+            files: None,
         },
         save_lock: true,
     };

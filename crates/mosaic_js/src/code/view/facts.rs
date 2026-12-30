@@ -165,7 +165,9 @@ impl Facts {
         };
         walk::walk_program(&mut uses, program);
         let mut next: Vec<(CompId, CellId)> = Vec::new();
-        for comp in open {
+        // Routes are shown with new parameters as long as they are the same.
+        let routes = program.app.iter().flat_map(|app| &app.routes);
+        for comp in routes.map(|route| &route.comp).chain(open) {
             let props = program.comps[*comp].props.iter();
             next.extend(props.map(|prop| (*comp, prop.cell)));
         }
@@ -195,16 +197,6 @@ impl Facts {
             if moving.insert(prop) {
                 next.extend(follow.get(&prop).into_iter().flatten());
             }
-        }
-        // Routes are shown with new parameters as long as they are the same.
-        let routes = program.app.iter().flat_map(|app| &app.routes);
-        for comp in routes.map(|route| &route.comp) {
-            moving.extend(
-                program.comps[*comp]
-                    .props
-                    .iter()
-                    .map(|prop| (*comp, prop.cell)),
-            );
         }
         Self {
             moving,

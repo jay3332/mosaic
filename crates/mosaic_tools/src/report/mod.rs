@@ -67,6 +67,8 @@ pub struct Report<'a> {
     pub problems: Vec<&'a Diagnostic>,
     /// How many others there are.
     pub omitted: usize,
+    /// What shows those, too.
+    pub shows_all: &'static str,
     /// How many errors there are, with those that aren't shown.
     pub errors: usize,
     /// How many warnings there are, with those that aren't shown.
@@ -103,11 +105,19 @@ impl<'a> Report<'a> {
             sources,
             problems,
             omitted,
+            shows_all: "mosaic check --limit all",
             errors,
             warnings,
             fixable,
             subject: subject.into(),
         }
+    }
+
+    /// For commands that have `--limit` themselves.
+    #[must_use]
+    pub fn with_limit(mut self) -> Self {
+        self.shows_all = "--limit all";
+        self
     }
 
     /// True when nothing is wrong enough to reject the program.
@@ -178,8 +188,9 @@ impl Answer for Report<'_> {
         if self.omitted > 0 {
             let _ = write!(
                 out,
-                ", {} not shown (`--limit all` shows them)",
-                thousands(self.omitted)
+                ", {} not shown (`{}` shows them)",
+                thousands(self.omitted),
+                self.shows_all
             );
         }
         out.push('\n');

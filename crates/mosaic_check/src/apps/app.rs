@@ -124,7 +124,7 @@ impl<'a> Checker<'a> {
             dark_theme: base,
             terminal_theme: self.std_theme("TerminalTheme").unwrap_or(base),
             terminal_dark_theme: base,
-            follows_text_size: false,
+            follows_text_size: true,
             size_themes: 0,
             fidelity: Fidelity::default(),
             optimize: Optimize::default(),
@@ -363,18 +363,19 @@ impl<'a> Checker<'a> {
         Some(diagnostic.fix(FixStatus::Certain, title, value.span, new))
     }
 
-    /// `text_scale = system.text_scale`, the one setting that isn't constant.
+    /// `text_scale = 1`, for a program that stays as it is, or `system.text_scale`, as without the setting.
     fn text_scale(&mut self, value: &ast::Expr) {
         let written: String = self.text(value.span).split_whitespace().collect();
-        if written == "system.text_scale" {
+        let follows = written == "system.text_scale";
+        if follows || matches!(written.as_str(), "1" | "1.0") {
             if let Some(app) = &mut self.program.app {
-                app.follows_text_size = true;
+                app.follows_text_size = follows;
             }
             return;
         }
-        let message = "`text_scale` can only be `system.text_scale`";
+        let message = "`text_scale` can only be `1` or `system.text_scale`";
         let diagnostic = Diagnostic::error("app.setting", value.span, message)
-            .note("texts and controls are as large then as the person wants them in all programs, and without this setting they have the size of the theme")
+            .note("texts and controls are as large as the person wants them in all programs, and with `1` they always have the size of the theme")
             .fix(FixStatus::Likely, "use `system.text_scale`", value.span, "system.text_scale");
         self.report(diagnostic);
     }

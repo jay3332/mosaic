@@ -46,6 +46,8 @@ struct Wanted {
     pointer: Option<Point>,
     /// No button is held.
     is_kept: bool,
+    /// A finger has rested on it.
+    is_held: bool,
     /// Where it goes at once.
     step: Option<Step>,
 }
@@ -227,13 +229,14 @@ impl Scene {
 
     // What presses and keys do.
 
-    /// Picks up a view at the next moment when everything is known about the tree.
-    pub(super) fn want_carry(&mut self, from: NodeId, start: Point) {
+    /// Picks up a view at the next moment when everything is known about the tree. `is_held` if a finger has rested on it for that.
+    pub(super) fn want_carry(&mut self, from: NodeId, start: Point, is_held: bool) {
         self.input.carrying.wanted = Some(Wanted {
             from,
             start: Some(start),
             pointer: None,
             is_kept: false,
+            is_held,
             step: None,
         });
     }
@@ -369,6 +372,9 @@ impl Scene {
         self.lift(start);
         if wanted.is_kept {
             self.begin_kept(wanted.step, host);
+        }
+        if wanted.is_held {
+            host.came_loose();
         }
         self.update_cursor();
     }

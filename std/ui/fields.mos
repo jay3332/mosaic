@@ -466,7 +466,8 @@ export component Checkbox {
 /// `PullToRefresh` or a `SwipeRow` so far that letting go does something. That is how the phones' own controls do it, and people can switch
 /// it off in the settings of the phone. A mouse, keys and assistive technology never do it, and pages don't.
 ///
-/// `provide control_taps = false` in the `app` leaves them all out, for example in a game that has taps of its own.
+/// `provide control_taps = false` in the `app` leaves them all out, for example in a game that has taps of its own. What a finger picks up by
+/// resting on a view with `carry` taps as the system does, whatever is said here.
 export context control_taps: bool = true
 
 /// Whether these taps are there at all. Browsers have none like those of a phone, only a motor that runs for some milliseconds.

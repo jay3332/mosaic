@@ -146,7 +146,7 @@ test('services in tests', async () => {
     seen.push(yield* i.testPaste(), i.testGet('k'), i.testGet('l'), yield* i.testChoose(), yield* i.testRefuse());
   });
   const done = { _tag: 0, _0: undefined }, failed = text => ({ _tag: 1, _0: { _tag: 2, _0: text } });
-  same(seen, [none, done, { _tag: 1, _0: { _tag: 3 } }, done, folder('a'), failed('"a/d" is a file, not a folder'), { _tag: 0, _0: 'é' }, { _tag: 0, _0: Uint8Array.of(195, 169) }, failed('the file is not text'), folder('a'),
+  same(seen, [none, done, { _tag: 1, _0: { _tag: 3 } }, done, folder('a'), failed('"a/d" is a file, not a folder'), { _tag: 0, _0: 'é' }, { _tag: 0, _0: Uint8Array.of(195, 169) }, failed("The file isn't text in UTF-8"), folder('a'),
     ['c.txt', 'd'], ['a'], failed('"a/d" is a file'), none, folder('a'), done, none, undefined, true, 'text', 'v', undefined, [], false]);
   // The next test finds nothing of that.
   await t.runTest(() => same([i.testGet('k'), i.isFolder('a')], [undefined, false]));

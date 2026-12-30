@@ -318,7 +318,10 @@ fn item(scene: &Scene, ix: u32, m: &Meaning, around: &Around, bounds: Rect) -> A
         label: m.label.clone(),
         value: m.value.clone(),
         hint: m.hint.clone(),
-        keys: m.keys.clone(),
+        keys: match m.role {
+            Role::MenuItem if m.keys.is_empty() => scene.keys_of_title(ix),
+            _ => m.keys.clone(),
+        },
         placeholder: m.placeholder.clone(),
         id: m.id.clone(),
         level: m.level,
