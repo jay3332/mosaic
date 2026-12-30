@@ -1543,6 +1543,12 @@ fn keys_that_a_gesture_uses() {
 }
 
 #[test]
+fn wheels_in_gestures() {
+    let source = include_str!("library/wheel_in_gestures.mos");
+    check("wheel_in_gestures.mos", source, "");
+}
+
+#[test]
 fn fields_for_passwords() {
     check("passwords.mos", include_str!("library/passwords.mos"), "");
 }

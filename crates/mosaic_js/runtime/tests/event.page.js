@@ -339,6 +339,19 @@ test('wheel: the innermost that listens, unless something inside can scroll', as
   await input('move', 20, 20), await input('wheel', 0, 30), await pause(300), same(taken(), []), same(a.firstChild.scrollTop, 30);
   await input('wheel', 0, 30), await pause(300), same(taken(), [30]);
 });
+test('wheel: a gesture hears of it before the view, and only in some phases', async () => {
+  listen();
+  let on = false;
+  page(`<div id=a style="width:200px;height:200px"><div id=b style="height:50px"></div></div>`, (o, find) => {
+    m.onWheel(find('#a'), () => log.push('a'));
+    m.onWheel(find('#b'), () => { log.push('b'), on = false }, () => on);
+  });
+  await input('move', 20, 20), await input('wheel', 0, 30), await pause(100), same(taken(), ['a']);
+  on = true, await input('wheel', 0, 30), await pause(100), same(taken(), ['b']);
+  await input('wheel', 0, 30), await pause(100), same(taken(), ['a']);
+  on = true, m.onWheel(document.querySelector('#b'), () => log.push('own'));
+  await input('wheel', 0, 30), await pause(100), same(taken(), ['b', 'own']);
+});
 
 const keys = (e, el) => { const k = m.keyData(e); log.push(`${el.id} ${k.$named || k.$text}`); return el.id === 'b' && k.$text === 'x' };
 test('key: from the inside out until one uses it', async () => {

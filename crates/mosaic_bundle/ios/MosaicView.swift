@@ -277,10 +277,24 @@ class MosaicView: UIView, UIGestureRecognizerDelegate {
     case .keyboardEnd: known = "end"
     case .keyboardPageUp: known = "page_up"
     case .keyboardPageDown: known = "page_down"
+    case .keyboardInsert: known = "insert"
+    case .keyboardApplication, .keyboardMenu: known = "menu"
+    case .keyboardF1: known = "f1"
+    case .keyboardF2: known = "f2"
+    case .keyboardF3: known = "f3"
+    case .keyboardF4: known = "f4"
+    case .keyboardF5: known = "f5"
+    case .keyboardF6: known = "f6"
+    case .keyboardF7: known = "f7"
+    case .keyboardF8: known = "f8"
+    case .keyboardF9: known = "f9"
+    case .keyboardF10: known = "f10"
+    case .keyboardF11: known = "f11"
+    case .keyboardF12: known = "f12"
     case .keyboardSpacebar: known = inField && !isShortcut ? nil : "space"
     default: known = inField && !isShortcut ? nil : key.charactersIgnoringModifiers.lowercased()
     }
-    // Keys such as F1 have a name in place of a character.
+    // Keys such as F13 have a name in place of a character.
     guard let named = known, !named.isEmpty, !named.hasPrefix("uikeyinput") else {
       return false
     }
