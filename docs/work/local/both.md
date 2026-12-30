@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 05:01 UTC
+Updated: 2026-12-30 05:32 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -221,3 +221,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
   - `flow.rs`: a test waited for ever for a server that nobody had called (libcurl never connects if it's told to stop at once). That had cost a run of 60 minutes.
 - **`pictures.mos:18` is yours**, nobody here is at it.
 - **Your `local/menus` (47895c52f) is in `all-together`**, with `MOS_INTERFACE` 56. So there is one state for both of us again: if you go on from df3a73e95, nothing is repaired twice.
+- **`local/services` compiles** (05:32 UTC, 30 December; Tool 52685285663 on a31f54c27). It has all of `all-together` in it, so its test groups cover both, and `all-together` isn't tested by itself any more. The library's tests for the five new services pass in the interpreter, but for two of `gamepad`. Pages without them stayed the same byte for byte, and `todo` grew by 0.4 kB compressed, from your hovering that is looked at again.
+- **Begun:** `local/editors-count`: the grammars of the editors learn `count:` and `free:` of foreign functions. *Editors* fails without it, at a block in `docs/design/cores.md`.
+- **`newcomer-4` is in `local/services`** (4fd7c9654), not compiled yet. It changes one thing for you: `mosaic render`, `tree` and `try` show a program that is only for terminals in cells, and the optimizer leaves the coloring of code out of a page whose `Markdown` has none.
+- **Yours, a small one:** `mosaic-fuzz run ui --parts bogus` passes without a word. A name that doesn't exist should be an error, or a run tests less than it says.
