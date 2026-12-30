@@ -22,8 +22,9 @@
 //!   where `later:500:png=64x48` makes one when it is wanted and takes 500 ms for it, `forms` for those that are there, `read png` for one of them,
 //!   `title text`, `write text` into the text field, `choose title` for a dialog,
 //!   `limits 300x200 400x300`, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
-//!   number 3, `withdraw 3`, `plan name 2000 title|text` and `unplan name` for one in 2000 ms, `awake on` and `awake off` for the screen, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what
-//!   the system does. On phones these lines are addresses: `mosaic:tell/notify+title%7Ctext%0Awithdraw+1`.
+//!   number 3, `withdraw 3`, `plan name 2000 title|text` and `unplan name` for one in 2000 ms, `place /chats/7` for the place of all that come
+//!   after it, `awake on` and `awake off` for the screen, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`,
+//!   `play wake` and `play logout` do what the system does. On phones these lines are addresses: `mosaic:tell/notify+title%7Ctext%0Awithdraw+1`.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
@@ -71,6 +72,8 @@ struct Probe {
     start: f64,
     end: Option<f64>,
     text: String,
+    /// That of the next notifications.
+    place: String,
     /// The part of `text` that is composed again.
     composed: Option<Range<usize>>,
     input: bool,
@@ -133,16 +136,6 @@ fn flag(name: &str) -> bool {
 
 fn number(name: &str) -> Option<f64> {
     variable(name)?.parse().ok()
-}
-
-/// `title|text|a button|…`
-fn notification(text: &str) -> Notification {
-    let mut parts = text.split('|').map(|part| part.replace("\\n", "\n"));
-    Notification {
-        title: parts.next().unwrap_or_default(),
-        text: parts.next().unwrap_or_default(),
-        actions: parts.collect(),
-    }
 }
 
 /// `400x300`.
@@ -345,6 +338,17 @@ impl Probe {
         }
     }
 
+    /// `title|text|a button|…`
+    fn notification(&self, text: &str) -> Notification {
+        let mut parts = text.split('|').map(|part| part.replace("\\n", "\n"));
+        Notification {
+            title: parts.next().unwrap_or_default(),
+            text: parts.next().unwrap_or_default(),
+            actions: parts.collect(),
+            place: self.place.clone(),
+        }
+    }
+
     fn field(&self, cx: &mut Shell, id: WindowId) {
         let end = self.text.len();
         let top = cx.metrics(id).safe_area.top;
@@ -466,14 +470,19 @@ impl Probe {
             "title" => cx.set_title(id, &text),
             // `notify title|text|a button|…`
             "notify" => {
-                log!("notify {:?}", cx.show_notification(notification(&text)));
+                log!(
+                    "notify {:?}",
+                    cx.show_notification(self.notification(&text))
+                );
             }
             // The same behind its number.
             "renotify" => {
                 let (request, text) = text.split_once(' ').unwrap();
                 let request = RequestId(request.parse().unwrap());
-                cx.replace_notification(request, notification(text));
+                cx.replace_notification(request, self.notification(text));
             }
+            // `place /chats/7`, for all notifications after it.
+            "place" => self.place = rest.into(),
             // `awake on`, `awake off`
             "awake" => cx.keep_awake(rest == "on"),
             #[cfg(target_os = "macos")]
@@ -484,7 +493,7 @@ impl Probe {
                 let (name, ms) = (parts.next().unwrap(), parts.next().unwrap());
                 let at = std::time::SystemTime::now()
                     + std::time::Duration::from_millis(ms.parse().unwrap());
-                let new = notification(parts.next().unwrap_or_default());
+                let new = self.notification(parts.next().unwrap_or_default());
                 log!("plan {:?}", cx.plan_notification(name, at, new));
             }
             "unplan" => cx.withdraw_planned(rest),
@@ -617,6 +626,7 @@ impl App for Probe {
         self.input = flag("PROBE_TEXT");
         self.save = variable("PROBE_SAVE").is_some();
         log!("start {:?}", cx.appearance());
+        cx.hear_places();
         if flag("PROBE_SESSION") {
             cx.watch_session();
         }
@@ -874,6 +884,13 @@ impl App for Probe {
                 }
                 self.text = addresses.join(" ");
                 self.windows.iter().for_each(|w| self.describe(cx, w.id));
+            }
+            Notice::Place(place) => {
+                self.text = place;
+                for w in &self.windows {
+                    self.describe(cx, w.id);
+                    cx.focus_window(w.id);
+                }
             }
             Notice::Sleep | Notice::Ending => {
                 let long = number("PROBE_SESSION").unwrap_or_default();

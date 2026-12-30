@@ -703,7 +703,7 @@ double mos_child_natural_width(mos_child child) { return MOS_UNUSED(child), 100;
 
 typedef struct waiting {
   mos_op *op;
-  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_ENTRY, FILE_ENTRIES, FILE_CHOOSE, YES, SHARED, THERE, CHANGED } what;
+  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_ENTRY, FILE_ENTRIES, FILE_CHOOSE, YES, SHARED, CHOSEN, THERE, CHANGED } what;
   mos_str a, b;
   double since; // for a frame
   struct waiting *next;
@@ -811,6 +811,11 @@ static void finish_one(waiting **p) {
       break;
     }
     case CHANGED: finish(p, NULL); break;
+    case CHOSEN: {
+      int32_t opened = -1;
+      finish(p, &opened);
+      break;
+    }
     case SHARED: {
       uint8_t how = 0;
       finish(p, &how);
@@ -972,9 +977,13 @@ void mos_files_entries(mos_op *op, mos_str folder) { later(op, FILE_ENTRIES, fol
 void mos_files_pick(mos_op *op, mos_str name, bool is_folder) { MOS_UNUSED(name), MOS_UNUSED(is_folder), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
-void mos_notifications_ask(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
+void mos_notifications_request(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
 void mos_notifications_schedule(mos_op *op, mos_str title, mos_str text, double at, mos_str id) { printf("  plans %.*s for %g: %.*s: %.*s\n", FAKE_TEXT(id), at, FAKE_TEXT(title), FAKE_TEXT(text)), later(op, SHARED, NULL, NULL); }
+void mos_notifications_listen(void) { printf("  hears of messages\n"); }
+void mos_notifications_show_place(mos_op *op, mos_str title, mos_str text, mos_str to) { printf("  notification: %.*s: %.*s, leads to %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(to)), later(op, YES, NULL, NULL); }
+void mos_notifications_schedule_place(mos_op *op, mos_str title, mos_str text, double at, mos_str id, mos_str to) { printf("  plans %.*s for %g: %.*s: %.*s, leads to %.*s\n", FAKE_TEXT(id), at, FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(to)), later(op, SHARED, NULL, NULL); }
+void mos_notifications_question(mos_op *op, mos_str title, mos_str text, mos_strs buttons, mos_str to, mos_str id) { printf("  asks %.*s: %.*s: %.*s, %u buttons, leads to %.*s\n", FAKE_TEXT(id), FAKE_TEXT(title), FAKE_TEXT(text), buttons->head.count, FAKE_TEXT(to)), later(op, CHOSEN, NULL, NULL); }
 void mos_notifications_withdraw(mos_str id) { printf("  takes back %.*s\n", FAKE_TEXT(id)); }
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, SHARED, NULL, NULL); }
 

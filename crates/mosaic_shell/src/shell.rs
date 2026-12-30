@@ -393,6 +393,19 @@ impl Shell {
         platform::withdraw_planned(&mut *self.backend, name);
     }
 
+    /// From now on, tells the program with [`Notice::Place`](crate::Notice::Place) when the user clicks a notification with a place that isn't one of
+    /// this run. Such a click starts the program where the system can do that: on phones, and for a program that is installed on Windows or macOS. To hear
+    /// of the click that has started it, call this in [`App::start`](crate::App::start).
+    ///
+    /// On Windows, whoever installs the program writes into the registry how to start it. For a program with the id `org.example.tea`, that is in
+    /// `HKEY_CURRENT_USER` or `HKEY_LOCAL_MACHINE`:
+    ///
+    /// - `Software\Classes\AppUserModelId\org.example.tea`, with the value `CustomActivator`, a GUID that belongs to the program, and `DisplayName`
+    /// - `Software\Classes\CLSID\{the GUID}\LocalServer32`, with the path of the program, in quotation marks
+    pub fn hear_places(&mut self) {
+        platform::hear_places(&mut *self.backend);
+    }
+
     /// From now on, tells the program with [`Notice::Sleep`](crate::Notice::Sleep) and [`Notice::Wake`](crate::Notice::Wake) before the computer sleeps
     /// and when it is awake again, and with [`Notice::Ending`](crate::Notice::Ending) before the user's session ends. The system waits a moment for the
     /// program then. Without this, nothing listens and nobody waits.

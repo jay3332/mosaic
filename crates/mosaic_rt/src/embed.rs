@@ -433,6 +433,13 @@ fn fulfill(wish: Wish) {
         // The other program only hears of what is to be shown now.
         Wish::Plan(ticket, _) => answer(ticket, Answer::Scheduled(Scheduled::Refused)),
         Wish::Withdraw(_) => {}
+        // It can't say either what somebody does with one.
+        Wish::Message(message) => {
+            tell("notify", &format!("{}\n{}", message.title, message.text));
+            if let services::messages::Tells::Shown(ticket) = message.tells {
+                answer(ticket, Answer::Done(true));
+            }
+        }
         Wish::Notify {
             ticket,
             title,

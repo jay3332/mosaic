@@ -371,6 +371,7 @@ mod tests {
                     "TestClock.",
                     "TestRandom.",
                     "TestHttp.",
+                    "TestNotifications.",
                     "TestSocket.",
                     "TestSpeech.",
                     "TestGamepad.",

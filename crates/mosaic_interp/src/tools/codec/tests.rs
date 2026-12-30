@@ -166,6 +166,8 @@ fn answers_can_be_read_again() {
         Answer::NotAwake(NotAwake::Refused),
         Answer::Spoken(Spoken::NoVoice),
         Answer::Scheduled(Scheduled::WhileRunning),
+        Answer::Chosen(Chosen::Opened),
+        Answer::Chosen(Chosen::Button(2)),
         Answer::Changed,
         Answer::Pad(PadNews::Came {
             pad: 1,

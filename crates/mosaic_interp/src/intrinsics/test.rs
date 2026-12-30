@@ -104,6 +104,10 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
     ),
     (
+        "testnotifications.lead",
+        Now(|cx, a| cx.lead(a[0].as_str()).map(|()| Value::Void)),
+    ),
+    (
         "testsocket.settle",
         Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
     ),

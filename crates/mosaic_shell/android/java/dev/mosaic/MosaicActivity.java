@@ -88,6 +88,9 @@ public class MosaicActivity extends Activity
     /** What happened to a notification: see {@link Notes}. */
     native void notification(int number, int event);
 
+    /** The user wants to see what a notification of another run is about. */
+    private native void place(String place);
+
     /** Phases: 0 over the window, 1 gone, 2 dropped. */
     native void dragged(int phase, float x, float y, String[] paths, String text);
 
@@ -298,9 +301,14 @@ public class MosaicActivity extends Activity
     }
 
     private void sendIntent(Intent intent) {
-        // Without a notification in this run it is about one of another run, and only starts the program.
-        if (notes != null && Notes.isAbout(intent)) {
-            notes.onUsed(intent);
+        if (intent != null && Notes.isAbout(intent)) {
+            // One of another run starts the program, and says where to.
+            if (notes == null || !notes.onUsed(intent)) {
+                String place = Notes.placeOf(this, intent);
+                if (place != null) {
+                    place(place);
+                }
+            }
             return;
         }
         Uri address = intent == null ? null : intent.getData();
@@ -564,18 +572,18 @@ public class MosaicActivity extends Activity
         return files.choose(request, save, many, extensions, name);
     }
 
-    void showNotification(int number, String title, String text, String[] actions) {
+    void showNotification(int number, String title, String text, String[] actions, String place) {
         if (notes == null) {
             notes = new Notes(this);
         }
-        notes.show(number, title, text, actions);
+        notes.show(number, title, text, actions, place);
     }
 
-    void planNotification(int number, String name, long time, String title, String text) {
+    void planNotification(int number, String name, long time, String title, String text, String place) {
         if (notes == null) {
             notes = new Notes(this);
         }
-        notes.plan(number, name, time, title, text);
+        notes.plan(number, name, time, title, text, place);
     }
 
     void withdrawPlanned(String name) {

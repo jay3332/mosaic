@@ -831,7 +831,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 **The library**, each with a test:
 
 - `Grid`: `align` takes the nine places; `rows: [.fit, 1fr, .fit]`; `columns: .fill(min: 200px)` stretches a few cards over the whole line where `.fit` leaves room for more; `column_span: .all` (16).
-- `asset.text(path)` and `asset.names(folder)` for files of one's own package, checked when the program is (25). `Image(align:)` (26). `http.get(url, query: ["name": name])` and `url.encode(text)` (24). `notifications.ask()` (27).
+- `asset.text(path)` and `asset.names(folder)` for files of one's own package, checked when the program is (25). `Image(align:)` (26). `http.get(url, query: ["name": name])` and `url.encode(text)` (24). `notifications.ask()` (27; `request()` since 30 December).
 - `Duration`, `px` and `deg` have `floor`, `ceil` and `rounded(to:)` (28). `std/icons/all` for those who show all icons (29).
 - `Text(wrap: .balance)` for titles, and `wrap: .off` for a `Text` or a `Span` that stays on one line (67). `Span(raise: 6px)` for raised and lowered words (30). `Stroke(join: .round)` (L 18).
 - `PointerKind.keyboard` and `.assistive` for clicks that aren't presses (45).
@@ -945,7 +945,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 2. **Large tables** (medium): built in the library, for a `Table` with more than 200 rows ([report](../work/local/large-tables.md)). Only the rows near the visible part exist, the head stays in sight, and the arrow keys, Home, End, Page Up and Page Down go to all rows. Missing in the runtimes: a row that gets the focus is scrolled to the edge of the visible part, and so behind the head, and nothing tells assistive technology how many rows there are.
 3. **`UnsavedChanges(when: changed, on save => …)`** (small): built ([report](../work/local/controls.md)). It asks before a window closes or the page changes, on [`window.closing()` and `router.leaving()`](asks-the-system.md#before-a-window-closes).
 4. **Real files** (medium): built ([report](../work/local/files.md), [design](cores.md#9-files)). `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
-5. **Notifications** (small): at a time built, `notifications.schedule(…, at:, id:)` and `withdraw(id)` ([report](../work/local/announce.md)). Missing: buttons, answers and `to:` a route are designed in [`asks-the-system.md`](asks-the-system.md).
+5. **Notifications** (small): at a time built, `notifications.schedule(…, at:, id:)` and `withdraw(id)` ([report](../work/local/announce.md)). Buttons, answers and `to:` a route are being built, as [`asks-the-system.md`](asks-the-system.md#messages-with-an-answer) has them.
 6. **Arrow keys by place in a `.both` group** (small): built.
 7. **The text size that the user has chosen** (medium): [designed](asks-the-system.md#the-color-and-the-text-size-of-the-user), as one line in an `app`.
 8. **Languages** (large): built ([languages.md](languages.md)).

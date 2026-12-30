@@ -277,6 +277,7 @@ pub fn is_test_service(name: &str) -> bool {
         "testclock.",
         "testgamepad.",
         "testhttp.",
+        "testnotifications.",
         "testrandom.",
         "testsocket.",
         "testspeech.",

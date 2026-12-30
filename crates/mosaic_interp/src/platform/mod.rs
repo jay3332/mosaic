@@ -131,7 +131,7 @@ pub trait Platform: Any {
         let _ = tap;
     }
 
-    /// Takes back the message that was planned with this `id`: [`Request::Schedule`].
+    /// Takes back the message that was planned with this `id`, or shown: [`Request::Schedule`], and [`Request::Question`], which is answered then.
     fn withdraw(&mut self, id: &str) {
         let _ = id;
     }
@@ -360,6 +360,22 @@ pub enum Request {
         title: Str,
         /// The rest.
         text: Str,
+        /// The place in the program that a click opens, or empty. Whoever runs the program calls `Session::open_place` then.
+        to: Str,
+    },
+    /// Shows a message of the system, in the place of the one with the same `id`, and waits for what somebody does with it. The answer is
+    /// [`Answer::Chosen`]. When it is cancelled, the message goes away.
+    Question {
+        /// First line.
+        title: Str,
+        /// The rest.
+        text: Str,
+        /// What is on its buttons, at most three.
+        buttons: Vec<Str>,
+        /// The place in the program that a click opens before the answer comes, or empty.
+        to: Str,
+        /// What [`Platform::withdraw`] knows it by, or empty.
+        id: Str,
     },
     /// Shows a message of the system at a time, in the place of the one with the same `id`. The answer is [`Answer::Scheduled`], and comes at once.
     Schedule {
@@ -371,6 +387,8 @@ pub enum Request {
         at: f64,
         /// What [`Platform::withdraw`] knows it by.
         id: Str,
+        /// The place in the program that a click opens, or empty.
+        to: Str,
     },
     /// Hands something to another app. The answer is [`Answer::Shared`].
     Share {
@@ -439,6 +457,8 @@ pub enum Answer {
     Spoken(Spoken),
     /// Who will show a message at its time.
     Scheduled(Scheduled),
+    /// What somebody did with a message.
+    Chosen(Chosen),
     /// Text, if there is some.
     Text(Option<Str>),
     /// What has happened to a connection.
@@ -475,6 +495,41 @@ pub enum Scheduled {
     WhileRunning,
     /// Nobody.
     Refused,
+}
+
+/// What somebody did with a message that asks something.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Chosen {
+    /// A press on the button at this place.
+    Button(u8),
+    /// A click on the message itself.
+    Opened,
+    /// It is gone.
+    Closed,
+    /// Nobody has seen it.
+    Refused,
+}
+
+impl Chosen {
+    /// The number that the library has for it.
+    pub const fn number(self) -> i32 {
+        match self {
+            Self::Button(place) => place as i32,
+            Self::Opened => -1,
+            Self::Closed => -2,
+            Self::Refused => -3,
+        }
+    }
+
+    /// The other way round.
+    pub fn from_number(number: i32) -> Option<Self> {
+        Some(match number {
+            -1 => Self::Opened,
+            -2 => Self::Closed,
+            -3 => Self::Refused,
+            place => Self::Button(place.try_into().ok()?),
+        })
+    }
 }
 
 /// Why the screen can't be kept on, in the order of the cases of the library's `NotAwake`.

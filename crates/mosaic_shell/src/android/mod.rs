@@ -254,6 +254,9 @@ pub(crate) fn withdraw_planned(_: &mut dyn Backend, name: &str) {
     }
 }
 
+/// The activity always tells of them.
+pub(crate) fn hear_places(_: &mut dyn Backend) {}
+
 pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
     if let Some(state) = state() {
         state.activity.withdraw_notification(request.0 as i32);

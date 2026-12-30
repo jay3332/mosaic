@@ -163,6 +163,9 @@ pub(super) fn service_function(
         "testgamepad.settle" | "testhttp.settle" | "testsocket.settle" | "testspeech.settle" => {
             "  MOS_UNUSED(self);\n  mos_test_follow();\n".to_owned()
         }
+        "testnotifications.lead" => {
+            format!("  MOS_UNUSED(self);\n  mos_test_lead({});\n", names[0])
+        }
         "testrandom.float" => format!("  return mos_test_random({of});\n"),
         _ => return Made::default(),
     };

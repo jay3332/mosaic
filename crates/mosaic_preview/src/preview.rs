@@ -436,6 +436,12 @@ impl Preview {
         self.settle();
     }
 
+    /// Somebody has clicked a message that leads to a place in the program.
+    pub fn open_place(&mut self, address: &str) {
+        self.run(|session| session.open_place(address));
+        self.settle();
+    }
+
     /// Lets the program go on that has waited until now.
     pub fn pass(&mut self, now: f64) {
         let now = now - self.start;

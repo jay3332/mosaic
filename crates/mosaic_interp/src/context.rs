@@ -286,6 +286,11 @@ impl Cx<'_> {
         self.runtime.open_files_in_test(window, paths)
     }
 
+    /// Somebody clicks a message that leads to this place. The window that was opened last shows it.
+    pub fn lead(&mut self, place: &str) -> Result<(), Trap> {
+        self.runtime.lead_in_test(place)
+    }
+
     /// The title that the components of a window say with `page`, or an empty text.
     pub fn title(&mut self, window: u32) -> Result<Value, Trap> {
         self.runtime.title(window)

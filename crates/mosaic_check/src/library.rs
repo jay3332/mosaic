@@ -392,7 +392,7 @@ pub const MODULES: [Public; 35] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 41] = [
+const ELSEWHERE: [(&str, &str, &str); 42] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -419,6 +419,7 @@ const ELSEWHERE: [(&str, &str, &str); 41] = [
     ("core.services", "ShareResult", "app"),
     ("core.services", "NotAwake", "app"),
     ("core.services", "Scheduled", "app"),
+    ("core.services", "MessageAnswer", "app"),
     ("core.services", "Leaving", "app"),
     ("core.services", "arrivals", "app"),
     ("core.services", "FileType", "app"),

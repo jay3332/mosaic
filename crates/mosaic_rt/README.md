@@ -121,7 +121,7 @@ Without a display the clock stands still between commands, it is always the same
 |---|---|---|---|---|---|
 | `http` | libcurl | WinHTTP | NSURLSession | HttpURLConnection | `fetch` |
 | `notifications` | D-Bus | a toast, or a balloon from a terminal | UserNotifications | NotificationManager | `Notification` |
-| `notifications.ask` | always `true` | always `true` | the system asks | the system asks | the browser asks, only right after a press |
+| `notifications.request` | always `true` | always `true` | the system asks | the system asks | the browser asks, only right after a press |
 | `share` | clipboard | clipboard | share sheet (iOS), clipboard | share sheet | `navigator.share`, clipboard |
 | `storage` | one file | one file | one file | one file | `localStorage` |
 

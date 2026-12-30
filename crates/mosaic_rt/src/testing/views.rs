@@ -558,6 +558,23 @@ pub(crate) unsafe extern "C" fn mos_test_open(view: u32, address: TextRef, at: A
     from_outside(view, at, |window| turns::arrive_by_scheme(window, address))
 }
 
+/// `notifications.answer(.opened)`, for a message that leads to this place. Without a view, nobody sees it.
+///
+/// # Safety
+/// `place` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_lead(place: TextRef) {
+    // SAFETY: the caller promises it.
+    let place = unsafe { borrow(place) };
+    let (last, at) = state(|state| (state.views.len().checked_sub(1), state.at));
+    if let Some(view) = last {
+        from_outside(view as u32, at, |window| {
+            turns::lead_in(window, place);
+            true
+        });
+    }
+}
+
 /// `view.open_files(…)`
 ///
 /// # Safety

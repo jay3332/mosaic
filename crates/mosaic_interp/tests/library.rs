@@ -1719,6 +1719,11 @@ fn messages_at_a_time() {
 }
 
 #[test]
+fn messages_with_answers() {
+    check("asked.mos", include_str!("library/asked.mos"), "");
+}
+
+#[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
 }

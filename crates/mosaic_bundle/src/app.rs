@@ -53,6 +53,8 @@ pub struct App {
     pub plays_in_background: bool,
     /// It reads texts aloud. Android lets only programs that say so find the voices.
     pub reads_aloud: bool,
+    /// It shows notifications that lead to a place in it. Windows starts only programs for that whose installer has said how.
+    pub has_places_in_notifications: bool,
     /// It puts pictures on the clipboard. On Android other apps read them from the app itself.
     pub copies_pictures: bool,
     /// The license of the app itself. Part of every package, in front of the notices.

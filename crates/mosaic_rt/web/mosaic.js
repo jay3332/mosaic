@@ -135,6 +135,8 @@ export async function start(canvas, source) {
     plan?.shown?.close();
     plans.delete(id);
   };
+  // Messages that somebody can click, by their numbers.
+  const messages = new Map();
   // The number of the last wish to keep the screen on or not, and what the browser gives for it.
   let awake = 0;
   let lock = null;
@@ -369,6 +371,7 @@ export async function start(canvas, source) {
         if (left > 0) return (plan.timer = setTimeout(look, Math.min(left, 60000)));
         try {
           plan.shown = new Notification(title, { body, tag: id });
+          plan.shown.onclick = () => (focus(), wasm.mos_page_told(request, 2));
         } catch {
           return false;
         }
@@ -379,6 +382,29 @@ export async function start(canvas, source) {
       wasm.mos_page_done(request, isPlanned);
     },
     withdraw_message: (at, length) => withdraw(words(at, length)[0]),
+    show_message: async (request, at, length) => {
+      const [title, body] = words(at, length);
+      messages.set(request, undefined);
+      const may = await mayNotify();
+      // It may have been taken back meanwhile.
+      if (!messages.has(request)) return;
+      const tell = (what) => messages.has(request) && (what && messages.delete(request), wasm.mos_page_told(request, what));
+      try {
+        if (!may) return tell(1);
+        const shown = new Notification(title, { body });
+        messages.set(request, shown);
+        shown.onclick = () => (focus(), tell(2), shown.close());
+        shown.onclose = () => tell(3);
+      } catch {
+        return tell(1); // Phones only allow it in a service worker.
+      }
+      tell(0);
+    },
+    take_message: (request) => {
+      const shown = messages.get(request);
+      messages.delete(request);
+      shown?.close();
+    },
     share: async (request, at, length) => {
       const [title, message, url] = words(at, length);
       let how = navigator.share ? 0 : 1;

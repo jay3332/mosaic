@@ -144,6 +144,17 @@ pub(super) fn arrived(app: &App, addresses: &[String]) {
     WAITING.borrow_mut().extend(all);
 }
 
+/// Somebody has clicked a message of an earlier run, or one that the system has shown at its time. The program itself has written the place, but anybody
+/// may be able to start it with another one.
+#[cfg(feature = "desktop")]
+pub(super) fn lead(place: &str) {
+    if let Some(mosaic_abi::Address::Inside(path)) = mosaic_abi::Address::read(place)
+        && path.starts_with('/')
+    {
+        WAITING.borrow_mut().push(Arrival::Place(path.to_owned()));
+    }
+}
+
 /// What the program was started for, as addresses for one that runs already: that one could be in another folder. A place that was given without a scheme
 /// gets one, if the program has any.
 #[cfg(feature = "desktop")]

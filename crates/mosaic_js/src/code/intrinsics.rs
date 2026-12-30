@@ -8,6 +8,7 @@ use mosaic_ir::proofs::Range;
 use mosaic_ir::{Conversion, Expr, ExprKind, IntTy, Ty, TyId};
 
 use super::expr::Held;
+use super::members::PLACE;
 use super::ops::fround;
 use super::{Gen, Want};
 use crate::Entry;
@@ -399,10 +400,32 @@ impl<'p> Gen<'p> {
                 let args = vec![next(), next()];
                 self.call("zoneOffset", args, at)
             }
+            "notifications.show" => {
+                let (title, text, to) = (next(), next(), next());
+                if is_nowhere(&to) {
+                    return self.call("showNotice", vec![title, text], at);
+                }
+                let go = self.told_from_outside(&PLACE);
+                self.call("noticeTo", vec![title, text, to, go], at)
+            }
+            "notifications.question" => {
+                let (title, text, _buttons, to, id) = (next(), next(), next(), next(), next());
+                let go = self.told_from_outside(&PLACE);
+                self.call("askNotice", vec![title, text, to, id, go], at)
+            }
             "notifications.schedule" => {
-                let (title, text, moment, id) = (next(), next(), next(), next());
+                let (title, text, moment, id, to) = (next(), next(), next(), next(), next());
                 let moment = self.part(moment, types[2], 0);
-                self.call("planNotice", vec![title, text, moment, id], at)
+                let mut args = vec![title, text, moment, id];
+                if !is_nowhere(&to) {
+                    self.uses(crate::runtime::Part::LEADS);
+                    args.extend([to, self.told_from_outside(&PLACE)]);
+                }
+                self.call("planNotice", args, at)
+            }
+            "testnotifications.lead" => {
+                let args = vec![next(), self.told_from_outside(&PLACE)];
+                self.call("leadTo", args, at)
             }
             "files.save_as" => {
                 let args = vec![next(), next()];
@@ -589,6 +612,11 @@ pub(super) fn big(value: i128) -> js::Expr {
     }
 }
 
+/// Whether the place that a message leads to is known to be none.
+fn is_nowhere(to: &js::Expr) -> bool {
+    matches!(to, js::Expr::Str(to) if to.as_str().is_empty())
+}
+
 /// What the outside is in tests: nothing but memory.
 fn in_test(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -610,7 +638,8 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.alter" => "testAlter",
         "files.differs" => "testDiffers",
         "files.choose" | "files.pick" => "testChoose",
-        "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
+        "files.save_as" | "notifications.request" | "notifications.show" => "testRefuse",
+        "notifications.question" => "testAsk",
         "share.send" | "notifications.schedule" => "testShare",
         "notifications.withdraw" => "idle",
         "speech.utter" => "testSpeak",
@@ -735,8 +764,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "files.differs" => "fileDiffers",
         "files.choose" => "openFiles",
         "files.pick" => "pickPlace",
-        "notifications.ask" => "askToNotify",
-        "notifications.show" => "showNotice",
+        "notifications.request" => "askToNotify",
         "notifications.withdraw" => "withdrawNotice",
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",

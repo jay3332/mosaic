@@ -16,7 +16,7 @@ use super::session::{Given, Setup};
 use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
 use crate::platform::{
-    Answer, Converted, FileFailure, HttpFailure, HttpResponse, NotAwake, PadAxes, PadNews,
+    Answer, Chosen, Converted, FileFailure, HttpFailure, HttpResponse, NotAwake, PadAxes, PadNews,
     PictureFailure, Scheduled, SecretTold, Sharing, SocketNews, Spoken, StorageProblem,
 };
 use crate::runtime::{CellRole, CellState, HIDDEN, InstanceState, Snapshot};

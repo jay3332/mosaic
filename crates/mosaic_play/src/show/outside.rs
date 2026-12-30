@@ -4,8 +4,8 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, HttpFailure, NotAwake, OperationId, PadNews, Platform, Request, Scheduled,
-    SecretTold, Sharing, SocketCall, SocketNews, Spoken,
+    Answer, Chosen, FileFailure, HttpFailure, NotAwake, OperationId, PadNews, Platform, Request,
+    Scheduled, SecretTold, Sharing, SocketCall, SocketNews, Spoken,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -117,6 +117,7 @@ impl Platform for Outside {
             | Request::SaveAs(..)
             | Request::CopyPicture(_)
             | Request::ShowAtPrompt => Answer::Agreed(false),
+            Request::Question { .. } => Answer::Chosen(Chosen::Refused),
             Request::Schedule { .. } => Answer::Scheduled(Scheduled::Refused),
             Request::KeepAwake { .. } => Answer::NotAwake(NotAwake::Unsupported),
             Request::Speak { .. } => Answer::Spoken(Spoken::Unsupported),

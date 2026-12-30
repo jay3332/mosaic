@@ -189,6 +189,14 @@ declare_class!(
             if let Some(urls) = urls {
                 open_contexts(&urls);
             }
+            if let Some(hear) = super::notes::STARTED_FOR.get() {
+                // SAFETY: the same.
+                let response: Option<Retained<AnyObject>> =
+                    unsafe { msg_send_id![options, notificationResponse] };
+                if let Some(response) = response {
+                    hear(&response);
+                }
+            }
         }
 
         #[method(sceneDidDisconnect:)]

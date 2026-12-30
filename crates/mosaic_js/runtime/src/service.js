@@ -1,7 +1,7 @@
 // Services of the platform. What takes time is a generator, used as `yield* send(request)`; cancelling its task stops the operation.
 import { isPng } from './bytes.js';
 import { setContext } from './env.js';
-import { isExternal } from './router.js';
+import { isExternal, isInternal } from './router.js';
 import { wait } from './task.js';
 import { fromBytes, toBytes } from './text.js';
 import { top, turn } from './tree.js';
@@ -288,12 +288,52 @@ export function* showNotice(title, body) {
   const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!new Notification(title, { body }))());
   return !shown._tag && shown._0;
 }
+/**
+ * A click on a message shows the page, and the place that the message is about. `go` tells the program the place, and is `undefined` if it has none.
+ * `then` comes after it. Gives the message.
+ */
+const leads = (notice, to, go, then) => {
+  notice.onclick = () => {
+    globalThis.focus();
+    if (go && to[0] === '/' && isInternal(to)) turn(go, top._root, to);
+    then?.();
+    notice.close();
+  };
+  return notice;
+};
+/** `showNotice` for a message that leads to a place in the program. */
+export function* noticeTo(title, body, to, go) {
+  const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!leads(new Notification(title, { body }), to, go))());
+  return !shown._tag && shown._0;
+}
+/** `notifications.ask`. Pages have no buttons: only a service worker could show them. Gives -1 for a click, -2 for a message that is gone and -3 for none. */
+export function* askNotice(title, body, to, id, go) {
+  let notice, tell, isOver = false;
+  const take = () => { isOver = true, tell?.(-2) };
+  if (id) withdrawNotice(id), notices.set(id, take);
+  try {
+    const may = yield* settled((async () => await Notification.requestPermission() === 'granted')());
+    if (isOver) return -2;
+    if (may._tag || !may._0) return -3;
+    // Chrome on phones stops here: it only shows messages of a service worker.
+    notice = new Notification(title, { body, tag: id });
+    return yield wait(done => {
+      tell = done;
+      leads(notice, to, go, () => done(-1)).onclose = () => done(-2);
+    });
+  } catch { return -3 } finally {
+    notice?.close();
+    if (notices.get(id) === take) notices.delete(id);
+  }
+}
 /** Messages for later and those that were shown, by their names: a function for each that takes it back. */
 const notices = new Map;
 /** `notifications.withdraw` */
 export const withdrawNotice = id => { notices.get(id)?.(), notices.delete(id) };
 /** `notifications.schedule`, as long as the page is open. `at` is in ms since 1970. Cases of the std's `Scheduled`: 1 while_running, 2 refused */
-export function* planNotice(title, body, at, id) {
+export function* planNotice(title, body, at, id
+  , to, go   //?LEADS
+) {
   let timer, shown, isOver = false;
   withdrawNotice(id), notices.set(id, () => { isOver = true, clearTimeout(timer), shown?.close() });
   const may = yield* settled((async () => await Notification.requestPermission() === 'granted')());
@@ -306,6 +346,7 @@ export function* planNotice(title, body, at, id) {
     // Browsers have no longer timers than 24 days, and a computer may sleep.
     if (left > 0) return timer = setTimeout(look, Math.min(left, 60000));
     try { shown = new Notification(title, { body, tag: id }) } catch { return false }
+    leads(shown, to, go);   //?LEADS
     return true;
   };
   return look() ? 1 : (notices.delete(id), 2);

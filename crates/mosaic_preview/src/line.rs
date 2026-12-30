@@ -152,6 +152,7 @@ impl Program {
             language: show.language(&mosaic_tui::language()),
             // Whoever writes a path in a terminal means it from where they are.
             files_in: Some(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
+            shows_messages: false,
             bell: bell.clone(),
         };
         let system = place.system(&loaded.program, loaded.data, desk.clone());
@@ -239,6 +240,8 @@ impl Program {
                 | Wish::Close(_)
                 | Wish::Copy(_)
                 | Wish::Sleep(_)
+                | Wish::Message(_)
+                | Wish::TakeBack(_)
                 | Wish::Tap(_) => {}
                 Wish::Open(url) => drop(mosaic_tui::open_url(&url)),
                 Wish::Paste(id) => runtime.finished(id, Answer::Text(None)),

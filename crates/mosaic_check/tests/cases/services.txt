@@ -1390,3 +1390,27 @@ component A {
 >> warning statement.lost_error 10:5 `await http.send(request)`: this gives a `Result<Response, HttpError>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter
 >>   fix (likely): say what happens then: 10:5 `` -> `if let .error(e) = `, 10:29 `` -> ` { … }`
+
+## messages with buttons, and places
+component A {
+  consume notifications
+  state said = ""
+  Button("Go") on click {
+    let may = await notifications.ask()
+    let is_shown = await notifications.show("Tea", to: "/teas")
+    await notifications.show("Tea", to: "https://ana.example")
+    await notifications.show("Tea", to: "tea")
+    await notifications.ask("Tea", buttons: ["a", "b", "c", "d"], to: "/tea")
+    said = match await notifications.ask("Tea", buttons: ["Again", "Later"], to: "/tea/green", id: "tea") {
+      case button(0) => "again"
+      case button(_) => "later"
+      case opened | closed | refused => "$may $is_shown"
+    }
+  }
+  Text(said)
+}
+app Shop {
+  route "/" => A()
+  route "/tea" => A()
+  route "/tea/:kind" => Text(route.kind)
+}

@@ -431,6 +431,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("none", "null nil undefined"),
     ("notifications", "push alert"),
     (
+        "notifications.ask",
+        "actions action buttons click answer reply clicked",
+    ),
+    (
+        "notifications.request",
+        "permission allow requestpermission",
+    ),
+    (
         "notifications.schedule",
         "plan later reminder remind alarm timed local notification alarmmanager",
     ),

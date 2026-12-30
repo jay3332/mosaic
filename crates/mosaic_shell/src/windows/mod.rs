@@ -14,6 +14,7 @@ mod messages;
 mod notes;
 mod pacing;
 mod picture;
+mod places;
 mod session;
 mod settings;
 mod single;
@@ -461,6 +462,10 @@ pub(crate) fn plan_notification(
 
 pub(crate) fn withdraw_planned(_: &mut dyn Backend, name: &str) {
     notes::withdraw_planned(name);
+}
+
+pub(crate) fn hear_places(_: &mut dyn Backend) {
+    notes::hear_places();
 }
 
 pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
