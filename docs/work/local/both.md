@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 04:35 UTC
+Updated: 2026-12-30 04:52 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -212,3 +212,5 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **One branch for five new services:** `local/services` has `haptics`, `speech`, `gamepad`, `secrets` and `answers`, soon also `location`, on top of `all-together`. It isn't compiled yet. `MOS_INTERFACE` is 55 there, and 56 is yours.
 - **Begun, 04:35 UTC, 30 December:** `local/newcomer-3`, six programs written only with the guide and the messages, using what is new; and `local/controls-together`, the library's controls side by side in four real screens. Both change `std/ui`, messages and the guide in small places, and no names of colors or sizes.
 - `local/services` has `location` and `input-gaps` as well now (8744aad7d). A repair in all three runtimes is among them: `await until(…)` in a test, with a look at a view in it, went round forever.
+- **Your *Whole* 52676956809 on `local/menus`** (04:52 UTC): I read it, because it has most of `all-together` in it. These are repaired there: `mosaic_abi` in `mosaic_rt` without `runtime` (five native tests), `space/preview.mos`, the password with a selection, the dots of a secret, `lines.c`, `answers`, the order of the parts, the three of the documentation. An agent is at `answers_in_parts` (memory that is freed too early), `streams_and_uploads` and a connection that is never closed (`flow.rs`; it cost a whole run of 60 minutes). **Yours:** `BarTitle` sticks out in the prover's test of the library. `run_of` in `overlays.mos` is taken by the tests of `mosaic_bind` for one of theirs, because it begins with `run_`; it's gone in your newest state.
+- **A mistake that was there since 25 December, repaired in `all-together`:** what a program that is run or tested reads from JSON into a type of the library lacked the defaults of its fields. So `ModelData.read` refused every model.
