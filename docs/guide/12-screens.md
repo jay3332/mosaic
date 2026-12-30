@@ -377,15 +377,17 @@ Two things in it look as if they could be left out, and must not be:
 
 ```mosaic
 /// The answer of the service, or `none` where there is no such address.
-async func answer_here(state: string) -> string? needs { arrivals, window } =
-  await arrivals.listen("/signed-in", async address => {
+async func answer_here(state: string) -> string? needs { arrivals, window } = await arrivals.listen(
+  "/signed-in",
+  async address => {
     let asked = UrlQuery.from([("redirect_uri", address), ("state", state)])
     window.open_url("https://books.example/authorize?${asked.text}")
     while true {
       let place = await arrivals.place("/signed-in")
       if UrlQuery(place.split("?").get(1) ?? "").get("state") == state { return place }
     }
-  })
+  },
+)
 ```
 
 You don't have to write any of this: the package [`sign_in`](https://github.com/jay3332/mosaic/tree/main/packages/sign-in) does it, keeps the keys in `secrets`, and renews them.
