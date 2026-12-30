@@ -1,4 +1,3 @@
-import std.media.{Media, Player, player}
 import std.test.{TestClock}
 import std.ui.{Button}
 

@@ -706,7 +706,10 @@ fn things_in_space_say_what_to_import_and_what_all_of_them_take() {
     let project = Project::new();
     let library = Library::new(&project);
     let page = text(&library, "Mesh");
-    assert!(page.starts_with("component Mesh in std.scene3d\n"), "{page}");
+    assert!(
+        page.starts_with("component Mesh in std.scene3d\n"),
+        "{page}"
+    );
     assert!(page.contains("mosaic docs ScenePart"), "{page}");
     assert!(!page.contains("mosaic docs View"), "{page}");
     let all = text(&library, "ScenePart");

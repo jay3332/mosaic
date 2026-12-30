@@ -142,7 +142,7 @@ fn what_a_program_plays() {
     let own = "Button(\"A\", on click => player.play(asset(\"a.wav\")))";
     let facts = |views: &str| {
         let text = format!(
-            "import std.media.{{Media, PlayerBar, player, sounds, Player, Sounds}}\napp A {{ window W {{ Page() }} }}\ncomponent Page {{\n  consume player\n  {views}\n}}\ncomponent Inner {{\n  consume player\n  {own}\n}}"
+            "import std.media.{{Media, PlayerBar, player, sounds, Player, Sounds}}\nimport std.ui.{{Button}}\napp A {{ window W {{ Page() }} }}\ncomponent Page {{\n  consume player\n  {views}\n}}\ncomponent Inner {{\n  consume player\n  {own}\n}}"
         );
         let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plays");
         std::fs::create_dir_all(&folder).expect("a folder");

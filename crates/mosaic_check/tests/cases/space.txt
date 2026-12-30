@@ -510,7 +510,7 @@ import std.num.{float3}
 >>   fix (likely): use `look_at`: 11:31 `target` -> `look_at`
 
 ## lines go along points and nobody reaches them
-import scene3d.{Line, Mesh, Scene3D}
+import std.scene3d.{Line, Mesh, Scene3D}
 component A {
   property route: List<float3>
   state pressed = 0

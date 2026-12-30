@@ -11,7 +11,7 @@ For the owner and for the other machines. The whole plan is `docs/work/small-pre
 - **Types:** `bool`, `char`, `string`, `void`, `never` and the numbers; `px`, `fr`, `deg`, `Color`, `Duration`, `Ratio`, `ByteSize`; `List`, `Map`, `Set`; `View`, `TextPart`; `Result`, `Load`; `Equatable`, `Hashable`, `Codable`, `Comparable`, `Order`, `Describable`
 - **Functions:** `min`, `max`, `run`, `panic`, `print`, `asset`; and `image`
 - **Views without a look:** `Row`, `Column`, `Box`, `Grid`, `Flow`, `Scroll`, `Spacer`, `Text`, `Span`, `TextInput`, `Image`, `Icon`, `Layer`, `Router`, and for them `Border`, `Font`, `Transition`
-- **Behind `consume`, `needs`, `provide` and `with`:** `clock`, `random`, `http`, `storage`, `files`, `notifications`, `share`, `clipboard`, `router`, `window`, `focus`, `system`, `log`, `locale`. Newer services are imported: `toasts`, `arrivals`, `gamepad`, `haptics`, `location`, `secrets`, `socket`, `speech`
+- **Behind `consume`, `needs`, `provide` and `with`:** `clock`, `random`, `http`, `storage`, `files`, `notifications`, `share`, `clipboard`, `router`, `window`, `focus`, `system`, `log`, `locale`. Newer services are imported: `toasts`, `arrivals`, `gamepad`, `haptics`, `location`, `secrets`, `socket`, `speech`, and `sounds`, `player`, `microphone` and `camera` of `std.media`
 
 Members, names behind a dot such as `.center`, and templates of an imported component (`use Primary`) need no import either. What a program declares itself wins over a name of the library.
 

@@ -177,6 +177,7 @@ Every other exported item of the standard library belongs to exactly one #term[p
   [`std.locale`], [Languages and their ways to write], [`Listing` `Locale` `Measure` `TextLength` `Words`],
   [`std.location`], [Where the device is], [`location` `LocationError` `Place` `Precision`],
   [`std.markdown`], [Texts in Markdown], [`Block` `Document` `files` `Item` `Markdown` `notes` `parse` `Part` `parts` `Pictures` `Piece` `summary` `with_links`],
+  [`std.media`], [Sound, video, the microphone and the camera], [`camera` `CameraError` `CameraSide` `CameraView` `Cue` `cues` `Media` `microphone` `MicrophoneError` `player` `Player` `PlayerBar` `PlayError` `Playing` `Replay` `Snapshot` `sounds` `Sounds` `Video`],
   [`std.num`], [More kinds of numbers], [`Add` `clamp` `Divide` `float2` `float3` `float4` `Lanes` `Multiply` `NumberBase` `Quantity` `Random` `Subtract` `Summable`],
   [`std.paths`], [Paths of files as texts], [`between` `clean` `ending` `folder` `inside` `is_from_top` `join` `name` `stem` `with_ending`],
   [`std.regex`], [Patterns in texts], [`Regex` `RegexError` `RegexGroup` `RegexMatch`],

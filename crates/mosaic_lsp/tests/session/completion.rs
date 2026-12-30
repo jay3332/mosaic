@@ -562,7 +562,10 @@ fn things_in_space_are_offered_with_their_import() {
         "import std.scene3d.{Scene3D}\n\ncomponent A {\n  Scene3D(\"Boxes\") {\n    Mes‸\n  }\n}\n";
     let list = editor.complete(scene);
     let new = list.accept("Mesh");
-    assert!(new.starts_with("import std.scene3d.{Scene3D, Mesh}\n"), "{new}");
+    assert!(
+        new.starts_with("import std.scene3d.{Scene3D, Mesh}\n"),
+        "{new}"
+    );
     let own = "import std.scene3d.{Mesh, Scene3D}\n\ncomponent A {\n  Scene3D(\"Boxes\") {\n    Mesh(sha‸)\n  }\n}\n";
     assert_eq!(editor.complete(own).first(), "shape");
     let every = own.replace("sha‸", ".sphere(1), til‸");

@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
 Status: has `six-together` at `66f6d1965` with all imports, compiles (Tool 52709794125, `390982413`), and all programs pass with its command. Next the tests, when the main agent says so
-Updated: 2026-12-30 17:10 UTC
+Updated: 2026-12-30 17:45 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -65,9 +65,16 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 | `MessageAnswer` | `std.app` |
 | `TextChange` | `std.input` |
 | `TestGamepad`, `Rumble`, `TestHaptics`, `TestLocation`, `TestSecrets`, `TestSpeech`, `OpenMessage` | `std.test` |
+| `Media`, `Video`, `PlayerBar`, `CameraView`, `Snapshot`, `Cue`, `Playing`, `Replay`, the services `sounds`, `player`, `microphone`, `camera` and `cues`, and their errors | `std.media` |
+| `TestSounds`, `TestPlayer`, `TestMicrophone`, `TestCamera` | `std.test` |
+| `AppWindow` | `std.app` |
+| `CardPad` | `std.ui` |
+| `Line` | `std.scene3d` |
 | `Scene3D`, `Camera`, `Mesh`, `Group`, `Light`, `Pin`, `Material`, `Shape` and the seven others of `scene3d` | `std.scene3d` |
 
 None of them joins the prelude or the services behind words. `subscribe` and `upload` belong to the service `http` and need no import. `arrivals` is a service that comes after that list was closed, so `consume arrivals` needs its import, as `toasts` does. The same goes for `gamepad`, `haptics`, `location`, `secrets` and `speech`. `imports_for` knows a service by its place behind `consume` or in `needs { … }`, because `location` is often a variable.
+
+`CoveringWindow`, `WindowCover`, `window_covers` and `still_picture` are only for the library, and stand in files that have things for programs as well. So the table `INSIDE` in `library.rs` names them.
 
 `tap_for` gives the tap of a control and is only for the library. It stands in `core/haptics_controls.mos`, a part of `std.haptics` that no program can import, as `core/cli_options.mos` is one of `std.cli`.
 
