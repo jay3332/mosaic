@@ -14,6 +14,7 @@ import { canScroll, isDisabled, isLink, isMirrored, isNews, nearest, isApple, pr
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { selectIn } from './field.js';
 import { pressForPad } from './gamepad.js';
+import { placeOfAddress } from './launch.js';
 import { frontLayers, placeLayers, placing } from './layer.js';
 import { lookOver, setFull, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
@@ -927,17 +928,13 @@ export const wantsToClose = view => {
   rest();
   return !told.length;
 };
-/**
- * `view.open(address)`: the system opens an address of the program, which has these schemes, and `go` tells the program the place. Whether there is one.
- * The rule is `Address::of_program` in `mosaic_abi`.
- */
+/** `view.open(address)`: the system opens an address of the program, which has these schemes, and `go` tells the program the place. Whether there is one. */
 export const openAddress = (view, address, schemes, go) => {
   using(view);
   rest();
-  const text = address.replace(/^ +| +$/g, ''), lower = scheme => scheme.replace(/[A-Z]/g, letter => letter.toLowerCase());
-  const [, scheme, place = ''] = /^([^:\0-\x1f\x7f-\x9f]*):\/*([^\/\\\0-\x1f\x7f-\x9f][^\0-\x1f\x7f-\x9f]*)?$/.exec(text) || [];
-  if (!go || scheme == null || !schemes.includes(lower(scheme)) || new TextEncoder().encode(text).length > 65536) return false;
-  turn(go, view._root, '/' + place);
+  const place = placeOfAddress(address, schemes);
+  if (!go || !place) return false;
+  turn(go, view._root, place);
   rest();
   return true;
 };

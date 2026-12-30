@@ -312,7 +312,8 @@ const USES: &[Use] = {
             name: "what browsers offer",
             parts: &[TITLE, LEADS],
             modules: &[
-                "service", "answers", "files", "socket", "gamepad", "location", "pixels", "outside",
+                "service", "answers", "files", "socket", "gamepad", "location", "launch", "pixels",
+                "outside",
             ],
             ..NO_USE
         },
