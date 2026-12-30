@@ -234,6 +234,21 @@ component Main {
 }
 "#;
 
+/// What these controls show is in their grounds and shadows, and a system that forces its own colors on a page takes both away.
+const FORCED: &str = r#"
+component Main {
+  state on = false
+  state way = 2
+  state part = 25
+  Column(pad: 20px, gap: 20px) {
+    Switch(label: "Sounds", value: bind on, hide_label: true)
+    Progress(label: "Loading", value: 25%)
+    Slider(label: "Volume", value: bind part, hide_label: true)
+    Segments(label: "Way", options: [1, 2, 3], name: n => "$n", value: way, on change(to) => way = to)
+  }
+}
+"#;
+
 #[test]
 fn rules_between_the_parts() {
     if !common::has_browser() {
@@ -250,6 +265,7 @@ fn rules_between_the_parts() {
         ("fingers", FINGERS),
         ("links", LINKS),
         ("keys", KEYS),
+        ("forced", FORCED),
     ] {
         let source = format!(
             "{source}\napp Seams {{\n  title = \"Seams\"\n  window Main(width: 400px, height: 600px) {{ Main() }}\n}}\n"
@@ -278,6 +294,12 @@ fn rules_between_the_parts() {
                 // Nothing about themes is in programs that don't set one for a part.
                 assert!(
                     name == "themes" || !file.text.contains("data-theme"),
+                    "{name}: {}",
+                    file.path
+                );
+                // Nor about controls that a program doesn't have.
+                assert!(
+                    name == "forced" || !file.text.contains("forced-colors"),
                     "{name}: {}",
                     file.path
                 );

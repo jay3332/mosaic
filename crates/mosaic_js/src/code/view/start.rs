@@ -1,13 +1,19 @@
 //! How a program starts: what the page listens to, themes and services that are there from the start, and the page itself, by section 1 of the runtime's
 //! README.
 
+use std::collections::BTreeSet;
+
+use mosaic_abi::Role;
 use mosaic_base::Span;
 use mosaic_ir::locale::Directions;
 use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, TyId, View};
+use mosaic_ir::{
+    CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, Ty, TyId, View,
+};
 use mosaic_locale::Locale;
 
+use super::element;
 use super::events::Listener;
 use super::plan::{Wanted, outermost};
 use crate::Entry;
@@ -52,6 +58,7 @@ impl<'p> Gen<'p> {
             has_text: false,
             claims: false,
             sets_dark: false,
+            roles: BTreeSet::new(),
         };
         walk::walk_program(&mut asks, self.program);
         // The page runs in the direction of its language.
@@ -62,6 +69,7 @@ impl<'p> Gen<'p> {
         if asks.has_text {
             elements.push("p");
         }
+        elements.extend(asks.roles);
         Wanted {
             themes: self.view_facts().given.clone(),
             sets_dark: asks.sets_dark,
@@ -408,6 +416,8 @@ struct Asks<'p> {
     has_text: bool,
     claims: bool,
     sets_dark: bool,
+    /// The names of the roles that the style sheet has something for.
+    roles: BTreeSet<&'static str>,
 }
 
 impl Visitor for Asks<'_> {
@@ -416,6 +426,16 @@ impl Visitor for Asks<'_> {
             e.kind,
             ExprKind::Convert(mosaic_ir::Conversion::TextView, _)
         );
+        if let Ty::Enum(id, _) = self.program.types.get(e.ty)
+            && self.program.enums[*id].name.as_str() == "Role"
+            && let Some(role) = element::case(e).and_then(|case| Role::from_u8(case as u8))
+            && matches!(
+                role,
+                Role::Switch | Role::Progress | Role::Slider | Role::Radio
+            )
+        {
+            self.roles.insert(element::aria(role));
+        }
         walk::walk_expr(self, e);
     }
     fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {

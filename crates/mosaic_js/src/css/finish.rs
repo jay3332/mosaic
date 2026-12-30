@@ -48,6 +48,32 @@ const EMPTY_PART: &str = ".ep:empty{line-height:0!important}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
+/// Where the system forces its own colors on a page, grounds and shadows are gone, and with them what these controls show. By the name of the role: what
+/// brings it back, in colors of the system. The knob of a switch is the empty box that is alone in another.
+const FORCED: [(&str, &str); 4] = [
+    (
+        "switch",
+        "[role=switch] :is(div,span):has(>:is(div,span):empty:only-child:not(.e)){outline:1px solid ButtonText;outline-offset:-1px}\
+[role=switch][aria-checked=true] :is(div,span):has(>:is(div,span):empty:only-child:not(.e)){background:Highlight!important}\
+[role=switch][aria-checked=false] :is(div,span)>:is(div,span):empty:only-child:not(.e){background:ButtonText!important}",
+    ),
+    (
+        "progressbar",
+        "[role=progressbar]{outline:1px solid ButtonText;outline-offset:-1px}\
+[role=progressbar]>:is(div,span):empty{background:Highlight!important}",
+    ),
+    (
+        "slider",
+        "[role=slider]>:is(div,span):empty{background:ButtonText!important}\
+[role=slider]>:is(div,span):empty:first-child{background:Highlight!important}",
+    ),
+    // The ring of the focus takes the place of this one, and is thicker.
+    (
+        "radio",
+        "[role=radio][aria-checked=true]{outline:2px solid Highlight!important;outline-offset:0!important}\
+[role=radio][aria-checked=true]:focus-visible{outline-width:4px!important}",
+    ),
+];
 /// It also reaches under the border.
 const EDGES: &str = ".g{inset-block:var(--edge-y);inset-inline:var(--edge-x)}";
 
@@ -514,6 +540,12 @@ impl Page<'_, '_, '_> {
                 out.note(note);
             }
             out.rule(&rule.selector, &rule.decls);
+        }
+        for (_, css) in (FORCED.iter()).filter(|(role, _)| self.css.elements.contains(*role)) {
+            out.inside(&["@layer".into(), "@media(forced-colors:active)".into()]);
+            for rule in rules::parse(css) {
+                out.rule(&rule.selector, &rule.decls);
+            }
         }
         out.inside(&[]);
         self.write_tokens(&mut out, defaults, names, &has);
