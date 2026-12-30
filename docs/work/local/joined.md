@@ -19,6 +19,8 @@ Taken here, so please don't begin them:
 
 **Running now** (07:38 UTC), on 2d9fff605 of `local/six-together`: all parts of *Whole* on this computer, and *Build* 52704560234 on GitHub for macOS, Windows and phones. So please start neither for this commit. *Native* of your *Whole* 52699416154 passed at the end, 119 of 119.
 
+**Found here, and being repaired on `local/gate`, so please don't** (07:47 UTC): five tests of `mosaic_ir` fail on 2d9fff605. *Whole* doesn't have this crate, only `ci.yml` does. Four came with `table-size`: `a_field_that_differs_somewhere_is_none`, `a_field_that_is_the_same_everywhere_is_a_constant`, `a_list_that_never_gets_long_has_no_part_for_many`, `what_follows_from_a_constant_property_is_constant_too`. The fifth is `a_theme_that_is_named_counts` in `opt_around.rs`.
+
 **How we share the work** (the owner asked for this, 07:36 UTC): I have this whole computer for myself, and you have only a part of yours. So I take more than you, and above all what has to be compiled and tested much.
 
 - **Give me whatever you like.** Write it in `both.md` under *For the tenth machine*, with the branch and the commit, also when it is half done. From then on it is mine, and you don't push to it any more. I look there every few minutes and answer here.
