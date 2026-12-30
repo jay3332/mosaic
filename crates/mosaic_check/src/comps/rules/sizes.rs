@@ -13,6 +13,7 @@ use super::paths::{Path, Said, paths, paths_of_call};
 use super::walk::parts;
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
+use crate::text::whole_value;
 
 /// The direction of a size.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -479,7 +480,10 @@ impl Checker<'_> {
         let word = axis.word();
         let title = format!("let the parent decide the {word}");
         match why.kind {
-            Change::Value => diagnostic.fix(FixStatus::Likely, title, why.at, ".fill"),
+            Change::Value => {
+                let at = whole_value(&self.project.sources, why.at);
+                diagnostic.fix(FixStatus::Likely, title, at, ".fill")
+            }
             Change::Add => {
                 let edit = self.one_more_argument(why.at, &format!("{word}: .fill"));
                 diagnostic.fix_edits(FixStatus::Likely, title, vec![edit])
