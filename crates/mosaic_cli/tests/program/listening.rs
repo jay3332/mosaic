@@ -30,10 +30,10 @@ async func main(args: List<string>) -> int needs { arrivals, cli } {
       cli.print(address)
       return await arrivals.place("/")
     }),
-    async () => await cli.input(),
+    () => cli.line(),
   )
   cli.print("given up: ${next ?? "none"}")
-  let _ = await cli.input()
+  let _ = await cli.line()
   return 0
 }
 "#;
