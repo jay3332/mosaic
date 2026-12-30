@@ -1,2 +1,1 @@
 # What axe-core may find on the pages of examples: a name, a rule, and why it is still so. Whoever changes that takes the line out.
-apps-orders aria-required-children not repaired yet: the view that scrolls the rows is a stop for Tab without a role, between the grid and its rows
