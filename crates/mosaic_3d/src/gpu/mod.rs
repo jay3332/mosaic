@@ -25,6 +25,9 @@ use crate::view::{Background, View};
 const FRAMES: usize = 3;
 /// How many frames something stays in memory that isn't painted.
 const KEPT: u64 = 120;
+/// Canvases of other sizes than those of the last pictures are freed at once when all have more pixels than this. Somebody who makes a window larger
+/// needs a new one for each step.
+const MOST_PIXELS: u64 = 4096 * 2160;
 /// Rows of the sheet with the numbers of lights and shadows.
 const NUMBER_ROWS: usize = 8;
 /// How much nearer the surfaces of something that isn't there completely are painted the second time, so that exactly those
@@ -523,6 +526,9 @@ impl GpuPainter {
                 !old(t.used)
             });
         }
+        let pixels = |c: &Kept<Canvas>| u64::from(c.it.size.0) * u64::from(c.it.size.1);
+        let is_much = self.canvases.iter().map(pixels).sum::<u64>() > MOST_PIXELS;
+        let old = |used: u64| old(used) || is_much && used + 1 < now;
         self.canvases.retain(|c| {
             if old(c.used) {
                 device.free_texture(c.it.depth);

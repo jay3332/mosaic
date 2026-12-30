@@ -19,6 +19,9 @@ pub extern "C" fn mos_space_use() {
     with(|rt| {
         // Where somebody looks, another thread can paint.
         rt.space = Some(match cfg!(any(feature = "desktop", feature = "embed")) {
+            #[cfg(feature = "gpu")]
+            true => || Box::new(mosaic_space::Space::beside_with_card()),
+            #[cfg(not(feature = "gpu"))]
             true => || Box::new(mosaic_space::Space::beside()),
             false => || Box::new(mosaic_space::Space::new()),
         });
