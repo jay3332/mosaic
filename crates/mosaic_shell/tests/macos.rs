@@ -930,6 +930,30 @@ fn the_program_ends_from_its_menu() {
 }
 
 #[test]
+fn the_menu_for_editing_does_what_its_keys_do() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[]) else { return };
+    let pid = probe.child.id();
+    let choose = |item: &str| {
+        let bar = format!("menu bar 1 of (first process whose unix id is {pid})");
+        mac::script(&format!(
+            r#"tell application "System Events" to click menu item "{item}" of menu "Edit" of menu bar item "Edit" of {bar}"#
+        ))
+    };
+    for (item, letter) in [("Select All", "a"), ("Copy", "c"), ("Undo", "z")] {
+        choose(item);
+        let base = format!("base: \"{letter}\"");
+        let line = probe.wait_for(&["Key(", "pressed: true", &base]);
+        assert!(line.contains("shortcut: true"), "{line}");
+    }
+    // The keys themselves are heard once, by the program and not by the menu.
+    mac::with(COMMAND, code('c'));
+    probe.wait_for(&["Key(", "pressed: true", "base: \"c\""]);
+    let again = ["Key(", "pressed: true", "base: \"c\""];
+    assert_eq!(probe.wait(&again, Duration::from_millis(400)), None);
+}
+
+#[test]
 fn sleep_and_the_end_of_the_session() {
     let _alone = alone();
     // Without being asked, nothing listens.

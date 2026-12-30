@@ -53,7 +53,7 @@ The keys of these commands are heard like those of `commands:` on the view aroun
 | --- | --- | --- |
 | 1 | `MenuBar` and `BarMenu` in `std/ui` as a row, for all systems | `std` |
 | 2 | The bar of macOS: `await window.menu_choice(menus)` gives the number of what was chosen. The menus are one text, so the C interface has one new function and no new types | `std`, `mosaic_shell`, `mosaic_rt`, `mosaic_preview`, tests with a stand-in |
-| 3 | *Edit* of the system, and `UIMenuBuilder` on an iPad | `mosaic_shell` |
+| 3 | *Edit* of the system (built: all programs have it, and one with a menu "Edit" gets it at the beginning of that), and `UIMenuBuilder` on an iPad | `mosaic_shell` |
 | 4 | Windows that open later | chapters 15 and 20, all runtimes |
 
 ## Considered and rejected
