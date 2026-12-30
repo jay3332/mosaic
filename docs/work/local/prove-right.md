@@ -1,12 +1,12 @@
 # The prover: a wrong answer, slow answers, and the orders table
 
 Status: ready
-Updated: 2026-12-30 17:26 UTC
+Updated: 2026-12-30 17:40 UTC
 Paths: crates/mosaic_{prove,fuzz,tools,check}, std/ui, examples/apps/orders, site/shots, site/files/shots
 
 `mosaic prove` said `refuted` for a button that fits, because its text was given by a `given`. Two pages took 14 s and 93 s to be "unknown". Both are repaired. On the way a worse mistake came up: **what was proved could be wrong with larger text**, because fonts never grew in proofs. That is repaired, too.
 
-**What was compiled and run.** The code is that of `627a4541b`. Another machine compiled it and ran the tests of `mosaic_prove`, clippy and the check of the format: all passed. No Try of this branch has run, and I have seen no result of the tests of `mosaic_ir`, `mosaic_check` and `mosaic_fuzz`.
+**What was compiled and run.** The code is that of `627a4541b`. Another machine compiled it and ran the tests of `mosaic_prove`, clippy and the check of the format: all passed. It also ran the 246 tests of `mosaic_ir`, for `9bc589587`. No Try of this branch has run. The tests of `mosaic_check` and `mosaic_fuzz` hadn't when this was written; they are to run in `local/all-next`.
 
 | On that machine | |
 | --- | --- |
@@ -47,7 +47,7 @@ On this machine, which was busy, with commands built from `six-together` and fro
 | | Before | After |
 | --- | --- | --- |
 | 57 pairs of a `given` and the same literal | 21 `refuted` and 7 unknown where the literal is proved, and 13 the same. 16 said nothing, because the program I wrote for them contradicted itself | 55 proved on both sides. `a.text(digits: 2)` is unknown on both. `a.count == 1` with `a[0] == "Ada"` is unknown and its literal proved; the commit after the build is meant to repair that |
-| `run givens`, ended after 200 s, before seed 1000 | | 7 seeds with a difference, the last one 237. All are "unknown" instead of an answer, and none is a wrong answer. They are why `148fb8b41` was written |
+| `run givens` | | With an earlier build, 7 of the first 238 seeds had a difference: "unknown" instead of an answer, and never a wrong answer. With `627a4541b`, none of the first 308 has |
 | The page with one field | 14.5 s, unknown | 1.8 s, unknown, with four reasons |
 | The dialog `Preferences` | 93.4 s, unknown | 7.3 s, unknown, with four reasons |
 | The nine examples with a `spec` | | The same answers for every component |
@@ -59,7 +59,7 @@ The orders table: no problems in `check`, 6 tests, `audit` with 0 of 55 criteria
 
 ## Not confirmed
 
-- `cargo test -p mosaic_fuzz --test givens`. It wants the same answer for 48 seeds, and two of them (28 and 30) differed in the build.
+- `cargo test -p mosaic_fuzz --test givens` itself. `mosaic-fuzz run givens` asks the same, and with the build of `627a4541b` it found no difference in the seeds 0 to 307: 459 of 471 statements have an answer.
 - If an example is missing now, the limits to look at are `WORK_LATER` in `states/verdict.rs` and `STEPS_TO_SEARCH` in `prove/search.rs`. Either can turn `refuted` into "unknown".
 - Whether to make a component again with what was found out costs noticeable time.
 - With `given forall x in list { … }`, the prover finds no example for a statement about every view that comes from the list, and says "unknown". It was so before this branch, and it is never a wrong answer.
