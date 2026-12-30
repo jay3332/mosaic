@@ -263,7 +263,7 @@ impl Why {
         let mut view = view;
         let secrets = stage.session().secrets();
         if !secrets.is_empty() {
-            secrets.hide(&mut view);
+            secrets.hide(&view);
             reasons.iter_mut().for_each(|reason| reason.hide(&secrets));
         }
         Ok(Self {

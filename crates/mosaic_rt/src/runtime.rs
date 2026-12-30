@@ -78,6 +78,9 @@ pub(crate) struct Runtime {
     pub sheet: Sheet,
     pub nodes: Nodes,
     pub windows: Vec<Window>,
+    /// Who keeps the things in space of a window, once the program shows some.
+    #[cfg(feature = "space")]
+    pub space: Option<fn() -> Box<dyn mosaic_abi::Space>>,
     /// Measures texts while there is no window.
     pub ruler: Option<Ruler>,
     pub images: Images,
@@ -172,6 +175,8 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         zone: None,
         has_parts: false,
         has_themed: false,
+        #[cfg(feature = "space")]
+        space: None,
         lists: HashMap::new(),
         last_drop: None,
         warned: BTreeSet::new(),

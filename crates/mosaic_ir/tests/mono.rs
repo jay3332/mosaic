@@ -522,6 +522,22 @@ fn the_first_scene_is_where_it_is_called() {
     assert_eq!(first_scene(&program), Some(at(10)));
 }
 
+/// So does one that can't look into the file of a model.
+#[test]
+fn the_first_model_is_where_it_is_read() {
+    let mut b = Builder::new();
+    let about = b.intrinsic("about_model", &[], T::STR);
+    let at = |e: Expr, start| Expr {
+        span: Span::new(mosaic_base::FileId(1), start, start + 1),
+        ..e
+    };
+    let read = b.func("read", &[], T::STR, |b| at(b.call(about, vec![]), 3));
+    assert_eq!(first_scene(&b.program), None);
+    b.func("asks", &[], T::STR, |b| at(b.call(read, vec![]), 30));
+    let found = first_scene(&b.program).expect("a place");
+    assert_eq!(found.start, 30);
+}
+
 /// Tests use `TestClock` in the place of the clock, also when they don't name it.
 #[test]
 fn tests_keep_what_stands_in_for_the_platform() {

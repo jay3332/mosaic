@@ -665,23 +665,53 @@ fn says_what_cant_show_things_in_space() {
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
 }
 
+/// So does a program that only looks into the file of a model.
 #[test]
-fn libraries_have_nothing_in_space() {
-    let ball = "export component Ball {\n  Mesh(.sphere(1))\n}\n";
-    let folder = Folder::package(&format!("import scene3d.{{Mesh}}\n\n{ball}"));
+fn says_what_cant_read_models() {
+    let read = "import scene3d.{ModelData}\n\ncomponent App {\n  async func open() {\n    let _ = await ModelData.read([1, 2])\n  }\n  Button(on click => open()) { \"Open\" }\n}\n";
+    let folder = Folder::new(&[("open.mos", read)]);
+    let ran = folder.run(&["build", "open.mos", "-t", "web"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.out.contains("can't show things in space yet"),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("open.mos:5:"), "{}", ran.out);
+}
+
+const BALL: &str = "\
+import scene3d.{Mesh, Scene3D}
+
+export component Ball {
+  Mesh(.sphere(1))
+}
+";
+const SHOWN: &str = "\
+export component Shown {
+  Scene3D(\"A ball\") { Ball() }
+}
+";
+
+/// A thing alone is nowhere. A component that shows it is a view like any other.
+#[test]
+fn libraries_have_no_things_alone() {
+    let folder = Folder::package(BALL);
     let ran = folder.run(&["build", "--lib"]);
     assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
     assert!(ran.err.contains("exports nothing"), "{}", ran.err);
-    let shown = "export component Shown {\n  Scene3D(\"A ball\") { Ball() }\n}\n";
-    folder.write(
-        "src/main.mos",
-        format!("import scene3d.{{Mesh, Scene3D}}\n\n{ball}{shown}"),
-    );
-    let ran = folder.run(&["build", "--lib"]);
-    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
-    let message = "error[program.unsupported]: libraries can't show things in space yet";
-    assert!(ran.out.contains(message), "{}", ran.out);
-    assert!(ran.out.contains("src/main.mos:7:3"), "{}", ran.out);
+}
+
+/// With what paints them, which other programs don't have.
+#[test]
+#[ignore = "takes some minutes the first time, and needs a C compiler"]
+fn makes_programs_and_libraries_with_scenes() {
+    let folder = Folder::new(&[("ball.mos", &format!("{BALL}{SHOWN}"))]);
+    for how in [&["-o", "ball"][..], &["--lib", "-o", "lib"]] {
+        let ran = folder.run(&[&["build", "ball.mos"], how].concat());
+        assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    }
+    assert!(folder.read("lib/ball.h").contains("shown_new("));
 }
 
 const LIBRARY: &str = "\
