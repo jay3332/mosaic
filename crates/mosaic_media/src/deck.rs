@@ -256,6 +256,16 @@ impl Deck {
         reel.take()
     }
 
+    /// Whether a player is about to show another picture for the place where it is. A test waits for that.
+    #[cfg(feature = "picture")]
+    pub fn is_late(&self, line: i32) -> bool {
+        let place = self.place(line);
+        let Some(line) = self.line(line) else {
+            return false;
+        };
+        (line.pictures.reel.as_ref()).is_some_and(|reel| reel.is_late(place))
+    }
+
     /// The next call that names this address means this data.
     pub fn hold(&mut self, address: &str, data: Arc<[u8]>) {
         self.held = Some((address.to_owned(), data));

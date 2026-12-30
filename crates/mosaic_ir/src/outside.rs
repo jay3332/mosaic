@@ -3,9 +3,8 @@
 //! Each call is a turn of its own. It goes to the implementation that the whole program has, or the test. A program that doesn't use the
 //! service hears nothing.
 
-use crate::intrinsics::normalized;
 use crate::visit::{Visitor, read as walk};
-use crate::{Const, Expr, ExprKind, FuncBody, Program, ServiceId};
+use crate::{Const, Expr, ExprKind, Program, ServiceId};
 
 /// A function that is called from outside.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -89,20 +88,10 @@ pub fn shows_films(program: &Program) -> bool {
     struct Search<'p>(&'p Program, bool);
     impl Visitor for Search<'_> {
         fn expr(&mut self, e: &Expr) {
-            let func = match &e.kind {
-                ExprKind::CallService(service, method, _) => {
-                    let methods = &self.0.services[*service].methods;
-                    methods.get(*method as usize).copied()
-                }
-                ExprKind::Call(func, ..) => Some(*func),
-                _ => None,
-            };
-            if let Some(func) = func.map(|func| &self.0.funcs[func]) {
-                let name = match &func.body {
-                    FuncBody::Intrinsic(name) => name.as_str(),
-                    _ => func.name.as_str(),
-                };
-                self.1 |= normalized(name) == "tape.picture";
+            // The service has a function for it in every program. What counts is who calls it.
+            if let ExprKind::CallService(service, method, _) = &e.kind {
+                let method = self.0.services[*service].methods.get(*method as usize);
+                self.1 |= method.is_some_and(|id| self.0.funcs[*id].name == "tape.picture");
             }
             if !self.1 {
                 walk::walk_expr(self, e);

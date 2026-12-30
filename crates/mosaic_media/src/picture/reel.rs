@@ -34,6 +34,10 @@ struct State {
     ready: Option<Picture>,
     /// Memory of pictures that nobody needs any more.
     spare: Vec<Vec<u32>>,
+    /// The thread waits: it has seen so many changes, and the next picture is for this time.
+    waits: Option<(u32, Duration)>,
+    /// The thread has ended.
+    has_ended: bool,
 }
 
 struct Shared {
@@ -73,6 +77,7 @@ impl Reel {
             if let Some(frames) = frames {
                 show(frames, &theirs, &place, &tell);
             }
+            theirs.lock().has_ended = true;
         };
         // Without a thread there is no picture, and the sound goes on.
         threads::begin("video", Box::new(run));
@@ -118,6 +123,15 @@ impl Reel {
         let ready = state.ready.take();
         state.was_shown |= ready.is_some();
         ready
+    }
+
+    /// Whether another picture is about to come for this place of the sound. For tests, whose sound can be faster than any thread.
+    pub fn is_late(&self, place: Duration) -> bool {
+        let state = self.0.lock();
+        let has_all = |(changes, next)| changes == state.changes && next > place;
+        state.is_seen
+            && !state.has_ended
+            && (state.ready.is_some() || !state.waits.is_some_and(has_all))
     }
 
     /// Memory that can be used for another picture.
@@ -195,6 +209,8 @@ fn show(mut frames: Box<dyn Frames>, shared: &Shared, place: &Place, tell: &dyn 
                 jumps = state.jumps;
                 break Some(now);
             }
+            let next_time = if is_there { next.time } else { Duration::MAX };
+            state.waits = Some((state.changes, next_time));
             if state.is_seen {
                 if is_there && (next.time <= now || is_first && next.is_whole) {
                     // Too far behind, such as after some time in which nobody saw it.

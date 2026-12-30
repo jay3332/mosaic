@@ -81,6 +81,8 @@ mod device {
     pub static FILM: Film = Film {
         see: |_, is_seen| camera(|camera| camera.show(is_seen)),
         next: |_, spare| camera(|camera| camera.frame(spare)),
+        #[cfg(feature = "headless")]
+        is_late: |_, was_one| !was_one,
     };
 
     /// Does something with the camera. Nothing of the program runs meanwhile.

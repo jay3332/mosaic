@@ -61,6 +61,9 @@ pub(crate) struct Film {
     pub see: fn(i32, bool),
     /// Gives the newest one, and takes the memory of an older one.
     pub next: fn(i32, Option<Vec<u32>>) -> Option<mosaic_media::Picture>,
+    /// Whether another one is about to come, by the time of a test. It hears whether there was one at all.
+    #[cfg(feature = "headless")]
+    pub is_late: fn(i32, bool) -> bool,
 }
 
 /// A picture that moves.
@@ -326,10 +329,12 @@ impl Images {
     pub fn are_coming(&self) -> bool {
         let mut all = self.all.values();
         all.any(|entry| {
-            // A player or camera that is asked for its pictures has one soon.
             #[cfg(any(feature = "picture", feature = "camera"))]
             if let State::Live(live) = &entry.state {
-                return live.is_seen && live.shown.is_empty();
+                let [Name::Live(line)] = entry.names[..] else {
+                    return false;
+                };
+                return live.is_seen && (live.film.is_late)(line, !live.shown.is_empty());
             }
             entry.is_growing || matches!(entry.state, State::Coming)
         })

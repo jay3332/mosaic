@@ -309,7 +309,8 @@ fn a_video_keeps_its_place() {
         });
         let allocations = ALLOCATIONS.with(Cell::get) - before;
         if i > 4 {
-            let all = (200 * 120 + 24 * 24) * 4;
+            // The large one is shown at half its size, so that is what is sent.
+            let all = (100 * 60 + 24 * 24) * 4;
             assert!((all..all + 6000).contains(&stats.bytes), "{stats:?}");
             assert!(allocations == 0 || cfg!(target_vendor = "apple"));
         }
