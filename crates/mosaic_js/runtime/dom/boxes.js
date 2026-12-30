@@ -198,6 +198,8 @@ const inGrid = (flow, v, x, y, width, height) => {
   // The children of a `Box` have the same cell.
   const isBox = flow.length < 2 || flow.every(([, v]) => /^1\s*\/\s*1/.test(v['grid-area'] || ''));
   const columns = isBox ? [[x, width]] : columnsOf(v, x, width, px(v['column-gap']) || 0);
+  // A `layout` says so how high it is, and its children aren't in the flow.
+  const given = isBox ? px(v['grid-template-rows']) : undefined;
   let at = y, high = 0;
   flow.forEach(([c, own], i) => {
     const [left, w] = columns[i % columns.length], isHigh = isBox && /^(stretch|normal)$/.test(across(own, v));
@@ -207,5 +209,5 @@ const inGrid = (flow, v, x, y, width, height) => {
     high = Math.max(high, box.h);
   });
   if (isBox) for (const [c, own] of flow) shift(c, 0, start(across(own, v), Math.max(high, height || 0), boxes.get(c).h));
-  return [flow.length ? width : 0, at + high - y];
+  return [flow.length ? width : 0, given ?? at + high - y];
 };
