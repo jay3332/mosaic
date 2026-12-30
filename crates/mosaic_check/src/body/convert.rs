@@ -190,7 +190,9 @@ impl<'a> Body<'_, 'a> {
 
     /// Converts a value, or gives it back. Reports a whole number that has lost its rest in a division and becomes a `float`.
     pub(super) fn try_convert(&mut self, value: Expr, to: TyId) -> Result<Expr, Expr> {
-        if let Some(lost) = self.lost_fraction(&value, self.c.below_optionals(to)) {
+        if !self.converted.contains(&value.span)
+            && let Some(lost) = self.lost_fraction(&value, self.c.below_optionals(to))
+        {
             self.report(lost);
             return Ok(Expr::new(ExprKind::Error, to, value.span));
         }
