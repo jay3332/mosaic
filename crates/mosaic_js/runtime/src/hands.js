@@ -859,7 +859,7 @@ export const openAddress = (view, address, schemes, go) => {
   return true;
 };
 /** `view.open_files(paths)`: the system opens files with the program. */
-export const openFiles = (view, paths, go) => {
+export const openPaths = (view, paths, go) => {
   using(view);
   rest();
   if (go) turn(go, view._root, paths);
