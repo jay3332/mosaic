@@ -43,11 +43,13 @@ Nothing of this is repaired here. A repair needs a browser with forced colors to
 
 ## How it was tested
 
-- With the last built command on copies of `theme.mos`: the test of contrasts, `mosaic check`, and a picture of controls in all four forms.
+- With a command built before this branch, on copies of `theme.mos`: the test of contrasts, `mosaic check`, and a picture of controls in all four forms.
+- With the command of this branch (Tool, run 52783807633): a small program with a theme of its own and a part in another theme. Its page has the rules for more contrast, in the light, in the dark and in the part, with only what differs. `mosaic check` finds a white `on_accent` that is right as usual and has 1.9 in the dark with more contrast.
+- New tests of Rust for the interpreter, the checker, the style sheet, and the program `larger`, which runs in the interpreter and as C. They haven't run yet.
 
 ## Not confirmed
 
-- No test of Rust has run yet, and nobody has seen it with the setting of a real system.
+- Nobody has seen it with the setting of a real system.
 - The colors for data in charts are as before, for 3 against the ground.
 - `mosaic prove` shows its statements with the usual colors only. Sizes and texts are the same with more contrast.
 - On a page, code that draws into a `Canvas` with a color of the theme has the setting from when the page began. Styles follow at once.

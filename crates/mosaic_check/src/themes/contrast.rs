@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use mosaic_abi::MORE_CONTRAST;
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Idx, IndexVec, Span, Symbol};
 use mosaic_ir::const_intrinsics::{chroma, color_hex, contrast, covered, hue, lightness, oklch};
@@ -553,9 +554,10 @@ impl<'a> Contrasts<'_, 'a, '_> {
             true => String::new(),
             false => format!(" in {}", c.theme_shown(theme)),
         };
-        let where_ = match self.stacks.step(self.all[worst.of].pile) {
-            0 => where_,
-            _ => format!("{where_} where people want more contrast"),
+        let has_more = self.stacks.step(self.all[worst.of].pile) >= MORE_CONTRAST;
+        let where_ = match has_more {
+            true => format!("{where_} where people want more contrast"),
+            false => where_,
         };
         let (front, behind) = (
             c.token_name(worst.pair.front),
@@ -571,6 +573,11 @@ impl<'a> Contrasts<'_, 'a, '_> {
                 worst.pair.least()
             ),
         );
+        if has_more {
+            diagnostic = diagnostic.note(
+                "`if look.high_contrast { … } else { … }` gives another color for these people",
+            );
+        }
         if c.is_light_in_the_dark(theme) {
             diagnostic = diagnostic.note(format!(
                 "nothing in {} says that it is dark, so the other colors are those of a light theme",
