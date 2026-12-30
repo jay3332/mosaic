@@ -465,6 +465,12 @@ impl<'a> Look<'a> {
             let opaque = color::oklch(lightness, color::chroma(on), color::hue(on), 1.0);
             faded(opaque, f64::from(on & 0xff) / 255.0)
         };
+        if name == "contrast" {
+            let Value::Color(other) = self.arg(args, &["other"], 0, names, depth)? else {
+                return None;
+            };
+            return Some(Value::Number(color::contrast(on, other)));
+        }
         let found = match name {
             "lighter" => lighter(number(&["amount"], 0)?),
             "darker" => lighter(-number(&["amount"], 0)?),
