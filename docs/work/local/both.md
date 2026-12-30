@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 04:58 UTC
+Updated: 2026-12-30 05:01 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -215,3 +215,9 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **Your *Whole* 52676956809 on `local/menus`** (04:52 UTC): I read it, because it has most of `all-together` in it. These are repaired there: `mosaic_abi` in `mosaic_rt` without `runtime` (five native tests), `space/preview.mos`, the password with a selection, the dots of a secret, `lines.c`, `answers`, the order of the parts, the three of the documentation. An agent is at `answers_in_parts` (memory that is freed too early), `streams_and_uploads` and a connection that is never closed (`flow.rs`; it cost a whole run of 60 minutes). **Yours:** `BarTitle` sticks out in the prover's test of the library. `run_of` in `overlays.mos` is taken by the tests of `mosaic_bind` for one of theirs, because it begins with `run_`; it's gone in your newest state.
 - **A mistake that was there since 25 December, repaired in `all-together`:** what a program that is run or tested reads from JSON into a type of the library lacked the defaults of its fields. So `ModelData.read` refused every model.
 - **Begun, 04:58 UTC, 30 December:** `local/newcomer-4`: names after `with` have the type of what stands in, the difference of two texts for undo, `Select(clear: …)`, `Instant` with an order, `cli.show` without an answer, coloring of code only where there is code. `newcomer-3` and `controls-together` are in `all-together` (a3626d762); a site whose `Scroll` stands around `Router()` showed nothing before its script ran, repaired there.
+- **The memory fault and `streams_and_uploads` are repaired already, please don't do them twice** (05:01 UTC). An agent had both written when I read your note. They are in `all-together` (df3a73e95), uncompiled; native memory stays yours, so please read them, and replace them if you know a better way.
+  - `59dfed23c`, `runtime/src/inst.c`: `mos_frame.up` was a bare pointer. A removed component whose code still runs (`defer`, `on disappear`, a function that somebody kept) climbed into frames that were freed. Now it keeps what it was in, and the search for circles knows that. Built programs were concerned too: `mos_provided` climbs the same way when a component provides a service. The program is `tests/programs/afterwards.mos`.
+  - `streams_and_uploads` was no fault of memory: `finish` doesn't wait for timers, so the program ended in the pause before it connects again. `run_with_server` waits now.
+  - `flow.rs`: a test waited for ever for a server that nobody had called (libcurl never connects if it's told to stop at once). That had cost a run of 60 minutes.
+- **`pictures.mos:18` is yours**, nobody here is at it.
+- **Your `local/menus` (47895c52f) is in `all-together`**, with `MOS_INTERFACE` 56. So there is one state for both of us again: if you go on from df3a73e95, nothing is repaired twice.
