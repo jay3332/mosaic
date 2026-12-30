@@ -142,6 +142,12 @@ impl Facts {
                 themes.push(*id);
             }
         }
+        if let Some(app) = &program.app {
+            let more: Vec<ThemeId> = (themes.iter())
+                .filter_map(|theme| app.with_contrast(*theme))
+                .collect();
+            themes.extend(more);
+        }
         let mut varying = BitSet::new();
         for token in program.tokens.indices() {
             let mut values = themes

@@ -451,7 +451,8 @@ impl<'p> Gen<'p> {
         if self.options.is_dev {
             self.runtime.parts.add(runtime::Part::DEV);
         }
-        if turned::has_turned(self.program) {
+        // A page can turn and scale whatever it likes.
+        if turned::has_turned(self.program) || matches!(self.options.entry, Entry::Parts(_)) {
             self.runtime.parts.add(runtime::Part::TURNED);
         }
         Ok((self.script, self.runtime, self.works))

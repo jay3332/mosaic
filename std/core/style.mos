@@ -206,6 +206,7 @@ export struct Font {
   /// slash that a letter follows, and beside each sign of Chinese, Japanese and Korean, which begin at U+2E80.
   ///
   /// `Text(name, min_width: min(font.body.longest_word(name), 160px))` keeps its words whole, unless one is longer than 160px.
+  /// It measures, so a page shows such a view only when its script runs. `WholeWords` does the same without a script.
   func longest_word(text: Words) -> px {
     let signs = text.chars()
     let is_end = (i: int) =>

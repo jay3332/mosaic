@@ -91,6 +91,7 @@ export component MonitorRow {
 
   // This box stays where it is, so that the way of the pointer can be measured in it
   Box(
+    role: .list_item,
     width: .fill,
     z: if held == none { 0 } else { 1 },
     use Lift(

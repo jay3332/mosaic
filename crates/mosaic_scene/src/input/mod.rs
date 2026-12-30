@@ -55,6 +55,7 @@ pub(crate) use carry::{
     pictured, places_moved, room_in, styles_without,
 };
 pub(crate) use command::keys_on;
+pub use focus::FocusPast;
 pub(crate) use hint::layer_is_open;
 pub(crate) use wheel::least_move;
 
@@ -154,6 +155,12 @@ impl Scene {
             self.note_use_of_alt();
         }
         let used = self.handle(input, host);
+        self.follow_input(host);
+        used
+    }
+
+    /// What follows after each input.
+    fn follow_input(&mut self, host: &mut dyn Host) {
         self.deliver(host);
         self.end_lost_presses();
         self.deliver(host);
@@ -164,7 +171,6 @@ impl Scene {
         self.update_carry(host);
         self.update_drop_target(host);
         self.deliver(host);
-        used
     }
 
     fn handle(&mut self, input: Input, host: &mut dyn Host) -> bool {

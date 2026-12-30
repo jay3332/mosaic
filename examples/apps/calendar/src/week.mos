@@ -173,7 +173,7 @@ component DayColumn {
     height: hour() * (24 - first),
     align: .top_start,
     border_start: color.line,
-    role: .list,
+    role: .group,
     label: day.text(.full),
     on drag(d) => draw_out(d),
   ) {

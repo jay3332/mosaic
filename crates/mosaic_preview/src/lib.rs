@@ -265,14 +265,14 @@ impl Show {
     }
 
     /// What the person prefers: what was asked for, or what the system says.
-    fn look(&self, dark: bool, reduced_motion: bool, can_hover: bool, text_scale: f32) -> Look {
+    fn look(&self, system: Look) -> Look {
         Look {
-            dark: self.run.dark.unwrap_or(dark),
-            reduced_motion: reduced_motion || self.run.around.reduced_motion,
+            dark: self.run.dark.unwrap_or(system.dark),
+            reduced_motion: system.reduced_motion || self.run.around.reduced_motion,
             // The language of the program that is shown decides.
             rtl: self.run.around.rtl,
-            can_hover: can_hover && !self.run.around.touch,
-            text_size: mosaic_abi::text_step(text_scale),
+            can_hover: system.can_hover && !self.run.around.touch,
+            ..system
         }
     }
 

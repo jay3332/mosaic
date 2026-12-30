@@ -33,6 +33,9 @@ const fn plain(html: &'static str) -> Attribute {
     Attribute { html, dom: None }
 }
 
+/// The value of something for which ARIA has none. The runtime for tests reads it.
+const VALUE: &str = "data-value";
+
 impl<'p> Gen<'p> {
     /// Attributes, and what the program does with them.
     #[allow(clippy::too_many_lines, reason = "a table")]
@@ -55,16 +58,18 @@ impl<'p> Gen<'p> {
             )
         };
         const STATES: &[&str] = &["", "false", "true", "mixed"];
-        // ARIA knows values only for controls. For others the value is their description, and tests see by the empty attribute that it is one.
-        let describes = matches!(host.element.role, Some("img" | "group"))
-            && element::has(style, P::ValueText)
+        let named =
+            (host.element.role_with_name(host.kind)).filter(|_| element::has(style, P::Label));
+        // ARIA knows texts for values only for what has a number. For others the value is their description, and tests see by the empty attribute that it is
+        // one. What a `combobox` says is written in it, so its value is only for tests.
+        let describes = matches!(
+            host.element.role.or(named),
+            Some("img" | "group" | "columnheader")
+        ) && element::has(style, P::ValueText)
             && !element::has(style, P::Hint);
         // An entry that opens something opens a menu, also in a bar of menus.
         let opens = host.element.role == Some("menuitem") && element::has(style, P::Expanded);
-        let fixed = [
-            ("aria-valuetext", "", describes),
-            ("aria-haspopup", "menu", opens),
-        ];
+        let fixed = [(VALUE, "", describes), ("aria-haspopup", "menu", opens)];
         for (name, value, _) in fixed.into_iter().filter(|(.., is_set)| *is_set) {
             match &mut html {
                 Some(html) => html.set(name, value),
@@ -184,6 +189,7 @@ impl<'p> Gen<'p> {
                 P::Label => dom("aria-label", "ariaLabel"),
                 P::Hint => plain("aria-description"),
                 P::ValueText if describes => plain("aria-description"),
+                P::ValueText if element.role == Some("combobox") => plain(VALUE),
                 P::ValueText => dom("aria-valuetext", "ariaValueText"),
                 P::Checked if element.tag == "button" && element.role.is_none() => {
                     dom("aria-pressed", "ariaPressed")
@@ -212,6 +218,7 @@ impl<'p> Gen<'p> {
             };
             // ARIA has a role of its own for entries of a menu that can be checked. In others it doesn't allow the attribute.
             let is_entry = prop == P::Checked && element.role == Some("menuitem");
+            let named = named.filter(|_| prop == P::Label);
             // Lists say that several of their entries can be chosen, which only these know.
             let is_choice = prop == P::Checked
                 && (element.sets_role || matches!(element.role, Some("option" | "treeitem")));
@@ -260,6 +267,10 @@ impl<'p> Gen<'p> {
                     if is_entry && let Some(html) = &mut html {
                         html.set("role", CHECKED_ENTRY);
                     }
+                    let named = named.filter(|_| !matches!(&*text, "" | "\0"));
+                    if let (Some(role), Some(html)) = (named, &mut html) {
+                        html.set("role", role);
+                    }
                     match &mut html {
                         // Its element has it by itself.
                         Some(_) if prop == P::Focusable && text == "0" || prop == P::Level => {}
@@ -283,6 +294,7 @@ impl<'p> Gen<'p> {
                             if is_entry {
                                 stmts.push(set("role", CHECKED_ENTRY));
                             }
+                            stmts.extend(named.map(|role| set("role", role)));
                             self.once(stmts);
                         }
                     }
@@ -323,7 +335,17 @@ impl<'p> Gen<'p> {
                             );
                             js::Expr::method(n, "setAttribute", vec![js::Expr::str("role"), role])
                         }
-                        Some(name) => js::Expr::assign(n.member(name), value),
+                        Some(name) => {
+                            let set = js::Expr::assign(n.clone().member(name), value);
+                            match named {
+                                // Without a name there is no role either.
+                                Some(role) => js::Expr::assign(
+                                    n.member("role"),
+                                    js::Expr::binary(Binary::And, set, js::Expr::str(role)),
+                                ),
+                                None => set,
+                            }
+                        }
                         None => {
                             // `null` would be a word.
                             let set = js::Expr::method(

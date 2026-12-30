@@ -333,6 +333,8 @@ component Sample {
 
 **High contrast.** `Base` has a `when high_contrast` with stronger texts and lines. A program gets it for every token that it doesn't replace. Every pair is still checked in this form, for 4.5 and 3 as everywhere. In `Base` and `Painted` alone a test wants 7 for texts, as far as the color behind allows it.
 
+Until `when` is there, themes ask for it with a token, `look.high_contrast`, in the same way as for `look.dark`. That is built: see [high-contrast](../work/local/high-contrast.md). `Base` has colors for it. A `when high_contrast` can later be written on top of it.
+
 ## 5 A theme for a part
 
 ```mosaic

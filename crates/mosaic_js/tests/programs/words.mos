@@ -1,0 +1,107 @@
+//! Pairs of the same view in places of many widths. The first keeps the longest word whole with a length that the script finds, the second lets the
+//! browser do it: `WholeWords`, and the title of a `Page`.
+
+const texts: List<string> = [
+  "Send me the plan",
+  "Benachrichtigungen",
+  "Donaudampfschifffahrtsgesellschaft and more",
+  "一百二十三万四千五百六十七",
+  "a",
+]
+
+component Pair {
+  property n: int
+  property wide: px
+  property text: string
+  property large: bool
+  computed face = if large { font.heading } else { font.small }
+  Column {
+    Row(width: wide, gap: space.sm) {
+      Box(label: "measured $n", role: .group, min_width: min(face.longest_word(text), 160px)) {
+        Column(min_width: 0px) { Text(text, font: face) }
+      }
+      Text("A long sentence beside it takes all the room that it can get")
+    }
+    Row(width: wide, gap: space.sm) {
+      WholeWords(text, face: face, most: 160px, label: "whole $n", role: .group) {
+        Column(min_width: 0px) { Text(text, font: face) }
+      }
+      Text("A long sentence beside it takes all the room that it can get")
+    }
+  }
+}
+
+/// A page whose script finds how much room its title needs.
+component Measured {
+  property title: string
+  property buttons: string
+  computed is_narrow = self.width < 600px
+  computed side = if is_narrow { space.lg } else { space.xl }
+  Column(width: .fill, pad_y: if is_narrow { space.xl } else { space.xxl }, gap: space.xl) {
+    Flow(width: .fill, pad_x: side, gap: space.lg, line_gap: space.lg, justify: .between, align: .start) {
+      Box(fill: true, max_width: self.width - 2 * side, align: .top_start) {
+        Box(width: max(120px, font.title.longest_word(title)))
+        // Beside buttons, which are higher, `Page` puts the title 1px lower.
+        Column(width: .fill, gap: space.xs, pad_top: 1px) {
+          Heading(title, level: 1)
+          Text("More about it", color: color.text_muted)
+        }
+      }
+      Row(width: .hug, gap: space.sm) { Button(buttons, on click => {}) }
+    }
+    Column(pad_x: side) { "What stands on it" }
+  }
+}
+
+const titles: List<string> = ["Go", "A few words about it", "Donaudampfschifffahrtsgesellschaft", "Unabhängigkeitserklärungen and more"]
+
+component Titles {
+  property n: int
+  property wide: px
+  property title: string
+  computed buttons = if n % 2 == 0 { "Reset" } else { "Reset everything at once" }
+  Column(width: wide) {
+    Column(label: "measured $n", role: .group) { Measured(title: title, buttons: buttons) }
+    Column(label: "whole $n", role: .group) {
+      Page(title: title, subtitle: "More about it", actions: Button(buttons, on click => {})) { "What stands on it" }
+    }
+  }
+}
+
+theme Twice: Base {
+  font { title = Font(look.font, size: 56px, line: 68px, weight: 600) }
+}
+
+/// A number that wants to stay whole beside something that wants all the room.
+component Number {
+  property wide: px
+  property large: bool
+  Row(width: wide, gap: space.sm, label: "number ${if large { 2 } else { 1 }}", role: .group, theme: if large { Twice } else { Base }) {
+    Stat("Visitors", value: "1,234,567,890")
+    Text("A long sentence stands beside it and wants as much room as it can get")
+  }
+}
+
+component Main {
+  Scroll(height: 100%) {
+    for large in [false, true] key large {
+      for wide in [900px, 140px, 200px, 260px, 320px, 440px, 600px] key wide { Number(wide: wide, large: large) }
+    }
+    for (i, title) in titles.enumerated() key title {
+      for (j, wide) in [280px, 320px, 390px, 620px, 900px].enumerated() key j {
+        Titles(n: 60 + i * 10 + j * 2, wide: wide, title: title)
+        Titles(n: 60 + i * 10 + j * 2 + 1, wide: wide, title: title)
+      }
+    }
+    for (i, text) in texts.enumerated() {
+      for (j, wide) in [90px, 150px, 210px, 300px, 420px, 900px].enumerated() {
+        Pair(n: i * 12 + j * 2, wide: wide, text: text, large: false)
+        Pair(n: i * 12 + j * 2 + 1, wide: wide, text: text, large: true)
+      }
+    }
+  }
+}
+
+app Words {
+  window Main(title: "Words", width: 1000px, height: 700px) { Main() }
+}

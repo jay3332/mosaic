@@ -3,21 +3,25 @@
 //
 // Only a program with GUEST has this module. In all others, some words are different then: `names.js` has the table.
 import { placeNodes } from './block.js';
-import { around, lookAround } from './env.js';
+import { around, lookAround, sayText } from './env.js';
 import { press } from './event.js';
 import { looks, refused } from './extern.js';
-import { focusables, giveFocus } from './focus.js';
+import { focusables, focusing, giveFocus, stopsIn } from './focus.js';
+import { frontLayer, frontLayers, hints, layerOf, layers, onHint, pointed, showMoved } from './layer.js';
 import { freshNodes } from './motion.js';
 import { stopped } from './stop.js';
 import { kill, now, top, turn } from './tree.js';
 
 /**
  * What the elements have together. `_all`: those that are shown now, as `partBy` has them. `_hears`: what every root listens to, `[type, f, whether before others]`. `_page`:
- * what the window listens to, as long as there is one. `_about`: the package with its version. `_css` becomes `_sheet`, and `_begin` is what the program does before its first
+ * what the window listens to, as long as there is one, in the same way. `_about`: the package with its version. `_css` becomes `_sheet`, and `_begin` is what the program does before its first
  * component is made. `_end` is its `on stop`, and `_failed` what has stopped it. `_language` and `_way` are those of its texts. `_dark`: whether the page is. `_looks` and `_system` are what tells of another `color-scheme`. `_watch` is given each root, if somebody wants to know what changes there.
+ * `_still`: the sheet that keeps the page from scrolling. `_pulls`: the focus is taken from the page. `_escapes`: a layer has used Escape, which is still down. `_ruler`: the element in which texts are measured. `_hintKey`: `onHintKey`, once
+ * there was a hint. `_focuses`: the page gives an element the focus, and nobody has moved it there. `_opens`: a component is
+ * made for an element.
  */
 export const guests = {
-  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined,
+  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined, _hintKey: undefined, _focuses: false, _opens: false,
 };
 /**
  * What an element is, by the element, because a page sees every property of it. `_of`: what `define` was given. `_values`: what the page has given, by number of the property.
@@ -53,6 +57,7 @@ export const goesTo = e => {
 };
 /** `document.addEventListener` for events of views. */
 export const hear = (type, f, isFirst = false) => {
+  if (guests._hears.some(one => one[0] === type && one[1] === f && one[2] === isFirst)) return;
   guests._hears.push([type, f, isFirst]);
   guests._all.forEach(({ _root: root }) => root.addEventListener(type, f, isFirst));
 };
@@ -65,17 +70,118 @@ export const isOutside = e => {
 /** The end of a press that began in a part, and what happens to it before, if the pointer is in none of them. Older browsers tell only the document what is selected in a field. */
 export const onOutside = e => {
   if (e.type === 'pointermove' && !press._of.has(e.pointerId)) return;
-  if (!isOutside(e)) return;
-  for (const isFirst of [true, false]) guests._hears.forEach(([type, f, first]) => { if (type === e.type && first === isFirst) f(e) });
+  if (isOutside(e)) giveHeard(e);
 };
-/** Text that is typed stays in here: a page may have shortcuts of one letter, and look at the element of an event, which is no field out there. */
+/** What each root would do with an event of its own. */
+const giveHeard = e => { for (const isFirst of [true, false]) guests._hears.forEach(([type, f, first]) => { if (type === e.type && first === isFirst) f(e) }) };
+/** Text that is typed stays in here: a page may have shortcuts of one letter, and look at the element of an event, which is no field out there. In a layer, all keys do: arrows in a menu mean nothing outside. */
 export const onTyped = e => {
-  if (e.target.matches?.('input,textarea') && !e.ctrlKey && !e.metaKey && !/^(Tab|Escape|F\d+|Shift|Control|Alt|AltGraph|Meta)$/.test(e.key)) e.stopPropagation();
+  if (!e.ctrlKey && !e.metaKey && (e.target.matches?.('input,textarea') && !/^(Tab|Escape|F\d+|Shift|Control|Alt|AltGraph|Meta)$/.test(e.key)
+    || layerOf(e.target)                                        //?LAYER
+  )) e.stopPropagation();
+};
+
+/** `announce`, for a `live` view that comes later. What is there when the element opens is read with everything else. */
+export const sayNew = (el, urgent) => { guests._opens || sayText(el, urgent) };
+/** `<body>` for what is said: that of the element with the view that it is about, or else with the focus, or of one that is seen. In one that is hidden, nobody hears it. */
+export const voiceHome = words => {
+  const all = [...guests._all], about = words.nodeType ? words : activeHere();
+  return (all.find(p => p._root.contains(about)) ?? all.find(p => p._el.checkVisibility()) ?? all[0])._body;
+};
+
+/** `parentElement`, on through the edge of a root: what an element is laid out in. */
+export const outerOf = el => el.assignedSlot ?? el.parentElement ?? el.getRootNode().host;
+/**
+ * `scrollerOf` for a lazy list, also out in the page. There, many a view could scroll and never does, because it is as high as what is in it. So the list is very high for a moment.
+ * shortcut: it is looked for once, look again in `vanish` when an element is moved into another view that scrolls.
+ */
+export const scrollerAround = el => {
+  const { style } = el, old = style.paddingBottom;
+  // The window has what `<body>` says of scrolling, unless `<html>` says something itself.
+  const isPage = n => n === document.documentElement || n === document.body && getComputedStyle(document.documentElement).overflowY === 'visible';
+  style.paddingBottom = '1000000px';
+  let at = outerOf(el);
+  while (at && !isPage(at) && !(/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight + 1)) at = outerOf(at);
+  style.paddingBottom = old;
+  return at && !isPage(at) ? at : document.scrollingElement ?? document.documentElement;
+};
+
+// Layers. The browser shows those of a root above all of the page, whatever is around the element.
+/** What has the focus, also in an element of somebody else that hides what is in it. */
+export const focusOfPage = () => {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+};
+export const isOfPage = el => ![...guests._all].some(({ _root: root }) => root.contains(el));
+/** For `focusin` in a root: `focus.back` also goes to what had the focus in the page. */
+export const notePage = e => { if (e.relatedTarget && !goesTo(e) && isOfPage(e.relatedTarget)) focusing._past.push(e.relatedTarget) };
+/** `document.documentElement`, for the size of the window. In a page without a `<!doctype>`, `<body>` has it. */
+export const seenBox = () => document.compatMode === 'BackCompat' ? document.body : document.documentElement;
+/** `document.body.append(wall)`. A new layer isn't in its root yet, and does this again when it is. */
+export const appendWall = (el, wall) => {
+  wall._isWall = true;
+  if (el.isConnected) el.getRootNode().querySelector('m-body').append(wall);
+};
+/** The page doesn't scroll behind a modal layer, unless the element with it is hidden. That is in a sheet, because another package may want the same, and the page has styles of its own on `<html>`. */
+export const holdPage = () => {
+  const sheet = guests._still ||= new CSSStyleSheet, others = document.adoptedStyleSheets.filter(one => one !== sheet), holds = layers.some(el => el._layer._modal && el.checkVisibility());
+  if (holds === others.length < document.adoptedStyleSheets.length) return;
+  // Its scroll bar goes, and its place stays.
+  if (holds) sheet.replaceSync(`html{overflow:hidden!important${innerWidth > document.documentElement.clientWidth ? ';scrollbar-gutter:stable!important' : ''}}`);
+  document.adoptedStyleSheets = holds ? [...others, sheet] : others;
+};
+/** Whether nothing of the page is above a layer, such as a dialog of its own or of another package. */
+export const isOnTop = el => {
+  const { x, y, width, height } = el.getBoundingClientRect();
+  return !!atPoint(x + width / 2, y + height / 2);
+};
+/**
+ * Keys for the layer in front, before the page hears of them: Escape wherever the focus is, and all of them if nothing has it. A page may close something on Escape too, and some look
+ * when the key comes up.
+ */
+export const onPageKey = e => {
+  // A hint goes alone.
+  if (e.type === 'keydown') guests._hintKey?.(e);
+  if (e.cancelBubble) return guests._escapes = e.key === 'Escape';
+  const { key, type, target } = e, front = frontLayer(), isEscape = key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey;
+  if (type === 'keyup' ? !isEscape || !guests._escapes : !front || e.isComposing || !isEscape && target !== document.body || !isOnTop(front)) return;
+  guests._escapes = isEscape && type === 'keydown';
+  giveHeard(e);
+  if (isEscape) e.preventDefault();
+  if (e.defaultPrevented) e.stopImmediatePropagation();
+};
+/** For `focusin` in the page: what is behind a modal layer can't be used, and what is above it can. A page may insist on its own focus in the same way, and wins. */
+export const onPageFocus = e => {
+  const [front] = frontLayers(), { target } = e;
+  if (!front || guests._pulls || !isOutside(e) || !isOnTop(front)) return;
+  const { x, y, width, height } = target.getBoundingClientRect();
+  if (target.contains(document.elementFromPoint(x + width / 2, y + height / 2))) return;
+  guests._pulls = true;
+  target.blur(), stopsIn(frontLayers())[0]?.focus();
+  guests._pulls = false;
+};
+/** `e.relatedTarget`, also if it is one of the page: nothing if the pointer leaves the window. */
+export const leavesTo = e => e.relatedTarget;
+/** The pointer in the page: on its way to a hint, or away from one. Nobody can press a hint, so the page has what happens there. */
+export const onPageHint = e => {
+  const { type, pointerType, clientX, clientY, relatedTarget } = e;
+  if (!hints._on || type === 'pointermove' && !hints._kept || type === 'pointerout' && relatedTarget || !isOutside(e)) return;
+  // With `pointerover`, the element of the page would count as one that the mouse is on.
+  if (type === 'pointerover') hints._kept = true;
+  onHint({ type: type === 'pointerover' ? 'pointermove' : type, pointerType, clientX, clientY, target: null });
+};
+/** What is done in a layer isn't done to what is around the element, and neither is a press on the wall behind it, or one that goes from one to the other. */
+export const stayInLayer = e => {
+  const path = e.composedPath();
+  if (path.slice(0, path.indexOf(e.currentTarget)).some(n => n._layer || n._isWall) || e.detail && pointed._layers.some(el => el._layer._modal)) e.stopPropagation();
 };
 /** What is heard outside of the roots, while something is shown. `how` is `addEventListener` or `removeEventListener`. */
 export const listenToPage = how => {
   for (const type of ['pointermove', 'pointerup', 'pointercancel', 'selectionchange']) document[how](type, onOutside, true);
-  for (const [type, f] of guests._page) globalThis[how](type, f);
+  for (const [type, f, isFirst] of guests._page) globalThis[how](type, f, isFirst);
+  for (const type of ['keydown', 'keyup']) globalThis[how](type, onPageKey, true);   //?LAYER
+  globalThis[how]('focusin', onPageFocus, true);                //?LAYER
   globalThis[how]('load', lookAtPage);
   (guests._system ||= matchMedia('(prefers-color-scheme:dark)'))[how]('change', lookAtPage);
   if (how === 'removeEventListener') guests._looks.disconnect();
@@ -110,41 +216,61 @@ export const argsOf = p => {
   p._isOld = false;
   return p._args = p._of._props.map(({ _needed: needed }, i) => i in p._values ? p._values[i] : needed ? p._args[i] : p._usual[i]);
 };
+/** A new root in an element, and in there what `<body>` is for a program. */
+const bodyIn = el => {
+  const root = el.attachShadow({ mode: 'open' }), body = document.createElement('m-body');
+  guests._sheet || (guests._sheet = new CSSStyleSheet).replaceSync(guests._css);
+  root.adoptedStyleSheets = [guests._sheet];
+  body.className = 'root C';
+  body.lang = guests._language;
+  body.dir = guests._way;
+  root.append(body);
+  return body;
+};
+/** `document.body.append(box)`, for the box that measures texts. It has a root of its own beside `<body>`, because an element with a component can be hidden, and nothing has a size then. */
+export const appendRuler = box => {
+  const host = guests._ruler ||= document.createElement('m-ruler');
+  if (!host.shadowRoot) bodyIn(host).append(box);
+  host.style.cssText = 'all:initial!important;position:fixed!important';
+  document.documentElement.append(host);
+};
 /** Shows the component, if it can be. */
 export const appear = p => {
   if (p._o || !p._el.isConnected || missingIn(p) >= 0) return;
   if (!guests._all.size) listenToPage('addEventListener'), lookAtPage();
   guests._begin?.(), guests._begin = undefined;
   if (!p._root) {
-    p._root = p._el.attachShadow({ mode: 'open' });
-    guests._sheet || (guests._sheet = new CSSStyleSheet).replaceSync(guests._css);
-    p._root.adoptedStyleSheets = [guests._sheet];
-    p._body = document.createElement('m-body');
-    p._body.className = 'root C';
-    p._body.lang = guests._language;
-    p._body.dir = guests._way;
-    p._root.append(p._body);
+    p._body = bodyIn(p._el);
+    p._root = p._body.parentNode;
     for (const type of ['keydown', 'keypress', 'keyup']) p._root.addEventListener(type, onTyped);
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchstart', 'touchmove', 'touchend', 'wheel']) p._root.addEventListener(type, stayInLayer, { passive: true });   //?LAYER
+    p._root.addEventListener('focusin', notePage);              //?BACK
     // The page hears its own `click` of the component, and not that of a button in it as well.
     for (const type of p._of._events) p._root.addEventListener(type, e => e.stopPropagation());
   }
   p._body.dataset.dark = +guests._dark;
   guests._all.add(p);
+  p._of._rests.forEach(rest => rest(false));
   guests._watch?.(p._root);
   for (const [type, f, isFirst] of guests._hears) p._root.addEventListener(type, f, isFirst);
   freshNodes().add(p._body);                                   //?ENTER
+  guests._opens = true;
   placeNodes(p._o = p._of._make(top, argsOf(p), (name, detail) => p._el.dispatchEvent(new CustomEvent(name, { detail }))), p._body, null);
+  guests._opens = false;
 };
 /** Ends the component, whose nodes are out of the page already. */
 export const vanish = p => {
   const o = p._o;
+  if (o && p._el.isConnected) showMoved(p._root);               //?LAYER
   if (!o || p._el.isConnected) return;
   p._o = p._usual = undefined;
   kill(o);
   top._in.splice(top._in.indexOf(o), 1);
   p._body.textContent = '';
   guests._all.delete(p);
-  if (!guests._all.size) listenToPage('removeEventListener');
+  // The services go on without it, and nobody could stop what is still heard.
+  for (const rest of p._of._rests) if (![...guests._all].some(other => other._of._rests.includes(rest))) rest(true);
+  if (!guests._all.size) listenToPage('removeEventListener'), guests._ruler?.remove();
 };
 /** Gives the component what has changed: all at once when the code of the page has ended, or after the turn in which it runs. */
 export const refill = p => {
@@ -188,6 +314,9 @@ export const partsFailed = e => {
     : isDeep ? [, 'program.too_deep', 'too many calls inside each other'] : e instanceof RangeError ? [, 'program.out_of_memory', e.message] : [, 'program.failed', String(e?.message ?? e)];
   guests._failed = { code, message };
   try { guests._end?.({ $code: code, $message: message, $place: '' }) } catch {}
+  // Nobody can close them anymore, and the page is behind them.  //?LAYER
+  layers.splice(0).forEach(el => { el._layer._wall?.remove(), el._layer._back?.destroy(), el.matches(':popover-open') && el.hidePopover() });   //?LAYER
+  holdPage();                                                   //?LAYER
   guests._all.forEach(sayFailed);
   throw e;
 };
@@ -198,14 +327,14 @@ export const library = Symbol.for('mosaic.library');
 /**
  * Makes an element of a component. `make(up, values, send)` makes an instance, `usual()` gives the values of properties without one, and `events` are the names of events that
  * browsers send too. A property is `{ _name, _attribute, _kind, _take, _give, _type, _needed }`: its field, its attribute if it has one and how that is read, what checks a value
- * and what makes one for the page, `an \`int\`` for people, and whether it has no default.
+ * and what makes one for the page, `an \`int\`` for people, and whether it has no default. `rests` are `restTapes` and the like, for what it or something in it uses.
  */
-export const define = (tag, make, usual, props, events) => {
+export const define = (tag, make, usual, props, events, rests = []) => {
   // On a server there are no elements.
   if (!globalThis.customElements) return;
   const other = customElements.get(tag);
   if (other) return console.warn(`<${tag}> is there already${other[library] ? `, from ${other[library]}` : ''}, so the one from ${guests._about} isn't used`);
-  const of = { _make: make, _usual: usual, _props: props, _events: events };
+  const of = { _make: make, _usual: usual, _props: props, _events: events, _rests: rests };
   // The class: browsers want to call it with `new`, and look at what it inherits.
   const Part = function () {
     const el = Reflect.construct(HTMLElement, [], Part);
@@ -240,7 +369,12 @@ export const define = (tag, make, usual, props, events) => {
       const p = partBy.get(this), i = props.findIndex(prop => prop._attribute === name);
       try { setValue(p, i, text === null ? undefined : readAttribute(props[i]._kind, text)) } catch (e) { console.error(e) }
     },
-    focus(options) { this.shadowRoot && focusables([partBy.get(this)._body])[0] ? giveFocus(partBy.get(this)._body) : HTMLElement.prototype.focus.call(this, options) },
+    focus(options) {
+      guests._focuses = true;
+      try {
+        this.shadowRoot && focusables([partBy.get(this)._body])[0] ? giveFocus(partBy.get(this)._body) : HTMLElement.prototype.focus.call(this, options);
+      } finally { guests._focuses = false }
+    },
   });
   props.forEach(({ _name: name }, i) => Object.defineProperty(Part.prototype, name, {
     configurable: true, enumerable: true,

@@ -9,8 +9,8 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
 use mosaic_check::{Asset, Checked, Seen};
-use mosaic_interp::Look;
 use mosaic_interp::tools::{Given, Setup};
+use mosaic_interp::{BeforeAct, Look};
 use mosaic_ir::expr::Const;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, Sizes, opt};
@@ -90,6 +90,16 @@ impl Script {
     }
 }
 
+/// A [`BeforeAct`] that can stand in a [`Play`].
+#[derive(Clone)]
+pub(crate) struct Watcher(pub BeforeAct);
+
+impl std::fmt::Debug for Watcher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Watcher")
+    }
+}
+
 /// A program with everything that is around it, ready to run: on a [`Stage`](super::Stage), or with a platform and windows of its
 /// own, as in `mosaic run`.
 ///
@@ -119,6 +129,12 @@ pub struct Play {
     pub counts: bool,
     /// Whether every turn is noted from the start.
     pub traces: bool,
+    /// Drawings with `pixel` that take more steps than this aren't painted: [`mosaic_interp::Options::pixel_limit`].
+    pub(crate) pixel_limit: Option<u64>,
+    /// Sees what a test has on the screen: [`mosaic_interp::Options::before_act`].
+    pub(crate) before_act: Option<Watcher>,
+    /// Whether it is known that the test passes, so that it only has to run once.
+    pub(crate) passes: bool,
     /// The texts that places in the program are in.
     pub sources: Rc<SourceMap>,
     /// Files that have errors, or import one that has. The program runs without them, because the subject doesn't need them.
@@ -143,7 +159,8 @@ impl Play {
         subject: &Subject,
         around: &Surroundings,
     ) -> Result<Self, Refusal> {
-        Self::of(workspace, subject, around, false)
+        let (play, _) = Self::of(workspace, std::slice::from_ref(subject), around, false)?;
+        Ok(play)
     }
 
     /// The same for somebody who writes the program and wants to see it after every letter: of other files, only what the subject uses is
@@ -156,29 +173,26 @@ impl Play {
         subject: &Subject,
         around: &Surroundings,
     ) -> Result<Self, Refusal> {
-        Self::of(workspace, subject, around, true)
+        let (play, _) = Self::of(workspace, std::slice::from_ref(subject), around, true)?;
+        Ok(play)
     }
 
+    /// One program for all of some subjects, which shows the first, and the path of the component that each of them shows. An app has to be the
+    /// only one.
     fn of(
         workspace: &Workspace,
-        subject: &Subject,
+        subjects: &[Subject],
         around: &Surroundings,
         is_quick: bool,
-    ) -> Result<Self, Refusal> {
-        let shown = subject.file(workspace);
-        let Some(shown) = shown else {
-            if workspace.diagnostics().any(Diagnostic::is_error) {
-                return Err(Refusal::Errors(View::default()));
-            }
-            return Err(Failure::usage(match subject {
-                Subject::App(_) => format!("{} has no `app`", workspace.name()),
-                Subject::Component { file, name } | Subject::Test { file, name, .. } => format!(
-                    "`{name}` is gone: {} has no file `{file}`",
-                    workspace.name()
-                ),
-            })
-            .into());
+    ) -> Result<(Self, Vec<Option<String>>), Refusal> {
+        let mut files = Vec::with_capacity(subjects.len());
+        for subject in subjects {
+            files.push(file_of(workspace, subject)?);
+        }
+        let [subject, ..] = subjects else {
+            return Err(Failure::usage("nothing is shown").into());
         };
+        let shown = files[0];
         if let Some(theme) = &around.theme {
             let all = super::themes(workspace);
             if !all.iter().any(|(name, _)| name == theme) {
@@ -194,7 +208,7 @@ impl Play {
             ..Key::default()
         };
         let mut folders = HashMap::new();
-        if let Subject::Test { .. } = subject {
+        if subjects.iter().any(is_test) {
             tested::fits(around)?;
             key.library.extend(test::GIVEN.map(str::to_owned));
             let files: Vec<FileId> = workspace.files().collect();
@@ -208,10 +222,12 @@ impl Play {
             let by = stand_ins.filter_map(|(pair, _)| Some(pair.split_once('=')?.1.to_owned()));
             key.library.extend(by);
         }
-        if let Subject::Component { name, .. } = subject
-            && workspace.project().is_std(shown)
-        {
-            key.library.insert(name.clone());
+        for (subject, file) in subjects.iter().zip(&files) {
+            if let Subject::Component { name, .. } = subject
+                && workspace.project().is_std(*file)
+            {
+                key.library.insert(name.clone());
+            }
         }
         let mut script = Script::of(workspace, &key);
         let errors = || {
@@ -233,7 +249,7 @@ impl Play {
             // The file of a module, also for what is wrong in a file with data that it reads.
             let wrong = script.errors().map(|d| d.place_in_code().file);
             let wrong = with_importers(workspace, wrong.collect());
-            if wrong.contains(&shown) || wrong.is_subset(&key.left_out) {
+            if files.iter().any(|file| wrong.contains(file)) || wrong.is_subset(&key.left_out) {
                 return Err(errors());
             }
             key.left_out.extend(wrong);
@@ -241,12 +257,17 @@ impl Play {
         }
         let path = |file: &FileId| workspace.sources().file(*file).path.clone();
         let left_out = key.left_out.iter().map(path).collect();
-        let (program, component) = take(&script.checked.program, subject, shown, around)?;
+        let all: Vec<_> = subjects.iter().zip(files).collect();
+        let program = take(&script.checked.program, &all, around)?;
+        let shows = |(subject, file): &(&Subject, FileId)| {
+            component_of(&script.checked.program, subject, *file)
+        };
+        let components: Vec<Option<String>> = all.iter().map(shows).collect();
         let open_services = open_services(&script.checked.program, &program);
         let mut play = Self {
             program: Rc::new(program),
             setup: Setup {
-                component,
+                component: components[0].clone(),
                 ..Setup::default()
             },
             subject: subject.clone(),
@@ -254,6 +275,9 @@ impl Play {
             is_quick,
             counts: false,
             traces: false,
+            pixel_limit: None,
+            before_act: None,
+            passes: false,
             sources: Rc::new(workspace.sources().clone()),
             left_out,
             places: Rc::new(
@@ -272,7 +296,7 @@ impl Play {
             open_services,
         };
         play.surround();
-        Ok(play)
+        Ok((play, components))
     }
 
     /// The same program with something else around it.
@@ -281,12 +305,19 @@ impl Play {
             (&a.theme, &a.services, a.terminal) == (&b.theme, &b.services, b.terminal)
         };
         if !is_same(&self.around, around) {
-            return Self::of(workspace, &self.subject, around, self.is_quick);
+            let subject = std::slice::from_ref(&self.subject);
+            let (play, _) = Self::of(workspace, subject, around, self.is_quick)?;
+            return Ok(play);
         }
+        Ok(self.among(around))
+    }
+
+    /// The same without another theme or other services.
+    fn among(&self, around: &Surroundings) -> Self {
         let mut play = self.clone();
         play.around = around.clone();
         play.surround();
-        Ok(play)
+        play
     }
 
     /// Puts what is around the program into the form that a session needs.
@@ -321,6 +352,7 @@ impl Play {
                 rtl: around.rtl,
                 can_hover: !around.touch,
                 text_size: 0,
+                high_contrast: false,
             },
             // The app has it: see `use_theme`.
             theme: None,
@@ -408,47 +440,160 @@ pub fn is_only_in_cells(program: &Program) -> bool {
     })
 }
 
-/// Copies what a subject needs out of a program. Also gives the path of its component.
+/// One program for several subjects, of which every thread can make a [`Play`] for itself.
+pub(crate) struct Ready {
+    program: Program,
+    subjects: Vec<(Subject, Option<String>)>,
+    sources: SourceMap,
+    left_out: Vec<String>,
+    open_services: Vec<(String, Vec<String>)>,
+    assets: Vec<Asset>,
+    places: HashMap<String, PathBuf>,
+    folders: HashMap<FileId, PathBuf>,
+}
+
+impl Ready {
+    /// Makes it. An app has to be the only subject.
+    ///
+    /// # Errors
+    /// As for [`Play::new`] with one of them.
+    pub fn new(workspace: &Workspace, subjects: Vec<Subject>) -> Result<Self, Refusal> {
+        let (play, components) = Play::of(workspace, &subjects, &Surroundings::default(), false)?;
+        Ok(Self {
+            subjects: subjects.into_iter().zip(components).collect(),
+            program: Rc::unwrap_or_clone(play.program),
+            sources: Rc::unwrap_or_clone(play.sources),
+            left_out: play.left_out,
+            open_services: play.open_services,
+            assets: play.assets,
+            places: Rc::unwrap_or_clone(play.places),
+            folders: Rc::unwrap_or_clone(play.folders),
+        })
+    }
+
+    /// What it was made for.
+    pub fn subjects(&self) -> impl ExactSizeIterator<Item = &Subject> {
+        self.subjects.iter().map(|(subject, _)| subject)
+    }
+
+    /// For this thread, with the first subject. It copies the program, so once is enough: [`show`](Self::show) gives the others.
+    pub fn play(&self) -> Play {
+        let (subject, component) = self.subjects[0].clone();
+        let mut play = Play {
+            program: Rc::new(self.program.clone()),
+            setup: Setup {
+                component,
+                ..Setup::default()
+            },
+            subject,
+            around: Surroundings::default(),
+            is_quick: false,
+            counts: false,
+            traces: false,
+            pixel_limit: None,
+            before_act: None,
+            passes: false,
+            sources: Rc::new(self.sources.clone()),
+            left_out: self.left_out.clone(),
+            assets: self.assets.clone(),
+            places: Rc::new(self.places.clone()),
+            folders: Rc::new(self.folders.clone()),
+            open_services: self.open_services.clone(),
+        };
+        play.surround();
+        play
+    }
+
+    /// Another subject and other surroundings, for a copy that [`play`](Self::play) has given. Theme and services stay.
+    pub fn show(&self, play: &Play, at: usize, around: &Surroundings) -> Play {
+        let mut play = play.clone();
+        let (subject, component) = &self.subjects[at];
+        play.subject = subject.clone();
+        play.setup.component.clone_from(component);
+        play.among(around)
+    }
+}
+
+const fn is_test(subject: &Subject) -> bool {
+    matches!(subject, Subject::Test { .. })
+}
+
+/// The file of a subject, or that it is gone.
+fn file_of(workspace: &Workspace, subject: &Subject) -> Result<FileId, Refusal> {
+    if let Some(file) = subject.file(workspace) {
+        return Ok(file);
+    }
+    if workspace.diagnostics().any(Diagnostic::is_error) {
+        return Err(Refusal::Errors(View::default()));
+    }
+    Err(Failure::usage(match subject {
+        Subject::App(_) => format!("{} has no `app`", workspace.name()),
+        Subject::Component { file, name } | Subject::Test { file, name, .. } => format!(
+            "`{name}` is gone: {} has no file `{file}`",
+            workspace.name()
+        ),
+    })
+    .into())
+}
+
+/// The path of the component that is shown.
+fn component_of(program: &Program, subject: &Subject, file: FileId) -> Option<String> {
+    let Subject::Component { name, .. } = subject else {
+        return None;
+    };
+    let mut comps = program.comps.iter();
+    let comp = comps.find(|c| c.span.file == file && c.name == name.as_str())?;
+    Some(comp.path.to_string())
+}
+
+/// Copies what some subjects need out of a program.
 fn take(
     program: &Program,
-    subject: &Subject,
-    file: FileId,
+    subjects: &[(&Subject, FileId)],
     around: &Surroundings,
-) -> Result<(Program, Option<String>), Failure> {
+) -> Result<Program, Failure> {
     let mut program = program.clone();
     use_theme(&mut program, around);
     let mut options = MonoOptions {
         // So that nothing is there that only other places can show.
         target: around.terminal.then(|| Symbol::new("terminal")),
-        tests: matches!(subject, Subject::Test { .. }),
+        tests: subjects.iter().any(|(subject, _)| is_test(subject)),
         // The state of the program before may lack what is new.
         defaults: true,
         advice: true,
         ..MonoOptions::app()
     };
-    let mut component = None;
     let mut routes = Vec::new();
-    match subject {
-        Subject::App(None) => {}
-        Subject::App(Some(address)) => go_to(&mut program, address),
-        Subject::Component { name, .. } => {
-            let mut comps = program.comps.iter();
-            let Some(comp) = comps.find(|c| c.span.file == file && c.name == name.as_str()) else {
-                return Err(Failure::usage(format!("`{name}` is gone")));
-            };
-            options.roots.push(comp.path);
-            component = Some(comp.path.to_string());
-        }
-        Subject::Test { name, .. } => {
-            let is_it =
-                |test: &mosaic_ir::Test| test.span.file == file && test.name == name.as_str();
-            program.tests.retain(is_it);
-            if program.tests.is_empty() {
-                return Err(Failure::usage(format!("the test `{name}` is gone")));
+    let mut tests = HashSet::new();
+    for (subject, file) in subjects {
+        match subject {
+            Subject::App(None) => {}
+            Subject::App(Some(address)) => go_to(&mut program, address),
+            Subject::Component { name, .. } => {
+                let mut comps = program.comps.iter();
+                let is_it =
+                    |c: &&mosaic_ir::Component| c.span.file == *file && c.name == name.as_str();
+                let Some(comp) = comps.find(is_it) else {
+                    return Err(Failure::usage(format!("`{name}` is gone")));
+                };
+                options.roots.push(comp.path);
+            }
+            Subject::Test { name, .. } => {
+                let mut all = program.tests.iter();
+                if !all.any(|test| test.span.file == *file && test.name == name.as_str()) {
+                    return Err(Failure::usage(format!("the test `{name}` is gone")));
+                }
+                tests.insert((*file, name.as_str()));
             }
         }
     }
-    if !matches!(subject, Subject::App(_))
+    if options.tests {
+        program
+            .tests
+            .retain(|test| tests.contains(&(test.span.file, &*test.name)));
+    }
+    let shows_app = |(subject, _): &(&Subject, FileId)| matches!(subject, Subject::App(_));
+    if !subjects.iter().any(shows_app)
         && let Some(app) = &mut program.app
     {
         // Its theme and services count for the others too.
@@ -509,7 +654,7 @@ fn take(
         sizes: Sizes::Running,
         ..OptOptions::default()
     };
-    Ok((opt(program, &options), component))
+    Ok(opt(program, &options))
 }
 
 /// The theme with a name.
@@ -575,6 +720,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         terminal_dark_theme,
         follows_text_size: false,
         size_themes: 0,
+        contrast_themes: Some(0),
         fidelity: Default::default(),
         optimize: Default::default(),
         provides: Vec::new(),

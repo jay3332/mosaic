@@ -534,7 +534,7 @@ test "the settings open with their keys" {
 }
 ```
 
-`Shortcut(",")` is ⌘, on Apple's systems and Ctrl+, on others. The keys of all commands work while the menus are closed. A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu.
+`Shortcut(",")` is ⌘, on Apple's systems and Ctrl+, on others. The keys of all commands work while the menus are closed, and also in a settings window beside this one, if nothing there uses them. A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu.
 
 In programs for Windows and Linux, F10 or Alt brings the keyboard into the row, and Alt+F opens *File*. On pages these keys belong to the browser, and Tab leads there. While a `Dialog` is open, nobody can choose these commands, neither with their keys nor in the bar of macOS.
 

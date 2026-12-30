@@ -1,0 +1,19 @@
+//! Buttons that only have a picture, in three corners of the window. Nothing else in this program opens anything, so its script has only what tooltips need.
+
+component Main {
+  state count = 0
+  Column(height: 100%, justify: .between) {
+    Row(justify: .between) {
+      IconButton(.plus, label: "Add one more guest to the list", on click => count += 1)
+      IconButton(.minus, label: "Take the last guest off the list", on click => count -= 1)
+    }
+    Row(gap: space.md) {
+      IconButton(.check, label: "Save what is on the list", on click => count = 0)
+      Text("$count guests")
+    }
+  }
+}
+
+app Tips {
+  window Main(title: "Tips", width: 640px, height: 400px) { Main() }
+}

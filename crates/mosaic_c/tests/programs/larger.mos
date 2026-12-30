@@ -1,4 +1,5 @@
-//! A program whose texts and controls are as large as the person wants them, also in the themes of its parts, and while it runs.
+//! A program whose texts and controls are as large as the person wants them, and stand out as much, also in the themes of its parts, and while
+//! it runs.
 
 theme Day: Base {
   font { title = Font(size: 20px, line: 26px, weight: 650) }
@@ -7,7 +8,7 @@ theme Day: Base {
 
 theme Dusk: Day {
   look { dark = true }
-  color { surface = #202030, text = #f0f0e0 }
+  color { surface = #202030, text = #f0f0e0, line_strong = if look.high_contrast { #ffffff } else { #8080a0 } }
   control { height = 40px }
 }
 
@@ -15,7 +16,8 @@ component Sizes {
   property name: string
   watch font.body { print("$name: text ${font.body.size / 1px}, lines ${font.body.line / 1px}") }
   watch control.height { print("$name: control ${control.height / 1px}, space ${space.sm / 1px}, dark: $dark") }
-  Column(gap: space.sm, pad: space.sm, background: color.surface) {
+  watch color.line_strong { print("$name: lines ${color.line_strong.hex()}, more contrast: ${look.high_contrast}") }
+  Column(gap: space.sm, pad: space.sm, background: color.surface, border: Border(color.line_strong)) {
     Text(name, font: font.title, color: color.text)
     Row(gap: space.sm, height: control.height) { Box(size: space.sm, background: color.accent); Text("in it") }
   }

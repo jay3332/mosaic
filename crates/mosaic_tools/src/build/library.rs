@@ -233,6 +233,7 @@ fn for_ios(
         library.header = fs::read_to_string(&header)
             .map_err(|error| mosaic_bundle::Error::File(header, error))?;
         library.needs = built.needs;
+        library.plays |= built.sound.contains(&"sound");
         library.archives.push((system, arch, file));
     }
     ios_library(&library, out)

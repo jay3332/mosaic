@@ -2,6 +2,7 @@
 
 mod common;
 
+use mosaic_base::Symbol;
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -27,7 +28,11 @@ fn build_with(source: &str, icon: Option<&str>) -> Output {
     if let Some(app) = &mut checked.program.app {
         app.icon = icon.map(str::to_owned);
     }
-    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let web = MonoOptions {
+        target: Some(Symbol::new("web")),
+        ..MonoOptions::app()
+    };
+    let program = mono_with(checked.program, &web).expect("a program that ends");
     let program = opt(program, &OptOptions::release(Default::default()));
     let options = Options::release(Entry::App);
     generate(&program, Some(project.sources()), &options)
@@ -580,32 +585,33 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
             Some("Plan"),
             format!("Scroll(axis: .horizontal, label: \"Plan\") {{ {wide} }}"),
         ),
-        (
-            Some("Prices"),
-            "Markdown(\"# Prices\\n\\n|a|\\n|-|\")".to_owned(),
-        ),
         (None, format!("Scroll(axis: .horizontal) {{ {wide} }}")),
     ] {
         // Alone it would be the `<main>` of the page, which says its name itself.
-        let html = only(&format!(
-            "import markdown.{{Markdown}}\ncomponent Main {{ Column {{ {view} }} }}"
-        ));
+        let html = only(&format!("component Main {{ Column {{ {view} }} }}"));
         assert!(!html.contains("app.js"), "{html}");
         let found = stops(&html);
         assert_eq!(found.len(), 1, "{view}: {html}");
+        // The element that scrolls can be in the one with the name.
         let has_name = name.is_some_and(|name| {
-            found[0].contains("role=group") && found[0].contains(&format!("aria-label={name}"))
+            let is_named = |tag: &String| tag.contains(&format!("role=group aria-label={name}"));
+            tags(&html, "div").iter().any(is_named)
         });
-        assert_eq!(has_name, name.is_some(), "{view}: {}", found[0]);
-        assert_eq!(found[0].contains("role="), name.is_some(), "{}", found[0]);
+        assert_eq!(has_name, name.is_some(), "{view}: {html}");
         assert!(found[0].contains("outline-offset:-2px"), "{}", found[0]);
 
         let html = only(&format!(
-            "import markdown.{{Markdown}}\ncomponent Main {{ state n = 0\n Column {{\n Button(on click => n += 1) {{ \"$n\" }}\n {view}\n }} }}"
+            "component Main {{ state n = 0\n Column {{\n Button(on click => n += 1) {{ \"$n\" }}\n {view}\n }} }}"
         ));
         assert!(html.contains("app.js"), "{html}");
         assert!(stops(&html).is_empty(), "{view}: {html}");
     }
+    // `Markdown` always has a script. The runtime gives the stop the name of the table, which is that of the heading above it.
+    let html = only(
+        "import markdown.{Markdown}\ncomponent Main { Markdown(\"# Prices\\n\\n|a|\\n|-|\") }",
+    );
+    assert!(html.contains("role=table aria-label=Prices"), "{html}");
+    assert!(stops(&html).is_empty(), "{html}");
     // The titles of a long table go along with its rows, so browsers are told to leave them out.
     let long = table.replace("[1, 2, 3]", "(0..<300).map(n => n)");
     let html = only(&format!("component Main {{ {long} }}"));
@@ -630,6 +636,38 @@ app Restaurant {
         !needs.iter().any(|what| what.contains("mount")),
         "{needs:?}"
     );
+}
+
+/// ARIA forbids a name for a `<p>` or a `<div>` without a role.
+#[test]
+fn what_has_a_name_has_a_role() {
+    let output = build(&format!(
+        "component Main {{
+  state n = 0
+  Column {{
+    Text(\"M\", label: \"Monday\")
+    Text(\"3\", label: \"Three\", live: .polite)
+    Row(label: \"Days\") {{ Text(\"plain\") }}
+    Text(\"x\", label: .decorative)
+    Text(\"$n\", label: \"Count $n\")
+    Button(\"More\", on click => n += 1)
+  }}
+}}
+{APP}
+"
+    ));
+    let html = page(&output, "index.html");
+    for tag in [
+        "role=img aria-label=Monday",
+        "role=group aria-label=Three",
+        "role=group aria-label=Days",
+        "role=img aria-label=\"Count 0\"",
+    ] {
+        assert!(html.contains(tag), "{tag}: {html}");
+    }
+    let mut named = tags(&html, "p");
+    named.retain(|tag| tag.contains("role="));
+    assert_eq!(named.len(), 3, "{html}");
 }
 
 /// The address of a route in a `for` begins like those that lead to it.
@@ -763,4 +801,92 @@ fn a_page_hears_of_what_browsers_open_only_with_the_settings() {
     // Without an icon, nobody can install it.
     let source = app("  schemes = [\"tea\"]\n");
     assert_eq!(build(&source).text("app.js"), None);
+}
+
+/// Controls of the library whose words stay whole in narrow places. The browser finds how wide that is, so nothing waits for the script.
+#[test]
+fn controls_are_there_before_the_script() {
+    for (view, words) in [
+        (
+            "Checkbox(\"Send me the plan\", value: bind on)",
+            "Send me the plan",
+        ),
+        (
+            "RadioGroup(label: \"City\", options: [\"Oslo\", \"Rome\"], name: c => c, value: bind city)",
+            "Rome",
+        ),
+        (
+            "Slider(label: \"Guests\", value: bind guests, low: 1, high: 9)",
+            "Guests",
+        ),
+        (
+            "Stat(\"Visitors\", value: \"1,204\", change: \"+12%\")",
+            "1,204",
+        ),
+        (
+            "Section(\"Costs\", actions: Link(\"All\", href: \"https://example.com\")) { \"Nothing spent yet\" }",
+            "Costs",
+        ),
+        (
+            "Page(title: \"Settings\", back: () => {}) { \"Nothing to set\" }",
+            "Settings",
+        ),
+        (
+            "MenuButton(\"Sort\") { MenuItem(\"By name\", keys: Shortcut(\"n\"), on click => on = true) }",
+            "Sort",
+        ),
+    ] {
+        let source = format!(
+            "component Main {{\n state on = false\n state city = \"Oslo\"\n state guests = 2\n Column {{ {view} }}\n}}\n{APP}\n"
+        );
+        let output = build(&source);
+        assert!(output.empty.is_empty(), "{view}: {:?}", output.empty);
+        assert!(page(&output, "index.html").contains(words), "{view}");
+        // And no script that measures a text comes along.
+        if let Some(script) = output.text("app.js") {
+            assert!(!script.contains("loadingdone"), "{view}");
+        }
+    }
+}
+
+/// A text that a program measures itself still needs a browser.
+#[test]
+fn a_measured_text_waits_for_the_script() {
+    let source = format!(
+        "component Main {{ Text(\"Oslo\", min_width: font.body.longest_word(\"Oslo\")) }}\n{APP}\n"
+    );
+    let output = build(&source);
+    assert!(!output.empty.is_empty());
+    let script = output.text("app.js").expect("a script");
+    assert!(script.contains("loadingdone"));
+}
+
+/// Who copies a title doesn't get the words that keep its place wide enough.
+#[test]
+fn text_that_nobody_sees_is_not_copied() {
+    for (opacity, is_kept_out) in [("0%", true), ("50%", false)] {
+        let html = only(&format!(
+            "component Main {{ Column {{\n Text(\"a\", opacity: {opacity})\n Text(\"b\")\n}} }}"
+        ));
+        assert_eq!(
+            html.contains("-webkit-user-select:none"),
+            is_kept_out,
+            "{html}"
+        );
+    }
+}
+
+/// Colors of the theme are known for a light device and for a dark one, and so is what is mixed from them.
+#[test]
+fn mixed_colors_need_no_script() {
+    for view in [
+        "Row(background: (if on { color.accent_soft } else { color.fill }).covered(color.hover), on click => on = !on) { \"Photos\" }",
+        "Tree(label: \"Folders\", items: [TreeItem(\"photos\", \"Photos\")], on select(id) => on = !on)",
+    ] {
+        let output = build(&format!(
+            "component Main {{\n state on = false\n Column {{ {view} }}\n}}\n{APP}\n"
+        ));
+        assert!(output.empty.is_empty(), "{view}: {:?}", output.empty);
+        assert!(page(&output, "index.html").contains("Photos"), "{view}");
+    }
 }

@@ -722,7 +722,7 @@ const Button = (up, children, command, icon, icon_end, height, icon_size, room, 
 const Spinner = (up, label) => {
   const o = child(up);
   const n = o._n = T17();
-  n.ariaLabel = label || null;
+  n.role = (n.ariaLabel = label || null) && 'group';
   return o;
 };
 

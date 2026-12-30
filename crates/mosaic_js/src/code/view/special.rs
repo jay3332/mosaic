@@ -12,6 +12,7 @@ use super::element::{self, boolean, case, constant, has};
 use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
 use super::plan::UseIx;
+use crate::Entry;
 use crate::code::{Gen, Want, in_step};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
 use crate::js::{self, Name, Stmt, Var};
@@ -389,7 +390,11 @@ impl<'p> Gen<'p> {
         {
             let n = self.node_var(&host.outer);
             let args = vec![n, js::Expr::Bool(live == 2)];
-            let announce = self.call("announce", args, Span::default());
+            let say = match self.options.entry {
+                Entry::Parts(_) => "sayNew",
+                _ => "announce",
+            };
+            let announce = self.call(say, args, Span::default());
             self.once(vec![Stmt::expr(announce)]);
         }
     }
@@ -397,7 +402,6 @@ impl<'p> Gen<'p> {
     fn open_layer(&mut self, node: &'p Node, style: &Style, layer: &Layer<'p>, host: &Host) {
         self.uses(Of::LAYER);
         self.hears(Listener::Layers);
-        self.hears(Listener::Key);
         let n = self.node_var(&host.outer);
         let is_modal = constant(style, PropId::Modal).and_then(boolean);
         // Setting this one is a call.
@@ -423,6 +427,10 @@ impl<'p> Gen<'p> {
             } else {
                 value
             };
+            let may_be_pointer = match value {
+                js::Expr::Num(n) => n == f64::from(Anchor::Pointer as u8),
+                _ => true,
+            };
             let may_be_caret = prop == PropId::Anchor
                 && !matches!(value, js::Expr::Num(_))
                 && mentions_caret(self.program);
@@ -437,11 +445,25 @@ impl<'p> Gen<'p> {
                 props.push(Prop::Named(Name::new(name), js::Expr::int(0)));
                 later.push((stmts, name, value, bits));
             }
-            if prop == PropId::Anchor {
+            if prop == PropId::Anchor && may_be_pointer {
+                self.uses(Of::POINTER);
                 self.hears(Listener::Outside);
             }
         }
+        // Nobody gets into a tooltip, and nothing is in front of it.
+        let is_tooltip =
+            Self::is_hint(style) && constant(style, PropId::Hidden).and_then(boolean) == Some(true);
+        if !is_tooltip || has(style, PropId::Z) {
+            self.uses(Of::STACK);
+        }
+        // A tooltip takes no keys, and no press beside it does anything to it.
+        if is_modal != Some(false) && has(style, PropId::Modal) {
+            self.uses(Of::MODAL);
+            self.hears(Listener::Key);
+        }
         if let Some(f) = self.handler_for(&node.handlers, EventId::Dismiss) {
+            self.uses(Of::DISMISS);
+            self.hears(Listener::Outside);
             props.push(Prop::Named(Name::new("_dismiss"), f));
         } else {
             props.push(Prop::Named(Name::new("_dismiss"), js::Expr::Undefined));

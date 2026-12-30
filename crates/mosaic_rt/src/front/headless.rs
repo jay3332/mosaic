@@ -245,6 +245,11 @@ impl Headless {
             };
             // Sound tells what happens to it at any time.
             let hears = crate::services::tape::pass(0.0);
+            if hears && ops::has_arrivals() {
+                // How quick it was with that has nothing to do with this clock either.
+                self.settle();
+                continue;
+            }
             let next = if hears {
                 next.min(self.now + SOUND)
             } else {

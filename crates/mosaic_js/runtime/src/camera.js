@@ -1,6 +1,6 @@
 // The camera, as `camera` in std/core/camera.mos asks for it. What happens to it is the library's `Sight`, whose `what` is a case of `Seen`: 0 opened, 1 refused,
 // 2 unsupported, 3 not found, 4 busy, 5 closed, 6 failed.
-import { hushAtStop, stopped } from './stop.js';
+import { hushAtStop, resting, stopped } from './stop.js';
 import { wait } from './task.js';
 import { movingOf, turnHome } from './video.js';
 
@@ -34,6 +34,8 @@ export const openCamera = async (id, front) => {
   seeing._id = id;
   seeing._news = [];
   hushAtStop(hushCamera);
+  // Later, because a program could try again and again.
+  if (resting._camera) return void setTimeout(() => seeing._id === id && tellSight(cameraSight(6, unseen)), 1000);   //?GUEST
   const { mediaDevices } = navigator;
   // They aren't there without HTTPS.
   if (!mediaDevices?.getUserMedia) return tellSight(cameraSight(2));
@@ -42,10 +44,13 @@ export const openCamera = async (id, front) => {
     stream = await mediaDevices.getUserMedia({ video: { facingMode: { ideal: front ? 'user' : 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
     // The person has answered when nobody waited any more.
     if (seeing._id !== id) return freeCamera(stream);
+    // Or when the last element had gone, and it was told that already.   //?GUEST
+    if (resting._camera) return freeCamera(stream);              //?GUEST
     seeing._stream = stream;
     const [track] = stream.getVideoTracks(), way = track.getSettings().facingMode, isFront = way !== 'environment' && !(/back|rear|environment/i.test(track.label) && !way);
     const sides = await sidesOf(track, isFront);
     if (seeing._id !== id) return;
+    if (resting._camera) return;                                 //?GUEST
     track.onended = () => tellSight(cameraSight(3));
     p._isTurned = isFront;
     turnHome(p);
@@ -68,6 +73,19 @@ export const closeCamera = id => {
   freeCamera(stream);
   if (p) p._e.onresize = null, p._e.srcObject = null;
   tellSight(cameraSight(5));
+};
+const unseen = 'nothing that uses the camera is in the page';
+/** For a part, see `resting`. The program closes it when it hears that. */
+export const restCamera = rests => {
+  resting._camera = rests;
+  if (!rests) return;
+  freeCamera(seeing._stream);
+  if (seeing._id) tellSight(cameraSight(6, unseen));
+  const e = seeing._picture?._e;
+  // The first frame would say that it is open.
+  if (e) e.onresize = null;
+  // `leaveHome` has put it there.
+  if (e?.parentNode === document.head) e.remove();
 };
 const hushCamera = () => { stopped._by && closeCamera(seeing._id) };
 /** What happens next. One that was closed says so. */
