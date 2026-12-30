@@ -705,3 +705,93 @@ fn views_that_every_use_gives_leave_no_styles_behind() {
     ));
     assert!(cares_for_empty_texts("Button(command: add)"));
 }
+
+/// Programs that show Markdown, and whether they color code. `POSTS` is a list with a text.
+const COLORED: &[(&str, bool, &str)] = &[
+    (
+        "one text",
+        false,
+        "component Main { Markdown(\"Use `a` for\\n\\n- b\\n\\n```\\nc\\n```\") }",
+    ),
+    (
+        "one text with a language",
+        true,
+        "component Main { Markdown(\"a\\n\\n> ~~~ js\\n> b\\n> ~~~\") }",
+    ),
+    (
+        "one of several",
+        false,
+        "const posts = [Post(\"a\", text: \"*b*\"), Post(\"c\", text: \"`d`\")]
+component Main { state at = 0
+  Column { Button(\"Next\", on click => at += 1); if let post = posts.get(at) { Page(post) } } }",
+    ),
+    (
+        "one of several, and one has a language",
+        true,
+        "const posts = [Post(\"a\", text: \"*b*\"), Post(\"c\", text: \"```js\\nd\\n```\")]
+component Main { state at = 0
+  Column { Button(\"Next\", on click => at += 1); if let post = posts.get(at) { Page(post) } } }",
+    ),
+    (
+        "either of two",
+        false,
+        "component Main { state is_long = false
+  Column { Button(\"More\", on click => is_long = true); Markdown(if is_long { \"a **b**\" } else { \"a\" }) } }",
+    ),
+    (
+        "what somebody types",
+        true,
+        "component Main { state text = \"a\"
+  Column { TextArea(\"Text\", value: bind text); Markdown(text) } }",
+    ),
+    (
+        "a field that changes",
+        true,
+        "component Main { state post = Post(\"a\", text: \"b\")
+  Column { TextArea(\"Text\", value: bind post.text); Page(post) } }",
+    ),
+    (
+        "a text that is put together",
+        true,
+        "component Main { state name = \"js\"
+  Column { Button(\"b\", on click => name = \"c\"); Markdown(\"```$name\\na\\n```\") } }",
+    ),
+    (
+        "out of JSON",
+        true,
+        "component Main { state found: Post? = none; state count = 0
+  Column {
+    Button(\"Read\", on click => { count += 1; found = json.decode<Post>(\"{\\\"name\\\": \\\"$count\\\"}\").value })
+    Page(found ?? Post(\"a\", text: \"b\"))
+  } }",
+    ),
+    (
+        "code of its own beside it",
+        true,
+        "component Main { Column { Markdown(\"a\"); Code(\"let a = 1\", language: \"swift\") } }",
+    ),
+];
+
+#[test]
+fn colors_of_code() {
+    let mut wrong = Vec::new();
+    for (name, is_colored, program) in COLORED {
+        let source = format!(
+            "import std.json
+import std.markdown.{{Markdown}}
+import std.ui.{{Button, Code, TextArea}}
+
+struct Post {{ name: string; text: string }}
+component Page {{ property post: Post
+  Markdown(post.text) }}
+{program}"
+        );
+        let output = build(&source);
+        let script = output.text("app.js").expect("a script");
+        // Only the coloring knows the names of languages.
+        if script.contains("kotlin") != *is_colored {
+            wrong.push(*name);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

@@ -1,6 +1,7 @@
 //! Pictures of what is in a window: each by itself, or all on one sheet with labels.
 
 mod answer;
+mod cells;
 mod film;
 mod pen;
 mod sheet;
@@ -19,6 +20,8 @@ use self::sheet::{Cell, Placed, Room, Sheet};
 use self::still::{Still, most_of, paint};
 use super::{Notes, Play, Refusal, Stage, Subject, Surroundings, seen};
 use crate::workspace::Workspace;
+
+pub(super) use cells::{fonts as terminal_fonts, in_cells};
 
 pub use answer::{File, Rendered};
 pub use film::Film;
@@ -605,6 +608,7 @@ impl Shot {
             ),
             yes(around.reduced_motion, "reduced motion"),
             yes(around.touch, "touch"),
+            yes(around.terminal, "terminal"),
             of(
                 around.services.is_empty(),
                 services.collect::<Vec<_>>().join(", "),

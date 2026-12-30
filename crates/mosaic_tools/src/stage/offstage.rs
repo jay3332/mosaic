@@ -38,10 +38,13 @@ pub struct Offstage {
 }
 
 impl Offstage {
-    /// The outside for these surroundings.
-    pub fn new(around: &Surroundings) -> Self {
+    /// The outside for these surroundings, in a window or in the cells of a terminal.
+    pub fn new(around: &Surroundings, in_cells: bool) -> Self {
         let mut memory = Memory::default();
         memory.language.clone_from(&around.language);
+        if in_cells {
+            memory.name = "terminal".into();
+        }
         Self {
             memory,
             time: around.time,

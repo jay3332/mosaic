@@ -18,6 +18,14 @@ const NAMES: [&[&str]; 3] = [
     ],
 ];
 
+/// The limits of a size: each as a length, and as a part of what is around it. A program writes both with one name.
+pub(super) const LIMITS: [[PropId; 2]; 4] = [
+    [PropId::MinWidth, PropId::MinWidthSize],
+    [PropId::MaxWidth, PropId::MaxWidthSize],
+    [PropId::MinHeight, PropId::MinHeightSize],
+    [PropId::MaxHeight, PropId::MaxHeightSize],
+];
+
 /// The properties that a name stands for. None for a name that no view has by itself.
 pub(crate) fn props(name: &str) -> Vec<PropId> {
     use PropId as P;
@@ -51,6 +59,10 @@ pub(crate) fn props(name: &str) -> Vec<PropId> {
         "border_start" => edges(&[3]),
         "label" => vec![P::Label, P::Hidden],
         "selection" => vec![P::SelectionStart, P::SelectionEnd, P::CaretFirst],
+        "min_width" => LIMITS[0].to_vec(),
+        "max_width" => LIMITS[1].to_vec(),
+        "min_height" => LIMITS[2].to_vec(),
+        "max_height" => LIMITS[3].to_vec(),
         "offset_x" => vec![P::OffsetX, P::OffsetXPart],
         "offset_y" => vec![P::OffsetY, P::OffsetYPart],
         _ => PropId::from_name(name).into_iter().collect(),
@@ -80,11 +92,15 @@ pub(crate) fn family(prop: PropId) -> &'static str {
         .unwrap_or(plain(prop))
 }
 
-/// The name that a program writes for a property. The length and the part of an offset have one.
+/// The name that a program writes for a property. The length and the part of an offset have one, and so have those of a limit.
 pub(crate) const fn plain(prop: PropId) -> &'static str {
     match prop {
         PropId::OffsetXPart => PropId::OffsetX.name(),
         PropId::OffsetYPart => PropId::OffsetY.name(),
+        PropId::MinWidthSize => PropId::MinWidth.name(),
+        PropId::MaxWidthSize => PropId::MaxWidth.name(),
+        PropId::MinHeightSize => PropId::MinHeight.name(),
+        PropId::MaxHeightSize => PropId::MaxHeight.name(),
         _ => prop.name(),
     }
 }
@@ -117,5 +133,7 @@ pub(crate) fn together(all: &[PropId]) -> String {
                 None => plain(*prop),
             },
         );
-    each.collect::<Vec<_>>().join(", ")
+    let mut each: Vec<_> = each.collect();
+    each.dedup();
+    each.join(", ")
 }

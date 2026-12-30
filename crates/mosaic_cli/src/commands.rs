@@ -515,6 +515,8 @@ pub const COMMANDS: &[Command] = &[
                   Ghostty, iTerm2, WezTerm, and those with Sixel. `--after` shows states: `--after '' --after 'hover button \"Save\"'` is \
                   one picture as it begins, and one with the mouse on the button. `--test \"a long name\"` shows the end of a test, so every \
                   state that a test reaches can be seen. Everything else is as in `mosaic tree`.\n\n\
+                  `--terminal` shows the cells of a terminal, 80 by 24 of them if there is no `--size`. A program that is only made for \
+                  terminals is always shown like that.\n\n\
                   `--target device` shows a whole program as it begins on a small device, painted by the C that runs there too. What a \
                   device can't do is an error.",
         arguments: &[seeing::WHAT],

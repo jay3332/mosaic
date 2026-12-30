@@ -73,7 +73,7 @@ pub use color::Depth;
 pub use inline::Inline;
 pub use input::{Item, Missing, Mouse, Parser, Reply};
 pub use run::run;
-pub use screen::{CELL_HEIGHT, CELL_WIDTH, Screen};
+pub use screen::{CELL_HEIGHT, CELL_WIDTH, Screen, Shown, block};
 
 /// Gives the terminal back as it was, for a program that is going to end the process at once. What it writes afterwards stays readable. Does
 /// nothing if [`run`] doesn't run.

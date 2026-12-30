@@ -249,6 +249,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Text.max_lines", "clamp truncate linelimit"),
     ("Text.overflow", "truncate ellipsis"),
     ("TextArea", "multiline textbox input editor"),
+    ("TextChange.between", "diff difference patch compare"),
     ("TextDirection", "rtl ltr"),
     (
         "TextField",

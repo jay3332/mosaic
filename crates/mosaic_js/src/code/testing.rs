@@ -1,7 +1,7 @@
 //! The list of the tests of a program, with what each of them gives to itself by `with`.
 
 use mosaic_base::Symbol;
-use mosaic_ir::{Code, ExprKind, Test};
+use mosaic_ir::{Code, ExprKind, Test, Ty};
 
 use super::{Gen, Want};
 use crate::js;
@@ -13,7 +13,7 @@ impl<'p> Gen<'p> {
     pub fn tests(&mut self) {
         let mut entries = Vec::with_capacity(self.program.tests.len());
         for test in &self.program.tests {
-            let mut entry = vec![js::Expr::str(&test.name), self.func_var(test.func).into()];
+            let mut entry = vec![js::Expr::str(&test.name), self.steps_of(test)];
             if !test.services.is_empty() || !test.contexts.is_empty() {
                 entry.push(self.given(test));
             }
@@ -33,6 +33,30 @@ impl<'p> Gen<'p> {
         let listeners = self.listeners();
         self.script.start.extend(themes);
         self.script.start.extend(listeners);
+    }
+
+    /// The function of a test. One with parameters gets what stands in for services.
+    fn steps_of(&mut self, test: &'p Test) -> js::Expr {
+        let func = &self.program.funcs[test.func];
+        if func.params == 0 {
+            return self.func_var(test.func).into();
+        }
+        let up = self.var("up");
+        let outer = (self.body.owner.replace(up.into()), self.at);
+        self.at = test.span;
+        let (mut stmts, call) = self.apart(|g| {
+            let params = func.locals.iter().take(func.params as usize);
+            let mut stand_ins = Vec::with_capacity(func.params as usize);
+            for param in params {
+                if let Ty::Service(service, _) = g.program.types.get(param.ty) {
+                    stand_ins.push(g.service_of(*service));
+                }
+            }
+            g.call_with(test.func, stand_ins, func.ret, test.span)
+        });
+        stmts.push(Stmt::new(StmtKind::Return(Some(call))));
+        (self.body.owner, self.at) = outer;
+        js::Func::arrow(vec![up], stmts).into()
     }
 
     /// What stands after `with`: a function that puts it in the scope of the owner that it gets. All values are computed at once, but services
