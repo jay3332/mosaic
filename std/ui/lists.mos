@@ -820,7 +820,10 @@ layout SelectionParts(start: px, words: px, gap: px) {
     cross.place(x: start - cross.natural_width / 2, y: 0px)
     text.place(x: words, y: (height - text.measure(width: text.natural_width).height) / 2)
     if after > 0px && has_all { all.place(x: words + text.natural_width + gap, y: 0px) }
-    last.place(x: width - last.natural_width, y: 0px)
+    last.place(
+      x: width - last.natural_width,
+      y: (height - last.measure(width: last.natural_width).height) / 2,
+    )
     return Size(width, height)
   }
 }
@@ -1558,7 +1561,7 @@ export component Table<T> {
   /// What is said about each row, from the start to the end.
   property columns: List<TableColumn<T>>
   /// Where there is less room than this, it scrolls sideways, or becomes a list if there is a `row`.
-  property least_width: px = 112px * columns.count
+  property least_width: px = font.small.size * 8 * columns.count
   /// How one of the rows looks where there is less room than `least_width`, as on a phone: usually a `ListRow`. The table is a `RowList` of
   /// these then, in the same order. If it can be sorted, there is a button for it above the list.
   property row: ((T) -> View)? = none
@@ -2715,6 +2718,18 @@ test "a bar says how many are chosen, takes all, and lets go of them" {
   expect !view.has(.button, "All 3")
   view.find(.button, "Clear").click()
   expect view.text.contains("0 selected")
+}
+
+component SmallActions {
+  SelectionBar(chosen: ["a"], all: ["a"], on chosen_change(_) {}) {
+    Button(use Small, on click {}) { "Archive" }
+  }
+}
+
+test "small buttons of a bar stand in the middle of its words" {
+  let view = render SmallActions() at (600px, 400px)
+  let (button, words) = (view.find(.button, "Archive").bounds, view.find(.text, "1 selected").bounds)
+  expect button.y + button.height / 2 == words.y + words.height / 2
 }
 
 test "the buttons of a bar stand behind another one where it is narrow" {

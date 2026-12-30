@@ -738,6 +738,7 @@ component PageHead {
   computed side = if is_narrow { space.lg } else { space.xl }
   // The arrow itself begins where the content begins, and the room around it reaches out.
   computed reach = if back == none { 0px } else { space.md }
+  computed longest = font.title.longest_word(title)
 
   // Brings the title and the buttons to one middle, whichever is higher. At most a quarter of a cell, where lines are cells.
   computed drop = min((font.title.line - control.height) / 2.0, 4px)
@@ -754,7 +755,11 @@ component PageHead {
     // It needs as much as the longest word, or all there is, where a longer word breaks. Buttons that leave less go below.
     Box(fill: true, max_width: self.width - 2 * side + reach, align: .top_start) {
       // And at least this.
-      Box(width: if back == none { 120px } else { 204px })
+      Box(width: if back == none {
+        max(120px, longest)
+      } else {
+        max(204px, control.height + space.sm + longest)
+      })
       Column(
         width: .fill,
         gap: space.xs,
@@ -790,6 +795,7 @@ export component Section {
   /// What stands in it, from top to bottom.
   property children: View
   consume in_side_panel
+  computed longest = (if level < 3 { font.heading } else { font.subheading }).longest_word(title)
 
   if in_side_panel {
     Column(gap: space.xxs, pad_top: space.lg) {
@@ -813,7 +819,8 @@ export component Section {
     // Further from what is before it than things within it are from each other.
     Column(gap: if level < 3 { space.md } else { space.sm }, pad_top: space.sm) {
       Flow(width: .fill, gap: space.sm, justify: .between, align: .end) {
-        Column(fill: true, min_width: 120px, gap: space.xxs) {
+        // Buttons that leave less than the longest word go below. 240px is what a small phone has in a card.
+        Column(fill: true, min_width: longest.clamp(120px, 240px), gap: space.xxs) {
           Heading(title, level: level)
           if text != "" { Text(text, font: font.small, color: color.text_muted) }
         }
@@ -1010,6 +1017,25 @@ test "five long names have room between them in the bar at the bottom" {
   expect name.x + name.width + 4px <= next.x
   let number = first.find(.text, "99+").bounds
   expect number.x + number.width <= first.bounds.x + first.bounds.width
+}
+
+component LongTitles {
+  Page(title: "Benachrichtigungen", actions: Button(on click {}) { "Alle speichern" }) {
+    Section(title: "Zahlungsmöglichkeiten", actions: Button(on click {}) { "Eine hinzufügen" }) {}
+  }
+}
+
+test "buttons beside a title go below it before a word of it breaks" {
+  let view = render LongTitles()
+  view.resize(width: 320px, height: 600px)
+  for (title, button) in [
+    ("Benachrichtigungen", "Alle speichern"),
+    ("Zahlungsmöglichkeiten", "Eine hinzufügen"),
+  ] {
+    let (words, beside) = (view.find(.heading, title).bounds, view.find(.button, button).bounds)
+    expect words.height < 40px
+    expect beside.y >= words.y + words.height
+  }
 }
 
 component LowBar {

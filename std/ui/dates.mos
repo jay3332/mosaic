@@ -834,9 +834,11 @@ export component TimeField {
     placeholder: placeholder,
     hint: hint,
     error: error,
-    // A digit is 9px wide, and beside them is the button.
+    // About as wide as the digits. Beside them are the button and the room around both.
     width: if hide_label {
-      9px * max((value.map(t => t.text()) ?? placeholder).count, 5) + 64px
+      font.small.size * 9 / 14 * max((value.map(t => t.text()) ?? placeholder).count, 5)
+        + control.target
+        + 40px
     } else {
       .fill
     },
@@ -1077,6 +1079,29 @@ test "a time has an hour first, and then minutes" {
   view.find(.radio, ":15").click()
   expect view.events == [.change(Time(18, 30)), .change(Time(9, 15))]
   expect !view.has(.radio, ":15")
+}
+
+/// Texts and controls as they are with a text of 200 %.
+theme Twice: Base {
+  font { small = Font(look.font, size: 28px, line: 40px) }
+  control { height = 72px, target = 48px, icon = 32px }
+}
+
+component Alarm {
+  property large: bool
+  Row(theme: if large { Twice } else { Base }) {
+    TimeField(label: "Alarm", hide_label: true, value: Time(22, 30), on change(_) {})
+  }
+}
+
+test "a time without a label has room for its digits, also with large text" {
+  let english = Locale.of("en-US")
+  let usual = render Alarm(large: false) with { locale: english }
+  let large = render Alarm(large: true) with { locale: english }
+  let (before, after) =
+    (usual.find(.text_field, "Alarm").bounds.width, large.find(.text_field, "Alarm").bounds.width)
+  // Eight signs of 9px more.
+  expect after - before == 72px
 }
 
 test "a time can be typed" {
