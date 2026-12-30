@@ -1,10 +1,10 @@
 # A window for settings
 
-Status: working
-Updated: 2026-12-30 08:02 UTC
+Status: ready
+Updated: 2026-12-30 13:19 UTC
 Paths: docs/design/menus.md (step 4), docs/guide/12-screens.md, spec/src/chapters/20-apps.typ, crates/mosaic_check, crates/mosaic_interp, crates/mosaic_preview, crates/mosaic_c, crates/mosaic_rt, crates/mosaic_tools, std/core/services.mos, std/ui/overlays.mos, examples/pomodoro.mos
 
-Step 4 of [menus](../../design/menus.md#windows-that-open-later): a window of an `app` that isn't there at the start, opens when it is asked for, and closes without ending the program. `local/six-together` is in here. `MOS_INTERFACE` is 58.
+Step 4 of [menus](../../design/menus.md#windows-that-open-later): a window of an `app` that isn't there at the start, opens when it is asked for, and closes without ending the program. `local/six-together` is in here.
 
 ## Done
 
@@ -27,15 +27,30 @@ Step 4 of [menus](../../design/menus.md#windows-that-open-later): a window of an
 
 ## How it was tested
 
-- *Tool* [52706697803](https://github.com/jay3332/mosaic/actions/runs/52706697803) passed for 2a250ec18: the command compiles on Linux. Only this report has changed since. **No group of cargo tests has run on this state.**
-- With that command, in the interpreter: `more_windows.mos` (5 tests), the timer (3), the new program of the guide (1), and `docs/guide/check.py` for chapters 10 and 12.
+By the tenth machine, on Linux with 16 threads, on `local/seven-together`: this branch, `local/sound`, `local/scene-lines` and the newest common state.
+
+- **Compiled** with clippy for macOS, iOS, Android and Windows: `mosaic_rt` and `mosaic_shell`. The playground for WebAssembly too.
+- **Windows of built programs**: `mosaic_rt --test fronts` (8) on a screen in memory, with the processor and with the card in software.
+- **`more_windows.mos` and the timer** in the interpreter, on pages in Chromium and as native programs: `mosaic_interp`, `mosaic_js`, `mosaic_c` with `blocks_of_the_library` and `blocks_of_the_examples`.
+- `mosaic_preview` (60), `mosaic_check` with its expected texts, `mosaic_tools` with `windows_that_nobody_has_opened_yet`, the tests of the page runtime with `field.js`, and `mosaic_cli` in a terminal.
+
+**Repaired:**
+
+1. **Every built program with a window ended at its start.** `has_windows` was noted before the program had begun, when nothing keeps it yet. It is noted right after that now.
+2. In a terminal, the test of several windows still wanted the note that there is only the first one. It opens the other one now, which covers the first, and closes it with Escape.
+3. Examples of `window.unopened` and of chapter 20 had two views at the root, or a component that wasn't there.
+4. Tests that didn't know of the change: the timer keeps its settings in `storage`, and its fields ask what pressed them. The facts `window.width` and others look like codes of messages, since there are messages that begin with `window.`.
+
+By the ninth machine, with the command of *Tool* [52706697803](https://github.com/jay3332/mosaic/actions/runs/52706697803) and the one before:
+
+- The guide's new program, and `docs/guide/check.py` for chapters 10 and 12.
 - `mosaic tree` shows the settings of both programs in their own size, and `mosaic audit` finds nothing that fails in either.
-- With the command of the *Tool* before (52701288306): `mosaic try` opened and closed the settings of both programs, and the focus went back to what had opened them. Pictures of the covering settings of the timer, 390 px wide, light and dark, were looked at. The new messages of the checker were read.
-- Three small pages that open no window have exactly as many bytes as with the command of `six-together`: 972, 5392 and 5358.
+- `mosaic try` opened and closed the settings of both programs, and the focus went back to what had opened them. Pictures of the covering settings of the timer, 390 px wide, light and dark, were looked at.
+- Three small pages that open no window have exactly as many bytes as before: 972, 5392 and 5358.
 
 ## Not confirmed
 
-**Tests that have never run on this state:** the expected texts in `mosaic_check`, `more_windows.mos` and the timer on pages and in C, the repair in `field.js` (a field keeps the role that the program gave it), `windows_that_nobody_has_opened_yet` and the search words in `mosaic_tools`, and the tests of windows in `mosaic_interp`, `mosaic_preview` and on a device. Nothing here was compiled for macOS, Windows or phones; `show_menus` in `mosaic_rt/src/front/desktop.rs` is only compiled for Apple's systems.
+Nobody has opened a second window of a built program on any system. Nothing of this has run on macOS, Windows or a phone; there it is only compiled.
 
 **To look at on a real Mac,** with the timer and the program of the guide, once with `mosaic run` and once built:
 
@@ -54,5 +69,5 @@ Step 4 of [menus](../../design/menus.md#windows-that-open-later): a window of an
 
 ## For others
 
-- `MOS_INTERFACE` is 58 here. `local/six-together` is in here up to 2d9fff605; three newer commits (66f6d1965) are not.
+- `MOS_INTERFACE` was planned as 58. The common state has 63 meanwhile, and so has this branch.
 - `INSIDE` in `mosaic_check/src/library.rs` now also keeps names out of `mosaic docs`, so `tap_for` and the parts of `Regex` have no page either.
