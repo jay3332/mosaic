@@ -1,11 +1,13 @@
 //! The parts by themselves: the reader for TOML, manifests, versions, choosing, the lock, and hashes.
 
+mod archives;
 mod cache;
 mod changes;
 mod edits;
 mod graphs;
 mod lists;
 mod locks;
+mod served;
 mod settings;
 mod stores;
 

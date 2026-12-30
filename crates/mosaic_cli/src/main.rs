@@ -19,8 +19,8 @@ use std::{env, io, panic, process, thread};
 
 use mosaic_tools::{Answer, Color, Exit, Failure};
 
-use arguments::Call;
-use commands::COMMANDS;
+use arguments::{Call, Command};
+use commands::{COMMANDS, HIDDEN};
 use output::Output;
 
 /// Room for programs that are nested as deeply as the parser allows. Systems give a main thread between 1 and 8 MB.
@@ -86,7 +86,14 @@ fn run(words: Vec<OsString>) -> Exit {
         let mut output = Output::new(false, Color::Never);
         return finish(complete::complete(words, &mut output), &mut output);
     }
-    match Call::read(COMMANDS, words) {
+    // What only those need who look after a list of packages stands in no help.
+    let is_hidden = |command: &Command| words.first().is_some_and(|word| word == command.name);
+    let commands = if HIDDEN.iter().any(is_hidden) {
+        HIDDEN
+    } else {
+        COMMANDS
+    };
+    match Call::read(commands, words) {
         Ok(call) => {
             let mut output = Output::new(call.json, call.color);
             output.quiet = call.quiet;
