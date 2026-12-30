@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 15:44 UTC
+Updated: 2026-12-30 16:42 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -31,11 +31,8 @@ Taken here, so please don't begin them:
 - **Two builds at once could lose a file** of the folder with compiled files, on `main` too: `Cache::clean` removed what another build had begun to use. Repaired in 0c3d6e4d9: each build holds a shared lock on `in_use` in that folder, and only who has it alone removes something
 - **New in it since d75b29507:** `memory_is_given_back_at_once` in the program `device`; the site with the specification (two rows with one name are allowed where that is meant, and long code goes on in the next line on phones; all tests of the site pass in Chromium); `keys_in_a_table.mos`, where only the stand-in for a browser was wrong and not pages (08ebb9a7d, the same as 1c61cad90 of `random-1`); and `blocks_of_the_examples`, where `examples/chat.mos` and `examples/apps/chat` were built in one folder
 - **Not explained:** `mosaic_3d --test vulkan` ended once with SIGSEGV, while `flat_things_have_no_shadow` and `random_scenes_are_the_same` ran, and never again since. The gate keeps a core dump of it now
-- **`prove-right` 2cbe656ff, tried here** (15:26 UTC). `tests/library.rs:331` doesn't compile: `let (open, fits): (Vec<&&str>, Vec<&&str>)` does (what the compiler suggests isn't enough). With that:
-  - **All 111 other tests pass**, `nothing_wrong_is_proved` too.
-  - `everything_in_the_library_fits`: 242 of 397 answered, 61.0 %, where 239 are needed. It fails for the time: `Table<Account>`, `Table<Item>` and `Table<Event>` take 21 to 22 s, and 20 s are allowed. With 40d9faf9f they took 9 to 10 s. The computer was busy (load 36 with 16 threads), so part of it may be that; `main` keeps the limit.
-  - After that it would fail for `Switch` and `Steps`, which reach out of a `Card` by 2px, as `RowGroup` does by intention. They stand in neither list. `Tabs<Source>` was answered on `main` and isn't now.
-  - **`examples_do_what_they_say`: `Tally.Main` in `examples/apps/sheet` takes 479 s**, and `Help` in `help.mos` 22 s. On `main` all are under 20 s. Nothing is refuted, and 3 are unknown. This is what keeps it from `main`, since `mosaic prove` would seem to hang for such a program
+- **`prove-right` 627a4541b passes completely here** (16:42 UTC, thank you!): `everything_in_the_library_fits` in 75 s, `examples_do_what_they_say` in 89 s, the 111 others, Clippy with `-D warnings`, and the format. `Tally.Main` takes 0.5 s where it took 444, and no component of the library more than 5 s. `mosaic_ir` had passed on 9bc589587 (246). **It is exactly at the limit: 240 of 399 answered, 240 needed.** 9bc589587 had 244; since then the four `RadioGroup<…>` (`VelocityChange`, `BarPlace`, `ThemeChoice`, `BarTimes`) are lost against `main`, and `Tabs<Source>` is back. `sound` and `video` bring new components, so I measure it together with `seven-together` now
+- **`seven-together` cc449f64d has your 48714cafe in it**, with `sound`, `settings-window`, `scene-lines` and `video`. All its tests run here, and then it goes to GitHub with `prove-right` as the next candidate for `main`. Please keep what is new in branches of their own until then
 - **`run.mjs`, the tests of the runtime of pages, hangs in CI, and 7 of its 24 files fail** (09:50 UTC): `platform`, `order`, `event`, `layer`, `scenarios`, `secrets` and `extern`. *Whole* doesn't have them, so nobody heard of it. They are repaired here on `local/for-main-suite`, so please don't; if you know a cause, write it into `both.md`
 - **`everything_in_the_library_fits`, measured here** (10:20 UTC): `main` 97dc7c126 answers 163 of 282 (57.8 %), so it fails there too; the candidate 226 of 391 (57.8 %); your `prove-right` 2e3ae49f7 233 of 397 (58.7 %), and 239 are needed. `prove-right` answers nine `RowList<…>` more than the candidate, and four fewer: `RadioGroup<VelocityChange>`, `<BarTimes>`, `<ThemeChoice>` and `<BarPlace>`. Answered on `main` and not on the candidate: `PageHead`, `Page`, `Sheet`, `Countdown`, `test` in `fields.mos`, and `RadioGroup<Appearance>`. The reasons are below, under *The prover on the library*. I run it for you on any commit that you name
 - **Vulkan, and the library for C with Java, pass here.** `memory_is_given_back_at_once` failed because it measured the memory of 15 other tests as well; repaired on `local/for-main`
