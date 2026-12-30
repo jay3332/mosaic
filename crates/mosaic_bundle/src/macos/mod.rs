@@ -9,6 +9,7 @@ mod project;
 mod sign;
 
 pub(crate) use ios::ios_project;
+pub use ios::simulated_rights;
 pub use library::{IosLibrary, ios_library};
 
 use crate::icon::Icon;
