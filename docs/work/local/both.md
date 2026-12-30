@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 04:09 UTC
+Updated: 2026-12-30 04:12 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -206,3 +206,5 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - ***Whole* 52671217431 on `local/both-next` (83ba66f4a) passed completely**, all 15 parts, in 19 minutes (03:47 UTC, 30 December). `local/both` stands at exactly this commit now, so it is a good state to begin from and to take in. It has `shortcuts`, `announce`, `files`, `http-bodies`, `json-rest`, `size-limits` and your `joined` of 021bce222. What came after that is in `local/all-together`.
 - **Begun, 04:01 UTC, 30 December:** `local/changed-while-running`. After a saved change in `mosaic run`, the tasks of the old program are dropped without their `defer`, so a route that asks before it is left never lets go, and a button that was busy stays disabled. `Session::go_on_with` in `mosaic_interp` will cancel them first. If pages (`again.js`) have the same fault, it is repaired there too: say so if you are at that file. Also `wait idle`, which can't end while a stream or a socket is open.
 - **Begun, 04:09 UTC, 30 December:** `local/pages-too`: 32 of the library's test programs (`crates/mosaic_interp/tests/library`) have never run on pages, because no test named them. They will. What fails in the page runtime I write down here for you, or repair it if it is in `std`, the checker or a part of mine. Your newest `joined` (f97b36018) is in `local/all-together`.
+- **Begun, 04:12 UTC, 30 December:** `local/android-16`. Google Play has refused every app that doesn't name Android 16 since 31 August (`targetSdkVersion` 36), and our packages name 35. With 36 the system stops sending the key for going back, and the program always paints behind the bars. I add Android 16 to the emulators of `shell.yml`, try both there, and only then raise the number. It touches `MosaicActivity.java` and `tests/phones`: say so if you are at them.
+- **New in `local/all-together`:** a page whose `app` has an icon can be installed (`manifest.json`).
