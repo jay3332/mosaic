@@ -20,6 +20,28 @@ fn ask(vault: &mut Vault, name: &str, ask: Ask) -> Told {
     told.recv().expect("an answer")
 }
 
+/// Sets a text and looks at whether it is there. If not, says how long both are: even here, no secret gets into a log.
+#[track_caller]
+fn keep(vault: &mut Vault, name: &str, text: &str) {
+    let what = format!("{name:?} with {} bytes", text.len());
+    assert_eq!(
+        ask(vault, name, Ask::Set(text.into())),
+        Told::Done,
+        "{what}"
+    );
+    is_kept(vault, name, text);
+}
+
+#[track_caller]
+fn is_kept(vault: &mut Vault, name: &str, text: &str) {
+    let found = match ask(vault, name, Ask::Get) {
+        Told::Text(found) if found == text => return,
+        Told::Text(found) => format!("another text with {} bytes", found.len()),
+        other => format!("{other:?}"),
+    };
+    panic!("{name:?} has {} bytes, and get gives: {found}", text.len());
+}
+
 /// `MOSAIC_KEYRING=1` says that a keyring runs that is open. Without one, the runners for Linux have none.
 #[test]
 fn a_text_is_kept_replaced_and_removed() {
@@ -39,13 +61,15 @@ fn a_text_is_kept_replaced_and_removed() {
     assert_eq!(ask(&mut vault, "a", Ask::Get), Told::Nothing);
     assert_eq!(ask(&mut vault, "a", Ask::Remove), Told::Done);
     for text in ["tok_4f9a81", "", &long] {
-        assert_eq!(ask(&mut vault, "a", Ask::Set(text.into())), Told::Done);
-        assert!(ask(&mut vault, "a", Ask::Get) == Told::Text(text.into()));
+        keep(&mut vault, "a", text);
     }
-    assert_eq!(ask(&mut vault, "b", Ask::Set("other".into())), Told::Done);
+    // An empty one can also be the first.
+    for text in ["", "other"] {
+        keep(&mut vault, "b", text);
+    }
     // As when the program starts again.
     let mut vault = Vault::new(owner);
-    assert!(ask(&mut vault, "a", Ask::Get) == Told::Text(long));
+    is_kept(&mut vault, "a", &long);
     // Another program finds nothing.
     let mut other = Vault::new(self::owner("other"));
     assert_eq!(ask(&mut other, "a", Ask::Get), Told::Nothing);

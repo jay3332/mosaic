@@ -1,7 +1,7 @@
 # Secrets in the place of the system
 
 Status: working
-Updated: 2026-12-30 06:25 UTC
+Updated: 2026-12-30 06:40 UTC
 Paths: `std/core/secrets.mos`, `crates/mosaic_secrets`, `crates/mosaic_rt/src/services/{secrets,keystore}.rs`, `crates/mosaic_rt/src/stop.rs`, `crates/mosaic_interp/src/runtime/secrets.rs`, `docs/design/secrets.md`
 
 The service `secrets`: small texts, such as the token of somebody who has signed in, where the system keeps its own. [The design](../../design/secrets.md).
@@ -26,7 +26,14 @@ No run has passed as a whole yet. It is part of `local/services`, and is tested 
 
 With an older command and a stand-in for the system: `secrets.mos` of the library, its tests, the example of the guide and the program for phones.
 
-Not run yet, as far as this report knows: `shell.yml`, where the test of `mosaic_secrets` uses the real keychain of macOS, the real file of Windows, and a GNOME keyring. After that `build.yml`, where `phone.py` starts a program that keeps a secret on a simulated iPhone and an Android emulator. That a program without `secrets` has nothing of it isn't measured yet.
+`shell.yml` 52692641861, with the real place of each system:
+
+- **Linux** with a GNOME keyring, and **Windows** with its encrypted file: a text is kept, replaced by an empty and by a long one, there again for a second `Vault`, unknown to another program, and removed.
+- **macOS**: failed. `set` with an empty text said that it is done, and the old one stayed, because the keychain in a file takes empty data as no change. Now a byte that is in no text stands for the empty one. No run has tested that yet. The log didn't say which text it was, so this is known from the source of the keychain and its documentation. The test says it from now on.
+
+**Size**: pages without `secrets` (`hello`, `counter`, `chat`) are the same byte for byte. It was measured on `local/services`.
+
+Not run yet: `build.yml`, where `phone.py` starts a program that keeps a secret on a simulated iPhone and an Android emulator.
 
 ## Not confirmed
 
