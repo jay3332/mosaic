@@ -23,7 +23,7 @@ permissions: {}
 env:
   FILES: jay3332/mosaic-packages-files
   # The commit of Mosaic that visits and checks. When there is a release, its archive and the hash of it belong here.
-  MOSAIC: 0000000000000000000000000000000000000000
+  MOSAIC: a8fadb1923c224c5a6220bd7afcefdf37c773f9c
 
 defaults:
   run:
