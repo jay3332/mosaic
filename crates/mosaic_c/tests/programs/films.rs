@@ -92,7 +92,7 @@ tree",
     );
     let (text, _) = made.hear_with(&script, &[("MOSAIC_CAMERA", Path::new("320x240"))]);
     assert!(text.contains("camera of 320px by 240px, open"), "{text}");
-    assert!(text.contains("photo of 320px, true, [255, 216]"), "{text}");
+    assert!(text.contains("photo of 320px, true, 255 216"), "{text}");
     assert!(text.contains("camera of 320px by 240px, closed"), "{text}");
     // Gray with a white bar somewhere.
     let picture = picture(&seen, &text);

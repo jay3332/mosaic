@@ -149,7 +149,7 @@ component Page {
 import std.media.{Media, Video}
 const film = Media("film.mp4")
 component Page {
-  property silent = false
+  property silent: bool = false
   property words: string? = none
   Column {
     Video(film, label: "One")
@@ -160,5 +160,3 @@ component Page {
     Video(film, label: "Six", muted: false)
   }
 }
->> syntax.missing_type 4:12 `silent`: a property needs its type: `silent: T`
->>   fix (likely): add `: bool`: 4:18 `` -> `: bool`
