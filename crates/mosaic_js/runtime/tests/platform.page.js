@@ -635,6 +635,8 @@ test('files that have no pixels', async () => {
   const uses = `<defs><rect id="g0" width="1" height="1"/>${[...Array(19)].map((_, i) => `<g id="g${i + 1}">${`<use href="#g${i}"/>`.repeat(10)}</g>`).join('')}</defs><use href="#g19"/>`;
   const text = `<!DOCTYPE svg [<!ENTITY a "${'a'.repeat(1000)}">]><svg xmlns="http://www.w3.org/2000/svg"><desc>${'&a;'.repeat(1000)}</desc></svg>`;
   const values = '<!DOCTYPE svg [<!ATTLIST g class CDATA "a">]><svg xmlns="http://www.w3.org/2000/svg"/>';
+  // What a comment has must not hide what is behind it.
+  same([await what(bytes(laughs('&a0;').replace('[', '[<!--<!ENTITY z "-->'))), await what(bytes(text.replace('[', '[<!--<!ENTITY a "">-->')))], [2, 2]);
   same([await what(bytes(laughs('&a0;'))), await what(bytes(laughs('&#38;a0;'))), await what(bytes(text)), await what(bytes(values)), await what(svg(uses)), await what(svg('<g>'.repeat(200) + '</g>'.repeat(200)))], [2, 2, 2, 2, 2, 2]);
   same([await what(svg('<g id="a"><use href="#a"/></g>')), await what(bytes('<!DOCTYPE svg [<!ENTITY ns "http://www.w3.org/2000/svg">]><svg xmlns="&ns;"/>'))], [0, 0]);
   const { getImageData } = CanvasRenderingContext2D.prototype;

@@ -1,7 +1,7 @@
 # A picture and its pixels from the bytes of a file
 
 Status: working
-Updated: 2026-12-30 00:00 UTC
+Updated: 2026-12-30 00:43 UTC
 Paths: std/core/style.mos (`image.decode`, `Pixels`, `ImageError`), crates/mosaic_image/src/straight.rs, crates/mosaic_interp/src/{platform/pictures.rs,intrinsics/look.rs}, crates/mosaic_rt/src/services/pictures.rs, crates/mosaic_js/runtime/src/pixels.js, examples/darkroom.mos
 
 `MOS_INTERFACE` is 43.
@@ -58,6 +58,8 @@ Two holes were found and closed:
 
 - **Natively:** each `<!…[…]>` sorted all entities again, so the time grew with the square of the file. A file has one document type, and only the first counts now.
 - **In pages:** the browser reads the XML in the thread of the window. An SVG is `.broken` now, before the browser puts its entities in, if they are in one another or add too much, or if it declares values of attributes. It is also `.broken` if its elements are nested more than 128 deep, or if `use` makes more than a million elements of them.
+
+The first version of the check in pages could be deceived by a comment with half a quote in front of a declaration. Each declaration is looked at by itself now, with a test for that.
 
 Not bounded: what a browser needs to draw patterns, masks and filters in one another. It has no limit that a page can set. A tiny file may still ask for `max_pixels` × 4 bytes, for example a GIF with a large canvas. Programs that open files of strangers should set a smaller `max_pixels`.
 

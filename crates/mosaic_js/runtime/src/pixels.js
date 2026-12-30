@@ -32,9 +32,10 @@ export const checkDeclared = text => {
   if (!/<!(?:ENTITY|ATTLIST)/.test(text)) return;
   const sizes = new Map;
   let isLarge = /<!(?:ATTLIST|ENTITY\s+%)/.test(text), added = 0;
-  for (const [, name, value] of text.matchAll(/<!ENTITY\s+([^\s"'>]+)\s+("[^"]*"|'[^']*')/g)) {
+  // Each place that looks like a declaration counts, and the longest value of a name, because a comment can have some, and half a quote.
+  for (const [, name, value] of text.matchAll(/<!ENTITY\s+([^\s"'>]+)\s+(?=("[^"]*"|'[^']*'))/g)) {
     isLarge ||= /&(?!(?:lt|gt|amp|quot|apos);)/.test(value);
-    if (!sizes.has(name)) sizes.set(name, value.length);
+    sizes.set(name, Math.max(sizes.get(name) || 0, value.length));
   }
   for (const [, name] of text.matchAll(/&([^\s&;<>"']+);/g)) added += sizes.get(name) || 0;
   if (isLarge || added > 8 * text.length) throw Error('not supported: declarations with this much text');
