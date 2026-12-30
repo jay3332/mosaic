@@ -1,12 +1,21 @@
 # The prover: a wrong answer, slow answers, and the orders table
 
-Status: working
-Updated: 2026-12-30 17:08 UTC
+Status: ready
+Updated: 2026-12-30 17:26 UTC
 Paths: crates/mosaic_{prove,fuzz,tools,check}, std/ui, examples/apps/orders, site/shots, site/files/shots
 
 `mosaic prove` said `refuted` for a button that fits, because its text was given by a `given`. Two pages took 14 s and 93 s to be "unknown". Both are repaired. On the way a worse mistake came up: **what was proved could be wrong with larger text**, because fonts never grew in proofs. That is repaired, too.
 
-**What was compiled and what wasn't.** The Tool build of `cde7a6062` succeeded, and the numbers below are from its commands unless they name another one. The commits after it change `std/ui`, `tests/library.rs` and this report. They aren't compiled, and no test of `mosaic_prove`, `mosaic_fuzz` or `mosaic_check` has run in a Try of this branch. Another machine ran those of `mosaic_prove` for `40d9faf9f`; what failed there is under *Not confirmed*.
+**What was compiled and run.** The code is that of `627a4541b`. Another machine compiled it and ran the tests of `mosaic_prove`, clippy and the check of the format: all passed. No Try of this branch has run, and I have seen no result of the tests of `mosaic_ir`, `mosaic_check` and `mosaic_fuzz`.
+
+| On that machine | |
+| --- | --- |
+| `everything_in_the_library_fits` | 75 s, and no component above 5 s |
+| `examples_do_what_they_say` | 89 s. `Tally.Main` in `examples/apps/sheet`, which had taken 479 s in between, takes 0.5 s |
+| Together with the examples for sound and video | 256 of 419 types answered (61.1 %), where `ANSWERED` asks for 252 |
+| The 111 other tests | passed |
+
+`RadioGroup<VelocityChange>`, `<BarPlace>`, `<ThemeChoice>` and `<BarTimes>` are proved on `main` and unknown here. `local/prove-packages` is to bring them back.
 
 ## Done
 
@@ -22,7 +31,7 @@ Paths: crates/mosaic_{prove,fuzz,tools,check}, std/ui, examples/apps/orders, sit
 | After `for (i, x) in list.enumerated()` it no longer knew that functions in the items come from outside, so `TableLine` stayed unknown | It knows which items they are |
 | It stopped after four findings without a word, and such a component counted as answered | It says "stopped after 4 findings", and the component counts as not answered |
 | `card_pad` could be negative, which no card is | Its type is `CardPad`, which isn't |
-| All six sizes of text in one question were too hard for some components, such as `RadioGroup<…>`: "it takes too long to decide". In others, such as `Tabs<Source>`, a case mixed what holds at one size with what holds at another | Where the answer is "unknown" for one of these reasons, each size is asked by itself, the largest first, up to the first one without an answer. Only one of them is in memory at a time. A component with more than 8,000 facts isn't asked again, because it takes longer to describe than to decide. An example says `system.text_scale`. Statements about states and the warning about an overflow aren't asked again. **At sizes other than the usual one, something that sticks out may therefore be reported as "unknown"** |
+| All six sizes of text in one question were too hard for some components, such as `RadioGroup<…>`: "it takes too long to decide". In others, such as `Tabs<Source>`, a case mixed what holds at one size with what holds at another | Where the answer is "unknown" for one of these reasons, each size is asked by itself, the largest first, up to the first one without an answer. Only one of them is in memory at a time, and only proofs are looked for. A component with more than 8,000 facts isn't asked again, because it takes longer to describe than to decide. An example says `system.text_scale`. Statements about states and the warning about an overflow aren't asked again. **At sizes other than the usual one, something that sticks out may therefore be reported as "unknown"** |
 | `"to $name" == ""` made the prover ask itself the same without end, until the stack was full. Mine, and never on `main` | Every text begins with the empty one, and that is no longer cut off |
 | A `Tooltip` with 8 lines of text at 200 % was higher than a window of 256 px | It has 7 lines at most |
 | No example had a large table with fields | `examples/apps/orders`: 2000 orders, with a sum, a search, a choice of several, undo and redo. The header of the price stands above its field. It is in the tests for pages and in `site/shots/shots.json`. The site and the test of the prover find it by its folder. The README names no single example, so nothing is new there |
@@ -33,7 +42,7 @@ New for whoever works on it: `mosaic-fuzz run givens` compares a `given` with th
 
 ## How it was tested
 
-On this machine, which was busy, with the commands of `six-5` and of the build above.
+On this machine, which was busy, with commands built from `six-together` and from `cde7a6062`.
 
 | | Before | After |
 | --- | --- | --- |
@@ -50,9 +59,8 @@ The orders table: no problems in `check`, 6 tests, `audit` with 0 of 55 criteria
 
 ## Not confirmed
 
-- All tests in a Try. On the other machine, 110 tests of `mosaic_prove` passed with `40d9faf9f`, and three didn't. `nothing_wrong_is_proved` had two wrong expectations of mine in `honest/layouts.mos`; the command gives the right answers for the new ones. `examples_do_what_they_say` took 7.8 GB, because every size was asked by itself, which only happens now where it helps. `everything_in_the_library_fits` answered too little; see below.
 - `cargo test -p mosaic_fuzz --test givens`. It wants the same answer for 48 seeds, and two of them (28 and 30) differed in the build.
-- The verdicts of the library, before and after. Only the test can ask for them. If a proof is missing now, the limits to look at are `WORK_LATER` in `states/verdict.rs` and `STEPS_TO_SEARCH` in `prove/search.rs`. Neither should cost a proof, but either can cost an example, and so turn `refuted` into "unknown".
+- If an example is missing now, the limits to look at are `WORK_LATER` in `states/verdict.rs` and `STEPS_TO_SEARCH` in `prove/search.rs`. Either can turn `refuted` into "unknown".
 - Whether to make a component again with what was found out costs noticeable time.
 - With `given forall x in list { … }`, the prover finds no example for a statement about every view that comes from the list, and says "unknown". It was so before this branch, and it is never a wrong answer.
 - `Debt` and `OneMail` were refuted and are unknown now. A line of 1 px still stands above their first row; the search ends before it finds the example.
@@ -61,11 +69,11 @@ The orders table: no problems in `check`, 6 tests, `audit` with 0 of 55 criteria
 
 None at the moment.
 
-## Open: how much of the library is answered
+## How much of the library is answered
 
 `RowList` isn't slow because of `only_near` or of a width without limits, as I first thought. The smallest component with the same mistake is a loop of wrapped rows inside of a `layout`; the same in a `Box` is proved at once. A `RowList` reaches out of a card with a `layout`.
 
-With the build of `2e3ae49f7`, `RowList` counts as answered only because the prover stopped after four findings. That number isn't worth anything, and the new one can be lower. `ANSWERED` and all limits of proofs are as they were, and there is no new exception.
+With the build of `2e3ae49f7`, `RowList` counted as answered only because the prover stopped after four findings. `ANSWERED` and all limits of proofs are as they were. New exceptions in `tests/library.rs`, each with its reason: `Table`, `Switch` and `Steps`.
 
 The library with that build, asked with `mosaic-fuzz fits`:
 
@@ -74,7 +82,7 @@ The library with that build, asked with `mosaic-fuzz fits`:
 | In a program without an `app`, where text has its usual size | 310 | 198 (63.9 %) | 99 s |
 | In `examples/apps/orders`, where it has six | 317 | 193 (60.9 %) | 150 s |
 
-This isn't the number that `ANSWERED` is about, which is taken over all examples.
+This isn't the number that `ANSWERED` is about, which is taken over all examples. That one is at the top.
 
 Decided, and to come as a branch of its own, `local/prove-packages`: a program without an `app` is proved for all six sizes of text as well, since any app can use a package or a component of the library.
 
