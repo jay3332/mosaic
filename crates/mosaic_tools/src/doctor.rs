@@ -242,8 +242,8 @@ impl Examine<'_> {
         let mut parts = Vec::new();
         for (folder, name, part) in [
             ("ndk", "NDK", "ndk;27.2.12479018"),
-            ("build-tools", "build tools", "build-tools;35.0.0"),
-            ("platforms", "platform", "platforms;android-35"),
+            ("build-tools", "build tools", "build-tools;36.0.0"),
+            ("platforms", "platform", "platforms;android-36"),
         ] {
             match self.system.newest_in(&sdk.join(folder)) {
                 Some(version) => need.found.push(format!("{name} {version}")),
