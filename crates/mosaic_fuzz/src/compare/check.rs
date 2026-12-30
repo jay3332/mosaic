@@ -165,7 +165,7 @@ impl Checker {
     }
 
     /// The program as backends get it, without and with the passes that make it faster.
-    fn prepared(program: Program) -> Result<(Rc<Levels>, Rc<Program>), Finding> {
+    pub(crate) fn prepared(program: Program) -> Result<(Rc<Levels>, Rc<Program>), Finding> {
         let valid = |program: &Program, stage, name: &str| match validate(program, stage).first() {
             Some(first) => Err(Finding::new(
                 format!("{name}: invalid IR"),
