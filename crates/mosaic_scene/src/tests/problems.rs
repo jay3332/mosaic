@@ -655,7 +655,7 @@ fn touch_needs_more_space() {
     expect("touch", &mut world, &[]);
     let found = world.scene.problems(Checks {
         touch: true,
-        each: false,
+        ..Checks::default()
     });
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((found[0].kind, found[0].needed), (Kind::Small, 44.0));
