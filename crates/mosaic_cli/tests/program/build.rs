@@ -143,7 +143,7 @@ fn an_installed_page_can_open_addresses_and_files() {
     let main = |settings: &str| {
         format!(
             "app Tea {{\n{settings}  window Main {{ Teas() }}\n}}\n\
-             component Teas {{\n  consume arrivals\n  state count = 0\n  mount {{ while true {{ count += (await arrivals.opened()).count }} }}\n  Text(\"$count\")\n}}\n"
+             component Teas {{\n  consume arrivals\n  state count = 0\n  mount {{ while true {{ let files = await arrivals.opened(); count += files.count }} }}\n  Text(\"$count\")\n}}\n"
         )
     };
     let build = |settings: &str| {

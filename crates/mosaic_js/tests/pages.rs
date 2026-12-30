@@ -11,6 +11,11 @@ const APP: &str = "app Small { title = \"Small\"\n window Main() { Main() } }";
 
 /// Builds something to ship.
 fn build(source: &str) -> Output {
+    build_with(source, None)
+}
+
+/// The same with an icon, which makes a page that can be installed. Nobody looks for the file here.
+fn build_with(source: &str, icon: Option<&str>) -> Output {
     let project = Project::single("small.mos", source.to_owned());
     let mut checked = mosaic_check::check(&project);
     let shown: String = (checked.diagnostics.iter())
@@ -19,21 +24,9 @@ fn build(source: &str) -> Output {
         .collect();
     assert!(checked.is_ok(), "{shown}\n{source}");
     mosaic_check::start(&project, &mut checked).expect("an app");
-    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
-    let program = opt(program, &OptOptions::release(Default::default()));
-    let options = Options::release(Entry::App);
-    generate(&program, Some(project.sources()), &options)
-        .unwrap_or_else(|missing| panic!("{missing:?}\n{source}"))
-}
-
-/// The same for a program that can be installed. Nobody looks for its icon here.
-fn build_installed(source: &str) -> Output {
-    let project = Project::single("small.mos", source.to_owned());
-    let mut checked = mosaic_check::check(&project);
-    assert!(checked.is_ok(), "{source}");
-    mosaic_check::start(&project, &mut checked).expect("an app");
-    let app = checked.program.app.as_mut().expect("an app");
-    app.icon = Some("icon.svg".to_owned());
+    if let Some(app) = &mut checked.program.app {
+        app.icon = icon.map(str::to_owned);
+    }
     let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
     let program = opt(program, &OptOptions::release(Default::default()));
     let options = Options::release(Entry::App);
@@ -659,12 +652,13 @@ fn a_page_hears_of_what_browsers_open_only_with_the_settings() {
              app Small {{\n  title = \"Small\"\n{settings}  route \"/\" => Home()\n  route \"/tea\" => Tea()\n}}\n"
         )
     };
-    let without = build_installed(&app(""));
+    let icon = Some("icon.svg");
+    let without = build_with(&app(""), icon);
     assert_eq!(without.text("app.js"), None);
     // Browsers have no name for this one.
-    let dotted = build_installed(&app("  schemes = [\"com.example.tea\"]\n"));
+    let dotted = build_with(&app("  schemes = [\"com.example.tea\"]\n"), icon);
     assert_eq!(dotted.files, without.files);
-    let with = build_installed(&app("  schemes = [\"tea\", \"com.example.tea\"]\n"));
+    let with = build_with(&app("  schemes = [\"tea\", \"com.example.tea\"]\n"), icon);
     let script = with.text("app.js").expect("a script");
     assert!(script.contains("launchQueue"), "{script}");
     assert!(script.contains("web+tea"), "{script}");

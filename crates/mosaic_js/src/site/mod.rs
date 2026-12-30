@@ -3,6 +3,6 @@
 pub(crate) mod address;
 pub(crate) mod files;
 pub(crate) mod head;
-pub mod launch;
+pub(crate) mod launch;
 pub(crate) mod links;
 pub(crate) mod pages;
