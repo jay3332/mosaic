@@ -10,7 +10,7 @@ use mosaic_abi::Interaction;
 use mosaic_ir::{CellKind, Code, CompId, ExprKind};
 use mosaic_solver::{Formula, Minimum, Model, Outcome, Rational, Term};
 
-use super::example::Round;
+use super::example::{Round, positions_in};
 use super::{
     Asked, Assumed, Case, MOST_REASONS, Prover, parts_of, slack_of_givens, slack_to_prove,
     slack_to_refute,
@@ -21,7 +21,7 @@ use crate::exec::{IssueKind, Limits};
 use crate::math::{is_false, is_true};
 use crate::replay::{Example, Replay};
 use crate::text::Kind;
-use crate::value::{Later, Value};
+use crate::value::{Later, List, Value};
 
 /// The most views of which it matters that only one can be pointed at.
 const MOST_POINTED_AT: usize = 48;
@@ -459,36 +459,47 @@ impl<'p> Case<'p> {
         Formula::and(all)
     }
 
-    /// In an example, a function from outside always gives the same answer. The model has another one for each call.
+    /// In an example, an item of a list has one value, and a function from outside always gives the same answer. The model has another one for
+    /// each place that asks: an item at any position isn't the first one there, even if that position is 0.
     fn same_answers(&mut self) -> Formula {
         let m = &mut self.machine;
-        let mut first: HashMap<Rc<str>, Rc<Later>> = HashMap::new();
+        let mut known: HashMap<String, Vec<(Vec<Term>, Rc<Later>)>> = HashMap::new();
         let mut all = Vec::new();
         for later in m.seen.clone() {
-            if later.loose.is_some() || !later.path.contains("()") {
+            if later.loose.is_some() {
                 continue;
             }
-            let Some(before) = first.get(&later.path) else {
-                first.insert(later.path.clone(), later);
+            let (path, at) = positions_in(m, &later.path);
+            if at.is_empty() && !path.contains("()") {
                 continue;
-            };
-            let (Some(a), Some(b)) = (before.value.get(), later.value.get()) else {
-                continue;
-            };
-            let same = match (a, b) {
-                (Value::Bool(a), Value::Bool(b)) => {
-                    a.clone().implies(b.clone()) & b.clone().implies(a.clone())
-                }
-                (Value::Num(a), Value::Num(b)) => a.eq(b),
-                (Value::Str(a), Value::Str(b)) => m.texts.look_alike(&mut m.g.cx, a, b),
-                (Value::Cases(a), Value::Cases(b)) => Formula::and(a.iter().map(|case| {
-                    let other = b.iter().find(|other| other.tag == case.tag);
-                    let other = other.map_or(Formula::FALSE, |other| other.when.clone());
-                    case.when.clone().implies(other)
-                })),
-                _ => continue,
-            };
-            all.push((before.exists.clone() & &later.exists).implies(same));
+            }
+            let known = known.entry(path).or_default();
+            for (other, before) in known.iter() {
+                let (Some(a), Some(b)) = (before.value.get(), later.value.get()) else {
+                    continue;
+                };
+                let same = match (a, b) {
+                    (Value::Bool(a), Value::Bool(b)) => {
+                        a.clone().implies(b.clone()) & b.clone().implies(a.clone())
+                    }
+                    (Value::Num(a), Value::Num(b)) => a.eq(b),
+                    (Value::Str(a), Value::Str(b)) => m.texts.look_alike(&mut m.g.cx, a, b),
+                    (Value::Cases(a), Value::Cases(b)) => Formula::and(a.iter().map(|case| {
+                        let other = b.iter().find(|other| other.tag == case.tag);
+                        let other = other.map_or(Formula::FALSE, |other| other.when.clone());
+                        case.when.clone().implies(other)
+                    })),
+                    (Value::List(List::Unknown(a)), Value::List(List::Unknown(b))) => {
+                        a.count.eq(&b.count)
+                    }
+                    _ => continue,
+                };
+                let is_one = Formula::and(other.iter().zip(&at).map(|(a, b)| a.eq(b)));
+                all.push((is_one & &before.exists & &later.exists).implies(same));
+            }
+            if known.iter().all(|(other, _)| *other != at) {
+                known.push((at, later));
+            }
         }
         Formula::and(all)
     }

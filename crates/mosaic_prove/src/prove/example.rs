@@ -187,6 +187,35 @@ fn path_in(m: &Machine<'_>, model: &Model, path: &str) -> String {
     out
 }
 
+/// A path without the positions of items, and these positions: `people[#2].name` and `people[0].name` both become `people[].name`.
+pub(super) fn positions_in(m: &Machine<'_>, path: &str) -> (String, Vec<Term>) {
+    let mut parts = path.split('[');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    let mut positions = Vec::new();
+    for part in parts {
+        let (index, rest) = part.split_once(']').unwrap_or((part, ""));
+        let position = match index.strip_prefix('#') {
+            Some(number) => number
+                .parse()
+                .ok()
+                .and_then(|i: usize| m.positions.get(i).cloned()),
+            None => index.parse::<i64>().ok().map(Term::from),
+        };
+        match position {
+            Some(position) => {
+                positions.push(position);
+                out.push_str("[]");
+                out.push_str(rest);
+            }
+            None => {
+                out.push('[');
+                out.push_str(part);
+            }
+        }
+    }
+    (out, positions)
+}
+
 impl<'p> Prover<'p> {
     /// Makes an example simpler as long as it stays one, and describes it. It keeps these values, if there are any: those of the state that
     /// some steps lead to.

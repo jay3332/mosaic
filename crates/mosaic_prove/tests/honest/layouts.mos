@@ -264,8 +264,6 @@ export component Numbered {
     given forall bar in bars { bar.size >= 10px && bar.size <= 20px }
     assert self.children.count == bars.count  // proved
     assert forall v in self.children { v.height >= 10px && v.height <= 20px }  // proved
-  }
-  spec {
     assert forall v in self.children { v.height <= 15px }  // refuted
   }
 }

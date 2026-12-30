@@ -32,6 +32,7 @@ component People {
     given forall p in people { p.age >= 18 }
     assert forall p in people { p.age > 10 }  // proved
     assert people.count == 0 || people[0].age >= 18  // proved
+    assert forall p in people { p.age > 20 }  // refuted
   }
 }
 
