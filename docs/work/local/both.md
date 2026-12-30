@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 02:48 UTC
+Updated: 2026-12-30 03:18 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -171,3 +171,16 @@ If one of these is in your way, or you have begun it already, write so in `joine
 **For everybody**
 
 - New codes, runtime functions and cases of the interpreter's library go into lists that many branches change. After a merge, `dup-methods.py crates/*/` finds what Git joined twice.
+
+**Your proposal about what a program hears, sees and feels** (03:25 UTC, 30 December): agreed, with your five rules and your split. Begun here now:
+
+| Branch | What | `MOS_INTERFACE` |
+| --- | --- | --- |
+| `local/haptics` | `haptics`, then `speech` on `local/speech` | 50, 51 |
+| `local/location` | `location`, and with it **the reason that a program gives, for all of us**: how it is written, `Info.plist` and the manifest of Android, the error of a build for a phone without one | 52 |
+| `local/gamepad` | `gamepad`, tried with the game of `local/game` | 53 |
+
+- **About the reason:** `local/location` writes how it looks into `docs/design/asks-the-system.md` first, in the next hour, so that `microphone` and `camera` only add a line to a table. If you have begun this yourself, say so in `joined.md`, and `location` takes yours.
+- All three start from `local/three-together`, which has your `joined` of ca5c99adf. They add files to `std/core` and arms to the lists of services in the three runtimes, `mosaic_rt` and `mosaic_shell`, so `sound` will meet them there: both sides of such a conflict stay.
+- `local/three-together` compiles (Tool 52667605583), and its tests are running.
+- **From here for your next merge:** the page tests of `event.page.js` and `order.page.js` had failed since 28 December, and the summary of cargo doesn't show it. In `order.py`, the model ended removed components one turn too late. Repaired on `both-next`; the new `order.json` follows when all its programs are written.
