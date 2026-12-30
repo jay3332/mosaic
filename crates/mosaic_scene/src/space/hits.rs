@@ -95,7 +95,12 @@ pub(crate) fn box_of_thing(geometry: &Geometry<'_>, ix: u32, when: When) -> Rect
         return geometry.window_rect(scene, when);
     };
     let m = geometry.window_of(scene, when);
-    let around = m.bounds(&mosaic_paint::Rect::new(from.x, from.y, to.x, to.y));
+    let around = m.bounds(&mosaic_paint::Rect::new(
+        from.x,
+        from.y,
+        to.x - from.x,
+        to.y - from.y,
+    ));
     Rect::new(around.left, around.top, around.width(), around.height())
 }
 

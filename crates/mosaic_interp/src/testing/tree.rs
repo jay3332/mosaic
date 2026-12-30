@@ -189,7 +189,8 @@ fn in_space(kind: NodeKind) -> bool {
 
 /// Whether something in a view is there for screen readers.
 fn has_items(scene: &Scene, node: NodeId) -> bool {
-    let is_out = |node| yes(&scene.prop(node, PropId::Hidden)) || yes(&scene.prop(node, PropId::Inert));
+    let is_out =
+        |node| yes(&scene.prop(node, PropId::Hidden)) || yes(&scene.prop(node, PropId::Inert));
     let children = scene.children(node);
     children.into_iter().any(|child| {
         !is_out(child) && (role(scene, child) != Role::None || has_items(scene, child))

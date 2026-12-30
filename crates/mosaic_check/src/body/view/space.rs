@@ -60,7 +60,16 @@ enum Instead {
 /// The same for lights, before the others.
 const LIGHTS: [(&[&str], Instead); 5] = [
     (
-        &["label", "role", "hint", "hidden", "focusable", "disabled", "inert", "cursor"],
+        &[
+            "label",
+            "role",
+            "hint",
+            "hidden",
+            "focusable",
+            "disabled",
+            "inert",
+            "cursor",
+        ],
         Instead::Says("a light isn't a thing that somebody could reach"),
     ),
     (&["shadow", "casts_shadow"], Instead::Name("shadows")),

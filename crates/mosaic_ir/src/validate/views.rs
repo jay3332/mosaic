@@ -735,10 +735,9 @@ impl<'a> Validator<'a> {
             _ => false,
         };
         match event {
-            EventId::Click
-            | EventId::DoubleClick
-            | EventId::LongPress
-            | EventId::ContextMenu => named("Pointer") || named("Hit"),
+            EventId::Click | EventId::DoubleClick | EventId::LongPress | EventId::ContextMenu => {
+                named("Pointer") || named("Hit")
+            }
             EventId::PointerDown
             | EventId::PointerMove
             | EventId::PointerUp

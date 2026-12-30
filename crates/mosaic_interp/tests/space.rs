@@ -22,10 +22,10 @@ const LANDING: &str = include_str!("space/landing.mos");
 
 fn compile(project: &Project, level: OptLevel) -> Program {
     let checked = mosaic_check::check(project);
-    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
-        let shown = mosaic_base::render::text(project.sources(), found, false);
-        panic!("{shown}");
-    }
+    let wrong = checked.diagnostics.iter().filter(|d| d.is_error());
+    let wrong = wrong.map(|d| mosaic_base::render::text(project.sources(), d, false));
+    let wrong: String = wrong.collect();
+    assert!(wrong.is_empty(), "{wrong}");
     let options = MonoOptions {
         keep_all: true,
         ..MonoOptions::default()
@@ -46,7 +46,7 @@ fn start(source: &str, size: Size) -> Session {
 
 /// The same, where motion takes its time unless it is `still`.
 fn start_with(source: &str, size: Size, still: bool) -> Session {
-    let names = "Camera, Environment, Group, Light, Material, Mesh, Scene3D, ScenePart";
+    let names = "Camera, Environment, Group, Light, Material, Mesh, Pin, Scene3D, ScenePart";
     let source = format!("import scene3d.{{{names}}}\n{source}");
     let program = compile(&Project::single("main.mos", source), OptLevel::Release);
     let setup = Setup {
@@ -108,12 +108,45 @@ fn things_can_be_reached() {
         &TestOptions::default(),
         &mut |_| (),
     );
-    assert_eq!(report.results.len(), 5);
+    assert_eq!(report.results.len(), 8);
     let wrong: Vec<_> = (report.results.iter())
         .filter(|result| !matches!(result.outcome, Outcome::Passed))
         .map(|result| format!("{}: {:?}", result.name, result.outcome))
         .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The ring of the focus goes around the picture of a thing, and pins cover what is behind them.
+#[test]
+fn a_thing_with_the_focus_has_a_ring() {
+    let source = r#"
+component App {
+  Scene3D("Two", camera: front, size: 200px, background: #ffffff) {
+    Mesh(.box(0.6, 0.6, 0.6), label: "Red", material: Material(#ff0000, lit: false), on click { }) {
+      Pin(at: float3(0.2, 0.3, 0.3)) { Box(size: 20px, background: #0000ff) }
+    }
+  }
+}"#;
+    let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 200.0));
+    let before = session.picture();
+    assert_eq!(before.get(100, 100), RED);
+    // The middle of the pin is 19px to the right and 28px above the middle.
+    assert_eq!(before.get(119, 72), BLUE);
+    assert_eq!(before.get(100, 65), WHITE);
+    for action in Action::parse_all("press tab").expect("an action") {
+        session.act(&action).expect("a key");
+    }
+    let after = session.picture();
+    keep("ring", &after);
+    let changed = |x, y| before.get(x, y) != after.get(x, y);
+    // 28px from the middle, with a gap and a ring around it.
+    let ring: Vec<i32> = (0..200).filter(|x| changed(*x, 120)).collect();
+    assert!(!ring.is_empty(), "there is a ring");
+    assert!(
+        ring.iter()
+            .all(|x| (62..72).contains(x) || (128..138).contains(x)),
+        "{ring:?}"
+    );
 }
 
 /// Runs the test in a program, which compares these pictures.
@@ -732,4 +765,39 @@ component App {
     assert_eq!(session.stopped(), None);
     let later = count(&mut session);
     assert!((3..=20).contains(&later), "{later}");
+}
+
+/// A pin whose place is behind something isn't shown, unless it says so or has the focus.
+#[test]
+fn what_hides_a_place_hides_its_pin() {
+    let source = r#"
+component App {
+  state turned = false
+  state is_in_front = false
+  Column(align: .start) {
+    Scene3D("A ball", camera: front.with(turn: if turned { 180deg } else { 0deg }), size: 200px, background: #ffffff) {
+      Mesh(.sphere(0.5), material: Material(#ff0000, lit: false)) {
+        Pin(at: float3(0, 0, 0.55), in_front: is_in_front) {
+          Box(size: 20px, background: #0000ff, focusable: true, focus_ring: .clear, label: "Mark")
+        }
+      }
+    }
+    Button(on click => turned = !turned) { "Turn" }
+    Button(on click => is_in_front = !is_in_front) { "In front" }
+  }
+}"#;
+    let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 300.0));
+    let middle = |session: &mut Session| session.picture().get(100, 100);
+    assert_eq!(middle(&mut session), BLUE);
+    click(&mut session, "Turn");
+    assert_eq!(middle(&mut session), RED);
+    click(&mut session, "In front");
+    assert_eq!(middle(&mut session), BLUE);
+    click(&mut session, "In front");
+    assert_eq!(middle(&mut session), RED);
+    // From the last button, Tab goes around to the first stop, which is the one behind the ball.
+    for action in Action::parse_all("press tab").expect("an action") {
+        session.act(&action).expect("a key");
+    }
+    assert_eq!(middle(&mut session), BLUE);
 }
