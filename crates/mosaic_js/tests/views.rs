@@ -731,6 +731,9 @@ static EXAMPLES: LazyLock<Vec<String>> = LazyLock::new(|| {
     all.sort();
     let gallery = repository().join("crates/mosaic_tools/src/docs/gallery.mos");
     let gallery = std::fs::read_to_string(gallery).expect("a file");
+    // Pages can't show things in space yet.
+    let parts = (gallery.split("\n\n")).filter(|part| !part.contains(" Scene3D("));
+    let gallery = parts.collect::<Vec<_>>().join("\n\n");
     let app = "\napp Shown {\n  window Main {\n    Scroll(size: .fill) { Gallery() }\n  }\n}\n";
     let file = common::folder("gallery").join("gallery.mos");
     std::fs::write(&file, gallery + app).expect("a file");
