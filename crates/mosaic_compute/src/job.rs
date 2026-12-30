@@ -519,8 +519,8 @@ fn share(cost: &Cost, times: f64, done: usize, left: usize, threads: usize) -> (
         // As many again as there were, until it takes long enough to be measured.
         return (done, 1);
     }
-    // A little longer may be a busy moment.
-    let times = if times > 2.0 { times } else { 1.0 };
+    // That they are faster is known as soon as they have been measured.
+    let times = times.max(1.0);
     let one = times * cost.one;
     // The items of this list may take much longer than those of the last one. One shows whether each takes very long, and a few more how long they take.
     let few = FIRST / cost.one;
@@ -588,7 +588,8 @@ mod tests {
         assert_eq!(share(&cost, 1.0, 1, long, 12), (200, 1));
         assert_eq!(share(&cost, 1e5, 1, long, 12), (6, 1));
         assert_eq!(share(&cost, 1.0, 1000, long, 12), (6_000_000, 12));
-        assert_eq!(share(&cost, 1.9, 1000, long, 12), (6_000_000, 12));
+        assert_eq!(share(&cost, 1.5, 1000, long, 12), (4_000_000, 12));
+        assert_eq!(share(&cost, 0.1, 1000, long, 12), (6_000_000, 12));
         assert_eq!(share(&cost, 1000.0, 1000, long, 12), (6000, 12));
         // Threads are worth it if the items that are left take long enough, and not because there are many.
         assert_eq!(share(&cost, 1.0, 1000, 30_000, 12), (600_000, 1));
