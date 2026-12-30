@@ -65,7 +65,9 @@ component Diary {
 
   mount { can_ask = unlock.state() == .yes }
   Column {
-    if can_ask { Button(on click => await open()) { "Open" } }
+    if can_ask {
+      Button(on click => await open()) { "Open" }
+    }
     Text(said)
   }
 }

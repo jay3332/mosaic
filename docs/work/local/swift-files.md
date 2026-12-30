@@ -1,10 +1,10 @@
 # Files in Swift and Kotlin
 
 Status: working
-Updated: 2026-12-30 18:23 UTC
-Paths: crates/mosaic_base/src/progress.rs, crates/mosaic_c, crates/mosaic_check/src/apps, crates/mosaic_check/src/lib.rs, crates/mosaic_cli/tests/program/build.rs, crates/mosaic_tools/src/build, docs/guide/18-other-languages.md, spec/src/chapters/18-interop.typ, skills/mosaic/references/targets.md, editors/agents, docs/work/local/swift-files.md
+Updated: 2026-12-30 18:34 UTC
+Paths: .github/workflows/shell.yml, packages/unlock, crates/mosaic_cli/tests, crates/mosaic_base/src/progress.rs, crates/mosaic_c, crates/mosaic_check/src/apps, crates/mosaic_check/src/lib.rs, crates/mosaic_tools/src/build, docs/guide/18-other-languages.md, spec/src/chapters/18-interop.typ, skills/mosaic/references/targets.md, editors/agents, docs/work/local/swift-files.md
 
-Step 0 is finished in 084e42e05 and can be taken alone. Step 1 is written: a program for macOS or iOS can call functions in Swift. Steps 2 to 5 aren't begun.
+Step 0 is finished in 084e42e05 and can be taken alone. Step 1 is written: a program for macOS or iOS can call functions in Swift. The first half of step 2 is written, too: `packages/unlock`, and programs that use it on a Mac and in the simulator. Steps 3 to 5 aren't begun.
 
 ## Done
 
@@ -20,6 +20,12 @@ Step 0 is finished in 084e42e05 and can be taken alone. Step 1 is written: a pro
 - A mistake in the file is a note of `extern.library`, with its path, line and column. One in the declaration has the line in the module.
 - `async` functions wait on a thread of their own. With one, or with a task in an ordinary function, the program is linked for iOS 15 or macOS 12, and the build says why.
 - Not possible, each with an error: handles, functions, enums, packages of Swift with a `version`, and Swift in `--lib`.
+
+### Step 2: a package with a file in Swift
+
+`packages/unlock` asks for a face or a finger: `unlock.state()` and `unlock.asks(reason)`, with `FakeUnlock` for tests. Outside of iOS and macOS it answers `.not_here`. Devices with Face ID need a sentence in the app, which is step 5.
+
+Three places start it: `calls_swift_in_a_package` on a Mac, `phone.py ios phones unlock` in the simulator, where it has to answer "not set up", and `phone.py` in `build.yml`, which starts it on Android as well.
 
 ### What was there before
 
@@ -75,7 +81,7 @@ Guide chapter 18, the specification and the skill change with steps 1, 3 and 5.
 
 ## How it was tested
 
-By hand on Linux, with the command of Tool 52791285750 and small programs for `check`, `test` and `build --target web`. That command can't build native programs here, so those rows of the table are only read. GitHub's lists of what is on its machines say which Swift and Kotlin are there. The program in the guide was checked, formatted and built for the web with it. No run yet: nothing of step 1 has been compiled.
+By hand on Linux, with the command of Tool 52791285750 and small programs for `check`, `test` and `build --target web`. That command can't build native programs here, so those rows of the table are only read. GitHub's lists of what is on its machines say which Swift and Kotlin are there. The program in the guide was checked, formatted and built for the web with it. No run yet: nothing of step 1 has been compiled. The three tests of `packages/unlock` pass, and its program for the simulator was built for the web.
 
 ## Questions
 
