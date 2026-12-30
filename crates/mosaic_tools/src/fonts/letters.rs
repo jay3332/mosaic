@@ -172,6 +172,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "location.allowed"
         | "location.measured"
         | "next_turn"
+        | "pad_port.axes"
         | "until_holds"
         | "first_of"
         | "func.once"
@@ -224,6 +225,8 @@ fn gives(name: &str) -> Option<Gives> {
         | "http.hear"
         | "http.open"
         | "json.decode"
+        // With the name of the gamepad.
+        | "pad_port.next"
         | "storage.get"
         | "window.menu_choice"
         | "string.from_bytes"

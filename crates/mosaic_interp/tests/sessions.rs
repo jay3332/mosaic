@@ -8,6 +8,7 @@ use std::time::Duration;
 use mosaic_abi::{Place, Role};
 use mosaic_base::Span;
 use mosaic_base::json::Json;
+use mosaic_check::Project;
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{
     Answer, HttpResponse, Located, LocationCall, Memory, Nowhere, OperationId, Platform, Request,
@@ -16,6 +17,7 @@ use mosaic_interp::tools::{
     Action, Given, Recording, Session, Setup, Target, difference, show_items,
 };
 use mosaic_interp::{Code, Look, Options, Trap};
+use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::{CompId, Program};
 use mosaic_scene::{Input, Size, Str};
 
@@ -1021,17 +1023,23 @@ impl Platform for Somewhere {
 
 #[test]
 fn nobody_hears_where_the_device_is() {
+    // The real library, because what the device says goes through it.
     let source = r#"
 import std.location.{Place, location}
+
 component App {
   consume location
   state place: Place? = none
   if let place = place { Text("${place.latitude} and ${place.longitude}, ${place.accuracy}") }
-  mount { let why = await location.follow(moved: new => place = new) }
+  mount { let _ = await location.follow(moved: new => place = new) }
 }
 "#;
+    let checked = mosaic_check::check(&Project::single("place.mos", source));
+    let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
     let mut session = Session::record(
-        program(source),
+        Rc::new(program),
         Box::new(Somewhere::default()),
         setup("App"),
         common::options(),

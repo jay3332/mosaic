@@ -1,7 +1,7 @@
 # The editor server tells mistakes sooner
 
 Status: working
-Updated: 2026-12-30 01:36 UTC
+Updated: 2026-12-30 06:25 UTC
 Paths: crates/mosaic_check, crates/mosaic_lsp, crates/mosaic_base/src/index.rs
 
 What was worth taking from `race-editor`, `race-editor-2` and their branches, which stopped on 25 December, written anew on `both-next` where that has changed too much.
@@ -31,10 +31,18 @@ A part of that is the pause that the server made before each check, which is gon
 
 **Tests**: *Try* 52653323027 of `mosaic_check`, `mosaic_lsp` and `mosaic_base` (`5fcad1c62`) failed in three places and changed no expected text. All of `mosaic_lsp` and `mosaic_base` passed, and so did `kept`, which compares 1,000 random changes with fresh checks. The failures, all in `mosaic_check`:
 
-- `a_file_is_part_of_the_program_as_it_is` took a constant of the library for its own, by the end of the name. It looks for the whole name now, which no run has tested yet.
+- `a_file_is_part_of_the_program_as_it_is` took a constant of the library for its own, by the end of the name. It looks for the whole name now, and passes in *Try* 52689726340 of `local/services`.
 - `golden` (a list of targets in `apps`) and `examples_are_right` (an example in chapter 17) fail in the same way on `local/size-limits`, without this change. `local/four-together` corrects both (`2f8b75fb6`).
 
-Since then `kept` makes 500 changes, for the time that it takes. Not tested yet: whether it finds mistakes made on purpose (`local/editor-fast-mistake`, never to be joined, waits for its run), and the expected texts of `mosaic_c`, `mosaic_js` and the other crates.
+Since then `kept` makes 500 changes, for the time that it takes, and passes in the same run.
+
+**Mistakes made on purpose** (*Try* 52686076602 of `e862413f6`, never to be joined). Without one, 15 minutes of random changes found nothing. Four of seven mistakes were found, each within seconds: a changed library that isn't noticed, a text kept by the id of a type, and a library without its notes for languages or with the other prelude. Three were not found in two minutes each, so `kept` doesn't guard against them:
+
+- An editor asks about a place in the library, and gets the kept one all the same.
+- The first look at a file leaves out other files with a name that is written there.
+- The first look tells a mistake whose reason is in another file.
+
+Nobody has seen one of these go wrong. Each needs a small test of its own, with two files or a place in the library.
 
 ## Questions
 
