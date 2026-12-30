@@ -140,7 +140,7 @@ fn with_selections() -> String {
         assert_eq!(text.matches(old).count(), 1, "{old}");
         text = text.replace(old, new);
     }
-    text
+    text + "\nimport std.input.{TextRange}\n"
 }
 
 /// What is selected says how long it is, so nobody hears that either: in the state, in events and in the properties of the field.

@@ -135,6 +135,7 @@ async func send_large(url: string) -> int needs { http, clock } {
   let result = await http.upload(Request(url, method: .post, body: .text(\"a\")), sent: _ => { })
   return result.value?.status ?? 0
 }
+import std.http.{Request}
 ";
     let made = made("large.mos", source, true);
     assert!(made.contains("(void)mos_http_left("));
