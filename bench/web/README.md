@@ -1,13 +1,13 @@
 # Web output compared
 
-The same four programs made with several tools, and a harness that compares the pages: size, start, time per operation, memory, and whether they do the same. It exists to hold what `mosaic build --target web` makes against the best there is. The latest numbers are in [RESULTS.md](RESULTS.md).
+The same four programs made with several tools, and a harness that compares the pages: size, start, time per operation, memory, and whether they do the same. It exists to hold what `mosaic build --target web` makes against the best there is. [RESULTS.md](RESULTS.md) is from a busy machine on 2026-12-24, before Mosaic could take part, so don't quote it.
 
 ```sh
-npm install
-node run.mjs
+npm ci
+MOSAIC=../../target/release/mosaic node run.mjs   # after `cargo build --release -p mosaic_cli`
 ```
 
-This builds everything into `dist/`, measures, and writes `results.json` and `RESULTS.md`. With default options that took 70 minutes on a machine with five times as much to do as it has cores. It needs Node 22 and [Playwright](https://playwright.dev) with Chromium, which must be installed already: it is not in `package.json`.
+[`node bench/run.mjs`](../README.md) does all of this alone, gets what is missing, and measures programs with a window too. This builds everything into `dist/`, measures, and writes `results.json` and `RESULTS.md`. With default options that took 70 minutes on a machine with five times as much to do as it has cores. It needs Node 22 and [Playwright](https://playwright.dev) with Chromium, which isn't in `package.json`: `npm install --no-save playwright && npx playwright install chromium`.
 
 ```sh
 node run.mjs --only size,check                       # half a minute, no timing
@@ -36,7 +36,7 @@ Every run without `--no-build` writes `dist/` anew, so don't start one while ano
 |---|---|---|
 | `vanilla` | Hand-written | The start of the page is in its HTML. Rows are clones of a `<template>`, one listener on the table handles all rows, and lists are changed by a small keyed reconciler. It has no abstraction to pay for, so it is the 1× of every table |
 | `control` | Hand-written again | The same pages measured a second time as if they were another tool. This has to come out as 1×, so it shows how much of the other ratios can be noise |
-| `mosaic` | Mosaic | Whatever is in `apps/mosaic` |
+| `mosaic` | Mosaic | What `mosaic build` makes, if the variable `MOSAIC` names the command. Without it, whatever is in `apps/mosaic` |
 | `solid` | Solid 1.9 | A signal per label, `createSelector` for the selected row |
 | `solid2` | Solid 2.0 | The same, but each row compares its id with the selected one. `createProjection`, which takes the place of `createSelector`, would make selecting 1 ms faster and the script half as large again |
 | `svelte` | Svelte 5 | Runes: raw state for the list, a class with a state field per row |

@@ -23,6 +23,7 @@ app Website {
   route "/examples/*rest" => Document()
   route "/agents/*rest" => Document()
   route "/status" => Document()
+  route "/benchmarks" => Document()
   route "/*rest" => Missing()
   window Main(width: 1280px, min_width: 320px) {
     Around { Router() }

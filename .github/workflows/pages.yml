@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, "claude/**", local/site, local/join]
     # What the site is made of.
-    paths: [site/**, docs/guide/**, docs/design/language.md, spec/**, std/**, examples/**, skills/**, editors/prism/**, crates/mosaic_cli/**, crates/mosaic_play/**, playground/**, README.md, .github/workflows/pages.yml]
+    paths: [site/**, docs/guide/**, docs/design/language.md, spec/**, std/**, examples/**, skills/**, editors/prism/**, crates/mosaic_cli/**, crates/mosaic_play/**, playground/**, README.md, bench/README.md, .github/workflows/pages.yml]
   pull_request:
     paths: [site/**, .github/workflows/pages.yml]
   workflow_dispatch:

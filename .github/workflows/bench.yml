@@ -1,0 +1,45 @@
+name: Benchmarks
+
+# Whether the command of bench/README.md works on a computer that isn't ours: its short form, on Linux. It only starts when somebody asks:
+#
+#   gh workflow run bench.yml --ref <branch>
+#
+# This computer is shared with others, so its numbers say nothing. The file says so too, and bench/page.mjs leaves it out.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  short:
+    name: The short run
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test bench/test.mjs
+      - name: Without what it needs, it says so and downloads nothing
+        run: |
+          if node bench/run.mjs --short; then echo "::error::it should have stopped"; exit 1; fi
+          [ ! -e bench/web/node_modules ]
+          [ ! -e bench/results/*-short.json ]
+      - name: Get what it asked for
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb mesa-utils tesseract-ocr dbus gcc pkg-config meson ninja-build libgtk-4-dev \
+            libx11-dev libxext-dev libxtst-dev libxdamage-dev libxres-dev libpng-dev
+      - run: node bench/run.mjs --short --fetch
+      - name: It isn't for the page
+        run: |
+          node bench/page.mjs
+          git diff --exit-code bench/README.md
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-computer-not-for-quoting
+          path: bench/results/*.json
+          retention-days: 7

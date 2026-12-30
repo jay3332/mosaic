@@ -325,7 +325,7 @@ A list that Jay found good, with what is there today and what it takes. It is ne
 | 1 | Builds on all promised systems | Web, desktop and phones are being tested | The [repairs](../work/next.md), one of them a wrong result in native code. All examples on all systems in CI. Real phones |
 | 2 | Text input, screen readers, behavior of the system | Built for all systems | Tests with people who use a screen reader, and with Chinese and Japanese keyboards. Menu bar, caret and selection ([additions.md, 9 and 15](additions.md)) |
 | 3 | Rust, C, JavaScript | Works, `mosaic bind` writes declarations | Larger libraries. Swift and Kotlin (6) |
-| 4 | Benchmarks that anyone can repeat | Folder [bench](../../bench), with SwiftUI and others | One command, and a page with date, machine and versions |
+| 4 | Benchmarks that anyone can repeat | [One command](../../bench/README.md) for pages and for programs with a window, with SwiftUI and others. The page takes its date, machine and versions from what the command writes | Numbers: ten rounds on a quiet computer with a card and a display |
 | 5 | Proofs with useful examples | Works, but [refutes right claims about maps, and proves something wrong](../work/next.md) | Those two before anything else here. A proof that is wrong once isn't believed again |
 | 6 | Tools for agents | MCP, skills, `tree`, `render`, `try`, `fix` | `forall` (3). `mosaic fix` must not hide mistakes |
 | 6b | Standards on request: WCAG 2.2 AA, search and answer engines, Lighthouse | 96 to 100 for accessibility in three examples, 99 to 100 for speed, 90 for search | [standards.md](standards.md): ten findings, `page(…)`, and `mosaic audit` |

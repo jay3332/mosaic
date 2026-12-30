@@ -88,6 +88,7 @@ export async function content({ root, command, cache }) {
   const readme = parse(read('README.md')).blocks;
   const from = readme.findIndex(b => b.id === 'where-things-stand');
   status.blocks.push(...readme.slice(from + 1, from + 1 + readme.slice(from + 1).findIndex(b => b.type === 'heading')).flatMap(states));
+  document('bench/README.md', { path: 'benchmarks' });
   for (const section of site.sections) {
     const all = section.groups.flatMap(g => g.pages);
     all.forEach((page, i) => Object.assign(page, { section, before: all[i - 1], after: all[i + 1] }));

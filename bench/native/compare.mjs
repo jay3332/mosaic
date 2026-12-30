@@ -6,6 +6,7 @@
 // ways. For each number the best one of them counts, so that is another one from line to line.
 import { readFileSync } from 'node:fs';
 import { programs as titles } from './build.mjs';
+import { isSoftware } from '../results.mjs';
 import { about, digits, median, megabytes, spread, table } from './report.mjs';
 
 const [small, ...projects] = process.argv.slice(2).map(file => JSON.parse(readFileSync(file, 'utf8')));
@@ -14,6 +15,7 @@ if (!small) {
   process.exit(1);
 }
 projects.sort((a, b) => a.components - b.components);
+const hasCard = !/virtual/.test(small.display) && !isSoftware(small.renderer);
 
 // ---- What is compared
 
@@ -193,7 +195,7 @@ const each = (list, name) => [...new Set(list.map(one => one[name]))];
 console.log([
   '# Mosaic against Slint',
   `Written by \`compare.mjs\`, not by hand. Less is better in every line. A number is the middle of all rounds, and the small ones behind it are the lowest and the highest. "Takes less" says who does, and how many times as much the other one takes. Where rounds of both overlap, it is too close to say, and with one or two rounds also if it is less than 1.5 times. Slint can be made and used in several ways, and for each number the best one counts.`,
-  '**The processor painted everything, on a private display without a real refresh rate.** So nothing here says how both do with a graphics card.',
+  ...hasCard ? [] : ['**The processor painted everything, on a private display without a real refresh rate.** So nothing here says how both do with a graphics card.'],
   table(['Lines where', 'Mosaic takes less', 'Slint takes less', 'nobody can say'], inShort),
   ...worse.length ? [`Slint takes less here, and its number comes first:\n\n${listed(worse)}`] : [],
   '## Small programs',
@@ -204,7 +206,7 @@ console.log([
   ...notes.length ? [notes.map((text, i) => `<sup>${i + 1}</sup> ${text}`).join('<br>\n')] : [],
   '## What has no number',
   `${absent.length ? `- Not measured yet in these rounds: ${absent.join(', ')}.\n` : ''}- A preview in the editor that follows each key, also before somebody saves. Slint has one, and Mosaic doesn't yet.
-- Programs that paint with a graphics card, and programs under Wayland. The private display has neither.
+- ${hasCard ? 'Programs under Wayland.' : 'Programs that paint with a graphics card, and programs under Wayland. The private display has neither.'}
 - macOS and Windows.
 - Slint's viewer and compiler with 5,000 components, because they need more than the 4 GB that one program may have here. Its builds with 1,000 weren't tried: with 100 components rustc needs 1.7 GB already.`,
   '## How it was measured',
