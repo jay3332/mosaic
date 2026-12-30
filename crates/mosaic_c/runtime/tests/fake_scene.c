@@ -241,13 +241,18 @@ typedef struct {
   mos_size told;
 } watcher;
 typedef struct {
+  void *cx;
+  uint32_t wants, holds;
+} asker;
+typedef struct {
   bool alive;
-  uint8_t kind, layers, listeners, gestures, watching;
+  uint8_t kind, layers, listeners, gestures, watching, asking;
   uint32_t parent, first, last, before, after;
   mos_style *styles[LAYERS];
   value *slots[LAYERS];
   listener *listens;
   watcher watcher[5]; // the first is for `resize`
+  asker asker[4];
   void *painter, *arranger, *lister;
   void (*items)(void *cx, const mos_range *ranges, uint32_t count);
   mos_range ranges[FAKE_RANGES]; // of items
@@ -441,6 +446,11 @@ void mos_node_watch_size(mos_node n, void *cx, bool width, bool height, const mo
     x->watcher[++x->watching] = (watcher){.cx = cx, .width = width, .height = height, .knows = knows, .sized = knows && sized};
     if (knows) x->watcher[x->watching].told = *knows;
   }
+}
+void mos_node_watch_state(mos_node n, void *cx, uint32_t wants, uint32_t holds) {
+  node *x = at(n);
+  if (x->asking == sizeof x->asker / sizeof *x->asker) wrong("too many ask for the pointer, a press or the focus", n);
+  else x->asker[x->asking++] = (asker){cx, wants, holds};
 }
 void mos_node_claim(mos_node n, const void *gesture) {
   at(n), MOS_UNUSED(gesture);
@@ -1081,6 +1091,17 @@ static bool call_all(mos_node n, uint32_t event, const void *data) {
       if (l.handlers[j].event == event) used |= l.handlers[j].call(l.cx, data);
   }
   return used;
+}
+
+void fake_states(mos_node n, uint32_t holds) {
+  node *x = at(n);
+  bool any = false;
+  for (uint32_t i = 0; i < x->asking; i++) {
+    asker *a = &x->asker[i];
+    uint32_t now = holds & a->wants;
+    if (now != a->holds) a->holds = now, mos_state_changed(a->cx, now), any = true;
+  }
+  if (any) mos_settle();
 }
 
 static void draw_frame(void) {

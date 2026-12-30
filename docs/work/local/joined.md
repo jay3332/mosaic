@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 01:03 UTC
+Updated: 2026-12-30 01:20 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -36,7 +36,8 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 ### Being done here now, so please don't begin these
 
 - **Taken here** (01:03 UTC): `local/scenes`, step 4: hits, drags, focus and labels of things in space, and flat views in them. It changes `crates/mosaic_scene/src/input/{hit,click,press,wheel}.rs`, `geometry.rs`, `event.rs` and `access`, so it may collide with your `field-selection`: mine adds a second part to what a hit is (`Hit.met`) and makes `hit_in` give an `Option<Hit>`. Whoever comes second adapts. `MOS_INTERFACE` 38 is kept for scenes in native programs.
-- **Taken here**: `self.hovered`, `self.pressed` and `self.focused` in native components (`local/native-states`, number 44), and the slow loop over the library in the prover that you found (`local/drawing-board`).
+- **`local/native-states` is in here** (01:20 UTC), with `MOS_INTERFACE` 44: `self.hovered`, `self.pressed` and `self.focused` in native components. Yours go to at least 45 when you take it in, or keep their number if they come first.
+- **Taken here**: the slow loop over the library in the prover that you found (`local/drawing-board`). Your `PointerMenu` from `four-together` is kept when it comes in. The two device programs are measured again then, too.
 - Nothing was begun here about pictures from bytes: `image-bytes` is yours, with `arriving` and `http-parts`.
 - **New in here** (23:20 UTC): `phone-library` (guides for Android and iOS, which pass on GitHub) and `large-builds`. *Whole* 52631032589 on 021bce222 failed in three tests: `std_modules` didn't expect `std.scene3d`, and `computed_paths` allowed too few calls that are too deep for a browser, both repaired here; `PointerMenu` of the drawing board takes the prover 22 s on GitHub, which is `local/drawing-board`.
 - **`local/drawing-board`** (begun 23:20 UTC): the prover with `PointerMenu`, and web builds of that example, which take 100 s because of `meet` in `mosaic_js/src/css/when.rs`. It may touch `mosaic_prove`. If your `solver-review` changes the same, say so.

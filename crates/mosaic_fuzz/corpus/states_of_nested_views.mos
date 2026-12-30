@@ -1,0 +1,74 @@
+// Chapter 10, "Conditions in styles": `self.hovered`, `self.pressed` and `self.focused` ask about everything in the root view, so the outer card knows of
+// the inner one, and not the other way round.
+
+component Card {
+  property name: string
+  property children: View
+  computed word = "$name:${if self.hovered { " over" } else { "" }}${if self.pressed { " down" } else { "" }}${if self.focused { " focus" } else { "" }}"
+  Column(id: name, pad: space.sm, width: 100px, on hover(is_in) => print("$word, $is_in")) {
+    // The button stays where it is, so that a click ends on it.
+    Text(word, height: 100px)
+    Button(id: "in $name", on click => print("click $word"), on focus => print("focus $word"), on blur => print("blur $word")) { "go" }
+    children
+  }
+}
+
+// Both ask about the same view.
+component Around {
+  watch self.hovered { print("around: ${self.hovered}") }
+  Card("d") { Text(if self.hovered { "all" } else { "none" }) }
+}
+
+component App {
+  Column {
+    Card("a") { Card("b") { Text("x") } }
+    Card("c") { Text(if self.focused { "somewhere" } else { "nowhere" }) }
+    Around()
+  }
+}
+
+test "script" {
+  let view = render App() at (300px, 900px)
+  for id in ["in b", "in a", "in c", "in d"] {
+    view.by_id(id).hover()
+    print(view.text.replace("\n", " | "))
+  }
+  view.by_id("in b").click()
+  print(view.text.replace("\n", " | "))
+  view.by_id("in a").focus()
+  print(view.text.replace("\n", " | "))
+  view.by_id("in d").click()
+  print(view.text.replace("\n", " | "))
+}
+
+// prints "a: over, true"
+// prints "b: over, true"
+// prints "a: over | go | b: over | go | x | c: | go | nowhere | d: | go | none"
+// prints "b:, false"
+// prints "a: over | go | b: | go | x | c: | go | nowhere | d: | go | none"
+// prints "a:, false"
+// prints "c: over, true"
+// prints "a: | go | b: | go | x | c: over | go | nowhere | d: | go | none"
+// prints "around: true"
+// prints "c:, false"
+// prints "d: over, true"
+// prints "a: | go | b: | go | x | c: | go | nowhere | d: over | go | all"
+// prints "around: false"
+// prints "d:, false"
+// prints "a: over, true"
+// prints "b: over, true"
+// prints "focus b: over down focus"
+// prints "click b: over focus"
+// prints "a: over focus | go | b: over focus | go | x | c: | go | somewhere | d: | go | none"
+// prints "blur b: over"
+// prints "focus a: over focus"
+// prints "a: over focus | go | b: over | go | x | c: | go | somewhere | d: | go | none"
+// prints "around: true"
+// prints "b:, false"
+// prints "a: focus, false"
+// prints "d: over, true"
+// prints "blur a:"
+// prints "focus d: over down focus"
+// prints "click d: over focus"
+// prints "a: | go | b: | go | x | c: | go | somewhere | d: over focus | go | all"
+// ends

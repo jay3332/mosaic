@@ -54,6 +54,11 @@ impl Runtime {
                 root.gestures.take();
             }
         }
+        for asking in view.asking.borrow().iter() {
+            if !asking.gone.get() && asking.inst().state.get() != 0 {
+                self.rootless.push(Rc::downgrade(asking));
+            }
+        }
     }
 
     /// The view that a node belongs to.

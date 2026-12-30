@@ -253,6 +253,35 @@ impl Runtime {
         }
     }
 
+    /// The pointer, a press or the focus came to the root view of these instances or left it.
+    fn set_states(&mut self, asking: &[Rc<Scope>], state: u8) {
+        self.turn("the pointer, a press or the focus", |rt| {
+            for scope in asking {
+                scope.inst().state.set(state);
+                scope.inst().state_changed.set(rt.now.next());
+                super::changes::mark(scope, &scope.plan.state_readers);
+            }
+            Ok(())
+        });
+    }
+
+    /// Tells the instances that have no root view any more that nothing is done in it. False if there are none.
+    fn tell_rootless(&mut self) -> bool {
+        let lost = std::mem::take(&mut self.rootless);
+        let asking: Vec<Rc<Scope>> = (lost.iter().filter_map(std::rc::Weak::upgrade))
+            .filter(|scope| {
+                let inst = scope.inst();
+                let has_root = inst.root.as_ref().is_some_and(|r| r.node.get().is_some());
+                !scope.gone.get() && !has_root && inst.state.get() != 0
+            })
+            .collect();
+        if asking.is_empty() {
+            return false;
+        }
+        self.set_states(&asking, 0);
+        true
+    }
+
     /// Runs the code of a `draw` or `layout`.
     fn run_look(
         &mut self,
@@ -406,14 +435,7 @@ impl Host for Runtime {
             if asking.is_empty() {
                 return;
             }
-            rt.turn("the pointer, a press or the focus", |rt| {
-                for scope in &asking {
-                    scope.inst().state.set(state);
-                    scope.inst().state_changed.set(rt.now.next());
-                    super::changes::mark(scope, &scope.plan.state_readers);
-                }
-                Ok(())
-            });
+            rt.set_states(&asking, state);
         });
     }
 
@@ -444,6 +466,9 @@ impl Host for Runtime {
     fn mounted(&mut self, scene: &mut Scene, _: f64) {
         self.with_scene(scene, |rt, _| {
             if rt.stopped.is_none() && rt.run_fresh() {
+                rt.frame_rounds += 1;
+            }
+            if rt.stopped.is_none() && rt.tell_rootless() {
                 rt.frame_rounds += 1;
             }
         });

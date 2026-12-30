@@ -124,22 +124,26 @@ fn blocks_of_the_library() {
         .collect();
     let of_interpreter = root().join("crates/mosaic_interp/tests/library");
     cases.extend(Case::all(&of_interpreter));
-    // Native programs can't ask `self.hovered` yet and know no `in_background`, and say so.
+    // Native programs know no `in_background`, and say so.
     // `stops` is about values that stop a native program although nobody reads them: see `blocks_of_the_model`.
-    let later = ["self_hovered", "background", "stops"];
+    let later = ["background", "stops"];
     cases.retain(|case| !later.contains(&case.name.as_str()));
     // It uses the file beside it by the name that a test of the interpreter gives that file.
     let user = cases.iter_mut().find(|case| case.name == "private_user");
     let user = user.expect("it is there");
     user.modules = vec![("private_members.mos", of_interpreter.join("private.mos"))];
     for name in [
-        "blocks", "first", "focus", "gaps", "given", "lazy", "loops", "owners", "pages", "parts",
-        "settled", "until", "works",
+        "blocks", "first", "focus", "gaps", "given", "going", "lazy", "loops", "owners", "pages",
+        "parts", "settled", "until", "works",
     ] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
         ));
     }
+    // What the web is asked about the pointer, a press and the focus in a root view.
+    cases.push(Case::new(
+        &root().join("crates/mosaic_js/tests/programs/states.mos"),
+    ));
     cases.push(Case::new(&crate::joined::socket_rules_file()));
     each(&cases, &compare);
 }
