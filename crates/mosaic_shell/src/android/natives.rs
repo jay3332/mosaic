@@ -301,8 +301,7 @@ fn chosen(env: &mut Env, this: JObject, request: jint, files: JObjectArray<JStri
     Ok(())
 }
 
-/// The numbers of events are those of `Notes.java`.
-/// Why there is no place, or none if there is one.
+/// Why there is no place, or none if there is one. The numbers are those of `Position.java`.
 fn no_location(why: jint) -> Option<NoLocation> {
     Some(match why {
         0 => return None,
@@ -341,6 +340,7 @@ fn located(
     Ok(())
 }
 
+/// The numbers of events are those of `Notes.java`.
 fn notification(env: &mut Env, this: JObject, number: jint, event: jint) -> Result<()> {
     let event = match event {
         0 => NotificationEvent::Shown,
