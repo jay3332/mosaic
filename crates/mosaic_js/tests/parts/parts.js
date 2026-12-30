@@ -11,7 +11,7 @@ html { font: italic 40px/3 serif; letter-spacing: 9px; word-spacing: 9px; color:
 m-body, .m, .root, .a, .C { display: none !important }`;
 const page = (style, body) => `${style.includes('no doctype') ? '' : '<!doctype html>'}<meta charset=utf-8><style>body { margin: 0; background: white; height: 600px } ${style}
 books-review, book-list { display: block; position: absolute; left: 20px; top: 20px; width: 500px } #field { position: absolute; left: 20px; top: 500px }</style><body>${body}<input id=field>
-<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>${[[/<books-radio/, 'radio'], [/<books-(actions|ask|confirm|info|search|tools)/, 'layers']].map(([tag, name]) => tag.test(body) ? `<script type=module src=/${name}.js></script>` : '').join('')}`;
+<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>${[[/<books-radio/, 'radio'], [/<books-(actions|ask|confirm|info|name|search|tools)/, 'layers']].map(([tag, name]) => tag.test(body) ? `<script type=module src=/${name}.js></script>` : '').join('')}`;
 const review = '<books-review id=one title=Emma stars=4></books-review>';
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://x'), name = url.pathname.slice(1);
@@ -264,6 +264,12 @@ const checks = {
     await p.evaluate(() => { ask.open = true }), await shown('ask', 2), await p.keyboard.press('Tab'), await shown('ask', 3);
     await p.keyboard.press('Escape'), await shown('ask', 2), same(await taken(), []), await p.keyboard.press('Escape'), await shown('ask', 0);
     same([await taken(), await p.evaluate(() => document.activeElement.id)], [['answer false'], 'page']);
+  },
+  /** What appears is said in the element, and nothing of that is in the page. */
+  async says(open) {
+    const p = await open('<books-name id=one></books-name>'), said = () => p.waitForFunction(() => [...one.shadowRoot.querySelectorAll('m-body > [aria-live]')].some(el => /Two letters/.test(el.textContent)));
+    const around = await p.evaluate(() => document.body.children.length);
+    await p.locator('#one input').focus(), await p.keyboard.type('a'), await said(), same(await p.evaluate(() => [document.body.children.length, document.querySelector('[aria-live]')]), [around, null]);
   },
   /** An index that comes from outside is looked at. Then the program has stopped, and the page goes on. */
   async stops(open) {

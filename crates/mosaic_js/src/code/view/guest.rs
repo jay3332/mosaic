@@ -20,8 +20,6 @@ use crate::parts::{Element, Parts};
 /// What parts of pages can't have yet, with everything of the runtime that programs only ask for because of it. It would go wrong, because it is about the
 /// whole page.
 pub(crate) const LATER: &[(&str, &[&str])] = &[
-    ("`live`", &["announce"]),
-    ("`window.announce`", &["sayText"]),
     // It would be the page of somebody else that fills the screen.
     ("`window.set_full_screen`", &["fillScreen"]),
     ("`window.full_screen`", &["FULL"]),

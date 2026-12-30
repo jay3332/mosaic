@@ -358,6 +358,19 @@ test('layers: the page and its focus', async () => {
   document.removeEventListener('keydown', hear), el.remove(), await pause(0), taken(), guests._page.length = 0;
 });
 
+test('what is said is in an element that is seen', async () => {
+  define('books-says', up => { const o = child(up); o._n = template('<p>There</p>')(), m.sayNew(o._n, false); return o }, () => [], [], []);
+  const el = stage('<books-says style="display: none"></books-says><books-says></books-says><books-review title="a"></books-review>'), [hidden, seen, focused] = el.children;
+  const said = async () => { await pause(120); return [hidden, seen, focused].map(at => [...at.shadowRoot.querySelectorAll('[aria-live]')].map(el => `${el.ariaLive} ${[...el.children].map(line => line.textContent)}`).join()) };
+  same(await said(), ['', '', '']);
+  m.sayText('Saved', false), same(await said(), ['', 'polite Saved', '']);
+  // Beside the view that it is about, with the words that it has then.
+  const late = make('p');
+  m.turn(() => { inside(focused, 'm-body').append(late), m.sayNew(late, true) }), late.textContent = 'Late', same(await said(), ['', 'polite Saved', 'assertive Late']);
+  focused.focus(), m.sayText('Again', false), same(await said(), ['', 'polite Saved', 'assertive Late,polite Again']);
+  el.remove(), m.sayText('Gone', false), await pause(120), same(document.querySelector('[aria-live]'), null), taken();
+});
+
 test('the size of a text, whatever the page says', async () => {
   const el = stage('<books-review title="a"></books-review><style></style>'), size = () => (m.ruler._new = new Map, m.textSize('a few words', { $family: 'system', $size: 14, $line: 20, $weight: 400, $tracking: 0, $italic: false, $tabular: false, $ligatures: true }, 60, 0));
   const plain = size();

@@ -257,20 +257,10 @@ fn what_cant_cross() {
 fn what_parts_cant_have_yet() {
     let of = |inside: &str| {
         refused(&format!(
-            "import std.ui.{{Button, PlayerBar}} export component TrackRow {{\n  state open = true\n{inside}\n}}"
+            "import std.ui.{{Button}} export component TrackRow {{\n  state open = true\n{inside}\n}}"
         ))
     };
     for (inside, line, words) in [
-        (
-            "  Column {\n  if open { Text(\"b\", live: .polite) }\n  Button(on click => open = !open) { \"a\" }\n  }",
-            4,
-            "`live`",
-        ),
-        (
-            "  consume window\n  Button(on click => window.announce(\"a\")) { \"a\" }",
-            4,
-            "`window.announce`",
-        ),
         (
             "  consume window\n  Button(on click => await window.set_full_screen(true)) { \"a\" }",
             4,
@@ -287,7 +277,6 @@ fn what_parts_cant_have_yet() {
             "`files`",
         ),
         ("  Box(shared: \"a\", size: 10px)", 3, "`shared`"),
-        ("  PlayerBar()", 3, "`live`"),
         (
             "  consume gamepad\n  mount { await gamepad.as_keys() }",
             1,

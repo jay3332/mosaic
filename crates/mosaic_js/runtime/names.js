@@ -110,6 +110,8 @@ export const words = [
   ["p._from.target", "p._target"],
   ["document.dir ===", "guests._way ==="],
   ["_dark: isDark()", "_dark: guests._dark"],
+  ["([inert])') ?? document.body", "([inert])') ?? voiceHome(words)"],
+  ["line.textContent = words", "line.textContent = words.textContent ?? words"],
   ["document.body.append(wall)", "appendWall(el, wall)"],
   ["document.body.append(box)", "appendRuler(box)"],
   ["clientHeight: h } = document.documentElement", "clientHeight: h } = seenBox()"],

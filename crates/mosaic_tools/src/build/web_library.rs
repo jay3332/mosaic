@@ -175,11 +175,7 @@ pub fn build(
 /// What to write instead of something that parts can't have, where there is more than a page.
 fn way_out(what: &str) -> Option<&'static str> {
     let is = |name: &str| what.starts_with(name);
-    if is("`live`") {
-        Some(
-            "a view that is always there can have it, and one that comes later can't, such as the `error` of a `TextField`",
-        )
-    } else if is("`router`") || is("the place of a message") {
+    if is("`router`") || is("the place of a message") {
         Some("the page has the address: send it an event with the place")
     } else {
         None

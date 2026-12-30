@@ -1,4 +1,4 @@
-import std.ui.{Button, Dialog, IconButton, Menu, MenuItem, Popover}
+import std.ui.{Button, Dialog, IconButton, Menu, MenuItem, Popover, TextField}
 
 /// A question in front of everything. The page opens it, or the button in here.
 export component Ask {
@@ -90,4 +90,14 @@ export component Confirm {
 /// It says what it does when the pointer rests on it.
 export component Tools {
   IconButton(icon: .x, label: "Remove", on click {})
+}
+
+/// What is wrong with a text is said when it appears.
+export component Name {
+  state text = ""
+  TextField(
+    label: "Name",
+    value: bind text,
+    error: if text.count == 1 { "Two letters at least" } else { "" },
+  )
 }

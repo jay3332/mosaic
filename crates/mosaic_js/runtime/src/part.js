@@ -3,7 +3,7 @@
 //
 // Only a program with GUEST has this module. In all others, some words are different then: `names.js` has the table.
 import { placeNodes } from './block.js';
-import { around, lookAround } from './env.js';
+import { around, lookAround, sayText } from './env.js';
 import { press } from './event.js';
 import { looks, refused } from './extern.js';
 import { focusables, focusing, giveFocus, stopsIn } from './focus.js';
@@ -17,10 +17,11 @@ import { kill, now, top, turn } from './tree.js';
  * what the window listens to, as long as there is one, in the same way. `_about`: the package with its version. `_css` becomes `_sheet`, and `_begin` is what the program does before its first
  * component is made. `_end` is its `on stop`, and `_failed` what has stopped it. `_language` and `_way` are those of its texts. `_dark`: whether the page is. `_looks` and `_system` are what tells of another `color-scheme`. `_watch` is given each root, if somebody wants to know what changes there.
  * `_still`: the sheet that keeps the page from scrolling. `_pulls`: the focus is taken from the page. `_escapes`: a layer has used Escape, which is still down. `_ruler`: the element in which texts are measured. `_hintKey`: `onHintKey`, once
- * there was a hint. `_focuses`: the page gives an element the focus, and nobody has moved it there.
+ * there was a hint. `_focuses`: the page gives an element the focus, and nobody has moved it there. `_opens`: a component is
+ * made for an element.
  */
 export const guests = {
-  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined, _hintKey: undefined, _focuses: false,
+  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined, _hintKey: undefined, _focuses: false, _opens: false,
 };
 /**
  * What an element is, by the element, because a page sees every property of it. `_of`: what `define` was given. `_values`: what the page has given, by number of the property.
@@ -78,6 +79,14 @@ export const onTyped = e => {
   if (!e.ctrlKey && !e.metaKey && (e.target.matches?.('input,textarea') && !/^(Tab|Escape|F\d+|Shift|Control|Alt|AltGraph|Meta)$/.test(e.key)
     || layerOf(e.target)                                        //?LAYER
   )) e.stopPropagation();
+};
+
+/** `announce`, for a `live` view that comes later. What is there when the element opens is read with everything else. */
+export const sayNew = (el, urgent) => { guests._opens || sayText(el, urgent) };
+/** `<body>` for what is said: that of the element with the view that it is about, or else with the focus, or of one that is seen. In one that is hidden, nobody hears it. */
+export const voiceHome = words => {
+  const all = [...guests._all], about = words.nodeType ? words : activeHere();
+  return (all.find(p => p._root.contains(about)) ?? all.find(p => p._el.checkVisibility()) ?? all[0])._body;
 };
 
 // Layers. The browser shows those of a root above all of the page, whatever is around the element.
@@ -227,7 +236,9 @@ export const appear = p => {
   guests._watch?.(p._root);
   for (const [type, f, isFirst] of guests._hears) p._root.addEventListener(type, f, isFirst);
   freshNodes().add(p._body);                                   //?ENTER
+  guests._opens = true;
   placeNodes(p._o = p._of._make(top, argsOf(p), (name, detail) => p._el.dispatchEvent(new CustomEvent(name, { detail }))), p._body, null);
+  guests._opens = false;
 };
 /** Ends the component, whose nodes are out of the page already. */
 export const vanish = p => {

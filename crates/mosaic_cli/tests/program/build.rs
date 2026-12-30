@@ -992,15 +992,6 @@ fn says_what_elements_cant_have() {
     );
     assert!(said.contains("send it an event"), "{said}");
     assert!(!folder.path().join("dist/lib-web/index.js").exists());
-    // The message names what can be taken instead.
-    let folder = Folder::package(
-        "import std.ui.{TextField}\n\nexport component Note {\n  state text = \"\"\n  TextField(label: \"a\", value: bind text, error: text)\n}\n",
-    );
-    let ran = folder.run(&["build", "--lib", "-t", "web"]);
-    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
-    let said = [&*ran.out, &*ran.err].concat();
-    assert!(said.contains("main.mos:5:3"), "{said}");
-    assert!(said.contains("a view that is always there"), "{said}");
 }
 
 /// As [`makes_programs`], with another library: `MOSAIC_EMBED_LIBRARY`.
