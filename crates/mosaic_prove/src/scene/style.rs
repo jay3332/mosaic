@@ -222,6 +222,11 @@ impl Machine<'_> {
                 hug,
             };
         }
+        self.optional_length(settings, prop)
+    }
+
+    /// A length that can be missing.
+    fn optional_length(&mut self, settings: &Settings, prop: PropId) -> Limit {
         let Some(setting) = settings.get(prop) else {
             return Limit::unset();
         };
@@ -449,7 +454,7 @@ impl Machine<'_> {
             ..Style::default()
         };
         if !matches!(kind, NodeKind::Text | NodeKind::Image | NodeKind::Icon) {
-            style.line_gap = self.limit_of(s, P::LineGap);
+            style.line_gap = self.optional_length(s, P::LineGap);
             style.align = self.align(s, P::Align, some(Align::from_u8));
             style.justify = self.choice_of(s, P::Justify, Justify::from_u8, Justify::Start);
             style.axis = self.choice_of(s, P::Axis, Axis::from_u8, Axis::Vertical);
