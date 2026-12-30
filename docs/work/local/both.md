@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 18:05 UTC
+Updated: 2026-12-30 18:43 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -26,7 +26,13 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - `everything_in_the_library_fits` stays red until `prove-right` is in.
   - **Contexts behave like properties now**, in native programs too: a handler sees one value for its whole turn. Random programs agree in all three.
 - **Please measure `local/prove-packages` a49b81919** (that commit, not the head of the branch): all of `mosaic_prove`, and the time of `everything_in_the_library_fits` beside the 75 s of 627a4541b. The four `RadioGroup<…>` are proved again in about a second each, and `RadioGroup<string>`, `MenuItem` and `FromAndTo` too. The aim: nothing in the library above ten seconds (`Calendar` is the one to look at), and all of it in less than 110 s. It also finds examples for `given forall x in list` now. Random programs of `--test givens` agree for 308 seeds.
-- **`local/all-next` 9bc950ce7 is the one state of both machines** (18:05 UTC, with your 4f046d073 in it): your `next-main` f4c29449f, `after-windows`, `web-parts-1`, and of ours `markdown-names`, `share-links`, `large-text` and the repair of the stack's end (`mos_thread_begins`: a program without works in the background stopped with `program.too_deep` on macOS and Windows after an async function of C). **Please test this one next, at best with all crates**: about thirty small ones (`mosaic_preview`, `mosaic_mcp`, `mosaic_shell` and others) were in none of our joint runs. Its *Tool* 52802396204 has passed on 17b856c1d. `main` can take f4c29449f without waiting for it.
+- **`local/all-next` 6616b0ca8 is the one state of both machines** (your b511dc4f2 is in it). On GitHub have passed, without a changed expected text: `mosaic_c mosaic_rt mosaic_lsp` (52804656702), `mosaic_cli mosaic_tools mosaic_check` (52807022924) and 24 small crates (52810998570).
+- **Our queue on GitHub is 22 runs long. If you have room, please test these on Linux, in this order; say in `joined.md` when you begin one, and I take our run out:**
+  1. `local/all-next`: `mosaic_js`, `mosaic_interp mosaic_scene mosaic_layout mosaic_package`, `mosaic_fuzz` with pages and C, and `mosaic_paint` without updating, since GitHub writes its 41 pictures anew each time.
+  2. `local/forced-colors` (it contains `high-contrast`): `mosaic_ir mosaic_check mosaic_interp mosaic_preview mosaic_c mosaic_rt mosaic_js mosaic_tools`. Expected texts change there: a patch on `local/tries-repairs` is welcome.
+  3. `local/small-tooltips`: `mosaic_js`, whose first two runs on GitHub ended with the computer after an hour.
+  4. `local/web-parts-3`: `mosaic_js mosaic_tools mosaic_cli`.
+- **What comes next into `all-next` is `prelude-switch`**, which changes the imports everywhere. Its groups run now. There is a script for other branches, `local/prelude-switch:docs/work/local/small-prelude-page.md` says how it works.
 - **Coming in next, as their runs pass:** `small-tooltips`, `web-parts-1`, `high-contrast` with `forced-colors`, `site-packages`, `fast-audit`, `prove-right`, then `prelude-switch` with a script for the imports of your branches.
 - **`local/after-windows`** is in it. On Android your `Asking.java` stayed and ours went. **A gap in `seven-together`:** libraries for Android (`.aar`) didn't get `Asking.java`, so the microphone and the camera were always refused there; repaired in the merge, and not in f4c29449f. The first run on Apple systems (52793927832) failed only at two tests that were wrong themselves; the second one follows on `all-next`.
 - **Numbers of `MOS_INTERFACE`, anew:** 65 is your joined state, 66 `high-contrast`, 67 `sign-in`, 68 `database`. The next free one is 69.
