@@ -4,7 +4,6 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::Range;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FileId, Span};
@@ -15,9 +14,9 @@ use mosaic_ir::Program;
 use mosaic_ir::mono::mono;
 
 use super::{Ask, Written};
+use crate::caught::{caught, each};
 use crate::compare::Finding;
 use crate::compare::check::with_imports;
-use crate::compare::parts::panicked;
 use crate::shrink::{Limits, text};
 
 /// How many programs are checked at once.
@@ -100,21 +99,18 @@ impl Default for Judge {
 impl Judge {
     /// Judges programs. One that is refused only for its proofs runs too: a value that is wrong where the checker has said so is right.
     pub fn judge(&mut self, programs: &[Written]) -> Vec<Judged> {
-        let together = catch_unwind(AssertUnwindSafe(|| self.together(programs)));
-        together.unwrap_or_else(|panic| {
-            *self = Self::default();
-            if programs.len() == 1 {
-                let findings = vec![panicked(&*panic)];
-                return vec![Judged {
-                    findings,
-                    ..Judged::default()
-                }];
-            }
-            let (some, others) = programs.split_at(programs.len() / 2);
-            let mut judged = self.judge(some);
-            judged.extend(self.judge(others));
+        // After a panic it begins anew.
+        let look = |programs: &[Written]| {
+            let mut judge = std::mem::take(self);
+            let judged = judge.together(programs);
+            *self = judge;
             judged
-        })
+        };
+        let broken = |finding| Judged {
+            findings: vec![finding],
+            ..Judged::default()
+        };
+        each(programs, look, broken, |program| program.text.clone())
     }
 
     fn together(&mut self, programs: &[Written]) -> Vec<Judged> {
@@ -206,10 +202,10 @@ impl Judge {
                 let platform = Box::new(Memory::default());
                 Runtime::new(Rc::clone(program), platform, options).run_test(test)
             };
-            let trap: Trap = match catch_unwind(AssertUnwindSafe(run)) {
+            let trap: Trap = match caught(run) {
                 Ok(Ok(())) => continue,
                 Ok(Err(trap)) => trap,
-                Err(panic) => return Some(panicked(&*panic)),
+                Err(finding) => return Some(finding),
             };
             // Other stops belong to the program: a position that isn't in a list, for example.
             if trap.code() != Code::Unsupported {

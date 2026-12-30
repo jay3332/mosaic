@@ -25,6 +25,11 @@ const server = http.createServer((request, response) => {
   await shows('/', 'next');
   await page.getByText('next').click();
   await shows('/books/4', 'book 4');
+  // The same route with another name in its place keeps its component, which has to hear of it.
+  await page.getByText('another').click();
+  await shows('/books/5', 'book 5');
+  await page.goBack();
+  await shows('/books/4', 'book 4');
   await page.getByText('home').click();
   await shows('/', 'next');
   await page.goBack();

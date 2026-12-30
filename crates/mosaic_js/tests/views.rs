@@ -259,6 +259,12 @@ const OTHERWISE: &[(&str, &str, &str, &str)] = &[
         "a browser moves a scroll by itself, so in a test it is at its end at once",
     ),
     (
+        "library/secrets_printed.mos",
+        "a line that is printed",
+        "Bearer tok_4f9a81, pin tok\ntok_of_a_test",
+        "a page never keeps a secret, so what is given to `set` is a text like any other",
+    ),
+    (
         "library/views.mos",
         "a drawing",
         "",

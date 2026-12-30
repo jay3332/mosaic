@@ -16,11 +16,16 @@
 //! - `process`: running `git` with limits,
 //! - `tree`: which files a version has, and which repositories can't be used,
 //! - `lock`: `mosaic.lock`,
-//! - `list`: the list where packages are found by name.
+//! - `list`: the list where packages are found by name,
+//! - `site`: such a list as files on any server, with the packages,
+//! - `publish`: writing those files,
+//! - `archive`: the files of a version as one of them,
+//! - `web`: fetching them.
 //!
 //! Nothing is fetched while everything that is needed is in the store and `mosaic.lock` agrees.
 #![forbid(unsafe_code)]
 
+mod archive;
 mod change;
 mod edit;
 mod files;
@@ -35,8 +40,10 @@ mod manifest;
 mod names;
 mod problem;
 mod process;
+pub mod publish;
 mod resolve;
 pub mod sha256;
+mod site;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -44,11 +51,12 @@ pub mod toml;
 pub mod toml_places;
 mod tree;
 mod version;
+mod web;
 
 pub use change::{Change, Changed, NotChanged, Place};
 pub use git::Moved;
 pub use graph::{Here, Origin, Package, Packages, Resolver, Sources, canonical};
-pub use list::{List, Listed, default_list};
+pub use list::{List, Listed, default_files, default_list};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{
     AssetFolder, CATEGORIES, Dependency, EDITIONS, Link, LinkSettings, Manifest, PERMISSIONS,

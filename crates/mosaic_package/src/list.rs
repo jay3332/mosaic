@@ -10,8 +10,11 @@
 //!
 //! The list is only asked when somebody searches or adds a package by its name. What is in `mosaic.toml` afterwards is the address, so a
 //! program doesn't depend on the list, and a change in it changes no program.
+//!
+//! A list can also be made of [files on any server](super::site), which have the packages as well.
 
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::path::{self, Path, PathBuf};
 use std::time::Duration;
 use std::{env, fs};
 
@@ -21,10 +24,15 @@ use mosaic_base::diagnostic::closest;
 use crate::files::{age, replace};
 use crate::git::{Clone, head};
 use crate::manifest::{has_password, is_address};
-use crate::names::is_package_name;
+use crate::names::{is_package_name, looks_of};
 use crate::problem::Problem;
-use crate::store::{Store, Work, folder_name};
+use crate::sha256;
+use crate::site::{self, Newest};
+use crate::store::{Store, Work, folder_name, same_repository};
 use crate::toml::{self, Value};
+use crate::tree::check_name;
+use crate::version::Version;
+use crate::web::Host;
 
 type Get<T> = Result<T, Problem>;
 
@@ -52,6 +60,10 @@ pub struct Listed {
     pub git: String,
     /// Other words that somebody may look for.
     pub words: Vec<String>,
+    /// The newest version that can be chosen, if the list knows it.
+    pub version: Option<Version>,
+    /// Versions that nobody should choose any more, and why.
+    pub withdrawn: Vec<(Version, String)>,
 }
 
 /// All packages that can be found.
@@ -59,23 +71,41 @@ pub struct Listed {
 pub struct List {
     /// By name.
     pub packages: Vec<Listed>,
-    /// What is wrong in it: the name of a file, and a sentence without a point. Such packages can't be found.
+    /// What is wrong in it: the name of a file, and a sentence without a point. Such packages can't be found, except for those that are
+    /// too much like another one.
     pub mistakes: Vec<(String, String)>,
 }
 
-/// Where the list is: `$MOSAIC_PACKAGES`, the address of a repository or a folder, or the one that everybody has.
+/// Where the list is: `$MOSAIC_PACKAGES`, the address of a server or a repository, or a folder, or the one that everybody has.
 pub fn default_list() -> String {
+    other_list().unwrap_or_else(|| USUAL.to_owned())
+}
+
+fn other_list() -> Option<String> {
     let other = env::var("MOSAIC_PACKAGES").ok();
-    let other = other.filter(|place| !place.is_empty());
-    other.unwrap_or_else(|| USUAL.to_owned())
+    other.filter(|place| !place.is_empty())
+}
+
+/// The same for [`Store::files`]: only a list that can have the files of versions, too.
+pub fn default_files() -> Option<String> {
+    let place = other_list()?;
+    if Host::server(&place).is_some() {
+        return Some(place).filter(|place| place != USUAL);
+    }
+    let folder = path::absolute(place).ok()?;
+    let is_served = site::is_served(&folder);
+    is_served.then(|| folder.to_string_lossy().into_owned())
 }
 
 impl List {
-    /// Reads the files of a folder, or those in its `packages`.
+    /// Reads the files of a folder, or those in its `packages`. One with the files for a server is a list as well.
     ///
     /// # Errors
     /// When the folder can't be read.
     pub fn read(folder: &Path) -> Get<Self> {
+        if site::is_served(folder) {
+            return site::list_in(folder);
+        }
         let inner = folder.join(FOLDER);
         let folder = if inner.is_dir() { &*inner } else { folder };
         let cant = |error| Problem::cache(folder, &error);
@@ -92,8 +122,30 @@ impl List {
             }
         }
         list.packages.sort_by(|a, b| a.name.cmp(&b.name));
+        list.compare();
         list.mistakes.sort();
         Ok(list)
+    }
+
+    /// Looks for packages that people could take for one another, and for repositories that are there twice.
+    fn compare(&mut self) {
+        let mut looks: HashMap<String, Vec<&str>> = HashMap::new();
+        let mut places: HashMap<String, Vec<&str>> = HashMap::new();
+        for Listed { name, git, .. } in &self.packages {
+            looks.entry(looks_of(name)).or_default().push(name);
+            places.entry(same_repository(git)).or_default().push(name);
+        }
+        let mut mistakes = Vec::new();
+        for (groups, why) in [(looks, LOOKS_LIKE), (places, SAME_PLACE)] {
+            for names in groups.values().filter(|names| names.len() > 1) {
+                for name in names {
+                    let other = names.iter().find(|other| *other != name);
+                    let other = other.copied().unwrap_or_default();
+                    mistakes.push((format!("{name}.toml"), format!("{why} `{other}`")));
+                }
+            }
+        }
+        self.mistakes.extend(mistakes);
     }
 
     /// The package with a name.
@@ -150,6 +202,21 @@ impl Listed {
     }
 }
 
+/// What is wrong with two packages, before the name of the other one.
+const LOOKS_LIKE: &str = "without `_`, and with `0` as `o` and `1` as `l`, its name is the one of";
+const SAME_PLACE: &str = "it has the same repository as";
+
+/// Whether a package can say this about itself, or else why not.
+pub(crate) fn is_listed(about: &str) -> Result<(), String> {
+    if about.is_empty() || about.chars().count() > LONGEST_ABOUT {
+        return Err(format!("`about` has 1 to {LONGEST_ABOUT} letters"));
+    }
+    if about.contains(char::is_control) {
+        return Err("`about` is a single line".into());
+    }
+    Ok(())
+}
+
 /// Reads the file of a package, or says what is wrong with it.
 fn read(name: &str, place: &Path) -> Result<Listed, String> {
     if !is_package_name(name) {
@@ -157,6 +224,8 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
             "a name has lower-case letters, digits and `_`, and starts with a letter".into(),
         );
     }
+    // It is the name of a folder on servers and mirrors.
+    check_name(name).map_err(|_| "the name is the one of a device on Windows")?;
     let size = fs::symlink_metadata(place).map_err(|error| error.to_string())?;
     if !size.is_file() || size.len() > MOST_BYTES {
         return Err(format!(
@@ -174,12 +243,7 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
         value.ok_or_else(|| format!("`{key}` is missing, or isn't a text"))
     };
     let (about, git) = (text("about")?.trim(), text("git")?);
-    if about.is_empty() || about.chars().count() > LONGEST_ABOUT {
-        return Err(format!("`about` has 1 to {LONGEST_ABOUT} letters"));
-    }
-    if about.contains(char::is_control) {
-        return Err("`about` is a single line".into());
-    }
+    is_listed(about)?;
     if !is_address(git) || has_password(git) {
         return Err("`git` isn't the address of a repository that everybody can read".into());
     }
@@ -190,7 +254,20 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
             words.push(word.as_str().ok_or_else(wrong)?.to_owned());
         }
     }
-    let known = ["about", "git", "words"];
+    let mut withdrawn = Vec::new();
+    if let Some(all) = table.get("withdrawn") {
+        let wrong = || {
+            let example = "`withdrawn` has a reason for each version: `\"2.0.1\" = \"loses data\"`";
+            example.to_owned()
+        };
+        for entry in &all.as_table().ok_or_else(wrong)?.entries {
+            let version = Version::parse(&entry.key).ok_or_else(wrong)?;
+            let why = entry.value.as_str().ok_or_else(wrong)?.trim();
+            is_listed(why).map_err(|_| wrong())?;
+            withdrawn.push((version, why.to_owned()));
+        }
+    }
+    let known = ["about", "git", "words", "withdrawn"];
     let mut entries = table.entries.iter();
     if let Some(entry) = entries.find(|entry| !known.contains(&&*entry.key)) {
         return Err(format!("`{}` has no meaning here", entry.key));
@@ -200,21 +277,23 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
         about: about.to_owned(),
         git: git.to_owned(),
         words,
+        version: None,
+        withdrawn,
     })
 }
 
 impl Store {
-    /// The list at a place: a folder, or the address of a repository. Without a network it is the last one that was there.
+    /// The list at a place: a folder, or the address of a server or a repository. Without a network it is the last one that was there.
     pub fn list(&self, place: &str) -> Get<List> {
-        if is_address(place) {
-            List::read(&self.list_folder(place)?)
+        if is_address(place) || Host::server(place).is_some() {
+            List::read(&self.list_folder(place, false)?)
         } else {
             List::read(Path::new(place))
         }
     }
 
-    /// The folder in the cache with the newest commit of a list.
-    fn list_folder(&self, url: &str) -> Get<PathBuf> {
+    /// The folder in the cache with the newest state of a list. `now`: also if somebody has asked a moment ago.
+    pub(crate) fn list_folder(&self, url: &str, now: bool) -> Get<PathBuf> {
         if self.cache.as_os_str().is_empty() {
             return Err(Problem::NoPlace);
         }
@@ -224,7 +303,7 @@ impl Store {
         let last = last.map(|commit| all.join(commit.trim()));
         let last = last.filter(|folder| folder.parent() == Some(&*all) && folder.is_dir());
         if let Some(last) = &last
-            && (self.offline || age(&note).is_some_and(|age| age <= MOMENT))
+            && (self.offline || !now && age(&note).is_some_and(|age| age <= MOMENT))
         {
             return Ok(last.clone());
         }
@@ -238,6 +317,41 @@ impl Store {
     }
 
     fn fetch_list(&self, url: &str, all: &Path, note: &Path) -> Get<PathBuf> {
+        let host = Host::server(url).filter(|_| url != USUAL);
+        let why = match host.as_ref().map(Newest::fetch) {
+            Some(Ok(Some(new))) => return self.keep_served(&new, all, note),
+            // Many servers for repositories answer such a question with a page.
+            Some(Err(why)) => why,
+            Some(Ok(None)) => {
+                let why = format!("it has no `{}`, and isn't a repository", site::STATE);
+                Problem::Files(why)
+            }
+            None => return self.fetch_commit(url, all, note),
+        };
+        if !is_address(url) {
+            return Err(why);
+        }
+        self.fetch_commit(url, all, note).map_err(|_| why)
+    }
+
+    fn keep_served(&self, new: &Newest, all: &Path, note: &Path) -> Get<PathBuf> {
+        let name = format!("files-{}", &sha256::hex(&new.state)[..32]);
+        if !all.join(&name).is_dir() {
+            let work = Work::new(&self.cache, LONGEST_WAIT)?;
+            let folder = work.folder().join("files");
+            let write = || {
+                fs::create_dir_all(&folder)?;
+                fs::write(folder.join(site::STATE), &new.state)?;
+                fs::write(folder.join(site::LIST), &new.list)
+            };
+            write().map_err(|error| Problem::cache(&folder, &error))?;
+            keep(&folder, all, &name)?;
+        }
+        let _ = replace(note, name.as_bytes());
+        Ok(all.join(name))
+    }
+
+    fn fetch_commit(&self, url: &str, all: &Path, note: &Path) -> Get<PathBuf> {
         let commit = head(url)?;
         let folder = all.join(&commit);
         if !folder.is_dir() {
@@ -252,21 +366,28 @@ impl Store {
             });
             let new = work.folder().join("files");
             clone.write(files, &new)?;
-            fs::create_dir_all(all).map_err(|error| Problem::cache(all, &error))?;
-            // Somebody else may have been faster.
-            if let Err(error) = fs::rename(&new, &folder)
-                && !folder.is_dir()
-            {
-                return Err(Problem::cache(&folder, &error));
-            }
-            for old in fs::read_dir(all).into_iter().flatten().flatten() {
-                if old.path() != folder && old.path().is_dir() {
-                    let _ = fs::remove_dir_all(old.path());
-                }
-            }
+            keep(&new, all, &commit)?;
         }
         // If this fails, it is only asked for again.
         let _ = replace(note, commit.as_bytes());
         Ok(folder)
     }
+}
+
+/// Moves a new state of a list to its place, and removes those from before.
+fn keep(new: &Path, all: &Path, name: &str) -> Get<()> {
+    let folder = all.join(name);
+    fs::create_dir_all(all).map_err(|error| Problem::cache(all, &error))?;
+    // Somebody else may have been faster.
+    if let Err(error) = fs::rename(new, &folder)
+        && !folder.is_dir()
+    {
+        return Err(Problem::cache(&folder, &error));
+    }
+    for old in fs::read_dir(all).into_iter().flatten().flatten() {
+        if old.path() != folder && old.path().is_dir() {
+            let _ = fs::remove_dir_all(old.path());
+        }
+    }
+    Ok(())
 }

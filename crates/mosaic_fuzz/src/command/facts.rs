@@ -2,8 +2,9 @@
 
 use std::time::Instant;
 
-use super::run::{Tally, quietly};
+use super::run::Tally;
 use super::{Options, chosen};
+use crate::caught::quietly;
 use crate::facts::judge::{Count, Judge, TOGETHER, shrunk};
 use crate::facts::{Written, program};
 
