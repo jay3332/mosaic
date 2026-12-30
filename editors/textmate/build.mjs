@@ -89,6 +89,14 @@ const brackets = {
 };
 
 /** Named parts of the grammar. */
+/** `= 4px` behind the type of a parameter, or of a field of a case. */
+const DEFAULT = {
+  begin: '=',
+  beginCaptures: { 0: { name: 'keyword.operator.assignment.mosaic' } },
+  end: '(?=[,)])',
+  patterns: include('$self'),
+};
+
 const repository = {
   ...brackets,
 
@@ -247,12 +255,7 @@ const repository = {
         ...include('#types'),
       ],
     },
-    {
-      begin: '=',
-      beginCaptures: { 0: { name: 'keyword.operator.assignment.mosaic' } },
-      end: '(?=[,)])',
-      patterns: include('$self'),
-    },
+    DEFAULT,
     ...words([NAME, 'variable.parameter'], [',', 'punctuation.separator']),
   ], 'meta.parameters'),
 
@@ -326,6 +329,7 @@ const repository = {
                     match: re`(${LOWER})\s*(:)`,
                     captures: captures('variable.parameter', 'punctuation.separator.type'),
                   },
+                  DEFAULT,
                   ...include('#types'),
                 ]),
               ],

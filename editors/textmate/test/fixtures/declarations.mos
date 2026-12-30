@@ -19,6 +19,7 @@ enum Load<T> {
   case idle
   case failed(Error)
   case ready(items: List<T>, at: time.Instant)
+  case sent(Bytes, type: string = "-", times: int = 1)
   func reset() -> Load<T> = .idle
 }
 

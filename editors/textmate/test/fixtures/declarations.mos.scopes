@@ -156,6 +156,26 @@ enum Load<T> {
     .  punctuation.separator
     Instant  entity.name.type
     )  punctuation.definition.parameters.end
+  case sent(Bytes, type: string = "-", times: int = 1)
+    case  keyword.control.case
+    sent  variable.other.enummember
+    (  punctuation.definition.parameters.begin
+    Bytes  entity.name.type
+    ,  punctuation.separator
+    type  variable.parameter
+    :  punctuation.separator.type
+    string  support.type.primitive
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    -  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    ,  punctuation.separator
+    times  variable.parameter
+    :  punctuation.separator.type
+    int  support.type.primitive
+    =  keyword.operator.assignment
+    1  constant.numeric.decimal
+    )  punctuation.definition.parameters.end
   func reset() -> Load<T> = .idle
     func  storage.type.function
     reset  entity.name.function
