@@ -1,29 +1,31 @@
 # Packages have only what the program uses
 
 Status: working
-Updated: 2026-12-30 08:40 UTC
+Updated: 2026-12-30 08:51 UTC
 Paths: `crates/mosaic_rt/src/{runtime.rs,front,services}`, `crates/mosaic_rt/android`, `crates/mosaic_shell/android`, `crates/mosaic_shell/src/{android,apple}`, `crates/mosaic_bundle/src/android`, `crates/mosaic_tools/src/build`, `crates/mosaic_secrets/src/system/apple.rs`, `crates/mosaic_c/src/whole/library.rs`, `crates/mosaic_cli/tests/examples/only_used.py`, `.github/workflows/shell.yml`
 
 ## What reached a package without being used
 
 *Seen* means in a package of a program with only `Text("Hello")`, made by a run of `65fc6efdf` or before, and *read* only in the source. `only_used.py` makes these packages in `shell.yml`.
 
-| Service | macOS and iOS (seen, run 52710176764) | Android (read) | Linux and Windows |
+| Service | macOS and iOS (seen, run 52710176764) | Android (read) | Linux, and Windows made there with MinGW (seen, run 52713854073) |
 | --- | --- | --- | --- |
-| `secrets` | **the framework `Security`** | nothing | the run is on its way |
-| `notifications` | **the framework `UserNotifications`, and `UNUserNotificationCenter`** | **`Notes`, and a part of `Services`**. The permission and the receiver only with `notifications` in `mosaic.toml` | names on the bus, names of toasts (seen in `counter`) |
-| `location` | **`CLLocationManager` and the path of `CoreLocation`, without a reason in `Info.plist`** | **`Position` with `LocationManager`**. The permission only with the service or a `location_reason` | the run is on its way |
+| `secrets` | **the framework `Security`** | nothing | Linux nothing, Windows `crypt32.dll` |
+| `notifications` | **the framework `UserNotifications`, and `UNUserNotificationCenter`** | **`Notes`, and a part of `Services`**. The permission and the receiver only with `notifications` in `mosaic.toml` | **names on the bus, names of toasts** |
+| `location` | **`CLLocationManager` and the path of `CoreLocation`, without a reason in `Info.plist`** | **`Position` with `LocationManager`**. The permission only with the service or a `location_reason` | **names of GeoClue and the portal, `Windows.Devices.Geolocation`** |
 | `share` | **`NSSharingServicePicker`, `UIActivityViewController`** | a method of `Services`, which stays | nothing |
-| `speech` | nothing | **a part of `Services` with `TextToSpeech`**. `<queries>` only with the service | the run is on its way |
-| `gamepad` | nothing | **`Gamepads` with `InputManager` and `Vibrator`** | the run is on its way |
+| `speech` | nothing | **a part of `Services` with `TextToSpeech`**. `<queries>` only with the service | nothing found |
+| `gamepad` | nothing | **`Gamepads` with `InputManager` and `Vibrator`** | Linux nothing, Windows `Windows.Gaming.Input` |
 | sound, on its way | nothing on this branch | **`Media`**, though nothing can call it yet | nothing |
-| `http`, sockets | nothing | **a part of `Services` with `HttpURLConnection`**. `INTERNET` only when it is used | Linux nothing, Windows **`winhttp.dll` with 22 functions** (seen in `counter`, made with MinGW) |
+| `http`, sockets | nothing | **a part of `Services` with `HttpURLConnection`**. `INTERNET` only when it is used | the name `libcurl`, and `winhttp.dll` |
 | `haptics` | nothing | one method of the activity, which needs no permission | nothing |
 | `files` | iOS: `UIDocumentPickerViewController`, which needs no reason and stays | `Files`, which stays: it also opens files that the system gives to the program | the portal, dialogs |
 | `clipboard` | always there: text fields need it | `Clipboard`, always there | always there |
 
 - **The first table was wrong about `location`, `share` and messages on Apple systems.** The source keeps their code behind a variable that only the service sets. But the optimizer sees the whole library, finds that only one function is ever stored there, and calls that one directly. So the main loop named the code in each program. What is behind an `OnceLock` (`speech`, `secrets`) wasn't concerned, which fits. The next run has to confirm this explanation.
 - Apple's store looks for `CLLocationManager` and wants a reason for it, so this may have concerned each app for iPhones.
+- **Linux:** `libcurl` is only a name there. It is opened when it is needed, and each program with pictures may need it, whose addresses nobody knows before. So it stays.
+- **Windows with MinGW:** `http` makes the program 77 kB larger, so its code isn't in the others. What stays are names: this linker keeps the list of all functions that the library may call. No store asks about it, so nothing is changed there. Programs made on Windows haven't been looked at.
 - **Keys of `Info.plist` and permissions are right already.** `uses.rs` finds what is used. A reason in the `app` counts without the service, too, on purpose: for a function in Swift or Java (`docs/design/asks-the-system.md`).
 - **`PrivacyInfo.xcprivacy`** is in every project for iOS, always with one entry: times of files, reasons `C617.1` and `3B52.1`. Seen: the program calls `stat`, `lstat`, `fstat` and `fstatat`, and nothing else of Apple's list.
 
@@ -36,6 +38,9 @@ The program with a text, in bytes, optimized as `mosaic build` does it.
 | macOS, the program | 2,521,312 | |
 | macOS, `.dmg` | 1,373,680 | |
 | iPhone, the program | 2,467,968 | |
+| Linux, the program | 3,106,496 | |
+| Linux, AppImage | 2,603,512 | |
+| Windows, made on Linux | 3,865,088 | |
 
 ## Done
 
@@ -48,10 +53,11 @@ The program with a text, in bytes, optimized as `mosaic build` does it.
 ## How it was tested
 
 - *Shell* 52710176764 (`apple`, only looking) has passed. It is of a commit from before all changes.
+- *Shell* 52713854073 (`linux`, only looking), of `6d064a20b`, before `Hook`: the packages are made, and the command compiles. One test of `mosaic_shell` failed, because it couldn't read the new Java files. It is repaired.
 
 ## Not confirmed
 
-- Nothing of what is under *Done* has been compiled yet.
+- `Hook`, and everything that only Apple systems or Android compile, hasn't been compiled yet.
 - A finished `classes.dex` (`Options::android_dex`) is packed as it is, with everything. `mosaic build` doesn't use one today. If a release of Mosaic brings one along some day, it needs one for each part.
 
 ## Questions
