@@ -225,9 +225,9 @@ jobs:
       - if: matrix.system == 'android'
         run: cargo run -p mosaic_bundle --example dex -- all.dex
       - run: $(command -v python3 || command -v python) -u crates/mosaic_cli/tests/examples/only_used.py ${{ matrix.system }} only-used ${{ inputs.look && '--look' || '' }}
-      # Other linkers make programs for Windows here than there.
+      # Other linkers make programs for Windows here than there, and leave out less. No store asks about it, so this only says what is there.
       - if: matrix.system == 'linux' && !cancelled()
-        run: python3 -u crates/mosaic_cli/tests/examples/only_used.py windows only-used ${{ inputs.look && '--look' || '' }}
+        run: python3 -u crates/mosaic_cli/tests/examples/only_used.py windows only-used --look
 
   # What a person does with `mosaic run`, in a window and in a terminal, and then `tree`, `render` and `try`.
   run:

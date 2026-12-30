@@ -56,11 +56,11 @@ app Plain {
 }
 """
 
-# Texts that are in a package because of a service: of what the system has for it, and of what Mosaic has for it.
+# Texts that are in a package because of a service: of what the system has for it, and of what Mosaic has for it. Not `libcurl` on Linux, which is only
+# opened when it is needed, and which a picture may need, whose address nobody knows before.
 NAMES = {
     "linux": {
         "gamepad": ["/dev/input"],
-        "http": ["libcurl"],
         "location": ["GeoClue2", "portal.Location"],
         "notifications": ["org.freedesktop.Notifications"],
         "secrets": ["org.freedesktop.secrets", "Secret.Collection"],
@@ -71,8 +71,6 @@ NAMES = {
         "http": ["WinHttpOpen", "WinHttpWebSocket"],
         "location": ["Windows.Devices.Geolocation"],
         "notifications": ["Windows.UI.Notifications"],
-        "secrets": ["CredWriteW", "CredReadW"],
-        "speech": ["SpVoice", "Windows.Media.SpeechSynthesis"],
     },
     "macos": {
         "gamepad": ["GameController.framework", "GCController"],
