@@ -13,7 +13,9 @@ func word(pace: Pace) -> string = match pace {
 component Play {
   property action: string
   event go()
-  Column(align: .center, pad: 24px) { Button(on click => go()) { Text(action) } }
+  Column(align: .center, pad: 24px) {
+    Button(on click => go()) { Text(action) }
+  }
   spec {
     given self.width in 320px..1200px
     given action == "Play"
