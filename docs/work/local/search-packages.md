@@ -1,14 +1,14 @@
 # The search of the site finds packages
 
 Status: working
-Updated: 2026-12-30 22:41 UTC
-Paths: site/lib/search.mjs, site/lib/packages.mjs, site/script.js, site/style.css, site/test, crates/mosaic_js/runtime/src/number.js, docs/design/tools.md
+Updated: 2026-12-30 22:44 UTC
+Paths: site/lib/search.mjs, site/lib/packages.mjs, site/script.js, site/packages.js, site/style.css, site/test, crates/mosaic_js/runtime/src/number.js, docs/design/tools.md
 
 On top of `local/batch-2`.
 
 ## Done
 
-- **The search in the bar of every page finds packages**, by their name, what they are for, and their other words. A result leads to the package on the page Packages, which marks it. Each package has an address for that, such as `packages#package-database`. They are in the same `search.json` as the pages, and the same function finds them.
+- **The search in the bar of every page finds packages**, by their name, what they are for, and their other words. A result leads to the package on the page Packages, which marks it. Each package has an address for that, such as `packages#package-database`. If the search of that page hides it, all are shown again. They are in the same `search.json` as the pages, and the same function finds them.
 - **At most 4 of the 12 results are packages.** With 700 of them, a word such as "chart" would leave no room for the pages otherwise. The page Packages has its own search for all.
 - Nothing more is loaded before somebody searches, apart from 39 bytes in `script.js`.
 - **Pages stop with "division by zero"**, as the interpreter and native programs do. No expected text had the old words.
@@ -31,8 +31,7 @@ On top of `local/batch-2`.
 
 ## Left
 
-- **From about 500 packages on, the page Packages is heavier than the 60 kB that `site/check.mjs` allows**, and *Site* would stop there. That was so before. The addresses for the search are 3.6 kB of it at 700.
-- Somebody who has already typed something into the search on the page Packages, and then goes to a package with the other one, doesn't see it if the first search hides it.
+- From about 500 packages on, the page Packages is heavier than the 60 kB that `site/check.mjs` allows, so *Site* would stop there. That was so before.
 
 ## How it was tested
 

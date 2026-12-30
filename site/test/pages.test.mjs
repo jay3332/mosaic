@@ -165,8 +165,23 @@ for (const name of browsers) {
       await field.fill('package_299');
       await page.keyboard.press('Enter');
       await page.waitForURL(`${site.address}packages#package-package_299`);
-      const top = () => page.locator('.packages li:target').evaluate(li => li.getBoundingClientRect().top);
-      assert.ok((await top()) < 800);
+      const seen = name => page.waitForFunction(id => {
+        const { top, bottom } = document.querySelector('.packages li:target')?.id === id ? document.getElementById(id).getBoundingClientRect() : {};
+        return bottom > top && bottom > 0 && top < innerHeight;
+      }, `package-${name}`);
+      await seen('package_299');
+      // The search of the page hides it: once the link leads to where the address is already, and once the address changes.
+      const own = page.getByRole('searchbox', { name: 'Search packages' });
+      await own.fill('package_150');
+      await page.keyboard.press('Control+k');
+      await field.fill('package_299');
+      await page.keyboard.press('Enter');
+      await seen('package_299');
+      assert.equal(await own.inputValue(), '');
+      await own.fill('package_150');
+      await page.evaluate(() => (location.hash = '#package-package_298'));
+      await seen('package_298');
+      assert.equal(await page.locator('.packages li:visible').count(), made.length);
       assert.equal(loads, 1);
       assert.deepEqual(wrong, []);
       await close();

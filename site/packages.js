@@ -32,4 +32,15 @@ if (list) {
     list.append(...found.map(({ item }) => item));
     said.textContent = !field.value.trim() ? '' : found.length === 1 ? '1 package' : `${found.length || 'No'} packages`;
   };
+  /** Shows all again if the package that a link or the address leads to isn't among those found. */
+  const reveal = hash => {
+    if (!all.some(({ item }) => item.hidden && `#${item.id}` === hash)) return false;
+    field.value = '';
+    field.oninput();
+    return true;
+  };
+  // A link to where the address already is changes nothing in it, so its press counts too.
+  addEventListener('click', event => void reveal(event.target.closest?.('a')?.hash));
+  // The browser has looked for the place already, and has to do it again.
+  addEventListener('hashchange', () => reveal(location.hash) && location.replace(location.href));
 }
