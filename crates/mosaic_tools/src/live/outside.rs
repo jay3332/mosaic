@@ -17,6 +17,10 @@ use mosaic_live::Happened;
 use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture};
 
+/// What a component alone asks for with `window.open`.
+pub(crate) const OTHER_WINDOW: &str =
+    "another window, which only the whole `app` has: name its file instead of a component";
+
 /// What a request is for people.
 pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
     let asked = "asked for";
@@ -156,6 +160,11 @@ impl Trace {
     pub fn answered(&self, id: OperationId) {
         let waiting = &mut self.0.borrow_mut().waiting;
         waiting.retain(|(other, _)| *other != id);
+    }
+
+    /// A component alone wanted another window.
+    pub fn lacks_window(&self) {
+        self.note("asked for", || OTHER_WINDOW.to_owned());
     }
 
     /// A picture is there, or can't be had.

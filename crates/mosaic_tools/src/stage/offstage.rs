@@ -27,6 +27,10 @@ pub struct Offstage {
     pub memory: Memory,
     /// What the clocks show at the start.
     pub time: Time,
+    /// It is a component without its `app`.
+    pub is_alone: bool,
+    /// How often such a one has asked for another window.
+    pub windows_missed: usize,
     /// What was asked for and has no answer: `GET https://example.com/people`.
     pub unanswered: Vec<String>,
     /// The same for the requests that somebody still waits for.
@@ -48,6 +52,8 @@ impl Offstage {
         Self {
             memory,
             time: around.time,
+            is_alone: false,
+            windows_missed: 0,
             unanswered: Vec::new(),
             open: HashMap::new(),
             assets: Rc::default(),
@@ -75,6 +81,8 @@ impl Offstage {
                 at: 0.0,
                 offset: 0.0,
             },
+            is_alone: false,
+            windows_missed: 0,
             unanswered: Vec::new(),
             open: HashMap::new(),
             assets: Rc::default(),
@@ -200,6 +208,7 @@ impl Platform for Offstage {
     }
 
     fn open_window(&mut self, window: u32) -> bool {
+        self.windows_missed += usize::from(self.is_alone);
         self.memory.open_window(window)
     }
 

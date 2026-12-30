@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 use mosaic_live::Happened;
 
 use super::Offstage;
-use crate::live::request_of;
+use crate::live::{OTHER_WINDOW, request_of};
 
 /// What is known already.
 #[derive(Default)]
 pub(super) struct Known {
     requests: usize,
     unanswered: usize,
+    windows_missed: usize,
     printed: usize,
     opened: usize,
     tapped: usize,
@@ -44,6 +45,10 @@ impl Known {
             }
         }
         self.unanswered = outside.unanswered.len();
+        for _ in self.windows_missed..outside.windows_missed {
+            add("asked for", OTHER_WINDOW.to_owned());
+        }
+        self.windows_missed = outside.windows_missed;
         for (key, value) in &memory.storage {
             let value = value.as_str();
             if self.storage.get(key).map(String::as_str) != Some(value) {

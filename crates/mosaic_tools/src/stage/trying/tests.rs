@@ -262,10 +262,7 @@ component App {
     assert_eq!(program.looks, 5);
 }
 
-/// Here another window covers the first one, as on a phone.
-#[test]
-fn a_window_that_opens_later() {
-    let text = "\
+const TWO: &str = "\
 component First {
   consume window
   Button(\"More\", on click => window.open(.sound))
@@ -275,7 +272,25 @@ app Two {
   window Sound(title: \"Sound\") { Text(\"loud\") }
 }
 ";
-    let tried = tried(text, "click \"More\"; click \"Close\"");
+
+#[test]
+fn a_component_alone_has_no_other_windows() {
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", TWO)]);
+    let subject = Subject::find(&workspace, "First").unwrap();
+    let around = Surroundings::default();
+    let mut attempt = Attempt::begin(&workspace, &subject, &around).unwrap();
+    let steps = Steps::read("click \"More\"; click \"More\"").unwrap();
+    attempt.act_all(&steps, true);
+    let text = attempt.end().text(Default::default());
+    let said = "> click \"More\"\n  asked for another window, which only the whole `app` has: ";
+    assert_eq!(text.matches(said).count(), 2, "{text}");
+}
+
+/// Here another window covers the first one, as on a phone.
+#[test]
+fn a_window_that_opens_later() {
+    let tried = tried(TWO, "click \"More\"; click \"Close\"");
     let answer = tried.text(Default::default());
     assert!(answer.contains("dialog \"Sound\""), "{answer}");
     assert!(

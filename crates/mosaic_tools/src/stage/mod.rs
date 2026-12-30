@@ -835,6 +835,7 @@ fn start(play: &Play) -> Result<Session, Failure> {
     let in_cells = play.is_in_cells();
     let mut platform = Box::new(Offstage::new(&play.around, in_cells));
     platform.assets = play.places.clone();
+    platform.is_alone = play.setup.component.is_some();
     let usual = Options::default();
     let counts = play.counts.then(|| -> IsOwn {
         let sources = play.sources.clone();
