@@ -336,8 +336,7 @@ fn test_blocks_of_a_file() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Tests that ask for exact places or for sizes in `%`, for places in something that is rotated, for sizes of pictures, or for what is on its way. Only a
-/// browser knows those.
+/// Tests that ask for exact places or for sizes in `%`, for places in something that is rotated, or for what is on its way. Only a browser knows those.
 const EXACT: &[&str] = &[
     "what a layout does with its children takes no time, also where they move",
     "the pointer in a view is where it is without what turns it, and arrows are steps",
@@ -357,8 +356,6 @@ const EXACT: &[&str] = &[
     "drags a card between two others in another column",
     "a card goes to the end when it is let go below the others",
     "taking back that a card was moved keeps what came after it",
-    "a picture is there while it plays",
-    "what is prepared waits",
 ];
 
 /// The same without a browser, where nothing has an exact place and nothing moves.

@@ -905,6 +905,7 @@ fn sound() {
     check("microphone.mos", include_str!("library/microphone.mos"), "");
     check("player_bar.mos", include_str!("library/player_bar.mos"), "");
     check("video.mos", include_str!("library/video.mos"), "");
+    check("moving.mos", include_str!("library/moving.mos"), "");
     check("camera.mos", include_str!("library/camera.mos"), "");
     check("media_rules.mos", &media::media_rules(), "");
 }
