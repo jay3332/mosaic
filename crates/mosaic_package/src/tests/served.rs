@@ -101,6 +101,7 @@ impl Folder {
         folder.tagged("charts", "1.0.0", &[]);
         folder.tagged("charts", "2.0.0", &["colors"]);
         folder.propose("charts", "charts", "words = [\"plot\"]\n");
+        folder.write("list/packages/charts.license", "MIT\n");
         folder.propose("colors", "colors", "");
         folder
     }
