@@ -1,7 +1,7 @@
 # Random programs on the common state
 
 Status: working
-Updated: 2026-12-30 16:43 UTC
+Updated: 2026-12-30 18:49 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_c, and what a mistake that was found needs
 
 ## Done
@@ -32,6 +32,8 @@ Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_
 - **A layer whose `modal` can change, in the pages of Node** (`ui` 85880). The stand-in took it for a modal one, so the mouse counted as being on it wherever it was. In a `MenuBar`, `hover` for the title that the mouse was on already came once more.
 - **A key that several views get, on pages** (`ui` 86703). If the handler of a view removed or disabled something or moved the focus, and didn't use the key, the views around it heard of `blur`, `focus` and `key_up` before they got the key. Now that comes when all have had it, as in the scene and in the interpreter. Only programs with such handlers get code for it.
 - **A `computed` of a service that nobody needs, on pages** (`ui` 86857). `let other = service.part` left out the code of `part` in a release, also if that stops the program.
+- **An `if` with several tests in a task, in native programs** (`ui` 86042). C keeps a variable that says whether all tests have held. When the task waited in the branch or in a later test, that variable was lost, so the `else` could run too. Now it is kept with the task.
+- **A `watch` that is the first to need a service, on pages** (`ui` 87537). In a window of a test that provides something, the page looked at the component again in the same round, so the second run came before what else had to start.
 - **The selection of a field** (`ui` 84426). A place in the middle of a character, what a range takes, the dots of a password and Shift with an arrow gave other places in the scene, in C and on pages. Now a place inside of a character stands in front of it, a range takes all of it, a password counts its dots, and Shift moves the end with the caret.
 - **`provide` in native programs** (`ui` 84765). `consume` gave the new value in the middle of a handler, though the interpreter and pages set it when the views are updated, so a proof that holds there didn't hold in C. Now it is set with the views everywhere, and the C got shorter. This settles the question in `joined.md` about a `watch` on a context.
 - **The check of the optimizer** told of mistakes that were none, after an input was folded away (`ui` 84157) and for a computed value that a call writes.
@@ -61,11 +63,11 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
 ## How it was tested
 
 - Random programs since the first commit here, with the interpreter as the measure. All that differed is above or below, and is right now where it was ours:
-  - `ui` on pages (`page`, `page-dev` in Node, `page-chromium`): 83500 to 85429, 87000 to 87129.
-  - `ui` in C (`native`, `native-gcc`, `native-dev`): 84580 to 85299. 85300 to 85599 and 88000 to 88069 were cut off by a time limit, without a finding until then.
-  - `nested` with all parts: 975200 to 976899. `pure`: 975160 to 977059.
+  - `ui` on pages (`page`, `page-dev` in Node, `page-chromium`): 83500 to 88229.
+  - `ui` in C (`native`, `native-dev`, and `native-gcc` up to 85299): 84580 to 86199. 84640 to 84699 were cut off by a time limit, without a finding until then.
+  - `nested` with all parts: 975200 to 979899. `pure`: 975160 to 980059.
 
-- Random scenes: 0 to 144,000 of `MOSAIC_FROM`, of each 3000 at least the first 2400. All pass on the final state. **The next free number is 144000.** The size of text that a person chooses is a setting of the program, so scenes don't cover it.
+- Random scenes: 0 to 194,999 of `MOSAIC_FROM` in a window and 0 to 131,999 in a terminal, of each 3000 at least the first 2400. All that failed passes now. **The next free numbers are 195000 and 132000.** Random stories of input: 0 to 24,999. Random edits: 1000 to 14,499. The size of text that a person chooses is a setting of the program, so scenes don't cover it.
 - Old open numbers. `ui` 300116, 80889 and 200163 and `pure` 951541 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
 - Unfinished programs (`hunt unfinished`), with the checker of dfe7cefc2. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days. So 0 to 1,000,000 only ran with `together,format`, the checker with many files at once and the formatter, at about 350 in a second. **The editor's server and `mosaic check` have not been tried with more than the first 8000.** What was found is below: one kind of overflow, one panic, one wrong type. `1660`, `1888`, 13 groups of the long run (the first at `71664`, which takes 0.1 seconds alone) and a chunk that broke off from 4000 on only took too long because the computer was busy; I tried the first of each again, not all 13.
 
