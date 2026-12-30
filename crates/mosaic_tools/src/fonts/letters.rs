@@ -232,9 +232,6 @@ fn gives(name: &str) -> Option<Gives> {
         | "tape.news"
         // With the name of the gamepad.
         | "pad_port.next"
-        | "storage.get"
-        | "window.menu_choice"
-        | "string.from_bytes"
         | "vault.get"
         | "vault.remove"
         | "vault.set"
