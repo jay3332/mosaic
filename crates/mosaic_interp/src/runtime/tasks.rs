@@ -13,7 +13,7 @@ use crate::code::Chunk;
 use crate::context::{Cx, Outside};
 use crate::instance::{Flags, Outdated, Scope};
 use crate::intrinsics::Wait;
-use crate::platform::{Answer, OperationId, Request};
+use crate::platform::{Answer, OperationId, Request, SocketCall};
 use crate::stack::Saved;
 use crate::task::{Body, First, Pending, State, Task, Told};
 use crate::value::{identical_in, unchanged};
@@ -74,9 +74,10 @@ impl Runtime {
         Ok(Err(task))
     }
 
-    /// A task of an instance that is removed is cancelled as soon as it waits.
+    /// A task of an instance that is removed is cancelled as soon as it waits, and so is any while all code ends.
     pub(crate) fn check_owner(&mut self, task: &Rc<Task>) -> Result<(), Trap> {
-        let is_late = task.owner.as_ref().is_some_and(|owner| owner.gone.get());
+        let is_gone = task.owner.as_ref().is_some_and(|owner| owner.gone.get());
+        let is_late = is_gone || self.stops.is_some();
         if is_late && task.state.get() == State::Waiting && !task.is_awaited.get() {
             return self.cancel(task);
         }
@@ -148,7 +149,8 @@ impl Runtime {
         loop {
             let last = task.calls.borrow_mut().pop();
             let Some(call) = last else { break };
-            self.cancel(&call)?;
+            let ended = self.cancel(&call);
+            self.has_ended(ended)?;
         }
         task.map.take();
         task.first.take();
@@ -293,7 +295,12 @@ impl Runtime {
                 }
                 let listens = matches!(
                     request,
-                    Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_)
+                    Request::FileChanged(_)
+                        | Request::FileDiffers(..)
+                        | Request::StoredChanged(_)
+                        | Request::Socket(SocketCall::Receive(_) | SocketCall::Online)
+                        // It only has an answer if it can't.
+                        | Request::KeepAwake { .. }
                 );
                 self.platform.start(id, request)?;
                 let task = task.clone();

@@ -9,10 +9,13 @@
 //!
 //! - what moves for ever, like a spinner,
 //! - a timer or a frame in code that never comes to its end, like a clock: `while true { await clock.sleep(1s) }`,
-//! - a timer that is due after the time is over, unless its code has come back to it while somebody waited.
+//! - a timer that is due after the time is over, unless its code has come back to it while somebody waited,
+//! - `http.subscribe`, with its requests and its pauses, and a socket: they are there as long as the program wants. `http.events` isn't one of them,
+//!   because it asks once and the answer has an end.
 //!
 //! Code that can end is waited for, also if it goes on for long, like `while is_running { … }`. Scroll bars that are about to go away
-//! go on until they are gone. A caret that blinks is nothing that goes on, and a program that listens for changes of a file isn't busy.
+//! go on until they are gone. A caret that blinks is nothing that goes on, and a program that listens isn't busy: for changes of a file, for
+//! messages, or for the network to come back. Nor is one that keeps the screen on.
 
 use std::collections::HashMap;
 use std::fmt;
