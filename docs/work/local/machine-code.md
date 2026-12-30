@@ -25,7 +25,7 @@ Everything is compared with the interpreter: values, prints, stops with their li
 | Numbers at the ends of their types | 2,028 | | |
 | Random programs, random functions, random owners | 200, 44 and 159 | | |
 
-None was wrong in the last run. All tests of the two crates pass, one by one, and so do those of `command_line` in `mosaic_cli`. They ran before the last merge; after it, `cargo check --workspace --tests`, the short ones, the fuzzer, the owners, the tests of the library and `command_line::builds_without_a_compiler` ran again. The other suites of `mosaic_c` and `mosaic_tools` weren't run here: this branch only adds to these crates.
+None was wrong in the last run. All tests of the two crates pass, one by one, and so do those of `command_line` in `mosaic_cli`. The long ones ran two merges before the end. After the last merge, `cargo check --workspace --tests`, the short ones, the fuzzer, the owners and `command_line::builds_without_a_compiler` ran again. The other suites of `mosaic_c` and `mosaic_tools` weren't run here: this branch only adds to these crates.
 
 **The number of 25 December said too much.** "3,075 of the 3,082 functions of all examples" left out, without a word, every function that the test had no arguments for or no time. Now it says so. The examples have 3,337 functions that need no component: 3,070 are compared and none is wrong, 235 are only compiled, 32 can't be compiled. The minimum in the test went from 3,075 to 3,070. I couldn't name the five: today's checker refuses 28 of the old example programs. The examples have changed since (19 names of functions are gone, 12 are new), which would explain it, but that isn't shown.
 
