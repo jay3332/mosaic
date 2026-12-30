@@ -97,12 +97,7 @@ On Linux:
 
 The iOS shell only compiles here. `testTyping` in `mosaic_shell/tests/phones/ios/Tests.swift` is new and hasn't run: it writes with `typeText` into a field of the probe.
 
-After the merge with the shared branch, `cargo check --workspace --tests` has no errors, and `mosaic_ir`, `mosaic_check`, `mosaic_rt`, `mosaic_tools`, `mosaic_lsp`, `mosaic_tui` and the changed parts of `mosaic_interp`, `mosaic_prove` and `mosaic_scene` pass. `mosaic_js --test views` and `mosaic_c --test programs` each fail in one test, and neither comes from this work, as the files are those of the shared branch:
-
-- `every_example_is_a_page`: the page with all components asks for `chair.glb`, which isn't beside it.
-- `blocks_with_scenes`: `mosaic_interp/tests/space/themes.mos` has no `test`, and the native tests want one in each file.
-
-`the_library_2` of `mosaic_js` failed before the merge, because pages have no `about_model`. It wasn't run again.
+After the merge with the shared branch, `cargo check --workspace --tests` has no errors, and these pass: `mosaic_ir`, `mosaic_check`, `mosaic_rt`, `mosaic_tools`, `mosaic_lsp` (with one thread), `mosaic_tui`, `views` of `mosaic_js`, `programs` of `mosaic_c`, and the changed parts of `mosaic_interp`, `mosaic_prove` and `mosaic_scene`. Not run after the merge: the other tests of `mosaic_js` except for `the_library_2`, the other tests of `mosaic_c`, `mosaic_preview`, `mosaic_cli` and `mosaic_fuzz`.
 
 ## Open
 
