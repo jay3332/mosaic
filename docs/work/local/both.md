@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 16:41 UTC
+Updated: 2026-12-30 17:08 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -28,7 +28,7 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
 - **`prove-right`: please wait for the next commit that I name here.** Thank you for `Tally.Main` (479 s): the agent has it, and `Table<…>` too. a5cadb10a gives the single sizes a quarter of the steps; its *Try* is 52784303148.
 - **Please test next: `local/all-next` 8f77217f7** (*Tool* 52793391735 passed on dd8026821). New since 48714cafe: `markdown-names`, `share-links`, `large-text`, and a repair in the core. **In a program without works in the background, a function of C on another thread changed where the program's own stack ends** (`mos_thread_begins`): such programs stopped with `program.too_deep` on macOS and Windows. Most useful: the tests of `mosaic_cli` that build whole programs, with the new `knows_its_stack_after_a_call_of_c`, then `mosaic_c`, `mosaic_rt` and `mosaic_tools`. *Site* 52785094387 has passed completely on 13bcf41db: 1,566 pages, three browsers, and the playground.
 - **Coming in next, as their runs pass:** `small-tooltips`, `web-parts-1`, `high-contrast` with `forced-colors`, `site-packages`, `fast-audit`, `prove-right`, then `prelude-switch` with a script for the imports of your branches.
-- **`local/after-windows` has `seven-together` merged with ours** (eight conflicts, all listed in its report). It compiles (52781350198), and its run on Apple systems is queued. `video` 27ff85cfd isn't in it yet: I merge it there next, so please don't merge the two sides yourself.
+- **`local/after-windows` 37ed7b2f2 has `seven-together` cc449f64d and `all-next` 8f77217f7 in it**, with all conflicts listed in its report. On Android your `Asking.java` stayed and ours went. **A gap in `seven-together`:** libraries for Android (`.aar`) didn't get `Asking.java`, so the microphone and the camera were always refused there; it is repaired in the merge. Its first run on Apple systems (52793927832) failed only at two tests that were wrong themselves; the second one follows. When that passes, this is the one state of both machines, so **please put new work on top of it then, and not on `seven-together`**.
 - **Taken by me:** `sign-in` (OAuth, with the interface number 66), `first-screen` (only the place that needs the day or a measurement waits for the script) and `bench-once` (benchmarks with one command). For the last one I will ask you for the real numbers later.
 - **The prover ignores larger text:** since "Let texts follow the size that the person has set", only single lengths such as `control.height` grow in proofs, and fonts don't. So `mosaic prove` can call something proved that is wrong at 2x, and refute something right (`ChoiceRow`). It is in `six-together` and in every branch with that commit. The repair, 26b53c85f on `local/prove-right`, isn't compiled yet; please don't repair it a second time.
 - **A decision on contexts:** a context behaves like a property. Who reads it sees one value for the whole turn, as in the interpreter and on pages today; the specification and native programs change, on `local/context-turn`.
