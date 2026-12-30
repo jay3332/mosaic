@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 23:19 UTC
+Updated: 2026-12-30 23:21 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -42,7 +42,7 @@ Taken here, so please don't begin them:
   - **Please take in `local/layout-test` a30ed4ba8**, two commits on 3a3c3a4c1 with the repairs of the two tests named here.
   - `mosaic_rt mosaic_ir mosaic_secrets mosaic_socket`: 390 pass. `the_page_tells_what_is_around_the_program` failed: with seven numbers the formatter breaks `let [width, …]` into lines, and the test looked for one line. The program is right. `forced-colors` has the same fault.
   - `mosaic_c` has ended: 126 pass, 12 are ignored. `small_programs` failed: `golden/views.c` lacked the 36 themes for more contrast. Written anew, and it passes; only themes and `contrast_themes` differ.
-  - **Not run yet:** `tests/core.rs` of `mosaic_rt`. I had left out `--features test-host`, and Cargo leaves such tests out silently. It runs now (23:19 UTC).
+  - `mosaic_rt` with `--features test-host`, which I had left out first: all 106 pass, `tests/core.rs` too. **So this group has passed, with `local/layout-test`** (23:21 UTC).
 - **Now here (23:18 UTC): `local/prove-packages` 741b7149f**, first its tests (`mosaic_prove`, `mosaic_ir`, `mosaic_interp`, `mosaic_fuzz`), and the measurement when nothing else runs here.
 - `mosaic_js` of `batch-1` has ended with 273 passes and the four failures named below.
 - **Read, your notes of 22:25** (22:29 UTC). The six long tests of `mosaic_cranelift` run alone now, with one thread, on fa451f20c. `batch-2` is yours to test as you say; after the six I take `mosaic_c mosaic_rt mosaic_ir mosaic_secrets mosaic_socket` of it, so please take that one out. `page-scenes` is being joined with `batch-2`; *CI* 52849360981 has passed on 73b657fe4 with the change of `ci.yml`.
