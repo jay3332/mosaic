@@ -4,6 +4,7 @@
 //! touched at the same places. Then every view must stand at the same place, and the pictures must have the same colors as far as 16 bits have them.
 
 use mosaic_base::json::Json;
+use mosaic_check::imports_for;
 use mosaic_scene::{
     Button, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind,
 };
@@ -256,7 +257,7 @@ fn settings_are_the_same_on_a_device() {
 /// What the compiler says about a program, and the lines that it names.
 #[track_caller]
 fn refused(main: &str, expected: &[(&str, usize)]) {
-    let folder = TestFolder::package(main);
+    let folder = TestFolder::package(&format!("{main}\n{}", imports_for(main)));
     let Ok(Err(ended)) = play(folder.path()) else {
         panic!("it is refused: {main}");
     };
@@ -393,11 +394,13 @@ fn texts_of_numbers_and_dates() {
                 format!("    Column {{\n{}    }}\n", texts.collect::<String>())
             };
             let (left, right) = texts.split_at(8);
-            let folder = TestFolder::package(&format!(
+            let mut main = format!(
                 "app Small {{ window Main {{ Home() }} }}\ncomponent Home {{\n  Row {{\n{}{}  }}\n}}\n",
                 column(left),
                 column(right),
-            ));
+            );
+            main += &imports_for(&main);
+            let folder = TestFolder::package(&main);
             folder.write(
                 "mosaic.toml",
                 format!("name = \"small\"\nversion = \"1.0.0\"\nlanguage = \"{language}\"\n"),

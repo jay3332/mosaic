@@ -120,6 +120,7 @@ async func load(url: string) -> string needs { http } {
   let answer = await http.get(url)
   return (sent.value?.text ?? \"\") + (answer.value?.text ?? \"\")
 }
+import std.http.{Request}
 ";
     let made = made("requests.mos", source, true);
     assert!(made.contains(" *f_load(mos_str url, "));

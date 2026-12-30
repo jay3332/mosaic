@@ -315,6 +315,7 @@ Anybody can open such an address: a page can do it as soon as somebody looks at 
 Many services let people sign in on a page of theirs, and then open an address of your program with the answer. The answer is for whoever has asked, and not a place to show, so wait for it:
 
 ```mosaic
+import std.app.{arrivals}
 import std.binary.{Bytes}
 import std.hash.{sha256}
 import std.ui.{Button}
@@ -392,7 +393,7 @@ Two things in it look as if they could be left out, and must not be:
 `file_types` says which files the program opens. The system then offers it for them, and gives the files to whoever asks:
 
 ```mosaic
-import std.app.{FileType}
+import std.app.{FileType, arrivals}
 import std.test.{TestFiles}
 
 app Shelf {

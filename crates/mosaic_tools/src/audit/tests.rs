@@ -22,9 +22,11 @@ test \"one more\" {
 import std.ui.{Button, Heading}
 ";
 
+/// A program of this file, which gets the imports that it lacks.
 fn open(main: &str) -> Workspace {
+    let main = format!("{main}\n{}", mosaic_check::imports_for(main));
     let mut workspace = Workspace::in_memory("shop");
-    workspace.set_modules(&[("main.mos", main)]);
+    workspace.set_modules(&[("main.mos", &main)]);
     workspace
 }
 

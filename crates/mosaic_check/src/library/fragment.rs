@@ -11,8 +11,19 @@ use mosaic_syntax::token::TokenKind as T;
 use super::{Home, homes};
 use crate::project::Project;
 
-/// Names in lower case that are used without being called.
-const NEVER_CALLED: [&str; 5] = ["card_pad", "cli", "icons", "in_row_group", "toasts"];
+/// Names in lower case that are used without being called: `consume toasts`, `at: float3`.
+const NEVER_CALLED: [&str; 10] = [
+    "arrivals",
+    "card_pad",
+    "cli",
+    "float2",
+    "float3",
+    "float4",
+    "icons",
+    "in_row_group",
+    "socket",
+    "toasts",
+];
 
 /// The imports that a piece of a program needs, a line for each module, by the names in it that live in one module of the library. Nothing is
 /// imported for a name behind a dot, or that the piece declares or imports itself.
@@ -205,6 +216,7 @@ mod tests {
             ("let search = 3\nlet b = search + 1", ""),
             ("Text(\"$clamp\")", ""),
             ("Text(\"${clamp(3, 1, 2)}\")", "import std.num.{clamp}\n"),
+            ("const middle = float3.zero", "import std.num.{float3}\n"),
             // Templates come with their component.
             ("Button(\"a\", use Quiet)", "import std.ui.{Button}\n"),
             ("Box(use Outline) { }", "import std.ui.{Outline}\n"),

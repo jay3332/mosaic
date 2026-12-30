@@ -1,6 +1,6 @@
 //! What the system opens with a program: addresses of its own, and files.
 
-import std.app.{FileType}
+import std.app.{FileType, arrivals}
 import std.test.{TestFiles}
 import std.ui.{Button}
 

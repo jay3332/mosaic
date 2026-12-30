@@ -5,7 +5,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::fmt::Write;
 
-use mosaic_check::{Project, check, start};
+use mosaic_check::{Project, check, imports_for, start};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_js::{Entry, Options, generate};
@@ -61,7 +61,7 @@ fn shared(n: usize) -> String {
           }
         }
         component Main {
-          Scroll(width: .fill, height: .fill) {\nimport std.ui.{Base}\n",
+          Scroll(width: .fill, height: .fill) {\n",
     );
     (0..n).for_each(|i| writeln!(text, "Screen{i}(names: [\"a\", \"b\"])").expect("a text"));
     text.push_str("}\n}\n");
@@ -178,10 +178,11 @@ fn filled(n: usize) -> String {
     text
 }
 
-/// A program that shows `Main`.
+/// A program that shows `Main`, with the imports that it needs.
 fn whole(components: &str) -> String {
     let window = "window Main(width: 900px, height: 700px) { Main() }";
-    format!("app Growth {{\n title = \"Growth\"\n {window}\n}}\n{components}")
+    let app = format!("app Growth {{\n title = \"Growth\"\n {window}\n}}");
+    format!("{app}\n{components}\n{}", imports_for(components))
 }
 
 /// What the steps of a build cost, for each of these levels.

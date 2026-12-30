@@ -106,7 +106,7 @@ app Todo {
 }
 "#,
         r#"
-import std.app.{FileType}
+import std.app.{arrivals, FileType}
 
 component Editor {
   consume arrivals

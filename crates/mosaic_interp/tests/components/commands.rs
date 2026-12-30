@@ -1,11 +1,12 @@
 //! What tools find out about views with commands of the library.
 
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_scene::{ProblemKind, Size};
 
-fn start(source: String) -> Session {
+fn start(mut source: String) -> Session {
+    source += &imports_for(&source);
     let project = Project::single("main.mos", source);
     let program = super::compile(&project);
     let setup = Setup {

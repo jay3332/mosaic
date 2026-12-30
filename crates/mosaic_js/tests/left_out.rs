@@ -677,9 +677,10 @@ fn only_what_carries_has_the_code_for_it() {
 #[test]
 fn only_commands_have_the_code_for_them() {
     let shown = |views: &str| {
-        let output = build(&format!(
+        let source = format!(
             "component Main {{\n state count = 0\n computed add = Command(\"Add\", keys: Shortcut(\"j\"), run: () => count += 1)\n {views}\n}}"
-        ));
+        );
+        let output = build(&format!("{source}\n{}", imports_for(&source)));
         ["hearKeys", "askKeys", "onCommandKey", "onCommandPress"].map(|name| has(&output, name))
     };
     for (views, there) in [
@@ -704,9 +705,10 @@ fn only_commands_have_the_code_for_them() {
 #[test]
 fn views_that_every_use_gives_leave_no_styles_behind() {
     let cares_for_empty_texts = |button: &str| {
-        let output = build(&format!(
+        let source = format!(
             "component Main {{\n state count = 0\n let add = Command(\"Add\", run: () => print(\"add\"))\n {button}\n}}"
-        ));
+        );
+        let output = build(&format!("{source}\n{}", imports_for(&source)));
         output.files.iter().any(|file| file.text.contains("200b"))
     };
     assert!(!cares_for_empty_texts(
