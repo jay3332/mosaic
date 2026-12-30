@@ -23,9 +23,11 @@ export component LanePane {
   Column(width: .fill, height: .fill, background: color.surface) {
     Row(height: tabs_height(), width: .fill, pad_start: axis_width, border_bottom: color.line) {
       Scroll(axis: .horizontal, fill: true, height: .fill) {
-        Row(height: tabs_height() - 1px, role: .tab_list, label: "Lanes", focus_group: .horizontal) {
-          for mode in editor.modes key mode {
-            LaneTab(mode: mode, is_on: mode == desk.mode, on click => desk.show_mode(mode))
+        Row(height: tabs_height() - 1px, focus_group: .horizontal) {
+          Row(role: .tab_list, label: "Lanes") {
+            for mode in editor.modes key mode {
+              LaneTab(mode: mode, is_on: mode == desk.mode, on click => desk.show_mode(mode))
+            }
           }
           IconButton(
             use Small,
