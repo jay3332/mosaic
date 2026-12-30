@@ -9,9 +9,9 @@ stopped: int.overflow: the result is too large for its type, at stops.mos:104 in
 # 4
 stopped: int.overflow: the result is too large for its type, at stops.mos:105 in turn 1
 # 5
-stopped: int.divide_by_zero: division by 0, at stops.mos:106 in turn 1
+stopped: int.divide_by_zero: division by zero, at stops.mos:106 in turn 1
 # 6
-stopped: int.divide_by_zero: division by 0, at stops.mos:107 in turn 1
+stopped: int.divide_by_zero: division by zero, at stops.mos:107 in turn 1
 # 7
 stopped: int.overflow: the result is too large for its type, at stops.mos:108 in turn 1
 # 8
@@ -37,7 +37,7 @@ stopped: int.overflow: the result is too large for its type, at stops.mos:118 in
 # 18
 stopped: int.overflow: the result is too large for its type, at stops.mos:119 in turn 1
 # 19
-stopped: int.divide_by_zero: division by 0, at stops.mos:120 in turn 1
+stopped: int.divide_by_zero: division by zero, at stops.mos:120 in turn 1
 # 20
 stopped: int.shift: a shift by a negative amount, or by more bits than there are, at stops.mos:121 in turn 1
 # 21

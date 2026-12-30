@@ -230,7 +230,7 @@ void mos_stop(const char *code, const char *message, size_t bytes, mos_at at) {
 void mos_stop_text(const char *code, const char *message, mos_at at) { mos_stop(code, message, strlen(message), at); }
 void mos_stop_memory(void) { mos_stop_text("program.out_of_memory", "out of memory", 0); }
 void mos_stop_overflow(mos_at at) { mos_stop_text("int.overflow", "the result is too large for its type", at); }
-void mos_stop_zero(mos_at at) { mos_stop_text("int.divide_by_zero", "division by 0", at); }
+void mos_stop_zero(mos_at at) { mos_stop_text("int.divide_by_zero", "division by zero", at); }
 void mos_stop_shift(mos_at at) { mos_stop_text("int.shift", "a shift by a negative amount, or by more bits than there are", at); }
 void mos_stop_deep(mos_at at) { mos_stop_text("program.too_deep", "too many calls inside each other", at); }
 

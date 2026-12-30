@@ -42,10 +42,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if mentions(&t.out, "f") {
             start.push_str("  mos_frame *f = &i->frame;\n");
         }
-        if !mentions(&t.out, "now") {
-            start.push_str("  MOS_UNUSED(now);\n");
+        // Variables of the program may have this name too.
+        if !t.out.contains("*)into = ") {
+            start.push_str("  MOS_UNUSED(into);\n");
         }
-        let head = format!("static void {name}(mos_inst *i, void *now)");
+        let head = format!("static void {name}(mos_inst *i, void *into)");
         self.add(&head, &start, t);
         name
     }
@@ -143,7 +144,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let value = t.value(&Site::new(views, plan, 0), &watch.value, "value");
         let c_type = t.ty(value.ty);
         t.line(&format!("{c_type}found = {};", value.text));
-        t.line(&format!("if (now) *({c_type}*)now = found;"));
+        t.line(&format!("if (into) *({c_type}*)into = found;"));
         if let Some(drop) = views.cx.drop(&mut t.needs, value.ty, "found") {
             t.line(&format!("else {drop};"));
         }

@@ -459,10 +459,10 @@ void mos_handles(void) {
 }
 const char *mos_begun(void) { return begun; }
 
-bool mos_has_value(mos_inst *i, mos_look_up *code, void *now) {
+bool mos_has_value(mos_inst *i, mos_look_up *code, void *into) {
   volatile bool has = false;
   MOS_ATTEMPT_BEGIN
-  code(i, now);
+  code(i, into);
   has = true;
   MOS_ATTEMPT_END
   return has;
