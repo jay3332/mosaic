@@ -99,20 +99,19 @@ fn what_a_provided_value_keeps_goes() {
         "functions of consumers in the one that provides",
         &with(
             r#"
-struct Host { enter: (() -> string) -> void }
-context host: Host = Host(enter: _ => {})
+context enter: (() -> string) -> void = _ => {}
 component Inner {
   property count: int
   property children: View
   state entries: List<() -> string> = []
-  provide host = Host(enter: entry => entries.push(entry)) {
+  provide enter = entry => entries.push(entry) {
     Slot { Entry(act: () => count + 1); children }
   }
 }
 component Entry {
   property act: () -> int
-  consume host
-  Text("${act()}", on appear => host.enter(() => "${act()}"))
+  consume enter
+  Text("${act()}", on appear => enter(() => "${act()}"))
 }
 "#,
         ),
