@@ -346,11 +346,11 @@ component Here {
 | | |
 | --- | --- |
 | `await location.now(precision = .rough) -> Result<Place, LocationError>` | Once. A place from the last 10 seconds counts. It asks the person if nobody has yet, and gives up 30 seconds after they have said yes |
-| `await location.follow(precision = .rough, moved) -> LocationError` | Calls `moved` with the place and with each new one, as long as it waits, so it ends with its component. That it ends by itself means that nothing more comes |
+| `await location.follow(precision = .rough, moved) -> LocationError` | Calls `moved` with the place and with each new one, as long as it waits, so it ends with its component. That it ends by itself means that nothing more comes. `follow` is for a value that changes, and `listen`, as in [`gamepad`](gamepad.md), for events |
 | `Place` | `latitude` and `longitude` in degrees (WGS 84), `accuracy` in meters, and `at`, the moment when it was measured |
 | `Precision` | `.rough` for the weather or the next shop, about 1 to 5 km, and `.exact` for a map. It says what is enough: the system can give more or less, and the person can have allowed only a rough place |
 | `LocationError` | `.refused`: the person or the system has said no. `.unsupported`: there is nothing here that knows. `.unavailable`: nothing was found, such as indoors, or it is switched off. Each has a `message` |
-| `TestLocation()` in tests | `move(latitude, longitude, accuracy: 10)`, `fail(.refused)`, and `is_followed`, whether the program wants to know now |
+| `TestLocation()` in tests | `move(latitude, longitude, accuracy: 10)`, `fail(.refused)`, and `is_wanted`, whether the program wants to know now |
 
 **Only while somebody looks.** While no window of the program can be seen, nothing is measured, and `follow` goes on waiting. Any window counts, not only the one with the component. Nothing goes on in the background, and there is no way to ask for that. When the last call ends, the device stops measuring.
 

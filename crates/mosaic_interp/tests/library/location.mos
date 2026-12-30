@@ -45,13 +45,13 @@ component Switch {
 test "a place is asked for when somebody wants it" {
   let device = TestLocation()
   let view = render Once() with { location: device }
-  expect !device.is_followed
+  expect !device.is_wanted
   view.find(.button, "Where").click()
   expect view.text.contains("asked")
-  expect device.is_followed
+  expect device.is_wanted
   device.move(59.33, 18.07)
   expect view.text.contains("59.33 18.07 10")
-  expect !device.is_followed
+  expect !device.is_wanted
 }
 
 test "a place that was just measured counts" {
@@ -76,7 +76,7 @@ test "somebody says no" {
 test "each new place is told while the component is there" {
   let device = TestLocation()
   let view = render Switch() with { location: device }
-  expect device.is_followed
+  expect device.is_wanted
   device.move(1.0, 1.0)
   device.move(2.0, 2.0)
   expect view.text.contains("2")
@@ -86,7 +86,7 @@ test "each new place is told while the component is there" {
   device.move(3.0, 3.0)
   expect view.text.contains("3")
   view.find(.button, "Switch").click()
-  expect !device.is_followed
+  expect !device.is_wanted
 }
 
 test "following ends when it isn't found at all" {
@@ -94,5 +94,5 @@ test "following ends when it isn't found at all" {
   let view = render Always() with { location: device }
   device.fail(.unavailable)
   expect view.text.contains("wasn't found")
-  expect !device.is_followed
+  expect !device.is_wanted
 }

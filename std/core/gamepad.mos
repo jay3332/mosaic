@@ -33,7 +33,7 @@ export enum PadButton {
   /// The buttons at the back, above the triggers.
   case left_shoulder
   case right_shoulder
-  /// A trigger counts as pressed from the half on. `Reading.left_trigger` says how far it is pulled.
+  /// A trigger counts as pressed from the half on. `PadReading.left_trigger` says how far it is pulled.
   case left_trigger
   case right_trigger
   /// The small button to the left of the middle: *View*, *Create* or *−*.
@@ -146,14 +146,14 @@ func arrow(button: PadButton) -> string = match button {
 }
 
 /// A button that somebody has pressed.
-export struct Press {
+export struct PadPress {
   /// The number of the gamepad.
   pad: int
   button: PadButton
 }
 
 /// How a gamepad is held at one moment: `gamepad.read()`.
-export struct Reading {
+export struct PadReading {
   /// Where a stick points, as on the screen: `x` to the right and `y` down. It is never longer than 1, and exactly 0 while nobody touches the stick.
   left: float2 = float2.zero
   right: float2 = float2.zero
@@ -182,13 +182,13 @@ export service gamepad {
   /// furthest, and every button that is down on any. Nothing is held if it isn't there.
   ///
   /// Views don't follow it, because a stick moves some hundred times in a second. A `state` that a loop with `clock.frame()` sets does that.
-  func read(pad: int? = none) -> Reading {
-    var all = Reading()
+  func read(pad: int? = none) -> PadReading {
+    var all = PadReading()
     if !window.active { return all }
     for each in pads {
       if pad != none && pad != each.number { continue }
       let one = reading(axes_of(each.number))
-      all = Reading(
+      all = PadReading(
         left: longer(all.left, one.left),
         right: longer(all.right, one.right),
         left_trigger: max(all.left_trigger, one.left_trigger),
@@ -203,14 +203,15 @@ export service gamepad {
   /// ```
   /// mount { await gamepad.listen(press => { if press.button == .north { search() } }) }
   /// ```
-  async func listen(press: (Press) -> void) {
+  /// It is called `listen` because presses are events. What tells of a value that changes is called `follow`, as `location.follow`.
+  async func listen(press: (PadPress) -> void) {
     var at = total
     while true {
       await more(at)
       while at < total {
         let event = event_at(at)
         at += 1
-        if event.is_down && event.button < buttons.count { press(Press(event.pad, buttons[event.button])) }
+        if event.is_down && event.button < buttons.count { press(PadPress(event.pad, buttons[event.button])) }
       }
     }
   }
@@ -541,7 +542,7 @@ func has(held: int, button: int) -> bool = held & (1 << button) != 0
 func longer(a: float2, b: float2) -> float2 = if b.length > a.length { b } else { a }
 
 /// A gamepad without the small movements that its sticks make by themselves.
-func reading(axes: PadAxes) -> Reading = Reading(
+func reading(axes: PadAxes) -> PadReading = PadReading(
   left: steady(axes.left_x, axes.left_y),
   right: steady(axes.right_x, axes.right_y),
   left_trigger: ((axes.left_trigger - 0.05) / 0.9).clamp(0, 1),

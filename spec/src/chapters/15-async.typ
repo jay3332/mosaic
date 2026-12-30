@@ -707,15 +707,15 @@ The service `gamepad` of the module `std.gamepad` has the gamepads that are conn
   table.header[Member][What it does],
   [`pads`], [A `List<Pad>` in the order of their numbers. A `Pad` has a `number`, a `name`, a `kind` (`xbox`, `playstation`, `nintendo` or `other`) and `can_rumble`. A new gamepad gets the lowest number from 1 on that none has],
   [`problem`], [`none`, `.unsupported` if this platform has no gamepads, or `.refused` if one is connected that the program may not read],
-  [`read(pad)`], [A `Reading` of how the gamepad with this number is held now. Without a number, a button is down if it is down on any, and a stick is the one that is moved furthest. Nothing depends on it, so nothing runs again when a stick moves (#sec("execution-cells"))],
-  [`listen(press)`], [Calls `press` with a `Press` for each button that goes down while the call waits. It never returns],
+  [`read(pad)`], [A `PadReading` of how the gamepad with this number is held now. Without a number, a button is down if it is down on any, and a stick is the one that is moved furthest. Nothing depends on it, so nothing runs again when a stick moves (#sec("execution-cells"))],
+  [`listen(press)`], [Calls `press` with a `PadPress` for each button that goes down while the call waits. It never returns],
   [`as_keys()`], [Makes keys of what is pressed while the call waits, as described below. It never returns],
   [`rumble(pad, strong, weak, time)`], [Shakes a gamepad whose `can_rumble` is `true`, or all of them. Otherwise it does nothing],
 )
 
 - A `PadButton` is a place: `south`, `east`, `west` and `north` are the four buttons on the right, whatever is written on them. `pad.sign(button)` is what the maker prints there.
-- In a `Reading`, `left` and `right` are vectors with a length of at most 1, whose `y` points down. For a stick at $v$ with $l = |v|$, the result is 0 if $l <= 0.15$, and otherwise $v / l times min((l - 0.15) / 0.8, 1)$. A trigger at $t$ gives $(t - 0.05) / 0.9$, limited to 0 to 1, and counts as a button that is down from $t = 0.5$ on.
-- While no window of the program has the keyboard, `read` gives a `Reading` in which nothing is held, no press is told, and what was held is let go.
+- In a `PadReading`, `left` and `right` are vectors with a length of at most 1, whose `y` points down. For a stick at $v$ with $l = |v|$, the result is 0 if $l <= 0.15$, and otherwise $v / l times min((l - 0.15) / 0.8, 1)$. A trigger at $t$ gives $(t - 0.05) / 0.9$, limited to 0 to 1, and counts as a button that is down from $t = 0.5$ on.
+- While no window of the program has the keyboard, `read` gives a `PadReading` in which nothing is held, no press is told, and what was held is let go.
 - While no component uses the service, the program doesn't look for gamepads.
 
 `as_keys` presses keys in the window that has the keyboard. `south` is Enter and `east` is Escape. The cross and the left stick are the arrow keys. The stick counts from 0.5 on and until it is below 0.4, in the direction in which it points furthest. An arrow that stays held is repeated after 400 ms, and then every 100 ms. If several calls wait, only the last one does this.
@@ -743,7 +743,7 @@ All three are `async`, may wait until the user has answered the system, and are 
 - `.refused`: the user or the system doesn't allow it.
 - `.failed(message)`: anything else. The `message` doesn't contain the secret.
 
-An implementation shows `•••` in place of a text that was given to `set`, or that `get` has given: in what `print` writes, in the message of a program that stops, and in what its tools tell about the program. It looks for the text itself, also inside of another one, in quotes, in JSON and in an address. A text with four to seven characters is only hidden where no letter or digit is next to it, and one with fewer only where it is a value by itself. What the program computes from it isn't hidden, and neither is what it writes into a file, `storage` or a request.
+An implementation shows `•••` in place of a text that was given to `set`, or that `get` has given: in what `print` writes, in the message of a program that stops, and in what its tools tell about the program. It looks for the text itself, also inside of another one, in quotes, in JSON and in an address. A text with four to seven characters is only hidden where no letter or digit is next to it, and one with fewer only where it is a value by itself. What the program computes from it isn't hidden, and neither is what it writes into a file, `storage` or a request. In a web page, which never keeps a secret, a text that was given to `set` is one like any other.
 
 In a test, `secrets` is empty at first and works. `TestSecrets` of `std.test` is one that can fail (#sec("tests-running")).
 
@@ -777,7 +777,7 @@ The errors are `LocationError`s:
   [`unavailable`], [No place was found, or the person has switched it off for the whole device],
 )
 
-In a test, `TestLocation()` of `std.test` is the device. `move(latitude, longitude, accuracy)` says where it is, and `fail(why)` gives an error until the next `move`. `is_followed` is whether the program waits for a place. After these functions the program runs until it is idle.
+In a test, `TestLocation()` of `std.test` is the device. `move(latitude, longitude, accuracy)` says where it is, and `fail(why)` gives an error until the next `move`. `is_wanted` is whether the program waits for a place. After these functions the program runs until it is idle.
 
 #example[
 ```mosaic

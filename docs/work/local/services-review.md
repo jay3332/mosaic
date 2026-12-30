@@ -1,7 +1,7 @@
 # Review of the native side of `local/services`
 
 Status: ready
-Updated: 2026-12-30 05:11 UTC
+Updated: 2026-12-30 05:16 UTC
 Paths: `crates/mosaic_c`, `crates/mosaic_rt`, `crates/mosaic_shell`, `crates/mosaic_speech`, `crates/mosaic_gamepad`, `crates/mosaic_secrets`, `crates/mosaic_bundle`
 
 ## Done
@@ -48,12 +48,10 @@ Repaired:
 - `asked.mos` showed `Tea` twice, so two of its tests found two buttons.
 - `TestSpeech(problem:)` is `TestSpeech(fails:)`, as for `TestStorage` and `TestSecrets`.
 - `mosaic docs` finds `gamepad` and `secrets` by the words of others.
+- A page doesn't hide what was given to `secrets.set`, because it never keeps one. The specification, the guide and the library say so now.
+- Pages with `wheel` had grown by what only gestures need. That has a part of its own, `WHEEL`, and without it `onWheel` has the text that it had before. That was compared as text, without the spaces, and not measured.
+- `TestLocation.is_followed` is `is_wanted`, because it is also true while `now()` waits.
+- `Press` and `Reading` of `std.gamepad` are `PadPress` and `PadReading`. `Tap`, `Place` and `Precision` stay.
+- `location.follow` is for a value that changes, and `gamepad.listen` for events. Both say so.
 
-Questions:
-
-1. **`print` in a page shows what was given to `secrets.set`.** The interpreter and native programs show `•••`, and the specification says so for every implementation. A page never keeps a secret, but the program still has the text. Either pages hide it too, only in programs with `secrets`, or the specification makes an exception for them. I would write the exception.
-2. **Pages with `wheel` have grown a little**, also without a gesture, because `onWheel` now asks which phase of a gesture listens. It belongs to `input-gaps`, not to a service. A part for `wheel` in gestures would take it out again. Not measured.
-3. **`TestLocation.is_followed` is also true while `now()` waits.** `is_wanted` would say what it is.
-4. **`location.follow(…, moved)` and `gamepad.listen(press)`** are the same thing with two names. The difference can stay if `follow` is for a value and `listen` for events, but then it should be written down.
-5. **`Tap`, `Press`, `Reading`, `Place`, `Precision`** are general names. They must be imported, so they can't collide by themselves, but `Tap` and `Press` look like gestures. `PadPress` and `PadReading` would fit `PadButton` and `PadKind`.
-6. **`notifications.ask` was the question for permission once.** Without arguments there is a message with a fix. Nothing is needed if that stays.
+`notifications.ask` stays. No question of this section is open.

@@ -91,6 +91,8 @@ export service location {
   /// mount { problem = await location.follow(.exact, new => place = new) }
   /// ```
   /// That it ends by itself means that nothing more comes, and it says why.
+  ///
+  /// It is called `follow` because the place is a value that changes. What tells of events is called `listen`, as `gamepad.listen`.
   async func follow(precision: Precision = .rough, moved: (Place) -> void) -> LocationError {
     let is_exact = precision == .exact
     if let problem = await ask(is_exact) { return problem }
@@ -167,7 +169,7 @@ export service TestLocation for location {
   /// Where the device is, once it has moved.
   state place: Place? = none
   /// Whether the program wants to know now where the device is.
-  computed is_followed: bool = waiting > 0
+  computed is_wanted: bool = waiting > 0
   private state waiting = 0
   private state problem: LocationError? = none
 

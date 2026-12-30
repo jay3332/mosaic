@@ -135,7 +135,8 @@ const USES: &[Use] = {
         },
         Use {
             name: "wheels and drops",
-            functions: &["onWheel", "onDrop"],
+            parts: &[WHEEL],
+            functions: &["onWheel", "onPhaseWheel", "onDrop"],
             ..NO_USE
         },
         Use {
