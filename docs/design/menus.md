@@ -1,6 +1,6 @@
 # The menu bar, and settings
 
-Status: steps 1 and 2 are built, 30 December 2026: see [the report](../work/local/menus.md). Asked for by the owner. It needs `Command`, whose keys views hear.
+Status: steps 1 to 3 are built, 30 December 2026: see [the report](../work/local/menus.md), and step 4 too: see [its report](../work/local/settings-window.md). Asked for by the owner. It needs `Command`, whose keys views hear.
 
 ## What was there before
 
@@ -28,7 +28,7 @@ component Main {
 | --- | --- |
 | macOS, in a window | Nothing in the window. The menus stand in the bar of the system between those of the program and *Window*, while the window has the keyboard. `settings` is in the program's own menu below *About* |
 | Windows, Linux, pages | A row of `Menu` buttons where `MenuBar` is, with the arrow keys, Alt and roles that menu bars have there. `settings` is the last item of the first menu |
-| Phones | Nothing. All that is in a menu has to be reachable in another way, too. On an iPad with a keyboard, the system shows the same menus |
+| Phones | The row, because nothing else is there without a keyboard. On an iPad with one, the system shows the same menus besides: while Command is held, and on newer ones in a bar at the top. A menu whose title the system has too, such as *Edit*, comes first in that one |
 | Terminals | The row |
 
 Whoever wants the menus on macOS only, because there are buttons for everything, writes `if system.platform() == "macos" { MenuBar(…) }`.
@@ -76,12 +76,12 @@ component App {
 ```mosaic
 test "the settings have a window" {
   let view = render App()
-  view.press("ctrl+,")
+  view.shortcut(",")
   expect view.has(.dialog, "Settings")
 }
 ```
 
-**How it is made.** The checker makes a component of the content of each window, as before. Beside the content of the first one, and beside what a test renders, it puts one `Cover` of the library for each other window. That is a `Layer` with an `if`, so it costs nothing until it is needed. An intrinsic function says whether the system has opened a window; if not, the library notes the window as covering. `Cover` provides the service `window` anew for its content, which is how `close` and `closing` know what they are about. So the runtimes for pages, phones and terminals need nothing new.
+**How it is made.** The checker makes a component of the content of each window, as before. Beside the content of the first one, and beside what a test renders, it puts one `WindowCover` of the library for each other window. That is an `if` with a `Layer` in it, so it costs nothing until it is needed. An intrinsic function says whether the system has opened a window; if not, the library notes the window as covering. `WindowCover` provides the service `window` anew for its content, which is how `close` and `closing` know what they are about. So the runtimes for pages, phones and terminals need nothing new.
 
 ## Steps
 
@@ -89,8 +89,8 @@ test "the settings have a window" {
 | --- | --- | --- |
 | 1 | `MenuBar` and `BarMenu` in `std/ui` as a row, for all systems | `std` |
 | 2 | The bar of macOS: `await window.menu_choice(menus)` gives the number of what was chosen. The menus are one text, so the C interface has one new function and no new types | `std`, `mosaic_shell`, `mosaic_rt`, `mosaic_preview`, tests with a stand-in |
-| 3 | *Edit* of the system (built: all programs have it, and one with a menu "Edit" gets it at the beginning of that), and `UIMenuBuilder` on an iPad | `mosaic_shell` |
-| 4 | [Windows that open later](#windows-that-open-later) | chapters 15 and 20, `mosaic_check`, `std`, the desktop parts of `mosaic_interp`, `mosaic_rt` and `mosaic_shell` |
+| 3 | *Edit* of the system (built: all programs have it, and one with a menu "Edit" gets it at the beginning of that), and `UIMenuBuilder` on an iPad (built) | `mosaic_shell` |
+| 4 | [Windows that open later](#windows-that-open-later) (built) | chapters 15 and 20, `mosaic_check`, `std`, the desktop parts of `mosaic_interp`, `mosaic_preview` and `mosaic_rt` |
 
 ## Considered and rejected
 

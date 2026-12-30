@@ -403,7 +403,7 @@ pub extern "C" fn mos_window_keep_awake(op: *mut Op, inside: Number) {
 /// `menus` is a string of the program.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_window_menu_choice(op: *mut Op, menus: TextRef, inside: Number) {
-    #[cfg(all(feature = "desktop", target_os = "macos"))]
+    #[cfg(all(feature = "desktop", any(target_os = "macos", target_os = "ios")))]
     if crate::front::has_own_window() {
         crate::front::desktop::may_have_menus();
         // SAFETY: the caller promises it.

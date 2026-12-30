@@ -501,9 +501,12 @@ impl Window {
     #[cfg(feature = "accessibility")]
     fn create_adapter(&self, wake: Arc<Wake>) {
         let view: *const View = &*self.view;
-        let activation = Activation {
-            window: self.id,
-            status: self.accessible.clone(),
+        let activation = FirstTree {
+            activation: Activation {
+                window: self.id,
+                status: self.accessible.clone(),
+            },
+            text: self.text.clone(),
         };
         let actions = Actions {
             window: self.id,
@@ -544,6 +547,13 @@ impl Window {
         }
     }
 
+    /// The system has taken the first tree by itself, without `update_accessibility`.
+    #[cfg(feature = "accessibility")]
+    pub(super) fn set_first_item(&self, item: accesskit::NodeId) {
+        self.item.set(Some(item));
+        self.tell_who_types();
+    }
+
     /// Says to assistive technology which item the keyboard writes into. Without that, the system takes no field for the one that has the keys.
     #[cfg(feature = "accessibility")]
     pub(super) fn tell_who_types(&self) {
@@ -576,6 +586,22 @@ impl Window {
         if let Some(events) = events {
             events.raise();
         }
+    }
+}
+
+/// Gives the system the first tree when it asks, and says which item in it gets the keys. If the program changes nothing after that, nobody else would say it.
+#[cfg(feature = "accessibility")]
+struct FirstTree {
+    activation: Activation,
+    text: Retained<TextView>,
+}
+
+#[cfg(feature = "accessibility")]
+impl accesskit::ActivationHandler for FirstTree {
+    fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        let tree = self.activation.request_initial_tree()?;
+        self.text.set_first_item(tree.focus);
+        Some(tree)
     }
 }
 

@@ -740,7 +740,9 @@ fn makes_programs_and_libraries_with_scenes() {
     // A program shows the one component that is exported.
     let ball = BALL.replace("export ", "");
     let folder = Folder::new(&[("ball.mos", &format!("{ball}{SHOWN}"))]);
-    for how in [&["-o", "ball"][..], &["--lib", "-o", "lib"]] {
+    // Without a target it would be built for pages too, which can't show it.
+    let here = std::env::consts::OS;
+    for how in [&["-t", here, "-o", "ball"][..], &["--lib", "-o", "lib"]] {
         let ran = folder.run(&[&["build", "ball.mos"], how].concat());
         assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     }

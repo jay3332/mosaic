@@ -932,7 +932,9 @@ fn the_program_ends_from_its_menu() {
 #[test]
 fn the_menu_for_editing_does_what_its_keys_do() {
     let _alone = alone();
-    let Some(mut probe) = used(&[]) else { return };
+    let Some(mut probe) = used(&[("PROBE_TOLD", "1")]) else {
+        return;
+    };
     let pid = probe.child.id();
     let choose = |item: &str| {
         let bar = format!("menu bar 1 of (first process whose unix id is {pid})");
@@ -946,6 +948,18 @@ fn the_menu_for_editing_does_what_its_keys_do() {
         let line = probe.wait_for(&["Key(", "pressed: true", &base]);
         assert!(line.contains("shortcut: true"), "{line}");
     }
+    // Those of the program besides, whose keys it hears itself.
+    probe.tell("menus");
+    let choose = |item: &str, menu: &str| {
+        let bar = format!("menu bar 1 of (first process whose unix id is {pid})");
+        mac::script(&format!(
+            r#"tell application "System Events" to click menu item "{item}" of menu "{menu}" of menu bar item "{menu}" of {bar}"#
+        ))
+    };
+    choose("New note", "File");
+    probe.wait_for(&["notice Menu(0)"]);
+    choose("Sort", "Notes");
+    probe.wait_for(&["notice Menu(2)"]);
     // The keys themselves are heard once, by the program and not by the menu.
     mac::with(COMMAND, code('c'));
     probe.wait_for(&["Key(", "pressed: true", "base: \"c\""]);
