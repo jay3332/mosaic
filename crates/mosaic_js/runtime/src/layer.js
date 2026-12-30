@@ -3,7 +3,7 @@
 import { now, turn, undo } from './tree.js';
 import { spot, choose } from './block.js';
 import { waits } from './task.js';
-import { nearest, isHere, isMirrored, on, press } from './event.js';
+import { nearest, isHere, isMirrored, noteMouse, on, press } from './event.js';
 import { setFocused, stopsIn } from './focus.js';
 import { play } from './motion.js';
 import { sizeOf } from './scroll.js';
@@ -237,6 +237,7 @@ export const hintNear = (up, at, make) => {
 };
 /** For `pointerover`, `pointerout`, `focusin`, `focusout` and `pointerdown` on the document. */
 export const onHint = e => {
+  if (e.type === 'pointerover') noteMouse(e);
   const inside = e.type === 'pointerover' && e.pointerType !== 'touch' || e.type === 'focusin' && e.target.matches(':focus-visible'),
     node = inside ? nearest(e.target, n => n._hint) : e.type === 'pointerout' && e.relatedTarget ? hints._on : null;
   if (node === hints._on) return;

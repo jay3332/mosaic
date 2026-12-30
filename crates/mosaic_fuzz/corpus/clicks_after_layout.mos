@@ -1,0 +1,20 @@
+// Chapter 13, "Hovering" and "Presses": after the first press the upper view reaches down to the mouse, and as soon as it is hovered it is higher for good. So the
+// lower one has moved by more than 10px, and the next press on it isn't near enough to count together with the first.
+component App {
+  state came = false
+  state high = false
+  Column {
+    Box(width: 100px, height: if high { 120px } else if came { 62px } else { 40px }, on hover(inside) { if inside { high = true } })
+    Box(id: "last", width: 100px, height: if came { 10px } else { 40px }, on pointer_down(p) => print("down ${p.clicks}"), on pointer_up(_) => came = true)
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.by_id("last").click()
+  view.by_id("last").click()
+}
+
+// prints "down 1"
+// prints "down 1"
+// ends
