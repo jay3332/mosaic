@@ -13,12 +13,37 @@ pub fn text_step(scale: f32) -> u8 {
     nearest.unwrap_or(0) as u8
 }
 
-/// A length in a step, in halves of a px. In the first one, each stays as it is.
+/// A length of a control in a step, in halves of a px. In the first one, each stays as it is.
 pub fn sized(length: f64, step: u8) -> f64 {
     match TEXT_SIZES.get(usize::from(step)) {
         None | Some(1.0) => length,
-        Some(scale) => ((length * scale * 2.0 + 0.5) as i64) as f64 / 2.0,
+        Some(scale) => in_halves(length * scale),
     }
+}
+
+/// Up to this size, in px, a font is for text to read, and grows as much as the person wants.
+const TO_READ: f64 = 16.0;
+
+/// How much larger a font of this size gets, with its lines, where text to read gets `scale` times as large. What is above [`TO_READ`] counts by half,
+/// because titles can be read already, and at twice their size a phone has no room for a long word. Phones do the same. No font gets smaller than
+/// it was, and one that is larger than another one stays so, or gets as large.
+pub fn font_scale(size: f64, scale: f64) -> f64 {
+    if scale <= 1.0 || size <= TO_READ || size.is_nan() {
+        return scale;
+    }
+    (TO_READ * scale + (size - TO_READ) / 2.0).max(size) / size
+}
+
+/// The size or the lines of a font in a step, in halves of a px, where `size` is its usual size.
+pub fn font_sized(length: f64, size: f64, step: u8) -> f64 {
+    match TEXT_SIZES.get(usize::from(step)) {
+        None | Some(1.0) => length,
+        Some(scale) => in_halves(length * font_scale(size, *scale)),
+    }
+}
+
+fn in_halves(length: f64) -> f64 {
+    ((length * 2.0 + 0.5) as i64) as f64 / 2.0
 }
 
 /// Whether the system of a target tells programs a size of text. Browsers make everything larger by themselves, a terminal has one size, and macOS and
@@ -55,6 +80,19 @@ mod tests {
         );
         assert_eq!(sized(15.0, 1), 17.5);
         assert_eq!(sized(0.3, 0), 0.3);
+        // Text to read is twice as large, and titles are a bit larger.
+        let fonts = [(12.0, 16.0), (16.0, 24.0), (20.0, 28.0), (28.0, 34.0)];
+        let twice =
+            fonts.map(|(size, line)| (font_sized(size, size, 5), font_sized(line, size, 5)));
+        assert_eq!(
+            twice,
+            [(24.0, 32.0), (32.0, 48.0), (34.0, 47.5), (38.0, 46.0)]
+        );
+        assert_eq!(
+            [1, 3, 5].map(|step| font_sized(52.0, 52.0, step)),
+            [52.0; 3]
+        );
+        assert_eq!(font_sized(28.3, 28.3, 0), 28.3);
         assert!(follows_text("font.body") && follows_text("control.height"));
         assert!(!follows_text("space.md") && !follows_text("look.font"));
     }

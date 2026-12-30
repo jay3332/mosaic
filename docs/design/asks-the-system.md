@@ -40,7 +40,7 @@ Both are cells like `dark`, so all code may read them, and what depends on them 
 **Two new settings of an `app`** use them: `accent` and `text_scale`. Unlike the others they may read `system`, and nothing else that isn't constant.
 
 - `accent` takes the place of `color.accent` in all themes of the program, and `color.on_accent`, `accent_soft` and what else is made from it follow. A color that can't be read on the background of the theme is made lighter or darker until it can.
-- `text_scale` multiplies `font.*` and the sizes of controls. It is kept between 1 and 2: a proof about texts that fit takes any value in this range, so what is proved holds for everybody.
+- `text_scale` multiplies `font.*` and the sizes of controls, [and titles less](#titles-grow-less). It is kept between 1 and 2: a proof about texts that fit takes any value in this range, so what is proved holds for everybody.
 
 **By itself.** Every program follows the size of text, as all programs on a phone are expected to. For a time it was a line in each `app`, `text_scale = system.text_scale`, which `mosaic new` wrote. Then a program without it stayed small for the people who need large text, and its author didn't hear of it.
 
@@ -56,6 +56,22 @@ Both are cells like `dark`, so all code may read them, and what depends on them 
 - It takes exactly `1` or `system.text_scale`. A program can't read `system.text_scale` anywhere else yet, and can't calculate with it here, since nobody has asked for more.
 - There are six steps, 1, 1.15, 1.3, 1.5, 1.75 and 2, and a program takes the nearest one. A native program has the values of its themes worked out once for each, so that nothing is calculated while it runs and other tokens that are made from fonts follow. `mosaic prove` tries each step, which is all that there is.
 - iPhones and iPads, Android and the desktops give their size. macOS has none for all programs, terminals and chips neither.
+
+### Titles grow less
+
+Text to read, up to 16px, gets twice as large at the largest step. Of a larger font, what is above 16px counts by half: `max(size, 16px * step + (size - 16px) / 2)`. Its lines grow by the same part. Controls have small text in them, and grow with it.
+
+| `size` | At 1.3 | At 2 | Android at 2 |
+| --- | --- | --- | --- |
+| 14px, 16px | 18px, 21px | 28px, 32px | 26, 28 |
+| 20px, `font.heading` | 23px | 34px | 34 |
+| 28px, `font.title` | 28px | 38px | 37 |
+| 52px, `font.display` | 52px | 52px | 58 |
+
+- **Why**: when everything was twice as large, a single long word had no room on a phone. In a window of 360px, "Notifications" broke in the middle as the title of a `Page`, "Recommendations" as that of a `Section`, and "€1,234,567" in a `Stat`. They fit now. Words of about 18 letters, such as "Benachrichtigungen", still break. A `Heading` can't choose a smaller font by itself: it can be as wide as its words, so it doesn't know how much room there is.
+- **Android does the same** since version 14, with [a table for each size](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/res/FontScaleConverterFactory.java). Titles can be read already.
+- **What a larger font is stays so.** No font gets smaller than it was, nor smaller than one that was smaller.
+- `mosaic render --text-scale` and `mosaic audit` follow the same rule. WCAG 1.4.4 asks for text that can be made twice as large. For titles that isn't so any more, and Android has decided the same.
 
 ## Sleep, and the end
 
@@ -504,3 +520,4 @@ Each step needs a number of `MOS_INTERFACE` for native programs, except for the 
 ## Questions
 
 1. Is it right that every program follows the size of text by itself, and `text_scale = 1` turns that off? I propose it because people expect it of all programs on a phone. It means that a program with heights in pixels can cut its texts for them until somebody has looked at it with `mosaic render --text-scale 2`.
+   And is it right that [titles grow less](#titles-grow-less)? I propose it because phones do it, and because long words break in the middle otherwise. The other way is to make them twice as large, too, as WCAG 1.4.4 says, and to let words break.

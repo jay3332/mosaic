@@ -3,7 +3,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-use mosaic_abi::{PropId, follows_text, sized};
+use mosaic_abi::{PropId, follows_text, font_sized, sized};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::stacks::{PileId, Window};
 use mosaic_ir::{CompId, Program, TokenId, Ty, TyId};
@@ -449,10 +449,17 @@ fn make_larger(program: &Program, ty: TyId, value: &mut Value, step: u8) {
             let Ty::Struct(id, _) = program.types.get(ty) else {
                 return;
             };
+            let fields = &program.structs[*id].fields;
+            let size = fields.iter().position(|field| field.name == "size");
+            let Some(Value::Float(size)) = size.map(|at| parts[at].clone()) else {
+                return;
+            };
             let mut new = parts.to_vec();
-            for (field, part) in program.structs[*id].fields.iter().zip(&mut new) {
-                if matches!(field.name.as_str(), "size" | "line") {
-                    make_larger(program, field.ty, part, step);
+            for (field, part) in fields.iter().zip(&mut new) {
+                if matches!(field.name.as_str(), "size" | "line")
+                    && let Value::Float(length) = part
+                {
+                    *length = font_sized(*length, size, step);
                 }
             }
             *value = Value::Struct(new.into());
