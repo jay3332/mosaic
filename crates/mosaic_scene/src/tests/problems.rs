@@ -806,6 +806,9 @@ fn what_stands_out_and_lies_on_something() {
     let (over, wrong) = on(vec![low(), text("Below")]).expect("a text is there");
     assert_eq!(over, "Below");
     assert!(wrong.ends_with(" and lies on Text \"Below\"."), "{wrong}");
+    // It is said once, and the text below does nothing wrong.
+    let mut both = plain([low(), text("Below")]);
+    expect("once", &mut both, &[(Kind::Outside, "One of many")]);
     let button = || block(100.0, 40.0, LIGHT.soft).on(EventId::Click);
     let (over, _) = on(vec![low(), button().called("Add")]).expect("a button is there");
     assert_eq!(over, "Add");

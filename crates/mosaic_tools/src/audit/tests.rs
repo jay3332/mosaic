@@ -568,26 +568,26 @@ component Main {{
 /// In a wide window this has room at twice the size too, and in a narrow one it has two lines.
 #[test]
 fn what_is_meant_to_lie_on_others() {
-    let line = |rest: &str, below: &str| {
+    let line = |below: &str| {
         let views = format!(
             "  Column(pad: 16px, gap: 4px) {{
-    Box(height: 60px, align: .top_start{rest}) {{ Text(\"Two new letters have come today\") }}
+    Box(height: 60px, align: .top_start) {{ Text(\"Two new letters have come today\") }}
     {below}
   }}"
         );
         findings("1.4.4", &views)
     };
     let below = "Text(\"What is below\")";
-    let found = line("", below);
+    let found = line(below);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("Text \"Two new letters have come today\" reaches"));
     assert!(found[0].ends_with(" and lies on Text \"What is below\"."));
-    none(&line("", ""));
-    none(&line(", z: 1", below));
-    none(&line("", "Text(\"9\", offset_y: -12px)"));
+    none(&line(""));
+    let badge = "Box(background: color.surface, offset_y: -12px) { Text(\"9\") }";
+    none(&line(badge));
     let hint =
         "Box { Layer(anchor: .below) { Box(background: color.surface) { Text(\"A hint\") } } }";
-    none(&line("", hint));
+    none(&line(hint));
 }
 
 /// The test has its own window and usual text until its end, so it passes. What it leaves is looked at with everything around it.

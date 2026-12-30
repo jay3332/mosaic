@@ -288,19 +288,25 @@ impl Scene {
 /// out of its card.
 fn forget_astray(sight: &Sight<'_>, found: &mut Vec<Found>) {
     let whole = |n: usize| sight.whole_box(n, &sight.own_box(n));
-    let left: Vec<usize> = found
+    let left: Vec<(usize, bool)> = found
         .iter()
         .filter(|found| found.kind == ProblemKind::Outside)
-        .map(|found| found.other.unwrap_or(found.at))
+        .map(|found| (found.other.unwrap_or(found.at), found.over.is_some()))
         .collect();
     found.retain(|found| {
         let follows = matches!(
             found.kind,
             ProblemKind::Contrast | ProblemKind::FocusRing | ProblemKind::Overlap
         );
-        let is_astray = |&around: &usize| {
-            (around + 1..sight.all[around].end).contains(&found.at)
-                && !whole(around).contains(&whole(found.at))
+        let is_out_of = |around: usize, at: usize| {
+            (around + 1..sight.all[around].end).contains(&at) && !whole(around).contains(&whole(at))
+        };
+        // The text below isn't wrong if one from above lies on it, and the other problem says so.
+        let is_astray = |&(around, lies_on): &(usize, bool)| {
+            let below = found
+                .other
+                .filter(|_| lies_on && found.kind == ProblemKind::Overlap);
+            is_out_of(around, found.at) || below.is_some_and(|at| is_out_of(around, at))
         };
         !follows || !left.iter().any(is_astray)
     });
