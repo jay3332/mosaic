@@ -1,7 +1,7 @@
 # The prover: packages at every size of text, and examples for lists
 
 Status: working
-Updated: 2026-12-30 21:36 UTC
+Updated: 2026-12-30 23:25 UTC
 Paths: crates/mosaic_{prove,fuzz,ir,interp}, std/ui
 
 This goes on from [`prove-right`](prove-right.md) as of `627a4541b`, on `local/all-next`.
@@ -49,6 +49,17 @@ With the command of `24e505e68`:
 - The statements in `honest/layouts.mos` and `cases/lists.mos` have the answers that stand beside them, and so have `Watches`, `Photo` and `Asks` in `honest/all.mos`.
 - `Steps`, the component for a test in `lists.mos`, had lost its example with `a49b81919`. It has it again in an app with `text_scale = 1`. Without an app it is asked at six sizes now and unknown, since that takes too long; at the usual size alone it was refuted.
 - In a program without an app, `NumberField` was the only component of the library that stuck out and isn't an exception in `tests/library.rs`. `741b7149f` is for that.
+
+The library with `17b856c1d` and `24e505e68`, one after the other on this machine, which was busy, so single times mean little:
+
+| | `17b856c1d` | `24e505e68` |
+| --- | --- | --- |
+| Without an app, 211 components in both | 94 s | 201 s |
+| Without an app and the generic components in 42 examples | 1285 s | 1786 s, 1.39 times as long |
+| Median of these 43 | | 1.23 times as long |
+| Answered in them, each component counted in each program | 541 | 577 |
+
+Of the 501 s more, `ChipField` takes 131, `RowList` 65, `Table` 44, `TileList` 44 and `Select` 43. 36 `RadioGroup`s are answered that weren't. Without an app, three components lost something: `Steps` its example, `Minutes` its proof, which is the `NumberField` in it, and `Disclosure`, which still has its example, but now it isn't known whether there is more.
 
 ## Not confirmed
 
