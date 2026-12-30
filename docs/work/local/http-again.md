@@ -1,6 +1,6 @@
 # Event streams that connect again, and uploads
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 04:00 UTC
 Paths: std/core/services.mos (`subscribe`, `upload`, `Events`, `TestHttp`), `crates/mosaic_rt/src/services/http`, `crates/mosaic_rt/web/mosaic.js`, `crates/mosaic_js/runtime/src/{answers,service}.js`, `crates/mosaic_tools/src/run/system/{http,parts}.rs`, `crates/mosaic_check/src/{lang,body/options}.rs`
 

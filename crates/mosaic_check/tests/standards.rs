@@ -12,13 +12,19 @@ use mosaic_check::package::Loader;
 
 /// Each line with a mistake ends with the number of the criterion and the code.
 const NOTES: &str = r##"
+import std.media.{Media, player}
+
 theme Faint {
   color { line_strong = #e0e0e0 } // 1.4.11 theme.contrast
 }
 
 component Notes {
+  consume player
   state notes: List<string> = []
   state x = 0px
+  mount {
+    player.play(Media.url("https://example.com/rain.mp3")) // 1.4.2 access.unasked_sound
+  }
   Column(width: .fill, height: .fill) { // 1.4.10 layout.overflow
     Text("Notes", color: raw #c8c8c8, background: raw #ffffff) // 1.4.3 access.contrast
     Button(label: "Create", on click => add()) { "Another one" } // 2.5.3 access.other_name

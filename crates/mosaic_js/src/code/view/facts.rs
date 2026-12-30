@@ -127,7 +127,8 @@ impl AsksFocus {
 }
 
 impl Facts {
-    pub fn of(program: &Program, services: &Calls) -> Self {
+    /// Somebody outside of the program gives the properties of the `open` components.
+    pub fn of(program: &Program, services: &Calls, open: &[CompId]) -> Self {
         let mut looks = Looks {
             program,
             has_parts: false,
@@ -187,7 +188,7 @@ impl Facts {
         }
         // Routes are shown with new parameters as long as they are the same, and so is what they give these to.
         let routes = program.app.iter().flat_map(|app| &app.routes);
-        for comp in routes.map(|route| &route.comp) {
+        for comp in routes.map(|route| &route.comp).chain(open) {
             let props = &program.comps[*comp].props;
             next.extend(props.iter().map(|prop| (*comp, prop.cell)));
         }

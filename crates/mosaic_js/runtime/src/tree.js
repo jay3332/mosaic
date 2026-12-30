@@ -12,6 +12,7 @@ import { carrying, checkCarry } from './carry.js';
 import { cancel, letGo, ready, resume } from './task.js';
 import { runWatches, runAsyncs, isLate, startLate } from './watch.js';
 import { sayTitle, titles } from './service.js';
+import { partsFailed } from './part.js';
 
 /** What a flag on the path to an instance means: views have to be updated, watches looked at, inputs of async computeds looked at. */
 export const VIEWS = 1;
@@ -267,6 +268,7 @@ export const turn = (cause, ...args) => {
   now._clock = undefined;                            //?TASKS
   now._timed = false;                                //?TIME
   now._turn++;                                       //?FIRST
+  try {                                              //?GUEST
   const result = cause(...args);
   settle();
   afterLayout();                                     //?AFTER
@@ -276,6 +278,7 @@ export const turn = (cause, ...args) => {
     && !now._along                                   //?ALONG
   ) turn(...now._later.shift());
   return result;
+  } catch (e) { partsFailed(e) }                     //?GUEST
 };
 /** A turn from inside of a `ResizeObserver`: what it shows is painted right after it. */
 export const turnInFrame = (cause, ...args) => {

@@ -114,6 +114,27 @@ Box(focusable: true, ‹on key(k) => k.is(.up), ¦›«on key_up(k) => print(k.t
 Column { Heading("alpha", level: 1); Heading("bravo", level: «‹2¦3›») }
 === access.no_effect warning view
 Button(on click => {}) { Row(‹id¦label›: «"alpha"») { "bravo" } }
+=== access.captions warning
+import std.media.{Media, Video}
+const alpha = Media.url("https://example.com/alpha.mp4")
+component Bravo { «Video(alpha, label: "bravo"‹, captions: none¦›)» }
+=== access.captions warning
+import std.media.{Media, Video}
+const alpha = Media.url("https://example.com/alpha.mp4")
+component Bravo { «Video(alpha, label: "bravo", muted: ‹true¦false›)» }
+=== access.unasked_sound warning
+import std.media.{Media, player}
+const alpha = Media.url("https://example.com/alpha.mp3")
+component Bravo { consume player; mount { ‹player.set_muted(true); ¦›«player.play(alpha)» }; "bravo" }
+app Charlie { window Main { Bravo() } }
+=== media.long warning
+import std.media.{Media, sounds}
+const alpha = Media.url("https://example.com/alpha.mp3").with(length: ‹3s¦40s›)
+component Bravo { consume sounds; Button("bravo", on click => sounds.play(«alpha»)) }
+=== media.format warning
+import std.media.{Media, player}
+component Bravo { consume player; Button("bravo", on click => player.play(Media(«"alpha.‹mp3¦m4a›"»))) }
+app Charlie { targets { linux }; window Main { Bravo() } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.update_time ‹<=¦>=› 10ms } }
 === budget.form
@@ -241,6 +262,12 @@ app Alpha { location_reason = «"‹alpha¦ ›"»; window Main() { "alpha" } }
 === app.files_unasked warning
 component Bravo { consume arrivals; ‹mount { while true { let _ = await arrivals.opened() } }; ¦›"bravo" }
 app Alpha { file_types = «[FileType("Alpha", endings: ["alpha"], mime: "text/alpha")]»; window Main() { Bravo() } }
+=== window.unknown
+component Alpha { consume window; Button("a", on click => window.open(.«bravo‹¦s›»)) }
+app Delta { window Main() { Alpha() }; window Bravo() { "bravo" } }
+=== window.unopened warning
+component Alpha { consume window; Button("a", on click {‹ window.open(.bravo) ¦›}) }
+app Delta { window Main() { Alpha() }; window «Bravo»() { "bravo" } }
 === notification.request
 component Alpha { consume notifications; state a = false; Button("$a", on click => a = await «notifications.‹request¦ask›()») }
 === notification.buttons
@@ -305,7 +332,8 @@ app Alpha { ‹route "/" => Bravo(); ¦›window Main() { «Router()» } }
 === app.window
 app Alpha { window Main(width: ‹900px¦100px›, min_width: «200px») { "alpha" } }
 === app.window
-app Alpha { window Main() { "alpha" }; window ‹Second¦Main›() { "bravo" } }
+component Bravo { consume window; Button("bravo", on click {‹ window.open(.second) ¦›}) }
+app Alpha { window Main() { Bravo() }; window ‹Second¦Main›() { "charlie" } }
 === app.window
 app Alpha { window Main(‹width¦depth›: 900px) { "alpha" } }
 === app.target

@@ -330,6 +330,7 @@ fn smaller(shot: &Shot) -> Shot {
         width: less(shot.width).max(1),
         height: less(shot.height).max(1),
         room: [left, top, less(x + width) - left, less(y + height) - top],
+        scale: shot.scale * share,
     }
 }
 
@@ -357,6 +358,7 @@ mod tests {
             width: 40,
             height: 30,
             room: [0, 0, 40, 30],
+            scale: 1.0,
         };
         let begun = Instant::now();
         let picture = || {
@@ -397,12 +399,19 @@ mod tests {
             width: 1920,
             height: 1080,
             room: [480, 0, 1440, 1080],
+            scale: 1.0,
         };
         let small = smaller(&shot);
         assert!(small.width * small.height <= 301_000);
         assert_eq!(small.room[0] + small.room[2], small.width);
         assert_eq!(small.room[3], small.height);
         assert!((small.room[0] as f32 / small.width as f32 - 0.25).abs() < 0.001);
-        assert_eq!(smaller(&small), small);
+        // A px takes less of its pixels.
+        assert!((small.scale - small.height as f32 / 1080.0).abs() < 0.001);
+        let again = Shot {
+            scale: small.scale,
+            ..smaller(&small)
+        };
+        assert_eq!(again, small);
     }
 }

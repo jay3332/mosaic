@@ -38,11 +38,15 @@ pub(crate) fn pack(folder: &Path) -> io::Result<Vec<u8>> {
 /// Ends an archive and packs it.
 pub(crate) fn finish(mut tar: Vec<u8>) -> Vec<u8> {
     tar.resize(tar.len() + 2 * BLOCK, 0);
+    gzip(&tar)
+}
+
+pub(crate) fn gzip(data: &[u8]) -> Vec<u8> {
     // No time, the best compression, and no system.
     let mut out = [&START[..], &[0, 0, 0, 0, 2, 255]].concat();
-    out.extend(compress_to_vec(&tar, LEVEL));
-    out.extend(crc32(&tar).to_le_bytes());
-    out.extend((tar.len() as u32).to_le_bytes());
+    out.extend(compress_to_vec(data, LEVEL));
+    out.extend(crc32(data).to_le_bytes());
+    out.extend((data.len() as u32).to_le_bytes());
     out
 }
 

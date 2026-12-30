@@ -1,7 +1,8 @@
 //! `markdown.files<Post>("posts", at: name => "/blog/$name")`: a folder of texts, each with a head that is read into a type.
 //!
 //! The checker makes a constant with what only it knows: what is in the folder, the heads as values with their mistakes at their places, and the
-//! pictures that come with the program. The function `made` of `markdown.mos` makes titles, addresses and links out of it, like any other code.
+//! pictures that come with the program. It also looks whether links to other texts lead to a file. The function `made` of `markdown.mos` makes titles,
+//! addresses and links out of it, like any other code.
 
 use std::ops::Range;
 
@@ -22,7 +23,7 @@ use crate::tags::Tag;
 /// The name of the field, and in heads, that `File.title` is taken from.
 const TITLE: &str = "title";
 
-/// How many pictures of a folder are looked for that aren't there. Each search goes through the package.
+/// How many pictures and texts are looked for that aren't there. Each search goes through the package.
 const MOST_MISSING: usize = 20;
 
 /// The argument that says where the files are.
@@ -41,7 +42,7 @@ pub(super) fn path_argument(args: &[ast::Arg]) -> Option<&ast::Expr> {
 /// How many texts of a folder are named that have HTML in them.
 const MOST_WITH_HTML: usize = 20;
 
-/// What is wrong with the pictures of a folder.
+/// What is wrong with the pictures and links in the texts of a folder.
 #[derive(Default)]
 struct Missing {
     problems: Vec<Diagnostic>,
@@ -138,8 +139,8 @@ impl<'a> Body<'_, 'a> {
         {
             let more = missing.more;
             last.notes.push(match more {
-                1 => "there is one more picture that is missing".into(),
-                _ => format!("there are {more} more pictures that are missing"),
+                1 => "there is one more file that is missing".into(),
+                _ => format!("there are {more} more files that are missing"),
             });
         }
         for problem in missing.problems {
@@ -168,7 +169,7 @@ impl<'a> Body<'_, 'a> {
         };
         let project = self.c.project;
         let whole = &project.sources().file(id).text;
-        // All of it, for what is wrong with the pictures.
+        // All of it, for what is wrong with the pictures and links.
         let split = head::split(whole);
         let text = &whole[split.text..];
         let start = split.text + markdown::empty_lines(text);
@@ -260,6 +261,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The addresses of the pictures in a text that come with the program: how the text writes each, and what stands there in the program.
+    /// Warns about links to texts that aren't there.
     fn pictures_of(
         &mut self,
         file: Written<'_>,
@@ -273,7 +275,12 @@ impl<'a> Body<'_, 'a> {
         };
         let mut known: Vec<String> = Vec::new();
         let mut found = Vec::new();
-        for Address { place, text } in markdown::pictures(text) {
+        for Address {
+            place,
+            is_link,
+            text,
+        } in markdown::addresses(text)
+        {
             let Some(path) = markdown::path_of(&text) else {
                 continue;
             };
@@ -282,8 +289,17 @@ impl<'a> Body<'_, 'a> {
             }
             let at = |at: usize| (start + at) as u32;
             let place = Span::new(id, at(place.start), at(place.end));
+            // Nobody knows here what is around the package.
+            if is_link && self.leads_out(file, &path) {
+                continue;
+            }
             if missing.problems.len() >= MOST_MISSING && !self.is_there(file, &path) {
                 missing.more += 1;
+                continue;
+            }
+            if is_link {
+                missing.problems.extend(self.wrong_link(file, &path, place));
+                known.push(text);
                 continue;
             }
             match self.packed(file, &path, place) {
@@ -339,7 +355,31 @@ impl<'a> Body<'_, 'a> {
         self.report(warning);
     }
 
-    /// Whether a file has a picture beside it.
+    /// What is wrong with a link that leads from a file to another text.
+    fn wrong_link(&mut self, file: Written<'_>, path: &str, place: Span) -> Option<Diagnostic> {
+        let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let path = path_in(folder, 0, path);
+        let text = Written {
+            path: &path,
+            literal: place,
+            wanted: Wanted::Text,
+            seen_from: Some(folder),
+            ..file
+        };
+        self.depends_on(text);
+        text.problem().map(as_warning)
+    }
+
+    /// Whether a path that is seen from a file leads out of the package, or out of the folder with a name of its own that the file is in.
+    fn leads_out(&self, file: Written<'_>, path: &str) -> bool {
+        let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let least = usize::from(self.c.project.elsewhere(file.package, folder).is_some());
+        let mut parts = path_in(folder, least, path);
+        parts.push('/');
+        parts.starts_with("../") || parts.contains("/../")
+    }
+
+    /// Whether a file has another one beside it.
     fn is_there(&self, file: Written<'_>, path: &str) -> bool {
         let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
         let path = path_in(folder, 0, path);
@@ -347,7 +387,7 @@ impl<'a> Body<'_, 'a> {
     }
 }
 
-/// A picture that isn't there is no reason to build nothing: the text can be read without it.
+/// A file that isn't there is no reason to build nothing: the text can be read without it.
 fn as_warning(mut problem: Diagnostic) -> Diagnostic {
     problem.severity = Severity::Warning;
     for fix in &mut problem.fixes {

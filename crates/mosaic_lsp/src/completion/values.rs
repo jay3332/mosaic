@@ -593,7 +593,7 @@ impl List<'_> {
                 }
             }
         }
-        let found = imports::elsewhere(&project, own, "", Wanted::Used, &known);
+        let found = imports::elsewhere(&project, own, "", Wanted::Used, (&known, &HashSet::new()));
         let (document, text) = (self.question.parsed(), self.question.text());
         for one in &found {
             let Some(entry) = used(&project, one.item, of, is_argument, 5) else {

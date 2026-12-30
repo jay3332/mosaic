@@ -1,6 +1,6 @@
 # What the third round as a newcomer proposed
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 05:29 UTC
 Paths: crates/mosaic_{check,interp,ir,js,c,mcp,play,tools,tui,cli}, std/{core,ui}, spec, docs/guide, skills
 

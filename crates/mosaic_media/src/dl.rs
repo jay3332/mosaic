@@ -58,10 +58,24 @@ macro_rules! library {
                 let names = concat!($(stringify!($f), "\0"),*);
                 // SAFETY: the table has one pointer for each name, in this order, and the declarations follow the C headers.
                 let library: Self = unsafe { $crate::dl::load($file, names) }?;
-                // If two threads come here at once, there are two tables with the same in them.
-                let library = Box::leak(Box::new(library));
-                LIBRARY.store(library, Ordering::Release);
-                Some(library)
+                let library = Box::into_raw(Box::new(library));
+                let first = LIBRARY.compare_exchange(
+                    std::ptr::null_mut(),
+                    library,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+                let library = match first {
+                    Ok(_) => library,
+                    // Another thread was here at the same time, and has the same table.
+                    Err(first) => {
+                        // SAFETY: it is from the box above, and nobody else has seen it.
+                        drop(unsafe { Box::from_raw(library) });
+                        first
+                    }
+                };
+                // SAFETY: as above.
+                unsafe { library.as_ref() }
             }
         }
     };

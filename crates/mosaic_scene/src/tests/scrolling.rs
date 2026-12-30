@@ -95,9 +95,17 @@ fn stays_within_its_content() {
     world.scene.scroll_to(node, Point::new(212.0, 42.0));
     world.check();
     let small = world.scene.define_style(block(150.0, 10.0, BLUE).style);
-    world.scene.add_layer(world.child(node, 0), small);
+    let child = world.child(node, 0);
+    world.scene.add_layer(child, small);
     world.check();
     assert_eq!(offset(&world, node), Point::new(62.0, 0.0));
+    // It goes as it came, and only once.
+    assert!(world.scene.remove_layer(child, small));
+    world.check();
+    world.scene.scroll_to(node, Point::new(212.0, 42.0));
+    world.check();
+    assert_eq!(offset(&world, node), Point::new(212.0, 42.0));
+    assert!(!world.scene.remove_layer(child, small));
 }
 
 #[test]

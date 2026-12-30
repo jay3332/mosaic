@@ -47,7 +47,7 @@ What the parameters of a lambda are depends on what is done with it. There the c
 
 `asset.value<T>(path)` is the value that `json.decode<T>` gives for the data in a JSON or TOML file, where an `image` is the path of a picture seen from that file. `T` holds no type parameter. If the path is computed, it can depend on the values of other files.
 
-`markdown.files<T>(folder, at: f)` is a list with the files of a folder and of those below it that end with `.md`, sorted like `asset.names`. `T` is what stands in the head of each, between two lines `---` at its top, and holds no type parameter. A value without quotes there is what `T` wants: a number, a boolean or a text.
+`markdown.files<T>(folder, at: f)` is a list with the files of a folder and of those below it that end with `.md`, sorted like `asset.names`. `T` is what stands in the head of each, between two lines `---` at its top, and holds no type parameter. A value without quotes there is what `T` wants: a number, a boolean or a text. In what follows the head, a link to another file of the folder leads to what `f` makes of its name, and it is a warning, `asset.missing`, if the package has no file at the path of a picture or of a link that ends with `.md`.
 
 #error-rule("markdown.html", severity: "warning")[A text that `markdown.files` reads has HTML outside of code: a name that HTML has, between `<` and `>`, or a comment `<!--`. `Markdown` shows it as the text that it is.]
 #error-rule("markdown.unknown", severity: "warning")[A text that `markdown.files` reads has a tag, `::name` or `:::name`, whose name is no literal of the program and none of the five that `markdown.notes` shows.]

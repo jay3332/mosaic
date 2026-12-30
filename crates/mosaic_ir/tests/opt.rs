@@ -1375,6 +1375,64 @@ fn what_a_service_computes_can_stop() {
     assert!(page.contains("@total") && !page.contains("@half"), "{page}");
 }
 
+/// What a service computes and nobody reads isn't there, with all that only it needed. The others keep their values. State stays, as others may hear of it.
+#[test]
+fn what_nobody_reads_of_a_service_goes() {
+    let mut b = Builder::new();
+    let film = b.declare("tape.picture", &[("line", T::INT)], T::INT);
+    b.program.funcs[film].body = FuncBody::Intrinsic("tape.picture".into());
+    let service = b.program.services.push(Service {
+        name: "player".into(),
+        span: Span::default(),
+        is_library: false,
+        methods: vec![],
+        cells: ["picture", "line", "place"]
+            .map(|name| (name.into(), T::INT))
+            .to_vec(),
+        default: Some(CompId(0)),
+    });
+    let comp = b.component("Player");
+    let line = b.state(comp, "line", int(1));
+    let picture = b.code(|_| {
+        make(
+            ExprKind::Call(film, vec![], vec![cell(line, T::INT)]),
+            T::INT,
+        )
+    });
+    let picture = b.cell(comp, "picture", T::INT, CellKind::Computed(picture));
+    let start = b.prop(comp, "start", T::INT, Some(int(1)));
+    let place = b.code(|_| add(cell(start, T::INT), int(1)));
+    let place = b.cell(comp, "place", T::INT, CellKind::Computed(place));
+    b.program.comps[comp].kind = CompKind::Service;
+    b.program.comps[comp].implements = Some(Implements {
+        service,
+        methods: vec![],
+        cells: vec![picture, line, place],
+    });
+    let page = b.component("Page");
+    let read = b.cell(page, "place", T::INT, CellKind::Service(service, 2));
+    let shown = b.declare("weekday_text", &[("x", T::INT)], T::STR);
+    b.program.funcs[shown].body = FuncBody::Intrinsic("weekday_text".into());
+    let call = ExprKind::Call(shown, vec![], vec![cell(read, T::INT)]);
+    let text = text_node(Code::constant(make(call, T::STR)));
+    b.view(page, ROOT, View::Node(Box::new(text)));
+    let program = b.finish();
+    let names = |p: &Program| -> Vec<String> {
+        let cells = p.services.iter().flat_map(|of| &of.cells);
+        cells.map(|(name, _)| name.to_string()).collect()
+    };
+    let after = run(program.clone(), &release());
+    assert_eq!(names(&after), ["line", "place"]);
+    assert!(print::component(&after, page).contains("of player.place"));
+    assert!(
+        !after
+            .funcs
+            .iter()
+            .any(|f| f.name.as_str() == "tape.picture")
+    );
+    assert_eq!(names(&run(program, &keeping())).len(), 3);
+}
+
 /// What `TestClock(at: …)` is given is read by its functions, which are parts of the runtimes.
 #[test]
 fn intrinsics_of_a_service_keep_its_properties() {

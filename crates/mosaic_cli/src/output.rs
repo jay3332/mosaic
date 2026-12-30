@@ -46,6 +46,14 @@ impl Output {
         self.progress.is_some()
     }
 
+    /// The same for what may take minutes. Where nothing can be written again there is a line now and then.
+    pub fn tell_progress(&mut self) {
+        if !self.show_progress() && !self.json && !self.quiet {
+            let style = Style::for_stderr(self.color);
+            self.progress = Some(Shown::begin_in_lines(style));
+        }
+    }
+
     /// Ends that, before somebody else writes.
     pub fn hide_progress(&mut self) {
         self.progress = None;

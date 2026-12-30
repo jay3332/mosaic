@@ -517,7 +517,7 @@ impl Canvas<'_> {
         let (width, height) = (image.width(), image.height());
         let mut out = Ink::color(color.premultiplied());
         let place;
-        if width.max(height) <= SMALL_PICTURE {
+        if width.max(height) <= SMALL_PICTURE && image.live_number().is_none() {
             let key = image.id();
             let (atlas, hard) = if is_hard {
                 (&mut self.r.hard, HARD)

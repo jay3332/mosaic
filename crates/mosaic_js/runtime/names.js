@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'bytes', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'apart', 'card', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'command', 'field', 'scroll', 'motion', 'carry', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'answers', 'files', 'socket', 'gamepad', 'location', 'launch', 'pixels', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
+  'stop', 'number', 'text', 'value', 'bytes', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'apart', 'card', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'command', 'field', 'scroll', 'motion', 'carry', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'answers', 'files', 'socket', 'sound', 'microphone', 'video', 'camera', 'gamepad', 'location', 'launch', 'pixels', 'outside', 'test', 'hands', 'extern', 'part', 'locale', 'again',
 ];
 
 /**
@@ -57,6 +57,7 @@ export const parts = {
   HISTORY: 'commands in programs with fields, which leave them the keys of undo while there is something to undo',
   CHOSEN: 'fields in programs that say of something in a list that it is `selected`',
   LIMIT: '`max_length`',
+  LIVE: 'pictures of a player or of the camera (`pictureOfTape`, `cameraPicture`)',
   LONG: 'JSON that integers are read from (`readInt`, `readInt64`)',
   STEPS: '`increment`, `decrement`',
   DRAG: '`drag`',
@@ -92,4 +93,20 @@ export const parts = {
   DEV: 'development builds',
   AGAIN: 'pages of `mosaic run`, whose state goes on when the program was changed (`runAgain`)',
   TESTED: 'tests (`runTest`)',
+  GUEST: 'components as elements for other pages (`define`)',
 };
+
+/** Words that are others with GUEST: a document knows little of what is in a shadow root. `src/part.js` has what they become. */
+export const words = [
+  ["document.activeElement", "activeHere()"],
+  ["document.querySelectorAll(", "everywhere("],
+  ["document.elementFromPoint(", "atPoint("],
+  ["document.addEventListener(type, ", "hear(type, "],
+  ["document.addEventListener('pointer", "hear('pointer"],
+  ["new MutationObserver(ask).observe(document, ", "watchRoots(ask, "],
+  ["e.relatedTarget", "goesTo(e)"],
+  ["composed: true, clientX", "composed: false, clientX"],
+  ["p._from.target", "p._target"],
+  ["document.dir ===", "guests._way ==="],
+  ["_dark: isDark()", "_dark: guests._dark"],
+];

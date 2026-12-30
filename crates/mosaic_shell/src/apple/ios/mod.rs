@@ -745,7 +745,7 @@ impl Backend for Native {
     }
 }
 
-pub(crate) fn set_menus(menus: &[crate::MenuEntry]) {
+pub(crate) fn set_menus(menus: &[crate::MenuEntry], _: Option<WindowId>) {
     if let Some(state) = state() {
         menu::set(state.mtm, menus);
     }

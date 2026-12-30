@@ -27,6 +27,7 @@ fn help_and_version() {
         "docs",
         "icons",
         "explain",
+        "share",
         "doctor",
         "lsp",
         "completions",

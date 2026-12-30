@@ -16,7 +16,7 @@ component Tile {
 }
 
 export component Preview {
-  Grid(columns: .fit(min: 130px), gap: space.md) {
+  Grid(columns: .fit(min: font.body.size * 8), gap: space.md) {
     Tile(column_span: .all) {
       Row {
         Text("6°", font: font.display, fill: true)

@@ -2,6 +2,8 @@
 //!
 //! A layer belongs inside the view it is about, which is also where it appears.
 
+import core.tasks.{first}
+
 /// A few words about the view it is written in, shown when the pointer rests there or a key brings the focus there.
 ///
 /// `Button(on click => save()) { "Save" Tooltip("Saves to this device") }`
@@ -32,7 +34,8 @@ export component Tooltip {
       text_align: .start,
       shadow: shadow.md,
     ) {
-      Text(text, max_lines: 8, overflow: .ellipsis)
+      // As many as fit into the lowest window with the largest text.
+      Text(text, max_lines: 7, overflow: .ellipsis)
       if let shown = keys {
         Text(shown.label(), overflow: .ellipsis, color: color.surface.faded(70%))
       }
@@ -90,7 +93,7 @@ export component Popover {
         text_align: .start,
       ) {
         // Lists reach out as they do in a `Card`.
-        provide card_pad = space.lg { children }
+        provide card_pad = CardPad.from(space.lg) { children }
       }
     }
   }
@@ -782,8 +785,8 @@ export struct BarMenu {
 export component MenuBar {
   /// From the start of the row.
   property menus: List<BarMenu>
-  /// Opens what people can choose, such as `Command("Settings…", keys: Shortcut(","), run: () => is_choosing = true)`. It is the last command
-  /// of the first menu.
+  /// Opens what people can choose, such as `Command("Settings…", keys: Shortcut(","), run: () => window.open(.settings))` with a
+  /// `window Settings` in the `app`. It is the last command of the first menu, and on macOS in the menu with the name of the program.
   property settings: Command? = none
   consume system, focus
   /// Which menu is open.
@@ -1271,7 +1274,7 @@ component Panel {
           on resize(size) => length = size.height,
         ) {
           // Lists reach out as they do in a `Card`.
-          provide card_pad = space.xl { children }
+          provide card_pad = CardPad.from(space.xl) { children }
         }
       }
       if actions != none || cancel != "" {
@@ -1625,6 +1628,63 @@ export component Sheet {
       radius: if from_bottom { Corners.top(radius.xl) } else { 0px },
       on close,
     ) { children }
+  }
+}
+
+/// What `window.open` shows where a program has only one window: another one of the `app`, as large as that. The `app` has one of these for
+/// each window but the first, so programs don't write it.
+export component WindowCover {
+  /// Which window of the `app` it is.
+  property at: int
+  /// The title of the window.
+  property title: Words
+  /// What is in the window.
+  property children: View
+  consume window_covers
+
+  if window_covers.has(at) {
+    Layer(
+      role: .dialog,
+      label: title,
+      anchor: .window,
+      modal: true,
+      width: 100%,
+      height: 100%,
+      z: window_covers.below(at),
+      background: color.surface,
+      when focus_visible { set focus_ring = .clear },
+      enter: Transition(opacity: 0%, offset_y: 16px, motion: motion.settle),
+      exit: .fade,
+      on dismiss => window_covers.ask(at),
+    ) {
+      Column(width: .fill, height: .fill, color: color.text, text_align: .start) {
+        Row(
+          align: .center,
+          gap: space.sm,
+          pad_y: space.xs,
+          pad_start: space.lg,
+          pad_end: space.sm,
+          border_bottom: color.line,
+        ) {
+          Text(title, width: .fill, font: font.label, overflow: .ellipsis, max_lines: 1)
+          IconButton(icon: .x, label: "Close", on click => window_covers.ask(at))
+        }
+        Box(width: .fill, height: .fill) {
+          provide window = CoverWindow(at: at) { children }
+        }
+      }
+    }
+  }
+}
+
+/// The window for what is in a `WindowCover`: it closes that and not the program.
+service CoverWindow for window {
+  property at: int
+  consume window_covers, window
+  func close() { window_covers.leave(at) }
+  // The window of the system can be closed, too, and the program ends with that.
+  async func closing() {
+    await first(() => window_covers.closing(at), () => window.closing())
   }
 }
 

@@ -406,16 +406,16 @@ export declare function c(all: Names): Names;
   func c(all: List<string>) -> List<string>
 
 # Methods that may not be there.
-export interface Player { play(): void; pause?(): boolean; readonly length: number; onend?: () => void }
-export declare function player(): Player;
+export interface Bell { ring(): void; mute?(): boolean; readonly length: number; onend?: () => void }
+export declare function bell(): Bell;
 =>
-  type Player = "Player"
-  func player() -> Player
-  // `Player`
-  func player_play(player: Player) = "(player) => player.play()"
-  func player_pause(player: Player) -> bool? = "(player) => player.pause?.()"
-  func player_length(player: Player) -> float = "(player) => player.length"
-  func player_onend(player: Player) -> (() -> void)? = "(player) => player.onend"
+  type Bell = "Bell"
+  func bell() -> Bell
+  // `Bell`
+  func bell_ring(bell: Bell) = "(bell) => bell.ring()"
+  func bell_mute(bell: Bell) -> bool? = "(bell) => bell.mute?.()"
+  func bell_length(bell: Bell) -> float = "(bell) => bell.length"
+  func bell_onend(bell: Bell) -> (() -> void)? = "(bell) => bell.onend"
 
 # Functions that a function gives.
 export declare function debounce(run: () => void, wait?: number): () => void;

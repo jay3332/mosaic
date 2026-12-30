@@ -6,13 +6,29 @@ use std::rc::Rc;
 use mosaic_abi::TEXT_SIZES;
 use mosaic_base::Symbol;
 use mosaic_ir::stacks::{PileId, Window};
-use mosaic_ir::{CellId, CellKind, ThemeId, Ty, TyId};
+use mosaic_ir::{CellId, CellKind, Program, ThemeId, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
 use super::{Cells, IssueKind, Leaf, Machine, Moment, Origin, Rounded, Updated};
 use crate::math::{Range, is_false};
 use crate::scope::{Instance, Scope};
 use crate::value::Value;
+
+/// Where text has only its usual size.
+pub(super) const USUAL_TEXT: std::ops::Range<u8> = 0..1;
+
+/// The sizes of text that the person can choose on one of the targets, steps of [`TEXT_SIZES`].
+pub(crate) fn text_sizes(program: &Program) -> std::ops::Range<u8> {
+    let has_sizes = |target: &Symbol| mosaic_abi::has_text_sizes(target.as_str());
+    let follows = program.app.as_ref().is_some_and(|app| {
+        app.follows_text_size && (app.targets.is_empty() || app.targets.iter().any(has_sizes))
+    });
+    if follows {
+        0..TEXT_SIZES.len() as u8
+    } else {
+        USUAL_TEXT
+    }
+}
 
 impl Machine<'_> {
     pub(super) fn join_cells(&mut self, when: &Formula, a: &Cells, b: &Cells) -> Cells {
@@ -155,6 +171,9 @@ impl Machine<'_> {
                 if self.scene.passed_is_plain {
                     self.scene.passed.push(path.as_str().into());
                 }
+                if instance.path.is_empty() {
+                    return self.input(&path, cell.ty);
+                }
                 self.outside_value(&path, cell.ty)
             }
             CellKind::Item | CellKind::Bound | CellKind::SlotParam => {
@@ -255,13 +274,8 @@ impl Machine<'_> {
                         .map(|id| self.stacks.on(window(false), id, None));
                     let usual: Vec<PileId> = windows.chain(around).collect();
                     // Each size of text that the person can have has themes of its own.
-                    let steps = if self.follows_text_size() {
-                        TEXT_SIZES.len() as u8
-                    } else {
-                        1
-                    };
-                    let all =
-                        (0..steps).flat_map(|step| usual.iter().map(move |pile| (*pile, step)));
+                    let steps = self.environment.text_sizes.clone();
+                    let all = steps.flat_map(|step| usual.iter().map(move |pile| (*pile, step)));
                     all.map(|(pile, step)| self.stacks.sized(pile, step))
                         .collect()
                 }
@@ -296,18 +310,10 @@ impl Machine<'_> {
         self.environment.themes.clone()
     }
 
-    /// Whether the person can choose the size of text on one of the targets.
-    fn follows_text_size(&self) -> bool {
-        let has_sizes = |target: &Symbol| mosaic_abi::has_text_sizes(target.as_str());
-        let app = self.program.app.as_ref();
-        app.is_some_and(|app| {
-            app.follows_text_size && (app.targets.is_empty() || app.targets.iter().any(has_sizes))
-        })
-    }
-
     /// When the text has which size, a step of [`TEXT_SIZES`]. Nothing if it always has the usual one.
     pub fn text_sizes(&mut self) -> Vec<(u8, Formula)> {
-        if !self.follows_text_size() {
+        let steps = self.environment.text_sizes.clone();
+        if steps == USUAL_TEXT {
             return Vec::new();
         }
         let themes = self.themes();
@@ -317,7 +323,7 @@ impl Machine<'_> {
                 .filter(|(_, pile)| self.stacks.step(*pile) == step);
             (step, Formula::or(of_size.map(|(when, _)| when.clone())))
         };
-        (0..TEXT_SIZES.len() as u8).map(when).collect()
+        steps.map(when).collect()
     }
 
     /// `dark` is the token `look.dark` of the theme in use.

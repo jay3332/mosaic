@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_check::library::{MODULES, Public};
+use mosaic_check::library::{Home, MODULES, Public, name_in};
 use mosaic_check::{Project, add_import};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::{Ident, Item, ItemKind};
@@ -106,8 +106,19 @@ pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<E
 fn names_of_public(project: &Project, public: &Public) -> Vec<Entry> {
     let files = project.files().filter(|file| project.is_std(*file));
     let mut items: HashMap<&str, &Item> = HashMap::new();
-    for (name, item) in files.flat_map(|file| exported(project, file)) {
-        items.entry(name.name.as_str()).or_insert(item);
+    for file in files {
+        for (name, item) in exported(project, file) {
+            let name = name.name.as_str();
+            // Another module can have something else with this name.
+            match project.home(name, file) {
+                Some(Home::Module(of)) if of == public.name => {
+                    items.insert(name_in(of, name), item);
+                }
+                _ => {
+                    items.entry(name).or_insert(item);
+                }
+            }
+        }
     }
     let entries = public.names().map(|name| {
         let item = items.get(name);
@@ -192,13 +203,13 @@ pub struct Found<'a> {
     pub path: String,
 }
 
-/// Names of other modules that aren't known in this one.
+/// Names of other modules that aren't known in this one, or that are only known because `everywhere` has them, for something else.
 pub fn elsewhere<'a>(
     project: &'a Project,
     own: FileId,
     typed: &str,
     wanted: Wanted,
-    known: &HashSet<Symbol>,
+    (known, everywhere): (&HashSet<Symbol>, &HashSet<Symbol>),
 ) -> Vec<Found<'a>> {
     let mut found = Vec::new();
     for file in project.files() {
@@ -209,8 +220,12 @@ pub fn elsewhere<'a>(
         }
         let mut path = None;
         for (name, item) in exported(project, file) {
-            let fits = wanted.accepts(item) && !known.contains(&name.name);
-            if !fits || fuzzy::score(typed, name.name.as_str()).is_none() {
+            let is_free = !known.contains(&name.name)
+                || project.is_std(file) && everywhere.contains(&name.name);
+            if !is_free
+                || !wanted.accepts(item)
+                || fuzzy::score(typed, name.name.as_str()).is_none()
+            {
                 continue;
             }
             let path = path.get_or_insert_with(|| project.path_from(file, own));

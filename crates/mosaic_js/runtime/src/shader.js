@@ -2,6 +2,7 @@
 // is none, or it can't do this one, the function itself runs for each pixel.
 import { drawing, picture, grayOf, isValues } from './canvas.js';
 import { stopped } from './stop.js';
+import { liveIn } from './video.js';   //?LIVE
 
 /** `_gl` is null where there is no WebGL 2, or no graphics card for it: a browser that computes shaders itself can take minutes to compile one. `_programs`: by the text of the shader. `_textures`: by picture. */
 export const card = { _gl: undefined, _programs: new Map, _textures: new WeakMap, _behind: undefined };
@@ -65,6 +66,7 @@ export const fillTexture = (gl, p) => {
 /** A picture for `pixel`: `{ _width, _height, _data }`, or `_image` in the place of the numbers. Nothing if it isn't there yet. */
 export const seenIn = (c, p) => {
   if (p._data) return p._height ? p : undefined;
+  if (p._e) return liveIn(c.canvas, p);   //?LIVE
   const image = picture(c, p, true);
   return image && (image._seen ||= { _width: image.naturalWidth, _height: image.naturalHeight, _data: undefined, _image: image });
 };
@@ -90,6 +92,7 @@ export const runShader = (c, text, job, stops) => {
     const old = card._textures.get(p);
     gl.activeTexture(gl.TEXTURE1 + i), gl.bindTexture(gl.TEXTURE_2D, old || gl.createTexture());
     if (!old) card._textures.set(p, gl.getParameter(gl.TEXTURE_BINDING_2D)), fillTexture(gl, p);
+    else if (p._isLive) fillTexture(gl, p);   //?LIVE
   });
   gl.useProgram(made._program);
   // What `mosaic_shader::Pixel::numbers` gives. With a `step`, each pixel stands for a square, and says where the function stopped in it.

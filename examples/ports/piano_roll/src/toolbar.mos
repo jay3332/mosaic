@@ -43,7 +43,7 @@ export component Toolbar {
       Icon(category_of(patch.program, is_drum).icon, size: control.icon, color: color.text_muted)
       Text(instrument_name(patch, is_drum), max_lines: 1, overflow: .ellipsis)
     }
-    Row(gap: space.xl) {
+    Flow(gap: space.xl, line_gap: space.xs) {
       TrackSlider(label: "Volume", controller: volume, usual: 100)
       TrackSlider(label: "Pan", controller: pan, usual: 64)
     }
@@ -155,8 +155,8 @@ component TrackSlider {
   }
 
   Box(
-    // Both fit on a phone
-    width: min(font.small.size * 8, window.width / 2 - space.xl),
+    // Both fit beside each other on a phone, unless the text is large.
+    width: min(font.small.size * 8, window.width - space.xl),
     on double_click => change(usual),
     on pointer_down {
       editor.begin()

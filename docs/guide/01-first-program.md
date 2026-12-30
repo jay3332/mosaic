@@ -90,10 +90,11 @@ You read what is wrong, where it is, and often how it would be right. "maybe" sa
 
 In Visual Studio Code, the [extension](../../editors/vscode/README.md) underlines mistakes while you write, and its *Mosaic: Open Preview* shows the program beside its source, also before you save.
 
-Two more commands are good to know from the first day:
+Three more commands are good to know from the first day:
 
 - `mosaic fmt` puts spaces and line breaks where they belong. There is one style, so nobody has to think about it.
 - `mosaic docs button` shows how a component is used. It finds things by what they do as well: `mosaic docs pick a date`.
+- `mosaic share src/main.mos` prints a link that opens this file in the [playground](https://jay3332.github.io/mosaic/play/), for whoever should see it. The program is in the link itself, so it is sent nowhere else.
 
 ---
 

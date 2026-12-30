@@ -544,6 +544,23 @@ fn things_in_space_are_offered_with_their_import() {
     assert_eq!(editor.complete(&every).first(), "tilt");
 }
 
+/// Every file knows the `File` of the service `files`, and `markdown` has another one.
+#[test]
+fn a_name_that_two_types_have_is_offered_twice() {
+    let mut editor = Editor::new();
+    let list = editor.complete("func f(a: Fil‸) {}");
+    let named = |item: &&Json| text_of(item, "label") == "File";
+    let files: Vec<_> = list.items.iter().filter(named).collect();
+    assert_eq!(files.len(), 2, "{files:?}");
+    let imports = |item: &Json| item.get("additionalTextEdits").is_some();
+    assert_eq!([imports(files[0]), imports(files[1])], [false, true]);
+    assert!(format!("{:?}", files[1]).contains("import markdown.{File}"));
+    let list = editor.complete("import markdown.{File}\n\nfunc f(a: Fil‸) {}");
+    assert_eq!(list.items.iter().filter(named).count(), 1);
+    let list = editor.complete("struct File { a: int }\n\nfunc f(a: Fil‸) {}");
+    assert_eq!(list.items.iter().filter(named).count(), 1);
+}
+
 #[test]
 fn colors_have_squares() {
     let mut editor = Editor::new();

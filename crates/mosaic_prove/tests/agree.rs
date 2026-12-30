@@ -9,7 +9,8 @@ mod small;
 
 use std::rc::Rc;
 
-use mosaic_ir::{Code, CompId, Program};
+use mosaic_ir::visit::{Visitor, read};
+use mosaic_ir::{Code, CompId, Const, Expr, ExprKind, Program};
 use mosaic_prove::answer::Verdict;
 use mosaic_prove::exec::{Ask, Leaf, Leaves};
 use mosaic_prove::prove::{Prover, SpecAnswer};
@@ -19,8 +20,8 @@ use mosaic_prove::text::widest;
 use mosaic_solver::Rational;
 use small::cases::{FILES, own_comps};
 
-/// Random numbers.
-struct Dice(u64);
+/// Random numbers, and strings that conditions ask for.
+struct Dice(u64, Vec<String>);
 
 impl Dice {
     fn below(&mut self, count: u64) -> u64 {
@@ -59,6 +60,10 @@ impl Dice {
     }
 
     fn text(&mut self) -> String {
+        if !self.1.is_empty() && self.one_in(2) {
+            let index = self.below(self.1.len() as u64) as usize;
+            return self.1[index].clone();
+        }
         let words = [
             "",
             "a",
@@ -126,8 +131,16 @@ impl Dice {
 }
 
 /// How wide a part of a text can be. Strings from outside can have any characters, so there is no limit if they are in it.
-fn widest_part(text: &str, font: &str, leaves: &Leaves, part: &str) -> Option<Rational> {
+/// Except for `known`, which conditions name.
+fn widest_part(
+    text: &str,
+    font: &str,
+    leaves: &Leaves,
+    known: &[String],
+    part: &str,
+) -> Option<Rational> {
     let from_outside = |leaf: &Leaf| match leaf {
+        Leaf::Text(part) if known.contains(part) => false,
         Leaf::Text(part) => !part.is_empty() && text.contains(part.as_str()),
         _ => false,
     };
@@ -151,9 +164,13 @@ fn random_run<'p>(
     givens: &[Code],
     proved: &[&Code],
     names: &Rc<Names>,
+    fixed: &Leaves,
     dice: &mut Dice,
 ) -> Option<Replay<'p>> {
-    let mut example = Example::default();
+    let mut example = Example {
+        leaves: fixed.clone(),
+        ..Example::default()
+    };
     let size = |dice: &mut Dice| dice.length().min(Rational::from(16384));
     example.window = [size(dice), size(dice)];
     example.given = if dice.one_in(3) {
@@ -184,11 +201,12 @@ fn random_run<'p>(
                 is_complete = false;
             }
         }
+        let known = dice.1.clone();
         for id in run.measured() {
             example.widths.entry(id).or_insert_with_key(|id| {
                 is_complete = false;
                 dice.widths(&id.0, &|part| {
-                    widest_part(&id.0, &id.1, &example.leaves, part)
+                    widest_part(&id.0, &id.1, &example.leaves, &known, part)
                 })
             });
         }
@@ -196,6 +214,30 @@ fn random_run<'p>(
             return is_allowed.then_some(run);
         }
     }
+}
+
+/// The strings in conditions, if one of them says that something is equal to one.
+fn strings_in(givens: &[Code], statements: &[Code]) -> Vec<String> {
+    #[derive(Default)]
+    struct Strings(Vec<String>);
+    impl Visitor for Strings {
+        fn expr(&mut self, e: &Expr) {
+            if let ExprKind::Const(Const::Str(text)) = &e.kind {
+                self.0.push(text.to_string());
+            }
+            read::walk_expr(self, e);
+        }
+    }
+    let mut strings = Strings::default();
+    for code in givens {
+        strings.expr(&code.expr);
+    }
+    if !strings.0.is_empty() {
+        for code in statements {
+            strings.expr(&code.expr);
+        }
+    }
+    strings.0
 }
 
 fn from_env(name: &str, otherwise: u64) -> u64 {
@@ -241,11 +283,22 @@ impl Tally {
                     continue;
                 }
                 self.statements += proved.len();
-                let mut dice = Dice((from * 0x9e37_79b9_7f4a_7c15) ^ comp.0 as u64 ^ 0x5bd1_e995);
+                let seed = (from * 0x9e37_79b9_7f4a_7c15) ^ comp.0 as u64 ^ 0x5bd1_e995;
+                let mut dice = Dice(seed, strings_in(&spec.givens, &spec.asserts));
+                // Few random runs would meet `action == "Play"`.
+                let fixed = prover.case(comp, &spec.givens, 1).machine.stated;
                 let mut done = 0;
                 for _ in 0..runs * 20 {
                     self.tried += 1;
-                    let run = random_run(program, comp, &spec.givens, &proved, &names, &mut dice);
+                    let run = random_run(
+                        program,
+                        comp,
+                        &spec.givens,
+                        &proved,
+                        &names,
+                        &fixed,
+                        &mut dice,
+                    );
                     let Some(mut run) = run else { continue };
                     for code in &proved {
                         // What the model doesn't follow in a run, it doesn't follow in a proof either.

@@ -1,6 +1,6 @@
 # Messages with buttons and answers
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 04:14 UTC
 Paths: `std/core/services.mos`, `std/core/test.mos` (`notifications`), `crates/mosaic_check` (`body/address.rs`, `body/call.rs`), `crates/mosaic_ir/src/outside.rs`, `crates/mosaic_interp`, `crates/mosaic_tools`, `crates/mosaic_preview`, `crates/mosaic_js`, `crates/mosaic_c`, `crates/mosaic_rt`, `crates/mosaic_shell`, `crates/mosaic_bundle` (Windows), chapters 15 and 19
 
