@@ -520,7 +520,7 @@ By themselves, hands stop at a tilt of -89 and 89deg, and at a zoom of 0.25 and 
 - **Terminals** show the picture as for an `Image`, at most 10 a second, with each `Pin` in cells above it.
 - **Tests** find things, parts and pins by role and label. `click`, `hover` and `drag` go to a point where the thing can really be hit. `matches_picture` paints on the processor, which gives the same everywhere.
 - **Painting.** On a card in every frame that needs it. On the processor beside the program, with fewer pixels while something moves. Without a change, or out of sight, nothing is painted.
-- **Size.** A program without a scene has nothing of all this. The scene takes 77 kB, the painter for the processor 189, the one for cards 61, and models 218 (README, `opt-level = "s"`). Without a `Model` there are no models in it, and with `optimize = .size` no painter for cards.
+- **Size.** A program without a scene has nothing of all this. The scene takes 77 kB, the painter for the processor 189, the one for cards 61, and models 218 (README, `opt-level = "s"`). Without a `Model` there are no models in it, and with `optimize = .size` no painter for cards. On a page, a scene that nobody can turn takes 7.0 kB of JavaScript and one with a camera and clicks 10.4, compressed with Brotli, and another 1.7 kB beside WebAssembly. That is 154 kB, or 236 with a `Model`, and a page loads it when the first scene comes into sight.
 
 **Not at first:** environments from a picture, particles, tubes, extruded outlines, `on drop` with a place, an outline around what is chosen, a view while a model is loaded, a function from a place to a point, relief maps, flat views on a surface, haze, physics.
 
