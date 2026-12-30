@@ -1,6 +1,9 @@
 //! What is behind parts of a text, on each of their lines. The letters are clear, because every browser smooths them in its own way,
 //! and of the font for code, because in tests browsers have the other one in the same shape at every size.
 
+import std.style.{gradient}
+import std.ui.{Base}
+
 component Press {
   property name: string
   event click()

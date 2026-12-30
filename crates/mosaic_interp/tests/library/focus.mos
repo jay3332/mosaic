@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button, Segments, TextField}
+
 component Sender {
   property id: string
   consume focus

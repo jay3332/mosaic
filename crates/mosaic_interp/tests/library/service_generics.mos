@@ -1,5 +1,8 @@
 //! Generic functions of services: each has an instance for every combination of types that something calls it with.
 
+import std.json
+import std.ui.{Button}
+
 service store {
   state texts: Map<string, string> = [:]
   state asked = 0

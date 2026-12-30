@@ -4,8 +4,9 @@ import data.{mail}
 import screens.compose.{Compose}
 import screens.inbox.{Inbox}
 import screens.message.{MessageScreen}
+import std.ui.{Base, Button, NavItem, SidebarLayout, Toasts}
 
-theme Postcard {
+theme Postcard: Base {
   look { hue = 45.0, accent_hue = 50.0, roundness = 1.4, title_font = "system_serif" }
 }
 

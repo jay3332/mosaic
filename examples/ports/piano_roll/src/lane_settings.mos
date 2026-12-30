@@ -4,6 +4,7 @@ import commands.{commands}
 import controllers.{PaneMode, all_modes, first_modes}
 import desk.{desk}
 import editor.{editor}
+import std.ui.{Button, Dialog, IconButton, SearchField}
 
 export component LaneSettings {
   consume commands

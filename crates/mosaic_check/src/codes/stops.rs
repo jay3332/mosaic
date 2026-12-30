@@ -150,6 +150,9 @@ test "nothing to do" {
         "A pixel takes too long",
         "The loops of one `pixel` may take 65,536 rounds together. A graphics card that is busy for seconds makes everything on the screen stand still, so such a pixel is shown as `#ff00ff`, and this message says where it was. Take fewer rounds, or do what is the same for all pixels once before, and give the result as an argument.",
         r#"
+import std.drawing.{Point, Size}
+import std.style.{rgb}
+
 draw Rays(turn: float) {
   func pixel(at: Point, size: Size) -> Color {
     var sum = 0.0
@@ -159,6 +162,9 @@ draw Rays(turn: float) {
 }
 "#,
         r#"
+import std.drawing.{Point, Size}
+import std.style.{rgb}
+
 draw Rays(turn: float) {
   func pixel(at: Point, size: Size) -> Color {
     var sum = 0.0
@@ -370,6 +376,9 @@ test "a negative number" {
         "This can't be done here",
         "Only the block of a test can advance its clock, or do something with a view that it has rendered. A handler that it gives to `render` runs in the middle of a turn, and nothing else can begin there. Let the next line of the test do it. Outside of tests, this code means that whatever runs the program can't do something, such as calling a library that isn't there.",
         r#"
+import std.test.{TestClock}
+import std.ui.{Button}
+
 component Door {
   event opened()
   Button("Open", on click => opened())
@@ -381,6 +390,9 @@ test "the time after opening" {
 }
 "#,
         r#"
+import std.test.{TestClock}
+import std.ui.{Button}
+
 component Door {
   event opened()
   Button("Open", on click => opened())
@@ -416,6 +428,8 @@ test "a shout" {
         "Nobody could use this view",
         "It was found, and then it was removed, or a `layout` hides it, or it is behind another view, or outside of the window without a `Scroll` that could show it. A test can only do what a person can. Look for a view again after something has changed, instead of keeping the old one.",
         r#"
+import std.ui.{Button}
+
 component Note {
   state is_open = true
   if is_open { Button(on click => is_open = false) { "Close" } } else { "Closed" }
@@ -428,6 +442,8 @@ test "closing" {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Note {
   state is_open = true
   if is_open { Button(on click => is_open = false) { "Close" } } else { "Closed" }
@@ -444,6 +460,8 @@ test "closing" {
         "The test finds no such view, or several",
         "The message lists the views that are there, with their roles and names. The name is the `label`, or the text inside. If several have the same, look inside of the right one first: `view.find(.dialog).find(.button, \"OK\")`. `has` asks without stopping.",
         r#"
+import std.ui.{Button}
+
 component Bar { Button(on click => print("saved")) { "Save" } }
 test "saving" {
   let view = render Bar()
@@ -451,6 +469,8 @@ test "saving" {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Bar { Button(on click => print("saved")) { "Save" } }
 test "saving" {
   let view = render Bar()
@@ -476,6 +496,8 @@ test "the weather" {
 }
 "#,
         r#"
+import std.http.{HttpError, Request, Response}
+
 service Rain for http {
   async func send(request: Request) -> Result<Response, HttpError> = .ok(Response(status: 200, body: .text("rain")))
 }
@@ -498,6 +520,8 @@ test "the weather" {
         "The test waits for something that never comes",
         "Nothing that is left to do would let it go on. Most often it waits for the time: the clock of a test stands still until `clock.advance(…)` moves it. So start what waits with `spawn`, move the clock, and then wait for the end.",
         r#"
+import std.test.{TestClock}
+
 test "in a second" {
   let clock = TestClock()
   let start = clock.now()
@@ -506,6 +530,8 @@ test "in a second" {
 }
 "#,
         r#"
+import std.test.{TestClock}
+
 test "in a second" {
   let clock = TestClock()
   let start = clock.now()
@@ -532,6 +558,8 @@ component App { Text("${Font().measure("Total").width}") }
         "The program never comes to rest",
         "A change starts something that makes the next change, and so on. After 100 rounds the program stops instead of standing still. Usually a `watch` changes what it watches, or two of them change what the other one watches. What follows from something else is a `computed`, which needs no `watch`. Or change it only if it isn't right yet. A handler for `resize` that changes the size of its own view does the same.",
         r#"
+import std.ui.{Button}
+
 component Range {
   state low = 1
   state high = 5
@@ -546,6 +574,8 @@ test "one more" {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Range {
   state low = 1
   computed high = low + 4

@@ -1,5 +1,8 @@
 // `Bytes` can't grow in JavaScript, so everything that changes one puts another in its place there. Nobody else may see that.
 
+import std.binary.{Bytes}
+import std.json
+
 struct Page { name: string; data: Bytes }
 struct Writer {
   out: Bytes = []

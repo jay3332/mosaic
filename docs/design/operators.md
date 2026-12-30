@@ -119,6 +119,8 @@ export trait Summable {
 ```
 
 ```mosaic
+import std.num.{Summable}
+
 trait Scaled {
   func *(by: float) -> Self
 }

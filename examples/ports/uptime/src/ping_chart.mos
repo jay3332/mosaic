@@ -4,6 +4,12 @@ import chart_points.{Mark, Period, Reading, period_points, recent_points, round_
 import config.{config}
 import monitor.{Monitor}
 import monitoring.{monitoring}
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
+import std.input.{Key}
+import std.style.{Anchor, Offset, gradient}
+import std.test.{TestClock}
+import std.time.{Instant}
+import std.ui.{Segments, Select}
 import texts
 import wall.{wall}
 import wording.{milliseconds}

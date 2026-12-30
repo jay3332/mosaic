@@ -1,5 +1,7 @@
 //! paint 240 284 --steps 'click button; hover menu_item:Month'
 
+import std.ui.{MenuButton, MenuItem, MenuLine}
+
 export component Preview {
   state days = 7
   state weekends = true

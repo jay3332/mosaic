@@ -1,6 +1,8 @@
 //! paint 354 fit --click Climb
 //! wide 612 fit --click Climb
 
+import std.ui.{Dot, Table, TableColumn}
+
 struct Stage { name: string, road: string, distance: int, climb: int }
 
 const stages = [

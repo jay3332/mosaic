@@ -6,6 +6,8 @@ import models.{Destination, Itinerary}
 import pieces.{Loaded, Margins, OnPicture, Page, SearchBar, TagChip, TopLine, narrow}
 import places.{go, go_up}
 import scenery.{Picture, scene_of}
+import std.style.{Paint, Stop}
+import std.ui.{EmptyState}
 import texts.{Texts}
 import trips.{trips}
 

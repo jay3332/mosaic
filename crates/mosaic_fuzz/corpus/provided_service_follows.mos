@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// What a `provide` in a view gives to a service follows its changes, and nothing is computed for one that nobody needs.
 service shop {
   func name() -> string

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Symbol};
 use mosaic_ir::TokenId;
 use mosaic_syntax::ast::{ItemKind, ThemeEntry};
 
@@ -49,14 +49,17 @@ impl Checker<'_> {
             let Some((group, _)) = whole.split_once('.') else {
                 continue;
             };
-            let all = self.tokens.groups[&mosaic_base::Symbol::new(group)].iter();
+            let group_name = Symbol::new(group);
+            let all = self.tokens.groups[&group_name].iter();
+            let module = self.themes.infos[theme].module;
             let taken = &self.themes.infos[theme].tokens;
             // What the theme says itself isn't meant again.
-            let others = all.filter(|(_, other)| {
+            let others = all.filter(|(name, other)| {
                 let of = self.tokens.infos[**other].theme;
                 of != theme
                     && !taken.contains_key(other)
-                    && self.theme_chain(theme).any(|t| t == of)
+                    && (self.theme_chain(theme).any(|t| t == of)
+                        || self.known_token(module, group_name, **name) == Some(**other))
             });
             let mut others: Vec<&str> = others.map(|(name, _)| name.as_str()).collect();
             others.sort_unstable();

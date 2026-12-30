@@ -3,6 +3,9 @@
 Tests stand in the same file as what they test. They find views by role and name, so they keep working when the layout changes. `mosaic test` runs them, each in a program of its own without a window.
 
 ```mosaic
+import std.test.{TestClock}
+import std.ui.{TextField}
+
 component Search {
   event search(text: string)
   consume clock
@@ -46,6 +49,8 @@ test "searches once after typing stops" {
 - No network and no files in tests, but a fake:
 
 ```mosaic
+import std.http.{HttpError, Request, Response}
+
 service FakeHttp for http {
   property body: string
   async func send(request: Request) -> Result<Response, HttpError> =
@@ -58,6 +63,9 @@ service FakeHttp for http {
 Several stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)`, whose `text` and `picture` are what is on it, and `TestNotifications(allowed: false)`. `view.paste([.picture(data)])` pastes. `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])` is a disk with files, and somebody who chooses some. `TestNotifications(until: clock.until)` shows what `schedule` has planned when a `TestClock` comes to its time; `shown` and `scheduled` list the messages. `notifications.answer(.button(0))` presses a button of the last one of `ask`, and `notifications.answer(.opened)` clicks it, which opens its `to`. `TestSecrets(fails: .unsupported)` from `std.test` keeps no secrets.
 
 ```mosaic
+import std.test.{TestClipboard}
+import std.ui.{Button}
+
 component CopyLink {
   property link: string
   consume clipboard
@@ -80,6 +88,9 @@ test "says when the clipboard refuses" {
 Another service that a test often stands in for is `router`: to begin somewhere else than at the start, and to look at where a press has led.
 
 ```mosaic
+import std.test.{TestView}
+import std.ui.{Page}
+
 service At for router {
   property places: List<string>
   state history: List<string> = places

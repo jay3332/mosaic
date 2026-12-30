@@ -32,7 +32,7 @@ const PROGRAM: &str = "export component App {
     Text(text)
     Text(\"$left\")
   }
-}
+}\nimport std.ui.{Button, TextField}
 ";
 
 fn log(open: &mut Open, within: Option<f64>) -> Lines {

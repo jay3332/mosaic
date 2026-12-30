@@ -1,5 +1,10 @@
 //! Drawing with a finger, mouse or pen: raw pointer input, a gesture, and a canvas.
 
+import std.drawing.{Canvas, Path, Point, Size, Stroke}
+import std.input.{History, claim}
+import std.style.{Shadow, ShadowLayer}
+import std.ui.{IconButton, Slider}
+
 struct Line {
   points: List<Point>
   color: Color

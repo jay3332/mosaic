@@ -97,6 +97,8 @@ test "the mouse" {
   view.resize(400px, 300px)
   handle.hover()
 }
+import std.drawing.{Point}
+import std.ui.{Button}
 "#;
 
 #[test]
@@ -156,6 +158,8 @@ test "services" {
   clock.advance(100ms)
   expect view.text.contains("waited")
 }
+import std.test.{TestClock}
+import std.ui.{Button}
 "#;
 
 const AROUND: &str = r#"
@@ -194,6 +198,9 @@ test "without" {
   print(now())
   print((render Shows()).text)
 }
+import std.test.{TestClock}
+import std.time.{Instant}
+import std.ui.{Button}
 "#;
 
 #[test]
@@ -236,6 +243,7 @@ test "a component" {
   let view = render App()
   view.find(.button).click()
 }
+import std.ui.{Button}
 "#;
     let program = Rc::new(common::lower(source));
     let stop = |test: usize| {

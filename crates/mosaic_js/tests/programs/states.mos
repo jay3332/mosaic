@@ -1,5 +1,7 @@
 //! `self.hovered`, `self.pressed` and `self.focused` as values, which the view of the style sheet can't give.
 
+import std.ui.{Button}
+
 component Card {
   state is_there = true
   computed word = "${if self.hovered { "over " } else { "" }}${if self.pressed { "down " } else { "" }}${if self.focused { "focus " } else { "" }}"

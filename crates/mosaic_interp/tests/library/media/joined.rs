@@ -16,7 +16,7 @@ pub fn media_rules() -> String {
         if line.starts_with("import core.tasks") {
             text += "import std.tasks.{until}";
         } else if line.starts_with("import core.") {
-            text += "import std.test.{TestClock}";
+            // Programs have the services anyway.
         } else if line.contains("intrinsic func") {
             text += &line.replace("intrinsic func", "func");
             // `tape` stays the default of a program, so its functions need bodies here.
@@ -43,8 +43,12 @@ pub fn media_rules() -> String {
         }
         text.push('\n');
     }
-    assert!(text.contains("import std.tasks") && text.contains("import std.test"));
-    text + "\n" + &rules
+    assert!(text.contains("import std.tasks"));
+    text.push('\n');
+    text += &rules;
+    // Files of the library know names that a program imports.
+    let imports = mosaic_check::imports_for(&text);
+    text + "\n" + &imports
 }
 
 /// The same as a file.

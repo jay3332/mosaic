@@ -14,7 +14,7 @@ use crate::library::{Home, homes};
 impl Checker<'_> {
     /// Adds to each fix the imports that its file lacks for the names in it.
     pub fn imports_for_fixes(&mut self) {
-        if !self.is_strict() || self.diagnostics.is_empty() {
+        if self.diagnostics.is_empty() {
             return;
         }
         let modules = self.modules.iter_enumerated();
@@ -52,9 +52,15 @@ impl Checker<'_> {
             let token = tokens.get(at).filter(|token| token.kind == T::Ident)?;
             Some(&edit.text[token.span.start as usize..token.span.end as usize])
         };
+        // `rgb` in `"rgb(0, 0, 0)"` or in `rgba` isn't there yet.
+        let stood = mosaic_syntax::lex(FileId::default(), replaced).tokens;
+        let stood: Vec<&str> = (stood.iter())
+            .filter(|token| token.kind == T::Ident)
+            .map(|token| &replaced[token.span.start as usize..token.span.end as usize])
+            .collect();
         let mut edits = Vec::new();
         for at in 0..tokens.len() {
-            let Some(name) = word(at).filter(|name| !replaced.contains(*name)) else {
+            let Some(name) = word(at).filter(|name| !stood.contains(name)) else {
                 continue;
             };
             let before = at.checked_sub(1).map(|before| tokens[before].kind);

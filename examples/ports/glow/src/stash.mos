@@ -4,6 +4,8 @@ import actions.{Action}
 import documents.{Document, in_order}
 import fuzzy.{find_fuzzy, plain_letters}
 import help.{help_height}
+import std.num.{clamp}
+import std.time.{Instant}
 
 /// Rows of one document, with the empty one below it.
 export const item_height = 3

@@ -1,5 +1,7 @@
 //! Services that leave values to their implementations.
 
+import std.ui.{Button}
+
 service session {
   state token: string?
   computed signed_in: bool

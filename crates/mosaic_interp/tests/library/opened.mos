@@ -1,5 +1,9 @@
 //! What the system opens with a program: addresses of its own, and files.
 
+import std.app.{FileType, arrivals}
+import std.test.{TestFiles}
+import std.ui.{Button}
+
 app Todo {
   schemes = ["todo", "com.example.todo"]
   file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]

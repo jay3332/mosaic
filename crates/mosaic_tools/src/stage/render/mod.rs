@@ -55,7 +55,7 @@ const SHARP: f32 = 600_000.0;
 /// use mosaic_tools::stage::{Shots, Subject, Surroundings};
 ///
 /// let mut workspace = Workspace::in_memory("app");
-/// workspace.set_modules(&[("a.mos", "component Save {\n  Button(\"Save\", on click {})\n}\n")]);
+/// workspace.set_modules(&[("a.mos", "component Save {\n  Button(\"Save\", on click {})\n}\nimport std.ui.{Button}\n")]);
 /// let subject = Subject::find(&workspace, "Save")?;
 /// let around = Surroundings::read([("size", "200x60"), ("dark", "both")])?;
 /// let mut shots = Shots::take(&workspace, &subject, &around)?;

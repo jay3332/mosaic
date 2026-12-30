@@ -1,7 +1,9 @@
 //! Answers that come in parts, from a server that the tests play themselves.
 
 import std.http.{HttpError, Request, Response, ServerEvent, Transfer}
+import std.json
 import std.test.{TestFiles, TestHttp}
+import std.ui.{Button}
 
 func said(result: Result<Response, HttpError>) -> string = match result {
   case ok(answer) => "ok ${answer.status}, ${answer.bytes.count} bytes"

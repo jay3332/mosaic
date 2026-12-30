@@ -3,6 +3,10 @@
 import editor.color_keys.{color_for, color_keys, shade_of, swatch_of, used_colors}
 import elements.colors.{Swatch, color_label, color_text, ink, palette}
 import elements.element.{is_transparent}
+import std.drawing.{Canvas, Rect, Size}
+import std.input.{Key}
+import std.style.{Anchor, Shadow, ShadowLayer}
+import std.ui.{Divider, TextField}
 import ui.desk.{desk}
 
 /// Small squares, as behind things that can be seen through.

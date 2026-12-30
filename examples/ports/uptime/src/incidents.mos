@@ -3,6 +3,8 @@
 import config.{config}
 import pieces.{Confirm, Panel}
 import public_page.{Incident, IncidentStyle, incidents_at_once, past_incidents}
+import std.time.{ago}
+import std.ui.{Button, Dialog, Field, Heading, TextArea, TextField, toasts}
 import texts
 import wall.{wall}
 

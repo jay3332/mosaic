@@ -95,6 +95,7 @@ pub fn component(random: &mut Random) -> String {
     w.out
         .push_str("    Button(on click => f()) { \"F\" }\n  }\n");
     w.out.push_str("  spec { given start in 0..5 }\n}\n");
+    w.out.push_str("import std.ui.{Button}\n");
     w.out
 }
 

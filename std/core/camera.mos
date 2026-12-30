@@ -62,6 +62,7 @@ export struct Snapshot {
 ///
 /// ```mosaic
 /// import std.media.{CameraView, Snapshot, camera}
+/// import std.ui.{Button}
 ///
 /// component Scan {
 ///   event taken(photo: Snapshot)
@@ -205,6 +206,9 @@ context camera_reason: Words = ""
 /// The camera in a test. Nothing is opened: it sees gray, or what `sees` says. Every `camera` in a test is like that. This one can also fail.
 ///
 /// ```mosaic
+/// import std.media.{camera}
+/// import std.test.{TestCamera}
+///
 /// test "says what to do without a permission" {
 ///   let view = render Scan() with { camera: TestCamera(fails: .refused) }
 ///   expect view.text.contains("isn't allowed")

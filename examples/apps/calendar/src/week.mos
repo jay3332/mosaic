@@ -1,6 +1,10 @@
 //! Seven days side by side, with the hours from top to bottom.
 
 import agenda.{Event, Kind, Placed, agenda, arranged, time_of}
+import std.input.{Drag}
+import std.test.{TestClock}
+import std.time.{Date, Time}
+import std.ui.{Button, Tone}
 
 /// How high an hour is: three lines of an event, and half of one is enough for a finger. It grows with the text.
 func hour() -> px = font.caption.line * 3 + 4px

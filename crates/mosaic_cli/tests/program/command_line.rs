@@ -93,6 +93,7 @@ async func main(args: List<string>) -> int needs { cli, clock, files } {
   }
   return options.code
 }
+import std.time.{Date}
 "#;
 
 /// Words, the input, and what comes of it: the code, the output and the complaints.

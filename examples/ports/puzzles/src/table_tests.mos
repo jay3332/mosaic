@@ -2,6 +2,7 @@
 
 import icons.{net_icon}
 import net.net.{Net}
+import std.test.{TestClock}
 import table.{GameTable, game_key}
 import tents.tents.{Tents}
 import untangle.untangle.{Untangle}

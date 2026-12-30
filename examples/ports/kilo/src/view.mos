@@ -3,6 +3,10 @@
 import buffer.{Buffer, Place}
 import editor.{Editor, Room}
 import screen.{runs}
+import std.binary.{Bytes}
+import std.files.{FileError}
+import std.input.{Key}
+import std.test.{TestClock}
 import syntax.{Kind, Syntax, highlight, with_found}
 
 const cell_width = 8px

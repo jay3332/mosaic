@@ -3,6 +3,7 @@
 import desk.{desk}
 import editor.{editor}
 import playback.{playback}
+import std.ui.{Button, Dialog, Select, TextField}
 import track.{Track, TrackColor}
 import track_colors.{track_colors}
 import track_names.{track_name}

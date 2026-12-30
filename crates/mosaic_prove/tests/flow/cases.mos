@@ -1,5 +1,8 @@
 //! Components that do something over time. Behind each statement there is the answer that it should get.
 
+import std.test.{Component}
+import std.ui.{Button}
+
 enum Step { case idle, case busy, case failed(int), case done(string) }
 
 service api {

@@ -79,7 +79,7 @@ mod tests {
         for (text, module) in [
             ("import cards\n", Some("cards")),
             (
-                "import markdown.{Markdown}\nimport std.ui.{Row}\nimport cards.row.{Row as R}\n",
+                "import std.markdown.{Markdown}\nimport std.ui.{Row}\nimport cards.row.{Row as R}\n",
                 Some("cards.row"),
             ),
             // Somebody wants to ask about the mistakes.

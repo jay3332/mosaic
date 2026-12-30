@@ -1,6 +1,8 @@
 //! What components of the library do in a theme with other sizes. A theme that stood in `std/ui` would be in every program.
 
-theme LargeTargets {
+import std.ui.{Base, Tree, TreeItem}
+
+theme LargeTargets: Base {
   control { target = 44px }
 }
 

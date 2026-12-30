@@ -6,7 +6,7 @@
       "component ${1:Name} {",
       "  property ${2:title}: ${3:string}",
       "",
-      "  ${4:Column}(gap: space.md) {",
+      "  ${4:Column}(gap: 16px) {",
       "    ${0:Text(${2:title})}",
       "  }",
       "}"
@@ -20,7 +20,7 @@
       "export component ${2:Name} {",
       "  property ${3:title}: ${4:string}",
       "",
-      "  ${5:Column}(gap: space.md) {",
+      "  ${5:Column}(gap: 16px) {",
       "    ${0:Text(${3:title})}",
       "  }",
       "}"
@@ -56,8 +56,8 @@
     "description": "Something to show while loading, after a failure and with the value",
     "body": [
       "match ${1:items} {",
-      "  case loading => ${2:Skeleton(rows: 3)}",
-      "  case failed(e) => ErrorNote(message: e.message, on retry => ${1:items}.reload())",
+      "  case loading => ${2:\"…\"}",
+      "  case failed(e) => Text(e.message)",
       "  case ready(${3:value}) {",
       "    ${0:Text(\"\\$$3\")}",
       "  }",
@@ -76,7 +76,7 @@
   "Condition": {
     "prefix": "when",
     "description": "Arguments that apply in some state",
-    "body": "when ${1|hovered,pressed,focused,disabled|} { set ${2:background} = ${0:color.hover} }"
+    "body": "when ${1|hovered,pressed,focused,disabled|} { set ${2:opacity} = ${0:80%} }"
   },
   "Handler": {
     "prefix": "on",
@@ -134,7 +134,7 @@
     "prefix": "theme",
     "description": "Colors, shapes and type for an app",
     "body": [
-      "theme ${1:Name} {",
+      "theme ${1:Name}: Base {",
       "  look {",
       "    hue = ${2:250.0}",
       "    roundness = ${0:1.0}",

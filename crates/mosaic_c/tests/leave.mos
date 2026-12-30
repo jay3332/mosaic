@@ -1,5 +1,7 @@
 // Works that are cancelled while they run, for `leaves_works` in `tasks.rs`. The first ones would never end, and those from `case8` on stop.
 
+import std.threads.{in_background}
+
 struct Row { name: string, tags: List<string>, more: Map<string, List<int>> }
 struct Tree { value: string, left: Tree?, right: Tree? }
 

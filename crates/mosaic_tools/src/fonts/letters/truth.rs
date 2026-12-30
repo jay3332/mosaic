@@ -131,6 +131,8 @@ component Home {
     Text("$count and $day")
   }
 }
+import std.time.{Date}
+import std.ui.{Button}
 "#;
     let folder = TestFolder::package(main);
     for (tag, files) in [

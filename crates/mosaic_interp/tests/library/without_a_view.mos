@@ -1,5 +1,7 @@
 //! Components that only work in the background.
 
+import std.ui.{Button}
+
 component Counting {
   property seconds: int
   event passed()

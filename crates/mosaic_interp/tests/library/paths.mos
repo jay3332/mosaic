@@ -1,6 +1,7 @@
 //! Paths of files: `std.paths`.
 
 import std.paths
+import std.num.{Random}
 
 test "parts of a path" {
   expect paths.name("photos/cat.small.jpg") == "cat.small.jpg" && paths.name("photos/") == "photos" && paths.name("a/..") == ""

@@ -3,6 +3,7 @@
 import camera.{Camera}
 import moving.{reach, sharpness}
 import scenes.{Scene}
+import std.ui.{Button, Disclosure, Keys, Section, Select, Slider}
 
 /// Widths to choose from. The original makes the picture 1200 pixels wide.
 const widths: List<int> = [160, 320, 640, 1200]

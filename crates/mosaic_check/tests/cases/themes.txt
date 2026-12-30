@@ -19,6 +19,7 @@ theme Sea {
 component Card {
   Text("Hi", background: color.brand, color: color.on_brand, max_width: size.side, theme: Sea)
 }
+import std.style.{oklch}
 
 ## a theme that extends another
 theme Sea {
@@ -77,20 +78,22 @@ component Card {
 
   Column(theme: choose(wide)) { Text("Hi", color: color.brand) }
 }
+import std.style.{Theme}
 
 ## a token twice
-theme Wide {
+theme Wide: Base {
   space {
     md = 16px
     md = 20px
   }
 }
+import std.ui.{Base}
 >> theme.duplicate_token 4:5 `md`: the theme gives `space.md` a value twice
 >>   3:5 `md`: the first value is here
 >>   fix (likely): keep only the first: 3:14 `…` -> ``
 
 ## a token twice, with commas
-theme Last { space { md = 16px, md = 20px } }
+theme Last: Base { space { md = 16px, md = 20px } }
 theme Between { space { md = 16px, md = 20px, sm = 4px } }
 theme Long {
   space {
@@ -99,9 +102,10 @@ theme Long {
     sm = 4px,
   }
 }
->> theme.duplicate_token 1:33 `md`: the theme gives `space.md` a value twice
->>   1:22 `md`: the first value is here
->>   fix (likely): keep only the first: 1:31 `, md = 20px` -> ``
+import std.ui.{Base}
+>> theme.duplicate_token 1:39 `md`: the theme gives `space.md` a value twice
+>>   1:28 `md`: the first value is here
+>>   fix (likely): keep only the first: 1:37 `, md = 20px` -> ``
 >> theme.duplicate_token 2:36 `md`: the theme gives `space.md` a value twice
 >>   2:25 `md`: the first value is here
 >>   fix (likely): keep only the first: 2:35 ` md = 20px,` -> ``
@@ -110,18 +114,20 @@ theme Long {
 >>   fix (likely): keep only the first: 5:15 `…` -> ``
 
 ## a token twice in two groups
-theme Wide {
+theme Wide: Base {
   space { md = 16px }
   space { md = 20px }
 }
+import std.ui.{Base}
 >> theme.duplicate_token 3:11 `md`: the theme gives `space.md` a value twice
 >>   2:11 `md`: the first value is here
 >>   fix (likely): keep only the first: 3:10 ` md = 20px` -> ``
 
 ## another type
-theme Wide {
+theme Wide: Base {
   space { md = #ffffff }
 }
+import std.ui.{Base}
 >> type.mismatch 2:16 `#ffffff`: this is a `Color`, and a `px` is expected
 
 ## another type in a second theme
@@ -146,6 +152,7 @@ theme Wide: Narrow {
 }
 
 theme Narrow: Wide { }
+import std.ui.{Base}
 >> theme.cycle 1:13 `Narrow`: the theme `Wide` extends `Narrow`, which extends it in turn
 >>   note: a theme takes the values that it doesn't give from the one that it extends
 
@@ -158,12 +165,13 @@ theme Wide: Seo {
 >> name.unknown 3:13 `Seo`: `Seo` is a component, not a theme
 
 ## a circle
-theme Wide {
+theme Wide: Base {
   space {
     md = space.lg * 0.5
     lg = space.md * 2
   }
 }
+import std.ui.{Base}
 >> theme.cycle 3:16 `lg`: the token `space.md` needs its own value in `Wide`
 >>   4:16 `md`: `space.lg` uses `space.md` here
 
@@ -197,9 +205,10 @@ theme Wide: Sea {
 >>   note: values that a theme takes over use the tokens that it has itself
 
 ## a token of itself
-theme Wide {
+theme Wide: Base {
   space { md = space.md * 2 }
 }
+import std.ui.{Base}
 >> theme.cycle 2:22 `md`: the token `space.md` can't be made from itself
 
 ## no value in the theme of the app
@@ -212,7 +221,7 @@ component Logo { Text("Mosaic", color: color.brand) }
 app Mosaic {
   window Main(title: "Mosaic") { Logo() }
 }
->> theme.missing_token 7:5 `Mosaic`: the app has the theme `Base`, which has no value for `color.brand`
+>> theme.missing_token 7:5 `Mosaic`: the app has the theme `Plain`, which has no value for `color.brand`
 >>   5:46 `brand`: it is used here
 >>   note: the theme `Sea` has a value
 >>   fix (likely): use the theme `Sea` for the app: 7:13 `` -> `\n  theme = Sea`
@@ -247,6 +256,7 @@ app Mosaic {
   theme = Sea
   window Main(title: "Mosaic") { Column(theme: Base) { Logo() } }
 }
+import std.ui.{Base}
 
 ## code of a token that goes wrong
 theme Sea {
@@ -275,12 +285,13 @@ theme Sea {
 >> theme.pair 2:11 `on_brand`: `color.on_brand` is for text on `color.brand`, which doesn't exist
 
 ## contrast of a pair
-theme Sun {
+theme Sun: Base {
   color {
     accent = #ffd84d
     on_accent = #ffffff
   }
 }
+import std.ui.{Base}
 >> theme.contrast 4:17 `#ffffff`: `color.on_accent` can't be read well on `color.accent`: the contrast is 1.38, and it needs 4.5
 >>   3:14 `#ffd84d`: the color behind it is here
 >>   note: the nearest color for `color.on_accent` with the same hue and enough contrast is `#606060`
@@ -299,16 +310,17 @@ theme Sun {
 >>   fix (likely): use `#b8c7d8`: 4:31 `#223344` -> `#b8c7d8`
 
 ## contrast of text on surfaces
-theme Pale {
+theme Pale: Base {
   color { text_muted = #c0c0c0 }
 }
+import std.ui.{Base}
 >> theme.contrast 2:24 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
 >>   fix (likely): use `#6e6e6e`: 2:24 `#c0c0c0` -> `#6e6e6e`
 
 ## a theme that only a test names has nothing to do with the rest of the program
-theme Faint {
+theme Faint: Base {
   color { text_muted = #c0c0c0 }
   control { small = 12px }
 }
@@ -320,78 +332,86 @@ test "in another theme" {
   let view = render Shown()
   expect view.has(.text, "Hi")
 }
+import std.ui.{Base}
 
 ## a drawing and a layout without their functions beside a theme
-theme Sea { color { text_muted = #404040 } }
+theme Sea: Base { color { text_muted = #404040 } }
 draw Dot(size: px) {}
 layout Around(gap: px) {}
 component Shown { Column(theme: Sea) { "Hi" } }
+import std.ui.{Base}
 >> layout.function 2:6 `Dot`: `Dot` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
->>   fix (likely): add it: 2:21 `` -> ` func paint(canvas: Canvas, size: Size) { … } `
+>>   fix (likely): add it: 2:21 `` -> ` func paint(canvas: Canvas, size: Size) { … } `, 5:21 `` -> `\nimport std.drawing.{Canvas}`, 5:21 `` -> `\nimport std.drawing.{Size}`
 >> layout.function 3:8 `Around`: `Around` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
->>   fix (likely): add it: 3:25 `` -> ` func arrange(children: Children, limits: Limits) -> Size { … } `
+>>   fix (likely): add it: 3:25 `` -> ` func arrange(children: Children, limits: Limits) -> Size { … } `, 5:21 `` -> `\nimport std.drawing.{Children}`, 5:21 `` -> `\nimport std.drawing.{Limits}`, 5:21 `` -> `\nimport std.drawing.{Size}`
 
 ## what a test shows must be readable in its theme, too
-theme Faint { color { surface = #ffffff, text = #aaaaaa, text_muted = #c0c0c0 } }
+theme Faint: Base { color { surface = #ffffff, text = #aaaaaa, text_muted = #c0c0c0 } }
 component Shown { Column(theme: Faint) { "Hi" } }
 test "in another theme" {
   let view = render Shown()
   expect view.has(.text, "Hi")
 }
 app Hello { window Main() { Column { "Hi" } } }
->> theme.contrast 1:49 `#aaaaaa`: `color.text` can't be read well on `color.surface`: the contrast is 2.32, and it needs 4.5
->>   1:33 `#ffffff`: the color behind it is here
+import std.ui.{Base}
+>> theme.contrast 1:55 `#aaaaaa`: `color.text` can't be read well on `color.surface`: the contrast is 2.32, and it needs 4.5
+>>   1:39 `#ffffff`: the color behind it is here
 >>   note: the nearest color for `color.text` with the same hue and enough contrast is `#767676`
->>   fix (likely): use `#767676`: 1:49 `#aaaaaa` -> `#767676`
+>>   fix (likely): use `#767676`: 1:55 `#aaaaaa` -> `#767676`
 
 ## themes that only an exploration shows, and what they extend
-theme Pale { color { text_muted = #c0c0c0 } }
+theme Pale: Base { color { text_muted = #c0c0c0 } }
 theme Paler: Pale { color { text_muted = #d0d0d0 } }
 component Card { "Hi" }
 explore Card { vary theme in [Paler, Paler.dark] }
 app Hello { window Main() { Card() } }
+import std.ui.{Base}
 
 ## a theme that the program and a test name
-theme Faint { color { text_muted = #c0c0c0 } }
+theme Faint: Base { color { text_muted = #c0c0c0 } }
 component Card { Column(theme: Faint) { "Hi" } }
 test "in another theme" {
   let view = render Column(theme: Faint) { Card() }
   expect view.has(.text, "Hi")
 }
 app Hello { window Main() { Card() } }
->> theme.contrast 1:36 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
+import std.ui.{Base}
+>> theme.contrast 1:42 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
->>   fix (likely): use `#6e6e6e`: 1:36 `#c0c0c0` -> `#6e6e6e`
+>>   fix (likely): use `#6e6e6e`: 1:42 `#c0c0c0` -> `#6e6e6e`
 
 ## the theme of the app in a test
-theme Faint { color { text_muted = #c0c0c0 } }
+theme Faint: Base { color { text_muted = #c0c0c0 } }
 component Card { "Hi" }
 test "in the theme of the app" {
   let view = render Column(theme: Faint) { Card() }
   expect view.has(.text, "Hi")
 }
 app Hello { theme = Faint; window Main() { Card() } }
->> theme.contrast 1:36 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
+import std.ui.{Base}
+>> theme.contrast 1:42 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
->>   fix (likely): use another color for light or dark themes: 1:36 `#c0c0c0` -> `if look.dark { #c0c0c0 } else { #6e6e6e }`
+>>   fix (likely): use another color for light or dark themes: 1:42 `#c0c0c0` -> `if look.dark { #c0c0c0 } else { #6e6e6e }`
 
 ## contrast of the colors of code on surfaces, but not of what a theme adds to them
-theme Pale {
+theme Pale: Base {
   code { comment = #c0c0c0, marked = #fff3c4 }
 }
+import std.ui.{Base}
 >> theme.contrast 2:20 `#c0c0c0`: `code.comment` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `code.comment` on `color.surface` and `code.comment` on `color.surface_raised`
 >>   note: the nearest color for `code.comment` with the same hue and enough contrast is `#707070`
 >>   fix (likely): use `#707070`: 2:20 `#c0c0c0` -> `#707070`
 
 ## contrast because of the surface
-theme Pale {
+theme Pale: Base {
   color {
     surface = #707070
   }
 }
+import std.ui.{Base}
 >> theme.contrast 3:15 `#707070`: `color.text_muted` can't be read well on `color.surface`: the contrast is 1.29, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface`, `color.text_danger` on `color.surface` and 10 more
 >>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#e3e3e3`
@@ -422,16 +442,17 @@ theme Deep {
 >>   fix (likely): use `#565656`: 4:16 `color.brand.lighter(0.3)` -> `#565656`
 
 ## another hue for the library
-theme Loud {
+theme Loud: Base {
   look { hue = 100 }
 }
+import std.ui.{Base}
 
 ## an unknown theme in the app
 app Mosaic {
   theme = Seo
   window Main(title: "Mosaic") { Text("Hi") }
 }
->> name.unknown 2:11 `Seo`: there is no name `Seo` here
+>> name.unknown 2:11 `Seo`: there is no theme `Seo` here
 
 ## a group in a component
 theme Sea {
@@ -445,7 +466,7 @@ component Page {
 }
 
 ## a color under the pointer
-theme Sea {
+theme Sea: Base {
   color {
     accent = #0a5f7a
     on_accent = #ffffff
@@ -463,6 +484,7 @@ app Mosaic {
   theme = Sea
   window Main(title: "Mosaic") { Button("Save", use Loud, on click => print("saved")) }
 }
+import std.ui.{Base, Button}
 >> theme.contrast 11:35 `color.accent.lighter(0.3)`: `color.on_accent` can't be read well on this color in `Sea`: the contrast is 2.15, and it needs 4.5
 >>   fix (likely): use `darker`: 11:48 `lighter` -> `darker`
 
@@ -493,12 +515,13 @@ app Mosaic {
 >>   fix (likely): use `#7d8288` in every theme: 14:50 `color.surface.mix(color.text, 70%)` -> `raw #7d8288`
 
 ## a color that the library makes from one of a theme
-theme Fog {
+theme Fog: Base {
   color {
     text = #7a7a7a
     text_muted = #767676
   }
 }
+import std.ui.{Base}
 >> theme.contrast 3:12 `#7a7a7a`: `color.text` can't be read well on `color.surface_sunken`: the contrast is 3.9, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_raised`
 >>   note: the nearest color for `color.text` with the same hue and enough contrast is `#686868`
@@ -516,6 +539,8 @@ component Note {
     Text("Three", animate: ease_out(130ms), radius: 7px, shadow: Shadow.soft(2px, 3px, color.line))
   }
 }
+import std.style.{Insets, Shadow, ease_out}
+import std.ui.{Base}
 >> warning style.literal 2:15 `13px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.md`, which is `12px`
 >>   fix (likely): use `space.md`: 2:15 `13px` -> `space.md`
@@ -537,8 +562,8 @@ component Note {
 >>   fix (likely): use `color.text`: 3:24 `#222222` -> `color.text`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:24 `` -> `raw `
 >> warning style.literal 3:39 `Font(size: 15px, line: 20px)`: this font is written out, so no theme can change it
->>   note: the nearest token is `font.small`
->>   fix (likely): use `font.small`: 3:39 `Font(size: 15px, line: 20px)` -> `font.small`
+>>   note: the nearest token is `font.body`
+>>   fix (likely): use `font.body`: 3:39 `Font(size: 15px, line: 20px)` -> `font.body`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:39 `` -> `raw `
 >> warning style.literal 4:34 `#dddddd`: this color is written out, so no theme can change it
 >>   note: the nearest token is `color.on_accent`, which is `#ffffff`
@@ -548,8 +573,8 @@ component Note {
 >>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 4:70 `` -> `raw `
 >> warning style.literal 5:28 `ease_out(130ms)`: this motion is written out, so no theme can change it
->>   note: the nearest token is `motion.quick`
->>   fix (likely): use `motion.quick`: 5:28 `ease_out(130ms)` -> `motion.quick`
+>>   note: the nearest token is `motion.exit`
+>>   fix (likely): use `motion.exit`: 5:28 `ease_out(130ms)` -> `motion.exit`
 >>   fix (likely): say that it is meant to be the same in every theme: 5:28 `` -> `raw `
 >> warning style.literal 5:53 `7px`: this radius is written out, so no theme can change it
 >>   note: the nearest token is `radius.sm`, which is `6px`
@@ -563,6 +588,7 @@ app Main {
   terminal_theme = Cells
   window Main { Home() }
 }
+import std.ui.{TerminalTheme}
 >> theme.contrast 1:45 `if look.dark { #707070 } else { #202020 }`: `color.text` can't be read well on `color.surface_raised` in the dark form of `Cells`: the contrast is 3.47, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_sunken`
 >>   note: the nearest color for `color.text` with the same hue and enough contrast is `#949494`
@@ -573,13 +599,14 @@ theme Sea {
   size { mast = .tall; keel: Extent = .deep }
 }
 component Home { Text("a", width: size.mast) }
+import std.style.{Extent}
 >> type.unknown 2:18 `tall`: nothing here says which type `.tall` belongs to
 >>   note: no type here has a `.tall`
 >> type.unknown_implied 2:40 `deep`: `Extent` has nothing named `.deep`
 >>   note: it has `.auto`, `.fill`, `.hug`, `.length`, `.part` and `.weight`
 
 ## a theme for the dark that doesn't say that it is dark
-theme Mine { look { hue = 40.0 } }
+theme Mine: Base { look { hue = 40.0 } }
 theme Night: Mine {
   look { hue = 200.0 }
   color { surface = #000000 }
@@ -595,6 +622,7 @@ app Hello {
   terminal_dark_theme = Terminal
   window Main() { Column { "Hi" } }
 }
+import std.ui.{Base, TerminalTheme}
 >> theme.contrast 4:21 `#000000`: `color.text` can't be read well on `color.surface`: the contrast is 1.2, and it needs 4.5
 >>   note: nothing in `Night` says that it is dark, so the other colors are those of a light theme
 >>   note: the same goes for `color.text_muted` on `color.surface`, `color.text_danger` on `color.surface`, `color.text_success` on `color.surface`, `color.text_warning` on `color.surface` and 3 more
@@ -609,7 +637,7 @@ app Hello {
 >>   fix (likely): say that it is dark: 6:32 `` -> `\n  look { dark = true }`
 
 ## a theme for the dark whose tokens stand on lines of their own
-theme Night {
+theme Night: Base {
   look {
     hue = 200.0
   }
@@ -618,18 +646,20 @@ app Hello {
   dark_theme = Night
   window Main() { Column { "Hi" } }
 }
+import std.ui.{Base}
 >> warning theme.not_dark 7:16 `Night`: nothing in `Night` says that it is dark, so it is a light theme
 >>   1:7 `Night`: declared here
 >>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
 >>   fix (likely): say that it is dark: 2:9 `` -> `\n    dark = true`
 
 ## a theme for the dark with a group on its line
-theme Night { color { accent = #8080ff } }
+theme Night: Base { color { accent = #8080ff } }
 app Hello { dark_theme = Night; window Main() { Column { "Hi" } } }
+import std.ui.{Base}
 >> warning theme.not_dark 2:26 `Night`: nothing in `Night` says that it is dark, so it is a light theme
 >>   1:7 `Night`: declared here
 >>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
->>   fix (likely): say that it is dark: 1:14 `` -> ` look { dark = true };`
+>>   fix (likely): say that it is dark: 1:20 `` -> ` look { dark = true };`
 
 ## a theme for the dark without anything
 theme Night { }
@@ -643,8 +673,8 @@ app Hello {
 >>   fix (likely): say that it is dark: 1:14 `` -> ` look { dark = true }`
 
 ## themes for the dark that are dark
-theme Mine { look { hue = 40.0 } }
-theme Night { look { dark = true } }
+theme Mine: Base { look { hue = 40.0 } }
+theme Night: Base { look { dark = true } }
 theme Late: Night { look { hue = 10.0 } }
 app Hello {
   theme = Mine
@@ -652,13 +682,15 @@ app Hello {
   terminal_dark_theme = TerminalTheme.dark
   window Main() { Column { "Hi" } }
 }
+import std.ui.{Base, TerminalTheme}
 
 ## the dark form of a theme, for the dark
-theme Mine { look { hue = 40.0 } }
+theme Mine: Base { look { hue = 40.0 } }
 app Hello {
   dark_theme = Mine.dark
   window Main() { Column { "Hi" } }
 }
+import std.ui.{Base}
 
 ## a theme that says itself whether it is dark has no other form
 theme Paper {

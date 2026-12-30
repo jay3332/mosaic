@@ -5,6 +5,10 @@ import look.{background, cell_height, cell_width, text_color, weight}
 import pages.{HelpPage, TextPage}
 import screen.{ShownLine, Status}
 import session.{Effect, Message, Prompt, Session, most_input}
+import std.drawing.{Size}
+import std.files.{FileError}
+import std.input.{Key, Wheel}
+import std.ui.{Button}
 
 /// What stands in front of the file until a key is pressed.
 enum Page {

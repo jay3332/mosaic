@@ -4,6 +4,7 @@
 import frame.puzzle.{Input, Puzzle, Scene}
 import frame.random.{Random}
 import frame.settings.{Setting, read, written}
+import std.input.{PointerButton}
 
 export enum MoveKind {
   case new_game

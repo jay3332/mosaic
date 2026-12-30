@@ -1,6 +1,6 @@
 // Chapter 4, "What a struct doesn't know": a field with the type `json.Rest` gets every entry that no other field has, and `encode` writes them
 // behind the fields. What another program has written isn't lost.
-import json
+import std.json
 
 struct Track {
   title: string

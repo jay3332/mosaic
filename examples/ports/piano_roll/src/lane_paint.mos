@@ -2,6 +2,7 @@
 
 import curves.{Curve}
 import lane_space.{LaneDot, dot_radius}
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
 
 export struct LineInk {
   line: Color

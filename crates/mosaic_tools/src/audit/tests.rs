@@ -23,11 +23,14 @@ test \"one more\" {
   shop.find(.button, \"Add\").click()
   expect shop.by_id(\"count\").text == \"1\"
 }
+import std.ui.{Button, Heading}
 ";
 
+/// A program of this file, which gets the imports that it lacks.
 fn open(main: &str) -> Workspace {
+    let main = format!("{main}\n{}", mosaic_check::imports_for(main));
     let mut workspace = Workspace::in_memory("shop");
-    workspace.set_modules(&[("main.mos", main)]);
+    workspace.set_modules(&[("main.mos", &main)]);
     workspace
 }
 
@@ -131,6 +134,7 @@ export component App {
     Button(\"More\", href: \"https://ana.example/more\")
   }
 }
+import std.ui.{Button, Link}
 ";
     let workspace = open(links);
     let audit = audit(&workspace, "", false).unwrap();
@@ -413,6 +417,7 @@ test \"counts\" {
   view.find(.button, \"More\").click()
   expect view.text.contains(\"1\")
 }
+import std.ui.{Button}
 ",
     );
     let audit = audit(&workspace, "", false).unwrap();
@@ -450,6 +455,7 @@ test \"counts\" {
   view.find(.button, \"More\").click()
   expect view.text.contains(\"1\")
 }
+import std.ui.{Button}
 ",
     );
     let audit = audit(&workspace, "", false).unwrap();
@@ -778,6 +784,7 @@ test \"opens\" {
   view.find(.button, \"More\").click()
   expect view.has(.text, \"Faint\")
 }
+import std.ui.{Button}
 ";
     let workspace = open(main);
     let audit = audit(&workspace, "", false).unwrap();
@@ -1159,6 +1166,7 @@ component Main {
     Text(\"Faint\", opacity: 40%)
   }
 }
+import std.drawing.{Point, Size}
 ";
     let workspace = open(main);
     let audit = audit(&workspace, "", false).unwrap();
@@ -1201,6 +1209,7 @@ component Main {
     Text(\"Faint\", opacity: 40%)
   }
 }
+import std.ui.{Button, Tooltip}
 ";
     let workspace = open(main);
     let audit = audit(&workspace, "", false).unwrap();

@@ -1,5 +1,8 @@
 //! paint 346 470 --click Arrival
 
+import std.time.{Date}
+import std.ui.{DateField}
+
 export component Preview {
   state arrival: Date? = Date(2027, 5, 14)
   state departure: Date? = Date(2027, 5, 23)

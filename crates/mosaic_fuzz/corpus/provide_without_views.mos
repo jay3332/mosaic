@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // A `provide` without views at the end of a block: what comes before it still has its place.
 context mark: bool = false
 

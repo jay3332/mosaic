@@ -1,5 +1,10 @@
 //! Services, and those for tests.
 
+import std.files.{FileError}
+import std.num.{Random}
+import std.test.{TestClock, TestRandom}
+import std.ui.{Button}
+
 component Services {
   consume clock
   consume storage

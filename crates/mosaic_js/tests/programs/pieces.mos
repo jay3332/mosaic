@@ -1,5 +1,8 @@
 //! Loops of works that several workers do together. `workers.rs` runs each case in the page, with workers, and with every loop cut that can be.
 
+import std.binary.{Bytes}
+import std.threads.{in_background}
+
 struct Row { name: string, tags: List<string>, more: Map<string, int> }
 struct Print { width: int, pixels: Bytes, counts: List<int> }
 struct Photo { width: int, light: List<float32> }

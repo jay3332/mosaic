@@ -18,6 +18,7 @@ component PriceTag {
     }
   }
 }
+import std.ui.{Base}
 
 ## a spec about states
 
@@ -55,6 +56,7 @@ component Checkout {
     budget self.memory < 1mb
   }
 }
+import std.ui.{Button}
 
 ## all facts of views
 
@@ -84,6 +86,8 @@ component Facts {
     assert open != closed && (narrow() || !narrow())
   }
 }
+import std.style.{IconData}
+import std.ui.{Button}
 >> layout.cyclic 12:27 `self.width`: `self.width` is only known if the width of `Facts` doesn't depend on what it shows
 >>   6:3 `Column`: the width depends on what is inside here
 >>   fix (likely): let the parent decide the width: 6:9 `` -> `(width: .fill)`
@@ -116,6 +120,8 @@ component Two {
     assert forall v in self.children { is_in(v, self) && is_in(self, self) }
   }
 }
+import std.test.{Component, ViewFacts}
+import std.ui.{Button}
 
 ## a spec of a layout
 
@@ -134,6 +140,7 @@ layout Pairs(gap: px = 8px) {
     assert forall a, b in self.children where b.index > a.index { a.bottom <= b.top }
   }
 }
+import std.drawing.{Child, Limits, Size}
 
 ## what given can't use
 
@@ -157,6 +164,7 @@ component Counter {
     assert count >= 0
   }
 }
+import std.ui.{Button}
 >> spec.given 11:11 `count`: `count` is a state, which `Counter` decides itself
 >>   note: `given` says what comes from outside; what a state can be is something to `assert`
 >> spec.given 12:23 `double`: `double` depends on the state `count`, which `Counter` decides itself
@@ -239,6 +247,7 @@ component Bar {
     assert forall s in self.states { s.reaches(true) || s.reaches(open) }
   }
 }
+import std.ui.{Button}
 >> call.arguments 13:24 `)`: `inside` also needs `view: ViewFacts`
 >> call.arguments 14:30 `self`: `inside` takes 1 argument, and is given 2
 >>   note: its parameters: `view: ViewFacts`
@@ -296,6 +305,7 @@ component Stateless {
 }
 
 func ends(c: Component) -> bool = forall s in c.states { s is done || s.reaches(.done) }
+import std.test.{Component}
 >> spec.which_state 11:43 `start`: `start` can be said of `first`, `second` and `third`, so it isn't clear which one is meant
 >>   6:9 `first`: a `Step`
 >>   7:9 `second`: an `Other`
@@ -340,6 +350,7 @@ component Bar {
     }
   }
 }
+import std.test.{Component, ViewFacts}
 >> spec.outside 4:29 `ViewFacts`: only parameters of functions for specs can be a `ViewFacts`
 >>   note: it stands for something finished on the screen, which a `spec` makes statements about
 >> spec.outside 7:9 `ViewFacts`: only parameters of functions for specs can be a `ViewFacts`
@@ -368,6 +379,7 @@ component Bar {
     assert forall v in self.children { has_states(v) }
   }
 }
+import std.test.{Component}
 >> type.mismatch 8:23 `self.children[0]`: a whole component is needed here, and this is only a view
 >>   note: `self` in a `spec` is the component; a function about any view has a parameter of the type `ViewFacts`
 >> type.mismatch 9:51 `v`: a whole component is needed here, and this is only a view
@@ -473,6 +485,8 @@ component Card {
     assert fits(self)
   }
 }
+import std.test.{accessible, fits}
+import std.ui.{Button}
 >> spec.fact 5:39 `fontSize`: nothing is known about `fontSize` of a view
 >>   note: how a view looks is up to the theme; a spec knows its places and sizes, such as `v.width` and `v.height`, and `v.contrast`
 >> spec.fact 6:39 `is_visible`: nothing is known about `is_visible` of a view
@@ -504,6 +518,8 @@ component Pay {
     assert no_dead_ends()
   }
 }
+import std.test.{no_dead_ends}
+import std.ui.{Button}
 >> type.mismatch 6:62 `Step.idle`: `reaches` asks for a case of a state, such as `.paid`
 >>   fix (likely): write the case with a dot: 6:62 `Step.` -> `.`
 >> type.mismatch 6:86 `done`: `reaches` asks for a case of a state, such as `.paid`

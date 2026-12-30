@@ -5,6 +5,9 @@ import fakes.{FakeSpeech}
 import meeting_card.{MeetingCard}
 import meeting_clock.{MeetingClock}
 import models.{Attendee, Id, SyncUp}
+import std.test.{TestClock}
+import std.time.{Instant}
+import std.ui.{Button, Dialog}
 
 /// A question during the meeting. The time stands still while it is open.
 export enum Question {

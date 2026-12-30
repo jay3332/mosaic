@@ -2,18 +2,23 @@
 
 use std::rc::Rc;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::{Func, FuncId, Program};
 
 use crate::common::interp::expected;
 use crate::common::{End, Ran, run};
 
+/// A program with the imports that it needs. They stand behind it, so that its lines stay where they are.
+pub fn with_imports(source: &str) -> String {
+    format!("{source}\n{}", imports_for(source))
+}
+
 /// The program, and its functions without parameters.
 pub fn program(source: &str) -> (Project, Program, Vec<FuncId>) {
     let mut project = Project::new();
     let app = project.add_package("app", "");
-    let file = project.add_file(app, "main.mos", source);
+    let file = project.add_file(app, "main.mos", with_imports(source));
     let checked = mosaic_check::check(&project);
     assert!(checked.is_ok(), "{:#?}", checked.diagnostics);
     let options = MonoOptions {

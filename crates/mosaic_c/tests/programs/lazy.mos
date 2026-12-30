@@ -1,5 +1,8 @@
 //! Lazy columns: which items there are, and what they keep.
 
+import std.drawing.{Point}
+import std.ui.{Button}
+
 service diary {
   state lines: List<string> = []
   func note(line: string) { lines.push(line) }

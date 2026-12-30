@@ -37,22 +37,24 @@ impl Card {
 #[cfg(test)]
 mod tests {
     use mosaic_base::{Severity, Symbol};
-    use mosaic_check::{Project, check};
+    use mosaic_check::{Project, check, imports_for};
     use mosaic_ir::Optimize;
 
     use super::*;
     use crate::target::Target;
 
     const APP: &str = "app Small {\n  window Main { App() }\n}\n";
-    const GLOW: &str = "draw Glow {\n  func pixel(at: Point, size: Size) -> Color = #ff0000\n}\n";
+    const GLOW: &str = "draw Glow {\n  func pixel(at: Point, size: Size) -> Color = #ff0000\n}\nimport std.drawing.{Point, Size}\n";
 
-    const GLASS: &str = "template Glass for Button {\n  set backdrop_blur = 8px\n}\n";
+    const GLASS: &str =
+        "template Glass for Button {\n  set backdrop_blur = 8px\n}\nimport std.ui.{Button}\n";
 
     /// The reason of a program with this in its window, and the text that it points to.
     fn of(content: &str, more: &str, options: &Options) -> Option<(Card, String)> {
-        let text = format!(
+        let mut text = format!(
             "{APP}component App {{\n  consume system\n  Column {{ {content} }}\n}}\n{more}"
         );
+        text += &imports_for(&text);
         let project = Project::single("small.mos", text);
         let checked = check(&project);
         let mut errors = (checked.diagnostics.iter()).filter(|d| d.severity == Severity::Error);
@@ -109,11 +111,11 @@ mod tests {
     fn scenes_need_it() {
         let mut mac = on("aarch64-apple-darwin", Optimize::Balanced);
         let ball = "scene3d.Scene3D(\"A ball\", size: 90px) { scene3d.Mesh(.sphere(1)) }";
-        let (card, text) = of(ball, "import scene3d\n", &mac).expect("a reason");
+        let (card, text) = of(ball, "import std.scene3d\n", &mac).expect("a reason");
         assert!(matches!(card, Card::Shows(CardUse::Scene, _)), "{card:?}");
         assert!(text.contains("Scene3D"), "{text}");
         mac.renderer = Renderer::Software;
-        assert_eq!(of(ball, "import scene3d\n", &mac), None);
+        assert_eq!(of(ball, "import std.scene3d\n", &mac), None);
     }
 
     #[test]

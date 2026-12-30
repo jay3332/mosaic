@@ -29,7 +29,7 @@ pub const KINDS: &[&str] = &[
 /// Containers that a view can be put into.
 const CONTAINERS: &[&str] = &["Row", "Column", "Box"];
 /// The one for things in space, and the module of the library that it is from.
-const GROUP: (&str, &str) = ("scene3d", "Group");
+const GROUP: (&str, &str) = ("std.scene3d", "Group");
 
 /// Answers `textDocument/codeAction`.
 pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
@@ -129,7 +129,7 @@ impl Actions<'_> {
                 self.add(&capital(&fix.title), "quickfix", edit, more);
             }
         }
-        if self.question.project.has_small_prelude() && found.iter().any(|d| lacks(d).is_some()) {
+        if found.iter().any(|d| lacks(d).is_some()) {
             self.all_imports();
         }
     }

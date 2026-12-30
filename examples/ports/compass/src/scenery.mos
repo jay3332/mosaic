@@ -2,6 +2,7 @@
 
 import landforms.{city, dunes, hills, jungle, lake, mountains, savanna, sea, sky}
 import lights.{Light, dawn, dusk, ember, jade, night, noon}
+import std.drawing.{Canvas, Rect, Size}
 
 /// What there is to see.
 export enum Landform {

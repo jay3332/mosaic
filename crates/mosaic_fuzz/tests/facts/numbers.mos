@@ -1,5 +1,7 @@
 // Right programs that the checker has to accept: each function is one of the ways in which people show that a number fits its type.
 
+import std.num.{clamp}
+
 type Percent = int where self >= 0 && self <= 100
 type Digit = int where self >= 0 && self < 10
 type Positive = int where self > 0

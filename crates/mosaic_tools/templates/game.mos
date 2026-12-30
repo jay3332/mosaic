@@ -2,6 +2,12 @@
 //!
 //! The world is one value. It goes on in steps of the same length, and is painted after them. So a test can play it without a screen.
 
+import std.drawing.{Canvas, Point, Rect, Size}
+import std.input.{NamedKey}
+import std.num.{Random}
+import std.test.{TestClock}
+import std.ui.{Button, EmptyState, IconButton}
+
 app __Name__ {
   title = "__title__"
   window Main(width: 480px, height: 680px, min_width: 280px, min_height: 360px) { Start() }

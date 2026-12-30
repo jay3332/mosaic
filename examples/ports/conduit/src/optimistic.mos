@@ -3,6 +3,7 @@
 import api.{Ask, outbox, submit}
 import models.{Cred}
 import session.{session}
+import std.ui.{toasts}
 
 /// A value that is shown as the reader wants it, and what the server has last said it is.
 export struct Guess<T> {

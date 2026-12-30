@@ -4,6 +4,8 @@
 //! What isn't a cake, a sweet or a fruit.
 
 import shapes.{at, blob, block, curve, go, oval, polygon}
+import std.drawing.{Canvas, Stroke}
+import std.style.{gradient}
 import sweet_pictures.{dim, ground, thick, white}
 
 export func chips(canvas: Canvas) {

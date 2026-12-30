@@ -1,5 +1,8 @@
+import std.drawing.{Size}
 // Pictures of a `player`, where only the clock goes on. They have their sizes at once here, and in a browser when it has loaded them.
 import std.media.{Media, player}
+import std.test.{TestClock}
+import std.ui.{Button}
 
 const film = Media.url("https://example.com/film.mp4").with(
   length: 10s,

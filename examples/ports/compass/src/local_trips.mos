@@ -4,6 +4,7 @@ import activity_data.{activity_data}
 import dates.{DateRange}
 import destination_data.{destination_data}
 import models.{Activity, Booking, BookingSummary, Destination, Trouble, User}
+import std.time.{Date}
 import trips.{trips}
 import wire.{read_activities, read_destinations}
 

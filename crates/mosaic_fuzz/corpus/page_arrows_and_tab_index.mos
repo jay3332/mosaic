@@ -1,5 +1,7 @@
 // Arrow keys went through a focus group by `tab_index`, and in a page by the order of the tree.
 
+import std.ui.{TextField}
+
 component App {
   Column {
     TextField(label: "Open", value: "", on change(x) => print(x))

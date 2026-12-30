@@ -7,6 +7,8 @@ import elements.colors.{background_picks, stroke_picks}
 import elements.element.{Arrowhead, Dash, Side}
 import elements.text.{Family}
 import sloppy.sketcher.{Fill}
+import std.style.{Anchor, IconData}
+import std.ui.{Segments, Slider, Tooltip}
 import ui.desk.{Drawer, desk}
 import ui.parts.{Choice, Part, Tap}
 import ui.picker.{ColorRow}

@@ -206,18 +206,13 @@ impl<'a> Body<'_, 'a> {
         if name == crate::syms::sym().self_type {
             return self.scope.this.map(Named::Param);
         }
-        if crate::collect::is_reserved(name, self.c.is_strict()) {
+        if crate::collect::is_reserved(name) {
             return self.c.lookup(module, name).map(Named::Entry);
         }
-        // With the small prelude, a group is no nearer than the names of the module.
-        let is_strict = self.c.is_strict();
-        if let Some(theme) = self.theme {
-            if !is_strict && self.c.knows_group(module, name) {
-                return Some(Named::Group(name));
-            }
-            if let Some(func) = self.c.themes.infos[theme].funcs.get(&name) {
-                return Some(Named::ThemeFunc(*func));
-            }
+        if let Some(theme) = self.theme
+            && let Some(func) = self.c.themes.infos[theme].funcs.get(&name)
+        {
+            return Some(Named::ThemeFunc(*func));
         }
         let param = self.scope.names.iter().rposition(|(n, _)| *n == name);
         if let Some(i) = param {
@@ -245,10 +240,6 @@ impl<'a> Body<'_, 'a> {
             {
                 return Some(Named::Instance(found));
             }
-            // A service has no tokens, so they hide nothing there.
-            if !is_strict && self.has_facts() && self.c.knows_group(module, name) {
-                return Some(Named::Group(name));
-            }
             if let Some(i) = self.consumed(name) {
                 return Some(Named::Consumed(i));
             }
@@ -271,15 +262,12 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Window);
             }
         }
-        if is_strict && own.is_none() && self.c.knows_group(module, name) {
+        // A group is no nearer than the names of the module, and functions see the tokens of the place that calls them.
+        if own.is_none() && self.c.knows_group(module, name) {
             return Some(Named::Group(name));
         }
         if let Some(entry) = own.or_else(|| self.c.known_in(module).get(&name).copied()) {
             return Some(Named::Entry(entry));
-        }
-        // Functions see the tokens of the place that calls them.
-        if self.c.knows_group(module, name) {
-            return Some(Named::Group(name));
         }
         // Tests and the app have nothing to say with that they need a service. Others hear that they have to.
         if let Some(entry) = self.c.behind_words.get(&name).copied() {
@@ -322,8 +310,7 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Whether `group.name` is a token, also if a member of the component has the name of the group. A service has no tokens, so its own members are meant.
-    /// With the small prelude, everything that has the name of the group is meant only if it has such a member.
+    /// Whether `group.name` is a token, also if something else has the name of the group: that is meant only if it has such a member.
     pub(super) fn names_token(&mut self, group: Ident, name: Symbol) -> bool {
         let module = self.env.module;
         if self.c.known_token(module, group.name, name).is_none()
@@ -331,12 +318,12 @@ impl<'a> Body<'_, 'a> {
         {
             return false;
         }
-        let is_strict = self.c.is_strict();
         match self.find(group.name) {
             Some(Named::Group(_)) => true,
-            Some(Named::Instance(_)) if !is_strict || !self.has_facts() => self.has_facts(),
-            Some(named) if is_strict => !self.has_member(&named, group.span, name),
-            _ => false,
+            // A service has no tokens.
+            Some(Named::Instance(_)) if !self.has_facts() => false,
+            Some(named) => !self.has_member(&named, group.span, name),
+            None => false,
         }
     }
 
@@ -383,7 +370,7 @@ impl<'a> Body<'_, 'a> {
     /// What a name stands for that is called. `int(2.5)` stays a conversion after `let int = 1`, which is wrong by itself.
     /// A call of a service makes one, so it doesn't need a `consume`.
     pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
-        if crate::collect::is_reserved(name.name, self.c.is_strict())
+        if crate::collect::is_reserved(name.name)
             && let Some(Named::Var(var)) = self.find(name.name)
             && !matches!(self.c.kind(self.vars[var].ty), Ty::Func { .. })
             && let Some(entry) = self.c.lookup(self.env.module, name.name)
@@ -402,7 +389,7 @@ impl<'a> Body<'_, 'a> {
         let ast::ExprKind::Name(symbol) = object.kind else {
             return None;
         };
-        if !crate::collect::is_reserved(symbol, self.c.is_strict()) {
+        if !crate::collect::is_reserved(symbol) {
             return None;
         }
         let Some(Named::Var(var)) = self.find(symbol) else {

@@ -1,5 +1,8 @@
 // Chapter 20, "Routes": while something waits with `router.leaving()`, no other page is shown. It gets the place, and `router.leave` goes there.
 
+import std.app.{Leaving}
+import std.ui.{Button}
+
 component App {
   consume router
   state holds = true

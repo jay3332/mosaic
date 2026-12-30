@@ -38,6 +38,7 @@ component Bar {
   property count: int
   Progress(label: "Steps done", value: done / count)
 }
+import std.ui.{Progress}
 >> type.whole_division 1:42 `done / count`: `done / count` has no fraction: between `int`s, 2 / 3 is 0
 >>   fix (likely): divide with a fraction: 1:42 `done / count` -> `Ratio.of(done, count)`
 >> warning number.whole_share 2:43 `done / count`: `done / count` has no fraction, so this is 0% until it is 100%
@@ -109,6 +110,8 @@ component App {
     Button(on click => { part = done / all; part += done / all }) { "$part" }
   }
 }
+import std.num.{float2}
+import std.ui.{Button}
 >> type.whole_division 2:40 `done / all`: `done / all` has no fraction: between `int`s, 2 / 3 is 0
 >>   note: if the whole number is meant, write `float(done / all)`
 >>   fix (likely): divide with a fraction: 2:40 `done / all` -> `float(done) / float(all)`

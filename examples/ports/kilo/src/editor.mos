@@ -3,6 +3,7 @@
 import buffer.{Buffer, Place}
 import screen.{cell_at, scrolled}
 import search.{Search}
+import std.input.{NamedKey}
 import syntax.{syntax_for}
 
 /// How much text the window has room for.

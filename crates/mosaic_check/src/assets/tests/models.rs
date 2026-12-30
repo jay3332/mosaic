@@ -66,7 +66,7 @@ fn models_can_be_chosen_by_name() {
     let package = Package::new(
         "model-names",
         r#"
-import scene3d.{ModelData}
+import std.scene3d.{ModelData}
 const names = ["chair", "stool"]
 const all: List<ModelData> = names.map(name => asset("models/$name.glb"))
 export func count() -> int = all.count
@@ -107,7 +107,7 @@ fn what_is_no_model() {
 #[test]
 fn names_that_a_model_does_not_have() {
     let main = r#"
-import scene3d.{Group, Material, Model, ModelData, ModelPart, Scene3D}
+import std.scene3d.{Group, Material, Model, ModelData, ModelPart, Scene3D}
 const chair: ModelData = asset("chair.glb")
 const poses = ["Lean": 0.5, "Fall": 1.0]
 component Shop {
