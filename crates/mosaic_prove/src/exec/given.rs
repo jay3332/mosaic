@@ -213,10 +213,7 @@ impl Machine<'_> {
                 }
                 Leaf::Count(items.len() as i64)
             }
-            (_, Value::Bool(holds)) => match holds {
-                Formula::Const(holds) => Leaf::Truth(*holds),
-                _ => return None,
-            },
+            (_, Value::Bool(Formula::Const(holds))) => Leaf::Truth(*holds),
             (_, Value::Num(number)) => Leaf::Number(number.as_constant()?.clone()),
             (_, Value::Str(text)) => Leaf::Text(text.as_const()?.to_owned()),
             _ => return None,
