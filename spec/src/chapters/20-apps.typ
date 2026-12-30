@@ -242,6 +242,8 @@ component App {
   consume window
   Button("Settings", on click => window.open(.settings))
 }
+
+component SettingsPage { Text("Settings") }
 ```
 
 #error-rule("window.unknown")[A value of `AppWindow` has a name that isn't one of a window of the `app`, or the package has no `app` with windows.]
