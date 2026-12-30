@@ -40,7 +40,7 @@ const CANCEL: &str = "Work ends with the component that started it, and with the
 const LATER: &str = "A `watch` does something a while after the last change, because it starts again with each one: `watch text { await clock.sleep(300ms); search(text) }`.";
 const PARSE: &str =
     "`int.parse(text)` and `float.parse(text)` give `none` if the text is not a number.";
-const TEXT: &str = "Values go into a text with `$`: `\"$count of ${items.count}\"`.";
+const TEXT: &str = "Values go into a text with `$`: `\"$count of ${items.count}\"`. Numbers and dates have functions for how people write them: `price.money(\"EUR\")`, `count.text()`, `date.text()`.";
 const LIST: &str =
     "A list is written `[1, 2, 3]`, an empty one `[]`, and `List.filled(3, 0)` repeats a value.";
 const MAP: &str = "A map is written `[\"a\": 1, \"b\": 2]`, and an empty one `[:]`.";

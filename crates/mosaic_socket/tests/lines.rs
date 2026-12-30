@@ -81,8 +81,8 @@ fn a_conversation() {
 #[test]
 fn ends() {
     let server = Server::start().unwrap();
-    // Windows only knows that something is.
-    let wrong = if cfg!(windows) {
+    // Windows, macOS and iOS only know that something is.
+    let wrong = if cfg!(any(windows, target_vendor = "apple")) {
         "it sent something that isn't allowed"
     } else {
         "it uses bits that mean nothing"

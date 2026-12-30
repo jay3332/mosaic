@@ -258,6 +258,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 .iter()
                 .map(|(part, name)| format!(".{part} = {name}")),
         );
+        if self.views.cx.services.looks_around() {
+            parts.push(".looks_around = true".to_owned());
+        }
         self.before.push_str(&format!(
             "static const mos_kind {}_kind = {{{}}};\n",
             frame.name,

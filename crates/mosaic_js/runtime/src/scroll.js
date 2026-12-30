@@ -234,7 +234,8 @@ export const placeScroll = el => {
       queueMicrotask(() => el.dispatchEvent(new Event('scroll')));
       return;
     }
-    const told = (el._told || scrollPosition(el)).$offset;
+    // Only what is known without a layout, so that the first screen of a page can be made before there is one.
+    const told = el._told?.$offset ?? { $x: Math.abs(el.scrollLeft), $y: el.scrollTop };
     if (!value[0] && Math.abs(value[1] - told.$x) <= 1 && Math.abs(value[2] - told.$y) <= 1) return;
     stop(), wish = value;
     // After lazy columns that are new too have found out what scrolls them.

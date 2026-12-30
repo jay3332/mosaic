@@ -120,6 +120,16 @@ impl Shown {
         !self.pane().is_hidden
     }
 
+    /// Whether the window that everything is about now has the keyboard.
+    pub fn has_keyboard(&self) -> bool {
+        !self.pane().is_away
+    }
+
+    /// Whether one of its windows has it.
+    pub fn is_in_front(&self) -> bool {
+        self.panes.iter().any(|pane| !pane.is_away)
+    }
+
     /// Whether the window that everything is about now fills the screen.
     pub fn is_full(&self) -> bool {
         self.pane().is_full

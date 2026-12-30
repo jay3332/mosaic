@@ -129,7 +129,9 @@ impl Platform for Outside {
             Request::Secret(..) => Answer::Secret(SecretTold::Unsupported),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
-            Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
+            Request::ReadClipboard | Request::ReadInput | Request::MenuChoice { .. } => {
+                Answer::Text(None)
+            }
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))
             }

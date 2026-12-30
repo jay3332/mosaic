@@ -57,6 +57,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::Location(LocationCall::Measured { .. }) => {
             ("waits for", "the place of the device".to_owned())
         }
+        Request::MenuChoice { .. } => ("shows", "menus in the bar of the system".to_owned()),
         Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
         Request::Speak { text, language } => ("reads", format!("{text:?} aloud, in {language}")),
         Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),

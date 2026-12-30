@@ -415,6 +415,18 @@ impl Shell {
         platform::watch_session(&mut *self.backend);
     }
 
+    /// Whether the system has one bar with the menus of the program that is in front.
+    pub const HAS_MENU_BAR: bool = cfg!(target_os = "macos");
+
+    /// Puts menus into the bar of the system in place of those from before, between the menu with the name of the program and the one for windows.
+    /// [`Notice::Menu`](crate::Notice::Menu) tells what is chosen. It does nothing where there is no such bar.
+    pub fn set_menus(&mut self, menus: &[crate::MenuEntry]) {
+        #[cfg(target_os = "macos")]
+        platform::set_menus(menus);
+        #[cfg(not(target_os = "macos"))]
+        let _ = menus;
+    }
+
     /// Keeps the screen on, although nobody touches anything, or doesn't any more. [`Notice::NotAwake`](crate::Notice::NotAwake) tells when that isn't
     /// possible. It ends with the program at the latest.
     ///

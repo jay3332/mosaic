@@ -1,10 +1,10 @@
 # The menu bar, and settings
 
-Status: design, 30 December 2026. Asked for by the owner. It needs `Command` as it is in `local/both-next`, where views hear the keys of commands.
+Status: steps 1 and 2 are built, 30 December 2026: see [the report](../work/local/menus.md). Asked for by the owner. It needs `Command`, whose keys views hear.
 
-## What is there today
+## What was there before
 
-On macOS every program has the menus that the system expects: *About*, *Services*, *Hide* and *Quit*, and *Window* with *Close*, *Minimize* and *Zoom* (`mosaic_shell/src/apple/macos/menu.rs`). A program can't add anything. A `Command` has a title, a group, an icon, keys, `disabled` and what it does, and shows itself in buttons, menus and the palette.
+On macOS every program had the menus that the system expects: *About*, *Services*, *Hide* and *Quit*, and *Window* with *Close*, *Minimize* and *Zoom* (`mosaic_shell/src/apple/macos/menu.rs`). A program can't add anything. A `Command` has a title, a group, an icon, keys, `disabled` and what it does, and shows itself in buttons, menus and the palette.
 
 ## What programs write
 
@@ -16,16 +16,13 @@ component Main {
   let clear = Command("Delete all", disabled: notes == [], run: () => notes = [])
   let choose = Command("Settings…", keys: Shortcut(","), run: () => is_choosing = true)
 
-  MenuBar(settings: choose) {
-    BarMenu("File", [create])
-    BarMenu("Edit", [clear])
-  }
+  MenuBar(menus: [BarMenu("File", [create]), BarMenu("Edit", [clear])], settings: choose)
   NoteList(notes)
   SettingsDialog(bind open: is_choosing)
 }
 ```
 
-`MenuBar` is an ordinary component in the content of a window, because what a menu does is nearly always about the state of a component. An argument of the `app` couldn't reach that.
+`MenuBar` is an ordinary component in the content of a window, because what a menu does is nearly always about the state of a component. An argument of the `app` couldn't reach that. `BarMenu` is a struct and not a view, so that the same list can become views or the menus of the system.
 
 | Where | What is seen |
 | --- | --- |
@@ -34,10 +31,10 @@ component Main {
 | Phones | Nothing. All that is in a menu has to be reachable in another way, too. On an iPad with a keyboard, the system shows the same menus |
 | Terminals | The row |
 
-`look: .row` shows the row on macOS too, and `look: .system` leaves it out everywhere else, for programs that have buttons for everything.
+Whoever wants the menus on macOS only, because there are buttons for everything, writes `if system.platform() == "macos" { MenuBar(…) }`.
 
 - **A line between two groups.** Commands with another `group` than the one before have a line between them. Nothing new is needed for this.
-- **Menus in menus.** `BarMenu` has children: other `BarMenu`s, after its commands.
+- **Menus in menus.** `BarMenu` has `menus`: other `BarMenu`s, after its commands.
 - **The Edit menu of macOS.** *Undo*, *Cut*, *Copy*, *Paste* and *Select all* are put at the beginning of a menu with the title "Edit", or in one of their own. They do what the keys do, for the field with the focus. Without them, dictation and emoji can't be reached from the bar.
 
 ## Who hears a key
@@ -55,7 +52,7 @@ The keys of these commands are heard like those of `commands:` on the view aroun
 | | What | Where |
 | --- | --- | --- |
 | 1 | `MenuBar` and `BarMenu` in `std/ui` as a row, for all systems | `std` |
-| 2 | The bar of macOS: `window.menus` as a list of plain values (title, spoken keys, `disabled`, a number) that the shell compares with the last one, and a call back with the number | `std`, `mosaic_shell`, `mosaic_rt`, `mosaic_preview`, tests with a stand-in |
+| 2 | The bar of macOS: `await window.menu_choice(menus)` gives the number of what was chosen. The menus are one text, so the C interface has one new function and no new types | `std`, `mosaic_shell`, `mosaic_rt`, `mosaic_preview`, tests with a stand-in |
 | 3 | *Edit* of the system, and `UIMenuBuilder` on an iPad | `mosaic_shell` |
 | 4 | Windows that open later | chapters 15 and 20, all runtimes |
 

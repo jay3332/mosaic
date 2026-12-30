@@ -272,8 +272,25 @@ mod tests {
         String::from_utf8(all).unwrap()
     }
 
+    struct Server(thread::JoinHandle<()>);
+
+    impl Server {
+        /// Waits until it is done, but not for ever: a request that never comes would keep all tests waiting.
+        fn join(self) -> thread::Result<()> {
+            let start = Instant::now();
+            while !self.0.is_finished() {
+                assert!(
+                    start.elapsed().as_secs() < 20,
+                    "the server still waits for a request, or for the end of the connection"
+                );
+                thread::sleep(Duration::from_millis(2));
+            }
+            self.0.join()
+        }
+    }
+
     /// Answers one request. Gives the address.
-    fn server(answer: impl FnOnce(TcpStream) + Send + 'static) -> (String, thread::JoinHandle<()>) {
+    fn server(answer: impl FnOnce(TcpStream) + Send + 'static) -> (String, Server) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/a", listener.local_addr().unwrap());
         let thread = thread::spawn(move || {
@@ -282,7 +299,7 @@ mod tests {
             assert!(head.contains(" /a HTTP/1.1\r\n"), "{head}");
             answer(stream);
         });
-        (address, thread)
+        (address, Server(thread))
     }
 
     fn write(stream: &mut TcpStream, text: &str) {
@@ -473,9 +490,15 @@ mod tests {
 
     #[test]
     fn a_connection_is_closed_when_nobody_wants_it() {
-        // Before the head, and while the program waits for a part.
-        let (address, silent) = server(until_closed);
-        drop(Asks::new(&address, 60_000.0));
+        // Before the head, and while the program waits for a part. What is closed at once may never connect at all.
+        let (came, comes) = std::sync::mpsc::channel();
+        let (address, silent) = server(move |stream| {
+            came.send(()).unwrap();
+            until_closed(stream);
+        });
+        let asks = Asks::new(&address, 60_000.0);
+        comes.recv_timeout(Duration::from_secs(20)).unwrap();
+        drop(asks);
         silent.join().unwrap();
         let (address, server) = server(|mut stream| {
             write(&mut stream, HEAD);

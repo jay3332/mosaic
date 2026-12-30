@@ -6,8 +6,8 @@ use mosaic_abi::{EventId, PropId};
 use mosaic_base::{BitSet, Idx, IndexVec};
 use mosaic_ir::style::{Layer, Styles};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Handler, HandlerEvent, Node, View,
-    lets,
+    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Handler, HandlerEvent, Node,
+    ServiceId, View, lets,
 };
 
 use super::facts::Facts;
@@ -496,10 +496,15 @@ impl<'p> Builder<'_, '_, 'p> {
         }
         let uses = super::codes::uses_of(self.cx, self.id);
         found.extend(uses.services.into_iter().map(LinkTo::Service));
-        // Others are made with it too if somebody can notice that.
+        // Others are made with it too if somebody can notice that, or if it can ask for one after that has gone with it.
+        let services = &self.cx.services;
+        let is_needed = |service: ServiceId| {
+            services.looks_around() && services.is_in_views(service)
+                || super::codes::is_noticed(self.cx, service, &mut Vec::new())
+        };
         found.extend(
             (self.comp.consumes.iter())
-                .filter(|service| super::codes::is_noticed(self.cx, **service, &mut Vec::new()))
+                .filter(|service| is_needed(**service))
                 .map(|service| LinkTo::Service(*service)),
         );
         if uses.theme {

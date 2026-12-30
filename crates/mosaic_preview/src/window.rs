@@ -87,6 +87,8 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         filling: Vec::new(),
         awake: Vec::new(),
         messages: Messages::default(),
+        menus: Vec::new(),
+        shown_menus: String::new(),
         is_awake: false,
         locator: Locator::default(),
         renderer: Renderer::new(),
@@ -146,6 +148,10 @@ struct Windows {
     filling: Vec<Filling>,
     /// What keeps the screen on, each with the number of its window.
     awake: Vec<(OperationId, u32)>,
+    /// What waits for a choice in menus, with its window.
+    menus: Vec<(OperationId, u32, String)>,
+    /// Those in the bar of the system.
+    shown_menus: String,
     is_awake: bool,
     /// What wants to know where the device is.
     locator: Locator<OperationId>,
@@ -219,6 +225,7 @@ impl Windows {
             self.awake.clear();
             self.locator.forget(|_| true);
             self.messages.clear(cx);
+            self.menus.clear();
         }
         match result {
             Ok(()) => self.arrange(cx),
@@ -360,6 +367,16 @@ impl Windows {
         }
         if let Some(exact) = self.locator.change(is_seen) {
             cx.locate(exact);
+        }
+        if Shell::HAS_MENU_BAR && shown.is_in_front() {
+            let mut all = self.menus.iter();
+            let menus =
+                all.find(|(_, number, _)| shown.use_window(*number) && shown.has_keyboard());
+            let menus = menus.map_or("", |(.., menus)| menus.as_str());
+            if self.shown_menus != menus {
+                cx.set_menus(&mosaic_shell::MenuEntry::read(menus));
+                self.shown_menus = menus.to_owned();
+            }
         }
         let has_tool = shown.has_tool();
         for view in &mut self.views {
@@ -521,8 +538,12 @@ impl Windows {
                 self.fill_screen(cx, id, window, on);
             }
             Wish::Ask(id, Request::KeepAwake { window }) => self.awake.push((id, window)),
+            Wish::Ask(id, Request::MenuChoice { window, menus }) if Shell::HAS_MENU_BAR => {
+                self.menus.push((id, window, menus.to_string()));
+            }
             Wish::Sleep(id) => {
                 self.awake.retain(|(other, _)| *other != id);
+                self.menus.retain(|(other, ..)| *other != id);
                 self.locator.forget(|other| *other == id);
             }
             Wish::Ask(id, Request::Location(LocationCall::Allowed { exact, reason })) => {
@@ -862,6 +883,15 @@ impl App for Windows {
                     if let Some((id, answer)) = told.answer {
                         shown.answer(id, answer, now);
                     }
+                }
+            }
+            Notice::Menu(number) => {
+                let mut all = self.menus.iter();
+                let at = all.position(|(.., menus)| *menus == self.shown_menus);
+                if let (Some(at), Some(shown)) = (at, &mut self.shown) {
+                    let (asked, ..) = self.menus.remove(at);
+                    let number = number.to_string();
+                    shown.answer(asked, Answer::Text(Some(number.as_str().into())), now);
                 }
             }
             Notice::NotAwake(why) => {

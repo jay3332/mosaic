@@ -313,6 +313,8 @@ pub(crate) struct Ops {
     closing: Vec<(Ticket, usize)>,
     /// The calls of `window.keep_awake()` with the place of their window.
     awake: Vec<(Ticket, usize)>,
+    /// The calls of `window.menu_choice()` with the place of their window, and the menus.
+    pub menus: Vec<(Ticket, usize, String)>,
     /// Work that is given up when nobody waits for it.
     costly: HashMap<Ticket, Dropped>,
     /// What ends when it is dropped, such as a voice.
@@ -331,7 +333,8 @@ impl Ops {
     /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        let without_end = self.closing.len() + self.awake.len() + self.listening();
+        let without_end =
+            self.closing.len() + self.awake.len() + self.menus.len() + self.listening();
         self.waiting.len() > self.frames.len() + without_end
     }
 
@@ -382,6 +385,13 @@ impl Ops {
     pub fn take_awake(&mut self) -> Vec<Ticket> {
         let all = std::mem::take(&mut self.awake);
         all.into_iter().map(|(ticket, _)| ticket).collect()
+    }
+
+    /// The program waits until something is chosen in these menus.
+    #[cfg(all(feature = "desktop", target_os = "macos"))]
+    pub fn add_menus(&mut self, op: *mut Op, window: usize, menus: String) {
+        let ticket = self.add(op);
+        self.menus.push((ticket, window, menus));
     }
 
     /// Whether something waits until somebody wants to close a window.
@@ -486,6 +496,7 @@ pub extern "C" fn mos_op_dropped(op: *mut Op) {
         rt.ops.listening.retain(|other| *other != ticket);
         rt.ops.awake.retain(|(other, _)| *other != ticket);
         rt.ops.held.retain(|(other, _)| *other != ticket);
+        rt.ops.menus.retain(|(other, ..)| *other != ticket);
         if let Some(dropped) = rt.ops.costly.remove(&ticket) {
             dropped.0.store(true, Ordering::Relaxed);
         }

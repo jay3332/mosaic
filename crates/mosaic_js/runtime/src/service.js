@@ -523,6 +523,8 @@ export function* keepAwake() {
     return stop;
   });
 }
+/** `window.menu_choice`: the bar of the system belongs to the browser. */
+export function* noMenus() {}
 /** `window.set_full_screen`. Browsers only do it right after a press. */
 export function* fillScreen(on) {
   const pressed = navigator.userActivation?.isActive !== false, is = () => !!document.fullscreenElement;

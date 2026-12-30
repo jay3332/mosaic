@@ -224,10 +224,13 @@ impl Made {
         })
     }
 
-    /// Runs it until nothing is under way, with servers on this machine in reach, and gives what it prints.
+    /// Runs it until nothing is under way, with servers on this machine in reach, and gives what it prints. It may let a few seconds pass in between, as
+    /// before it connects again: the time of the program only goes on in a `wait`.
     pub fn run_with_server(&self) -> Result<String, String> {
+        const PAUSE: &str = "wait 1000\nfinish\n";
         let path = self.folder.join("script.txt");
-        std::fs::write(&path, "finish\n").map_err(|e| e.to_string())?;
+        let script = format!("finish\n{}", PAUSE.repeat(5));
+        std::fs::write(&path, script).map_err(|e| e.to_string())?;
         let mut command = self.command();
         command
             .env("MOSAIC_SCRIPT", &path)
@@ -239,7 +242,8 @@ impl Made {
         if !done.status.success() || !errors.is_empty() {
             return Err(format!("{}\n{errors}", done.status));
         }
-        Ok(String::from_utf8_lossy(&done.stdout).replace("> finish\n", ""))
+        let printed = String::from_utf8_lossy(&done.stdout).replace("> finish\n", "");
+        Ok(printed.replace("> wait 1000\n", ""))
     }
 
     fn picture(&self, step: usize) -> PathBuf {
