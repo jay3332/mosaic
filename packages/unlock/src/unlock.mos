@@ -24,13 +24,12 @@ func unlocked(number: int) -> Unlocked = match number {
   case _ => .not_here
 }
 
-func is_apple() -> bool needs { system } = system.platform() == "ios" || system.platform() == "macos"
-
 export service unlock {
   consume system
 
   /// Whether the device can ask at the moment. It shows nothing.
-  func state() -> Unlocked = if is_apple() { unlocked(ready()) } else { .not_here }
+  func state() -> Unlocked =
+    if system.platform() == "ios" || system.platform() == "macos" { unlocked(ready()) } else { .not_here }
 
   /// Shows the question of the system, with the reason in it, and waits for the person.
   async func asks(reason: string) -> Unlocked {
@@ -38,7 +37,11 @@ export service unlock {
     if reason == "" {
       panic("`unlock.asks` needs a reason, which the person reads")
     }
-    return if is_apple() { unlocked(await ask(reason)) } else { .not_here }
+    return if system.platform() == "ios" || system.platform() == "macos" {
+      unlocked(await ask(reason))
+    } else {
+      .not_here
+    }
   }
 }
 

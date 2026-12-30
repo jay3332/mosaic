@@ -115,7 +115,7 @@ component Question {
 }
 ```
 
-`= "size(of:)"` is the name in Swift with its labels. A function of the system needs no file: `extern swift "UIKit"` takes the name of the module. Numbers have a size there: `int` is `Int32`, and `float` is `Double`. `Bytes` is `[UInt8]`, `T?` is `T?`, and a struct has the same name and the same fields on both sides. A function that throws can give a `Result<T, string>`, with the text of the error. Without one, the program stops with that text. Functions, handles and enums can't go to Swift yet.
+`= "size(of:)"` is the name in Swift with its labels. On other systems the build doesn't accept the call, so ask `system.platform()` right before it, and not in a function of its own, which the build doesn't look into. A function of the system needs no file: `extern swift "UIKit"` takes the name of the module. Numbers have a size there: `int` is `Int32`, and `float` is `Double`. `Bytes` is `[UInt8]`, `T?` is `T?`, and a struct has the same name and the same fields on both sides. A function that throws can give a `Result<T, string>`, with the text of the error. Without one, the program stops with that text. Functions, handles and enums can't go to Swift yet.
 
 An `async` function in Swift is one here, too, so a function of the system that calls back later becomes one with `withCheckedContinuation`. What it gives is the only thing that comes back: Swift can't call anything of your program. It runs on another thread, and with `@MainActor` on the one that shows windows. A function without `async` runs on the thread of your program, which waits for it. With an `async` one, your program needs iOS 15 or macOS 12 instead of iOS 14 or macOS 11, because older ones have nothing of it. `mosaic build` says so.
 
