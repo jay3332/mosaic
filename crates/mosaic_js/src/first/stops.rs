@@ -5,11 +5,13 @@
 
 use super::dom::{Dom, Id, What};
 
-/// Only entries, rows and cells may be directly in these, so nothing with a role of its own can stand in between.
-const WITH_ENTRIES: [&str; 13] = [
-    "grid", "list", "listbox", "menu", "menubar", "ol", "row", "rowgroup", "table", "tablist",
-    "tree", "treegrid", "ul",
+/// Only entries may be directly in these, so nothing with a role of its own can stand in between.
+const WITH_ENTRIES: [&str; 10] = [
+    "list", "listbox", "menu", "menubar", "ol", "row", "rowgroup", "tablist", "tree", "ul",
 ];
+
+/// Rows can be in a part of these.
+const TABLES: [&str; 3] = ["grid", "table", "treegrid"];
 
 /// Makes a stop of each view in the page that only goes sideways, unless there is nothing in it.
 pub(super) fn add(dom: &mut Dom, page: Id) {
@@ -29,15 +31,29 @@ pub(super) fn add(dom: &mut Dom, page: Id) {
         if dom.attribute(id, "aria-label").is_some() && has_role {
             continue;
         }
-        let Some(name) = name_of(dom, id) else {
+        let around = nearest_role(dom, id);
+        let table = around
+            .as_ref()
+            .filter(|(_, role)| TABLES.contains(&&**role));
+        let name = name_of(dom, id).or_else(|| dom.attribute(table?.0, "aria-label"));
+        let Some(name) = name.filter(|name| !name.is_empty()) else {
             continue;
         };
         if !has_role {
-            if is_between_entries(dom, id) {
-                continue;
-            }
-            // A `region` would be a landmark, and a page with ten tables would have ten more of them.
-            dom.set_attribute(id, "role", Some("group"));
+            let role = match &around {
+                Some(_) if table.is_some() => {
+                    let mut inside = dom.inside(id).into_iter();
+                    let is_row = |id| dom.attribute(id, "role").as_deref() == Some("row");
+                    if !inside.any(is_row) {
+                        continue;
+                    }
+                    "rowgroup"
+                }
+                Some((_, role)) if WITH_ENTRIES.contains(&&**role) => continue,
+                // A `region` would be a landmark, and a page with ten tables would have ten more of them.
+                _ => "group",
+            };
+            dom.set_attribute(id, "role", Some(role));
         }
         dom.set_attribute(id, "aria-label", Some(&name));
     }
@@ -94,15 +110,13 @@ fn name_of(dom: &Dom, id: Id) -> Option<String> {
     }
 }
 
-/// Whether the nearest role around it is one whose entries are in here.
-fn is_between_entries(dom: &Dom, id: Id) -> bool {
-    let mut around = dom.around(id).skip(1);
-    let nearest = around.find_map(|id| {
+/// The nearest view around it that has a role.
+fn nearest_role(dom: &Dom, id: Id) -> Option<(Id, String)> {
+    dom.around(id).skip(1).find_map(|id| {
         let tag = dom.name(id).filter(|tag| ["ul", "ol"].contains(tag));
         let role = dom.attribute(id, "role");
-        role.or_else(|| tag.map(str::to_owned))
-    });
-    nearest.is_some_and(|role| WITH_ENTRIES.contains(&&*role))
+        Some((id, role.or_else(|| tag.map(str::to_owned))?))
+    })
 }
 
 #[cfg(test)]
@@ -143,11 +157,17 @@ mod tests {
                 "<div class=Sx><p>1</p><p aria-label=b>2</p></div>",
                 format!("<div {stop} {ring}><p>1</p><p aria-label=b>2</p></div>"),
             ),
-            // Rows belong to their table.
+            // Rows belong to the table around them, whose name they have.
             (
-                "<div role=table><div class=Sx aria-label=a><div role=row><p>1</p></div></div></div>",
+                "<div role=table aria-label=a><div class=Sx><div role=row><p>1</p></div></div></div>",
                 format!(
-                    "<div role=table><div class=Sx aria-label=a tabindex=0 {ring}><div role=row><p>1</p></div></div></div>"
+                    "<div role=table aria-label=a><div {stop} role=rowgroup aria-label=a {ring}><div role=row><p>1</p></div></div></div>"
+                ),
+            ),
+            (
+                "<ul aria-label=a><div class=Sx aria-label=b><li>1</li></div></ul>",
+                format!(
+                    "<ul aria-label=a><div class=Sx aria-label=b tabindex=0 {ring}><li>1</li></div></ul>"
                 ),
             ),
         ] {

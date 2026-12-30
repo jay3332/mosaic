@@ -70,3 +70,13 @@ test "a click on a field that sticks scrolls nothing" {
   field.type("a")
   expect first() == before && field.bounds.y == 0px
 }
+
+test "a test hears how far the Scroll that it shows has moved" {
+  let view = render Scroll(height: 100px, id: "s") { Box(height: 300px) }
+  view.by_id("s").scroll(by: Point(0px, 50px))
+  let is_there = match view.events.last {
+    case .change(place) => place.progress == 0.25
+    case _ => false
+  }
+  expect is_there
+}

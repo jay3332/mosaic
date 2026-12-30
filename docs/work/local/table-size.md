@@ -1,7 +1,7 @@
 # What a table costs a page
 
-Status: ready
-Updated: 2026-12-30 06:56 UTC
+Status: working
+Updated: 2026-12-30 07:59 UTC
 Paths: `std/ui/lists.mos`, `std/core/collections.mos`, `crates/mosaic_ir/src/opt*`, `crates/mosaic_js/src/code/in_step.rs`, `crates/mosaic_js/src/first/`, `crates/mosaic_js/runtime/src/scroll.js`, `crates/mosaic_tools/src/build/spare.rs`, `crates/mosaic_tools/src/audit/sideways.rs`, `crates/mosaic_interp/src/runtime.rs`, `docs/design/cores.md` (section 12)
 
 A page pays only for what its tables use. **Nothing here was compiled.** The sizes marked "by hand" come from an older command with this `lists.mos`, in which the constants that the compiler should find were written by hand. They show what is possible, not what was built.
@@ -36,13 +36,13 @@ For comparison: a page with a list, a button and no `Table` has 4.8 kB. In the s
 
 - It has `tabindex="0"`, `role="group"` and a name: its own `label`, or that of the only thing in it, such as a `Table`. It isn't a `region`, because that is a landmark, and a page with ten tables would have ten more. Its ring is inside, since lists cut off what is outside.
 - *Without any name* it is a stop without a role, as Chrome and Firefox make one by themselves. A made-up name such as "Scrolls sideways" would be in the wrong language or say nothing. The guide says to give it a `label`, and `mosaic audit` asks for one.
-- Where a list, a table or a row is the nearest role around it, it gets no role either, because only their entries may stand in these.
+- Where a list or a row is the nearest role around it, it gets no role either, because only their entries may stand in these. In a table it is a `rowgroup` with the name of the table.
 - It is left out only where there is nothing in the `Scroll`, or where it is `hidden` or `inert`. Whether the contents fit depends on the window and the fonts, and the generator has no layout. So a table that fits is a stop, too.
 - *With a script* it is a stop as long as there is more in it than can be seen and nothing in it takes the focus, as Chrome and Firefox do by themselves (`stopSideways` in `scroll.js`). A table with keys of its own has things that take the focus, so it gets none. The runtime looks when Tab is pressed and once when the page is loaded, so nothing observes sizes. The role and the name are as above, but a name from inside is that of the first table. `focus.to` passes such a stop over. Tests of programs don't have it, so that they are the same in the interpreter and on a page.
-- This costs about 205 bytes compressed on a page with a `Scroll` that goes sideways, 180 if the page has the list of what takes the focus anyway, and nothing on others. Measured by putting the function, made small by hand, into finished scripts.
-- A long table without anything to press has two such stops, its head and its rows, because both scroll. They have no name of their own, since they are parts of the table.
+- This costs about 230 bytes compressed on a page with a `Scroll` that goes sideways, 205 if the page has the list of what takes the focus anyway, and nothing on others. Measured by putting the function, made small by hand, into finished scripts.
+- A long table without anything to press has one such stop: its rows, with the name of the table. Its titles move along and have `focusable: false`, which is `tabindex="-1"` on a `Scroll` that goes sideways, or Chrome and Firefox would stop there too.
 
-**`mosaic audit`** reports such a stop without a name under 4.1.2, with its place and `label` as the change (`audit/sideways.rs`), for programs that run on the web. `audit-gaps` had nothing for it: its check of names is about controls. A `Scroll` between a table or a list and its entries is left out.
+**`mosaic audit`** reports such a stop without a name under 4.1.2, with its place and `label` as the change (`audit/sideways.rs`), for programs that run on the web. `audit-gaps` had nothing for it: its check of names is about controls. It leaves out a `Scroll` between a list and its entries or in a table with a name, and one with `focusable: false`.
 
 **The rule for long tables**
 
@@ -65,8 +65,11 @@ So a table that sorts and shows 10,000 rows starts at about 98.6 kB there, befor
 
 ## How it was tested
 
-- `lists.mos` and the tests of the keys in tables, as modules of a package, in the interpreter of an older command: 68 tests passed. Three of them are new: a table without anything to do, a long one of that kind, and one with `lazy: false`. In that copy, `advise` was an ordinary function.
+- `lists.mos` and the tests of the keys in tables, as modules of a package, in the interpreter of an older command: 69 tests passed. Three of them are new: a table without anything to do, a long one of that kind, and one with `lazy: false`. In that copy, `advise` was an ordinary function.
+- The site with its new names: its 13 tests pass, and `mosaic audit` finds nothing with a command that doesn't have the new check yet.
 - `mosaic fmt` on `lists.mos`, `rustfmt`, and the checks for names and interface numbers.
+
+- Try 52702118941 (fa612098e) ran these tests for the first time. Four in `mosaic_ir/tests/opt.rs` were programs that aren't valid, and are repaired as on `local/gate`. The one in `mosaic_cli/tests/program/build.rs` had found a mistake: "What could be left out" was only there for a `Table` with `lazy: true` written out, and not where nothing is said, which is the usual case. The repair hasn't run yet.
 
 Untested, because it needs a run:
 
@@ -82,6 +85,6 @@ None.
 ## For others
 
 - `List.any` is a loop now. `crates/mosaic_c/tests/golden/values.c` and `crates/mosaic_check/tests/cases/optional.txt` may have to be written again.
-- This branch has `local/six-together` in it, up to eee136c86.
+- This branch has `local/six-together` in it, up to cc7a81726.
 - Still possible: `uncover` needs only the vertical half of `offsetFor`, and `ManyRows` costs about 3.4 kB compressed where rows can have the keyboard.
-- Audit will probably have findings where a `Scroll` without a name goes sideways: code and tables on the site (`words.mos`, `table.mos`), and the examples `board`, `compass`, `jetsnack` and `sqlime`. They are right if there is nothing in it that takes the focus, and a `label` solves them. I haven't changed these.
+- The site gives such a view a name now: code has that of its listing or "Code", and a table has the titles of its columns. The examples `board`, `compass` and `jetsnack` always have a button in theirs, and in `sqlime` the stop has the name of the table in it, "Result". So these needed no change.
