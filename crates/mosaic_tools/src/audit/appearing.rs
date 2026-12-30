@@ -113,9 +113,12 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
     if !show(stage.session(), node, by)? {
         return Ok(None);
     }
+    // A message comes and goes at its own time.
     let new = |session: &mut Session| -> Vec<NodeId> {
         let now = open(session).into_iter();
-        now.filter(|layer| !still.contains(layer)).collect()
+        let now = now.filter(|layer| !still.contains(layer));
+        let scene = session.scene();
+        now.filter(|layer| !tells(scene, *layer)).collect()
     };
     let came = new(stage.session());
     let Some(first) = came.first() else {
@@ -341,12 +344,14 @@ fn place_in(scene: &Scene, layer: NodeId) -> Option<Point> {
     ))
 }
 
-/// Whether there has to be a way to close it: it covers something, and doesn't say what is wrong with something that was entered.
+/// Whether there is a message in a layer, such as what is wrong with something that was entered.
+fn tells(scene: &Scene, layer: NodeId) -> bool {
+    let mut parts = inside(scene, layer, &[]).into_iter();
+    parts.any(|node| is_message(scene, node))
+}
+
+/// Whether there has to be a way to close it: it covers something.
 fn has_to_close(scene: &Scene, layers: &[NodeId]) -> bool {
-    let mut parts = layers.iter().flat_map(|layer| inside(scene, *layer, &[]));
-    if parts.any(|node| is_message(scene, node)) {
-        return false;
-    }
     // The layer itself is larger by the distance to what it belongs to.
     let bubbles = layers.iter().flat_map(|layer| scene.children(*layer));
     let bubbles: Vec<_> = bubbles

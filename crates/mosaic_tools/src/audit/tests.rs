@@ -567,6 +567,34 @@ draw Marks {
     assert!(found[0].contains("isn't closed by Escape"), "{found:?}");
 }
 
+/// It goes after its time, wherever the pointer is.
+#[test]
+fn a_message_that_goes_by_itself_is_not_there_for_the_pointer() {
+    let message = |live: &str| {
+        let views = format!(
+            "  state shown = false
+  consume clock
+  Column(gap: 8px, pad: 40px, align: .start) {{
+    Box(
+      on hover(over) {{
+        if over {{
+          shown = true
+          await clock.sleep(2s)
+          shown = false
+        }}
+      }},
+    ) {{ Text(\"Pears\") }}
+    if shown {{ Layer(anchor: .window_bottom) {{ Box({live}) {{ Text(\"Loaded\") }} }} }}
+  }}"
+        );
+        findings("1.4.13", &views)
+    };
+    none(&message("live: .polite"));
+    none(&message("role: .status"));
+    let found = message("");
+    assert!(found[0].contains("goes away"), "{found:?}");
+}
+
 /// Phones make text larger and stay as narrow as they are. A window of a computer can be wider.
 #[test]
 fn large_text_in_a_narrow_window() {
