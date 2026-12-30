@@ -27,6 +27,7 @@ use mosaic_tools::{Exit, Failure};
 
 use crate::access::Told;
 use crate::live::Live;
+use crate::messages::Messages;
 use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
@@ -83,6 +84,7 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         waiting: Vec::new(),
         filling: Vec::new(),
         awake: Vec::new(),
+        messages: Messages::default(),
         is_awake: false,
         renderer: Renderer::new(),
         is_first: true,
@@ -142,6 +144,7 @@ struct Windows {
     /// What keeps the screen on, each with the number of its window.
     awake: Vec<(OperationId, u32)>,
     is_awake: bool,
+    messages: Messages,
     renderer: Renderer,
     /// Nobody has seen anything yet.
     is_first: bool,
@@ -178,6 +181,7 @@ impl Windows {
                 name: std::env::consts::OS,
                 language,
                 files_in: None,
+                shows_messages: true,
                 bell: self.bell.clone(),
             },
             dog,
@@ -208,6 +212,7 @@ impl Windows {
             self.waiting.clear();
             self.filling.clear();
             self.awake.clear();
+            self.messages.clear(cx);
         }
         match result {
             Ok(()) => self.arrange(cx),
@@ -501,6 +506,8 @@ impl Windows {
                 self.fill_screen(cx, id, window, on);
             }
             Wish::Ask(id, Request::KeepAwake { window }) => self.awake.push((id, window)),
+            Wish::Message(message) => self.messages.show(cx, message),
+            Wish::TakeBack(which) => self.messages.take_back(cx, &which),
             Wish::Sleep(id) => self.awake.retain(|(other, _)| *other != id),
             Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
@@ -797,6 +804,22 @@ impl App for Windows {
             Notice::ClipboardForms(request, forms) => self.found_forms(cx, request, &forms),
             Notice::ClipboardContent(request, content) => self.pasted(request, content, now),
             Notice::Dialog(request, paths) => self.answered(request, None, &paths, now),
+            Notice::Notification(request, event) => {
+                let first = self.views.first().map(|view| view.window);
+                if let (Some(told), Some(shown)) =
+                    (self.messages.heard(request, event), &mut self.shown)
+                {
+                    if let Some(place) = told.opens {
+                        first.into_iter().for_each(|window| cx.focus_window(window));
+                        if place.starts_with('/') {
+                            shown.open_place(&place, now);
+                        }
+                    }
+                    if let Some((id, answer)) = told.answer {
+                        shown.answer(id, answer, now);
+                    }
+                }
+            }
             Notice::NotAwake(why) => {
                 self.is_awake = false;
                 let why = match why {

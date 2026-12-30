@@ -165,6 +165,8 @@ fn answers_can_be_read_again() {
         Answer::Shared(Sharing::Copied),
         Answer::NotAwake(NotAwake::Refused),
         Answer::Scheduled(Scheduled::WhileRunning),
+        Answer::Chosen(Chosen::Opened),
+        Answer::Chosen(Chosen::Button(2)),
         Answer::Changed,
         Answer::Socket(SocketNews::Open),
         Answer::Socket(SocketNews::Refused(403)),

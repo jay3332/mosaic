@@ -379,6 +379,47 @@ explore Hello {
 }
 "#,
     ),
+    error(
+        "notification.request",
+        "This asks something without words",
+        "`notifications.ask(…)` shows a message, and says which of its buttons somebody has pressed. Once it was the question for permission, which is `notifications.request()` now. Every message asks for permission by itself, but browsers allow that only right after a press: call `request` first in the handler of the button that turns messages on.",
+        r#"
+component Reminders {
+  consume notifications
+  state is_on = false
+  Button("Remind me", on click => is_on = await notifications.ask())
+  Text(if is_on { "On" } else { "Off" })
+}
+"#,
+        r#"
+component Reminders {
+  consume notifications
+  state is_on = false
+  Button("Remind me", on click => is_on = await notifications.request())
+  Text(if is_on { "On" } else { "Off" })
+}
+"#,
+    ),
+    error(
+        "notification.buttons",
+        "More buttons than a message can have",
+        "Phones show at most three buttons on a message, and others not many more. Whoever presses a button wants one quick thing. With `to`, a click on the message opens a page of the program, which has room for everything else.",
+        r#"
+component Tea {
+  consume notifications
+  Button(
+    "Start",
+    on click => await notifications.ask("Tea is ready", buttons: ["1 min", "2 min", "5 min", "10 min"]),
+  )
+}
+"#,
+        r#"
+component Tea {
+  consume notifications
+  Button("Start", on click => await notifications.ask("Tea is ready", buttons: ["1 min", "5 min"]))
+}
+"#,
+    ),
     warning(
         "link.broken",
         "No page has this address",

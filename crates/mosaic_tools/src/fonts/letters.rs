@@ -813,6 +813,7 @@ mod tests {
         "Instant",
         "List",
         "Map",
+        "MessageAnswer",
         "NotAwake",
         "Ratio",
         "Rect",

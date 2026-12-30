@@ -8,8 +8,9 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
-    Alteration, Answer, FileEntry, FileFailure, HttpFailure, HttpResponse, OperationId, Platform,
-    Request, Scheduled, Sharing, SocketCall, StorageProblem, decode_picture, made_picture,
+    Alteration, Answer, Chosen, FileEntry, FileFailure, HttpFailure, HttpResponse, OperationId,
+    Platform, Request, Scheduled, Sharing, SocketCall, StorageProblem, decode_picture,
+    made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -67,6 +68,8 @@ pub struct Memory {
     chosen: usize,
     places: VecDeque<String>,
     decisions: VecDeque<bool>,
+    /// What somebody does with the next messages that ask something. Without one, nobody sees them.
+    pub replies: VecDeque<Chosen>,
     random: Random,
     ready: VecDeque<(OperationId, Answer)>,
     /// Operations that wait until somebody else changes something.
@@ -120,6 +123,7 @@ impl Default for Memory {
             chosen: 0,
             places: VecDeque::new(),
             decisions: VecDeque::new(),
+            replies: VecDeque::new(),
             // The same as `TestRandom()`.
             random: Random::new(1),
             ready: VecDeque::new(),
@@ -401,6 +405,9 @@ impl Platform for Memory {
                     true => Scheduled::WhileRunning,
                     false => Scheduled::Refused,
                 })
+            }
+            Request::Question { .. } => {
+                Answer::Chosen(self.replies.pop_front().unwrap_or(Chosen::Refused))
             }
             // Nobody says no.
             Request::KeepAwake { .. } => return Ok(()),

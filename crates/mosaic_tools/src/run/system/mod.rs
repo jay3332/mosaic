@@ -8,6 +8,7 @@
 mod disk;
 mod files;
 mod http;
+pub mod messages;
 mod parts;
 mod socket;
 mod storage;
@@ -25,8 +26,8 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, Converted, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform, Request,
-    Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
+    Answer, Chosen, Converted, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform,
+    Request, Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -38,6 +39,7 @@ pub use self::files::{chosen, chosen_place, save};
 
 use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
+use self::messages::{Message, Questions, Tells, Which};
 use self::parts::Flow;
 use self::socket::{Sockets, told};
 use self::storage::Storage;
@@ -59,6 +61,10 @@ pub enum Wish {
     Ask(OperationId, Request),
     /// The screen needn't stay on any more for this [`Request::KeepAwake`].
     Sleep(OperationId),
+    /// A message of the system that somebody can click. Only for front ends that show them: [`Around::shows_messages`].
+    Message(Message),
+    /// Takes back such messages. Nobody waits for an answer to them any more.
+    TakeBack(Which),
 }
 
 /// What a thread has found out.
@@ -71,6 +77,9 @@ enum Found {
     Socket(News),
     Converted(Result<Converted, PictureFailure>),
     Scheduled(Scheduled),
+    Chosen(Chosen),
+    /// The time of a message that leads somewhere has come.
+    Due(Message),
     /// Somebody else has changed a file.
     Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
@@ -186,6 +195,8 @@ pub struct System {
     sockets: Option<Sockets>,
     /// Messages for later, each with whether it still is to be shown.
     plans: HashMap<String, Arc<AtomicBool>>,
+    questions: Questions,
+    shows_messages: bool,
     /// Those for which the screen stays on.
     awake: HashSet<OperationId>,
 }
@@ -213,6 +224,8 @@ pub struct Around {
     pub files_in: Option<PathBuf>,
     /// How many ms ago the time of the runtime began.
     pub ago: f64,
+    /// Whether the front end shows messages of the system by itself: [`Wish::Message`].
+    pub shows_messages: bool,
     /// Called on any thread when something has finished.
     pub wake: Wake,
 }
@@ -286,6 +299,8 @@ impl System {
             answers: HashMap::new(),
             sockets: None,
             plans: HashMap::new(),
+            questions: Questions::default(),
+            shows_messages: around.shows_messages,
             awake: HashSet::new(),
         }
     }
@@ -340,24 +355,56 @@ impl System {
         self.watch.wait(&self.files_in, path, given, id, tell);
     }
 
-    /// Shows a message at a time, as long as the program runs. One that is on the screen can't be taken away again here.
-    fn plan(&mut self, id: OperationId, name: &Str, at: f64, title: &str, text: &str) {
-        self.withdraw(name);
-        // Nothing here shows messages on Windows: see `notify`.
-        if cfg!(windows) {
+    /// The name of the program, for messages.
+    fn app(&self) -> String {
+        self.agent.split('/').next().unwrap_or("").to_owned()
+    }
+
+    /// Shows a message and waits for what somebody does with it. Where nobody hears of that, it only waits.
+    fn ask(&mut self, id: OperationId, message: Message) {
+        if !message.id.is_empty() {
+            self.withdraw(&message.id);
+        }
+        self.questions.add(id, &message.id);
+        if self.shows_messages {
+            return self.desk.wish(Wish::Message(message));
+        }
+        let (to_here, wake, app) = (self.to_here.clone(), self.wake.clone(), self.app());
+        thread::spawn(move || {
+            let is_shown = notify(&app, &message.title, &message.text);
+            if !is_shown
+                && to_here
+                    .send((Some(id), Found::Chosen(Chosen::Refused)))
+                    .is_ok()
+            {
+                wake();
+            }
+        });
+    }
+
+    /// Shows a message at a time, as long as the program runs. One that is on the screen and leads nowhere can't be taken away again here.
+    fn plan(&mut self, id: OperationId, at: f64, message: Message) {
+        self.withdraw(&message.id);
+        let is_for_window = self.shows_messages && !message.to.is_empty();
+        // Nothing else here shows messages on Windows: see `notify`.
+        if cfg!(windows) && !is_for_window {
             return self.on_thread(Some(id), || Found::Scheduled(Scheduled::Refused));
         }
         let is_wanted = Arc::new(AtomicBool::new(true));
-        self.plans.insert(name.to_string(), is_wanted.clone());
-        let app = self.agent.split('/').next().unwrap_or("").to_owned();
-        let (title, text) = (title.to_owned(), text.to_owned());
+        self.plans.insert(message.id.clone(), is_wanted.clone());
+        let app = self.app();
+        let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
         thread::spawn(move || {
             while is_wanted.load(Ordering::Relaxed) {
                 let now = UNIX_EPOCH.elapsed().unwrap_or_default();
                 let left = at - now.as_secs_f64() * 1000.0;
                 // Also for a time that is no number.
                 if left <= 0.0 || left.is_nan() {
-                    notify(&app, &title, &text);
+                    if !is_for_window {
+                        notify(&app, &message.title, &message.text);
+                    } else if to_here.send((None, Found::Due(message))).is_ok() {
+                        wake();
+                    }
                     return;
                 }
                 // In steps, because it may be taken back, and because the computer may sleep.
@@ -569,17 +616,55 @@ impl Platform for System {
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
             // The program that shows them needs no permission.
             Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
-            Request::Notify { title, text } => {
-                let app = self.agent.split('/').next().unwrap_or("").to_owned();
+            Request::Notify { title, text, to } if self.shows_messages && !to.is_empty() => {
+                self.desk.wish(Wish::Message(Message {
+                    tells: Tells::Shown(id),
+                    id: String::new(),
+                    title: title.to_string(),
+                    text: text.to_string(),
+                    buttons: Vec::new(),
+                    to: to.to_string(),
+                }));
+            }
+            Request::Notify { title, text, .. } => {
+                let app = self.app();
                 let (title, text) = (title.to_string(), text.to_string());
                 self.on_thread(Some(id), move || Found::Agreed(notify(&app, &title, &text)));
+            }
+            Request::Question {
+                title,
+                text,
+                buttons,
+                to,
+                id: name,
+            } => {
+                let message = Message {
+                    tells: Tells::Chosen(id),
+                    id: name.to_string(),
+                    title: title.to_string(),
+                    text: text.to_string(),
+                    buttons: buttons.iter().map(ToString::to_string).collect(),
+                    to: to.to_string(),
+                };
+                self.ask(id, message);
             }
             Request::Schedule {
                 title,
                 text,
                 at,
                 id: name,
-            } => self.plan(id, &name, at, &title, &text),
+                to,
+            } => {
+                let message = Message {
+                    tells: Tells::Nothing,
+                    id: name.to_string(),
+                    title: title.to_string(),
+                    text: text.to_string(),
+                    buttons: Vec::new(),
+                    to: to.to_string(),
+                };
+                self.plan(id, at, message);
+            }
             request @ (Request::ReadInput
             | Request::ShowAtPrompt
             | Request::ChooseFiles { .. }
@@ -602,6 +687,14 @@ impl Platform for System {
                     self.desk.take(run, image, file);
                     continue;
                 }
+                Found::Due(message) => {
+                    // It may have been taken back on the way here.
+                    let is_wanted = self.plans.get(&message.id);
+                    if is_wanted.is_some_and(|plan| plan.load(Ordering::Relaxed)) {
+                        self.desk.wish(Wish::Message(message));
+                    }
+                    continue;
+                }
                 Found::Http(reply) => Answer::Http(reply.map(|reply| {
                     let headers = reply.headers.iter();
                     HttpResponse {
@@ -622,6 +715,7 @@ impl Platform for System {
                 }
                 Found::Agreed(done) => Answer::Agreed(done),
                 Found::Scheduled(who) => Answer::Scheduled(who),
+                Found::Chosen(what) => Answer::Chosen(what),
                 Found::Changed => Answer::Changed,
                 Found::Socket(news) => Answer::Socket(told(news)),
                 Found::Converted(made) => Answer::Converted(made),
@@ -640,6 +734,9 @@ impl Platform for System {
         self.watch.cancel(id);
         if self.awake.remove(&id) {
             self.desk.wish(Wish::Sleep(id));
+        }
+        if self.questions.remove(id) {
+            self.desk.wish(Wish::TakeBack(Which::Of(id)));
         }
     }
 
@@ -693,6 +790,15 @@ impl Platform for System {
     fn withdraw(&mut self, id: &str) {
         if let Some(plan) = self.plans.remove(id) {
             plan.store(false, Ordering::Relaxed);
+        }
+        if id.is_empty() {
+            return;
+        }
+        for question in self.questions.take(id) {
+            self.on_thread(Some(question), || Found::Chosen(Chosen::Closed));
+        }
+        if self.shows_messages {
+            self.desk.wish(Wish::TakeBack(Which::Named(id.to_owned())));
         }
     }
 
@@ -780,6 +886,7 @@ mod tests {
             folder: folder.path().to_owned(),
             files_in: None,
             ago: 0.0,
+            shows_messages: true,
             wake: Arc::new(|| {}),
         };
         System::new(around, &Program::default(), Desk::default())

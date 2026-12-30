@@ -289,7 +289,7 @@ test "keeps the list after closing" {
 ## The system
 
 These are services too: `storage` keeps small values between runs, `files` reads and writes files, and there are `clipboard`, `notifications`, `share` and `random`.
-- `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
+- `await clipboard.write_text(text)` and `await notifications.request()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
 - Pictures: `on paste(items)` on the outermost view, or around a field, gets files, a picture or text on Ctrl+V, as `DropItem`s: `case picture(data)` has the bytes of a PNG file for `image.decode(data)` or `image.bytes(data)`. Text goes into the field that has the focus and isn't told. `await clipboard.read_picture()` is `Bytes?`, for a button and for a picture that has text with it. `await clipboard.write_picture(data)` is a `bool`; make `data` with `await pixels.png()` before the press.
 - A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and the next `save` puts it under `"key.old"`.
 - `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
@@ -299,5 +299,7 @@ These are services too: `storage` keeps small values between runs, `files` reads
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - Tests: `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])`.
 - `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count. `files.changed(path, since: file)` ends when size or time are others than in `file`, at once if they are already.
+- `await notifications.show("Ann", text: "Hello!", to: "/chats/7")` gives `false` when nobody sees it. A click opens the route in `to` by itself, also for `schedule` and `ask`.
+- `match await notifications.ask("Tea is ready", buttons: ["5 more minutes"], to: "/timers") { case button(at) => …; case opened | closed | refused => {} }` shows up to three buttons, and waits, maybe for days. Some systems show none, so the page in `to` needs the same choice.
 - `await notifications.schedule("Tea", at: clock.now() + 3min, id: "tea")` plans a message, and `notifications.withdraw("tea")` takes it back. It answers at once: `by_system`, `while_running` (say that the program has to stay open) or `refused`. The same `id` takes the place of the last one, so plan again at each start what matters.
 - `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

@@ -44,7 +44,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`clock`], [`TestClock()`: stands still at `Instant(0.0)`, in UTC],
   [`random`], [`TestRandom()`],
   [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list, `choose_folder` and `choose_place` give `none`, and `save_as` gives `false`. Folders have no `changed`],
-  [`notifications`, `share`], [nothing happens. `ask` and `show` of `notifications` give `false`, `schedule` gives `.refused`, and `share.send` gives `.cancelled`],
+  [`notifications`, `share`], [nothing happens. `request` and `show` of `notifications` give `false`, `ask` and `schedule` give `.refused`, and `share.send` gives `.cancelled`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
   [`window`], [nothing happens. `announce` gives `true`, and `v.announced` has its texts. A window is visible and active until the test hides it, and others that are rendered don't change that. `set_full_screen` gives `true`, and the window fills the screen then. `keep_awake` waits, and holds up neither the test nor the closing of the window],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
@@ -62,7 +62,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],
   [`TestFiles(m, chosen: l)`], [A `files` of its own, with the data in `m` at the paths in it. The paths in `l` are what the user chooses. `change(path, data)` writes as another program would, and removes the file if `data` is `none`],
   [`TestCli(reads: s, at_terminal: b, called_with: l)`], [From `std.cli`, a `cli` with this input and these arguments. `written` and `complaints` are what was written (#sec("apps-cli"))],
-  [`TestNotifications(allowed: b)`], [`ask` and `show` give `allowed`. `shown` lists what was shown. `schedule` gives `.while_running` if `allowed`, and `scheduled` lists what is planned, the next one first. With `until: clock.until`, where `clock` is a `TestClock`, a planned message goes to `shown` when its time has come],
+  [`TestNotifications(allowed: b)`], [`request` and `show` give `allowed`. `ask` gives `.refused` unless `allowed`, and otherwise waits for `answer(what, id)`, which answers the last message in `open`, or the one with this `id`, and stops the test if there is none, or no such button. With `.opened`, the `to` of the message opens in the view that was rendered last. `open` lists what can be answered or clicked: messages of `ask`, and others with a `to`. `shown` lists what was shown. `schedule` gives `.while_running` if `allowed`, and `scheduled` lists what is planned, the next one first. With `until: clock.until`, where `clock` is a `TestClock`, a planned message goes to `shown` when its time has come],
 )
 
 The body of a test can call functions with `needs`, without a declaration. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`.

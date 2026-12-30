@@ -207,6 +207,8 @@ fn questions_find_what_they_mean() {
         ("aria-live", "window.announce"),
         ("fullscreen", "window.set_full_screen"),
         ("wake lock", "window.keep_awake"),
+        ("notification permission", "notifications.request"),
+        ("notification with buttons", "notifications.ask"),
         ("plan a message", "notifications.schedule"),
         ("show later", "notifications.schedule"),
         ("reminder", "notifications.schedule"),

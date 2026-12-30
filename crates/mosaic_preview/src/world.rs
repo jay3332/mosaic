@@ -20,6 +20,8 @@ pub struct Place {
     pub language: String,
     /// Where the paths of files begin, if not in the folder of the program.
     pub files_in: Option<PathBuf>,
+    /// Whether whoever shows the program shows its messages, too.
+    pub shows_messages: bool,
     /// Rings when something has finished.
     pub bell: Bell,
 }
@@ -36,6 +38,7 @@ impl Place {
             files_in: self.files_in.clone(),
             // The time of a session begins with it.
             ago: 0.0,
+            shows_messages: self.shows_messages,
             wake: Arc::new(move || ring(&bell)),
         };
         System::new(around, program, desk)

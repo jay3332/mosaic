@@ -52,6 +52,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
         Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
         Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),
+        Request::Question { title, .. } => (asked, format!("with the message {title:?}")),
         Request::Schedule { title, .. } => ("planned", format!("the message {title:?}")),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),

@@ -4,7 +4,7 @@ use std::time::Duration;
 use mosaic_scene::Str;
 
 use super::*;
-use crate::platform::{FileFailure, HttpFailure, HttpResponse, OperationId};
+use crate::platform::{Chosen, FileFailure, HttpFailure, HttpResponse, OperationId};
 
 /// Calls a function that waits, and lets the platform finish it.
 fn wait_for(library: &mut Library, name: &str, args: &mut [Value]) -> Result<Value, Trap> {
@@ -175,7 +175,7 @@ fn chosen_files() {
     assert_eq!(changed, Ok(Value::Void));
     let changed = wait_for(&mut world, "storage.changed", &mut ["key".into()]);
     assert_eq!(changed, Ok(Value::Void));
-    let mut message = ["Done".into(), "".into()];
+    let mut message = ["Done".into(), "".into(), "/done".into()];
     assert_eq!(
         wait_for(&mut world, "notifications.show", &mut message),
         Ok(true.into())
@@ -186,7 +186,7 @@ fn chosen_files() {
     );
     memory(&mut world).decide(true);
     let at = Value::structure([Value::Float(5000.0)]);
-    let mut message = ["Tea".into(), "".into(), at, "tea".into()];
+    let mut message = ["Tea".into(), "".into(), at, "tea".into(), "".into()];
     for who in [1, 2] {
         assert_eq!(
             wait_for(&mut world, "notifications.schedule", &mut message),
@@ -194,6 +194,15 @@ fn chosen_files() {
         );
     }
     at_once(&mut world, "notifications.withdraw", &["tea".into()]);
+    memory(&mut world).replies = [Chosen::Button(1), Chosen::Opened, Chosen::Closed].into();
+    let buttons = Value::list(vec!["Yes".into(), "No".into()]);
+    let mut message = ["Tea?".into(), "".into(), buttons, "".into(), "".into()];
+    for number in [1, -1, -2, -3] {
+        assert_eq!(
+            wait_for(&mut world, "notifications.question", &mut message),
+            Ok(Value::Int(number))
+        );
+    }
 }
 
 fn request(method: u32, url: &str, redirects: bool) -> [Value; 1] {
@@ -326,7 +335,7 @@ fn storage_clipboard_and_window() {
         Ok("copied".into())
     );
 
-    let ask = |world: &mut Library| wait_for(world, "notifications.ask", &mut []);
+    let ask = |world: &mut Library| wait_for(world, "notifications.request", &mut []);
     assert_eq!(ask(&mut world), Ok(false.into()));
     memory(&mut world).decide(true);
     assert_eq!(ask(&mut world), Ok(true.into()));

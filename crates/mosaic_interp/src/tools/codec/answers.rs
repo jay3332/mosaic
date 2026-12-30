@@ -341,6 +341,7 @@ fn answer(answer: &Answer) -> Json {
             }
             .into(),
         ),
+        Answer::Chosen(what) => one("chosen", what.number().into()),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Socket(news) => one("socket", socket(news)),
         Answer::Converted(made) => one("converted", result(made, converted, picture_failure)),
@@ -404,6 +405,10 @@ fn read_answer(json: &Json) -> Option<Answer> {
             "refused" => Scheduled::Refused,
             _ => return None,
         }),
+        "chosen" => {
+            let number = i32::try_from(value.as_i64()?).ok()?;
+            Answer::Chosen(Chosen::from_number(number)?)
+        }
         "text" => Answer::Text(text(value)),
         "socket" => Answer::Socket(read_socket(value)?),
         "converted" => Answer::Converted(read_result(value, read_converted, read_picture_failure)?),
