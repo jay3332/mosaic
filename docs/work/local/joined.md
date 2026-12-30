@@ -13,7 +13,7 @@ The owner asked on 30 December how a program can use the menu bar of macOS and h
 | Branch | What |
 | --- | --- |
 | `local/quick-library` | `mosaic build --develop` compiles the runtime without the slow last step: 39 s in place of about 110 s the first time |
-| `local/menus` | `menus = [Menu("File", [new, open]), …]` in an `app`, made of the `Command`s of `local/shortcuts`: the menu bar on macOS. It begins when `both-next` has `shortcuts` and is in `joined` |
+| `local/menus` | `MenuBar` out of the `Command`s of `local/shortcuts`, which is the bar of the system on macOS ([design](../../design/menus.md)). It begins when `both-next` has `shortcuts` and is in `joined` |
 | `local/settings-window` | A window of an `app` that opens when it is asked for, and *Settings…* with ⌘, on macOS |
 
 **Taken in since the last time:** scenes in native programs (`local/scenes`, `MOS_INTERFACE` 47). A program with a scene gets the feature `space` of `mosaic_rt`.
