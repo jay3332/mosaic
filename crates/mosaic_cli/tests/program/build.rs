@@ -983,7 +983,8 @@ fn makes_elements_for_pages() {
     assert!(!place.join("index.html").exists(), "there is no page");
     // People get more contrast, also if the package has an app, whose windows aren't there.
     assert!(script.contains("prefers-contrast:more"), "{script}");
-    let both = format!("{LIBRARY}\napp Small {{\n  window Main {{ Counter() }}\n}}\n");
+    let both =
+        format!("{LIBRARY}\napp Small {{\n  window Main {{ Counter(on counted(_) {{}}) }}\n}}\n");
     folder.write("my-counter.mos", &both);
     let ran = folder.run(&["build", "my-counter.mos", "--lib", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);

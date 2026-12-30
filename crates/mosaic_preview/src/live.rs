@@ -34,7 +34,7 @@ const FRAME: f64 = 1000.0 / 60.0;
 
 /// The door of a program, and what tools wait for.
 pub struct Live {
-    door: Door,
+    pub(crate) door: Door,
     /// What goes out of the program.
     pub trace: Trace,
     /// What has happened in it.
