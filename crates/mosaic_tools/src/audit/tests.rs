@@ -924,8 +924,8 @@ fn controls_can_be_seen_under_the_pointer() {
     let row = |under: &str, chosen: &str| {
         let views = format!(
             "  state on = false
-  Row(pad: 20px, role: .option, selected: {chosen}, background: #ffffff, when hovered {{ background: {under} }}) {{
-    Box(role: .checkbox, checked: on, label: \"Paid\", width: 24px, height: 24px, border: 2px #767676, on click => on = !on)
+  Row(pad: 20px, role: .option, selected: {chosen}, background: #ffffff, when hovered {{ set background = {under} }}) {{
+    Box(role: .checkbox, checked: on, label: \"Paid\", width: 24px, height: 24px, border: #767676, border_width: 2px, on click => on = !on)
   }}"
         );
         findings("1.4.11", &views)
@@ -940,7 +940,7 @@ fn controls_can_be_seen_under_the_pointer() {
         "{only}"
     );
     // Without the pointer it says so by itself, and only once.
-    let faint = "  Box(role: .checkbox, checked: false, label: \"Paid\", width: 24px, height: 24px, border: 2px #dddddd, on click {})";
+    let faint = "  Box(role: .checkbox, checked: false, label: \"Paid\", width: 24px, height: 24px, border: #dddddd, border_width: 2px, on click {})";
     let found = findings("1.4.11", faint);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("The outline of "), "{found:?}");

@@ -497,7 +497,11 @@ impl<'a> State<'a> {
         let play = self.ready.show(&self.play, self.at, surroundings);
         stage.go_on_in(play).ok()?;
         first.put_back(&mut stage);
-        (Shown::of(&mut stage) == *first).then_some(stage)
+        let now = Shown::of(&mut stage);
+        if now != *first {
+            eprintln!("AGAIN {} {}", name(&self.play.subject), first.why(&now));
+        }
+        (now == *first).then_some(stage)
     }
 }
 
@@ -518,9 +522,36 @@ struct OneWindow {
     focus: Option<usize>,
     /// How far things are scrolled, in their order.
     scrolled: Vec<Point>,
+    pointer: Option<Point>,
 }
 
 impl Shown {
+    fn why(&self, other: &Self) -> String {
+        let of = |all: &Self| {
+            all.windows
+                .iter()
+                .map(|w| {
+                    format!(
+                        "{}focus {:?} {:?} {:?}\n",
+                        w.views, w.focus, w.scrolled, w.pointer
+                    )
+                })
+                .collect::<String>()
+                + &all
+                    .state
+                    .instances
+                    .iter()
+                    .map(|i| format!("{i:?}\n"))
+                    .collect::<String>()
+                + &format!("{:?} {:?}", all.state.focus, all.state.scrolled)
+        };
+        let (a, b) = (of(self), of(other));
+        let mut lines = a.lines().zip(b.lines()).filter(|(a, b)| a != b);
+        lines.next().map_or("length".into(), |(a, b)| {
+            format!("\n   {:.300}\n   {:.300}", a.trim(), b.trim())
+        })
+    }
+
     fn of(stage: &mut Stage) -> Self {
         let session = stage.session();
         let now = session.window();
@@ -535,6 +566,7 @@ impl Shown {
                 views: scene.dump(scene.root()),
                 focus: all.iter().position(|node| Some(*node) == focused),
                 scrolled: scrolls(scene).into_iter().map(|(_, at)| at).collect(),
+                pointer: scene.pointer(),
             });
         }
         session.use_window(now);
@@ -545,7 +577,7 @@ impl Shown {
         }
     }
 
-    /// Takes the pointer out of the windows, and puts the focus and what is scrolled where they were. The rest is up to the program.
+    /// Puts the focus, what is scrolled and the pointer where they were. The rest is up to the program.
     fn put_back(&self, stage: &mut Stage) {
         if self.has_stopped {
             return;
@@ -560,16 +592,29 @@ impl Shown {
             let scene = session.scene();
             let all = inside(scene, scene.root(), &[]);
             let focus = window.focus.and_then(|at| all.get(at).copied());
-            if scene.focused() != focus {
+            let mut is_moved = scene.focused() != focus;
+            if is_moved {
                 scene.focus(focus, false);
             }
             let scrolls = scrolls(scene).into_iter().zip(&window.scrolled);
             for ((node, now), before) in scrolls {
                 if now != *before {
                     scene.scroll_to(node, *before);
+                    is_moved = true;
                 }
             }
-            appearing::point(session, PointerAction::Leave, Point::default());
+            if is_moved {
+                // The program hears of it with the next input.
+                let size = scene.window_size();
+                session.resize(size);
+            }
+            if session.scene().pointer() != window.pointer {
+                let action = match window.pointer {
+                    Some(_) => PointerAction::Move,
+                    None => PointerAction::Leave,
+                };
+                appearing::point(session, action, window.pointer.unwrap_or_default());
+            }
         }
         session.use_window(now);
     }
