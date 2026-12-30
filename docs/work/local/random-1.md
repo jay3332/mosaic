@@ -1,7 +1,7 @@
 # Random programs on the common state
 
-Status: working
-Updated: 2026-12-30 20:05 UTC
+Status: ready to be taken over
+Updated: 2026-12-30 23:30 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_c, and what a mistake that was found needs
 
 ## Done
@@ -71,15 +71,16 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
 ## How it was tested
 
 - Random programs since the first commit here, with the interpreter as the measure. All that differed is above or below, and is right now where it was ours:
-  - `ui` on pages (`page`, `page-dev` in Node, `page-chromium`): 83500 to 91429.
-  - `ui` in C (`native`, `native-dev`, and `native-gcc` up to 85299): 84580 to 87999.
-  - `nested` with all parts: 975200 to 980349. `pure`: 975160 to 980509.
-  - The numbers ran while mistakes were being repaired, each on the state of its time. On the last state: `ui` on pages from 90630 and in C from 88000, `nested` from 980200, `pure` from 980360, every number of `ui` that is named here, and all programs of the corpus on pages in Node and in Chromium.
+  - `ui` on pages (`page`, `page-dev` in Node, `page-chromium`): 83500 to 92629.
+  - `ui` in C (`native`, `native-dev`, and `native-gcc` up to 85299): 84580 to 88899.
+  - `nested` with all parts: 975200 to 980949. `pure`: 975160 to 981109. **The next free numbers are 92630 for `ui` on pages, 88900 for `ui` in C, 980950 for `nested` and 981110 for `pure`.**
+  - The numbers ran while mistakes were being repaired, each on the state of its time. On the last state, with the common state of 21:30 UTC in it: `ui` on pages from 92230 (400), `ui` in C from 88600 (300), `nested` from 980650 (300), `pure` from 980810 (300), and all 172 programs of the corpus with `interp`, `opt`, `window`, `page`, `page-dev`, `page-chromium` and `native-dev`. The 1300 numbers before those ran on the same state, but for two repairs of the scene.
   - With both `native` and `page`, `run` makes programs that pages stop with `program.unsupported`, so those have to run apart.
 
-- Random scenes: 0 to 284,999 of `MOSAIC_FROM` in a window and 0 to 191,999 in a terminal, of each 3000 at least the first 2400. All that failed passes now. **The next free numbers are 285000 and 192000.** Random stories of input: 0 to 51,999. Random edits: 1000 to 25,999. The size of text that a person chooses is a setting of the program, so scenes don't cover it.
+- Random scenes: 0 to 311,999 of `MOSAIC_FROM` in a window and 0 to 203,999 in a terminal, of each 3000 at least the first 2400. All that failed passes now. **The next free numbers are 312000 and 204000.** Random stories of input: 0 to 60,999. Random edits: 1000 to 28,499. The size of text that a person chooses is a setting of the program, so scenes don't cover it.
 - Old open numbers. `ui` 300116, 80889 and 200163 and `pure` 951541 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
 - Unfinished programs (`hunt unfinished`), with the checker of dfe7cefc2. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days. So 0 to 1,000,000 only ran with `together,format`, the checker with many files at once and the formatter, at about 350 in a second. **The editor's server and `mosaic check` have not been tried with more than the first 8000.** What was found is below: one kind of overflow, one panic, one wrong type. `1660`, `1888`, 13 groups of the long run (the first at `71664`, which takes 0.1 seconds alone) and a chunk that broke off from 4000 on only took too long because the computer was busy; I tried the first of each again, not all 13.
+- Tests, all with the last merge and nearly all with the last repair of the scene: `lint`, `random` (74), `suite`, `prover` (111), `parts` (1695) and `interp` with the scene (1301) pass. Of `mosaic_c`, `golden`, `tasks`, `core`, `blocks`, `later` and `whole` pass. **`programs` and the other files of `mosaic_c` haven't run since the merge.** `web`: 255 pass. In the first run the tab of Chromium crashed once in `test_blocks`, at the timer of `seven_guis`, while the computer had far more to do than it can. `views` passed as a whole after that, and the example three more times alone. I haven't found out why the tab crashed.
 - **Not tried by anybody:** the new parts of random programs on a real iPhone, Mac, Windows or Android; `page-chromium` in Firefox or Safari; the marks for `when hovered` with a page in development whose style sheet is changed while a test runs.
 - **Runs on GitHub that are needed:** `whole.yml`, and the native tests on macOS and Windows, because of the repairs in `mosaic_c` and the scene.
 
