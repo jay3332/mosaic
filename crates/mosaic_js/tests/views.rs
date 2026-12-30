@@ -1041,21 +1041,25 @@ fn first_screens_with_places_left_out() {
         return;
     }
     let folder = app.folder.to_str().expect("a path that is text");
-    let found = browser("left_out.mjs", &[folder, "/", "/week", "/names"]);
+    let found = browser("left_out.mjs", &[folder, "/", "/week", "/names", "/notes"]);
+    let notes: Vec<String> = (1..=30).map(|i| format!("\"Note {i}\"")).collect();
     let seen = [
-        "[\"Letters\",\"2 letters\",\"The week\"]",
-        "[\"The week\",\"Shop\",\"at the canal\",\"The end\"]",
-        "[\"Names\"]",
+        "[\"Letters\",\"2 letters\",\"The week\"]".to_owned(),
+        "[\"The week\",\"Shop\",\"at the canal\",\"The end\"]".to_owned(),
+        "[\"Names\"]".to_owned(),
+        format!("[\"Notes\",{}]", notes.join(",")),
     ];
+    // Each in a wide and a small window.
+    let seen: Vec<&String> = seen.iter().flat_map(|seen| [seen, seen]).collect();
     assert_eq!(found.len(), seen.len(), "{folder}: {found:?}");
     for (page, seen) in found.iter().zip(seen) {
         let Json::Arr(parts) = page else {
             panic!("no list: {page}")
         };
-        let [_, before, moved, kept, all, more, is_hidden, problems] = parts.as_slice() else {
+        let [_, _, before, moved, kept, all, more, is_hidden, problems] = parts.as_slice() else {
             panic!("something else: {page}")
         };
-        assert_eq!(before.to_string(), seen, "{folder}: {page}");
+        assert_eq!(&before.to_string(), seen, "{folder}: {page}");
         assert_eq!(moved, &Json::Num(0.0), "{folder}: {page}");
         assert_eq!(kept, all, "{folder}: {page}");
         assert!(

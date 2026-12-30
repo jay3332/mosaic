@@ -112,11 +112,12 @@ impl Room<'_> {
 
     /// Something in `parent` can take any room.
     fn item(&mut self, parent: Id, id: Id) {
-        if self.flows(parent, id) {
-            self.hide_from(parent, id);
-            self.grows(parent);
-        } else {
-            self.contents(parent);
+        match self.moves_from(parent, id) {
+            Some(first) => {
+                self.hide_from(parent, first);
+                self.grows(parent);
+            }
+            None => self.contents(parent),
         }
     }
 
@@ -140,10 +141,16 @@ impl Room<'_> {
                 // It begins at the top. Others can stand in the middle or at the bottom.
                 let others = self.dom.children(parent).iter();
                 self.hidden.extend(others.filter(|other| **other != id));
-            } else if !self.flows(parent, id) {
-                return self.contents(parent);
-            } else if let Some(next) = self.dom.sibling(id, 1) {
-                self.hide_from(parent, next);
+            } else {
+                match self.moves_from(parent, id) {
+                    Some(first) if first == id => {
+                        if let Some(next) = self.dom.sibling(id, 1) {
+                            self.hide_from(parent, next);
+                        }
+                    }
+                    Some(first) => self.hide_from(parent, first),
+                    None => return self.contents(parent),
+                }
             }
             id = parent;
         }
@@ -156,14 +163,54 @@ impl Room<'_> {
             .extend(children.skip_while(|other| **other != id));
     }
 
-    /// Whether only what comes after `id` in `parent` depends on how high it is.
-    fn flows(&self, parent: Id, id: Id) -> bool {
-        let before = self.dom.children(parent).iter();
-        let mut before = before.take_while(|other| **other != id);
-        self.has(parent, &["C"])
-            && self.is_fixed(parent, Axis::X)
-            && self.starts(parent)
-            && !before.any(|other| self.has(*other, &["fy", "fl", "s", "ratio"]))
+    /// The first child of `parent` that can move when `id` gets higher, if there is one and all before it stay. That is `id` itself, or what comes after a
+    /// `Scroll` that takes what is left: only its height changes.
+    fn moves_from(&self, parent: Id, id: Id) -> Option<Id> {
+        if !self.has(parent, &["C"]) || !self.is_fixed(parent, Axis::X) || !self.starts(parent) {
+            return None;
+        }
+        let before = self.dom.children(parent).iter().copied();
+        let mut gives = before
+            .take_while(|other| *other != id)
+            .filter(|other| self.has(*other, &["fy", "fl", "s", "ratio"]));
+        let Some(scroll) = gives.next() else {
+            return Some(id);
+        };
+        if gives.next().is_some() || !self.is_scroll_from_top(scroll) {
+            return None;
+        }
+        self.dom.sibling(scroll, 1)
+    }
+
+    /// Whether this scrolls down, and nothing in it depends on how high it is. A bar that appears in a very low window is all that can be seen then.
+    fn is_scroll_from_top(&self, id: Id) -> bool {
+        let id = match self.dom.children(id) {
+            [only] if self.has(id, &["scroll"]) => *only,
+            _ => id,
+        };
+        let is_free = |column: Id| {
+            let children = self.dom.children(column).iter();
+            let mut heights = children.clone().flat_map(|child| {
+                ["height", "min-height", "max-height"].map(|name| self.said(*child, name))
+            });
+            self.has(column, &["C"])
+                && self.starts(column)
+                && !children
+                    .clone()
+                    .any(|child| self.has(*child, &["fy", "fl", "s"]))
+                && !heights.any(|said| said.iter().any(|value| value.contains('%')))
+        };
+        let inside = self.dom.children(id).iter();
+        let mut columns =
+            inside.filter(|child| matches!(self.dom.what(**child), What::Element { .. }));
+        self.has(id, &["Sy"])
+            && if self.has(id, &["C"]) {
+                is_free(id)
+            } else {
+                columns.all(|column| is_free(*column))
+            }
+            // What sticks to the lower edge.
+            && !self.dom.inside(id).into_iter().any(|id| self.has(id, &["kb"]))
     }
 
     /// Whether the first child is at the top, however much room is left.
@@ -332,7 +379,7 @@ mod tests {
     fn only_what_can_move_is_hidden() {
         let css = "@layer{.m{margin:0}.C>.fx{width:100%}}.wide{width:80px;height:20px}\
                    .part{width:50%}.middle{justify-content:center}.line{max-height:1lh;overflow:clip}";
-        let same: [(&str, &[&str]); 11] = [
+        let same: [(&str, &[&str]); 15] = [
             // What comes after it moves, and what stands before it doesn't.
             (
                 "<main class=\"m C fx fy\"><p class=\"m tx\">a</p><p class=\"m tx\">?</p><p class=\"m tx\">b</p></main>",
@@ -375,7 +422,24 @@ mod tests {
                 "<main class=\"m C fx fy s\"><p class=\"m tx\">a</p><div class=\"m scroll fl s\"><div class=\"C Sy\"><div class=\"m C Y\"><p class=\"m tx\">b</p><p class=\"m tx\">?</p></div></div></div><p class=\"m tx\">c</p></main>",
                 &["a", "c"],
             ),
-            // A view above it that takes what is left gets smaller.
+            // One that is above it and takes what is left gets lower, and what is in it stays.
+            (
+                "<main class=\"m C fx fy s\"><p class=\"m tx\">a</p><div class=\"m Sy fl s\"><div class=\"m C Y\"><p class=\"m tx\">b</p></div></div><p class=\"m tx\">c</p><p class=\"m tx\">?</p></main>",
+                &["a", "b"],
+            ),
+            (
+                "<main class=\"m C fx fy s\"><p class=\"m tx\">a</p><p class=\"m tx\">?</p><div class=\"m Sy fl s\"><div class=\"m C Y\"><p class=\"m tx\">b</p></div></div></main>",
+                &["a"],
+            ),
+            (
+                "<main class=\"m C fx fy s\"><p class=\"m tx\">a</p><div class=\"m scroll fl s\"><div class=\"C Sy middle\"><p class=\"m tx\">b</p></div></div><p class=\"m tx\">?</p></main>",
+                &[],
+            ),
+            (
+                "<main class=\"m C fx fy s\"><p class=\"m tx\">a</p><div class=\"m Sy fl s\"><div class=\"m C Y fy\"><p class=\"m tx\">b</p><p class=\"m tx fy\">c</p></div></div><p class=\"m tx\">?</p></main>",
+                &[],
+            ),
+            // Any other view above it that takes what is left gets smaller.
             (
                 "<main class=\"m C fx fy\"><p class=\"m tx\">a</p><p class=\"m tx fy\">b</p><p class=\"m tx\">?</p></main>",
                 &[],

@@ -74,11 +74,26 @@ component Names {
   }
 }
 
+/// What comes after a list that takes what is left only makes the list lower.
+component Notes {
+  consume clock
+
+  Column(width: .fill, height: .fill) {
+    Text("Notes", font: font.title)
+    Scroll(fill: true) {
+      Column(gap: 8px) { for i in 1..30 { Text("Note $i") } }
+    }
+    Text("Written down until")
+    Text(clock.today.text(.full), font: font.display)
+  }
+}
+
 app Days {
   title = "Days"
   provide Post = Post()
   route "/" => Letters()
   route "/week" => Week()
   route "/names" => Names()
+  route "/notes" => Notes()
   window Main(width: 900px, height: 700px) { Router() }
 }

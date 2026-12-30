@@ -1,5 +1,5 @@
-// `node left_out.mjs <folder> <place>...`: looks at pages whose first screen leaves out what depends on the time. A line of JSON for each place: the texts that
-// are seen before the script runs, how many elements that are seen then have another place, size or text after it, how many the script has kept and how many there
+// `node left_out.mjs <folder> <place>...`: looks at pages whose first screen leaves out what depends on the time. A line of JSON for each place in a wide and a small window: the texts that
+// are seen before the script runs, how many elements that are seen then have another place, size or text after it (the height of what scrolls can change), how many the script has kept and how many there
 // were, the texts at the end that weren't seen before, whether something is still hidden, and what the console says.
 import { createRequire } from 'node:module';
 import { open, serve } from './run.mjs';
@@ -10,12 +10,13 @@ const [folder, ...places] = process.argv.slice(2), { address, close } = await se
 const look = () => {
   const ownText = el => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join('').trim();
   return new Map([...document.querySelectorAll('body *:not(script)')].filter(el => el.checkVisibility({ visibilityProperty: true })).map(el => {
-    const { x, y, width, height } = el.getBoundingClientRect();
-    return [el, [ownText(el), ...[x, y, width, height].map(Math.round)]];
+    const { x, y, width, height } = el.getBoundingClientRect(), scrolls = el.matches('.scroll, .Sy, .Sy > *');
+    // Browsers lay out in 64ths of a pixel.
+    return [el, [ownText(el), ...[x, y, width, scrolls ? 0 : height].map(n => Math.round(n * 64))]];
   }));
 };
-for (const place of places) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US' });
+for (const place of places) for (const [width, height] of [[1280, 800], [360, 640]]) {
+  const context = await browser.newContext({ viewport: { width, height }, locale: 'en-US' });
   const { page, problems } = await open(context, address);
   let go;
   const held = new Promise(done => { go = done });
@@ -36,7 +37,7 @@ for (const place of places) {
       [...document.querySelectorAll('body *')].some(el => getComputedStyle(el).visibility === 'hidden'),
     ];
   });
-  console.log(JSON.stringify([place, ...found, problems.map(text => text.split('\n')[0])]));
+  console.log(JSON.stringify([place, width, ...found, problems.map(text => text.split('\n')[0])]));
   await context.close();
 }
 await browser.close();
