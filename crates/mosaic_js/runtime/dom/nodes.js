@@ -244,6 +244,8 @@ export class Element extends Node {
   removeAttribute(name) {
     if (name === 'style') this.ownStyle = undefined, changedPlaces();
     if (this.attributes.delete(name)) changed();
+    // What can't have the focus any more loses it at once.
+    if (state.focus === this && !matches(this, FOCUSABLE)) leave(this, null);
   }
   toggleAttribute(name, on = !this.hasAttribute(name)) { return on ? this.setAttribute(name, '') : this.removeAttribute(name), on }
   getAttributeNames() { return [...this.attributes.keys()] }
