@@ -1,5 +1,3 @@
-# small prelude
-
 ## a counter with nothing imported
 app Counter {
   title = "Counter"
@@ -43,6 +41,47 @@ app Notes {
 }
 
 component Page { Text("Hi", color: color.text) }
+
+## a component of the library on the ground of an own theme
+import std.ui.{EmptyState}
+
+theme Clay {
+  color {
+    surface = #c8c0a0
+    text = #1c1a14
+    focus = #1c1a14
+  }
+}
+
+app Notes {
+  theme = Clay
+  window Main { Page() }
+}
+
+component Page { EmptyState(title: "Nothing yet", text: "Write something") }
+>> warning theme.contrast_used 3:7 `Clay`: `EmptyState` uses `color.text_muted`, which `Clay` doesn't give, and it can't be read well on `color.surface` in the dark form of `Clay`: the contrast is 1.28, and it needs 4.5
+>>   16:18 `EmptyState(title: "Nothing yet", text: "Write something")`: `EmptyState` is shown here
+>>   note: give `color.text_muted` a value in `Clay`, or let `Clay` extend `Base`, which gives all colors that the library uses
+>>   fix (likely): give `color.text_muted` the nearest color with enough contrast, `#4b4f55`: 7:20 `` -> `\n    text_muted = #4b4f55`
+
+## the same with a value for its color
+import std.ui.{EmptyState}
+
+theme Clay {
+  color {
+    surface = #c8c0a0
+    text = #1c1a14
+    text_muted = #3d3a2e
+    focus = #1c1a14
+  }
+}
+
+app Notes {
+  theme = Clay
+  window Main { Page() }
+}
+
+component Page { EmptyState(title: "Nothing yet", text: "Write something") }
 
 ## the tokens that every program has
 component Page {

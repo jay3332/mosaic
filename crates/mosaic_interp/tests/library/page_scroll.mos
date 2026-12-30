@@ -1,5 +1,8 @@
 //! The scroll of the page: a new page begins at its top or at a part of it, and an old one is where it was.
 
+import std.drawing.{Point}
+import std.ui.{Link, SidebarLayout}
+
 /// What the page `/late` shows, which comes later.
 service late {
   state rows = 0

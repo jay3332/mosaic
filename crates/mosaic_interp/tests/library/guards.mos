@@ -1,5 +1,8 @@
 //! Handlers for keys with a condition.
 
+import std.input.{Key, Modifiers}
+import std.test.{TestClock}
+
 component Game {
   consume clock
   state at = 5

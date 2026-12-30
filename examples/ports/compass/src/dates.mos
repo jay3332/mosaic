@@ -1,5 +1,7 @@
 //! From one day to another: the dates of a trip, and how two days are chosen one after the other.
 
+import std.time.{Date}
+
 export struct DateRange {
   start: Date
   end: Date

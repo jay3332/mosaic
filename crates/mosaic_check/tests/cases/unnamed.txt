@@ -97,7 +97,7 @@ func g(self_made: Row) -> Row = self_made.with(done: true, name: "a")
 >>   fix (certain): name it `done`: 17:17 `` -> `done: `
 
 ## the library, services and events
-import json
+import std.json
 extern c "./marks.h" { func mark(at: int, on: bool) -> int }
 service marks { func set(at: int, on: bool) }
 component Row {
@@ -107,6 +107,7 @@ component Row {
 }
 func a() -> string = json.encode([1, 2], true)
 func b() -> int needs { } = mark(1, true)
+import std.ui.{Button}
 >> warning call.unnamed 7:42 `true`: nobody sees here that `true` is `on`
 >>   fix (certain): name it `on`: 7:42 `` -> `on: `
 >> warning call.unnamed 7:59 `false`: nobody sees here that `false` is `on`

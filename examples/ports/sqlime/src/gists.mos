@@ -1,6 +1,7 @@
 //! Databases as gists on GitHub: a private one for each, with the files `schema.sql` and `query.sql`.
 
-import json
+import std.http.{Method, Request}
+import std.json
 
 const api = "https://api.github.com/gists"
 const prefix = "gist"

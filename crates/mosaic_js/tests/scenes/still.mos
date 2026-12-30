@@ -1,6 +1,7 @@
 //! Scenes that stand still until somebody presses something: shapes, lights, materials, things that come and go, and borders around the picture.
 
-import scene3d.{Camera, Environment, Group, Light, Material, Mesh, Scene3D, ScenePart}
+import std.scene3d.{Camera, Group, Light, Material, Mesh, Scene3D, ScenePart}
+import std.num.{float3}
 
 const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
 

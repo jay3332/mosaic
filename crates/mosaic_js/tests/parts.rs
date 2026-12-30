@@ -195,7 +195,7 @@ fn what_cant_cross() {
 fn what_parts_cant_have_yet() {
     let of = |inside: &str| {
         refused(&format!(
-            "import scene3d.{{Mesh, Scene3D}} import std.ui.{{Button, Dialog, Tooltip}} export component TrackRow {{\n  state open = true\n{inside}\n}}"
+            "import std.gamepad.{{gamepad}} import std.scene3d.{{Mesh, Scene3D}} import std.ui.{{Button, Dialog, Tooltip}} export component TrackRow {{\n  state open = true\n{inside}\n}}"
         ))
     };
     for (inside, line, words) in [

@@ -1,5 +1,8 @@
 //! A small program with a window. `Never`, `never_called` and `Lost` aren't used by it.
 
+import std.json
+import std.ui.{Button}
+
 app Shelf {
   title = "Shelf"
   window Main(width: 320px, height: 240px) { Books() }

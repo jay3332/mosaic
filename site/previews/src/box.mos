@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Badge, Button}
+
 export component Preview {
   state playing = false
   Box(

@@ -75,23 +75,14 @@ macro_rules! added {
 }
 pub(crate) use added;
 
-/// The library alone, for programs that know all of it without an import, and for those that know the small prelude.
-static ALONE: [LazyLock<Project>; 2] = [
-    LazyLock::new(|| Project::with_prelude(false)),
-    LazyLock::new(|| Project::with_prelude(true)),
-];
+/// The library alone.
+static ALONE: LazyLock<Project> = LazyLock::new(Project::new);
 
-/// The library as checks begin with it, for each of [`ALONE`]: without and with what is kept to find texts for people.
-static KEPT: [[OnceLock<Checker<'static>>; 2]; 2] = [
-    [OnceLock::new(), OnceLock::new()],
-    [OnceLock::new(), OnceLock::new()],
-];
+/// The library as checks begin with it: without and with what is kept to find texts for people.
+static KEPT: [OnceLock<Checker<'static>>; 2] = [OnceLock::new(), OnceLock::new()];
 
 /// Copies of [`KEPT`] for the next checks, because making one can take longer than looking at a file.
-static READY: [[Mutex<Vec<Checker<'static>>>; 2]; 2] = [
-    [Mutex::new(Vec::new()), Mutex::new(Vec::new())],
-    [Mutex::new(Vec::new()), Mutex::new(Vec::new())],
-];
+static READY: [Mutex<Vec<Checker<'static>>>; 2] = [Mutex::new(Vec::new()), Mutex::new(Vec::new())];
 
 /// A key press can want two: for a file and for everything.
 const MOST_READY: usize = 2;
@@ -101,31 +92,30 @@ pub fn get_ready(project: &Project) {
     if !project.has_usual_library() {
         return;
     }
-    let (of, notes) = (project.has_small_prelude(), Notes::are_needed(project));
-    let ready = &READY[usize::from(of)][usize::from(notes)];
+    let notes = Notes::are_needed(project);
+    let ready = &READY[usize::from(notes)];
     let count = || ready.lock().unwrap_or_else(PoisonError::into_inner).len();
     while count() < MOST_READY {
-        let copy = copy(of, notes);
+        let copy = copy(notes);
         let mut ready = ready.lock().unwrap_or_else(PoisonError::into_inner);
         ready.push(copy);
     }
 }
 
-/// The library for programs with one of the preludes, from an earlier check if there was one.
-fn copy(has_small_prelude: bool, has_notes: bool) -> Checker<'static> {
-    let of = usize::from(has_small_prelude);
-    let kept = KEPT[of][usize::from(has_notes)].get_or_init(|| {
+/// The library from an earlier check, if there was one.
+fn copy(has_notes: bool) -> Checker<'static> {
+    let kept = KEPT[usize::from(has_notes)].get_or_init(|| {
         // A copy has no spare room in its lists.
-        Checker::with_library(&ALONE[of], None, has_notes, &[]).clone()
+        Checker::with_library(&ALONE, None, has_notes, &[]).clone()
     });
     kept.clone()
 }
 
 /// The same, made before if there was time for it.
-fn kept(has_small_prelude: bool, has_notes: bool) -> Checker<'static> {
-    let ready = &READY[usize::from(has_small_prelude)][usize::from(has_notes)];
+fn kept(has_notes: bool) -> Checker<'static> {
+    let ready = &READY[usize::from(has_notes)];
     let ready = ready.lock().unwrap_or_else(PoisonError::into_inner).pop();
-    ready.unwrap_or_else(|| copy(has_small_prelude, has_notes))
+    ready.unwrap_or_else(|| copy(has_notes))
 }
 
 impl<'a> Checker<'a> {
@@ -138,7 +128,7 @@ impl<'a> Checker<'a> {
         let is_kept =
             look.is_kept && at.is_none() && used.icons.is_empty() && project.has_usual_library();
         let mut checker: Checker<'a> = match is_kept {
-            true => kept(project.has_small_prelude(), has_notes),
+            true => kept(has_notes),
             false => Self::with_library(project, at, has_notes, used.icons),
         };
         checker.project = project;

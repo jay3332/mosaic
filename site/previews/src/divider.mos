@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Card, Divider, Heading}
+
 component Fact {
   property name: string
   property value: string

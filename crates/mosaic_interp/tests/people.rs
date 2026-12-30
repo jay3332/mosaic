@@ -42,7 +42,9 @@ fn texts_have_the_size_that_the_person_wants() {
     let source = |setting: &str| {
         format!(
             r#"
-theme Light {{
+import std.ui.{{Base}}
+
+theme Light: Base {{
   look {{ dark = false }}
   font {{ body = Font(size: 15px, line: 21px, weight: 400) }}
   control {{ high = 32px, square = control.high }}
@@ -126,6 +128,7 @@ component App {
     Box(width: 100px, height: 900px)
   }
 }
+import std.ui.{TextArea, TextField}
 "#;
     use PointerAction::{Down, Move, Up};
     let has_focus = |shown: &mut Shown| shown.rt.window_scene(0).focused().is_some();
@@ -169,6 +172,7 @@ component App {
     Select(label: "City", hide_label: true, options: ["Oslo", "Rome", "Lima"], name: c => c, value: bind city)
   }
 }
+import std.ui.{Select}
 "#;
     use PointerAction::{Down, Up};
     /// Whether the first two entries look the same beside their words.

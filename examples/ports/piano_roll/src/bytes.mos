@@ -1,5 +1,7 @@
 //! The numbers in a MIDI file. All of them have the high byte first.
 
+import std.binary.{Bytes}
+
 /// Why a file is not a MIDI file that can be opened.
 export enum MidiError {
   case no_header

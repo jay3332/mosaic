@@ -53,6 +53,8 @@ export struct EditedText {
 /// button, a paste and an input method change a text too.
 ///
 /// ```mosaic
+/// import std.input.{TextChange, TextRange}
+///
 /// test "says what is new" {
 ///   let change = TextChange.between("a red car", "a blue car")
 ///   expect change == TextChange("blue", over: TextRange(2, 5))
@@ -193,6 +195,9 @@ export struct History<T> {
   /// you know where the caret is, words with double letters are one step, too.
   ///
   /// ```mosaic
+  /// import std.input.{History}
+  /// import std.ui.{TextArea}
+  ///
   /// component Note {
   ///   state text: History<string> = History("")
   ///   TextArea("Note", value: text.value, on change(new) {

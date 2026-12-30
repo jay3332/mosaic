@@ -1,5 +1,7 @@
 //! Scroll bars that also make the view larger and smaller.
 
+import std.input.{Pointer}
+import std.style.{Axis, IconData}
 import thumb.{Thumb}
 
 export const bar_width: px = 17px

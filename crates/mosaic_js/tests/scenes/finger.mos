@@ -1,6 +1,7 @@
 //! Two cameras for a finger. The second scene is in something that scrolls, so only a finger that goes sideways turns it.
 
-import scene3d.{Camera, Material, Mesh, Scene3D}
+import std.num.{float3}
+import std.scene3d.{Camera, Material, Mesh, Scene3D}
 
 component Dice {
   state camera = Camera(tilt: 20deg, look_at: float3.zero, shows: 1)

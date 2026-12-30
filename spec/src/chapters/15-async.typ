@@ -32,6 +32,8 @@ In other words, a component's own tasks end with the component, also while they 
 
 #example[After a click, the note is saved, though the form is gone by then: the task belongs to `notes`. With `await notes.save(text)` it would be a part of a task of the form, and `sent()` would have to come after it.
 ```mosaic
+import std.ui.{Button}
+
 component Form {
   event sent()
   consume notes
@@ -106,6 +108,8 @@ A name with the type of a task, as in `let t = spawn f()`, can be awaited, any n
 
 #example[
 ```mosaic
+import std.ui.{Button}
+
 component Backup {
   consume files, clock
   state busy = false
@@ -141,6 +145,7 @@ If two works could go on at the same moment, the order of timers and tasks decid
 #example[
 ```mosaic
 import std.tasks.{within}
+import std.ui.{Button}
 
 component Weather {
   consume http, clock
@@ -174,6 +179,7 @@ What the test starts with `spawn` goes on in turns, like the program. It can loo
 #example[Of the clicks, one sends at a time, in the order of the clicks.
 ```mosaic
 import std.tasks.{until}
+import std.ui.{Button}
 
 component Sender {
   consume http
@@ -219,6 +225,8 @@ In words: a call runs until its first wait before the caller goes on. `await` do
 
 #example[`first` and `second` are printed in this order, in the same turn. A wait for `t` later goes on at once.
 ```mosaic
+import std.ui.{Button}
+
 component Two {
   consume clock
   Button(on click {
@@ -268,6 +276,9 @@ If `T` is `void`, only the effects of foreign functions are left. Without any, t
 
 #example[It prints `3` if there were three items.
 ```mosaic
+import std.threads.{in_background}
+import std.ui.{Button}
+
 component Basket {
   state items = ["a", "b", "c"]
   async func count() {
@@ -397,6 +408,8 @@ As a table, with $v$ for the last `ready` value:
 
 #example[While the next page loads, the old one stays on the screen, with a sign that something happens.
 ```mosaic
+import std.ui.{Button}
+
 component Pager {
   property page: int
   consume http
@@ -501,6 +514,8 @@ When an instance is made, it finds each service that it uses in this way, in the
 
 #example[`Audit` writes a line for every payment and passes it on. In the test, `SlowBank` gets the clock of the test, though it is listed first.
 ```mosaic
+import std.test.{TestClock}
+
 service Audit for payments {
   consume payments, log
   async func charge(cents: int) -> Result<string, string> {
@@ -752,6 +767,7 @@ A `Media` is a recording: `address: string`, `title`, `by` and `album` with the 
 #example[
 ```mosaic
 import std.media.{Media, player, sounds}
+import std.ui.{Button}
 
 const songs = [asset("songs/needle.mp3").with(title: "Needle", by: "Ana Lind")]
 

@@ -1120,7 +1120,7 @@ mod tests {
         assert_eq!(shown.others.as_deref(), Some("people can type text"));
         // A button hears keys too, but nothing of their text is shown.
         let shown = of_source(
-            "component Home {\n  state count = 0\n  Button(\"Add $count\", on click => count += 1)\n}\n",
+            "component Home {\n  state count = 0\n  Button(\"Add $count\", on click => count += 1)\n}\nimport std.ui.{Button}\n",
         );
         assert_eq!(shown.others, None);
         assert!("Add 0123456789".chars().all(|c| shown.letters.has(c)));

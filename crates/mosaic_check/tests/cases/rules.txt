@@ -21,6 +21,7 @@ component Bar {
     Text("Three", when count > 2 { set opacity = 60% }, when count > 3 { set opacity = 70% })
   }
 }
+import std.ui.{Button}
 
 ## a condition that can't hold
 component Bar {
@@ -33,6 +34,7 @@ component Bar {
     Text("Four", when 1 > 2 { set opacity = 60% })
   }
 }
+import std.ui.{Base}
 >> warning style.never 5:22 `open && !open`: this rule can never apply, because its condition can't hold
 >> warning style.never 6:22 `hovered && !hovered`: this rule can never apply, because its condition can't hold
 >> warning style.never 7:24 `window.width < 400px && window.width >= 600px`: this rule can never apply, because its condition can't hold
@@ -45,6 +47,7 @@ template Calm for Column {
     when self.width >= 900px { set gap = space.lg }
   }
 }
+import std.ui.{Base}
 >> template.property 2:8 `self.width`: only components know their size, and `Column` is a view that is built in
 >>   note: make a component that shows it, which can use its own `self.width`, or use `window.width`
 >> template.property 4:10 `self.width`: only components know their size, and `Column` is a view that is built in
@@ -63,6 +66,7 @@ component Bar {
     when window.width < 600px { set opacity = 80% },
   )
 }
+import std.ui.{Button}
 >> warning style.overridden 2:33 `opacity`: this never has an effect: `opacity` is always set again
 >>   3:22 `opacity`: this holds whenever the other one does, and wins
 >>   note: of two rules that hold, the later one wins, so the more special one goes last
@@ -76,6 +80,7 @@ template Calm for Button {
   set radius = radius.sm
   set opacity = 80%
 }
+import std.ui.{Button}
 >> warning style.overridden 2:7 `opacity`: this never has an effect: `opacity` is always set again
 >>   4:7 `opacity`: this comes later
 >>   fix (likely): leave it out: 1:27 `…` -> ``
@@ -86,6 +91,7 @@ template Calm for Button {
   set pad_x = space.md
   set pad_y = space.lg
 }
+import std.ui.{Button}
 >> warning style.overridden 2:7 `pad`: this never has an effect: `pad` is always set again
 >>   4:7 `pad_y`: this is more specific
 >>   fix (likely): leave it out: 1:27 `…` -> ``

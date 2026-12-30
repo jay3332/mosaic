@@ -1,3 +1,6 @@
+import std.locale.{Locale, Measure}
+import std.time.{Date, DateStyle, Time, Weekday, ago}
+
 test "numbers as people write them" {
   expect (1234).text() == "1,234" && (1234.5).text() == "1,234.5" && (0.30000000000000004).text() == "0.3"
   expect (1234.5).text(digits: 2) == "1,234.50" && (2.0).text(digits: 0) == "2" && (-0.0004).text() == "0"

@@ -1,5 +1,7 @@
 //! Any number of items.
 
+import std.test.{fits}
+
 struct Person { name: string, age: int }
 
 component People {

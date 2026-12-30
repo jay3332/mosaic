@@ -5,6 +5,7 @@ import parser.{parse}
 import screen.{Status}
 import search.{Direction}
 import session.{Effect, Message, Session}
+import std.input.{Key, Modifiers, NamedKey}
 import viewer.{Mode}
 
 const crabs: string = """{

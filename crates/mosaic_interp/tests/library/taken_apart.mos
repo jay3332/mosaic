@@ -1,5 +1,7 @@
 //! Lambdas that get one tuple and have a parameter for each of its parts.
 
+import std.ui.{Button}
+
 struct Track {
   name: string
   length: int

@@ -6,6 +6,7 @@ import monitoring.{monitoring}
 import pieces.{Confirm, status_color}
 import places.{go}
 import status.{Status}
+import std.ui.{Button, Heading, toasts}
 import texts
 
 export component Home {

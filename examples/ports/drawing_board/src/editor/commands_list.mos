@@ -1,6 +1,7 @@
 //! All commands with their names and their keys. The menus, the help and the keyboard read the same list.
 
 import editor.style.{Tool, tool_for}
+import std.input.{NamedKey, Shortcut}
 
 export enum Command {
   case tool(Tool)

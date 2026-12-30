@@ -3,6 +3,9 @@
 import game.{Input, Playable, mixed}
 import game.tiles.{Tiles}
 import levels.{levels}
+import std.drawing.{Canvas, Point, Rect, Stroke}
+import std.input.{Direction}
+import std.ui.{Base}
 
 export enum Move {
   case left

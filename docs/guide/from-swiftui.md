@@ -29,6 +29,8 @@ struct BookList: View {
 ```
 
 ```mosaic
+import std.ui.{Button, TextField}
+
 export struct Book { id: string, title: string }
 
 export component BookList {
@@ -46,6 +48,8 @@ export component BookList {
   }
 }
 ```
+
+Components with a design are imported from `std.ui`; `mosaic fix` writes the line.
 
 ## What is what
 

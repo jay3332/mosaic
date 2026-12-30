@@ -334,11 +334,11 @@ const b = [Money(1)].sum()
 func total<T: Summable>(x: List<T>) -> T = x.sum()
 func double<T: Add>(x: T) -> T = x + x
 >> name.unknown 1:15 `Summable`: there is no trait `Summable` here
->>   note: the module `std.num` of the library exports it
->>   fix (likely): import it from `std.num`: 1:1 `` -> `import std.num.{Summable}\n\n`
+>>   note: the module `std.num` exports it
+>>   fix (certain): import it from `std.num`: 1:1 `` -> `import std.num.{Summable}\n\n`
 >> name.unknown 2:16 `Add`: there is no trait `Add` here
->>   note: the module `std.num` of the library exports it
->>   fix (likely): import it from `std.num`: 1:1 `` -> `import std.num.{Add}\n\n`
+>>   note: the module `std.num` exports it
+>>   fix (certain): import it from `std.num`: 1:1 `` -> `import std.num.{Add}\n\n`
 
 ## a sign that the bounds don't ask for
 func twice<T>(x: T) -> T = x + x

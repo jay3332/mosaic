@@ -1,5 +1,8 @@
 // The input of an `async computed` always stops the program, which the optimizer finds out.
 
+import std.test.{TestClock}
+import std.ui.{Button}
+
 component App {
   Column {
     Button("save", on click => print("saved"))

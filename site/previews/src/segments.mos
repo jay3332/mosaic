@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Segments, Stat}
+
 enum Span {
   case day
   case week

@@ -1,6 +1,7 @@
 //! Where a database comes from.
 
 import bytes.{lenient}
+import std.binary.{Bytes}
 
 const gist_page = "https://gist.github.com/"
 

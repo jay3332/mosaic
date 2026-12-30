@@ -123,6 +123,8 @@ func sum(first: int, second: int) -> int = first +
         "Only components take views in braces",
         "Braces after a call hold views, and the names of components start with a capital letter. A function takes everything in its parentheses.",
         r#"
+import std.ui.{Card}
+
 func card(content: View) -> View = Box { content }
 
 component Page {
@@ -197,12 +199,16 @@ const folder: string = "C:\\music"
         "The parentheses of the event are missing",
         "An event is called like a function, so it is declared like one, also without parameters.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save
   Button(on click => save()) { "Save" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(on click => save()) { "Save" }
@@ -214,6 +220,8 @@ component Save {
         "The event has a result",
         "An event says that something happened. Maybe nobody listens, and a handler may wait, so there is no place for an answer. The owner answers with what it gives as a property.",
         r#"
+import std.ui.{Button}
+
 component Digit {
   property value: int
   event step(by: int) -> bool
@@ -221,6 +229,8 @@ component Digit {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Digit {
   property value: int
   property is_locked: bool = false
@@ -264,6 +274,8 @@ extern c "math.h" link "m" {
 const pi: string = "3.14159265358979"
 "#,
         r#"
+import std.files.{FileError}
+
 async func pi() -> Result<string, FileError> needs { files } = await files.read("pi.txt")
 "#,
     ),
@@ -272,12 +284,16 @@ async func pi() -> Result<string, FileError> needs { files } = await files.read(
         "A handler starts with `on`",
         "What happens on an event is written `on name => statement` or `on name(value) { … }`, between the other arguments.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(onClick: () => save()) { "Save" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(on click => save()) { "Save" }
@@ -361,11 +377,15 @@ func double(n: int) -> int = n * 2
         "A comma is missing",
         "Between parentheses and brackets, commas separate the parts, also when each stands on a line of its own.",
         r#"
+import std.ui.{Base}
+
 component Title {
   Text("Hi" color: color.accent)
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Title {
   Text("Hi", color: color.accent)
 }
@@ -416,6 +436,8 @@ component Note {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Note {
   property wide: bool
   Text("Hi", pad: if wide { raw 21px } else { space.sm })
@@ -518,11 +540,15 @@ func area(width: int, height: int) -> int {
         "A comma stands where a `;` belongs",
         "Commas separate the parts of a list: arguments, fields, cases, the arms of a `match` and the values of a theme. Statements and the rules of a style that share a line have a `;` between them. On lines of their own, nothing stands between them.",
         r#"
+import std.ui.{Button}
+
 template Quiet for Button {
   when hovered { set opacity = 90%, set radius = radius.lg }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 template Quiet for Button {
   when hovered { set opacity = 90%; set radius = radius.lg }
 }

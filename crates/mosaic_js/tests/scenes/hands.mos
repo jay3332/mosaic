@@ -1,6 +1,7 @@
 //! What people do with a scene: they turn its camera, come closer, press and drag things, and go from one to the other with Tab.
 
-import scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+import std.scene3d.{Camera, Group, Material, Mesh, Scene3D}
+import std.num.{float3}
 
 const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
 

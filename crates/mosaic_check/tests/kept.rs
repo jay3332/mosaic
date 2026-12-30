@@ -428,9 +428,6 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
         project.set_language(root, "en", Span::default());
         project.add_translations(root, "de", "languages/de.toml", "");
     }
-    if dice.one_in(3) {
-        project.use_small_prelude();
-    }
     let own = project.files().filter(|f| !project.is_std(*f));
     let files = own.map(|f| (f, project.sources().file(f).text.clone()));
     let mut work = Work {

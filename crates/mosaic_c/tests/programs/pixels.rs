@@ -42,8 +42,8 @@ fn try_one(name: &str, kind: Kind, stops: &[&str]) {
 }
 
 const STOPS: [&str; 2] = [
-    "int.divide_by_zero: `pixel` stops here for some pixels, which are magenta, at shapes.mos:28",
-    "program.panic: `pixel` stops here for some pixels, which are magenta: \"too low\", at shapes.mos:27",
+    "int.divide_by_zero: `pixel` stops here for some pixels, which are magenta, at shapes.mos:31",
+    "program.panic: `pixel` stops here for some pixels, which are magenta: \"too low\", at shapes.mos:30",
 ];
 
 #[test]

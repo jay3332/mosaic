@@ -1,3 +1,5 @@
+import std.test.{TestClock}
+
 /// `clock.frame()` gives the time from the call to the next frame, and the turn after it has the time of that frame. So in a loop it gives the
 /// time between two frames.
 component App {

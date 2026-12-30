@@ -1,5 +1,7 @@
 //! What the widget of the guide needs for its test, and the guide's own component doesn't have.
 
+import std.ui.{Button}
+
 /// Two fields for text, a slider and a button.
 export component Fields {
   event sent(first: string, second: string)

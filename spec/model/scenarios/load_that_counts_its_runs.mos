@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// `tries` is read by the function, but written by it too, so it isn't an input. Otherwise every run would be a reason for the next.
 component App {
   consume clock

@@ -8,6 +8,8 @@ import paints.{part_of}
 import pictures.{SnackPicture}
 import places.{address_of}
 import snacks.{Snack, SnackCollection}
+import std.style.{Paint}
+import std.ui.{Heading, IconButton}
 
 /// The width of a highlighted card: 170px, and more where text is large.
 func card_width() -> px = font.body.size * 85 / 8

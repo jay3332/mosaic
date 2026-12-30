@@ -2,6 +2,7 @@
 
 import axes.{TimeAxis}
 import lanes.{LaneItem, LanePoint}
+import std.drawing.{Point}
 
 /// Half of the thickness of the line, and room for it at both edges.
 const edge: float = 2.0

@@ -2,6 +2,8 @@
 //! wide 612 240
 //! window
 
+import std.ui.{Bar, Button, IconButton}
+
 export component Preview {
   Column(width: .fill, height: .fill) {
     Bar(title: "Sourdough", back: () => {}) { IconButton(icon: .share, label: "Share", on click {}) }

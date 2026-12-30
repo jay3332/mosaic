@@ -1,6 +1,8 @@
 // Chapter 10, "Conditions in styles", and chapter 14, "Cells": an item that goes away while the pointer, a press or the focus is on it hears nothing
 // more.
 
+import std.ui.{Button}
+
 component Entry {
   property name: string
   event gone()

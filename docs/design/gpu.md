@@ -26,6 +26,8 @@ present and not a software emulation, otherwise the CPU renderer. [`mosaic build
 A `draw` with a `pixel` function instead of `paint` is a shader. It is an ordinary pure function from a position to a color.
 
 ```mosaic
+import std.drawing.{Point, Size}
+
 draw Aurora(time: Duration, low: Color, high: Color) {
   func pixel(at: Point, size: Size) -> Color {
     let x = at.x / size.width

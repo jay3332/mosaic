@@ -7,6 +7,7 @@ import models.{Author, Shelf, Source, Username, picture}
 import optimistic.{Optimistic}
 import page.{Page}
 import session.{session}
+import std.ui.{Avatar, Heading, Tabs}
 import waiting.{Loaded}
 
 const per_page = 5

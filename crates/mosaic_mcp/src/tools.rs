@@ -158,7 +158,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "fix",
-        about: "Changes the files with every fix that `check` marks `fix`, then checks again.",
+        about: "Writes missing imports and makes every other fix that `check` marks `fix`, then checks again.",
         parameters: &[
             PATH,
             Parameter {

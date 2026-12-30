@@ -1,5 +1,7 @@
 // Functions that are named as values read a context when they run, as a lambda does.
 
+import std.ui.{Button}
+
 context times: int = 3
 
 func scaled(n: int) -> int needs { times } = n * times

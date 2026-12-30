@@ -8,6 +8,7 @@ import page.{Page, SignInFirst}
 import places.{Place}
 import replies.{Account}
 import session.{session}
+import std.ui.{TextArea, TextField}
 import waiting.{Waiting}
 
 export component SettingsScreen {

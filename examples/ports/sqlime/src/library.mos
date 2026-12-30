@@ -2,6 +2,7 @@
 
 import bytes.{from_hex, lenient}
 import sqlite.{Cell, Content, Rows, sqlite}
+import std.binary.{Bytes}
 
 extern c "sqlite3.h" link "sqlite3" {
   // The `v2` of closing waits for statements that are still there, so it doesn't matter which handle goes away first.

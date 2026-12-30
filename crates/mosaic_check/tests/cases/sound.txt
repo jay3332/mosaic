@@ -17,6 +17,7 @@ app Right {
   provide player = Player(background: true)
   window Main { Deck() }
 }
+import std.ui.{Button}
 >> warning import.unused 1:34 `PlayError`: nothing in this module uses `PlayError`
 >>   fix (certain): remove `PlayError` from the import: 1:34 `PlayError, ` -> ``
 >> warning import.unused 1:54 `Replay`: nothing in this module uses `Replay`
@@ -34,6 +35,7 @@ component Deck {
     Button("Radio", on click => sounds.play(Media.url("https://radio.example/news.mp3")))
   }
 }
+import std.ui.{Button}
 >> warning media.long 6:44 `talk`: this is 3:12 long, and `sounds` is for short ones
 >>   note: `player.play` plays it bit by bit, and lets people pause it
 >> warning media.long 7:45 `talk.with(title: "Talk")`: this is 3:12 long, and `sounds` is for short ones
@@ -111,6 +113,7 @@ component Page {
   Button("Play", on click => player.play_all(songs))
 }
 app Everywhere { targets { linux, terminal, macos, web }; window Main { Page() } }
+import std.ui.{Button}
 >> warning media.format 2:38 `"a.M4A"`: `.m4a` can't always be played on `linux` and `terminal`
 >>   note: on Linux, GStreamer has to be installed for it
 >>   note: `.mp3`, `.ogg` with Vorbis, `.flac` and `.wav` can be played everywhere
@@ -123,6 +126,7 @@ app Everywhere { targets { linux, terminal, macos, web }; window Main { Page() }
 import std.media.{Media, player}
 component Page { consume player; Button("Play", on click => player.play(Media("a.m4a"))) }
 app Anywhere { window Main { Page() } }
+import std.ui.{Button}
 
 ## endings
 component Page {

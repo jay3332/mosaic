@@ -287,6 +287,9 @@ Otherwise the field shows what `selection` says. It counts characters in `value`
 
 #example[A button that writes stars around what is selected. The focus stays in the field, and the caret is behind the stars.
 ```mosaic
+import std.input.{Command, Shortcut, TextRange}
+import std.ui.{Button}
+
 component Bold {
   state text = "Hello"
   state selection = TextRange()

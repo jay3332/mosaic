@@ -1,8 +1,8 @@
 //! Who is signed in. This outlives the program, and all windows share it.
 
-import json
 import models.{Cred, Token, Username, Viewer}
 import replies.{read_viewer}
+import std.json
 
 /// Where it is kept. The text has the same form as the answer of the server.
 const key = "store"

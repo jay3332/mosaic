@@ -1,5 +1,7 @@
 //! Views that are never there together: what two calls put into the same slot, and two branches.
 
+import std.ui.{Button}
+
 component Panel {
   property children: View
   Box(background: #eeeeee) { children }

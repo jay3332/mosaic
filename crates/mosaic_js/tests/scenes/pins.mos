@@ -1,6 +1,7 @@
 //! Flat views at places in space: behind something, before it, and in things that move and fade.
 
-import scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+import std.scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+import std.num.{float3}
 
 const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
 

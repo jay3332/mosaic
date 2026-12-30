@@ -1,6 +1,6 @@
 # The joined state of 30 December, tested as one
 Status: ready
-Updated: 2026-12-30 18:31 UTC
+Updated: 2026-12-30 21:07 UTC
 Paths: none of its own
 
 ## Done
@@ -33,5 +33,5 @@ None.
 
 ## For others
 - `everything_in_the_library_fits` stays red until `prove-right` is in.
-- The code for macOS and iOS of `menu-keys` and `parts-on-apple` waits for the Apple run of `after-windows`.
+- The code for macOS and iPads of `menu-keys` passed in the Apple run 52835274709, that of `parts-on-apple` in 52777046516.
 - Windows and macOS haven't tested this state as a whole.

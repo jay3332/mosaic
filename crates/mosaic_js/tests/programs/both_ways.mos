@@ -1,5 +1,9 @@
 //! A page from left to right in which parts have a direction of their own, one of them a part of another.
 
+import std.locale.{Words}
+import std.style.{TextAlign, TextDirection}
+import std.ui.{Button, Pagination, Select, Slider, Tabs}
+
 theme Sided {
   sides { words: TextAlign = .end }
 }

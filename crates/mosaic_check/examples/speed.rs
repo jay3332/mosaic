@@ -17,9 +17,10 @@ fn file(number: usize, files: usize, components: usize) -> String {
     if uses_other {
         let _ = writeln!(
             out,
-            "import part_{other}.{{Item{other}, total_{other}, Row{other}x0}}\n"
+            "import part_{other}.{{Item{other}, total_{other}, Row{other}x0}}"
         );
     }
+    out += "import std.ui.{Button}\n\n";
     let _ = write!(
         out,
         r#"/// Something that is shown in a list.

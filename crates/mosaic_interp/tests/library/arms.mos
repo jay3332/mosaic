@@ -1,5 +1,7 @@
 //! A name behind the arm for `none`.
 
+import std.ui.{Button}
+
 enum Value {
   case text(string)
   case number(int)

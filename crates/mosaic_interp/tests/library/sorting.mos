@@ -1,5 +1,7 @@
 //! `sorted(by: …)` works out its keys before it sorts where it can. `slowly` asks for them at each comparison.
 
+import std.num.{Random}
+
 struct Note {
   id: int
   tick: int

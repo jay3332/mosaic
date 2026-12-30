@@ -239,7 +239,7 @@ if true‹ {¦:›
   print("alpha")
 ‹}¦›
 === syntax.colon_equals free
-theme Alpha { look { hue ‹=¦:› 140.0 } }
+theme Alpha: Base { look { hue ‹=¦:› 140.0 } }
 === syntax.component free
 component Alpha { ‹¦return ›Text("alpha") }
 === syntax.comprehension stmt free

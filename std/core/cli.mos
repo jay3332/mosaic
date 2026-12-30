@@ -252,6 +252,9 @@ func typed_at(path: List<string>, text: string) -> string? {
 /// Shows a view below the prompt until it has an answer. It takes as many lines as it needs, and stays there as it was at the end.
 ///
 /// ```mosaic
+/// import std.cli.{cli}
+/// import std.ui.{Button}
+///
 /// component Picker {
 ///   property names: List<string>
 ///   event choose(name: string)
@@ -274,6 +277,9 @@ func typed_at(path: List<string>, text: string) -> string? {
 /// Then the result says whether there was somebody to show it to:
 ///
 /// ```mosaic
+/// import std.cli.{cli}
+/// import std.ui.{Button}
+///
 /// component Report {
 ///   property lines: List<string>
 ///   event done()
@@ -340,6 +346,8 @@ component PlainProgram {
 /// A command line for tests, which has an input and remembers what is written:
 ///
 /// ```mosaic
+/// import std.cli.{TestCli, cli}
+///
 /// test "counts lines" with { cli: TestCli(reads: "a\n\nb\n") } {
 ///   expect await main(["--filled"]) == 0
 ///   expect cli.written == "2\n"
@@ -349,6 +357,8 @@ component PlainProgram {
 /// What the program asks with `show` is there for a test in [CliView]:
 ///
 /// ```mosaic
+/// import std.cli.{CliView, TestCli, cli}
+///
 /// test "picks a name" with { cli: TestCli(at_terminal: true) } {
 ///   let view = render CliView()
 ///   let picked = spawn pick(["Ada", "Bob"])

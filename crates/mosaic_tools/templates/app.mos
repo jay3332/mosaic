@@ -2,6 +2,8 @@
 //!
 //! Change the goal, a word or an icon, save, and see what happens.
 
+import std.ui.{Button, IconButton, Page}
+
 app __Name__ {
   title = "__title__"
   window Main(width: 480px, height: 560px, min_width: 320px) { App() }

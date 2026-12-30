@@ -117,6 +117,9 @@ They follow the rules of [`on stop`](../../spec/src/chapters/14-execution.typ), 
 | `router.leave(way)` | Goes there. Nobody is asked |
 
 ```mosaic
+import std.app.{Leaving}
+import std.ui.{Button, Dialog}
+
 component Holder {
   consume router, window
   state asks = false
@@ -159,6 +162,10 @@ The library has this with its question: `UnsavedChanges(when: changed, on save =
 **Being built** on `local/answers`.
 
 ```mosaic
+import std.app.{Scheduled}
+import std.locale.{Words}
+import std.time.{Instant}
+
 /// What became of a message.
 export enum MessageAnswer {
   case opened
@@ -225,6 +232,8 @@ service notifications {
 **In tests**, `TestNotifications` answers in one line:
 
 ```mosaic
+import std.test.{TestNotifications}
+
 test "starts the timer again" {
   let notifications = TestNotifications()
   let view = render Timers() with { notifications }
@@ -245,6 +254,8 @@ test "starts the timer again" {
 **Being built** on `local/arriving`.
 
 ```mosaic
+import std.app.{FileType}
+
 app Todo {
   id = "com.example.todo"
   schemes = ["todo"]
@@ -439,6 +450,8 @@ component Here {
 ## Several forms on the clipboard
 
 ```mosaic
+import std.binary.{Bytes}
+
 export enum Clip { case text(string), case html(string), case picture(Bytes), case files(List<string>), case other(type: string, data: Bytes) }
 
 service clipboard {

@@ -224,7 +224,7 @@ impl<'a> Checker<'a> {
     pub fn import_for_space(&self, module: ModuleId, name: &str) -> Option<Edit> {
         let names = &self.modules[module].names;
         let is_known = names.contains_key(&Symbol::new(name));
-        (!is_known).then(|| self.add_import(module, "scene3d", name))
+        (!is_known).then(|| self.add_import(module, "std.scene3d", name))
     }
 
     /// Whether there is nothing but space from the end of one part of the source to the next.
@@ -387,7 +387,7 @@ impl<'a> Finder<'_, 'a> {
                 self.shown.truncate(from + 1);
                 self.shown[from..].iter_mut().for_each(|one| one.1 = span);
             }
-            Some((_, def, _)) => self.def(Some(def), span),
+            Some(def) => self.def(Some(def), span),
             None => {}
         }
         self.is_unclear |= self.shown.len() == from;

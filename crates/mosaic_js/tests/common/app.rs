@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use mosaic_base::json::Json;
-use mosaic_check::{Project, check, load, start};
+use mosaic_check::{Project, check, imports_for, load, start};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
@@ -77,6 +77,12 @@ pub fn compile(path: &str, entry: &Entry, is_dev: bool) -> (Program, Output) {
     let file = repository().join(path);
     let project = match path {
         "std" => Project::new(),
+        // A file of the library knows names that a program imports.
+        _ if path.starts_with("std/") => {
+            let text = std::fs::read_to_string(&file).expect("a file of the library");
+            let name = path.rsplit('/').next().expect("a name");
+            Project::single(name, format!("{text}\n{}", imports_for(&text)))
+        }
         _ => load(file.to_str().expect("a path that is text")).project,
     };
     let mut checked = check(&project);

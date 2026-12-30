@@ -1,5 +1,7 @@
 //! Lazy columns, as a program sees them.
 
+import std.drawing.{Point}
+
 component Up {
   Scroll(height: 100px, id: "s") {
     Column(lazy: true) {

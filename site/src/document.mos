@@ -10,6 +10,7 @@ import load.{load}
 import pieces.{PagePiece}
 import sidebar.{Choice, SideBar}
 import sizes.{sizes}
+import std.ui.{Sheet}
 import theme.{title_theme}
 import turn.{Turn}
 

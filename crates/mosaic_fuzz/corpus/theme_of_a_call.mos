@@ -1,6 +1,8 @@
 // A call with a `theme` that changes: what its component reads from the theme itself, and what it shows only then.
 
-theme Wide { space { md = 28px } }
+import std.ui.{Base, Switch}
+
+theme Wide: Base { space { md = 28px } }
 
 component Card {
   property is_open: bool

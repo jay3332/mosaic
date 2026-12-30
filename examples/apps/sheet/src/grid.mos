@@ -2,6 +2,7 @@
 
 import formula.{Place, column_name}
 import sheet.{Area, columns, rows, sheet}
+import std.input.{Key}
 
 /// A line of text, with a little above and below it.
 func line_height() -> px = font.small.line + space.sm

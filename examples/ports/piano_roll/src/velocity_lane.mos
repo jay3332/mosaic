@@ -8,6 +8,8 @@ import lane_space.{velocity_at}
 import lanes.{LanePoint}
 import roll_paint.{BeatGrid}
 import stage.{Playhead}
+import std.drawing.{Point, Size}
+import std.input.{Pointer}
 import track.{Note}
 import track_colors.{chosen_tint, track_tint}
 

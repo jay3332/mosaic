@@ -17,7 +17,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
-use crate::library::{EVERYTHING, Home, LIBRARY, MODULES, Reach, home_of, name_in, reach};
+use crate::library::{EVERYTHING, Home, LIBRARY, MODULES, home_of, is_apart};
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::shared::added;
 use crate::syms::sym;
@@ -147,7 +147,7 @@ impl<'a> Checker<'a> {
             let good = part.starts_with(|c: char| c.is_ascii_lowercase())
                 && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && TokenKind::of_word(part).is_name();
-            if part == LIBRARY && !is_std && self.is_strict() {
+            if part == LIBRARY && !is_std {
                 self.report(
                     Diagnostic::error(
                         "module.name",
@@ -459,7 +459,7 @@ impl<'a> Checker<'a> {
 
     /// Reports the name of a built-in type for something else.
     pub fn check_reserved(&mut self, name: Ident) -> bool {
-        if !is_reserved(name.name, self.is_strict()) {
+        if !is_reserved(name.name) {
             return false;
         }
         self.report(
@@ -504,7 +504,6 @@ impl<'a> Checker<'a> {
                 .filter(|(_, e)| e.exported && e.import.is_none())
                 .map(|(name, e)| (*name, *e))
                 .collect();
-            names.retain(|(_, entry)| !matches!(entry.def, Def::Other(id) if self.is_left_out(id)));
             names.sort_by_key(|(_, entry)| entry.span);
             let path = module.path.clone();
             for public in self.publics.iter_mut() {
@@ -515,7 +514,7 @@ impl<'a> Checker<'a> {
             for (name, entry) in &names {
                 self.give_home(&path, *name, *entry);
             }
-            if reach(&path) != Reach::Everywhere {
+            if is_apart(&path) {
                 continue;
             }
             if let Some(name) = name_of_module(&path) {
@@ -539,7 +538,7 @@ impl<'a> Checker<'a> {
                         Diagnostic::error(
                             "name.duplicate",
                             entry.span,
-                            format!("the prelude already has something with the name `{name}`"),
+                            format!("the library already has something with the name `{name}`"),
                         )
                         .label(old.span, "the first one is here"),
                     );
@@ -564,7 +563,6 @@ impl<'a> Checker<'a> {
             }
             Home::Module(module) => module,
         };
-        let name = Symbol::new(name_in(module, name.as_str()));
         let mut publics = self.publics.iter_mut();
         if let Some(public) = publics.find(|public| public.about.name == module) {
             public.names.insert(name, entry);
@@ -597,8 +595,7 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// The name of a module of the library whose functions stand behind it: `json.encode(value)`, `url.encode(text)`. Programs know it only as long
-/// as they know the whole library.
+/// The name by which the other files of the library know a module whose functions stand behind it: `json.encode(value)`, `url.encode(text)`.
 fn name_of_module(path: &str) -> Option<Symbol> {
     match path {
         "core.json" => Some(sym().json),
@@ -607,11 +604,8 @@ fn name_of_module(path: &str) -> Option<Symbol> {
     }
 }
 
-/// Whether a name always means a built-in type. With the small prelude, `image` and the vectors are names like others.
-pub(crate) fn is_reserved(name: Symbol, is_strict: bool) -> bool {
-    if ["float2", "float3", "float4", "image"].contains(&name.as_str()) {
-        return !is_strict;
-    }
+/// Whether a name always means a built-in type.
+pub(crate) fn is_reserved(name: Symbol) -> bool {
     static NAMES: LazyLock<Set<Symbol>> = LazyLock::new(|| {
         let others = ["int8", "int16", "uint16", "uint32", "uint64"];
         let names = RESERVED.iter().map(|(name, _)| *name).chain(others);

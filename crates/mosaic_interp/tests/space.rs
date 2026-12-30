@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Action, Outcome, Report, Session, Setup, TestOptions, run_tests};
 use mosaic_interp::{Look, Options};
@@ -45,15 +45,14 @@ fn compile(project: &Project, level: OptLevel) -> Program {
     opt(program, &options)
 }
 
-/// `App` of a program with the names of `scene3d`.
+/// `App` of a program, which gets the imports that it lacks.
 fn start(source: &str, size: Size) -> Session {
     start_with(source, size, true)
 }
 
 /// The same, where motion takes its time unless it is `still`.
 fn start_with(source: &str, size: Size, still: bool) -> Session {
-    let names = "Camera, Environment, Group, Light, Line, Material, Mesh, Pin, Scene3D, ScenePart";
-    let source = format!("import scene3d.{{{names}}}\n{source}");
+    let source = format!("{source}\n{}", imports_for(source));
     let program = compile(&Project::single("main.mos", source), OptLevel::Release);
     let setup = Setup {
         component: Some("App".to_owned()),
@@ -161,7 +160,10 @@ fn models_do_what_the_program_says() {
 #[test]
 fn a_model_moves_and_wears_other_colors() {
     let source = r##"
-import scene3d.{Camera, Material, Model, Scene3D}
+import std.num.{float3}
+import std.scene3d.{Camera, Material, Model, Scene3D}
+import std.style.{linear}
+import std.ui.{Button}
 component App {
   state slides = false
   state is_green = false
@@ -702,7 +704,7 @@ component App {
     Flat(.triangles([float3(0, 0, 0), float3(0.8, 0, 0), float3(0, 0.8, 0)], [0, 1, 2, 0, 1, 7]))
   }
 }"#;
-    let source = format!("import scene3d.{{Shape}}\n{FRONT}{source}");
+    let source = format!("{FRONT}{source}");
     let mut session = start(&source, Size::new(600.0, 200.0));
     let picture = session.picture();
     keep("places", &picture);

@@ -148,9 +148,7 @@ impl<'a> Body<'_, 'a> {
                 Some(Prefix::Group(*group))
             }
             // `http.HttpError` beside `consume http`, after `import std.http`.
-            Some(Prefix::Service(id))
-                if self.c.is_strict() && !self.c.services[id].members.contains_key(&name) =>
-            {
+            Some(Prefix::Service(id)) if !self.c.services[id].members.contains_key(&name) => {
                 let own = self.c.lookup_own(here, *group);
                 let inside = own.and_then(|entry| entry.def.inside());
                 let inside = inside.filter(|of| self.c.names_in(*of).contains_key(&name));

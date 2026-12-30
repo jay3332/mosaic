@@ -538,10 +538,8 @@ impl Dice {
             ", animate: linear(200ms)",
         ]);
         let zooms = self.one_in(2);
-        format!(
-            r#"import scene3d.{{Camera, Group, Line, Material, Mesh, Pin, Scene3D}}
-
-component Key {{
+        let program = format!(
+            r#"component Key {{
   property name: string
   event click()
   Box(size: 20px, background: #808080, role: .button, label: name, focus_ring: .clear, on click => click())
@@ -567,7 +565,8 @@ component App {{
   }}
 }}
 "#
-        )
+        );
+        format!("{}\n{program}", mosaic_check::imports_for(&program))
     }
 
     fn step(&mut self) -> String {

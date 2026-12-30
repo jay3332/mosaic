@@ -1,5 +1,8 @@
 //! What a browser and the interpreter have to paint alike. Every drawing covers its place, so that its colors are those of the window.
 
+import std.drawing.{Canvas, Path, Point, Rect, Size}
+import std.ui.{Button}
+
 enum Kind { case plain, case striped }
 struct Parts { heights: image, colors: (image, image), kind: Kind, wide: int }
 

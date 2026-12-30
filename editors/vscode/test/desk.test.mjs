@@ -29,7 +29,9 @@ test('a program is written from the first letter on', options, async () => {
   const { page } = desk;
   desk.open('src/main.mos', '');
   await until(() => /main\.mos has nothing to show/.test(document.querySelector('#empty').textContent));
-  const text = `component Counter {
+  const text = `import std.ui.{Button}
+
+component Counter {
   state count = 0
   Button(on click { count += 1; print("now $count") }, width: 300px, height: 100px) { "Add" }
 }

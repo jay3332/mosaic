@@ -42,6 +42,7 @@ app Small {
   route "/" => Home()
   window Main { Shell() }
 }
+import std.ui.{Link}
 
 ## nothing to show
 app Small { title = "Small" }
@@ -378,6 +379,9 @@ app Blog {
   route "/full.txt" => url.full("/rice")
   route "/*rest" => Page(post: posts[0])
 }
+import std.json
+import std.ui.{Redirect}
+import std.url
 
 ## days and times in addresses
 component Home { "Home" }
@@ -390,6 +394,7 @@ app Diary {
   route "/${written.iso}/${seven.iso}" => Home()
   route "/at/${moment.iso}" => Home()
 }
+import std.time.{Date, Instant, Time}
 
 ## routes that depend on the running program
 component Page { property name: string; Text(name) }
@@ -448,6 +453,7 @@ app Blog {
   route "/b" => Redirect(to: "/a")
   route "/c" => Redirect(to: "/a")
 }
+import std.ui.{Redirect}
 >> route.circle 2:9 `"/a"`: nobody gets anywhere from here: `/a` leads to `/b`, and `/b` leads to `/a`
 
 ## a circle with other ways to write the same places
@@ -455,6 +461,7 @@ app Blog {
   route "/a" => Redirect(to: "/b/")
   route "/b" => Redirect(to: "/a?from=b#top")
 }
+import std.ui.{Redirect}
 >> route.circle 2:9 `"/a"`: nobody gets anywhere from here: `/a` leads to `/b`, and `/b` leads to `/a`
 
 ## redirects to places that aren't there
@@ -466,6 +473,7 @@ app Blog {
   for name in ["c", "d"] { route "/$name" => Redirect(to: "https://$name.example") }
   route "/e" => Redirect(to: "menu/rice")
 }
+import std.ui.{Redirect}
 >> warning link.broken 4:30 `"/menu/rise"`: no page of the program has the address `/menu/rise`
 >>   fix (likely): write `/menu/rice`: 4:30 `"/menu/rise"` -> `"/menu/rice"`
 >> warning link.nowhere 5:30 `"https://ana.example/menu"`: `"https://ana.example/menu"` is outside of the program, and `Redirect` only leads to its places
@@ -535,6 +543,7 @@ app Todo {
   file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]
   route "/" => Home()
 }
+import std.app.{FileType}
 >> warning app.files_unasked 3:16 `[FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]`: the system opens these files with the program, and the program never asks for them
 >>   note: `await arrivals.opened()` gives them
 
@@ -544,12 +553,14 @@ app Todo {
   file_types = [FileType("To-do list", endings: [".todo"], mime: "application/x-todo")]
   route "/" => Home()
 }
+import std.app.{FileType}
 >> app.setting 3:17 `FileType("To-do list", endings: [".todo"], mime: "application/x-todo")`: an ending is written without the dot, unlike ".todo"
 >>   note: for example `FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)`
 
 ## a whole address without a site
 component Home { Text(url.full("/a")) }
 app Blog { route "/" => Home() }
+import std.url
 >> site.missing 1:27 `full`: `url.full` needs to know where the site is
 >>   2:5 `Blog`: `site = "https://…"` is missing here
 
@@ -572,6 +583,7 @@ func at(hours: List<Hours>, now: Instant) -> List<bool> = [
   is_open(hours, zone: "Europe/Viena", at: now),
   is_open(hours, zone: "+01:00", at: now),
 ]
+import std.time.{Instant}
 >> warning zone.unknown 4:24 `"Vienna"`: systems know no time zone with the name `Vienna`
 >>   fix (likely): use `Europe/Vienna`: 4:24 `"Vienna"` -> `"Europe/Vienna"`
 >> warning zone.unknown 5:18 `"new york"`: systems know no time zone with the name `new york`
@@ -609,6 +621,8 @@ explore Card {
   across theme in [Base]
   judge contrast && balance
 }
+import std.style.{palette}
+import std.ui.{Base}
 
 ## what can't be explored
 component Card { property title: string; Text(title) }
@@ -623,6 +637,7 @@ explore Card {
 }
 explore Text { vary dark in [true] }
 explore Unknown { vary dark in [true] }
+import std.ui.{Base}
 >> explore.target 4:15 `depth`: `self.depth` can't be set from outside
 >>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, an input of the look as in `theme.look.hue`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
 >> explore.target 5:8 `titel`: `Card` has no property `titel`
@@ -647,6 +662,7 @@ explore Card {
 }
 explore Card { vary size in []; across theme.look.hue in [] }
 explore Card { vary size in [1px]; across theme.look.hue in [20.0] }
+import std.ui.{Base}
 >> type.mismatch 3:18 `1`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 3:18 `1` -> `"1"`
 >> explore.target 4:8 `title`: `title` is changed twice
@@ -757,6 +773,7 @@ test "invites" {
   let b = render Invite()
   let c = render Invite() with { mailer: PostMailer() }
 }
+import std.ui.{Button}
 >> service.missing 14:5 `Small`: `Invite` needs the service `mailer`, and nothing provides it
 >>   10:28 `mailer`: it is needed here
 >>   2:9 `mailer`: it has functions without a body, so it needs an implementation
@@ -778,6 +795,7 @@ service store { func all() -> string; func more() }
 service ApiStore for store { consume api; func all() -> string = api.get("/all"); func more() {} }
 component Page { consume store; Button("Go", on click => print(store.all())) }
 app Small { provide store = ApiStore(); window Main { Page() } }
+import std.ui.{Button}
 >> service.missing 5:5 `Small`: `ApiStore` needs the service `api`, and nothing provides it
 >>   3:38 `api`: it is needed here
 >>   1:9 `api`: it has functions without a body, so it needs an implementation
@@ -786,6 +804,7 @@ app Small { provide store = ApiStore(); window Main { Page() } }
 ## nothing is missing in a library
 service api { func get(path: string) -> string }
 export component Page { consume api; Button("Go", on click => print(api.get("/a"))) }
+import std.ui.{Button}
 
 ## where the routes are shown
 component Home { "Home" }
@@ -879,6 +898,7 @@ func d(path: string) -> Bytes = asset.bytes(path)
 const e = asset.bytes
 const f: string = asset.bytes("form.pdf")
 func size() -> int = form.count + same.count
+import std.binary.{Bytes}
 // file: form.pdf
 // file: texts/terms.md
 >> asset.missing 3:23 `"from.pdf"`: the package has no file `from.pdf`
@@ -953,6 +973,8 @@ app Notes {
     print(problem.code)
   }
 }
+import std.app.{Problem}
+import std.ui.{Button}
 
 ## another word for the last moment
 component App { "a" }
@@ -1011,6 +1033,7 @@ component Page {
     Button("f", height: 10px, max_width: 20px, on click => print("f"))
   }
 }
+import std.ui.{Button}
 >> access.small_target 10:25 `10px`: `Button` is only 10px high, and controls need at least 16px
 >>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
 >>   fix (likely): make it large enough: 10:25 `10px` -> `16px`
@@ -1038,6 +1061,7 @@ component Page {
     Button("f", height: 10px, max_width: 20px, on click => print("f"))
   }
 }
+import std.ui.{Button}
 >> warning access.line_height 9:25 `16px`: `Button` is only 16px high, which is enough in a terminal, but not elsewhere
 >>   note: the app is also for `linux` and `web`, where controls need at least 24px
 >>   note: `control.target` is 16px in a terminal and 24px elsewhere
@@ -1060,6 +1084,7 @@ app Lines {
   window Main() { Page() }
 }
 component Page { Button("a", height: 16px, on click => print("a")) }
+import std.ui.{Button, TerminalTheme}
 >> warning access.line_height 7:38 `16px`: `Button` is only 16px high, which is enough in a terminal, but not elsewhere
 >>   note: the app is also for `web`, `macos`, `windows`, `linux`, `ios` and `android`, where controls need at least 24px
 >>   note: `control.target` is 16px in a terminal and 24px elsewhere
@@ -1073,6 +1098,7 @@ component Home { consume pay; Button("Pay", on click => print("${pay.f()}")) }
 app Demo { provide pay = Audit(); window Main { Home() } }
 test "nothing is around it" { let _ = render Home() with { pay: Audit() } }
 test "the bank is around it" with { pay: Bank() } { let _ = render Home() with { pay: Audit() } }
+import std.ui.{Button}
 >> service.missing 5:5 `Demo`: `Audit` needs the service `pay`, and nothing provides it
 >>   2:33 `pay`: it is needed here
 >>   note: an implementation of `pay` that uses `pay` gets the one that is provided around it, and there is none; its own members are known without `pay.`
@@ -1089,6 +1115,7 @@ component Bare { Column { Router() } }
 app Demo { window Main { Shell() }; route "/" => Home() }
 test "with a store" { let _ = render Shell() }
 test "without one" { let _ = render Bare() }
+import std.ui.{Button}
 >> service.missing 8:30 `render Bare()`: `Home` needs the service `store`, and nothing provides it
 >>   3:26 `store`: it is needed here
 >>   1:9 `store`: it has functions without a body, so it needs an implementation
@@ -1156,6 +1183,7 @@ component App {
 app Hello {
   window Main() { App() }
 }
+import std.ui.{Button, Page, TextField}
 >> warning layout.overflow 8:3 `Page(title: "To do") {…`: nothing scrolls here, and `todos.items` can get longer than the window is high
 >>   3:28 `items.push(text)`: it gets longer here
 >>   note: what doesn't fit into a window is cut off, unless it is in a `Scroll`
@@ -1180,6 +1208,7 @@ component App {
   }
 }
 app Hello { window Main() { App() } }
+import std.ui.{Button}
 >> warning layout.overflow 13:3 `Column(width: .fill, height: .fill) {…`: nothing scrolls here, and `entries` can get longer than the window is high
 >>   12:16 `data.entries.push(Entry(id: data.next, words: "a", done: false))`: it gets longer here
 >>   note: what doesn't fit into a window is cut off, unless it is in a `Scroll`
@@ -1220,6 +1249,7 @@ app Hello {
   window C() { Few() }
   window D() { Side() }
 }
+import std.ui.{Button, Page, SidebarLayout}
 >> warning window.unopened 31:10 `B`: nothing opens the window `B`
 >>   note: only the first window is there at the start; `window.open(.b)` opens this one, in a command or in the `mount` of a component
 >> warning window.unopened 32:10 `C`: nothing opens the window `C`
@@ -1237,6 +1267,7 @@ app Demo {
   window Main { Page() }
   on stop(problem) { log_of.add(problem.message) }
 }
+import std.ui.{Button}
 >> service.missing 6:5 `Demo`: `Page` needs the service `log_of`, and nothing provides it
 >>   3:11 `log_of`: it is needed here
 >>   1:9 `log_of`: it has functions without a body, so it needs an implementation
@@ -1273,6 +1304,7 @@ app Restaurant {
   route "/feed.xml" => "<feed/>"
   route "/*rest" => Home()
 }
+import std.ui.{Link}
 >> warning link.broken 4:25 `"/menus?day=1"`: no page of the program has the address `/menus`
 >>   fix (likely): write `/menu?day=1`: 4:25 `"/menus?day=1"` -> `"/menu?day=1"`
 >> warning link.broken 6:26 `"/dishes/a/b"`: no page of the program has the address `/dishes/a/b`
@@ -1280,6 +1312,7 @@ app Restaurant {
 ## a program with one route decides itself what is there
 component Home { Link("Menu", href: "/menu") }
 app Restaurant { route "/*rest" => Home() }
+import std.ui.{Link}
 
 ## contexts without a value
 context today: int
@@ -1319,6 +1352,7 @@ app Small {
   provide locale = Locale.of("de")
   window Main { Day() }
 }
+import std.locale.{Locale}
 >> context.type 6:18 `"x"`: the context `size` is an `int`, and this is a `string`
 >> app.provide 7:11 `today`: `today` is there twice
 >>   5:11 `today`: the first one is here
@@ -1341,6 +1375,7 @@ test "in its own code" with { today: 2 } {
   expect doubled(today) == 4
   expect doubled(3) == 6
 }
+import std.ui.{Button}
 >> context.missing 7:5 `Small`: `log_of` needs the context `factor`, and nothing provides it
 >>   5:26 `factor`: it is needed here
 >>   note: provide it in the app: `provide factor = …`
@@ -1372,6 +1407,7 @@ component Page {
     Text("$level ${store.name}")
   }
 }
+import std.ui.{Button}
 >> warning provide.outer 12:15 `level`: `level` here isn't the one that this block provides
 >>   note: a component doesn't see what it provides itself, only the components inside do
 >>   note: put what is inside into a component of its own, which consumes it
@@ -1411,6 +1447,9 @@ test "the settings open" {
   view.shortcut(",")
   expect view.has(.dialog, "Settings")
 }
+import std.app.{AppWindow}
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
 
 ## windows that aren't there, or that nobody opens
 component Home {
@@ -1426,13 +1465,15 @@ app Notes {
   window Main { Home() }
   window Settings { Text("a") }
 }
+import std.app.{AppWindow}
+import std.ui.{Button}
 >> window.unknown 4:42 `setings`: the app `Notes` has no window `.setings`
 >>   fix (likely): use `.settings`: 4:42 `setings` -> `settings`
 >> window.unknown 5:42 `unheard_of`: the app `Notes` has no window `.unheard_of`
 >>   note: it has `.main` and `.settings`
->> export.private_member 6:41 `AppWindow`: only the module `core.services` can make an `AppWindow`, because the field `at` is private and has no default
+>> export.private_member 6:41 `AppWindow`: only the standard library can make an `AppWindow`, because the field `at` is private and has no default
 >>   services.mos `at`: declared here
->>   note: a function of `core.services` can make it for others
+>>   note: a function of the standard library can make it for others
 >> type.mismatch 7:41 `"/settings"`: this is a `string`, and an `AppWindow` is expected
 >>   note: a window of the `app` is written like `.settings`; `window.open_url` opens an address in the browser
 
@@ -1450,6 +1491,7 @@ component Home {
   consume window
   Button("a", on click => window.open(.settings))
 }
+import std.ui.{Button}
 >> window.unknown 3:40 `settings`: this package has no `app`, so it has no windows to open
 >>   note: let whoever uses it say what opens, with an `event` or a `Command`
 

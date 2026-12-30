@@ -3,6 +3,8 @@
 A window has 8 ms for each of its 120 pictures in a second. This document says how a program does work that takes longer, and how it reads and sends more than fits into memory. **What is built says so in its chapter and in the [table of steps](#19-order-of-building).** Everything else is only designed.
 
 ```mosaic
+import std.threads.{in_background}
+
 component Studio {
   property shapes: List<Shape>
   async computed world = in_background(() => World.of(shapes))   // on another core; `world.value` when it is there
@@ -29,6 +31,10 @@ It answers entries 105, 107 and 113 to 118 of the ports ([2](../work/local/ports
 ### A ray tracer
 
 ```mosaic
+import std.binary.{Bytes}
+import std.threads.{in_background}
+import std.ui.{Progress, Slider, Spinner}
+
 component Studio {
   property shapes: List<Shape>
   async computed world = in_background(() => World.of(shapes))
@@ -84,6 +90,9 @@ struct Light {
 ### A photo editor
 
 ```mosaic
+import std.threads.{in_background}
+import std.ui.{Button, Callout, Photo, Slider, Spinner}
+
 component Editor {
   property file: File
   consume files
@@ -138,6 +147,11 @@ component Darkroom {
 ### A log viewer with ten million lines
 
 ```mosaic
+import std.binary.{Bytes}
+import std.input.{ScrollPosition}
+import std.threads.{in_background}
+import std.ui.{Button, Callout, SearchField}
+
 /// Where lines begin: the place of every hundredth, so that ten million lines need 800 kB.
 struct Index {
   size: ByteSize = 0b
@@ -266,6 +280,9 @@ component LogView {
 ### A chat
 
 ```mosaic
+import std.json
+import std.ui.{Callout, TextField}
+
 component Page {
   state messages: List<Message> = []
   provide socket = Socket("wss://chat.example/rooms/5", hello: "after ${messages.last?.id ?? ""}") {
@@ -300,6 +317,9 @@ component Room {
 ### A video player with subtitles
 
 ```mosaic
+import std.threads.{in_background}
+import std.ui.{ListRow, SearchField}
+
 component Cinema {
   property film: File
   property words: File?
@@ -338,7 +358,7 @@ The video itself needs nothing from this document but `File`: a film of 8 GB is 
 async func in_background<T>(work: () -> T) -> T
 ```
 
-It is in the prelude, like `print`. `work` is a lambda that is written there, or the name of a function. The call is an operation like `http.get`: `await`, `spawn`, tuples, `map_async` and `async computed` do with it what they always do.
+It is in `std.threads`. `work` is a lambda that is written there, or the name of a function. The call is an operation like `http.get`: `await`, `spawn`, tuples, `map_async` and `async computed` do with it what they always do.
 
 ### The rules
 
@@ -346,6 +366,8 @@ It is in the prelude, like `print`. `work` is a lambda that is written there, or
    Everything that the work reads is what it was at the call: variables, states, computed values, properties, contexts, tokens, sizes and the language, also if a function reads them that the lambda calls. What changes later isn't seen. So there is nothing that two cores could change at the same time, and no word for guarding it.
 
    ```mosaic
+   import std.threads.{in_background}
+
    async func count() {
      let total = spawn in_background(() => items.count)   // 3 items
      items.push(item)
@@ -396,6 +418,9 @@ The second is also the fast one for lists: only the new rows travel.
 **A function of one's own** that uses it is `async`, and has `needs { }` as every function that waits:
 
 ```mosaic
+import std.threads.{in_background}
+import std.ui.{Photo}
+
 async func thumbnail(photo: Photo) -> Photo needs { } = await in_background(() => photo.smaller(to: 200))
 ```
 
@@ -415,6 +440,8 @@ A computed value needs two more things, because it "is taken along if it is up t
 There is no word for it.
 
 ```mosaic
+import std.threads.{in_background}
+
 let rows = await in_background(() => lines.map(line => parse(line)))
 ```
 
@@ -428,6 +455,8 @@ let rows = await in_background(() => lines.map(line => parse(line)))
 **A kernel or `map`?** A kernel is for numbers: it uses lanes, the GPU, and versions that are compared with each other ([gpu.md](gpu.md)). `map` is for everything else. `f.over(…)` stays what it is, a pure function that gives its result at once. Whoever doesn't want to wait for it in the turn writes the same as for everything:
 
 ```mosaic
+import std.threads.{in_background}
+
 let shown = await in_background(() => tone_map.over(blur.over(pixels), exposure: 1.2))
 ```
 
@@ -552,6 +581,8 @@ test "the search finds a line" {
 Who wants to look at the middle says how long works take on the clock of the test. `TestClock` gets the property `work: Duration = 0s`:
 
 ```mosaic
+import std.test.{TestClock}
+
 test "a new search ends the old one" {
   let clock = TestClock(work: 100ms)
   let files = TestFiles(["a.log": "one\ntwo errors\nthree\n".to_bytes()])
@@ -623,6 +654,8 @@ The interpreter has the times from the calls of a turn. A compiled program that 
 ## 9 Files
 
 ```mosaic
+import std.time.{Instant}
+
 /// A file or a folder. What is in it isn't read.
 export struct File {
   path: string
@@ -653,6 +686,9 @@ export struct File {
 2. **Line by line:** `whole_lines: true`. The part ends behind its last line break. If there is none in it, the reading goes on to the next one, and at the end of the file it goes to the end. So no line and no character is cut, and the next part begins at `from + 1b * part.count`. (A line that is still being written can come in two parts.)
 
    ```mosaic
+   import std.files.{FileError}
+   import std.threads.{in_background}
+
    async func count_lines(path: string) -> Result<int, FileError> needs { files } {
      var (at, lines) = (0b, 0)
      while true {
@@ -785,6 +821,8 @@ let made = await http.upload(Request(url, method: .post, body: .form([("film", .
 ## 11 Sockets
 
 ```mosaic
+import std.binary.{Bytes}
+
 export service socket {
   /// Whether messages go through now.
   state connected: bool = false
@@ -905,6 +943,9 @@ For screen readers, rows say their number and how many there are: `aria-rowindex
 This is a library as it is, with everything that the port of a database viewer had missed (113 to 118):
 
 ```mosaic
+import std.binary.{Bytes}
+import std.threads.{in_background}
+
 extern c "sqlite3.h" link "sqlite3" {
   type Database = "sqlite3*" close: shut cancel: interrupt
   type Statement = "sqlite3_stmt*" close: finish
@@ -1106,7 +1147,7 @@ Those that would find real mistakes, not those that show that it works.
 
 ## 18 Not added
 
-- **Threads, locks, channels, atomics, actors.** With values that don't change there is nothing to guard, and nobody has asked. Two works that talk to each other would be two programs.
+- **Threads, locks, channels and atomics** aren't part of this design. Somebody has asked for them by now, and they will be in `std.threads`, which has `in_background` already. Actors aren't planned.
 - **A word on a function** (`background func`). Whoever calls knows whether there is time, not whoever writes the function.
 - **`await f(x)` for a pure `f`** as a short form. It would need no new name, but in `await f(hard(x))` the hard part would stay in the turn, and a forgotten `async` would no longer be found.
 - **Progress from inside of a work**, such as a function `report(50%)`. It would be an effect in pure code. Cut the work, or ask C for calls of a function.

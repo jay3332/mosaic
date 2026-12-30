@@ -1,6 +1,8 @@
 //! Covers, drawn from the hue and the pattern of an album.
 
 import music.{Album, Pattern}
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
+import std.style.{oklch}
 
 export component Cover {
   property album: Album

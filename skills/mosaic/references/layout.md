@@ -24,6 +24,8 @@ There are no margins and no positions. Containers place their children, `gap` se
 `fill: true` in a `Row` or `Column` takes the remaining space along it. Views with it share the space equally, and one with `fill: 2fr` gets twice as much:
 
 ```mosaic
+import std.ui.{Base}
+
 component Header {
   property title: string
   property children: View
@@ -64,6 +66,8 @@ component Header {
 Otherwise ask for the space the component itself has, so it also works in a side panel:
 
 ```mosaic
+import std.ui.{Base}
+
 component ProductPage {
   property photo: image
   property name: string

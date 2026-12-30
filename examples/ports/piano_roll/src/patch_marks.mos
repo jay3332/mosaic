@@ -4,6 +4,8 @@ import desk.{desk}
 import editor.{editor}
 import instruments.{category_of, instrument_name}
 import patch.{Patch}
+import std.input.{Pointer}
+import std.style.{Corners}
 import track.{Track, TrackEvent}
 import track_colors.{track_tint}
 

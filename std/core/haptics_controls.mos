@@ -1,0 +1,9 @@
+//! The taps that controls of the library give by themselves. A part of `std.haptics` that only the library uses.
+
+/// Whether controls give taps at all. Browsers have none like those of a phone, only a motor that runs for some milliseconds.
+export func may_tap() -> bool needs { control_taps, system } = control_taps && system.platform() != "web"
+
+/// A tap for what somebody has just done with a control, if it was a finger.
+export func tap_for(kind: PointerKind, tap: Tap) needs { control_taps, haptics, system } {
+  if may_tap() && kind is .touch { haptics.tap(tap) }
+}

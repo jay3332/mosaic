@@ -3,6 +3,7 @@
 import game.{Input, play}
 import game.rules.{breaks, shortest}
 import levels.{levels}
+import std.drawing.{Point}
 import world.{Board, Move, World}
 
 /// The shortest way to the end of a level.

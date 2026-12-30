@@ -1,5 +1,7 @@
 // A `let` that only views read is computed when one of them looks at it. So a program goes on if its code would stop, as long as none does.
 
+import std.ui.{Button}
+
 component Share {
   state n = 1
   state said = ""
