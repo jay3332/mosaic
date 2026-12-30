@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 11:57 UTC
+Updated: 2026-12-30 12:41 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -15,7 +15,15 @@ A long list makes only the rows near the visible part, and leaves the room of th
 - It isn't from the two repairs of the focus and of test windows on `local/for-main-web`: without either of them the page prints the same.
 - `main` (97dc7c126) has the same gap in the stand-in, but its `Table` makes all rows and has no such program. By the history, the fault can show since long tables make only near rows (620356b89, 7d114972d) and the program asks for one (a4cba32c4). I haven't run those states.
 
-Repaired on `local/for-main-table`: the repair was already on `local/random-1` (1c61cad90), and is taken over from there as it is. The program itself is the test: it fails without the repair. What it expects is unchanged. The checks are running.
+Repaired on `local/for-main-table`: the repair was already on `local/random-1` (1c61cad90), and is taken over from there as it is. The program itself is the test: it fails without the repair. What it expects is unchanged.
+
+| Check of 08ebb9a7d | Result |
+| --- | --- |
+| The program, `--parts page` and `page-dev` | Right |
+| The whole corpus, `page` and `page-dev` | 141 programs right with each, none wrong |
+| `mosaic_js`: `views`, `runtime`, `places` | 16 passed and 3 ignored, 2, and 10 |
+| `node crates/mosaic_js/runtime/tests/run.mjs` | Passes |
+| `cargo fmt --check`, Clippy for `mosaic_js` and `mosaic_fuzz` | Pass |
 
 ## `an_installed_page_opens_addresses_and_files`
 
