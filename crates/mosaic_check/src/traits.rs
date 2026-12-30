@@ -215,6 +215,9 @@ impl Checker<'_> {
             }
             Ty::Struct(id, _) if codable && !self.says_codable(id) => false,
             Ty::Struct(id, args) => {
+                if codable {
+                    self.reads_struct(id);
+                }
                 let fields = &self.program.structs[id].fields;
                 let parts: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
                 parts.iter().all(|p| {
@@ -223,6 +226,9 @@ impl Checker<'_> {
                 })
             }
             Ty::Enum(id, args) => {
+                if codable {
+                    self.reads_enum(id);
+                }
                 let cases = &self.program.enums[id].cases;
                 let parts: Vec<TyId> = cases
                     .iter()

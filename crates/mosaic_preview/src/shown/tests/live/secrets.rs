@@ -114,11 +114,15 @@ fn a_password_with_a_selection() {
     shortcut(&mut open, "a");
     let moment = everything(&mut open);
     is_clean(&moment);
-    let told = |what: &str| moment.log.iter().any(|line| line.what.starts_with(what));
-    assert!(told("change") && told("selection_change"));
+    let lines: Vec<&str> = moment.log.iter().map(|line| line.what.as_str()).collect();
+    for what in ["change ", "selection_change "] {
+        assert!(lines.iter().any(|line| line.starts_with(what)), "{lines:?}");
+    }
     let mut selected = (moment.log.iter()).filter(|line| line.what.starts_with("selection_change"));
     // Nor where the caret is, which says how long it is.
     assert!(selected.all(|line| line.data == "•••"));
+    let (text, _) = moment.text();
+    assert!(!text.contains("TextRange("), "{text}");
 }
 
 /// What is around the field hears each key before the field does.

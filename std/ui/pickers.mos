@@ -318,7 +318,9 @@ export component Select<T: Equatable> {
   computed chosen_at = if let chosen = value { options.index_of(chosen) } else { none }
   /// About as wide as the longest name, so that what stands beside it seldom moves with a choice.
   computed widest =
-    7px * min(options.fold(placeholder.count, (most, option) => max(most, name(option).count)), 24)
+    font.small.size
+    / 2
+    * min(options.fold(placeholder.count, (most, option) => max(most, name(option).count)), 24)
 
   Field(
     label: if hide_label { "" } else { label },

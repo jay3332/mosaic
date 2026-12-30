@@ -270,7 +270,8 @@ fn places_are_between_characters_and_in_the_text() {
 fn places_count_the_dots_of_a_secret() {
     let mut seat = Seat::new("|", seat().p(PropId::Secure, Value::Bool(true)), takes);
     seat.world.input(Input::Text("e\u{301}x".into()));
-    assert_eq!(seat.told(), ["\"e\u{301}x\" 2..2"]);
+    // As `{:?}` writes a character that stands on the one before.
+    assert_eq!(seat.told(), ["\"e\\u{301}x\" 2..2"]);
     seat.key("Left");
     assert_eq!(seat.told(), ["1..1"]);
 }

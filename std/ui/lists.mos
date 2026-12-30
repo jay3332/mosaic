@@ -820,7 +820,10 @@ layout SelectionParts(start: px, words: px, gap: px) {
     cross.place(x: start - cross.natural_width / 2, y: 0px)
     text.place(x: words, y: (height - text.measure(width: text.natural_width).height) / 2)
     if after > 0px && has_all { all.place(x: words + text.natural_width + gap, y: 0px) }
-    last.place(x: width - last.natural_width, y: 0px)
+    last.place(
+      x: width - last.natural_width,
+      y: (height - last.measure(width: last.natural_width).height) / 2,
+    )
     return Size(width, height)
   }
 }
@@ -915,7 +918,13 @@ export component ListRow {
       provide in_row_group = false {
         // The words decide how high a row is. What stands beside them needs less room, so that rows with a button or a switch are as high
         // as the others.
-        RowParts(gap: space.md, end_top: max(space.row - space.xs, 0px), fill: true, min_width: 0px) {
+        RowParts(
+          gap: space.md,
+          end_top: max(space.row - space.xs, 0px),
+          letters: font.label.size * 40 / 7,
+          fill: true,
+          min_width: 0px,
+        ) {
           Box(when disabled { set opacity = 50% }) {
             if let start = lead {
               Box(pad_y: space.sm, color: color.text_muted) { start }
@@ -1292,12 +1301,12 @@ gesture Sideways(from: px, way: float) {
 /// What is at the start, the words, and what is at the end.
 ///
 /// The end is as wide as it wants to be, and the words get the rest. Where both don't fit, a short title stays whole, and a long one
-/// keeps a part that can be recognized: a third, or about eight letters where that is not more than half. If that leaves too little for the
+/// keeps a part that can be recognized: a third, or about eight `letters` where that is not more than half. If that leaves too little for the
 /// end, it goes below the words, so that no number breaks. Only what is longer than a whole line wraps beside them.
 ///
 /// All share the middle that they have as long as nothing wraps. What wraps and gets higher than that begins at the top, so that the first
 /// lines stand side by side, and the icons and buttons of all rows at the same place.
-layout RowParts(gap: px, end_top: px) {
+layout RowParts(gap: px, end_top: px, letters: px) {
   func arrange(children: Children, limits: Limits) -> Size {
     let start = children[0]
     let words = children[1]
@@ -1306,7 +1315,7 @@ layout RowParts(gap: px, end_top: px) {
     let between = if ends { gap } else { 0px }
     let wish = if ends { children[2].natural_width } else { 0px }
     let room = min(limits.width - begin, words.natural_width + between + wish) - between
-    let least = min(words.natural_width, max(room / 3, min(80px, room / 2)))
+    let least = min(words.natural_width, max(room / 3, min(letters, room / 2)))
     let taken = max(min(wish, room - least), 0px)
     let whole = limits.width - begin
     if ends && taken < wish && wish <= whole {
@@ -1558,7 +1567,7 @@ export component Table<T> {
   /// What is said about each row, from the start to the end.
   property columns: List<TableColumn<T>>
   /// Where there is less room than this, it scrolls sideways, or becomes a list if there is a `row`.
-  property least_width: px = 112px * columns.count
+  property least_width: px = font.small.size * 8 * columns.count
   /// How one of the rows looks where there is less room than `least_width`, as on a phone: usually a `ListRow`. The table is a `RowList` of
   /// these then, in the same order. If it can be sorted, there is a button for it above the list.
   property row: ((T) -> View)? = none
@@ -2717,6 +2726,37 @@ test "a bar says how many are chosen, takes all, and lets go of them" {
   expect !view.has(.button, "All 3")
   view.find(.button, "Clear").click()
   expect view.text.contains("0 selected")
+}
+
+/// Texts and controls as they are with a text of 200 %.
+theme Twice: Base {
+  font { label = Font(look.font, size: 28px, line: 40px, weight: 500) }
+  control { small = 56px, height = 72px, icon = 32px, target = 48px }
+}
+
+component LargeRow {
+  Column(theme: Twice, width: 356px) {
+    ListRow(title: "Keep messages") { Box(width: 188px, height: 72px, role: .button, label: "14") }
+  }
+}
+
+test "with large text, what doesn't fit beside a title goes below it before a word is cut" {
+  let view = render LargeRow()
+  let (title, end) = (view.find(.text, "Keep messages").bounds, view.find(.button, "14").bounds)
+  expect title.height == 40px
+  expect end.y >= title.y + title.height
+}
+
+component SmallActions {
+  SelectionBar(chosen: ["a"], all: ["a"], on chosen_change(_) {}) {
+    Button(use Small, on click {}) { "Archive" }
+  }
+}
+
+test "small buttons of a bar stand in the middle of its words" {
+  let view = render SmallActions() at (600px, 400px)
+  let (button, words) = (view.find(.button, "Archive").bounds, view.find(.text, "1 selected").bounds)
+  expect button.y + button.height / 2 == words.y + words.height / 2
 }
 
 test "the buttons of a bar stand behind another one where it is narrow" {

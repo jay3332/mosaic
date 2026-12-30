@@ -1158,3 +1158,16 @@ component Main {
     Text(text, selection: TextRange())
   }
 }
+>> type.mismatch 5:56 `at`: this is an `int`, and a `TextRange?` is expected
+>> component.unknown_argument 6:45 `caret`: `TextInput` has no property `caret`
+>>   note: it has `value`, `selection`, `placeholder`, `multiline`, `enter_submits`, `secure`, `text_direction`, `input`, `read_only`, `max_length`, `caret_color`, `selection_color`, `placeholder_color`, and the arguments that every view takes, such as `width` and `pad`
+>> event.unknown 7:48 `selectionchange`: neither `TextInput` nor views in general have an event `selectionchange`
+>>   fix (likely): use `selection_change`: 7:48 `selectionchange` -> `selection_change`
+>> event.unknown 8:48 `caret_change`: neither `TextInput` nor views in general have an event `caret_change`
+>>   fix (certain): use `selection_change`: 8:48 `caret_change` -> `selection_change`
+>> component.unknown_argument 9:68 `selection`: `NumberField` has no property `selection`
+>>   note: here it is written as `value: bind chosen`
+>>   note: `bind` reads a `state` and changes it: `value: bind chosen`.
+>> component.unknown_argument 10:16 `selection`: `Text` has no property `selection`
+>>   note: here it is written as `value: bind chosen`
+>>   note: `bind` reads a `state` and changes it: `value: bind chosen`.
