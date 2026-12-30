@@ -1,7 +1,7 @@
 name: Publish
 
 # Makes the files that `mosaic` can read the list and its packages from, and puts them into a repository of their own. README.md says what
-# has to be set up. Until then, the first job ends with a message.
+# has to be set up. Until then, `ready` says what is missing, and nothing else runs.
 #
 # `visit` reads what strangers write, so it has no secrets and can change nothing. `publish` has the key of the other repository. It trusts
 # nothing of what `visit` made: publish.py looks at all of it again, and only takes what adds something.
@@ -30,10 +30,32 @@ defaults:
     shell: bash
 
 jobs:
-  visit:
-    name: Visit the repositories
+  # It sees whether there is a key, but reads nothing of anybody.
+  ready:
+    name: Look whether everything is set up
     # Not in copies of this repository.
     if: github.repository == 'jay3332/mosaic-packages' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: files
+    steps:
+      - env:
+          HAS_KEY: ${{ secrets.FILES_KEY != '' }}
+        run: |
+          is_ready=true
+          if ! curl -fsSL --max-time 60 -o /dev/null "https://github.com/$FILES"; then
+            echo "::error::There is no public repository $FILES yet, or GitHub doesn't answer. README.md says how to make it, under 'Set up the files'."
+            is_ready=false
+          fi
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::The environment 'files' has no secret FILES_KEY yet. README.md says how to make it, under 'Set up the files'."
+            is_ready=false
+          fi
+          $is_ready
+
+  visit:
+    name: Visit the repositories
+    needs: ready
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     permissions:
@@ -41,12 +63,6 @@ jobs:
     outputs:
       is-new: ${{ steps.pack.outputs.is-new }}
     steps:
-      - name: Look whether everything is set up
-        run: |
-          if ! curl -fsSL --max-time 60 -o /dev/null "https://github.com/$FILES"; then
-            echo "::error::There is no public repository $FILES yet, or GitHub doesn't answer. README.md says how to make it, under 'Set up the files'."
-            exit 1
-          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { path: list, persist-credentials: false }
       - name: Get the files that are there
@@ -106,14 +122,6 @@ jobs:
     # Has the secret `FILES_KEY`, and gives it only to the branch `main`.
     environment: files
     steps:
-      - name: Look whether the key is there
-        env:
-          HAS_KEY: ${{ secrets.FILES_KEY != '' }}
-        run: |
-          if [ "$HAS_KEY" != true ]; then
-            echo "::error::The environment 'files' has no secret FILES_KEY yet, so nothing is published. README.md says how to make it, under 'Set up the files'."
-            exit 1
-          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { path: list, persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

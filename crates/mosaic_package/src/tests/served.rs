@@ -4,15 +4,16 @@ use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
-use std::{fs, thread};
+use std::time::{Duration, Instant, SystemTime};
+use std::{fs, mem, thread};
 
+use super::changes::texts;
 use super::stores::Folder;
 use crate::lock::LockedVersion;
 use crate::publish::{Job, Published, day_of};
-use crate::site::{MOST_JSON, hash_of};
+use crate::site::{MOST_JSON, Release, Releases, State, hash_of, read_list, write_list};
 use crate::web::Host;
-use crate::{Files, List, Listed, Problem, Store, Version};
+use crate::{Files, List, Listed, Place, Problem, Resolver, Store, Version};
 
 const V1: Version = Version::new(1, 0, 0);
 const V2: Version = Version::new(2, 0, 0);
@@ -737,6 +738,157 @@ fn every_fault_says_what_to_do() {
         why.contains("Look at the address in `MOSAIC_PACKAGES`"),
         "{why}"
     );
+}
+
+/// A list with 1,000 packages, each with ten versions. How long it takes stands in the output of the tests.
+#[test]
+fn a_thousand_packages() {
+    let folder = Folder::two();
+    folder.publish();
+    folder.app("");
+    let mut files = folder.made();
+    let mut packages = read_list(&files["list.json"]).unwrap();
+    let mut state = State::read(&files["state.json"]).unwrap();
+    let mut charts = Releases::read(&files["charts/versions.json"], "charts").unwrap();
+    let hash = |text: String| hash_of(text.as_bytes());
+    // Eight versions between the two that are there. Nobody asks for them.
+    let some = |name: &str, version: Version, like: &Release| Release {
+        version,
+        hash: hash(format!("{name} {version}")),
+        archive: hash(format!("{name} {version} packed")),
+        commit: hash(name.to_owned())[7..47].to_owned(),
+        tag: format!("v{version}"),
+        size: 100_000,
+        ..like.clone()
+    };
+    let like = charts.versions[0].clone();
+    let between = (1..=8)
+        .rev()
+        .map(|minor| some("charts", Version::new(1, minor, 0), &like));
+    drop(charts.versions.splice(1..1, between));
+    let mut all = vec![charts];
+    for number in 0..998 {
+        let name = format!("package_{number:03}");
+        let git = format!("https://github.com/somebody-{number}/{name}");
+        let versions = (0..10).rev();
+        let versions = versions.map(|minor| some(&name, Version::new(1, minor, 0), &like));
+        packages.push(Listed {
+            name: name.clone(),
+            about: format!(
+                "What a package says about itself in a sentence of the usual length, {number}"
+            ),
+            git: git.clone(),
+            words: ["some", "more", "words"].map(str::to_owned).to_vec(),
+            version: Some(Version::new(1, 9, 0)),
+            withdrawn: Vec::new(),
+        });
+        all.push(Releases {
+            name,
+            git,
+            since: 0,
+            versions: versions.collect(),
+        });
+    }
+    for package in &packages {
+        let Listed {
+            name, about, git, ..
+        } = package;
+        let text = format!(
+            "about = \"{about}\"\ngit = \"{git}\"\nwords = [\"some\", \"more\", \"words\"]\n"
+        );
+        folder.write(&format!("many/packages/{name}.toml"), &text);
+    }
+    for releases in all {
+        let text = releases.write();
+        state
+            .packages
+            .insert(releases.name.clone(), hash_of(text.as_bytes()));
+        files.insert(
+            format!("{}/versions.json", releases.name),
+            text.into_bytes(),
+        );
+    }
+    let text = write_list(&packages);
+    state.list = hash_of(text.as_bytes());
+    files.insert("list.json".to_owned(), text.into_bytes());
+    files.insert("state.json".to_owned(), state.write().into_bytes());
+
+    let (address, _, asked) = serve_files(&files);
+    // Does something, and gives what it has asked for, with the bytes of all that.
+    let measure = |what: &str, work: &dyn Fn()| -> (Vec<String>, usize) {
+        let start = Instant::now();
+        work();
+        let time = start.elapsed().as_millis();
+        let mut asked = mem::take(&mut *asked.lock().unwrap());
+        asked.sort();
+        let bytes: usize = asked.iter().map(|path| files[path].len()).sum();
+        // Not with `eprintln`, which nobody sees when the test passes.
+        let line = format!("1,000 packages, {what}: {time} ms, {bytes} bytes in {asked:?}\n");
+        let _ = io::stderr().write_all(line.as_bytes());
+        (asked, bytes)
+    };
+    let store = folder.with_list(&address);
+    let search = || {
+        let list = store.list(&address).unwrap();
+        assert_eq!(list.packages.len(), 1000);
+        let found: Vec<&str> = list
+            .search(&["plot".to_owned()])
+            .iter()
+            .map(|one| &*one.name)
+            .collect();
+        assert_eq!(found, ["charts"]);
+    };
+    let (asked, bytes) = measure("the first search", &search);
+    assert_eq!(asked, ["list.json", "state.json"]);
+    assert!(bytes < 500_000, "{bytes}");
+    assert_eq!(measure("the next search", &search).0, [""; 0]);
+
+    let url = folder.url("charts");
+    let resolver = Resolver {
+        store: folder.with_list(&address),
+        save_lock: true,
+    };
+    let place = Place::parse(&url).unwrap();
+    let add = || {
+        let added = resolver.add(&folder.at("app"), &place, None, &mut texts());
+        assert_eq!(added.unwrap().packages.diagnostics, []);
+    };
+    let (asked, bytes) = measure("the first add, without a search", &add);
+    let mut different = asked.clone();
+    different.dedup();
+    let expected = [
+        "charts/2.0.0.tar.gz",
+        "charts/versions.json",
+        "colors/1.0.0.tar.gz",
+        "colors/versions.json",
+        "list.json",
+        "state.json",
+    ];
+    assert_eq!(different, expected);
+    let count = |path: &str| asked.iter().filter(|one| *one == path).count();
+    assert_eq!((count("list.json"), count("state.json")), (1, 1));
+    assert!(bytes < 500_000, "{bytes}");
+    fs::remove_dir_all(folder.at("cache/packages")).unwrap();
+    folder.app("");
+    fs::remove_file(folder.at("app/mosaic.lock")).unwrap();
+    let (_, bytes) = measure("an add after a search", &add);
+    assert!(bytes < 50_000, "{bytes}");
+
+    // The list as it is today, a repository. This one is on the same disk.
+    folder.commit("many", &[]);
+    let url = folder.url("many");
+    let store = Store {
+        files: None,
+        ..folder.with_list(&address)
+    };
+    let list = || assert_eq!(store.list(&url).unwrap().packages.len(), 1000);
+    measure("the first search in a repository", &list);
+    measure("the next search in a repository", &list);
+    folder.git("many", &["gc", "--quiet"], b"");
+    let size = folder
+        .git("many", &["count-objects", "-v"], b"")
+        .replace('\n', ", ");
+    let _ = io::stderr().write_all(format!("1,000 packages, the repository: {size}\n").as_bytes());
 }
 
 /// Files that fit together, but say something that can't be.

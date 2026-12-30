@@ -201,7 +201,7 @@ What strangers could try:
 | | |
 | --- | --- |
 | Paths in an archive with `..`, absolute ones, links, hidden files, two that are one file on some system | The archive is refused, as with everything else that the command wouldn't write. Its files come in the order of their paths, so none is there twice |
-| Too much | An archive has at most the size in `versions.json`, and unpacked at most what a version can have. The JSON files have at most 16 MB, and a server that says nothing is given up after 30 seconds |
+| Too much | An archive has at most the size in `versions.json`, and unpacked at most what a version can have. The JSON files have at most 16 MB. A server that says next to nothing is given up after 30 seconds, and a file may take a minute and a second more for each 50 kB of its limit, up to 15 minutes |
 | Half a file, or another one | Each JSON file has to have the hash in `state.json`, each archive the one in `versions.json`, and its files the `hash` there and in `mosaic.lock` |
 | A server that leads elsewhere | Isn't followed. The message says where it leads |
 | `http://` | Only for a server on the same computer, for tests |
@@ -209,6 +209,11 @@ What strangers could try:
 | A name like another one, the same repository under two names | Who is in the files already stays, and the new one isn't taken. Of two new ones, neither is |
 | Code of a package | Doesn't run. `mosaic check` only reads it, in a process that may take 10 minutes and 2 GB |
 | A repository that only the computer with the job can read | Only `https://` addresses are visited. `--any-address` allows others, for a list of your own. `git` still has the settings of the user, so the job belongs on a computer without passwords |
+| Taking over the job itself, by a mistake in `git` or `mosaic` | It has no key. Another job looks at everything again before it publishes, and takes only what adds something. Wrong files in a new version are still possible |
+
+If something is wrong with a server, the message says what, and what to do: try again later, look at the address, or ask whoever looks after the list.
+
+[`packages-list/`](../../packages-list) has what belongs into `mosaic-packages` for this: a workflow that runs the job once a day and after each change, `publish.py`, which looks at its files again and puts them into a repository of their own, and the steps for the owner.
 
 Until `state.json` is signed, the server is trusted with what `mosaic.lock` doesn't have yet, as the list on GitHub is. What is in the lock, no server can change.
 

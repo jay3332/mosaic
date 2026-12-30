@@ -229,7 +229,7 @@ class Taking(unittest.TestCase):
         again(other_archive, "nobody has asked for charts/1.0.0.tar.gz")
         again(other_line, "charts 1.0.0 has changed")
         again(less, "charts 1.0.0 is gone")
-        again(server.packages.clear, "a package is gone")
+        again(lambda: server.packages.clear(), "a package is gone")
         again(older, "it isn't the next state")
         again(lambda: other_owner("https://github.com/eve/charts"), "another repository than the list says")
         server.propose("charts", "https://github.com/bo/charts")
