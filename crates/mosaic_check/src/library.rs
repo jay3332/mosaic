@@ -264,7 +264,7 @@ pub const MODULES: [Public; 32] = [
     Public {
         name: "media",
         about: "Sound: short ones, and a player for long ones",
-        files: &["core.media"],
+        files: &["core.media", "ui.player"],
         main: "core.media",
     },
     Public {

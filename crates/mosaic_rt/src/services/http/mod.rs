@@ -167,24 +167,45 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
 /// What is at an address, for pictures.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn fetch(address: &str) -> Result<Vec<u8>, String> {
-    let call = Call {
-        url: address.to_owned(),
-        method: "GET",
-        headers: Vec::new(),
-        body: Vec::new(),
-        timeout: 60_000.0,
-        redirects: true,
-    };
-    if let Some(problem) = call.problem() {
-        return Err(problem.to_owned());
-    }
-    match system::send(&call, &Dropped::default()) {
+    match reply(address, 60_000.0)? {
         Ok(reply) if (200..300).contains(&reply.status) => Ok(reply.body),
         Ok(reply) => Err(format!("the server answered with {}", reply.status)),
         Err(HttpProblem::Offline) => Err("no connection".to_owned()),
         Err(HttpProblem::Timeout) => Err("the server took too long to answer".to_owned()),
         Err(HttpProblem::Failed(why)) => Err(why),
     }
+}
+
+/// What is at an address, for sounds, which can be long.
+#[cfg(all(feature = "sound", not(target_family = "wasm")))]
+pub(crate) fn load(address: &str) -> std::io::Result<Vec<u8>> {
+    use std::io::{Error, ErrorKind};
+    match reply(address, 600_000.0).map_err(Error::other)? {
+        Ok(reply) if (200..300).contains(&reply.status) => Ok(reply.body),
+        Ok(reply) if matches!(reply.status, 404 | 410) => Err(ErrorKind::NotFound.into()),
+        Ok(reply) => Err(Error::other(format!(
+            "the server answered with {}",
+            reply.status
+        ))),
+        Err(HttpProblem::Offline | HttpProblem::Timeout) => Err(ErrorKind::NotConnected.into()),
+        Err(HttpProblem::Failed(why)) => Err(Error::other(why)),
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn reply(address: &str, timeout: f64) -> Result<Result<system::Reply, HttpProblem>, String> {
+    let call = Call {
+        url: address.to_owned(),
+        method: "GET",
+        headers: Vec::new(),
+        body: Vec::new(),
+        timeout,
+        redirects: true,
+    };
+    if let Some(problem) = call.problem() {
+        return Err(problem.to_owned());
+    }
+    Ok(system::send(&call, &Dropped::default()))
 }
 
 #[cfg(test)]

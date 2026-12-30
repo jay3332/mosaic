@@ -914,6 +914,20 @@ void mos_socket_send(mos_op *op, int32_t line, mos_str text) { MOS_UNUSED(op), M
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(data); }
 void mos_socket_close(int32_t line) { MOS_UNUSED(line); }
 void mos_socket_online(mos_op *op) { MOS_UNUSED(op); }
+bool mos_tape_has_volume(void) { return true; }
+void mos_tape_load(int32_t line, int32_t number, mos_str address, double place, bool runs) { MOS_UNUSED(place), printf("  tape %d: %d %.*s %d\n", (int)line, (int)number, FAKE_TEXT(address), runs); }
+void mos_tape_follow(int32_t line, int32_t number, mos_str address) { MOS_UNUSED(line), MOS_UNUSED(number), MOS_UNUSED(address); }
+void mos_tape_run(int32_t line, bool runs) { printf("  tape %d: %s\n", (int)line, runs ? "runs" : "waits"); }
+void mos_tape_move(int32_t line, double place) { printf("  tape %d: at %g\n", (int)line, place); }
+void mos_tape_adjust(int32_t line, double volume, double speed) { MOS_UNUSED(line), MOS_UNUSED(volume), MOS_UNUSED(speed); }
+void mos_tape_close(int32_t line) { MOS_UNUSED(line); }
+void mos_tape_next(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
+void mos_tape_place(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
+void mos_tape_begin(int32_t sound, mos_str address, double volume, double speed, double side, double moment) {
+  MOS_UNUSED(volume), MOS_UNUSED(speed), MOS_UNUSED(side), MOS_UNUSED(moment), printf("  sound %d: %.*s\n", (int)sound, FAKE_TEXT(address));
+}
+void mos_tape_end(int32_t sound, double fade) { MOS_UNUSED(sound), MOS_UNUSED(fade); }
+void mos_tape_loudness(double volume) { MOS_UNUSED(volume); }
 void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
 void mos_files_read_bytes(mos_op *op, mos_str path) { later(op, FILE_BYTES, path, NULL); }
 void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite) { dict(&files), later(op, overwrite || !mos_dict_get(files, path) ? FILE_WRITE : THERE, path, text); }

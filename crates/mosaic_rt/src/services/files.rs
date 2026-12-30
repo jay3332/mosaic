@@ -209,13 +209,28 @@ pub(crate) fn read_asset(path: &str) -> Result<Vec<u8>, String> {
     if let Some(bytes) = super::android::read_asset(path) {
         return Ok(bytes);
     }
+    let mut all = folders_of_assets();
+    all.find_map(|folder| fs::read(folder.join(path)).ok())
+        .ok_or_else(|| "there is no such file".to_owned())
+}
+
+/// Where what comes with the program can be.
+fn folders_of_assets() -> impl Iterator<Item = PathBuf> {
     let beside = std::env::current_exe().ok();
     let beside = beside.as_deref().and_then(Path::parent);
     // Bundles on macOS have it in a folder of their own.
     let folders = ["", "assets", "../Resources"].map(|name| beside.map(|folder| folder.join(name)));
-    let mut all = folders.into_iter().flatten().chain([PathBuf::new()]);
-    all.find_map(|folder| fs::read(folder.join(path)).ok())
-        .ok_or_else(|| "there is no such file".to_owned())
+    folders.into_iter().flatten().chain([PathBuf::new()])
+}
+
+/// The file that comes with the program, for what is too long to read all of it. There is none in the package of an app for Android.
+#[cfg(feature = "sound")]
+pub(crate) fn place_of_asset(path: &str) -> Option<PathBuf> {
+    if path.contains("://") {
+        return None;
+    }
+    let mut all = folders_of_assets().map(|folder| folder.join(path));
+    all.find(|place| place.is_file())
 }
 
 /// A whole file, of which nobody remembers how it was.

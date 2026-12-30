@@ -36,6 +36,14 @@ accessibility = ["mosaic_shell?/accessibility", "mosaic_scene?/accesskit"]
 gpu = ["mosaic_shell?/gpu", "dep:mosaic_gpu"]
 # Kernels with `impl gpu` on the graphics card, for programs that have one in a work.
 kernels = ["runtime", "dep:mosaic_compute"]
+# Players and short sounds, for programs that play something. The next ones are the kinds of files.
+sound = ["runtime", "dep:mosaic_media"]
+wav = ["mosaic_media?/wav"]
+flac = ["mosaic_media?/flac"]
+mp3 = ["mosaic_media?/mp3"]
+vorbis = ["mosaic_media?/vorbis"]
+# All that the system can decode, such as AAC.
+system-sound = ["mosaic_media?/system"]
 # Running in a terminal.
 terminal = ["runtime", "dep:mosaic_tui"]
 # Reading and writing on the command line, for programs that show nothing. The other is there for addresses and the language.
@@ -72,6 +80,7 @@ mosaic_image = { path = "../mosaic_image", default-features = false, optional = 
 mosaic_text = { path = "../mosaic_text", default-features = false, optional = true }
 mosaic_scene = { path = "../mosaic_scene", default-features = false, optional = true }
 mosaic_shell = { path = "../mosaic_shell", default-features = false, optional = true }
+mosaic_media = { path = "../mosaic_media", default-features = false, optional = true }
 mosaic_socket = { workspace = true, optional = true }
 mosaic_tui = { path = "../mosaic_tui", optional = true }
 # Only for what runs shaders of programs.

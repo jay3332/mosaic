@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 44 // changes whenever something here changes
+#define MOS_INTERFACE 49 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -488,6 +488,26 @@ void mos_socket_send(mos_op *op, int32_t line, mos_str text);                   
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data);            // nothing, when it has left
 void mos_socket_close(int32_t line);
 void mos_socket_online(mos_op *op); // nothing, when the network is back
+
+// Players of recordings, and short sounds. The program gives a number to each of them, and to each recording that a player gets.
+typedef struct MOS_ALIASES mos_tape_news {
+  uint8_t what; // `What` of the library
+  int32_t number;
+  double place, width, height;
+  mos_str text;
+} mos_tape_news;
+bool mos_tape_has_volume(void);
+void mos_tape_load(int32_t line, int32_t number, mos_str address, double place, bool runs);
+void mos_tape_follow(int32_t line, int32_t number, mos_str address);
+void mos_tape_run(int32_t line, bool runs);
+void mos_tape_move(int32_t line, double place);
+void mos_tape_adjust(int32_t line, double volume, double speed);
+void mos_tape_close(int32_t line);
+void mos_tape_next(mos_op *op, int32_t line);  // mos_tape_news
+void mos_tape_place(mos_op *op, int32_t line); // double
+void mos_tape_begin(int32_t sound, mos_str address, double volume, double speed, double side, double moment);
+void mos_tape_end(int32_t sound, double fade);
+void mos_tape_loudness(double volume);
 
 typedef struct MOS_ALIASES mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
 typedef struct MOS_ALIASES mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;

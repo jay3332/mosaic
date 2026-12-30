@@ -9,6 +9,7 @@ pub(crate) mod folder;
 pub(crate) mod http;
 pub(crate) mod socket;
 pub(crate) mod storage;
+pub(crate) mod tape;
 pub(crate) mod tell;
 #[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.
 pub(crate) mod watch;

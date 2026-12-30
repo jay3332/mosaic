@@ -1,0 +1,79 @@
+//! What people press to play something.
+
+import core.media.{Media, player}
+
+/// The buttons and the bar of the nearest `player`: play and pause, the one before and the next, where it is, and how loud it is, as far as there is room.
+///
+/// `PlayerBar()` at the lower edge of a program is all that a player needs. What is written in it comes at its end, such as a button that opens the queue.
+export component PlayerBar {
+  /// What comes at its end.
+  property children: View? = none
+  consume player
+
+  /// Buttons for other recordings are only there if there are others.
+  computed has_others = player.queue.count > 1
+  computed is_wide = self.width >= 560px
+  computed length = player.length ?? 0ms
+  computed is_silent = player.muted || player.volume == 0%
+
+  Row(role: .group, label: "Player", width: .fill, gap: space.sm, align: .center) {
+    if has_others && self.width >= 360px {
+      IconButton(.skip_back, label: "Previous", on click => player.previous())
+    }
+    IconButton(
+      if player.playing { .pause } else { .play },
+      label: if player.playing { "Pause" } else { "Play" },
+      disabled: player.media == none,
+      on click => player.toggle(),
+    )
+    if has_others {
+      IconButton(.skip_forward, label: "Next", disabled: !player.has_next, on click => player.next())
+    }
+    Slider(
+      label: "Position",
+      hide_label: true,
+      steady: true,
+      fill: true,
+      min_width: 60px,
+      disabled: player.length == none,
+      value: player.position,
+      high: length,
+      name: at => "${at.clock_text()} of ${length.clock_text()}",
+      on change(to) => player.seek(to),
+    )
+    if self.width >= 260px {
+      Text(
+        if let all = player.length {
+          "${player.position.clock_text()} / ${all.clock_text()}"
+        } else {
+          player.position.clock_text()
+        },
+        hidden: true,
+        font: font.small.numeric,
+        color: color.text_muted,
+      )
+    }
+    if is_wide {
+      IconButton(
+        if is_silent { .volume_x } else { .volume_2 },
+        label: "Mute",
+        active: player.muted,
+        on click => player.set_muted(!player.muted),
+      )
+      if player.has_volume {
+        Slider(
+          label: "Volume",
+          hide_label: true,
+          width: 96px,
+          value: if player.muted { 0 } else { (float(player.volume) * 100.0).round() },
+          name: v => "$v%",
+          on change(to) {
+            player.set_muted(false)
+            player.set_volume(100% * float(to) / 100.0)
+          },
+        )
+      }
+    }
+    if let more = children { more }
+  }
+}

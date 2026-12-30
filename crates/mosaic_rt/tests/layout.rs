@@ -322,6 +322,17 @@ fn structs_are_the_same_in_c() {
         text,
         data
     );
+    same!(
+        out,
+        abi::TapeNews,
+        "mos_tape_news",
+        what,
+        number,
+        place,
+        width,
+        height,
+        text
+    );
     same!(out, abi::FileError, "mos_file_error", tag, failed);
     same!(
         out,
