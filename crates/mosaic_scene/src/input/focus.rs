@@ -47,6 +47,7 @@ pub(super) struct Focus {
 }
 
 /// A layer that the focus has gone into.
+#[derive(Clone, PartialEq)]
 struct Entered {
     layer: NodeId,
     /// What had it before.
@@ -56,10 +57,20 @@ struct Entered {
 }
 
 /// What had the focus at some time.
+#[derive(Clone, PartialEq)]
 enum Past {
     View(NodeId),
     /// It was taken away, as by a press beside everything. Tab would have gone on here.
     Nothing(Option<Place>),
+}
+
+/// Where the focus has been, which decides where Tab goes. [`Scene::focus_past`] gives it.
+#[derive(Clone, PartialEq)]
+pub struct FocusPast {
+    place: Option<Place>,
+    entered: Vec<Entered>,
+    last: Vec<(NodeId, NodeId)>,
+    past: Vec<Past>,
 }
 
 impl Focus {
@@ -95,6 +106,26 @@ impl Scene {
         }
         self.give_focus(to, visible || !self.input.by_press);
         self.input.focus.reveal = self.input.focus.first();
+    }
+
+    /// What is known of where the focus has been, for [`Scene::set_focus_past`].
+    pub fn focus_past(&self) -> FocusPast {
+        let focus = &self.input.focus;
+        FocusPast {
+            place: focus.place.clone(),
+            entered: focus.entered.clone(),
+            last: focus.last.clone(),
+            past: focus.past.clone(),
+        }
+    }
+
+    /// Forgets where the focus has been since then, so that Tab goes the same way again. What has the focus stays.
+    pub fn set_focus_past(&mut self, before: FocusPast) {
+        let focus = &mut self.input.focus;
+        focus.place = before.place;
+        focus.entered = before.entered;
+        focus.last = before.last;
+        focus.past = before.past;
     }
 
     /// Gives the focus back to what had it last outside of a view, if that view or something in it has it now, or nothing has. The view can be gone.

@@ -628,6 +628,12 @@ impl Drawing {
         self.steps.iter().any(is_effect)
     }
 
+    /// Whether something in it isn't painted, because [nobody computes](crate::PixelFunction::Unseen) its colors.
+    pub fn is_unseen(&self) -> bool {
+        let mut steps = self.steps.iter();
+        steps.any(|step| matches!(step, Step::Pixels(pixels) if pixels.is_unseen()))
+    }
+
     /// Whether nothing behind it can be seen at a point, in px from its origin. Of a path and of what is cut off, all of the box around
     /// it counts.
     pub fn hides(&self, at: PxPoint) -> bool {

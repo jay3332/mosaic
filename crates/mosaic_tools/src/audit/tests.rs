@@ -361,7 +361,7 @@ fn an_icon_shows_where_a_choice_is() {
     }}
   }}"
         );
-        findings("1.4.3", &views)
+        findings("1.4.11", &views)
     };
     none(&choice("Icon(.minus)"));
     let found = choice("");
@@ -943,4 +943,178 @@ fn errors_come_first() {
         audit(&workspace, "", false),
         Err(Refusal::Errors(_))
     ));
+}
+
+/// What stands around it is looked at, and the rest is said.
+#[test]
+fn a_picture_that_takes_long_is_not_looked_at() {
+    let main = "app Tried { window Main { Main() } }
+draw Hills {
+  func pixel(at: Point, size: Size) -> Color {
+    var high = 0
+    for i in 0..<50 { high += i }
+    return if high > 0 { #ffffff } else { #000000 }
+  }
+}
+component Main {
+  Column(pad: 20px, gap: 20px) {
+    Box {
+      Hills(width: 200px, height: 100px)
+      Text(\"On the hills\", color: #eeeeee)
+    }
+    Text(\"Faint\", opacity: 40%)
+  }
+}
+";
+    let workspace = open(main);
+    let audit = audit(&workspace, "", false).unwrap();
+    let [why] = &audit.not_tried[..] else {
+        panic!("{:?}", audit.not_tried);
+    };
+    assert!(why.starts_with("what `main.mos:"), "{why}");
+    let row = audit
+        .rows
+        .iter()
+        .find(|row| row.criterion.number == "1.4.3");
+    let found = &row.unwrap().findings;
+    assert!(
+        found.iter().all(|one| one.message.contains("Faint")),
+        "{found:?}"
+    );
+    assert_eq!(outcome(&audit, "1.4.3"), Outcome::Broken);
+}
+
+/// It has an end for a program that has none.
+#[test]
+fn a_program_that_computes_in_every_frame() {
+    let main = "app Tried { window Main { Main() } }
+component Main {
+  consume clock
+  state sum = 0
+  mount {
+    while true {
+      await clock.frame()
+      for i in 0..<20_000 { if i % 7 == 3 { sum = i } }
+    }
+  }
+  Column(pad: 20px, gap: 20px, align: .start) {
+    for name in [\"Pears\", \"Apples\", \"Plums\"] key name {
+      Button(on click => sum = 0) {
+        name
+        Tooltip(\"Buy some\")
+      }
+    }
+    Text(\"Faint\", opacity: 40%)
+  }
+}
+";
+    let workspace = open(main);
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(outcome(&audit, "1.4.3"), Outcome::Broken);
+    let cut = |why: &String| why.contains("only a part of the way with Tab");
+    assert!(audit.not_tried.iter().all(cut), "{:?}", audit.not_tried);
+    assert_ne!(audit.not_tried, Vec::<String>::new());
+}
+
+/// Each state is made once for all that can be around it. If one of these changes the program, the next one begins anew, unless that takes long.
+#[test]
+fn a_state_is_the_same_with_everything_around_it() {
+    let seen = |rounds: &str| {
+        let main = format!(
+            "app Tried {{ window Main {{ Text(\"The start\") }} }}
+component Page {{
+  state was_large = false
+  Column(pad: 20px, gap: 20px, align: .start, on resize {{ if font.body.size > 20px {{ was_large = true }} }}) {{
+    Text(\"Many words\")
+    if was_large {{ Text(\"Faint\", opacity: 40%) }}
+  }}
+}}
+test \"shows words\" {{
+  var last = 0
+  for i in 0..<{rounds} {{ if i % 7 == 3 {{ last = i }} }}
+  let page = render Page()
+  expect page.has(.text, \"Many words\") && last > 0
+}}
+"
+        );
+        let workspace = open(&main);
+        let audit = audit(&workspace, "", false).unwrap();
+        assert_eq!(audit.not_tried, Vec::<String>::new());
+        let row = audit
+            .rows
+            .iter()
+            .find(|row| row.criterion.number == "1.4.3");
+        let found = row.unwrap().findings.iter();
+        let seen = found.flat_map(|finding| finding.seen.clone());
+        seen.collect::<Vec<String>>()
+    };
+    let large = "the test \"shows words\", 1280 px wide, text at 200%";
+    assert_eq!(seen("10"), [large]);
+    let seen = seen("1_000_000");
+    assert!(seen.len() > 1 && seen[0] == large, "{seen:?}");
+}
+
+/// Whoever makes text larger does it in a window that is there already. This one only measures itself when it gets another width.
+#[test]
+fn text_gets_larger_in_a_window_that_is_there() {
+    let main = "app Tried { window Main { Text(\"The start\") } }
+component Page {
+  state width = 0px
+  state high = 0px
+  Column(width: .fill, pad: 20px, align: .start, on resize(size) {
+    if size.width != width {
+      width = size.width
+      high = font.body.line
+    }
+  }) {
+    Box(width: 200px, height: high, clip: true) { Text(\"Many words\") }
+  }
+}
+test \"shows words\" {
+  let page = render Page() at (500px, 400px)
+  expect page.has(.text, \"Many words\")
+}
+";
+    let workspace = open(main);
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(audit.not_tried, Vec::<String>::new());
+    let row = audit
+        .rows
+        .iter()
+        .find(|row| row.criterion.number == "1.4.4");
+    let found = row.unwrap().findings.iter();
+    let seen: Vec<String> = found.flat_map(|finding| finding.seen.clone()).collect();
+    assert_eq!(
+        seen,
+        ["the test \"shows words\", 320 px wide, text at 200%"]
+    );
+}
+
+/// The row has another color under the pointer, and the edge of the box is gone then. In the row that is chosen it is gone without it.
+#[test]
+fn controls_can_be_seen_under_the_pointer() {
+    let row = |under: &str, chosen: &str| {
+        let views = format!(
+            "  state on = false
+  Row(pad: 20px, role: .option, selected: {chosen}, background: #ffffff, when hovered {{ set background = {under} }}) {{
+    Box(role: .checkbox, checked: on, label: \"Paid\", width: 24px, height: 24px, border: Border(color: #767676, width: 2px), on click => on = !on)
+  }}"
+        );
+        findings("1.4.11", &views)
+    };
+    none(&row("#ffffff", "false"));
+    let found = row("#8a8a8a", "false");
+    let [only] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert!(
+        only.starts_with("Under the pointer: The outline of "),
+        "{only}"
+    );
+    // Without the pointer it says so by itself, and only once.
+    let faint = "  Box(role: .checkbox, checked: false, label: \"Paid\", width: 24px, height: 24px, border: Border(color: #dddddd, width: 2px), on click {})";
+    let found = findings("1.4.11", faint);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("The outline of "), "{found:?}");
+    none(&findings("1.4.3", faint));
 }

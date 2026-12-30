@@ -103,6 +103,7 @@ pub use cells::{
 pub use dump::{Called, Checks, Line, Place, Problem, ProblemKind, Scrolled};
 pub use event::*;
 pub use host::{ArrangeCx, Frame, Host, Move};
+pub use input::FocusPast;
 pub use locator::Locator;
 pub use mosaic_layout::UNLIMITED;
 pub use mosaic_paint::{Cap, FillRule, Join, Path};

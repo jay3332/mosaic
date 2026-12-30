@@ -10,24 +10,28 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_scene::Size;
 
 fn start(source: &str, component: Option<&str>) -> Session {
+    start_with(source, component, Options::default())
+}
+
+fn start_with(source: &str, component: Option<&str>, options: Options) -> Session {
     let project = Project::single("main.mos", source);
     let checked = mosaic_check::check(&project);
     if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
-    let options = MonoOptions {
+    let mono = MonoOptions {
         keep_all: true,
         ..MonoOptions::default()
     };
-    let program = Rc::new(mono_with(checked.program, &options).expect("a program that ends"));
+    let program = Rc::new(mono_with(checked.program, &mono).expect("a program that ends"));
     let setup = Setup {
         component: component.map(str::to_owned),
         size: Size::new(300.0, 400.0),
         ..Setup::default()
     };
     let platform = Box::new(Memory::default());
-    let session = Session::start(program, platform, setup, Options::default());
+    let session = Session::start(program, platform, setup, options);
     let session = session.expect("the setup is right");
     assert_eq!(session.stopped(), None);
     session
@@ -347,4 +351,33 @@ import std.ui.{Button}";
     assert_eq!(shown.get(35, 35), gray(0));
     act(&mut session, "click \"Shift\"");
     assert_eq!(session.picture().get(25, 15), blue);
+}
+
+/// Whoever only measures a window doesn't wait for it.
+#[test]
+fn a_drawing_may_take_only_so_many_steps() {
+    let source = "
+draw Hills {
+  func pixel(at: Point, size: Size) -> Color {
+    var high = 0
+    for i in 0..<50 { high += i }
+    return if high > 0 { #ff0000 } else { #0000ff }
+  }
+}
+app Main { window Main() { Hills(width: 40px, height: 20px) } }";
+    let unseen = |most: Option<u64>| {
+        let options = Options {
+            pixel_limit: most,
+            ..Options::default()
+        };
+        let mut session = start_with(source, None, options);
+        let is_red = session.picture().get(10, 10) == 0xff00_00ff;
+        let count = session.scene().unseen_pictures().len();
+        assert_eq!(is_red, count == 0);
+        count
+    };
+    // There are 800 pixels, and each takes some 50 steps.
+    assert_eq!(unseen(None), 0);
+    assert_eq!(unseen(Some(1_000_000)), 0);
+    assert_eq!(unseen(Some(10_000)), 1);
 }

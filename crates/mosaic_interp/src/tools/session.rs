@@ -175,6 +175,32 @@ impl Session {
         setup: Setup,
         options: Options,
     ) -> Result<Self, Wrong> {
+        Self::end_of_test(program, test, platform, setup, options, false)
+    }
+
+    /// The same for a test of which somebody has seen [with this](Self::after_test) that it passes. It only runs once, and not again to find out
+    /// whether its end fails.
+    ///
+    /// # Errors
+    /// As for [`after_test`](Self::after_test).
+    pub fn after_passing_test(
+        program: Rc<Program>,
+        test: usize,
+        platform: &dyn Fn() -> Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+    ) -> Result<Self, Wrong> {
+        Self::end_of_test(program, test, platform, setup, options, true)
+    }
+
+    fn end_of_test(
+        program: Rc<Program>,
+        test: usize,
+        platform: &dyn Fn() -> Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+        passes: bool,
+    ) -> Result<Self, Wrong> {
         let start = || {
             let mut runtime = Runtime::new(program.clone(), platform(), options.clone());
             runtime.want_names();
@@ -183,7 +209,7 @@ impl Session {
         };
         let mut runtime = start()?;
         runtime.run_test_until_end(test);
-        if runtime.stopped().is_none() && runtime.has_last_words() {
+        if !passes && runtime.stopped().is_none() && runtime.has_last_words() {
             // At its end a test removes what is to be seen here, so another one finds out whether that fails.
             if let Err(trap) = start()?.run_test(test) {
                 runtime.fail_test(trap);
@@ -587,6 +613,23 @@ impl Session {
     /// Why the program has stopped, if it has.
     pub fn stopped(&self) -> Option<&Trap> {
         self.runtime.stopped()
+    }
+
+    /// The program stops with [`Code::Interrupted`] once its code has taken about so many more steps. Gives the limit that it had, for
+    /// [`limit_steps`](Self::limit_steps).
+    pub fn allow_steps(&mut self, steps: u64) -> Option<u64> {
+        let most = self.runtime.steps().saturating_add(steps);
+        self.runtime.step_limit.replace(most)
+    }
+
+    /// How many steps the code has taken since the start.
+    pub fn steps(&self) -> u64 {
+        self.runtime.steps()
+    }
+
+    /// How many steps the code may take since the start.
+    pub fn limit_steps(&mut self, most: Option<u64>) {
+        self.runtime.step_limit = most;
     }
 
     fn is_running(&self) -> Result<(), Trap> {
