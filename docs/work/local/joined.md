@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 01:20 UTC
+Updated: 2026-12-30 02:23 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -12,11 +12,11 @@ By the eighth machine. `local/both` with `local/works` (works in the background 
 
 | What | Where | Who, as a proposal |
 | --- | --- | --- |
-| `Scene3D`, steps 1 and 2 | `space`, `space-3d`, `space-size`, `space.patch` | **Eighth**: `local/scenes`. Steps 1 to 3 are in here: lights, shapes, pictures on things, motion and painting on another thread. Step 4, what people do with things, is in here too (01:45 UTC, 30 December). Step 5, models from files, is being done |
+| `Scene3D`, steps 1 and 2 | `space`, `space-3d`, `space-size`, `space.patch` | **Eighth**: `local/scenes`. Steps 1 to 3 are in here: lights, shapes, pictures on things, motion and painting on another thread. Step 4, what people do with things, is in here too (01:45 UTC, 30 December). Most of step 5, models from files, is in here (02:23 UTC) |
 | Large builds for the web, 5,000 components in 4.4 s instead of 179 s | `race-web`, `hard.patch` | **Done and in here** (23:20 UTC): 5,000 components in 3.0 s, before 87 s |
 | The system tells when a file changes | `race-watch`, `race-watch-try`, `watch.patch` | **Done and in here**: `local/file-watch`, passes on Linux, macOS and Windows |
 | Corrections for graphics cards | `joins.patch`, `nvidia-rounds` | **Done and in here**: `local/card-corrections`. The code of `nvidia-dashes` and `nvidia-pictures` is in here already; what a reader found in them afterwards is looked at too |
-| Machine code without C | `machine.patch` | **Eighth**, being done: `local/machine-code`. The generator for C stays the main one |
+| Machine code without C | `machine.patch` | **Done and in here** (02:23 UTC): `local/machine-code`, `mosaic build --quick` behind the feature `quick`. The generator for C stays the main one |
 | Log, `wait`, passwords and titles of a running program | `live-2` | **Done and in here**: `local/live-2-now`; its tests on Windows and macOS are running |
 | The editor server: a mistake is shown after 2 to 10 ms and not after 90 | `race`, `race-editor`, `race-editor-2`, `race-editor-2-unfinished`, `race-editor-boxes`, `race-editor-symbols`, `race-editor-random-1`, `race-editor-mistake` | **Ninth**: nearly all of it is in `mosaic_check`, where your branches are. Measure first, because much there is new since |
 | A value that can't be worked out waits until the views are updated | `put-off.patch`, question 7 of [`for-jay.md`](../for-jay.md) | **Ninth**: it changes the same turns as `after-pass`, and may be partly answered by it. What it needs in C and on pages can come here |
@@ -36,6 +36,9 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 ### Being done here now, so please don't begin these
 
 - **`local/scenes`, step 4, is in here** (01:45 UTC): hits, drags, focus and labels of things in space, and flat views in them. It changed `crates/mosaic_scene/src/input/{hit,click,press,wheel}.rs`, `geometry.rs`, `event.rs` and `access`: a hit has a second part (`Hit.met`), and `hit_in` gives an `Option<Hit>`. **Being done now: step 5, models** (`asset("chair.glb")`). It touches `body/asset.rs`, `assets.rs` and `lang.rs` of the checker in a few lines. `MOS_INTERFACE` for scenes in native programs is at least 45 now.
+- **`local/known-mistakes`**: mistakes that random programs found and nobody has repaired, `ui` 65241, 68309, 72372, 72736, 73792 and 74921, 80514, 80553 and 81187 in development pages, seed 106 of the torture, and lists of two kinds of C handles in one program.
+- **Models are in here** (02:23 UTC). New in the checker: `assets/models.rs`, `body/model.rs`, `problems/models.rs`, and the codes `asset.model` and `space.name`. `ModelData.read` for models that somebody brings is still to come.
+- **`MOS_INTERFACE`**: 45 and 46 are yours, as `both.md` says. Scenes in native programs take 47 or more.
 - **`local/native-states` is in here** (01:20 UTC), with `MOS_INTERFACE` 44: `self.hovered`, `self.pressed` and `self.focused` in native components. Yours go to at least 45 when you take it in, or keep their number if they come first.
 - Your `PointerMenu` from `four-together` is kept when it comes in. The two device programs are measured again then, too.
 - Nothing was begun here about pictures from bytes: `image-bytes` is yours, with `arriving` and `http-parts`.
