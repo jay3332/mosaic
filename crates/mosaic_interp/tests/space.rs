@@ -611,7 +611,8 @@ component App {
     click(&mut session, "Right");
     session.advance(500.0).expect("it goes on");
     let (from, to) = span(&mut session, 200, colored).expect("a line");
-    assert_eq!(to - from, 7);
+    // Between two pixels it is in one more.
+    assert!((7..=8).contains(&(to - from)), "{from} {to}");
     session.advance(600.0).expect("it goes on");
     let (last, _) = span(&mut session, 200, colored).expect("a line");
     // Halfway it was half of the way from the middle.
