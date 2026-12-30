@@ -13,6 +13,10 @@ use crate::protocol::{Address, BROKEN, LARGEST};
 use crate::shared::{Leaving, Shared};
 use crate::{Call, Data, News, Tell};
 
+/// Windows doesn't say what is wrong with it.
+const WRONG: &str =
+    "The connection was closed because of the server: it sent something that isn't allowed";
+
 /// A handle that is closed when nothing needs it any more.
 struct Handle(*mut c_void);
 
@@ -271,9 +275,14 @@ fn talk(socket: Arc<Socket>, shared: &Arc<Shared>, leaving: Leaving) {
         };
         // No message in the program is as long as the largest number of this kind.
         let length = bytes.len() as u32;
+        // An empty message may have no place.
+        let at = if bytes.is_empty() {
+            ptr::null()
+        } else {
+            bytes.as_ptr()
+        };
         // SAFETY: the handle is open, and there are so many bytes.
-        let sent =
-            unsafe { WinHttpWebSocketSend(socket.socket.0, kind, bytes.as_ptr().cast(), length) };
+        let sent = unsafe { WinHttpWebSocketSend(socket.socket.0, kind, at.cast(), length) };
         note(format_args!("sent {length}: {sent}"));
         if sent == 0 {
             shared.answer(key, News::Done);
@@ -320,7 +329,10 @@ fn listen(socket: &Socket, shared: &Shared) -> Option<News> {
         if count != 1 && count > 5 || count == 0 || result != 0 { note(format_args!("received {count} kind {kind}: {result}")); }
         let is_closing = shared.state().is_closing;
         if result != 0 {
-            return (!is_closing).then(|| News::Closed(BROKEN, String::new()));
+            return (!is_closing).then(|| match result {
+                ERROR_WINHTTP_INVALID_SERVER_RESPONSE => News::Failed(WRONG.to_owned()),
+                _ => News::Closed(BROKEN, String::new()),
+            });
         }
         if kind == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE {
             return (!is_closing).then(|| reason(socket));

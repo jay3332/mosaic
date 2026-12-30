@@ -66,7 +66,9 @@ fn run(mut command: Command, line: &str) -> Ran {
     let mut input = child.stdin.take().expect("it is piped");
     input.write_all(line.as_bytes()).expect("it reads");
     drop(input);
-    Ran::of(child.wait_with_output().expect("it ends"))
+    let ran = Ran::of(child.wait_with_output().expect("it ends"));
+    eprintln!("{}", ran.err);
+    ran
 }
 
 fn try_both(server: &Server, start: impl Fn() -> Command) {
