@@ -113,7 +113,9 @@ impl Scene {
         if is_for_menu && self.open_menu(mods, host) || plain && self.plain_key(key, host) {
             return true;
         }
-        self.offer_to_commands(key, host) || plain && !leads_away && self.scroll_by_key(key)
+        self.offer_to_commands(key, host)
+            || self.key_of_bar(key, host)
+            || plain && !leads_away && self.scroll_by_key(key)
     }
 
     /// Offers a key to handlers from the inside out until one uses it.
@@ -269,7 +271,7 @@ impl Scene {
             return true;
         }
         match key.named {
-            NamedKey::Escape => return self.dismiss_front(host),
+            NamedKey::Escape => return self.leave_title() || self.dismiss_front(host),
             NamedKey::Tab => {
                 let moved = self.focus_by_tab(key.modifiers.shift);
                 if let Some(ix) = self.text_input().filter(|_| moved) {
