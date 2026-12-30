@@ -567,8 +567,14 @@ fn the_page_tells_what_is_around_the_program() {
             ")"
         )
     );
-    let names = between(&program, "let [width", "] = all");
-    assert_eq!(room, (names.matches(',').count() + 1).to_string());
+    let names = between(
+        &program,
+        "page!(surroundings(all.as_mut_ptr()));\n    let [",
+        "] = all",
+    );
+    // Each has a line of its own when there are many, with a comma after the last one.
+    let names = names.split(',').filter(|name| !name.trim().is_empty());
+    assert_eq!(room, names.count().to_string());
     let list = between(&page, "return [box.width, box.height", "];");
     // One comma for each value after the first two: there are none in the questions themselves.
     assert_eq!(room, (list.matches(',').count() + 2).to_string());

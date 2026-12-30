@@ -805,7 +805,12 @@ export component Section {
     Column(gap: if level < 3 { space.md } else { space.sm }, pad_top: space.sm) {
       Flow(width: .fill, gap: space.sm, justify: .between, align: .end) {
         // Buttons that leave less than the longest word go below. 240px is what a small phone has in a card.
-        WholeWords(title, face: if level < 3 { font.heading } else { font.subheading }, most: 240px, fill: true) {
+        WholeWords(
+          title,
+          face: if level < 3 { font.heading } else { font.subheading },
+          most: 240px,
+          fill: true,
+        ) {
           Column(min_width: 120px, gap: space.xxs) {
             Heading(title, level: level)
             if text != "" { Text(text, font: font.small, color: color.text_muted) }

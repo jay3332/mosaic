@@ -933,7 +933,7 @@ fn what_flashes_is_found() {
     none(&findings_in(&view("200ms", "400px"), "2.3.1"));
     none(&findings_in(&view("80ms", "100px"), "2.3.1"));
     // In a test nothing moves, and here nothing asks for a clock.
-    for beside in ["", "Spinner()", "Progress(label: \"All\")"] {
+    for beside in ["", "Spinner()", "Progress(label: \"All\", value: 40%)"] {
         let drawn = format!(
             "export component Main {{ Column {{ Marks(size: 100px) {beside} }} }}
 draw Marks {{

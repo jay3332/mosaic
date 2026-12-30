@@ -160,6 +160,9 @@ component Bravo { Box(theme: Alpha) { "a" } }
 === theme.contrast_used warning
 theme «Alpha» { color { surface = ‹#fffbe6¦#c8c0a0›; text = #1c1a14; focus = #1c1a14 } }
 component Bravo { Box(theme: Alpha) { EmptyState(title: "a", text: "b") } }
+=== theme.high_contrast warning
+theme Alpha: Base { look { dark = true }; color { on_accent = ‹if look.high_contrast { #101010 } else { #ffffff }¦#ffffff› } }
+component Bravo { Box(theme: Alpha) { "a" } }
 === theme.pair
 theme Alpha { color { ‹extra = #003366; ¦›on_extra = #ffffff } }
 component Bravo { Box(theme: Alpha) { "a" } }
