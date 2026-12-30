@@ -1,7 +1,7 @@
 # Pictures on the clipboard
 
 Status: working
-Updated: 2026-12-30 03:45 UTC
+Updated: 2026-12-30 03:58 UTC
 Paths: std/core/{services,input,test}.mos, std/ui/views.mos (`on paste`), crates/mosaic_scene/src/input/keys.rs, crates/mosaic_rt/src/front/desktop.rs, crates/mosaic_js/runtime/src/{focus,service}.js, crates/mosaic_bundle/src/android/mod.rs
 
 The design is [Pictures first](../../design/asks-the-system.md#pictures-first). `MOS_INTERFACE` is 46, together with the other branches.
@@ -27,7 +27,7 @@ A `match` over `DropItem` without `case _` needs an arm for the new case: `case 
 
 ## How it was tested
 
-Nothing has run yet.
+With the command of `91b688199`: the interpreter passes `pasting.mos` (9 tests, after five mistakes in the tests themselves were corrected), `pictures.mos` (7), `carrying.mos` (12) and `selections.mos` (10), and the guide's 119 programs have no problems. Pages, native programs and the tests in Rust haven't run yet.
 
 - `crates/mosaic_interp/tests/library/pasting.mos` and `pictures.mos`: a picture with and without a field, text into a password field that nobody hears of, files, a clipboard that refuses, and bytes that begin as a PNG file and are none.
 - `mosaic_scene`: `what_is_pasted`, `pasting_where_nobody_wants_it`. `mosaic_shell`: `what_is_pasted_first`, and the limit for a `CF_DIB`.
