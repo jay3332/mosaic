@@ -2,22 +2,34 @@
 
 use std::sync::Arc;
 
-use mosaic_3d::{About, Cover, Material, Model, Part, Playing, Vec3};
+#[cfg(feature = "models")]
+use mosaic_3d::About;
+use mosaic_3d::{Cover, Material, Model, Part, Playing, Vec3};
 use mosaic_abi::PropId;
+#[cfg(feature = "models")]
 use mosaic_base::{json::Json, obj};
 
 use crate::made::{self, Kept};
 use crate::numbers::Numbers;
 
 /// The largest file of a model, in bytes.
+#[cfg(feature = "models")]
 const LARGEST: usize = 256_000_000;
 
 /// Reads a file. Nothing if it isn't a model: the checker says so for those that come with a program, and `ModelData.read` for others.
+#[cfg(feature = "models")]
 pub(crate) fn read(file: &[u8]) -> Option<Model> {
     Model::from_glb(file, LARGEST).ok()
 }
 
+/// Nothing can be read.
+#[cfg(not(feature = "models"))]
+pub(crate) fn read(_: &[u8]) -> Option<Model> {
+    None
+}
+
 /// What `ModelData.read` needs of a file, as JSON: an `AboutModel` of `scene3d`.
+#[cfg(feature = "models")]
 pub fn about(file: &[u8]) -> String {
     let about = match About::of(file, LARGEST) {
         Ok(about) => about,

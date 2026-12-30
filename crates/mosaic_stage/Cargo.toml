@@ -1,0 +1,28 @@
+[package]
+name = "mosaic_stage"
+description = "Scenes in space for web pages: everything about them that isn't an element, as one WebAssembly module"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["card", "models"]
+# Paints with the graphics card, by WebGL 2. Without it, it paints with the processor.
+card = ["mosaic_space/gpu", "dep:mosaic_3d", "dep:mosaic_gpu"]
+# Models in files, for pages that show some, and what `ModelData.read` says about them.
+models = ["mosaic_space/models"]
+
+[dependencies]
+mosaic_abi.workspace = true
+mosaic_motion.workspace = true
+mosaic_space = { path = "../mosaic_space", default-features = false }
+mosaic_3d = { path = "../mosaic_3d", default-features = false, features = ["gpu"], optional = true }
+mosaic_gpu = { path = "../mosaic_gpu", optional = true }
+
+[lints]
+workspace = true

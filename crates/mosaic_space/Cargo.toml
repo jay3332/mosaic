@@ -8,14 +8,17 @@ license.workspace = true
 repository.workspace = true
 
 [features]
+default = ["models"]
+# Models in files. Without it none can be read, so it is only for programs that show none.
+models = ["mosaic_3d/gltf", "dep:mosaic_base"]
 # Painting with a graphics card where there is one.
 gpu = ["mosaic_3d/gpu", "dep:mosaic_gpu"]
 
 [dependencies]
 mosaic_gpu = { path = "../mosaic_gpu", optional = true }
 mosaic_abi.workspace = true
-mosaic_base.workspace = true
-mosaic_3d = { path = "../mosaic_3d", default-features = false, features = ["gltf"] }
+mosaic_base = { workspace = true, optional = true }
+mosaic_3d = { path = "../mosaic_3d", default-features = false }
 
 [lints]
 workspace = true

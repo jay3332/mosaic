@@ -216,6 +216,12 @@ impl Gl {
         Self::with(Api::imported())
     }
 
+    /// Changes the size of the page's canvas, which is empty then.
+    #[cfg(target_arch = "wasm32")]
+    pub fn resize(&mut self, width: u32, height: u32) {
+        resize_canvas(width, height);
+    }
+
     fn with(api: Api) -> Result<Self, String> {
         let mut gl = Self {
             api,

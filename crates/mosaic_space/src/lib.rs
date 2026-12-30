@@ -14,6 +14,7 @@ mod made;
 mod numbers;
 mod shown;
 
+#[cfg(feature = "models")]
 pub use figure::about;
 
 use std::collections::HashMap;
@@ -23,12 +24,12 @@ use std::thread;
 
 use mosaic_3d::{
     Bounds, Cover, Environment, Id, Light, Material, Matrix, Mesh, Model, Painter, Part, Place,
-    Scene, Stand, Thing, Turn, Vec3, vec3,
+    Scene, Stand, Thing, Turn, Vec3, View, vec3,
 };
 use mosaic_abi::{Align, Around, Between, File, Met, NodeKind, Pixels, PropId, Shot, Spot, Take};
 
 use beside::{Beside, Job};
-use camera::Sight;
+use camera::{Larger, Sight};
 use figure::Figure;
 use made::{Film, Form, Kept, Surroundings, WHITE};
 use numbers::Numbers;
@@ -165,6 +166,27 @@ impl Space {
             beside: Beside::new(is_wanted.then_some(card::Card::open)),
             ..Self::default()
         }
+    }
+
+    /// Lets `paint` make a picture of a scene, which all answers are about from then on. It gets how the scene is seen, and how many
+    /// pixels that has more at its left and at its top than `shot`, which it can have more of at the other sides, too. Nothing if there is
+    /// nothing to see.
+    pub fn paint_with<T>(
+        &mut self,
+        scene: u32,
+        shot: &Shot,
+        paint: impl FnOnce(&mut Scene, &View, [usize; 2]) -> T,
+    ) -> Option<T> {
+        let sight = self.sight(scene)?;
+        let world = self.worlds.get_mut(&scene)?;
+        let (copy, things) = (world.scene.clone(), world.things.clone());
+        world.shown = Some(Picture::new(copy, things, &sight, shot));
+        let Larger { view, left, top } = sight.view(shot)?;
+        let view = View {
+            background: world.light.background,
+            ..view
+        };
+        Some(paint(&mut world.scene, &view, [left, top]))
     }
 
     fn one(&mut self, number: u32) -> Option<&mut One> {
@@ -769,18 +791,16 @@ impl mosaic_abi::Space for Space {
         self.take_loaded(true);
         // Its memory is kept for the next picture.
         let mut painter = std::mem::take(&mut self.painter);
-        let sight = self.sight(scene).unwrap_or_default();
-        let mut world = self.worlds.get_mut(&scene);
-        if let Some(world) = &mut world {
-            let (copy, things) = (world.scene.clone(), world.things.clone());
-            world.shown = Some(Picture::new(copy, things, &sight, shot));
-        }
-        if let Some((world, larger)) = world.and_then(|w| sight.view(shot).map(|v| (w, v))) {
-            let mut view = larger.view;
-            view.background = world.light.background;
-            let picture = painter.paint(&mut world.scene, &view);
+        let is_seen = self.paint_with(scene, shot, |world, view, [left, top]| {
+            let picture = painter.paint(world, view);
+            let larger = Larger {
+                view: *view,
+                left,
+                top,
+            };
             larger.cut(picture.pixels(), width, to);
-        } else {
+        });
+        if is_seen.is_none() {
             to.fill(0);
         }
         self.painter = painter;
