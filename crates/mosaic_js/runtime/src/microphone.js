@@ -25,7 +25,7 @@ const waveOf = buffer => {
   return new Uint8Array(file.buffer);
 };
 /** Gives the device back, so that the browser doesn't show any more that somebody listens. */
-const letGo = take => {
+const freeMicrophone = take => {
   clearInterval(take._looks);
   take._stream?.getTracks().forEach(track => { track.onended = null, track.stop() });
   take._audio?.close();
@@ -40,7 +40,7 @@ export const openMicrophone = async (id, most) => {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     take._stream = stream;
-    if (hearings.get(id) !== take) return letGo(take);
+    if (hearings.get(id) !== take) return freeMicrophone(take);
     const recorder = take._recorder = new MediaRecorder(stream), parts = [], audio = take._audio = new AudioContext, ear = audio.createAnalyser();
     const samples = new Float32Array(ear.fftSize = 4096);
     let start = 0;
@@ -59,7 +59,7 @@ export const openMicrophone = async (id, most) => {
     };
     recorder.onerror = e => tellTake(take, 7, 0, 0, undefined, e.error?.message ?? '');
     recorder.onstop = async () => {
-      letGo(take);
+      freeMicrophone(take);
       try {
         const data = await new Blob(parts).arrayBuffer(), whole = await new OfflineAudioContext(1, 1, rate).decodeAudioData(data);
         const length = Math.min(whole.length, Math.round(most * rate / 1000)), buffer = new AudioBuffer({ length: Math.max(1, length), numberOfChannels: whole.numberOfChannels, sampleRate: rate });
@@ -74,7 +74,7 @@ export const openMicrophone = async (id, most) => {
     audio.resume();
     recorder.start();
   } catch (e) {
-    letGo(take);
+    freeMicrophone(take);
     const what = { NotAllowedError: 3, SecurityError: 3, NotFoundError: 5, NotSupportedError: 4 }[e.name] ?? 7;
     tellTake(take, what, 0, 0, undefined, e.message);
   }
@@ -85,7 +85,7 @@ export const closeMicrophone = (id, keep) => {
   if (keep) return recorder?.state === 'recording' && recorder.stop();
   hearings.delete(id);
   if (recorder) recorder.onstop = recorder.onstart = recorder.onerror = null;
-  letGo(take);
+  freeMicrophone(take);
   tellTake(take, 6);
 };
 /** What happens next. One that was closed is cancelled. */

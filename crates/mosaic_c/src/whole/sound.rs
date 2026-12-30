@@ -1,7 +1,7 @@
 //! What a program needs to be heard.
 
-use mosaic_ir::visit::read::{Visitor, walk_expr, walk_program};
-use mosaic_ir::{Const, Expr, ExprKind, FuncBody, FuncId, Program, StructId, Ty};
+use mosaic_ir::visit::read::{Visitor, walk_expr, walk_program, walk_provided};
+use mosaic_ir::{Const, Expr, ExprKind, FuncBody, FuncId, Program, Provided, StructId, Ty};
 
 use crate::file::File;
 
@@ -19,6 +19,38 @@ const SYSTEM: &str = "system-sound";
 /// The features of the library for the recordings of a program that hasn't been optimized: the decoders for the files that come with it, and all of
 /// them if it has a recording from somewhere else.
 pub(super) fn decoders(program: &Program) -> Vec<&'static str> {
+    recordings(program).0
+}
+
+/// Whether a program that hasn't been optimized can play something that doesn't come with it, for which it needs the network.
+pub fn plays_from_elsewhere(program: &Program) -> bool {
+    recordings(program).1
+}
+
+/// Whether its sound goes on while no window is visible: `Player(background: true)` or `Sounds(background: true)`, or something that decides it later.
+pub fn plays_in_background(program: &Program) -> bool {
+    struct Look<'a>(&'a Program, bool);
+    impl Visitor for Look<'_> {
+        fn provided(&mut self, provided: &Provided) {
+            let comp = &self.0.comps[provided.comp];
+            let is_sound = matches!(
+                comp.name.as_str(),
+                "player" | "Player" | "sounds" | "Sounds"
+            );
+            self.1 |= is_sound
+                && provided.props.iter().any(|(cell, value)| {
+                    let is_never = matches!(value.expr.kind, ExprKind::Const(Const::Bool(false)));
+                    comp.cells[*cell].name.as_str() == "background" && !is_never
+                });
+            walk_provided(self, provided);
+        }
+    }
+    let mut look = Look(program, false);
+    walk_program(&mut look, program);
+    look.1
+}
+
+fn recordings(program: &Program) -> (Vec<&'static str>, bool) {
     let is_media = |id: &StructId| {
         let def = &program.structs[*id];
         def.name.as_str() == "Media"
@@ -31,18 +63,20 @@ pub(super) fn decoders(program: &Program) -> Vec<&'static str> {
         program,
         is_media: &is_media,
         kinds: Vec::new(),
+        is_elsewhere: false,
     };
     walk_program(&mut all, program);
-    let mut kinds = all.kinds;
+    let mut kinds = std::mem::take(&mut all.kinds);
     kinds.sort_unstable();
     kinds.dedup();
-    kinds
+    (kinds, all.is_elsewhere)
 }
 
 struct Recordings<'a> {
     program: &'a Program,
     is_media: &'a dyn Fn(&StructId) -> bool,
     kinds: Vec<&'static str>,
+    is_elsewhere: bool,
 }
 
 impl Recordings<'_> {
@@ -79,6 +113,7 @@ impl Recordings<'_> {
     }
 
     fn add_all(&mut self) {
+        self.is_elsewhere = true;
         self.kinds.extend(KINDS.iter().map(|(_, feature)| feature));
         self.kinds.push(SYSTEM);
     }

@@ -109,14 +109,14 @@ export function* placeOfTape(id) {
 }
 
 /** The player that lock screens show, and that the keys for media are for. */
-let shownTape = 0;
+const shownTape = { _id: 0 };
 /** `cover` is an address, if it is a picture that a browser can load. A session that knows less than an action leaves it out. */
 export const showTape = (id, title, artist, album, cover, length, place, speed, runs, hasNext) => {
   const session = navigator.mediaSession;
   if (!session) return;
   const acts = (name, act) => { try { session.setActionHandler(name, act) } catch {} };
-  const tell = (what, place) => { const tape = tapes.get(shownTape); tape && tellTape(tape, what, place) };
-  shownTape = id;
+  const tell = (what, place) => { const tape = tapes.get(shownTape._id); tape && tellTape(tape, what, place) };
+  shownTape._id = id;
   session.metadata = new MediaMetadata({ title: title || document.title, artist, album, artwork: typeof cover === 'string' ? [{ src: cover }] : [] });
   session.playbackState = runs ? 'playing' : 'paused';
   acts('play', () => tell(11));
@@ -129,8 +129,8 @@ export const showTape = (id, title, artist, album, cover, length, place, speed, 
 };
 export const showNoTape = id => {
   const session = navigator.mediaSession;
-  if (shownTape !== id || !session) return;
-  shownTape = 0;
+  if (shownTape._id !== id || !session) return;
+  shownTape._id = 0;
   session.metadata = null;
   session.playbackState = 'none';
   for (const name of ['play', 'pause', 'stop', 'previoustrack', 'nexttrack', 'seekto']) try { session.setActionHandler(name, null) } catch {}

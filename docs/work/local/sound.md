@@ -1,37 +1,60 @@
 # Sound
 
 Status: working
-Updated: 2026-12-30 03:15 UTC
-Paths: std/core/media.mos, crates/mosaic_media/src/{about.rs,deck.rs}, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_tools/src/run/system/tape.rs
+Updated: DATE
+Paths: std/core/media.mos, std/ui/player.mos, crates/mosaic_media/src/{about,deck}.rs, crates/mosaic_media/src/record, crates/mosaic_media/tools/pretend.py, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_js/runtime/src/{sound,microphone}.js, crates/mosaic_rt/src/services/{tape,microphone}.rs, crates/mosaic_c/src/whole/sound.rs, crates/mosaic_tools/src/run/system/tape.rs, examples/memos.mos
 
-Section 15 of [additions](../../design/additions.md), then the microphone, on `local/sound`.
+Sections 15 and 22 of [additions](../../design/additions.md), on `local/sound`.
 
-## Steps
+## Done
 
-1. `Media`, `asset("song.mp3")`, messages, the rules in `std/core/media.mos`, fakes, interpreter: **written, being compiled and tested**
-2. Pages: not begun
-3. `PlayerBar`: not begun
-4. Native programs: `mosaic run` is written, built programs aren't begun
-5. Lock screen, media keys, `background`: not begun
-6. Microphone: not begun
+1. `Media`, `asset("song.mp3")` with its length, `sounds` and `player` in `std/core/media.mos`, `TestSounds`, `TestPlayer`, the messages `media.long`, `media.format` and `access.unasked_sound`.
+2. Pages: Web Audio for short sounds, a media element for a player.
+3. `PlayerBar` in `std.media`.
+4. Native programs, over `mosaic_media`. The parts of the library are chosen: `sound`, `wav`, `flac`, `mp3`, `vorbis`, `system-sound` by the endings of the recordings, and all decoders if an address isn't a file of the program. `mosaic run` plays too.
+5. Lock screens, media keys and headphones: `navigator.mediaSession` on pages, `Controls` of `mosaic_media` elsewhere. They belong to the player that is heard, if it doesn't have `mix`. `Player(background: true)` puts the mode `audio` for iOS and the service for Android into the bundle.
+6. `microphone.record()` in every runtime, with `TestMicrophone`, and `Media.bytes(data)`.
+
+`examples/memos.mos` plays and records.
 
 ## Decided, and why
 
 - All behaviour is in Mosaic, once, over the private service `tape`, as `Socket` is over `wire`. A platform only plays, and tells what has happened.
-- `player` and `sounds` are their own default implementations, so `consume player` is enough. `Player()` gives a program one of its own.
+- `player`, `sounds` and `microphone` are their own default implementations, so `consume player` is enough. `Player()` gives a program one of its own.
 - The enum for repeating is `Replay` and not `Repeat`, because motions have a `Repeat` already.
 - `provide sounds = Sounds(background: true)` in place of a field of the app, as for `Player`.
 - A problem sets `playing` to false, as `blocked` does, so that the button says "play" and tries again.
-- Tests, previews and the playground hear nothing. The platform says so, and then the library goes by the clock.
-- `mosaic_media::Deck` knows players and sounds by number. `mosaic run` and built programs share it.
-
-- What the program tells people before they allow the microphone is `microphone_reason` in the `app`, which `local/location` builds with the error `app.reason` and the table `ASKS` in `mosaic_base` ([asks-the-system](../../design/asks-the-system.md), "Why the program asks"). Nothing of it is written here. The `intrinsic` functions are called `microphone.…`, by which that table finds them. Until that branch is merged, bundles for macOS, iOS and Android don't declare the microphone.
+- Tests and pictures for developers hear nothing. The platform says so, and then the library goes by the clock.
+- `mosaic_media` has `Deck` and `Recordings`, which know players and recordings by number. `mosaic run` and built programs share them.
+- A recording has 24 000 samples a second, because every system gives them without a conversion of ours, and a voice has no more.
+- A recording has the data in the `Media`, so nobody has to give an address back.
+- A recorded run of a program (`mosaic log` and tools around it) has silence in place of what was said.
 - `MOS_INTERFACE` is 49. No event was added.
+- Programs for Android get the permission for the network now also for sockets, and for recordings that don't come with the program. Before, only `http` counted.
+
+## For the merge with `local/location`
+
+- What the program tells people before they allow the microphone is `microphone_reason` in the `app`, with the error `app.reason` and the table `ASKS` in `mosaic_base`. Nothing of it is written here. The `intrinsic` functions are called `microphone.open`, `.close` and `.news`, by which that table finds them. **Until then, bundles for macOS, iOS and Android don't declare the microphone: a Mac or an iPhone ends such a program at `record`, and Android says no without a question.**
+- `examples/memos.mos` needs a `microphone_reason` only if it gets an `app`. It is a component now.
+- `Services.java` can ask for any permission with `ask(permission)`. If `location` has its own, one of them is enough.
 
 ## Found in the work of others
 
 - Models above 1 MB were refused where the bytes of a file are read (`crates/mosaic_check/src/assets/reading.rs`). Repaired.
 
+## How it was tested
+
+TESTS
+
 ## What isn't verified
 
-Everything that isn't said to be tested above.
+- Windows, macOS, iOS and Android: all of it is compiled, never run. That is WASAPI, CoreAudio and AAudio in both directions, `SystemMediaTransportControls`, `MPNowPlayingInfoCenter`, `MediaSession`, and all questions for the permission.
+- MPRIS (media keys on Linux) from a built program: compiled, not run, because it needs a program with a window.
+- No sound of this work was heard by a person, and no real microphone was opened. Loudness and clicks were only measured.
+- Safari and Firefox: not tried. Safari records MP4 and Chromium WebM; both are read by the browser that has made them.
+
+## Open
+
+- The picture on a lock screen of a native program is there for files of the program and for data. One from the web isn't loaded for it.
+- `.vtt` (subtitles), videos and a camera aren't part of this.
+- A program that is painted on a canvas in WebAssembly has no sound: `.unsupported`.

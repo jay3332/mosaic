@@ -88,6 +88,8 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
+    about.plays_in_background =
+        matches!(target, "android" | "ios") && plays_in_background(checked, target);
     if target == "android" && uses_network(checked, false) {
         about
             .permissions
@@ -329,10 +331,23 @@ pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
     };
     let left = mono_with(checked.program.clone(), &only);
     left.is_ok_and(|program| {
-        program.funcs.iter().any(
-            |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with("http.")),
-        )
+        let has = |start: &str| {
+            program.funcs.iter().any(
+                |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with(start)),
+            )
+        };
+        has("http.") || has("wire.") || has("tape.load") && whole::plays_from_elsewhere(&program)
     })
+}
+
+/// Whether the sound of the program goes on while nobody looks at it, which phones have to know.
+fn plays_in_background(checked: &Checked, target: &str) -> bool {
+    let only = MonoOptions {
+        target: Some(Symbol::new(target)),
+        ..MonoOptions::app()
+    };
+    let left = mono_with(checked.program.clone(), &only);
+    left.is_ok_and(|program| whole::plays_in_background(&program))
 }
 
 /// Packages for Linux, beside the program itself, which whoever makes one for a distribution wants to have.

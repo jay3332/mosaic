@@ -7,6 +7,8 @@ service FakeTape for tape {
   state news_of: List<(int, News)> = []
   /// Where all of them are.
   state now_at: Duration = 0ms
+  /// What a lock screen shows.
+  state shown = ""
 
   /// Something happens to the recording with this number, in the player with this one.
   func tell(line: int, what: What, number: int = 0, place: Duration = 0ms, text: string = "") {
@@ -41,6 +43,20 @@ service FakeTape for tape {
   }
   func end(sound: int, fade: Duration) { log.push("end $sound ${fade}") }
   func loudness(volume: float) { log.push("loudness $volume") }
+  func hold(address: string, data: Bytes) { log.push("hold '$address' ${data.count}") }
+  func show(
+    line: int,
+    title: string,
+    by: string,
+    album: string,
+    cover: image?,
+    length: Duration,
+    place: Duration,
+    speed: float,
+    runs: bool,
+    has_next: bool,
+  ) { shown = "$line '$title' $runs $has_next" }
+  func show_nothing(line: int) { shown = "" }
 }
 
 const a = Media("a", length: 10s)
@@ -121,6 +137,33 @@ test "one recording from its beginning to its end" {
   expect tape.said() == ""
   view.find(.button, "Toggle").click()
   expect tape.said() == "1 adjust 1 1; 1 load 2 'a' 0ms true; 1 run true; 1 then 3 ''"
+}
+
+test "lock screens and the keys for media" {
+  let clock = TestClock()
+  let tape = FakeTape()
+  let view = render Two() with { clock, tape }
+  expect tape.shown == ""
+  view.find(.button, "All").click()
+  tape.tell(1, .ready, 1, 10s)
+  expect tape.shown == "1 '' true true"
+  tape.tell(1, .pause)
+  expect view.text.contains("a rests") && tape.shown == "1 '' false true"
+  tape.tell(1, .toggle)
+  expect view.text.contains("a plays")
+  tape.tell(1, .seek, place: 4s)
+  expect view.text.contains("at 4000ms")
+  tape.tell(1, .next)
+  expect view.text.contains("b plays")
+  tape.tell(1, .previous)
+  expect view.text.contains("a plays")
+  // Rain in the background doesn't take them, and another player does.
+  view.find(.button, "Rain").click()
+  expect tape.shown.starts_with("1 ")
+  view.find(.button, "Second").click()
+  expect !tape.shown.starts_with("1 ")
+  tape.tell(1, .stop)
+  expect view.text.contains("nothing rests")
 }
 
 test "pausing, moving and changing" {

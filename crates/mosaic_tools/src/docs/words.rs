@@ -397,6 +397,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("match", "switch pattern"),
     (
+        "microphone",
+        "record voice audio memo mic getusermedia mediarecorder avaudiorecorder dictaphone",
+    ),
+    (
         "mount",
         "onmount lifecycle useeffect onappear disposableeffect initstate launchedeffect onmounted task",
     ),

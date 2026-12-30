@@ -135,6 +135,38 @@ tree";
     assert!(text.contains("There is no microphone"), "{text}");
 }
 
+/// What phones have to know of a program before it runs.
+#[test]
+fn what_a_program_plays() {
+    let facts = |views: &str| {
+        let text = format!(
+            "import std.media.{{Media, PlayerBar, player, sounds, Player, Sounds}}\napp A {{ window W {{ {views} }} }}"
+        );
+        let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plays");
+        std::fs::create_dir_all(&folder).expect("a folder");
+        level(&folder, "a.wav", 100, 0.5);
+        let path = folder.join("a.mos");
+        std::fs::write(&path, text).expect("a file");
+        let case = Case {
+            assets: vec![("a.wav", folder)],
+            ..Case::new(&path)
+        };
+        let source = case.read().expect("it is right");
+        let only = mosaic_ir::mono::MonoOptions::app();
+        let program = mosaic_ir::mono::mono_with(source.program, &only).expect("a program");
+        let elsewhere = mosaic_c::whole::plays_from_elsewhere(&program);
+        (elsewhere, mosaic_c::whole::plays_in_background(&program))
+    };
+    let own = "Button(\"A\", on click => player.play(asset(\"a.wav\")))";
+    assert_eq!(facts(own), (false, false));
+    let web = "Button(\"A\", on click => player.play(Media.url(\"https://a.org/a.mp3\")))";
+    assert_eq!(facts(web), (true, false));
+    let in_background = format!("provide player = Player(background: true) {{ {own} }}");
+    assert_eq!(facts(&in_background), (false, true));
+    let not = format!("provide player = Player(background: false) {{ {own} }}");
+    assert_eq!(facts(&not), (false, false));
+}
+
 /// The frame at a time in ms, rounded, because decoding and mixing count with floats.
 fn heard_at(path: &Path, text: &str) -> impl Fn(usize) -> [f32; 2] {
     let frames = heard(path, text);

@@ -3,6 +3,7 @@
 
 import markdown.{Markdown}
 import scene3d.{Camera, Group, Light, Mesh, Model, ModelPart, Pin, Scene3D}
+import std.media.{PlayerBar}
 
 struct Person {
   name: string

@@ -11,7 +11,8 @@ pub fn media_rules() -> String {
     let library = read("std/core/media.mos");
     let rules = read("crates/mosaic_interp/tests/library/media/rules.mos");
     let mut text = String::new();
-    for line in library.lines() {
+    let mut lines = library.lines();
+    while let Some(line) = lines.next() {
         if line.starts_with("import core.tasks") {
             text += "import std.tasks.{until}";
         } else if line.starts_with("import core.") {
@@ -20,6 +21,10 @@ pub fn media_rules() -> String {
             text += &line.replace("intrinsic func", "func");
             // `tape` stays the default of a program, so its functions need bodies here.
             text += match line.rsplit_once(") -> ") {
+                _ if line.ends_with('(') => "",
+                Some((_, "Heard")) => {
+                    " {\n    await until(() => level < 0%)\n    return Heard(.silent)\n  }"
+                }
                 Some((_, "bool")) => " = true",
                 Some((_, "Duration")) => " = 0ms",
                 Some((_, "News")) => {
@@ -29,6 +34,11 @@ pub fn media_rules() -> String {
             };
         } else {
             text += line;
+            // The end of the only one with a line for each parameter.
+            if line == "    has_next: bool," {
+                text += "\n  ) {}";
+                lines.next();
+            }
         }
         text.push('\n');
     }

@@ -7,6 +7,8 @@ mod library;
 mod line;
 mod sound;
 
+pub use sound::{plays_from_elsewhere, plays_in_background};
+
 use std::path::{Path, PathBuf};
 use std::{error, fmt};
 

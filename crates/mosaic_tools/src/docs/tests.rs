@@ -78,6 +78,7 @@ fn questions_find_what_they_mean() {
         ("websocket", "Socket"),
         ("audio", "Media"),
         ("music", "Media"),
+        ("record audio", "microphone"),
         ("read a file", "files.read"),
         ("fetch", "http"),
         ("copy to the clipboard", "clipboard"),
