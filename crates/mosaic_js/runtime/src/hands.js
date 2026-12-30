@@ -487,8 +487,8 @@ export const valueOf = el => describe(viewOf(el))._value;
 export const isChecked = el => describe(viewOf(el))._checked === 'true';
 export const isSelected = el => describe(viewOf(el))._selected;
 export const isOff = el => !!isDisabled(viewOf(el));
-/** Whether it or something in it has the focus, as `self.focused` says it. */
-export const isFocused = el => chain(document.activeElement).includes(viewOf(el));
+/** As the condition `focused`: it or something in it has the focus. */
+export const isFocused = el => (viewOf(el), chain(document.activeElement).includes(el));
 export const boundsOf = el => {
   if (!isShown(viewOf(el))) stop('test.gone', "this view isn't shown, so it has no bounds");
   return atRest(() => rectOf(el));
@@ -677,10 +677,12 @@ export const dropOnto = (el, items) => {
   });
   rest();
 };
-/** Turns the wheel. */
-export const scrollBy = (el, by) => {
+/** Turns the wheel, while these keys are held. */
+export const scrollBy = (el, by, held = {}) => {
   const at = hoverOver(el), x = by.$x * (isMirrored(el) ? -1 : 1), y = by.$y;
-  if (dispatch(at[2], globalThis.WheelEvent, 'wheel', { clientX: at[0], clientY: at[1], deltaX: x, deltaY: y, deltaMode: 0 })) {
+  const keys = { shiftKey: !!held.$shift, ctrlKey: !!held.$control, altKey: !!held.$alt, metaKey: !!held.$meta };
+  // With Control, a browser enlarges the page instead.
+  if (dispatch(at[2], globalThis.WheelEvent, 'wheel', { clientX: at[0], clientY: at[1], deltaX: x, deltaY: y, deltaMode: 0, ...keys }) && !held.$control) {
     const scroll = nearest(at[2], n => n === document || canScroll(n, x, y));
     if (scroll && scroll !== document) {
       scroll.scrollBy({ left: x, top: y, behavior: 'instant' });
@@ -725,6 +727,26 @@ export const pullBy = (el, by) => {
     const at = [x, y, target];
     focusBy(at, { button: 0, buttons: 1, detail: 1 }), mouse('mouseup', at, { detail: 1 }), mouse('click', at, { detail: 1, pointerType: 'touch' }), rest();
   }
+};
+/**
+ * Moves two fingers beside each other until they are `times` as far apart. If nobody holds them when they first move, the browser enlarges the page, and from then on
+ * both pointers are gone.
+ */
+export const pinchBy = (el, times) => {
+  const [x, y, target] = reach(el), from = (el.getBoundingClientRect().width || 100) * (times < 1 ? .4 : .1);
+  const both = (type, touches, far, more) => {
+    const places = [x - far, x + far];
+    places.forEach((x, i) => { mouse(type, [x, y, target], { pointerId: 3 + i, pointerType: 'touch', ...more }), rest() });
+    const e = new Event(touches, { bubbles: true, cancelable: true, composed: true });
+    e.touches = touches === 'touchend' ? [] : places.map((x, i) => ({ identifier: i, target, clientX: x, clientY: y }));
+    const isFree = target.dispatchEvent(e);
+    rest();
+    return isFree;
+  };
+  const more = Math.max(times, .01) - 1;
+  both('pointerdown', 'touchstart', from, { buttons: 1, pressure: .5 });
+  for (let i = 1; i <= 10; i++) if (both('pointermove', 'touchmove', from * (1 + more * i / 10), { button: -1, buttons: 1 })) return void both('pointercancel', 'touchend', from);
+  both('pointerup', 'touchend', from * (1 + more));
 };
 export const focusHere = el => {
   viewOf(el);

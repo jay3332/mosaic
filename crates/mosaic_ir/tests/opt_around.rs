@@ -527,12 +527,13 @@ fn a_theme_that_is_named_counts() {
             b.view(page, ROOT, View::Node(Box::new(part)));
         };
         assert_eq!(height_of(Some("web"), as_view), OPEN, "{theme}");
-        // In a constant that a function reads.
+        // In a constant that a function gives to another one, which does something with it.
         let as_value = |b: &mut Builder, page| {
             let ty = theme_ty(b);
             let named = b.global("chosen", make(ExprKind::Const(Const::Int(theme)), ty));
-            let id = b.method(page, ROOT, "choose", &[], ty, |_| {
-                make(ExprKind::Global(named), ty)
+            let show = b.intrinsic("show", &[("theme", ty)], T::VOID);
+            let id = b.method(page, ROOT, "choose", &[], T::VOID, |f| {
+                f.call(show, vec![make(ExprKind::Global(named), ty)])
             });
             b.program.funcs[id].is_async = true;
             b.program.comps[page].mounts.push(id);

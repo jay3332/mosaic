@@ -37,6 +37,10 @@ pub(super) fn small(sight: &Sight<'_>, touch: bool, out: &mut Vec<Found>) {
     let mut targets: Vec<(usize, Rect)> = Vec::new();
     for n in 0..sight.all.len() {
         if sight.all[n].is_used() {
+            if sight.node(n).is_boxless() {
+                targets.push((n, in_picture(sight, n)));
+                continue;
+            }
             let around = target(sight, n);
             let mut r = sight.own_box(around);
             if is_flat(sight, around) {
@@ -57,12 +61,18 @@ pub(super) fn small(sight: &Sight<'_>, touch: bool, out: &mut Vec<Found>) {
         if seen.is_moving || size >= needed - 0.5 || role(sight, n) == Role::Separator {
             continue;
         }
-        let is_text = seen.has_words && !sight.is_painted(n);
+        let is_text = seen.has_words && !sight.is_painted(n) && !sight.node(n).is_boxless();
         if is_text && has_space(sight, n, &r, needed, &targets) {
             continue;
         }
         out.push(Found::new(ProblemKind::Small, n, size, needed));
     }
+}
+
+/// The box in the window around what is seen of a thing in space, which has none of its own. One that can't be seen has that of its scene.
+pub(super) fn in_picture(sight: &Sight<'_>, n: usize) -> Rect {
+    let geometry = sight.scene.geometry();
+    geometry.window_rect(sight.all[n].ix, When::Now)
 }
 
 fn in_px(r: &IRect, scale: f32) -> Rect {
@@ -216,6 +226,8 @@ pub(super) fn unreachable(sight: &Sight<'_>, out: &mut Vec<Found>) {
                 Some(EventId::Click)
             }
             Some(_) => None,
+            // It hears the keys of whatever has the focus in it, and knows which arrow keys lead there. If nothing does, there is nothing to do.
+            None if is_group(sight, n) && node.listens(EventId::Key) => None,
             None => {
                 let has_way = |event| event == EventId::Drop && is_pasted(sight, n);
                 (EVENTS.into_iter()).find(|&event| node.listens(event) && !has_way(event))
@@ -259,14 +271,16 @@ fn has_other_way(sight: &Sight<'_>, n: usize) -> bool {
 
 /// Whether arrow keys go to the view.
 fn is_in_group(sight: &Sight<'_>, n: usize) -> bool {
-    sight.all_around(n).any(|at| {
-        let mut is_group = false;
-        let ix = sight.all[at].ix;
-        sight.scene.each_value(ix, Group::Meaning, |prop, value| {
-            is_group |= prop == PropId::FocusGroup && matches!(value, Value::Enum(_));
-        });
-        is_group
-    })
+    sight.all_around(n).any(|at| is_group(sight, at))
+}
+
+fn is_group(sight: &Sight<'_>, n: usize) -> bool {
+    let mut is_group = false;
+    let ix = sight.all[n].ix;
+    sight.scene.each_value(ix, Group::Meaning, |prop, value| {
+        is_group |= prop == PropId::FocusGroup && matches!(value, Value::Enum(_));
+    });
+    is_group
 }
 
 /// Whether there is something with the keyboard focus in or around a view, or next to it, that is likely to do the

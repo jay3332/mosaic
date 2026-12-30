@@ -152,7 +152,6 @@ static const struct {
     {"beam", KIND_NUMBERS},
     {"picture", KIND_IMAGE},
     {"follow", KIND_STR},
-    {"wheel_zooms", KIND_ENUM},
     {"in_front", KIND_NUMBERS},
     {"room", KIND_NUMBERS},
     {"playing", KIND_NUMBERS},
@@ -168,7 +167,7 @@ static const struct {
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", "SceneView", "Group", "Mesh", "Lamp", "Pin", "Backdrop", "Figure", "Limb", 0};
 static const char *const tap_names[] = {"selection", "impact", "success", "warning", "error", 0};
 static const char *const spoken_names[] = {"done", "unsupported", "refused", "no_voice", "failed", 0};
-static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", "key_up", "pull", "shortcut", "has_shortcut", "measure", "wheel_zoom", "selection_change", "paste", 0};
+static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", "key_up", "pull", "shortcut", "has_shortcut", "measure", "selection_change", "paste", 0};
 static const char *const align_names[] = {"start", "center", "end", "stretch", "baseline", "top_start", "top", "top_end", "bottom_start", "bottom", "bottom_end", 0};
 static const char *const justify_names[] = {"start", "center", "end", "between", "around", "evenly", 0};
 static const char *const axis_names[] = {"vertical", "horizontal", "both", 0};

@@ -29,6 +29,5 @@ It stands on `local/all-together` (44a420265) and `joined`, which had no conflic
 
 ## Open
 
-- While a dialog is open, its commands can't be reached with their keys, but they can be chosen in the bar of macOS.
 - A window for settings: step 4, on `local/settings-window`.
-- F10 and Alt, which open menu bars on Windows and Linux.
+- The commands behind a dialog in the bar of macOS, and F10 and Alt on Windows and Linux: done on `local/menu-keys`, see [its report](menu-keys.md).

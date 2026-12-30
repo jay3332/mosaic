@@ -324,6 +324,7 @@ impl Packages {
                 cache,
                 offline: true,
                 save_lock: false,
+                files: None,
             },
             names: HashMap::new(),
             library: Package::new(0, Content::Memory { project, uri }),

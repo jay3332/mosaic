@@ -807,7 +807,7 @@ impl Gen {
     }
 
     /// The wheel over a view that perhaps listens to it, in a gesture or by itself, and is disabled now and then. A list around it moves if nobody
-    /// does. Each phase of the gesture has a handler: windows don't let the wheel go by in the others yet.
+    /// does. Handlers have conditions, and a phase of the gesture has none, now and then.
     fn wheeled(&mut self, name: &str) -> Scene {
         let [outer, inner, list, off, sum] = [(); 5].map(|()| self.text_name());
         let [slow, fast, turned] = [(); 3].map(|()| self.text_name());
@@ -817,9 +817,11 @@ impl Gen {
             true => format!("on wheel(w) => print(\"{outer} ${{w.delta.x}} ${{w.delta.y}}\")"),
             false => format!("id: \"{outer}\""),
         };
+        let [own_if, slow_if, fast_if] =
+            [(); 3].map(|()| self.one_of(&["", "", " if w.delta.y > 0px", " if w.delta.x != 0px"]));
         let own = match self.chance(50) {
             true => format!(
-                ", on wheel(w) {{\n        {sum} += w.delta.y\n        print(\"{inner} ${sum}\")\n      }}"
+                ", on wheel(w){own_if} {{\n        {sum} += w.delta.y\n        print(\"{inner} ${sum}\")\n      }}"
             ),
             false => String::new(),
         };
@@ -834,10 +836,16 @@ impl Gen {
         let mut uses = String::new();
         if self.chance(35) {
             uses = format!(", use {turn}(on {turned}(by) => print(\"{turned} $by\"))");
+            let then = match self.chance(75) {
+                true => format!(
+                    "on wheel(w){fast_if} {{\n      {turned}(w.delta.x)\n      {sum} = 0px\n      go {slow}\n    }}"
+                ),
+                false => format!("on pointer_down => go {slow}"),
+            };
             items.push(format!(
-                "gesture {turn} {{\n  event {turned}(by: px)\n  state sum = 0px\n  when {slow} {{\n    on wheel(w) {{\n      sum += w.delta.y\n      \
-                 {turned}(sum)\n      if sum.abs() >= {most}px {{ go {fast} }}\n    }}\n  }}\n  \
-                 when {fast} {{\n    on wheel(w) {{\n      {turned}(w.delta.x)\n      sum = 0px\n      go {slow}\n    }}\n  }}\n}}"
+                "gesture {turn} {{\n  event {turned}(by: px)\n  state {sum} = 0px\n  when {slow} {{\n    on wheel(w){slow_if} {{\n      {sum} += w.delta.y\n      \
+                 {turned}({sum})\n      if {sum}.abs() >= {most}px {{ go {fast} }}\n    }}\n  }}\n  \
+                 when {fast} {{\n    {then}\n  }}\n}}"
             ));
         }
         items.push(format!(

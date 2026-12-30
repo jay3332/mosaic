@@ -1,9 +1,11 @@
-//! `mosaic search`, `mosaic add`, `mosaic remove` and `mosaic update`.
+//! `mosaic search`, `mosaic add`, `mosaic remove` and `mosaic update`, and `mosaic publish-list` for whoever looks after a list.
 
+use std::env;
 use std::path::PathBuf;
 
 use mosaic_tools::dependencies::Dependencies;
 use mosaic_tools::packages::Found;
+use mosaic_tools::publish::publish_list as publish;
 use mosaic_tools::{Exit, Failure};
 
 use crate::arguments::Call;
@@ -25,6 +27,18 @@ pub fn remove(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
 pub fn update(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let newest = call.has("newest");
     output.answer(&dependencies(call)?.update(&names(&call.names()), newest)?)
+}
+
+pub fn publish_list(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    let folders = call.paths();
+    let mosaic = env::current_exe()
+        .map_err(|error| Failure::tool(format!("this program can't be found: {error}")))?;
+    output.answer(&publish(
+        &folders[0],
+        &folders[1],
+        call.has("any-address"),
+        &mosaic,
+    )?)
 }
 
 /// Those of the package that `--in` names, or of the one around the current folder.

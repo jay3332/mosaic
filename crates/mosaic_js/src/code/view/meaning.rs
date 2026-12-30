@@ -59,12 +59,18 @@ impl<'p> Gen<'p> {
         let describes = matches!(host.element.role, Some("img" | "group"))
             && element::has(style, P::ValueText)
             && !element::has(style, P::Hint);
-        if describes {
+        // An entry that opens something opens a menu, also in a bar of menus.
+        let opens = host.element.role == Some("menuitem") && element::has(style, P::Expanded);
+        let fixed = [
+            ("aria-valuetext", "", describes),
+            ("aria-haspopup", "menu", opens),
+        ];
+        for (name, value, _) in fixed.into_iter().filter(|(.., is_set)| *is_set) {
             match &mut html {
-                Some(html) => html.set("aria-valuetext", ""),
+                Some(html) => html.set(name, value),
                 None => {
                     let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                    let args = vec![js::Expr::str("aria-valuetext"), js::Expr::str("")];
+                    let args = vec![js::Expr::str(name), js::Expr::str(value)];
                     let set = js::Expr::method(n, "setAttribute", args);
                     self.once(vec![Stmt::expr(set)]);
                 }
@@ -89,12 +95,9 @@ impl<'p> Gen<'p> {
             }
             self.once(stmts);
         }
-        // `tabindex=-1` leaves a view out for Tab only. One that can't have the focus at all has no such attribute.
-        let needs_focusable = host.element.needs_focusable();
         // Whether it can have the focus, if that changes and it has a `tab_index`, which comes last.
         let mut focusable = None;
         let mut is_left_out = false;
-        let mut can_lose_focus = false;
         for prop in [
             P::Id,
             P::Role,
@@ -136,6 +139,20 @@ impl<'p> Gen<'p> {
             if prop == P::TabIndex && is_left_out {
                 continue;
             }
+            // What isn't a control can't have the focus then, not even by `focus.to`, so it goes to what is inside.
+            let may_go = !host.element.has_own_focus()
+                && (focusable.is_some()
+                    || prop == P::Focusable && matches!(found, Found::Computed { .. }));
+            if may_go {
+                self.uses(runtime::Part::UNFOCUS);
+            }
+            let without = || {
+                if may_go {
+                    js::Expr::Null
+                } else {
+                    js::Expr::int(-1)
+                }
+            };
             if let Some(Found::Computed {
                 mut stmts,
                 value: can,
@@ -154,21 +171,8 @@ impl<'p> Gen<'p> {
                         js::Expr::binary(Binary::Else, value, js::Expr::int(0))
                     }
                 };
-                let value = if needs_focusable {
-                    // As a text, since the number 0 would be no value.
-                    let at = match at {
-                        js::Expr::Num(at) => js::Expr::str(&at.to_string()),
-                        at => js::Expr::binary(Binary::Add, at, js::Expr::str("")),
-                    };
-                    js::Expr::cond(can, at, js::Expr::Null)
-                } else {
-                    js::Expr::cond(can, at, js::Expr::int(-1))
-                };
-                can_lose_focus = needs_focusable;
+                let value = js::Expr::cond(can, at, without());
                 found = Found::Computed { stmts, value, bits };
-            }
-            if prop == P::Focusable && matches!(found, Found::Computed { .. }) {
-                can_lose_focus = needs_focusable;
             }
             let ty = self.type_of(style, layer, prop);
             let is_bool = ty.is_some_and(|ty| matches!(self.types.get(ty), Ty::Bool));
@@ -204,7 +208,6 @@ impl<'p> Gen<'p> {
                 P::Hidden => dom("aria-hidden", "ariaHidden"),
                 P::Inert => dom("inert", "inert"),
                 P::Level => dom("aria-level", "ariaLevel"),
-                _ if can_lose_focus => plain("tabindex"),
                 _ => dom("tabindex", "tabIndex"),
             };
             // ARIA has a role of its own for entries of a menu that can be checked. In others it doesn't allow the attribute.
@@ -242,8 +245,7 @@ impl<'p> Gen<'p> {
                         let value = js::Expr::binary(Binary::Else, value, js::Expr::int(0));
                         words(&["", "polite", "assertive"]).index(value)
                     }
-                    P::Focusable if can_lose_focus => or_null(value, "0"),
-                    P::Focusable => js::Expr::cond(value, js::Expr::int(0), js::Expr::int(-1)),
+                    P::Focusable => js::Expr::cond(value, js::Expr::int(0), without()),
                     _ => value,
                 }
             };
@@ -302,6 +304,16 @@ impl<'p> Gen<'p> {
                     // What the element says before the first change.
                     let first = (is_native && html.is_some()).then_some(js::Expr::Bool(false));
                     self.set_when_new(stmts, value, bits, first, |value| match attribute.dom {
+                        Some(name) if may_go => {
+                            let is_gone =
+                                js::Expr::binary(Binary::Eq, value.clone(), js::Expr::Null);
+                            let remove = js::Expr::method(
+                                n.clone(),
+                                "removeAttribute",
+                                vec![js::Expr::str(attribute.html)],
+                            );
+                            js::Expr::cond(is_gone, remove, js::Expr::assign(n.member(name), value))
+                        }
                         Some(name) if is_entry => {
                             let is_checked = js::Expr::assign(n.clone().member(name), value);
                             let role = js::Expr::cond(
@@ -334,9 +346,6 @@ impl<'p> Gen<'p> {
                 let o = self.owner();
                 self.once(vec![Stmt::expr(js::Expr::assign(n.member("_by"), o))]);
             }
-        }
-        if can_lose_focus {
-            self.uses(runtime::Part::UNFOCUS);
         }
         if host.kind == NodeKind::Icon
             && let Some(html) = &mut html
@@ -449,7 +458,6 @@ impl<'p> Gen<'p> {
             },
             P::Focusable if yes => Some("0".to_owned()),
             // A control isn't a stop then.
-            P::Focusable if element.needs_focusable() => None,
             P::Focusable => element.can_have_focus().then(|| "-1".to_owned()),
             _ => match value {
                 js::Expr::Str(text) if text.as_str().is_empty() => None,

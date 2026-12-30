@@ -27,7 +27,11 @@ struct Hunk {
 
 impl Change {
     pub fn new(sources: &SourceMap, fix: &Fix) -> Self {
-        let mut edits: Vec<&Edit> = fix.edits.iter().collect();
+        let edits = fix.edits.iter().map(|edit| Edit {
+            span: edit.place(sources.file(edit.span.file)),
+            text: edit.text.clone(),
+        });
+        let mut edits: Vec<Edit> = edits.collect();
         edits.sort_by_key(|edit| (edit.span.file, edit.span.start, edit.span.end));
         let mut hunks: Vec<Hunk> = Vec::new();
         let mut rest = &edits[..];
@@ -138,7 +142,7 @@ impl Change {
 }
 
 /// A part of a text with its edits made. They are sorted and don't overlap.
-fn apply(text: &str, part: Range<u32>, edits: &[&Edit]) -> String {
+fn apply(text: &str, part: Range<u32>, edits: &[Edit]) -> String {
     let mut out = String::new();
     let mut at = part.start;
     for edit in edits {
@@ -270,6 +274,15 @@ mod tests {
         assert_eq!(hunks(text, &[(4, 4, "x\n")]), [of(1, "", "x")]);
         // A line that goes.
         assert_eq!(hunks(text, &[(4, 8, "")]), [of(1, "two", "")]);
+        // The spaces in front of it go with it.
+        assert_eq!(
+            hunks("  one\n  two\n}\n", &[(2, 6, "")]),
+            [of(0, "  one", "")]
+        );
+        assert_eq!(
+            hunks("  one\n  two\n}\n", &[(8, 12, "")]),
+            [of(1, "  two", "")]
+        );
         // In any order, and near each other.
         assert_eq!(
             hunks(text, &[(4, 7, "2"), (0, 3, "1")]),

@@ -55,18 +55,19 @@ export const layText = (text, look, font, width, most) => {
   }
   // An empty text is one line high.
   span.firstChild.data = text || '\u200b';
-  const { top, height, right: far } = box.getBoundingClientRect(), all = Math.max(Math.round(height / line) || 0, 1), shown = most > 0 ? Math.min(all, most) : all, edges = [];
+  const { top, height, left: near, right: far } = box.getBoundingClientRect(), all = Math.max(Math.round(height / line) || 0, 1), shown = most > 0 ? Math.min(all, most) : all, edges = [];
   // A line with words of both directions has several rectangles.
   for (const { top: y, bottom, left, right } of span.getClientRects()) {
     const i = Math.floor(((y + bottom) / 2 - top) / line), edge = edges[i] ||= [left, right];
     edge[0] = Math.min(edge[0], left), edge[1] = Math.max(edge[1], right);
   }
-  // Spaces for which a line has no room hang over its end, and don't make it wider.
-  if (edges.some(([, right]) => right > far)) for (const found of text.matchAll(/[ \t]+/g)) {
+  // Spaces for which a line has no room hang over its end, which is on the left in some languages, and don't make it wider.
+  if (edges.some(([left, right]) => left < near || right > far)) for (const found of text.matchAll(/[ \t]+/g)) {
     const { index } = found, { length } = found[0], spaces = document.createRange();
     spaces.setStart(span.firstChild, index), spaces.setEnd(span.firstChild, index + length);
     const { top: y, bottom, left, right } = spaces.getBoundingClientRect(), edge = edges[Math.floor(((y + bottom) / 2 - top) / line)];
     if (edge && right > far) edge[1] = Math.min(edge[1], left);
+    if (edge && left < near) edge[0] = Math.max(edge[0], right);
   }
   let widest = 0;
   if (text) edges.slice(0, shown).forEach(([left, right]) => { widest = Math.max(widest, right - left) });

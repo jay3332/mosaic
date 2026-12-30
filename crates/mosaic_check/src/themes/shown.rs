@@ -417,7 +417,7 @@ impl Visitor for Links<'_, '_> {
         read::walk_expr(self, e);
     }
     fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
-        // A `layout` without `arrange` and a `draw` without `paint` name a function that isn't there.
+        // A layout without `arrange` and a drawing without `paint` have a number of no function.
         if id.index() < self.graph.comps {
             self.found.others.push(id.index());
         }

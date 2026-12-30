@@ -231,6 +231,8 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     like("RefreshControl", "PullToRefresh"),
     like("PullToRefreshBox", "PullToRefresh"),
     like("Refresher", "PullToRefresh"),
+    like("InteractiveViewer", "Zoomable"),
+    like("TransformWrapper", "Zoomable"),
     like("Swiper", "Carousel"),
     like("PageView", "Carousel"),
     like("ColorInput", "ColorField"),

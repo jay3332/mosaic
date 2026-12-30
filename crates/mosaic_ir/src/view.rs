@@ -519,7 +519,7 @@ pub struct CompUse {
     pub comp: crate::CompId,
     /// Type arguments. Empty after `mono`.
     pub type_args: Vec<TyId>,
-    /// Values of properties, including defaults, except those only the parent of a default could compute.
+    /// Values of properties. One that isn't here has its default.
     pub props: Vec<(CellId, Code)>,
     /// Handlers of its events.
     pub handlers: Vec<Handler>,

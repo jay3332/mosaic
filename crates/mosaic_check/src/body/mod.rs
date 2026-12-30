@@ -116,7 +116,9 @@ pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::{Default as DefaultValue, is_literal};
 pub(crate) use spec::is_fact;
-pub(crate) use view::{ALL_COLUMNS, AllSized, Found, Handling, Shows, Styling, TEXT_PART, is_part};
+pub(crate) use view::{
+    ALL_COLUMNS, AllSized, Found, Handling, Shows, Styling, TEXT_PART, goes_on, is_part,
+};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;

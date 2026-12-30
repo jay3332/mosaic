@@ -32,7 +32,7 @@ pub(super) struct Facts {
     pub is_layer: bool,
     /// People can get to it with a key.
     pub takes_focus: bool,
-    /// It can have the focus whatever its `focusable` says.
+    /// It can have the focus without `focusable` too.
     is_control: bool,
     pub has_exit: bool,
     takes_text: bool,
@@ -202,7 +202,6 @@ impl Facts {
         });
         let takes_text = node.kind == NodeKind::TextInput;
         let is_focusable = is_set(PropId::Focusable);
-        let is_control = takes_text || has_href || events.contains(EventId::Click);
         Self {
             kind: node.kind,
             role: role.filter(|role| *role != Role::None && !role_changes),
@@ -222,8 +221,8 @@ impl Facts {
             is_multiline: is_set(PropId::Multiline),
             is_grip: is_set(PropId::Grip),
             is_layer: node.kind == NodeKind::Layer && !is_set(PropId::HoverOnly),
-            takes_focus: is_focusable || is_control,
-            is_control,
+            takes_focus: takes_text || is_focusable || has_href || events.contains(EventId::Click),
+            is_control: takes_text || has_href || events.contains(EventId::Click),
             has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
             takes_text,
             can_be_empty: node.kind == NodeKind::Text && can_be_empty(program, node, layer, style),
@@ -262,7 +261,7 @@ pub(in crate::code) struct Element {
     pub is_stop: bool,
     /// Something in the program lets it have the focus. Others don't get it, whatever their `tab_index` says.
     takes_focus: bool,
-    /// It can have the focus whatever its `focusable` says. What scrolls counts too, because it has a rule of its own.
+    /// It can have the focus without `focusable` too, so `false` only leaves it out for Tab.
     is_control: bool,
     /// The program sets the role.
     pub sets_role: bool,
@@ -331,9 +330,9 @@ impl Element {
         self.takes_focus || self.is_stop || matches!(self.tag, "a" | "button")
     }
 
-    /// Whether it can't have the focus without `focusable`, not even from the program or by a press.
-    pub fn needs_focusable(&self) -> bool {
-        !self.is_control && self.picks == 0
+    /// Whether it still can when `focusable` is `false`.
+    pub fn has_own_focus(&self) -> bool {
+        self.is_control || self.picks > 0 || matches!(self.tag, "a" | "button")
     }
 
     pub(super) fn new(facts: &Facts, inside: &Inside) -> Self {
@@ -344,7 +343,7 @@ impl Element {
             plain: "div",
             is_pressed: facts.is_pressed(),
             takes_focus: facts.takes_focus,
-            is_control: facts.is_control || facts.kind == NodeKind::Scroll,
+            is_control: facts.is_control,
             can_be_empty: facts.can_be_empty,
             is_multiline: facts.is_multiline,
             sets_role: facts.role_changes,

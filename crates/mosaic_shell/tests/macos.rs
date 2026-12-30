@@ -965,6 +965,20 @@ fn the_menu_for_editing_does_what_its_keys_do() {
     probe.wait_for(&["Key(", "pressed: true", "base: \"c\""]);
     let again = ["Key(", "pressed: true", "base: \"c\""];
     assert_eq!(probe.wait(&again, Duration::from_millis(400)), None);
+    // Behind a dialog they are grey, and those of the system stay.
+    let is_on = |item: &str, menu: &str| {
+        let bar = format!("menu bar 1 of (first process whose unix id is {pid})");
+        mac::script(&format!(
+            r#"tell application "System Events" to get enabled of menu item "{item}" of menu "{menu}" of menu bar item "{menu}" of {bar}"#
+        ))
+        .trim()
+            == "true"
+    };
+    assert!(is_on("New note", "File") && is_on("Sort", "Notes"));
+    probe.tell("menus behind");
+    until("they are grey", || !is_on("New note", "File"));
+    assert!(!is_on("Sort", "Notes"));
+    assert!(is_on("Select All", "Edit"));
 }
 
 #[test]

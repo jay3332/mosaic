@@ -59,7 +59,7 @@ export component EventTable {
     let others: List<TableColumn<Event>> = [
       TableColumn(
         title: texts.column_status,
-        width: font.pill.size * 26 / 3,
+        width: font.pill.size * 10,
         text: e => texts.status_name(e.beat.status),
         view: e => StatusPill(e.beat.status),
       ),

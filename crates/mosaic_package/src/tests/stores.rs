@@ -107,6 +107,7 @@ impl Folder {
         Store {
             cache: self.at("cache"),
             offline: false,
+            files: None,
         }
     }
 
@@ -736,6 +737,7 @@ fn child_that_fetches() {
     let store = Store {
         cache: cache.into(),
         offline: false,
+        files: None,
     };
     let url = url.into_string().unwrap();
     println!("begins");

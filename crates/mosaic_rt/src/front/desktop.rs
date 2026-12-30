@@ -9,10 +9,12 @@ use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
     App, Content, Damage, Dialog, DialogKind, Event, Form, Metrics, Notice, NotificationEvent,
-    Offer, Options, PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
+    Offer, Options, PixelFormat, Pointer, PointerPhase, PxRect, RequestId, Shell, Shift, Target,
+    WindowId, WindowOptions,
 };
 
 use super::keys;
+use super::swipe::{Swipe, Way};
 use super::title::Title;
 use crate::abi::{self, c_text};
 use crate::ops::{self, Answer, Arrival, NotAwake, Scheduled, Sharing, Ticket, arrive, finish};
@@ -77,6 +79,8 @@ struct View {
     next: Option<f64>,
     /// The text of the field that has the focus, as input methods were told.
     field: String,
+    /// The finger that may go back.
+    swipe: Swipe,
     #[cfg(feature = "accessibility")]
     name: Named,
 }
@@ -205,9 +209,9 @@ struct Program {
     filling: Vec<Filling>,
     /// The screen stays on.
     is_awake: bool,
-    /// The menus in the bar of the system.
+    /// The menus in the bar of the system, and whether something is in front of what they belong to.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    menus: String,
+    menus: (String, bool),
     /// Messages for later that the system doesn't show by itself.
     plans: Plans<RequestId>,
     /// Those that somebody can click or answer.
@@ -326,6 +330,7 @@ impl Program {
             was_painted: false,
             next: None,
             field: String::new(),
+            swipe: Swipe::default(),
             #[cfg(feature = "accessibility")]
             name,
         };
@@ -519,11 +524,19 @@ impl Program {
                     .map(|(.., menus)| menus.clone()),
             )
         });
-        let Some(menus) = menus.map(Option::unwrap_or_default) else {
+        let Some(menus) = menus else {
             return;
         };
+        let menus = menus.map(|menus| {
+            let behind = with(|rt| {
+                let found = rt.at(menus.view);
+                found.is_some_and(|(scene, view)| !scene.hears_keys_at(view))
+            });
+            (menus.text, behind)
+        });
+        let menus = menus.unwrap_or_default();
         if self.menus != menus {
-            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus));
+            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus.0, menus.1));
             self.menus = menus;
         }
     }
@@ -912,6 +925,27 @@ impl Program {
         cx.close_window(window);
     }
 
+    /// Shows the page before. False if there is none.
+    fn step_back(&mut self, cx: &mut Shell, window: WindowId, place: usize) -> bool {
+        let is_somewhere = turns::step_back(place, false);
+        cx.request_frame(window);
+        is_somewhere
+    }
+
+    /// What becomes of a finger that may have come in from the edge. A view in another program leaves that to the program.
+    fn swiped(&mut self, cx: &Shell, window: WindowId, place: usize, pointer: &Pointer) -> Way {
+        #[cfg(feature = "embed")]
+        if self.is_library {
+            return Way::Through;
+        }
+        let width = cx.metrics(window).size.width;
+        let Some(view) = self.views.iter_mut().find(|view| view.window == window) else {
+            return Way::Through;
+        };
+        let may = || turns::step_back(place, true);
+        view.swipe.follow(pointer, width, turns::is_rtl(), may)
+    }
+
     fn input(&mut self, cx: &mut Shell, window: WindowId, place: usize, input: Input) -> bool {
         let used = turns::input(place, input);
         cx.request_frame(window);
@@ -1048,9 +1082,30 @@ impl App for Program {
                     return;
                 }
             }
-            Event::Pointer(pointer) => {
-                if let Some(input) = keys::pointer(&pointer) {
-                    self.input(cx, window, place, input);
+            Event::Pointer(mut pointer) => {
+                let way = match cfg!(target_os = "ios") {
+                    true => self.swiped(cx, window, place, &pointer),
+                    false => Way::Through,
+                };
+                if way == Way::Taken {
+                    pointer.phase = PointerPhase::Cancel;
+                }
+                match way {
+                    Way::Through | Way::Taken => {
+                        if let Some(input) = keys::pointer(&pointer) {
+                            self.input(cx, window, place, input);
+                        }
+                    }
+                    Way::Back => {
+                        // As with the button of a phone: first that closes what is open.
+                        let time = pointer.time;
+                        let key = keys::escape();
+                        let is_done = self.input(cx, window, place, Input::Key { time, key });
+                        if !is_done {
+                            self.step_back(cx, window, place);
+                        }
+                    }
+                    Way::Kept => {}
                 }
             }
             Event::Wheel(wheel) => {
@@ -1066,6 +1121,7 @@ impl App for Program {
                         && key.pressed
                         && key.named == mosaic_shell::NamedKey::Back
                         && cfg!(target_os = "android")
+                        && !self.step_back(cx, window, place)
                     {
                         self.ask_to_close(cx, window, false);
                         if !self.is_open {
@@ -1217,7 +1273,7 @@ impl App for Program {
             Notice::Menu(number) => {
                 let ticket = with(|rt| {
                     let mut all = rt.ops.menus.iter();
-                    let at = all.position(|(.., menus)| *menus == self.menus)?;
+                    let at = all.position(|(.., menus)| menus.text == self.menus.0)?;
                     Some(rt.ops.menus.remove(at).0)
                 });
                 if let Some(ticket) = ticket {
@@ -1372,7 +1428,7 @@ fn run_with(
         filling: Vec::new(),
         is_awake: false,
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        menus: String::new(),
+        menus: Default::default(),
         plans: Plans::new(),
         messages: Open::new(),
         once: super::var("MOSAIC_ONCE").is_some(),
