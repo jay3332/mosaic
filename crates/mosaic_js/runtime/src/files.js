@@ -56,12 +56,12 @@ export const oneAtATime = f => navigator.locks.request('new files', f);
 export function* appendFile(path, data) {
   // As in `writeFile`.
   share(data);
-  return yield* withFile(path, true, (folder, name) => oneAtATime(async () => {
+  return yield* withFile(path, true, async (folder, name) => {
     const handle = await folder.getFileHandle(name, { create: true }), { size } = await handle.getFile(), file = await handle.createWritable({ keepExistingData: true });
     await file.write({ type: 'write', position: size, data });
     await file.close();
     wroteFile(path, await handle.getFile());
-  }));
+  }, true);
 }
 export const copyInto = async (from, folder, name) => {
   if (from.kind === 'file') {

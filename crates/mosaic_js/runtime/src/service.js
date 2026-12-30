@@ -195,9 +195,9 @@ export const inFolder = async (path, create, f) => {
   for (const step of steps) folder = await folder.getDirectoryHandle(step, { create });
   return f(folder, name);
 };
-/** The same, and gives a `Result`. */
-export function* withFile(path, create, f) {
-  const result = yield* settled(inFolder(path, create, f));
+/** The same, and gives a `Result`. What is `alone` is done one after the other, in the order in which it was asked for, also by several pages. */
+export function* withFile(path, create, f, alone) {
+  const go = () => inFolder(path, create, f), result = yield* settled(alone ? navigator.locks.request('new files', go) : go());
   if (result._tag) result._0 = fileError(result._0);
   return result;
 }
@@ -235,12 +235,12 @@ export function* writeFile(path, data, overwrite) {
     });
   });
 }
-export const removeFile = path => withFile(path, false, (folder, name) => navigator.locks.request('new files', async () => {
+export const removeFile = path => withFile(path, false, async (folder, name) => {
   // Not a whole folder: that could be one that the person has chosen. What is still written to this file comes first.
   await folder.getFileHandle(name);
   await folder.removeEntry(name);
   wroteFile(path);
-}));
+}, true);
 /** Hands a file to the user, who gets it in the folder for downloads or is asked where to put it. The page isn't told. */
 export const saveFile = (name, data, type = 'application/octet-stream') => {
   const link = document.createElement('a');
