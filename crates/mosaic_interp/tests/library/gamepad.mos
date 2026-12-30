@@ -2,7 +2,7 @@
 
 import std.gamepad.{Pad, PadButton, PadPress, gamepad}
 import std.test.{Rumble, TestClock, TestGamepad}
-import std.ui.{Button}
+import std.ui.{Button, TextField}
 
 /// Shows who is there and what is pressed.
 component Lobby {
@@ -211,4 +211,37 @@ test "every kind has its signs" {
   expect signs(.east) == "B ○ A B"
   expect signs(.menu) == "Menu Options + Menu"
   expect signs(.up) == "↑ ↑ ↑ ↑"
+}
+
+component Page {
+  consume gamepad
+  state name = "Kim"
+  mount { await gamepad.as_keys() }
+  Scroll(height: 200px) {
+    Column {
+      TextField("Name", value: name, on change(v) => name = v)
+      for food in ["Bread", "Rice"] {
+        Column(height: 150px) { Button(food, on click {}) }
+      }
+      Box(height: 300px)
+    }
+  }
+}
+
+test "an arrow leaves a field, and scrolls only if nothing is there" {
+  let clock = TestClock()
+  let pad = TestGamepad(sleep: clock.sleep)
+  let view = render Page() with { gamepad: pad, clock }
+  pad.press(.down)
+  expect view.find(.text_field, "Name").focused
+  pad.press(.down)
+  expect view.find(.button, "Bread").focused
+  pad.press(.down)
+  expect view.find(.button, "Rice").focused
+  clock.advance(1s)
+  let before = view.find(.button, "Rice").bounds.y
+  pad.press(.down)
+  clock.advance(1s)
+  expect view.find(.button, "Rice").focused
+  expect view.find(.button, "Rice").bounds.y < before
 }

@@ -1,7 +1,7 @@
 # Gamepads
 
 Status: working
-Updated: 2026-12-30 04:07 UTC
+Updated: 2026-12-30 05:49 UTC
 Paths: `docs/design/gamepad.md`, `std/core/gamepad.mos`, `crates/mosaic_gamepad`, and the places of a service in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_shell` and `mosaic_tools`
 
 The plan is [the design](../../design/gamepad.md). `MOS_INTERFACE` is 53 here.
@@ -18,9 +18,9 @@ The plan is [the design](../../design/gamepad.md). `MOS_INTERFACE` is 53 here.
 
 ## How it was tested
 
-- `crates/mosaic_interp/tests/library/gamepad.mos` has ten tests with `TestGamepad`, which run in the interpreter, in pages and in native programs.
+- `crates/mosaic_interp/tests/library/gamepad.mos` has eleven tests with `TestGamepad`, which run in the interpreter, in pages and in native programs. Ten have passed in the interpreter. The one for text fields and scrolling is new and fails with the scene from before, as it should; with the new one it hasn't run yet.
 - `gamepad.page.js` plays `navigator.getGamepads` in a browser. `crates/mosaic_gamepad/src/tests.rs` plays the events of Linux and Android, the tables for Windows, and who gets which news.
-- The tests of the package `game` pass with a stand-in for the service.
+- The tests of the package `game` and of its four examples pass with the service itself.
 
 **Not confirmed: nobody has tried this with a real gamepad, on any system.** Above all:
 - Windows: gamepads of Sony and Nintendo, which come through a table with SDL's numbers, and a Switch Pro over a cable.
@@ -31,29 +31,9 @@ The plan is [the design](../../design/gamepad.md). `MOS_INTERFACE` is 53 here.
 
 ## Questions
 
-None.
+- **Up and down don't lead past a `Slider`, a `NumberField` or a `Select`**, because these use both keys: a slider goes to its end and keeps the focus. Shall the shoulder buttons be Tab and Shift+Tab in `as_keys`, so that one gets out of everything?
+- `mosaic try --with gamepad=TestGamepad` shows a program with a gamepad, but no action presses it. Shall there be one, such as `pad south`?
 
 ## For others
 
-- **Scene (input):** an arrow key scrolls before anything else gets it. For a gamepad and for a remote control, an arrow that no handler, group or slider uses should go to the nearest view in that direction, and scroll only if there is none. On a keyboard it should go on scrolling, so the scene has to know where the key comes from. `Scene::press_for_pad` in `mosaic_scene/src/input/by_place.rs` is what a gamepad calls, and has the rule for the nearest view, but the key has scrolled before it gets there. Pages have the right order already. This test shows what happens now: the page scrolls by 40, and *Bread* keeps the focus. `press` stands for the key of a gamepad here:
-
-```mosaic
-component Page {
-  state chosen = ""
-  Scroll(height: 200px) {
-    Column {
-      Text("Chosen: $chosen")
-      for name in ["Bread", "Rice", "Beans"] {
-        Column(height: 150px) { Button(name, on click => chosen = name) }
-      }
-    }
-  }
-}
-
-test "an arrow goes to the next view before it scrolls" {
-  let view = render Page()
-  view.find(.button, "Bread").focus()
-  view.press(.down)
-  expect view.find(.button, "Rice").focused
-}
-```
+Nothing.

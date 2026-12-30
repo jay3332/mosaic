@@ -64,7 +64,7 @@ component Shop {
 | `south` | Enter |
 | `east` | Escape, and if nobody uses that, `router.back()` |
 
-They come as keys, to what has the focus. So lists, menus, sliders, dialogs and every `on key` work with a gamepad without knowing it. An arrow that nobody uses goes to the nearest view in that direction that Tab can go to, and if nothing has the focus, to the first.
+They come as keys, to what has the focus. So lists, menus, sliders, dialogs and every `on key` work with a gamepad without knowing it. An arrow that nobody uses goes to the nearest view in that direction that Tab can go to, and if nothing has the focus, to the first. It leaves a text field too, and it scrolls only if no view is there.
 
 **A program asks for it, it doesn't come with `gamepad`.** Those who use `gamepad` are mostly games, and there it would do harm: `south` jumps, and would also press the button *Pause* that has the focus. It is **a function and no setting of the `app`**, because a game wants it in its menu and not while it is played. So the menu calls it, and it ends with the menu. An ordinary program calls it in the component that its window shows. If several components call it, a press is still only one key.
 
@@ -114,7 +114,7 @@ The library has all rules. Below it is a small private service: *what happens ne
 | 4. Android | medium |
 | 5. `held` of a `Game` and `held_on` in the package `game`, guide and skill | small |
 
-**In the package `game`**, a `Game` doesn't use the service, because then every game would have its code. It has a property `held`, which it asks for what else is held, and the module `game.pads` has `held_on(gamepad.read(), [.jump: [.south]])` for it.
+**In the package `game`**, a `Game` doesn't use the service, because then every game would have its code. It has a property `held`, which it asks for what else is held, and the module `game.pads` has `held_on(gamepad.read(), [.jump: [.south]])` for it. The property is `async`, because reading a gamepad is an effect, as `clock.now()` is, and no other function that gives a value may have one.
 
 `MOS_INTERFACE` becomes 53. There is no new event of a view, no new setting and no new property.
 

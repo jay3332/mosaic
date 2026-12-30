@@ -256,7 +256,7 @@ component Padded {
   Column {
     Game(
       world: bind world,
-      held: () =>
+      held: async () =>
         held_on(gamepad.read(), [.left: [.left], .right: [.right], .jump: [.south, .right_trigger]]),
     )
     Text("x ${world.x}, ${world.jumps} jumps")

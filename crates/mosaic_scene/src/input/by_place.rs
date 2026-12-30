@@ -1,4 +1,5 @@
-//! Keys that a gamepad stands for. They do what those of a keyboard do, and an arrow that nothing uses goes to the nearest view on that side.
+//! Keys that a gamepad stands for. They do what those of a keyboard do, but an arrow that nothing uses goes to the nearest view on that side, and scrolls
+//! if there is none.
 
 use crate::{Host, Input, Key, NamedKey, NodeId, Point, Scene, Size};
 
@@ -46,7 +47,8 @@ fn distance(from: (Point, Size), to: (Point, Size), arrow: NamedKey) -> Option<f
 }
 
 impl Scene {
-    /// Presses a key for a gamepad and lets it go. True if a handler or something in the scene has used it, or if the focus went somewhere else.
+    /// Presses a key for a gamepad and lets it go. True if a handler or something in the scene has used it, if the focus went somewhere else, or if it
+    /// scrolls.
     pub fn press_for_pad(
         &mut self,
         time: f64,
@@ -63,11 +65,17 @@ impl Scene {
             time,
             key: key.clone(),
         };
+        self.input.for_pad = true;
         let is_used = self.input(input, host);
+        self.input.for_pad = false;
         if self.holds_keys() {
-            self.input(Input::KeyUp { time, key }, host);
+            let up = Input::KeyUp {
+                time,
+                key: key.clone(),
+            };
+            self.input(up, host);
         }
-        is_used || self.go_to_the_next(named)
+        is_used || self.go_to_the_next(named) || self.scroll_by_key(&key)
     }
 
     /// Gives the focus to the nearest view that Tab can go to on the side of an arrow, and to the first one if nothing has it.
