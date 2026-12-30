@@ -24,6 +24,20 @@ impl Body<'_> {
                     return;
                 }
             }
+            if let Some(value) = self.cx.fields.get(self.cx.program, a.ty, i as u32)
+                && let Some(value) = to_expr(self.cx.program, value, e.ty, e.span)
+            {
+                // What the struct comes from may still stop the program.
+                let mut before = Vec::new();
+                if !self.droppable(a) {
+                    before.push(Stmt {
+                        span: a.span,
+                        kind: StmtKind::Expr(take(a)),
+                    });
+                }
+                *e = block(before, Some(value), e.ty, e.span);
+                return;
+            }
         }
         if !self.fold(e) {
             self.hoist(e);
@@ -87,6 +101,11 @@ impl Body<'_> {
                 ExprKind::Variant(0, parts) if parts.len() == 1 => *e = parts.remove(0),
                 _ => {}
             },
+            ExprKind::Binary(op @ (BinaryOp::Gt | BinaryOp::Ge), a, b)
+                if self.has_fewer(a, b, *op) && self.cx.droppable(a) =>
+            {
+                *e = boolean(false, e.span);
+            }
             ExprKind::Binary(op, a, b) => {
                 let types = &self.cx.program.types;
                 let int = matches!(types.get(a.ty), Ty::Int(_));
@@ -127,6 +146,26 @@ impl Body<'_> {
             }
             _ => {}
         }
+    }
+
+    /// Whether `rows.count > 200`, or the same with `>=`, never holds, because the list can't have as many.
+    fn has_fewer(&self, count: &Expr, than: &Expr, op: BinaryOp) -> bool {
+        let program = self.cx.program;
+        let ExprKind::Call(func, _, values) = &count.kind else {
+            return false;
+        };
+        let crate::FuncBody::Intrinsic(name) = &program.funcs[*func].body else {
+            return false;
+        };
+        let (ExprKind::Const(crate::Const::Int(than)), [list]) = (&than.kind, &values[..]) else {
+            return false;
+        };
+        if !name.as_str().eq_ignore_ascii_case("list.count") {
+            return false;
+        }
+        let most = (self.cx.counts).most(program, self.cx.globals, self.cx.comp, list);
+        let most = most.and_then(|most| i128::try_from(most).ok());
+        most.is_some_and(|most| most < *than || most == *than && op == BinaryOp::Gt)
     }
 
     fn is_dim(&self, ty: TyId) -> bool {

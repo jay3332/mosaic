@@ -22,7 +22,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `src/small/` | Makes release scripts smaller, see below |
 | `src/css/` | Styles and the style sheet |
 | `src/first/` | Runs the script to get the first screen as HTML, see below |
-| `src/site/` | The pages of an app (`pages`), what is in their heads (`head`), `404.html`, `sitemap.xml` and `robots.txt` (`files`), links that lead nowhere (`links`) |
+| `src/site/` | The pages of an app (`pages`), what is in their heads (`head`), `404.html`, `sitemap.xml` and `robots.txt` (`files`), links that lead nowhere (`links`), what browsers open with an installed page (`launch`) |
 | `src/parts.rs` | Exported components as elements for pages of others (`Entry::Parts`): their names, what can't cross, `index.d.ts`. `src/code/view/guest.rs` generates them, and has the list of what they can't have yet |
 | `src/explain.rs` | `explain`: what each use of the runtime adds to a script. It leaves the parts and functions of one out and looks how much smaller the script is |
 | `runtime/` | The runtime itself, with its own tests and hand-written examples |
@@ -153,6 +153,7 @@ So nothing is written down twice, and there can be no node that the script doesn
 | `library.rs`, `text.rs`, `regex.rs` | What JavaScript has for lists, maps, numbers, texts and regular expressions |
 | `dom.rs`, `html.rs`, `page.rs` | Nodes, reading and writing them, and what programs see of the browser |
 | `visitor.rs` | What depends on the visitor |
+| `stops.rs` | Lets the keyboard get to what scrolls sideways, on pages without a script |
 
 Not there yet:
 

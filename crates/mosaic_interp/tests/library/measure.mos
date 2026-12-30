@@ -37,7 +37,9 @@ test "as large as a text" {
         let size = look.measure(text, width: width, max_lines: most)
         expect size.height == bounds.height && size.height == look.line * size.lines
         // A text takes the whole width once it needs more than one line because of it.
-        expect size.width == bounds.width || (bounds.width == width && size.width <= width)
+        // Browsers round widths to 64ths of a pixel, those of a view and of its parts each by themselves.
+        let is_same = (size.width - bounds.width).abs() <= 0.04px
+        expect is_same || (bounds.width == width && size.width <= width)
       }
     }
   }

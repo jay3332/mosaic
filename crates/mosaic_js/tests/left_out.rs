@@ -408,6 +408,21 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
         "component Main { Scroll { Text(\"a\", height: 2000px) } }",
     ),
     (
+        "something that scrolls sideways",
+        false,
+        "component Main { Scroll(axis: .horizontal) { Text(\"a\", width: 2000px) } }",
+    ),
+    (
+        "a table of texts",
+        false,
+        "component Main { Table(label: \"Prices\", rows: [1, 2, 3], key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n €\")]) }",
+    ),
+    (
+        "a table that sorts",
+        true,
+        "component Main { Table(label: \"Prices\", rows: [1, 2, 3], key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n €\", order: (a, b) => a.compare(b))]) }",
+    ),
+    (
         "all that can lead somewhere",
         false,
         "component Main { Column {
@@ -514,6 +529,78 @@ const SITES: &[(&str, bool, &str, &str)] = &[
         "route \"/x\" => Here()",
     ),
 ];
+
+/// Two views that scroll sideways with the same state, more that the program does with it, and whether the script has to know their places.
+const IN_STEP: &[(&str, bool, &str)] = &[
+    ("nothing else", false, ""),
+    ("somebody reads it", true, "Text(\"${side.offset.x}\")"),
+    (
+        "somebody sets it",
+        true,
+        "Text(\"end\", role: .button, on click => side = .end)",
+    ),
+];
+
+#[test]
+fn what_scrolls_together_needs_no_place() {
+    for (name, needs, more) in IN_STEP {
+        let one =
+            "Scroll(axis: .horizontal, position: bind side) { Box(width: 2000px, height: 9px) }";
+        let source = format!(
+            "component Main {{ state side: ScrollPosition = .start\n Column {{\n {one}\n {one}\n {more}\n }} }}\n{APP}\n"
+        );
+        let output = build_with(&source, &Options::release(Entry::App));
+        let script = output.text("app.js").expect("a script");
+        // Only what tells a program of places and sizes looks at this.
+        assert_eq!(
+            script.contains("getClientRects"),
+            *needs,
+            "{name}: {script}"
+        );
+    }
+}
+
+/// Only a page with something that goes sideways lets Tab get to it.
+#[test]
+fn a_stop_for_what_goes_sideways() {
+    for (view, needs) in [
+        (
+            "Scroll(axis: .horizontal) { Text(\"a\", width: 2000px) }",
+            true,
+        ),
+        ("Scroll(height: 9px) { Text(\"a\", height: 2000px) }", false),
+        ("Text(\"a\")", false),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Text(\"$n\", role: .button, on click => n += 1)\n {view}\n }} }}"
+        );
+        assert_eq!(has(&build(&source), "stopSideways"), needs, "{view}");
+    }
+}
+
+/// What a `Table` has only for some of its uses, by words that no minifier changes.
+#[test]
+fn a_table_has_what_it_is_used_for() {
+    let build = |rows: &str, more: &str| {
+        let source = format!(
+            "component Main {{ state count = 3\n Column {{\n Text(\"more\", role: .button, on click => count += 1)\n Table(label: \"Prices\", \
+             rows: {rows}, key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n €\")]{more}) }} }}\n{APP}\n"
+        );
+        let output = build_with(&source, &Options::release(Entry::App));
+        output.text("app.js").expect("a script").to_owned()
+    };
+    let any = build("(0..<count).map(n => n)", "");
+    let few = build("(0..<count).map(n => n)", ", lazy: false");
+    let known = build("(0..<count).map(n => n).take(50)", "");
+    // Only a lazy list asks for the space that isn't filled.
+    let is_lazy = |script: &str| script.contains("paddingBottom");
+    assert_eq!(
+        [&any, &few, &known].map(|script| is_lazy(script)),
+        [true, false, false]
+    );
+    assert!(few.len() + 3000 < any.len(), "{} {}", few.len(), any.len());
+    assert!(!any.contains("makes all of its"), "{any}");
+}
 
 #[test]
 fn pages_without_a_script() {
@@ -704,4 +791,94 @@ fn views_that_every_use_gives_leave_no_styles_behind() {
         "Button(on click => count += 1) { \"$count\" }"
     ));
     assert!(cares_for_empty_texts("Button(command: add)"));
+}
+
+/// Programs that show Markdown, and whether they color code. `POSTS` is a list with a text.
+const COLORED: &[(&str, bool, &str)] = &[
+    (
+        "one text",
+        false,
+        "component Main { Markdown(\"Use `a` for\\n\\n- b\\n\\n```\\nc\\n```\") }",
+    ),
+    (
+        "one text with a language",
+        true,
+        "component Main { Markdown(\"a\\n\\n> ~~~ js\\n> b\\n> ~~~\") }",
+    ),
+    (
+        "one of several",
+        false,
+        "const posts = [Post(\"a\", text: \"*b*\"), Post(\"c\", text: \"`d`\")]
+component Main { state at = 0
+  Column { Button(\"Next\", on click => at += 1); if let post = posts.get(at) { Page(post) } } }",
+    ),
+    (
+        "one of several, and one has a language",
+        true,
+        "const posts = [Post(\"a\", text: \"*b*\"), Post(\"c\", text: \"```js\\nd\\n```\")]
+component Main { state at = 0
+  Column { Button(\"Next\", on click => at += 1); if let post = posts.get(at) { Page(post) } } }",
+    ),
+    (
+        "either of two",
+        false,
+        "component Main { state is_long = false
+  Column { Button(\"More\", on click => is_long = true); Markdown(if is_long { \"a **b**\" } else { \"a\" }) } }",
+    ),
+    (
+        "what somebody types",
+        true,
+        "component Main { state text = \"a\"
+  Column { TextArea(\"Text\", value: bind text); Markdown(text) } }",
+    ),
+    (
+        "a field that changes",
+        true,
+        "component Main { state post = Post(\"a\", text: \"b\")
+  Column { TextArea(\"Text\", value: bind post.text); Page(post) } }",
+    ),
+    (
+        "a text that is put together",
+        true,
+        "component Main { state name = \"js\"
+  Column { Button(\"b\", on click => name = \"c\"); Markdown(\"```$name\\na\\n```\") } }",
+    ),
+    (
+        "out of JSON",
+        true,
+        "component Main { state found: Post? = none; state count = 0
+  Column {
+    Button(\"Read\", on click => { count += 1; found = json.decode<Post>(\"{\\\"name\\\": \\\"$count\\\"}\").value })
+    Page(found ?? Post(\"a\", text: \"b\"))
+  } }",
+    ),
+    (
+        "code of its own beside it",
+        true,
+        "component Main { Column { Markdown(\"a\"); Code(\"let a = 1\", language: \"swift\") } }",
+    ),
+];
+
+#[test]
+fn colors_of_code() {
+    let mut wrong = Vec::new();
+    for (name, is_colored, program) in COLORED {
+        let source = format!(
+            "import std.json
+import std.markdown.{{Markdown}}
+import std.ui.{{Button, Code, TextArea}}
+
+struct Post {{ name: string; text: string }}
+component Page {{ property post: Post
+  Markdown(post.text) }}
+{program}"
+        );
+        let output = build(&source);
+        let script = output.text("app.js").expect("a script");
+        // Only the coloring knows the names of languages.
+        if script.contains("kotlin") != *is_colored {
+            wrong.push(*name);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

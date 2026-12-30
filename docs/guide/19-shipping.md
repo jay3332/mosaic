@@ -46,6 +46,8 @@ The first build for a system compiles that part, which takes one to two minutes,
 
 A page whose `app` has an `icon` can also be installed: on phones from the browser's menu, on computers from its address bar. It then has its own window and stands among the other apps. The icon has to be an SVG, or a square PNG at least 192 pixels wide.
 
+An installed page also opens what the `app` names in `schemes` and `file_types`, as [chapter 12](12-screens.md#opened-from-outside) shows, without a line more. Chrome and Edge do this on computers, and ask the person first. Others don't yet, so have another way too, such as a button that opens a file. `mosaic build` tells you if a scheme has another name in browsers, or none.
+
 If something is missing on your computer for a system, you read what it is and how to get it. `mosaic doctor` says it for all of them at once.
 
 ## The same everywhere?
@@ -64,7 +66,7 @@ If you must know on what you are running, `system.platform()` says so. You need 
 
 ## In a terminal
 
-Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors and lines stay, shadows go away. A terminal also has a theme of its own, `terminal_theme`: see [chapter 8](08-look.md#your-own-theme). If your program can be used with the keyboard alone, it is ready for this.
+Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors and lines stay, shadows go away. A terminal also has a theme of its own, `terminal_theme`: see [chapter 8](08-look.md#your-own-theme). If your program can be used with the keyboard alone, it is ready for this. `mosaic render --terminal` and `mosaic tree --terminal` show it as it is there. A program with `targets { terminal }`, or one for the command line, is always shown like that.
 
 ## On a small device
 
@@ -88,7 +90,7 @@ A device can do less than a computer. Pictures, `blur`, `rotate`, a `draw`, `htt
 
 ### Pages with little JavaScript
 
-A page has a script only if something can happen on it. Texts, pictures, colors, rows and links need none: a browser can do all that alone. So a page that only shows something is HTML and CSS, and so is a site of several places in which nothing but links leads from one to the next. What scrolls inside of a page still needs one: browsers let keys scroll a `Scroll` only after a press in it.
+A page has a script only if something can happen on it. Texts, pictures, colors, rows and links need none: a browser can do all that alone. So a page that only shows something is HTML and CSS, and so is a site of several places in which nothing but links leads from one to the next. What scrolls up and down inside of a page still needs one: browsers let keys scroll a `Scroll` only after a press in it. One that goes sideways, as around a wide table, needs none: Tab gets to it, and the arrow keys move it. Give it a `label`, so that a screen reader can say what it is. A `Table` passes its own on.
 
 If you want it to stay that way, say so:
 
@@ -110,7 +112,7 @@ What is largest in it
   src/main.mos                     215 B
 ```
 
-With a size such as `--max-script 12.5kB`, a script may be there, but not a larger one. `max_script = "12.5 kB"` in `mosaic.toml` does the same for every build, so you notice the day on which a script grows. `--explain-size` says what the script consists of, and what in your program or in the library asks for each part. `work.js`, which programs with `in_background` have, doesn't count: a page loads it only when the first such work begins.
+With a size such as `--max-script 12.5kB`, a script may be there, but not a larger one. `max_script = "12.5 kB"` in `mosaic.toml` does the same for every build, so you notice the day on which a script grows. `--explain-size` says what the script consists of, and what in your program or in the library asks for each part. It also says what a word of yours would leave out: a `Table` can show thousands of rows, and the page has what that takes unless the list is known to be short or you write `lazy: false`. `work.js`, which programs with `in_background` have, doesn't count: a page loads it only when the first such work begins.
 
 Programs are fast without much thought, because only what depends on a change is done again. If something is slow anyway:
 
@@ -133,7 +135,7 @@ Then these warnings are errors, and nobody ships with one by accident. `mosaic e
 ## Before you give it away
 
 - `mosaic check`, `mosaic test` and `mosaic prove`.
-- `mosaic audit` goes through every criterion of WCAG: what is wrong, what holds, and what a person has to look at. It tries the program at its start and at the end of each test, wide and narrow, light and dark, with large text and with the Tab key. It writes the questions for a person into the file `audit.md` in your package: write `yes` or `no` behind `Answer:`, with your name and the day. An answer counts until what it is about changes. Keep the file with your code, and `mosaic audit --complete` fails while a question is open.
+- `mosaic audit` goes through every criterion of WCAG: what is wrong, what holds, and what a person has to look at. It tries the program at its start and at the end of each test, wide and narrow, light and dark, with large text, with more space between lines and letters, with the pointer and with the Tab key. What is only advice, such as a table that takes 200 presses of Tab, breaks nothing. It writes the questions for a person into the file `audit.md` in your package: write `yes` or `no` behind `Answer:`, with your name and the day. An answer counts until what it is about changes. Keep the file with your code, and `mosaic audit --complete` fails while a question is open.
 - `mosaic tree --size 320,1280x800 --dark both`, and once more with `--text-scale 2`. It lists what people will have trouble with in a narrow window, in the dark, and with a text twice as large.
 - Try it once with the keyboard alone.
 - `mosaic diff` shows what behaves differently since the last version. At the top are things that changed although you didn't touch them.

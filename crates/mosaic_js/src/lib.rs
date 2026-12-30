@@ -21,4 +21,5 @@ pub use output::{
     Entry, Fidelity, File, Options, Output, Workers, asset_address, files_of_script, generate,
 };
 pub use parts::Parts;
+pub use site::launch::{OPENED, scheme_in_pages, schemes_in_pages};
 pub use site::links::Broken;

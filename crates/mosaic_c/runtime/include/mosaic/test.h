@@ -96,6 +96,7 @@ mos_list *mos_test_find_all(mos_test_view view, uint32_t role, mos_at at);
 mos_found mos_test_by_id(mos_test_view view, mos_str id, mos_at at);
 bool mos_test_has(mos_test_view view, uint32_t role, mos_str label, mos_at at);
 mos_str mos_test_text(mos_test_view view, mos_at at);
+void mos_test_lead(mos_str place); // somebody clicks a message that leads to this place: the window that was opened last shows it
 void mos_test_follow(void); // the program follows what the test has changed itself
 mos_list *mos_test_announced(mos_test_view view, mos_at at);
 mos_list *mos_test_spoken(mos_test_view view, mos_at at);
@@ -191,6 +192,7 @@ bool mos_test_may_go(void); // what a task waits for with `until` holds now, als
 bool mos_test_is_settled(void); // the code of the test has changed nothing that the program has to follow
 void mos_test_start(mos_task *(*run)(void));
 bool mos_test_is_over(void);
+bool mos_test_let_go(void); // the same for the code of the test itself, which then can go on. For when the program has nothing to do
 bool mos_test_go_on(void); // false when it, and all that it waits for, wait for something
 // The clock that a window goes by, when it is one that the test moves and somebody has needed it already.
 const mos_inst *mos_test_clock_of(const mos_frame *window);

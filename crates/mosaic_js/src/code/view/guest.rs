@@ -70,9 +70,17 @@ pub(crate) const LATER: &[(&str, &[&str])] = &[
         "`router`",
         &["ROUTER", "FILES", "followHistory", "routeView", "visited"],
     ),
+    // The arrows would go to the views of the page around.
+    ("`gamepad.as_keys`", &["typeForPad"]),
+    // Only a click on the message would be heard: the place is one of the page.
+    ("the place of a message", &["LEADS", "noticeTo"]),
+    ("`notifications.ask`", &["askNotice"]),
     ("the title of the page", &["TITLE", "titled"]),
     // Only pages have these, and tests.
-    ("a page", &["ADOPT", "run", "runAdopted", "runAgain"]),
+    (
+        "a page",
+        &["ADOPT", "hearLaunches", "run", "runAdopted", "runAgain"],
+    ),
 ];
 
 impl Gen<'_> {
@@ -108,10 +116,18 @@ impl Gen<'_> {
         if let Some(end) = self.last_moment(top) {
             settings.push(("_end", end));
         }
-        if self.views.listeners.contains(&Listener::Release) {
-            let left = vec![js::Expr::str("blur"), self.of_runtime("onWindowLeft")];
-            let all = js::Expr::Array(vec![js::Expr::Array(left)]);
-            settings.push(("_page", all));
+        let mut page = Vec::new();
+        for (listener, event, function) in [
+            (Listener::Release, "blur", "onWindowLeft"),
+            (Listener::Sideways, "keydown", "stopSideways"),
+        ] {
+            if self.views.listeners.contains(&listener) {
+                let one = vec![js::Expr::str(event), self.of_runtime(function)];
+                page.push(js::Expr::Array(one));
+            }
+        }
+        if !page.is_empty() {
+            settings.push(("_page", js::Expr::Array(page)));
         }
         settings.push(("_css", js::Expr::str(&css)));
         let start = self.call("startParts", vec![ours(settings)], Span::default());
@@ -337,18 +353,23 @@ mod tests {
             "fillLazy",
             "fillScreen",
             "freshNodes",
+            "hearLaunches",
             "heardNow",
             "isDark",
             "keepAwake",
             "keyPlace",
             "layText",
+            "locateDevice",
             "lookAround",
+            "lookForDevice",
             "lookOut",
             "lookUnder",
+            "mayLocate",
             "noteMouse",
             "offsetFor",
             "onKeyDown",
             "playNow",
+            "pressForPad",
             "sayText",
             "sayTitle",
             "scrollFor",
@@ -357,6 +378,7 @@ mod tests {
             "setDark",
             "startPage",
             "surroundings",
+            "typeForPad",
             "uncover",
         ];
         assert_eq!(found, known);

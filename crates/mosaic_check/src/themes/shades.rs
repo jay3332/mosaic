@@ -17,6 +17,7 @@ use super::contrast::{Colors, TEXT, nearest, shown_contrast};
 use super::values::Used;
 use crate::checker::Checker;
 use crate::decl::ModuleId;
+use crate::text::whole_value;
 
 /// A background under text of a color that has its own rules.
 #[derive(Clone)]
@@ -29,6 +30,16 @@ pub(crate) struct Shade {
     /// It is only there in dark themes, or only in light ones.
     is_dark: Option<bool>,
     module: ModuleId,
+}
+
+impl Shade {
+    /// Whether it can be there under a theme.
+    fn is_in(&self, colors: &Colors) -> bool {
+        let tests = colors.within.as_ref();
+        self.is_dark.is_none_or(|is| is == colors.is_dark)
+            && colors.shows(&[self.front])
+            && tests.is_none_or(|tests| tests.colors.contains(&self.behind.span))
+    }
 }
 
 /// Where a background can't be read on, and the worst theme for it.
@@ -197,10 +208,7 @@ impl<'a> Checker<'a> {
         let evaluator = Evaluator::new(&self.program, crate::consts::STEPS);
         let mut low = Vec::new();
         for (of, colors) in all.iter().enumerate() {
-            if shade
-                .is_dark
-                .is_some_and(|is_dark| is_dark != colors.is_dark)
-            {
+            if !shade.is_in(colors) {
                 continue;
             }
             let (_, value) = evaluator.in_theme(&colors.values, behind);
@@ -286,6 +294,7 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note(format!(
                     "the nearest color with the same hue and enough contrast is `{hex}`"
                 ));
+                let at = whole_value(&self.project.sources, at);
                 if !self.is_raw(at) {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
@@ -310,8 +319,7 @@ impl<'a> Checker<'a> {
 
     /// In how many themes a background is there.
     fn themes_for(&self, shade: &Shade, all: &[Colors]) -> usize {
-        let is_there = |colors: &&Colors| shade.is_dark.is_none_or(|is| is == colors.is_dark);
-        all.iter().filter(is_there).count()
+        all.iter().filter(|colors| shade.is_in(colors)).count()
     }
 
     fn is_raw(&self, at: Span) -> bool {

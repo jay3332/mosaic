@@ -218,7 +218,7 @@ impl List<'_> {
             let is_many = matches!(ty, Some(Ty::List(_) | Ty::Set(_) | Ty::Map(..)));
             return rank + if is_many { -30 } else { 5 };
         }
-        if self.is_theme_wanted() && self.is_theme(analysis, choice) {
+        if self.is_setting("theme") && self.is_theme(analysis, choice) {
             return rank - 60;
         }
         if choice.origin == Origin::Library {
@@ -255,11 +255,11 @@ impl List<'_> {
         rank
     }
 
-    /// Whether the theme of an app is typed.
-    fn is_theme_wanted(&self) -> bool {
+    /// Whether the value of this setting of an app is typed.
+    pub fn is_setting(&self, name: &str) -> bool {
         self.place == &Place::Value
             && matches!(self.probe.item_around(), Some(ItemKind::App(_)))
-            && self.name_before(TokenKind::Eq).as_deref() == Some("theme")
+            && self.name_before(TokenKind::Eq).as_deref() == Some(name)
     }
 
     fn is_theme(&self, analysis: &Analysis, choice: &Choice) -> bool {

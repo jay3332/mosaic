@@ -156,7 +156,13 @@ export component TextField {
       // The cross ends as far from the outline as the magnifier begins, and not the ground around it.
       pad_end: if secret { space.xs } else if has_cross { space.md - space.xs } else { space.md },
       gap: space.sm,
-      on pointer_down => focus.to("input"),
+      on pointer_down(p) {
+        if !(p.kind is .touch) { focus.to("input") }
+      },
+      // A finger may be about to scroll, and then this isn't called.
+      on pointer_up(p) {
+        if p.kind is .touch { focus.to("input") }
+      },
     ) {
       if let mark = icon { Icon(mark, size: control.icon) }
       if let start = lead { start }
@@ -242,7 +248,13 @@ export component TextArea {
       pad_x: space.md,
       // Its first line is as far from the outline as the line of a `TextField`.
       pad_y: max((control.height - font.small.line) / 2 - 1px, 0px),
-      on pointer_down => focus.to("input"),
+      on pointer_down(p) {
+        if !(p.kind is .touch) { focus.to("input") }
+      },
+      // A finger may be about to scroll, and then this isn't called.
+      on pointer_up(p) {
+        if p.kind is .touch { focus.to("input") }
+      },
     ) {
       TextInput(
         id: "input",
@@ -412,7 +424,8 @@ export component Checkbox {
       hint: if error == "" { hint } else { error },
       checked: if mixed { .mixed } else { value },
       width: .hug,
-      min_width: control.target,
+      // With words, it is never narrower than its box and the longest of them.
+      min_width: if hide_label { control.target } else { .auto },
       justify: if hide_label { .center } else { .start },
       align: .start,
       gap: space.sm,
@@ -449,8 +462,23 @@ export component Checkbox {
   }
 }
 
+/// Whether a finger feels a short tap of the phone at a few moments: when it turns a `Switch`, brings a `Slider` to one of its ends, or has moved a
+/// `PullToRefresh` or a `SwipeRow` so far that letting go does something. That is how the phones' own controls do it, and people can switch
+/// it off in the settings of the phone. A mouse, keys and assistive technology never do it, and pages don't.
+///
+/// `provide control_taps = false` in the `app` leaves them all out, for example in a game that has taps of its own.
+export context control_taps: bool = true
+
+/// Whether these taps are there at all. Browsers have none like those of a phone, only a motor that runs for some milliseconds.
+func may_tap() -> bool needs { control_taps, system } = control_taps && system.platform() != "web"
+
+/// A tap for what somebody has just done with a control, if it was a finger. Only for the library.
+export func tap_for(kind: PointerKind, tap: Tap) needs { control_taps, haptics, system } {
+  if may_tap() && kind is .touch { haptics.tap(tap) }
+}
+
 /// Something that turns on or off at once, such as a setting. In a `RowGroup` it is a row by itself, as high as a `ListRow` and pressed
-/// anywhere, so nothing has to be around it.
+/// anywhere, so nothing has to be around it. On a phone, the finger that turns it feels a tap: see [control_taps].
 export component Switch {
   /// What is on or off, beside it. A press on the words counts, too.
   property label: Words
@@ -462,9 +490,14 @@ export component Switch {
   property hide_label: bool = false
   /// It was pressed. This is the other value.
   event change(value: bool)
-  consume in_row_group
+  consume in_row_group, control_taps, haptics, system
   state over = false
   state held = false
+
+  func turn(p: Pointer) {
+    change(!value)
+    tap_for(p.kind, .selection)
+  }
 
   if in_row_group && !hide_label {
     ListRow(
@@ -484,7 +517,7 @@ export component Switch {
       on pointer_down => held = true,
       on pointer_up => held = false,
       on pointer_cancel => held = false,
-      on click => change(!value),
+      on click(p) => turn(p),
     ) { SwitchTrack(on: value, over: over, held: held) }
   } else {
     Row(
@@ -502,7 +535,7 @@ export component Switch {
       on pointer_down => held = true,
       on pointer_up => held = false,
       on pointer_cancel => held = false,
-      on click => change(!value),
+      on click(p) => turn(p),
     ) {
       if !hide_label {
         FieldWords(
@@ -632,7 +665,7 @@ component RadioLine {
     align: .start,
     gap: space.sm,
     // Without words it is a circle, and can still be hit.
-    min_width: control.small,
+    min_width: if label == "" { control.small } else { .auto },
     pad_y: space.xxs,
     pad_end: if fills { 0px } else { space.xs },
     radius: radius.xs,
@@ -782,6 +815,8 @@ extend Duration: Steppable {
 /// A number chosen by position: a `float`, an `int`, a `px`, or a `Duration`, which is counted in seconds.
 ///
 /// `Slider(label: "Position", high: 48min, value: bind at)`
+///
+/// On a phone, a finger feels a tap when it has brought it to one of its ends, and none on the way: see [control_taps].
 export component Slider<T: Steppable> {
   /// What the value is, above it.
   property label: Words
@@ -799,9 +834,14 @@ export component Slider<T: Steppable> {
   property hide_label: bool = false
   /// It was moved. While somebody pulls it, this comes again and again.
   event change(value: T)
+  consume control_taps, haptics, system
   state held = false
   /// It has the focus, and was last used with a key.
   state by_key = false
+  /// What pulls it.
+  state puller: PointerKind = .mouse
+  /// Where that has brought it. The value itself may follow later.
+  state pulled_to = 0.0
 
   computed least = low.as_float()
   computed most = high.as_float()
@@ -810,14 +850,28 @@ export component Slider<T: Steppable> {
   /// Round, and never lower than the line of a terminal.
   computed thumb_height = max(control.thumb, 16px)
 
+  func nearest(v: float) -> float {
+    let near = v.clamp(least, most)
+    return if pace > 0.0 {
+      (least + float(((near - least) / pace).round()) * pace).clamp(least, most)
+    } else {
+      near
+    }
+  }
   /// Goes to the nearest value that is possible.
   func put(v: float) {
-    var near = v.clamp(least, most)
-    if pace > 0.0 {
-      near = (least + float(((near - least) / pace).round()) * pace).clamp(least, most)
-    }
-    let next = T.from_float(near)
+    let next = T.from_float(nearest(v))
     if next.as_float() != value.as_float() { change(next) }
+  }
+  /// The same for something that pulls it.
+  func pull(v: float, phase: DragPhase) {
+    if may_tap() {
+      if phase is .started { pulled_to = value.as_float() }
+      let to = nearest(v)
+      if to != pulled_to && (to <= least || to >= most) { tap_for(puller, .impact) }
+      pulled_to = to
+    }
+    put(v)
   }
   func move(by: float) {
     put(value.as_float() + by * if pace > 0.0 { pace } else { (most - least) / 100.0 })
@@ -852,16 +906,20 @@ export component Slider<T: Steppable> {
       when disabled { set cursor = .not_allowed },
       on focus => by_key = !held,
       on blur => by_key = false,
+      on pointer_down(p) {
+        if may_tap() { puller = p.kind }
+      },
       // The middle of the thumb travels from half of it after the start to half of it before the end.
       on drag(d) {
         held = d.phase is .started | .moved
         by_key = false
-        put(
+        pull(
           least
             + (most - least) * ((d.position.x - control.thumb / 2.0) / max(
               d.size.width - control.thumb,
               1px,
             )),
+          d.phase,
         )
       },
       on increment => move(1.0),
@@ -1012,7 +1070,18 @@ export component NumberField {
         wish: space.md + space.xs + digit * max(max("$low".count, "$high".count), 2) + 2px,
         height: 100%,
       ) {
-        Row(height: 100%, pad_start: space.md, pad_end: space.xs, on pointer_down => focus.to("input")) {
+        Row(
+          height: 100%,
+          pad_start: space.md,
+          pad_end: space.xs,
+          on pointer_down(p) {
+            if !(p.kind is .touch) { focus.to("input") }
+          },
+          // A finger may be about to scroll, and then this isn't called.
+          on pointer_up(p) {
+            if p.kind is .touch { focus.to("input") }
+          },
+        ) {
           TextInput(
             id: "input",
             role: .stepper,
@@ -1535,6 +1604,60 @@ test "a word that is wider than a phone breaks beside a box and a circle" {
   let circles = render RadioGroup(label: "Work", options: [word, "None"], name: it => it, value: "None")
   circles.resize(width: 320px, height: 200px)
   expect circles.find(.radio, word).bounds.width <= 320px
+}
+
+/// Each control beside a text that would fill the row alone.
+component Crowded {
+  property whole: bool
+  computed least: Extent = if whole { .hug } else { .auto }
+  Column(width: 320px) {
+    Beside {
+      Button(id: "0", min_width: least, on click {}) { "Two words here" }
+    }
+    Beside { Badge("Two words here", id: "1", min_width: least) }
+    Beside {
+      Switch("Two words here", id: "2", min_width: least, value: true, on change {})
+    }
+    Beside {
+      Checkbox("Two words here", id: "3", min_width: least, value: true, on change {})
+    }
+    Beside {
+      RadioGroup(
+        label: "Words",
+        id: "4",
+        min_width: least,
+        hide_label: true,
+        options: ["Two words here"],
+        name: words => words,
+        value: "Two words here",
+        on change {},
+      )
+    }
+  }
+}
+component Beside {
+  property children: View
+  Row(id: "row", gap: space.sm) {
+    children
+    Text("A long text beside it, which takes more room than there is in this row, and in the next one, too")
+  }
+}
+
+test "a checkbox is never narrower than its words" {
+  let view = render Beside {
+    Checkbox("Two words here", id: "box", value: true, on change {})
+  }
+  view.resize(width: 320px, height: 200px)
+  let (box, words) = (view.by_id("box").bounds, view.find(.text, "Two words here").bounds)
+  expect words.height > 20px && words.x + words.width <= box.x + box.width
+}
+
+test "beside a long text, the label of every control breaks, and `.hug` keeps it in one line" {
+  let (broken, whole) = (render Crowded(whole: false), render Crowded(whole: true))
+  for i in 0..<5 {
+    let (narrow, wide) = (broken.by_id("$i").bounds, whole.by_id("$i").bounds)
+    expect wide.height <= 36px && narrow.height >= wide.height + 24px
+  }
 }
 
 test "signs of Chinese and parts with hyphens go to the next line before anything sticks out" {

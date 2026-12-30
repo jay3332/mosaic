@@ -1181,6 +1181,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 - The theme gets a group `code` with a color for each kind, for light and dark, at least 4.5:1 on `color.fill`. The accent gives its hue to words and names, and types, texts and numbers stand at fixed distances from it.
 - `link: (string) -> string?` makes a name a link, as the site does with the names of components. It is asked for each `name` and `type`. The link keeps the color of its kind, and has a line below it under the pointer and with the focus.
 - While building, the result is `<i class=k>` in the HTML, and no table is in the script. A program that colors while it runs has the table of its language if all its `Code` have the same constant one, and otherwise all of them. That is nine thousand letters before they are packed. Without a `language` there is none.
+- A `Markdown` that is shown while the program runs has them only if one of its texts can have a language. Where all texts that it can get stand in the program, as those of `markdown.files` do, the optimizer knows it (`languages_of_code.rs`): it follows them through properties, constants and fields of structs, and takes everything else for any text.
 - A block of code scrolls sideways, can have the focus then and only then, and has the label "Code in Swift", or "Code" without a language and with `text`.
 - `import code` finds the module, and the theme has a group of the same name. What stands behind the point decides: `code.parts(…)` is the function, `code.word` the color.
 

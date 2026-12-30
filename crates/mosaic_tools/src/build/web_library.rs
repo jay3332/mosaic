@@ -79,6 +79,8 @@ pub fn build(
         app.windows.clear();
         app.routes.clear();
         app.files.clear();
+        app.schemes.clear();
+        app.file_types.clear();
         app.own_answer = None;
     }
     let only = MonoOptions {
@@ -140,7 +142,14 @@ pub fn build(
             let found = missing.into_iter().map(|missing| {
                 let what = missing.what;
                 let message = format!("parts of other pages can't have this yet: {what}");
-                Diagnostic::error("program.unsupported", missing.at, message)
+                let wrong = Diagnostic::error("program.unsupported", missing.at, message);
+                let wrong = match way_out(&what) {
+                    Some(way) => wrong.note(way),
+                    None => wrong,
+                };
+                wrong.note(
+                    "a page in a frame can have it: the guide has \"Into a program with React\"",
+                )
             });
             return Ok(Err(found.collect()));
         }
@@ -161,6 +170,20 @@ pub fn build(
         notes,
         ..Content::default()
     }))
+}
+
+/// What to write instead of something that parts can't have, where there is more than a page.
+fn way_out(what: &str) -> Option<&'static str> {
+    let is = |name: &str| what.starts_with(name);
+    if is("`tooltip`") || is("`live`") {
+        Some("`TextField` and `IconButton` have this inside. `TextInput` and `Button` don't")
+    } else if is("`Layer`") {
+        Some("the page can show it instead: send an event when it is time")
+    } else if is("`router`") || is("the place of a message") {
+        Some("the page has the address: send it an event with the place")
+    } else {
+        None
+    }
 }
 
 /// `package.json`. Bundlers may not leave the script out where nothing of it is named: it defines the elements.

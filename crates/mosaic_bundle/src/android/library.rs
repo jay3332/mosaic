@@ -6,6 +6,7 @@ use crate::program::{System, choose};
 use crate::tool::Folder;
 use crate::zip::{Pack, Zip};
 use crate::{Error, File, Package, Program};
+use mosaic_base::Ask;
 use std::path::Path;
 
 /// The view, and what it is made of. The same in every library, but each has it in a package of its own, so that an app can have two of them.
@@ -49,6 +50,10 @@ pub struct AndroidLibrary {
     pub files: Vec<File>,
     /// It sends requests, for which the app needs a permission.
     pub uses_network: bool,
+    /// What it uses that people are asked about. The app needs these permissions too.
+    pub asks: Vec<&'static Ask>,
+    /// It reads texts aloud, for which the app has to be able to find the voices.
+    pub reads_aloud: bool,
 }
 
 impl AndroidLibrary {
@@ -72,15 +77,25 @@ impl AndroidLibrary {
     }
 
     fn manifest(&self) -> String {
-        let permission = if self.uses_network {
-            "    <uses-permission android:name=\"android.permission.INTERNET\" />\n"
+        let network = self.uses_network.then_some("INTERNET");
+        let asked = self.asks.iter().flat_map(|ask| ask.android).copied();
+        let permissions: String = (network.into_iter().chain(asked))
+            .map(|name| {
+                format!("    <uses-permission android:name=\"android.permission.{name}\" />\n")
+            })
+            .collect();
+        let voices = if self.reads_aloud {
+            format!(
+                "    <queries><intent><action android:name=\"{}\" /></intent></queries>\n",
+                super::VOICES
+            )
         } else {
-            ""
+            String::new()
         };
         format!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
              <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"{}\">\n    \
-             <uses-sdk android:minSdkVersion=\"{OLDEST}\" />\n{permission}</manifest>\n",
+             <uses-sdk android:minSdkVersion=\"{OLDEST}\" />\n{permissions}{voices}</manifest>\n",
             self.package
         )
     }
@@ -183,6 +198,8 @@ mod tests {
             )],
             files: Vec::new(),
             uses_network: true,
+            asks: vec![Ask::of_service("microphone").unwrap()],
+            reads_aloud: true,
         }
     }
 
@@ -242,6 +259,8 @@ mod tests {
 <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"mosaic.books\">
     <uses-sdk android:minSdkVersion=\"23\" />
     <uses-permission android:name=\"android.permission.INTERNET\" />
+    <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />
+    <queries><intent><action android:name=\"android.intent.action.TTS_SERVICE\" /></intent></queries>
 </manifest>
 "
         );

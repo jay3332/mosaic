@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::path::Path;
+
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -133,6 +135,33 @@ const CHANGES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The page of a program as `mosaic run` makes it.
+fn write(folder: &Path, source: &str) {
+    let project = Project::single("one.mos", source);
+    let mut checked = mosaic_check::check(&project);
+    let shown: String = (checked.diagnostics.iter())
+        .filter(|found| found.is_error())
+        .map(|found| mosaic_base::render::text(project.sources(), found, false))
+        .collect();
+    assert!(checked.is_ok(), "{shown}");
+    mosaic_check::start(&project, &mut checked).expect("an app");
+    let keep = MonoOptions {
+        defaults: true,
+        ..MonoOptions::app()
+    };
+    let program = mono_with(checked.program, &keep).expect("a program that ends");
+    let options = Options {
+        keeps_state: true,
+        ..Options::dev(Entry::App)
+    };
+    let output = generate(&opt(program, &OptOptions::default()), None, &options)
+        .unwrap_or_else(|missing| panic!("{missing:?}"));
+    std::fs::create_dir_all(folder).expect("a folder for a version");
+    for file in &output.files {
+        std::fs::write(folder.join(&file.path), &file.text).expect("a file for a test");
+    }
+}
+
 #[test]
 fn state_stays_where_it_has_a_place() {
     if !common::has_browser() {
@@ -146,32 +175,58 @@ fn state_stays_where_it_has_a_place() {
             assert!(source.contains(from), "{from}");
             source = source.replacen(from, to, 1);
         }
-        let project = Project::single("one.mos", source.clone());
-        let mut checked = mosaic_check::check(&project);
-        let shown: String = (checked.diagnostics.iter())
-            .filter(|found| found.is_error())
-            .map(|found| mosaic_base::render::text(project.sources(), found, false))
-            .collect();
-        assert!(checked.is_ok(), "{shown}");
-        mosaic_check::start(&project, &mut checked).expect("an app");
-        let keep = MonoOptions {
-            defaults: true,
-            ..MonoOptions::app()
-        };
-        let program = mono_with(checked.program, &keep).expect("a program that ends");
-        let options = Options {
-            keeps_state: true,
-            ..Options::dev(Entry::App)
-        };
-        let output = generate(&opt(program, &OptOptions::default()), None, &options)
-            .unwrap_or_else(|missing| panic!("{missing:?}"));
-        let version = folder.join(number.to_string());
-        std::fs::create_dir_all(&version).expect("a folder for a version");
-        for file in &output.files {
-            std::fs::write(version.join(&file.path), &file.text).expect("a file for a test");
-        }
+        write(&folder.join(number.to_string()), &source);
         wanted.push(*says);
     }
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/again/again.js");
     common::node(&folder, script, &wanted);
+}
+
+const SIGN_IN: &str = r##"
+component Main {
+  consume clock
+  state name = ""
+  state word = ""
+  state copy = ""
+  state ends: List<string> = []
+  async func part(name: string) {
+    var n = 0
+    defer { ends.push("$name $n") }
+    defer {
+      n += 1
+      panic("$name stops")
+    }
+    await clock.sleep(1h)
+  }
+  mount {
+    defer {
+      if !copy.is_empty { panic("no user has $word") }
+    }
+    await clock.sleep(1h)
+  }
+  mount {
+    defer { ends.push("around") }
+    await (part("one"), part("two"))
+  }
+  Column {
+    TextField(label: "Name", value: bind name)
+    TextField(label: "Password", value: bind word, input: .password)
+    Button("Copy", on click => copy = "it is $word")
+    Text("[$copy]")
+  }
+}
+
+app One { window Main(title: "One", width: 400px, height: 400px) { Main() } }
+"##;
+
+/// The storage of a page is no place for a password, not even until the page is there again.
+#[test]
+fn a_typed_password_starts_again() {
+    if !common::has_browser() {
+        return;
+    }
+    let folder = common::folder("again-passwords");
+    write(&folder, SIGN_IN);
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/again/passwords.js");
+    common::node(&folder, script, &[]);
 }

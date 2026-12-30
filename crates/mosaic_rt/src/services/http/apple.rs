@@ -1,4 +1,6 @@
 //! HTTP on Apple systems, with `NSURLSession`.
+//!
+//! If an answer has no `Content-Type`, the system keeps its first bytes back until it can tell what they are. Nothing is known of the answer until then.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,7 +31,7 @@ enum News {
 /// What a [`Teller`] knows.
 struct Told {
     redirects: bool,
-    /// Only one thing waits there, so that the system waits, too, when nobody takes it.
+    /// Only one thing waits there, so that the system waits, too, when nobody takes it. A part can be as large as the system likes.
     news: SyncSender<News>,
     /// How many bytes of the body have left.
     sent: Arc<AtomicU64>,
@@ -108,6 +110,8 @@ declare_class!(
             response: &NSURLResponse,
             go_on: &Block<dyn Fn(NSURLSessionResponseDisposition)>,
         ) {
+            // For an answer without a type, or with `text/plain`, this comes only with its first 512 bytes, because the system guesses the type from
+            // them. No public setting changes that.
             let _ = self.ivars().news.send(News::Head(read(response)));
             go_on.call((NSURLSessionResponseDisposition::NSURLSessionResponseAllow,));
         }
@@ -165,6 +169,10 @@ fn problem(error: &NSError) -> HttpProblem {
         -1001 => HttpProblem::Timeout,
         // No server with this name, nobody there, the connection broke, no network.
         -1009 | -1006..=-1003 => HttpProblem::Offline,
+        // No right to read a file. Only an answer leads to one, and the system doesn't ask us before it refuses. In the words of `led_on`.
+        -1102 => HttpProblem::Failed(
+            "the server leads to an address that isn't one of the web".to_owned(),
+        ),
         _ => HttpProblem::Failed(error.localizedDescription().to_string()),
     }
 }

@@ -1,6 +1,6 @@
 # Translating a program
 
-Texts stay in the program, in its own language. Each other language is a file next to `mosaic.toml`, and the text itself is the key. The program's language is English, unless `mosaic.toml` says `language = "de"`.
+Texts stay in the program, in its own language. Each other language is a file next to `mosaic.toml`, and the text itself is the key. The program's language is English, unless `mosaic.toml` says `language = "de"`. `edition = "2027"` there is the version of Mosaic's rules. Leave it as `mosaic new` wrote it.
 
 ```toml
 # languages/de.toml

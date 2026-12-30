@@ -52,6 +52,8 @@ pub(super) struct Given {
     pub language: String,
     pub dark: bool,
     pub reduced_motion: bool,
+    /// The size of text that the person wants, a step of [`mosaic_abi::TEXT_SIZES`].
+    pub text_size: u8,
     pub can_hover: bool,
     pub rtl: bool,
     /// Whether the window can be seen, and whether it has the keyboard.
@@ -394,6 +396,7 @@ impl<'a> Run<'a> {
                 reduced_motion: given.reduced_motion,
                 rtl: Some(given.rtl),
                 can_hover: given.can_hover,
+                text_size: given.text_size,
             },
             ..Options::default()
         };

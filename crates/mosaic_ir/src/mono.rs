@@ -66,6 +66,8 @@ pub struct MonoOptions {
     /// The only target that the result is for, such as `web`. Then `system.platform()` is a constant, and what only runs on
     /// others is left out. `None` when the platform is found out by whoever runs the program.
     pub target: Option<Symbol>,
+    /// Keep what the library says to whoever writes the program, with `advise`. Without it, those calls do nothing.
+    pub advice: bool,
 }
 
 impl Default for MonoOptions {
@@ -80,6 +82,7 @@ impl Default for MonoOptions {
             defaults: false,
             roots: Vec::new(),
             target: None,
+            advice: false,
         }
     }
 }
@@ -115,6 +118,14 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     if let Some(target) = options.target {
         target::settle(&mut program, target, options.tests);
     }
+    if !options.advice {
+        for func in program.funcs.iter_mut() {
+            if matches!(&func.body, FuncBody::Intrinsic(name) if *name == "advise") {
+                let nothing = ExprKind::Block(Vec::new(), None);
+                func.body = FuncBody::Expr(Expr::new(nothing, TypeTable::VOID, func.span));
+            }
+        }
+    }
     contexts_of_app(&mut program);
     plain::leave_out(&mut program);
     let mut m = Mono::new(program, options);
@@ -136,6 +147,7 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     background::lift(&mut new);
     // The program had them for something in the library that it doesn't use.
     offsets::drop_idle(&mut new);
+    plain::leave_out_hidden(&mut new);
     effects::compute(&mut new);
     if guards::add(&mut new, &first) {
         effects::compute(&mut new);
@@ -325,9 +337,10 @@ impl<'a> Mono<'a> {
         });
         (self.new.tokens, self.new.themes) = (tokens, themes);
         self.new.usual = self.old.usual;
+        self.new.hidden_themes = self.old.hidden_themes.clone();
 
-        for (_, id) in self.old.lang.structs.clone() {
-            if self.old.structs[id].generics.is_empty() {
+        for (name, id) in self.old.lang.structs.clone() {
+            if self.old.structs[id].generics.is_empty() && name != Lang::MARKDOWN_STYLE {
                 self.struct_id(id, Vec::new(), Span::default());
             }
         }

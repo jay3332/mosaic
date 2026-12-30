@@ -40,7 +40,8 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_live` | What a running program and a tool say to each other, how they find each other, and who may | base, abi |
 | `mosaic_locale` | Numbers, dates, plural, lists and units as people write them in 118 languages, in Rust and JavaScript | nothing |
 | `mosaic_scene` | Retained tree, style, layout and paint scheduling, animation, hit testing, focus, accessibility tree | abi, layout, text, paint |
-| `mosaic_interp` | Runs IR on a scene | ir, scene |
+| `mosaic_secrets` | Small texts that the system keeps for a program, and taking them out of what others read | base |
+| `mosaic_interp` | Runs IR on a scene | ir, scene, secrets |
 | `mosaic_tui` | Scene → terminal cells, terminal input | scene |
 | `mosaic_shell` | Windows, input, clipboard, GPU presentation per platform | scene |
 | `mosaic_bundle` | Packages for every system. Contains the Java files of `mosaic_shell/android` | image |

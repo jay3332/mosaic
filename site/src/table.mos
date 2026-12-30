@@ -58,6 +58,8 @@ export component Table {
   consume sizes
   computed columns = max(head.count, rows.map(r => r.count).max())
   computed is_small = window.width < tablet
+  /// The titles of its columns say what it is about, also to those who only hear it.
+  computed titles = head.map(plain).filter(title => title.trim() != "")
   /// The name that a row is about stays in one line.
   computed cells =
     rows.map(row => row.enumerated().map((i, cell) => if i == 0 { unbroken(cell) } else { cell }))
@@ -65,8 +67,15 @@ export component Table {
   if is_long && is_small {
     Entries(head: head, rows: rows, width: .fill)
   } else {
-    Scroll(axis: .horizontal, role: .table, width: .fill, background: color.line) {
-      Rows(columns: columns, room: self.width, is_even: is_long, gap: sizes.joint) {
+    Scroll(axis: .horizontal, width: .fill, background: color.line) {
+      Rows(
+        role: .table,
+        label: if titles.is_empty { "Table" } else { titles.join(", ") },
+        columns: columns,
+        room: self.width,
+        is_even: is_long,
+        gap: sizes.joint,
+      ) {
         for i in 0..<columns {
           // On a phone, everything after the second column is for words, which need some room.
           Cell(

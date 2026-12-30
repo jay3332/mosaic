@@ -265,9 +265,21 @@ impl Sheet {
         }
         known.uses = self.uses.len();
         scene.set_theme(self.values(known.theme), self.is_dark(known.theme));
+        self.show_parts(known, scene);
+    }
+
+    /// Gives a scene the values of the themes of parts, for the size of text that the window has.
+    fn show_parts(&mut self, known: &Known, scene: &mut Scene) {
         for &(theme, id) in &known.themes {
+            let theme = self.in_size_of(theme, known.theme);
             scene.change_theme(id, self.values(theme), self.is_dark(theme));
         }
+    }
+
+    /// A theme that a part of a window has, with text of the size that it has in another theme, that of the window.
+    pub fn in_size_of(&self, theme: u8, window: u8) -> u8 {
+        let size = window.checked_div(self.app.size_themes).unwrap_or(0);
+        theme + size * self.app.size_themes
     }
 
     /// What the root of a window says for everything in it.
@@ -291,13 +303,16 @@ impl Sheet {
 
     /// Changes the theme of a window.
     pub fn use_theme(&mut self, theme: u8, known: &mut Known, scene: &mut Scene) {
-        known.theme = theme;
+        let before = std::mem::replace(&mut known.theme, theme);
         if !std::mem::replace(&mut known.has_outermost, true) {
             let style = scene.define_style(self.outermost());
             scene.add_layer(scene.root(), style);
         }
         known.uses = self.uses.len();
         scene.set_theme(self.values(theme), self.is_dark(theme));
+        if self.in_size_of(0, before) != self.in_size_of(0, theme) {
+            self.show_parts(known, scene);
+        }
         let (surface, settle) = (self.app.surface_token, self.app.settle_token);
         if let Value::Color(surface) = self.named(theme, surface, ValueKind::Color) {
             scene.set_backdrop(surface);
@@ -317,7 +332,8 @@ impl Sheet {
         if let Some((_, id)) = known.themes.iter().find(|(other, _)| *other == theme) {
             return *id;
         }
-        let id = scene.define_theme(self.values(theme), self.is_dark(theme));
+        let shown = self.in_size_of(theme, known.theme);
+        let id = scene.define_theme(self.values(shown), self.is_dark(shown));
         known.themes.push((theme, id));
         id
     }

@@ -114,7 +114,7 @@ struct Terminal {
 impl Terminal {
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
-        self.show.look(now.dark, now.reduced_motion, false)
+        self.show.look(now.dark, now.reduced_motion, false, 1.0)
     }
 
     /// Starts the program in a terminal of this size.
@@ -145,6 +145,7 @@ impl Terminal {
                 name: "terminal",
                 language,
                 files_in: None,
+                shows_messages: false,
                 bell: self.bell.clone(),
             },
             dog,
@@ -212,7 +213,12 @@ impl Terminal {
             Wish::Title(0, title) => cx.set_title(&title),
             Wish::Close(0) => self.close(cx),
             // There is one window.
-            Wish::Title(..) | Wish::Close(_) | Wish::Sleep(_) => {}
+            Wish::Title(..)
+            | Wish::Close(_)
+            | Wish::Sleep(_)
+            | Wish::Message(_)
+            | Wish::TakeBack(_)
+            | Wish::Tap(_) => {}
             Wish::Open(url) => {
                 cx.open_url(&url);
             }

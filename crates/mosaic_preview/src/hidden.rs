@@ -64,7 +64,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
     let language = show.language("en-US");
     let locale = language.clone();
     let around = Around {
-        look: show.look(false, false, true),
+        look: show.look(false, false, true, 1.0),
         fonts: Rc::new(move || {
             let mut fonts = FontDb::system();
             fonts.set_loader(fonts::load);
@@ -77,6 +77,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
             name: std::env::consts::OS,
             language,
             files_in: None,
+            shows_messages: false,
             bell,
         },
         dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
@@ -237,7 +238,12 @@ impl Hidden {
                         }
                     }
                     // Tools hear of them.
-                    Wish::Title(..) | Wish::Open(_) | Wish::Sleep(_) => {}
+                    Wish::Title(..)
+                    | Wish::Open(_)
+                    | Wish::Sleep(_)
+                    | Wish::Message(_)
+                    | Wish::TakeBack(_)
+                    | Wish::Tap(_) => {}
                     Wish::Copy(text) => self.clipboard = Some(Str::new(&text)),
                     Wish::Paste(id) => {
                         self.shown

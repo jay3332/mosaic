@@ -15,7 +15,7 @@ macro_rules! modules {
 }
 modules! {
     "stop" "number" "text" "value" "bytes" "color" "json" "moment" "tree" "block" "task" "work" "apart" "card" "watch" "env" "event" "state" "focus" "layer" "command" "field" "scroll" "motion" "carry" "style" "router"
-    "canvas" "shader" "effect" "ruler" "arrange" "service" "answers" "files" "socket" "pixels" "outside" "test" "hands" "extern" "part" "locale" "again"
+    "canvas" "shader" "effect" "ruler" "arrange" "service" "answers" "files" "socket" "gamepad" "location" "launch" "pixels" "outside" "test" "hands" "extern" "part" "locale" "again"
 }
 
 macro_rules! parts {
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    SELECTION SENDS CARET HISTORY CHOSEN LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV GUEST
+    SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV AGAIN TESTED WHEEL GUEST
 }
 
 // Each has a bit in `Parts`.
@@ -108,6 +108,8 @@ const NEEDS: &[(&str, Part)] = {
         ("startValue", TASKS),
         ("begin", TASKS),
         ("runTest", TASKS),
+        ("runTest", TESTED),
+        ("onPhaseWheel", WHEEL),
         ("untilHolds", UNTIL),
         ("watch", WATCH),
         ("followHistory", WATCH),
@@ -153,6 +155,7 @@ const NEEDS: &[(&str, Part)] = {
         ("takes", CARRY),
         ("setGrip", CARRY),
         ("define", GUEST),
+        ("runAgain", AGAIN),
     ]
 };
 

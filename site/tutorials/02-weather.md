@@ -207,6 +207,7 @@ Now both ends exist, and we connect them. Two functions go into `src/open_meteo.
 ```toml mosaic.toml
 name = "weather"
 version = "0.1.0"
+edition = "2027"
 ```
 
 ```mosaic src/open_meteo.mos
@@ -692,6 +693,7 @@ This is the finished program:
 ```toml mosaic.toml
 name = "weather"
 version = "0.1.0"
+edition = "2027"
 ```
 
 ```mosaic src/open_meteo.mos

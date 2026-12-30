@@ -117,6 +117,9 @@ const checks = {
       data.setData('text/plain', 'a'), one.shadowRoot.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, composed: true, cancelable: true }));
     });
     same((await said())[0], 'pasted 1, 0 to 0');
+    // Tab gets to what is wide, also from the page. Safari has no stop there by itself.
+    const stops = () => p.evaluate(() => two.shadowRoot.querySelectorAll('[tabindex="0"]').length);
+    same(await stops(), 0), await p.evaluate(() => field.focus()), await p.keyboard.press('Tab'), same(await stops(), 1);
   },
   /** It looks the same in every page, and the page looks the same with it. */
   async looks(open) {

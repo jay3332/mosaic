@@ -142,7 +142,11 @@ const widest_list = 360px
 /// The surface of a list that opens.
 component EntryPanel {
   property children: View
+  /// Takes away what is chosen, with a button at the end.
+  property clear: (() -> void)? = none
   event scroll?(top: px)
+  /// Tab goes on to what comes after the field, or something was taken away.
+  event leave?()
   Column(
     pad_y: space.xs,
     background: color.surface_raised,
@@ -152,7 +156,33 @@ component EntryPanel {
     color: color.text,
   ) {
     // Half of an entry at the end says that there are more.
-    Scroll(max_height: control.entry * 9.5, pad_x: space.xs, on change(p) => scroll(p.offset.y)) { children }
+    Scroll(
+      max_height: control.entry * 9.5,
+      pad_x: space.xs,
+      on change(p) => scroll(p.offset.y),
+      on key(k) {
+        if k.is(.tab) && (k.modifiers.shift || clear == none) { leave() }
+        return false
+      },
+    ) { children }
+    if let take_away = clear {
+      Column(pad_x: space.xs, pad_top: space.xs, gap: space.xs) {
+        Divider()
+        Button(
+          use Quiet,
+          use Small,
+          align_self: .end,
+          on click {
+            take_away()
+            leave()
+          },
+          on key(k) {
+            if k.is(.tab) && !k.modifiers.shift { leave() }
+            return false
+          },
+        ) { "Clear" }
+      }
+    }
   }
 }
 
@@ -165,11 +195,14 @@ component Entries<T: Equatable> {
   property value: T?
   /// In a list that opens: the entry that it begins with. There the arrow keys only move, and Enter chooses. In others they choose at once.
   property start: int? = none
+  /// It was opened with a finger. Then nothing says where the arrow keys are, until somebody uses them.
+  property touched: bool = false
   event choose(item: T)
   /// Enter or a press, after `choose`. For lists that are always open.
   event decide?(item: T)
   consume clock, focus
   state at = max(start ?? 0, 0)
+  state has_keys = false
   state typed = ""
   state typed_at = Instant(0.0)
 
@@ -185,6 +218,7 @@ component Entries<T: Equatable> {
     label: label,
     focus_group: .vertical,
     on key(k) {
+      has_keys = true
       if k.is(.down) {
         go(at + 1)
       } else if k.is(.up) {
@@ -214,7 +248,7 @@ component Entries<T: Equatable> {
     for (i, item) in items.enumerated() key i {
       let chosen = value == item
       Row(
-        use Entry(marked: start != none && at == i),
+        use Entry(marked: start != none && at == i && (has_keys || !touched)),
         id: "$i",
         role: .option,
         label: name(item),
@@ -297,6 +331,8 @@ export component Select<T: Equatable> {
   property value: T?
   /// Something else than words, such as a flag or a picture beside the name.
   property row: ((T) -> View)? = none
+  /// Takes the choice away. With it, there is a button for that below the list: `clear: () => city = none`.
+  property clear: (() -> void)? = none
   /// Shown while there is no value.
   property placeholder: Words = "Choose"
   /// A line of help below it.
@@ -314,6 +350,7 @@ export component Select<T: Equatable> {
   consume focus
   /// Where the open list begins.
   state start: int? = none
+  state touched = false
   state field_width = 0px
   computed chosen_at = if let chosen = value { options.index_of(chosen) } else { none }
   /// About as wide as the longest name, so that what stands beside it seldom moves with a choice.
@@ -365,9 +402,13 @@ export component Select<T: Equatable> {
     },
     when quiet && start == none && hovered && !disabled { set background = color.hover },
     on resize(size) => field_width = size.width,
-    on click => start = if start == none { chosen_at ?? 0 } else { none },
+    on click(p) {
+      touched = p.kind is .touch
+      start = if start == none { chosen_at ?? 0 } else { none }
+    },
     on key(k) {
       if start != none { return false }
+      touched = false
       if k.is(.down) || k.is(.up) {
         start = chosen_at ?? 0
       } else if k.is(.character) && k.types(k.text) {
@@ -409,12 +450,8 @@ export component Select<T: Equatable> {
         enter: Transition(opacity: 0%, scale: 0.97),
         exit: .fade,
         on dismiss => start = none,
-        on key(k) {
-          if k.is(.tab) { start = none }
-          return false
-        },
       ) {
-        EntryPanel {
+        EntryPanel(clear: if value == none { none } else { clear }, on leave => start = none) {
           if options.is_empty {
             Row(use Entry, cursor: .auto, color: color.text_muted) { Text("Nothing to choose from") }
           }
@@ -425,6 +462,7 @@ export component Select<T: Equatable> {
             row: row,
             value: value,
             start: start,
+            touched: touched,
             on choose(option) {
               change(option)
               start = none
@@ -1452,6 +1490,30 @@ test "a list that opens closes with a choice" {
   view.press(.enter)
   expect view.events == [.change("Team")]
   expect !view.has(.option, "Free")
+}
+
+component Home {
+  state city: string? = "Berlin"
+  Select("City", options: ["Amsterdam", "Berlin"], name: c => c, value: bind city, clear: () => city = none)
+}
+
+test "a choice can be taken away where that is asked for" {
+  let view = render Home() at (320px, 400px)
+  let city = view.find(.combo_box, "City")
+  city.click()
+  expect view.find(.option, "Berlin").focused
+  view.press(.tab)
+  expect view.find(.button, "Clear").focused
+  view.press(.tab, modifiers: Modifiers(shift: true))
+  expect view.find(.option, "Berlin").focused
+  view.press(.tab)
+  view.press(.enter)
+  expect city.value == "Choose" && city.focused && !view.has(.option)
+  // There is nothing to take away now.
+  view.press(.down)
+  expect view.has(.option, "Amsterdam") && !view.has(.button, "Clear")
+  view.press(.tab)
+  expect !view.has(.option)
 }
 
 test "an arrow key only changes a list, and Enter decides" {

@@ -7,6 +7,9 @@ mod dialog;
 mod drop;
 mod forms;
 pub(super) mod link;
+mod menu;
+#[cfg(not(feature = "accessibility"))]
+mod places;
 mod text;
 mod view;
 mod window;
@@ -16,21 +19,24 @@ use std::ffi::{c_char, c_int, c_void};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use mosaic_abi::Tap;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, NSObjectProtocol};
-use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability, sel};
+use objc2::runtime::{AnyObject, Bool, NSObjectProtocol, ProtocolObject};
+use objc2::{
+    ClassType, DeclaredClass, class, declare_class, msg_send, msg_send_id, mutability, sel,
+};
 use objc2_foundation::{
     CGRect, MainThreadMarker, NSBundle, NSDictionary, NSNotification, NSNotificationCenter,
-    NSObject, NSSet, NSString, NSURL, ns_string,
+    NSNumber, NSObject, NSSet, NSString, NSURL, ns_string,
 };
 use objc2_ui_kit::{
     UIApplication, UIApplicationDelegate, UIApplicationDidBecomeActiveNotification,
     UIApplicationDidEnterBackgroundNotification, UIApplicationDidReceiveMemoryWarningNotification,
     UIApplicationOpenURLOptionsKey, UIApplicationWillEnterForegroundNotification,
-    UIApplicationWillResignActiveNotification, UIFont, UIFontTextStyleBody, UIOpenURLContext,
-    UIPasteboard, UIResponder, UIScene, UISceneConfiguration, UISceneConnectionOptions,
-    UISceneDelegate, UISceneSession, UITraitEnvironment, UIUserInterfaceStyle, UIWindowScene,
-    UIWindowSceneDelegate,
+    UIApplicationWillResignActiveNotification, UICommand, UIFont, UIFontTextStyleBody,
+    UIMenuBuilder, UIOpenURLContext, UIPasteboard, UIResponder, UIScene, UISceneConfiguration,
+    UISceneConnectionOptions, UISceneDelegate, UISceneSession, UITraitEnvironment,
+    UIUserInterfaceStyle, UIWindowScene, UIWindowSceneDelegate,
 };
 
 use super::language;
@@ -144,6 +150,31 @@ declare_class!(
                 state.on_notification(notification);
             }
         }
+
+        #[method(buildMenuWithBuilder:)]
+        fn build_menu(&self, builder: &ProtocolObject<dyn UIMenuBuilder>) {
+            // SAFETY: the method that is replaced.
+            let () = unsafe { msg_send![super(self), buildMenuWithBuilder: builder] };
+            menu::build(MainThreadMarker::from(self), builder);
+        }
+
+        #[method(mosaicMenu:)]
+        fn chosen_in_menu(&self, command: &UICommand) {
+            // The program has heard the keys of it already, and done what they do.
+            let is_heard = |state: Rc<State>| {
+                let held = state.held.borrow();
+                held.as_ref().is_some_and(|(_, key)| key.shortcut)
+            };
+            if state().is_some_and(is_heard) {
+                return;
+            }
+            // SAFETY: `menu` puts a number there.
+            let number: Option<Retained<NSNumber>> =
+                unsafe { command.propertyList().map(|list| Retained::cast(list)) };
+            if let Some(number) = number {
+                reactor::post(Item::Notice(Notice::Menu(number.as_u32())));
+            }
+        }
     }
 );
 
@@ -185,6 +216,14 @@ declare_class!(
                 unsafe { msg_send_id![options, URLContexts] };
             if let Some(urls) = urls {
                 open_contexts(&urls);
+            }
+            if let Some(hear) = super::notes::STARTED_FOR.get() {
+                // SAFETY: the same.
+                let response: Option<Retained<AnyObject>> =
+                    unsafe { msg_send_id![options, notificationResponse] };
+                if let Some(response) = response {
+                    hear(&response);
+                }
             }
         }
 
@@ -491,6 +530,34 @@ impl State {
 /// The system tells nothing about it but what is `Suspended` here.
 pub(crate) fn watch_session(_: &mut dyn Backend) {}
 
+pub(crate) fn tap(tap: Tap) {
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    // SAFETY: the classes are there on every system that this runs on, `new` gives an object, and the methods have these types.
+    unsafe {
+        match tap {
+            Tap::Selection => {
+                let made: Retained<AnyObject> =
+                    msg_send_id![class!(UISelectionFeedbackGenerator), new];
+                let _: () = msg_send![&made, selectionChanged];
+            }
+            Tap::Impact => {
+                let made: Retained<AnyObject> =
+                    msg_send_id![class!(UIImpactFeedbackGenerator), new];
+                let _: () = msg_send![&made, impactOccurred];
+            }
+            Tap::Success | Tap::Warning | Tap::Error => {
+                let made: Retained<AnyObject> =
+                    msg_send_id![class!(UINotificationFeedbackGenerator), new];
+                // `UINotificationFeedbackType` has the three in this order, from 0 on.
+                let kind = tap as isize - Tap::Success as isize;
+                let _: () = msg_send![&made, notificationOccurred: kind];
+            }
+        }
+    }
+}
+
 pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
     if let Some(mtm) = MainThreadMarker::new() {
         let app = UIApplication::sharedApplication(mtm);
@@ -675,5 +742,11 @@ impl Backend for Native {
         if let Some(w) = self.0.window(window) {
             w.update_accessibility(update);
         }
+    }
+}
+
+pub(crate) fn set_menus(menus: &[crate::MenuEntry]) {
+    if let Some(state) = state() {
+        menu::set(state.mtm, menus);
     }
 }

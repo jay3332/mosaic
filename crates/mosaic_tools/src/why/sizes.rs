@@ -21,6 +21,15 @@ struct Around<'a> {
     parent: &'a str,
 }
 
+/// `max_width` and the like.
+#[derive(Clone, Copy)]
+struct Limit {
+    prop: PropId,
+    size: f32,
+    /// How much of how many px it is, if it isn't a length.
+    of: Option<(Extent, f32)>,
+}
+
 /// The steps that lead to the width or the height of a view.
 pub(super) fn steps(scene: &Scene, node: NodeId, is_width: bool, parent: &str) -> Vec<Step> {
     let around = Around {
@@ -363,30 +372,66 @@ impl Around<'_> {
 
     /// `max_width` and `min_width`, or those of the height. A minimum counts more.
     fn limited(&self, node: NodeId, size: f32) -> f32 {
-        let [most, least] = self.limits_of(node).map(|(_, limit)| limit);
+        let [most, least] = self.limits_of(node).map(|limit| Some(limit?.size));
         let size = most.map_or(size, |most| size.min(most));
         least.map_or(size, |least| size.max(least))
     }
 
     fn is_at_limit(&self, node: NodeId) -> bool {
         let size = self.size(node);
-        let mut limits = self
-            .limits_of(node)
-            .into_iter()
-            .filter_map(|(_, limit)| limit);
-        limits.any(|limit| near(limit, size))
+        let mut limits = self.limits_of(node).into_iter().flatten();
+        limits.any(|limit| near(limit.size, size))
             || self.least(node).is_some_and(|least| near(least, size))
     }
 
-    fn limits_of(&self, node: NodeId) -> [(PropId, Option<f32>); 2] {
+    /// The most and the least.
+    fn limits_of(&self, node: NodeId) -> [Option<Limit>; 2] {
+        use PropId as P;
+        // Whether a part of the height counts depends on what is around it, and nothing here knows that.
         let props = match self.is_width {
-            true => [PropId::MaxWidth, PropId::MinWidth],
-            false => [PropId::MaxHeight, PropId::MinHeight],
+            true => [
+                (P::MaxWidth, Some(P::MaxWidthSize)),
+                (P::MinWidth, Some(P::MinWidthSize)),
+            ],
+            false => [(P::MaxHeight, None), (P::MinHeight, None)],
         };
-        props.map(|prop| {
-            let limit = Some(self.number(node, prop)).filter(|limit| limit.is_finite());
-            (prop, limit.filter(|limit| *limit > 0.0))
+        props.map(|(prop, part)| {
+            let part = part.and_then(|part| match self.scene.prop(node, part) {
+                Value::Extent(extent @ Extent::Ratio(part)) => Some((extent, part)),
+                _ => None,
+            });
+            if let Some((extent, part)) = part {
+                let room = self.room(self.scene.parent(node)?);
+                return Some(Limit {
+                    prop,
+                    size: room * part,
+                    of: Some((extent, room)),
+                });
+            }
+            let size = self.number(node, prop);
+            let counts = size.is_finite() && size > 0.0;
+            counts.then_some(Limit {
+                prop,
+                size,
+                of: None,
+            })
         })
+    }
+
+    /// Whether a container is only as wide as this view needs it to be.
+    fn is_made_by(&self, container: NodeId, node: NodeId) -> bool {
+        let natural = self.natural(container);
+        if !near(self.natural(node), self.room(container)) || !near(natural, self.size(container)) {
+            return false;
+        }
+        let Some(parent) = self.scene.parent(container) else {
+            return false;
+        };
+        let ways = self.ways(container, parent, natural).into_iter();
+        // The first one that leads to its size is the one that counts.
+        let mut ends = ways.filter_map(|way| way.into_iter().last());
+        let end = ends.find(|end| end.size.is_some_and(|size| near(size, natural)));
+        end.is_some_and(|end| end.name == "stays")
     }
 
     /// The size by what is in it.
@@ -486,17 +531,34 @@ impl Around<'_> {
 
     /// The limits, and whether they have changed anything.
     fn limits(&self, node: NodeId, before: f32, size: f32, steps: &mut Vec<Step>) {
-        for ((prop, limit), is_least) in self.limits_of(node).into_iter().zip([false, true]) {
+        for (limit, is_least) in self.limits_of(node).into_iter().zip([false, true]) {
             let Some(limit) = limit else { continue };
-            let counts = near(size, limit) && !near(before, limit) && (before < limit) == is_least;
+            let Limit { prop, size: at, of } = limit;
+            let counts = near(size, at) && !near(before, at) && (before < at) == is_least;
             let word = if is_least { "at least" } else { "at most" };
             let rest = if counts {
                 ""
             } else {
                 ", which changes nothing"
             };
-            let text = format!("`{}` says {word} this{rest}", prop.name());
-            steps.push(step("limit", Some(limit), text));
+            let parent = self.parent;
+            let part = of.map(|(part, room)| {
+                format!(", {} of the {} inside {parent}", extent_of(part), px(room))
+            });
+            let name = prop.name();
+            let mut text = format!("`{name}` says {word} this{}", part.unwrap_or_default());
+            let container = self
+                .scene
+                .parent(node)
+                .filter(|_| of.is_some() && !is_least);
+            if counts && container.is_some_and(|container| self.is_made_by(container, node)) {
+                text.push_str(&format!(
+                    ". But {parent} is only as wide as this view needs, so there is always too little: give {parent} a width, or let \
+                     `{name}` be one of {parent}"
+                ));
+            }
+            text.push_str(rest);
+            steps.push(step("limit", Some(at), text));
         }
     }
 }

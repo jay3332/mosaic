@@ -109,7 +109,7 @@ const OPEN: [&str; 3] = [
 ];
 
 /// Components of the library with a view that sticks out on purpose, and why.
-const STICKS_OUT: [&str; 24] = [
+const STICKS_OUT: [&str; 23] = [
     // The line under the tabs begins a bit further left, so that the words begin where the content does.
     "Tabs",
     // The next photo waits beside the stage, which cuts it off.
@@ -123,9 +123,6 @@ const STICKS_OUT: [&str; 24] = [
     "DetailPanel",
     // It has a `DetailPanel`.
     "DetailLayout",
-    // Tests of `SidebarLayout`.
-    "Places",
-    "ManyPlaces",
     // Its number is never longer than "99+", which only its user knows.
     "BottomItem",
     // The ring of what is in it needs room outside of what scrolls.
@@ -136,6 +133,7 @@ const STICKS_OUT: [&str; 24] = [
     // Tests of `SwipeRow`: the row goes to the side and shows what is behind it. The line above the first one of a `RowGroup` is cut off.
     "OneMail",
     "ThreeActions",
+    // A test of `ListRow` with large text. Its card may be any.
     // A test of `ListRow` in a `RowGroup`, with that line.
     "Debt",
     // A test of `PullToRefresh`, whose rows reach out by the padding of a `Card`, as `ListRow` does.
@@ -323,11 +321,12 @@ fn everything_in_the_library_fits() {
         .filter(|name| !MISTAKES.contains(&short(name).as_str()))
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
-    let fits = (STICKS_OUT.iter().chain(&MISTAKES))
-        .find(|name| !refuted.iter().any(|r| short(r) == **name));
+    let fits: Vec<_> = (STICKS_OUT.iter().chain(&MISTAKES))
+        .filter(|name| !refuted.iter().any(|r| short(r) == **name))
+        .collect();
     assert!(
-        fits.is_none(),
-        "{fits:?} fits now, so it needs no exception"
+        fits.is_empty(),
+        "{fits:?} fit now, so they need no exception"
     );
     let known = all.len() - unknown.len();
     assert!(known * 100 >= all.len() * ANSWERED, "only {known}");

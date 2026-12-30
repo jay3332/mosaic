@@ -771,6 +771,9 @@ impl Finder<'_> {
 }
 
 fn picture(stage: &mut Stage, scale: f32) -> Pixmap {
+    if stage.play().is_in_cells() {
+        return stage.picture(scale, None);
+    }
     let session = stage.session();
     let usual = session.setup().scale;
     session.rescale(scale);

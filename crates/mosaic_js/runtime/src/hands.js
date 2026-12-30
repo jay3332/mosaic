@@ -13,10 +13,13 @@ import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, isMirrored, isNews, nearest, isApple, press } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { selectIn } from './field.js';
-import { frontLayers, placeLayers, placing } from './layer.js';
+import { pressForPad } from './gamepad.js';
+import { placeOfAddress } from './launch.js';
+import { frontLayers, hints, placeLayers, placing } from './layer.js';
 import { lookOver, setFull, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
+import { isInternal } from './router.js';
 import { titleIn } from './service.js';
 
 /** `_view`: the window that a test looks at. `_over`: what the mouse is on, and `_at` where it is. `_looks`, `_left`: see `isNews`. `_time`: how much time has
@@ -302,6 +305,7 @@ export const bringUp = view => {
   view._el.style.cssText = 'position:fixed;inset:0';
   setSize(...view._size);
   top._root = view._root;
+  hints._left = view._focus;
   view._focus?.focus();
 };
 /** Before something is done with a window. */
@@ -662,9 +666,9 @@ export const dragBy = (el, by, ms, to) => {
   }
   releaseAt(at, from[2]);
 };
-/** Files and text come from another program, and are let go in the middle. */
+/** Files and text come from another program with the mouse, and are let go in the middle. */
 export const dropOnto = (el, items) => {
-  const target = reach(el)[2];
+  const target = hoverOver(el)[2];
   ['dragenter', 'dragover', 'drop'].forEach(type => {
     const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
     e._items = items;
@@ -718,7 +722,7 @@ export const pullBy = (el, by) => {
   // After a finger that has hardly moved, a browser does what a mouse would.
   if (touch('touchend') && !scrolls && Math.abs(by) <= 10 && target.isConnected) {
     const at = [x, y, target];
-    focusBy(at, { button: 0, buttons: 1, detail: 1 }), mouse('mouseup', at, { detail: 1 }), mouse('click', at, { detail: 1 }), rest();
+    focusBy(at, { button: 0, buttons: 1, detail: 1 }), mouse('mouseup', at, { detail: 1 }), mouse('click', at, { detail: 1, pointerType: 'touch' }), rest();
   }
 };
 export const focusHere = el => {
@@ -833,6 +837,13 @@ export const pasteItems = (view, items) => {
   if (el.dispatchEvent(e) && text && isField(el)) afterKey(el, 0, text, {});
   rest();
 };
+/** `pad_port.type`, in the window that the test looks at. */
+export function* testPadKey(key, repeated) {
+  return yield wait(done => finish(() => {
+    const front = frontLayers();
+    done(pressForPad(key, repeated, front[0] ? front : [hands._view._el]));
+  }));
+}
 export const pressKey = (view, key, held) => {
   using(view);
   strike(key, key === 3 ? ' ' : '', held);
@@ -896,7 +907,7 @@ const composeIn = (el, text) => {
 /** Replaces what is in the text field that a view is, or the only one in it. */
 export const typeInto = (el, text) => {
   const fields = isField(viewOf(el)) ? [el] : [...el.querySelectorAll('input,textarea')];
-  if (fields.length !== 1) stop('test.not_found', `typing needs a text field, but ${nameOf(el)} has ${fields.length}`);
+  if (fields.length !== 1) stop('test.not_found', `this needs one text field, but ${nameOf(el)} has ${fields.length}`);
   focusHere(fields[0]);
   strike(0, 'a', shortcutKey());
   if (text) typeText(hands._view, text);
@@ -918,19 +929,25 @@ export const wantsToClose = view => {
   rest();
   return !told.length;
 };
-/**
- * `view.open(address)`: the system opens an address of the program, which has these schemes, and `go` tells the program the place. Whether there is one.
- * The rule is `Address::of_program` in `mosaic_abi`.
- */
+/** `view.open(address)`: the system opens an address of the program, which has these schemes, and `go` tells the program the place. Whether there is one. */
 export const openAddress = (view, address, schemes, go) => {
   using(view);
   rest();
-  const text = address.replace(/^ +| +$/g, ''), lower = scheme => scheme.replace(/[A-Z]/g, letter => letter.toLowerCase());
-  const [, scheme, place = ''] = /^([^:\0-\x1f\x7f-\x9f]*):\/*([^\/\\\0-\x1f\x7f-\x9f][^\0-\x1f\x7f-\x9f]*)?$/.exec(text) || [];
-  if (!go || scheme == null || !schemes.includes(lower(scheme)) || new TextEncoder().encode(text).length > 65536) return false;
-  turn(go, view._root, '/' + place);
+  const place = placeOfAddress(address, schemes);
+  if (!go || !place) return false;
+  turn(go, view._root, place);
   rest();
   return true;
+};
+/** `notifications.answer(.opened)`, for a message that leads to this place: the window that was opened last shows it. */
+export const leadTo = (to, go) => {
+  if (!hands._view || !go || to[0] !== '/' || !isInternal(to)) return;
+  const view = [...document.body.children].findLast(el => el._shows)._shows, show = () => turn(go, view._root, to);
+  if (now._busy) return show();
+  using(view);
+  rest();
+  show();
+  rest();
 };
 /** `view.open_files(paths)`: the system opens files with the program. */
 export const openPaths = (view, paths, go) => {

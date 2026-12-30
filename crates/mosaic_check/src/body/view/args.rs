@@ -622,10 +622,16 @@ impl<'a> Body<'_, 'a> {
             every.prop(property).is_none()
                 || (hint.starts_with("`bind`") && is_given(sig, args, property))
         };
+        let elsewhere = foreign_where(text, Place::Argument, has);
+        // What has a meaning elsewhere isn't a typing mistake.
+        let is_word = elsewhere.is_some();
         if close.is_none()
-            && let Some(found) = foreign_where(text, Place::Argument, has)
-            && !is_about_another(found.write, found.hint)
+            && let Some(found) = elsewhere
         {
+            if is_about_another(found.write, found.hint) {
+                self.report(diagnostic.note(what_it_has(sig)));
+                return;
+            }
             // What it is called in other components says nothing about this one.
             let may_have = |name: &str| {
                 let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');
@@ -659,7 +665,10 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return;
         }
-        if let Some(better) = close.or_else(|| similar(text, free.chain(known))) {
+        if let Some(better) = close.or_else(|| match is_word {
+            true => None,
+            false => similar(text, free.chain(known)),
+        }) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `{better}`"),

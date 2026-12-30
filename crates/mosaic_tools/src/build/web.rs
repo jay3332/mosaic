@@ -13,12 +13,13 @@ use mosaic_image::Format;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Program};
+use mosaic_ir::{App, Code, Const, Expr, ExprKind, Fidelity, Program};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
 use super::imports::Imports;
 use super::script::{About, Most, TooLarge, compressed};
+use super::spare::{Spare, without_lazy};
 use super::{Content, NoPage, Options, fonts, level, no_scene, parts};
 use crate::answer::Failure;
 use crate::bind::failure;
@@ -83,6 +84,7 @@ pub fn page(
     let only = MonoOptions {
         target: Some(Symbol::new("web")),
         defaults: options.keeps_state,
+        advice: options.develop,
         ..MonoOptions::app()
     };
     let program = match mono_with(checked.program.clone(), &only) {
@@ -101,6 +103,7 @@ pub fn page(
             OptOptions::release(optimize)
         }
     };
+    let written = (options.explain && !options.develop).then(|| program.clone());
     let mut program = opt(program, &how);
     drop(step);
     let step = progress::begin(What::Generating);
@@ -166,7 +169,12 @@ pub fn page(
         if let Some(script) = &script {
             let shares = mosaic_js::explain(&program, sources, &wanted, &output, &compressed);
             let shares = shares.unwrap_or_default();
-            about = Some(About::new(script, &output.needs, &shares, &parts, sources));
+            let mut found = About::new(script, &output.needs, &shares, &parts, sources);
+            found.spare = written.and_then(|written| {
+                // Before the addresses of packages were written into it.
+                spare(written, &how, workspace, &wanted, output.text("app.js")?)
+            });
+            about = Some(found);
         }
     }
     if let Some(most) = too_much {
@@ -206,12 +214,19 @@ pub fn page(
         };
         files.push((format!("assets/{}", asset.name), read(&from)?));
     }
-    if !options.develop && files.iter().all(|(path, _)| path != MANIFEST) {
-        let icon = app.and_then(|app| app.icon.as_deref()).unwrap_or_default();
+    let mut unopened = Vec::new();
+    if let Some(app) = app.filter(|_| !options.develop) {
+        let has_own = files.iter().any(|(path, _)| path == MANIFEST);
+        let icon = app.icon.as_deref().unwrap_or_default();
         let place = format!("assets/{icon}");
-        let picture = files.iter().find(|(path, _)| *path == place);
-        let text = app.zip(picture);
-        if let Some(text) = text.and_then(|(app, (_, bytes))| manifest(&app.title, icon, bytes)) {
+        let picture = files.iter().find(|(path, _)| *path == place && !has_own);
+        let text = picture.and_then(|(_, bytes)| manifest(&app.title, icon, bytes, opens(app)));
+        unopened = match (has_own, &text) {
+            (true, _) => with_own_manifest(app),
+            (false, None) => not_installable(app),
+            (false, Some(_)) => other_schemes(app),
+        };
+        if let Some(text) = text {
             for (path, bytes) in &mut files {
                 if path.ends_with(".html") {
                     *bytes = with_manifest(&String::from_utf8_lossy(bytes)).into_bytes();
@@ -227,6 +242,7 @@ pub fn page(
         format!("The first screen of `{place}` appears only when the script runs, because it needs {why}.")
     });
     let notes = notes.chain(shipped.notes.iter().cloned());
+    let notes = notes.chain(unopened);
     let notes = notes.chain(fonts.notes).collect();
     Ok(Ok(Page {
         files,
@@ -262,6 +278,31 @@ pub(super) fn generated(
         files.push((file.path.clone(), text.into_bytes()));
     }
     Ok((files, shipped))
+}
+
+/// What `lazy: false` for all tables would save, if anything. `script` is the one without that.
+fn spare(
+    mut program: Program,
+    how: &OptOptions,
+    workspace: &Workspace,
+    wanted: &mosaic_js::Options,
+    script: &str,
+) -> Option<Spare> {
+    let sources = workspace.sources();
+    let by = without_lazy(&mut program, sources);
+    if by.is_empty() {
+        return None;
+    }
+    let mut program = opt(program, how);
+    Imports::of(&mut program, workspace);
+    let output = mosaic_js::generate(&program, Some(sources), wanted).ok()?;
+    let other = output.text("app.js").unwrap_or_default();
+    let compressed = compressed(script).checked_sub(compressed(other))?;
+    (compressed > 0).then(|| Spare {
+        size: script.len().saturating_sub(other.len()) as u64,
+        compressed: compressed as u64,
+        by,
+    })
 }
 
 /// Where the pages of a site are on its server: `/docs/` for `https://ana.example/docs`.
@@ -423,8 +464,8 @@ const MANIFEST: &str = "manifest.json";
 const LEAST_ICON: u32 = 192;
 
 /// What a browser needs to install a page as an app: its name and an icon. There is none for an icon that browsers wouldn't take, since the page would only
-/// load a file for nothing. All addresses in it begin where the file is, so it is right for a site in a folder too.
-fn manifest(title: &str, icon: &str, bytes: &[u8]) -> Option<String> {
+/// load a file for nothing. All addresses in it begin where the file is, so it is right for a site in a folder too. `opens` is what [`opens`] says.
+fn manifest(title: &str, icon: &str, bytes: &[u8], opens: Vec<(String, Json)>) -> Option<String> {
     let info = mosaic_image::probe(bytes)?;
     let (kind, sizes) = match info.format {
         Format::Svg => ("image/svg+xml", "any".to_owned()),
@@ -438,13 +479,94 @@ fn manifest(title: &str, icon: &str, bytes: &[u8]) -> Option<String> {
         "sizes" => sizes,
         "type" => kind,
     };
-    let all = obj! {
-        "name" => title,
-        "start_url" => ".",
-        "display" => "standalone",
-        "icons" => vec![icon],
+    let mut all = vec![
+        ("name".to_owned(), title.into()),
+        ("start_url".to_owned(), ".".into()),
+        ("display".to_owned(), "standalone".into()),
+        ("icons".to_owned(), vec![icon].into()),
+    ];
+    all.extend(opens);
+    Some(Json::Obj(all).to_string())
+}
+
+/// What the manifest says of the `schemes`, `file_types` and `once` of an app. Nothing if the page opens neither addresses nor files.
+fn opens(app: &App) -> Vec<(String, Json)> {
+    let mut out = Vec::new();
+    let schemes = mosaic_js::schemes_in_pages(app).into_iter();
+    let schemes: Vec<Json> = schemes
+        .map(|scheme| obj! { "protocol" => scheme, "url" => mosaic_js::OPENED })
+        .collect();
+    if !schemes.is_empty() {
+        out.push(("protocol_handlers".to_owned(), schemes.into()));
+    }
+    // One for all kinds, so that files of several kinds that are opened together stay together.
+    let mut accept: Vec<(String, Vec<String>)> = Vec::new();
+    for kind in &app.file_types {
+        let endings = kind.endings.iter().map(|ending| format!(".{ending}"));
+        match accept.iter_mut().find(|(mime, _)| *mime == kind.mime) {
+            Some((_, all)) => all.extend(endings),
+            None => accept.push((kind.mime.clone(), endings.collect())),
+        }
+    }
+    if !accept.is_empty() {
+        let accept = accept.into_iter();
+        let accept = accept.map(|(mime, endings)| (mime, endings.into()));
+        let handler = obj! { "action" => ".", "accept" => Json::Obj(accept.collect()) };
+        out.push(("file_handlers".to_owned(), vec![handler].into()));
+    }
+    if !out.is_empty() && app.is_once() {
+        // The page that is there hears of it and stays as it is. Browsers that can't do that decide by themselves.
+        let how = obj! { "client_mode" => vec!["focus-existing", "auto"] };
+        out.push(("launch_handler".to_owned(), how));
+    }
+    out
+}
+
+/// The settings that say what the system opens with an app, as far as it has them.
+fn opening(app: &App) -> Option<&'static str> {
+    match (app.schemes.is_empty(), app.file_types.is_empty()) {
+        (true, true) => None,
+        (false, true) => Some("`schemes`"),
+        (true, false) => Some("`file_types`"),
+        (false, false) => Some("`schemes` and `file_types`"),
+    }
+}
+
+/// The note for a page with something to open that can't be installed.
+fn not_installable(app: &App) -> Vec<String> {
+    let note = |what| {
+        format!(
+            "The {what} of the `app` do nothing in browsers, because this page can't be installed. For that it needs an `icon`: an SVG, or a square PNG at least {LEAST_ICON} pixels wide."
+        )
     };
-    Some(all.to_string())
+    opening(app).map(note).into_iter().collect()
+}
+
+/// The note for a program that writes the manifest itself.
+fn with_own_manifest(app: &App) -> Vec<String> {
+    let note = |what| {
+        format!(
+            "The program writes `{MANIFEST}` itself, so browsers only read there what they can open with the page, and not in the {what} of the `app`."
+        )
+    };
+    opening(app).map(note).into_iter().collect()
+}
+
+/// The notes for schemes that have another name in browsers, or none.
+fn other_schemes(app: &App) -> Vec<String> {
+    let mut notes = Vec::new();
+    for scheme in &app.schemes {
+        match mosaic_js::scheme_in_pages(scheme) {
+            Some(name) if name == *scheme => {}
+            Some(name) => notes.push(format!(
+                "Browsers open the page with `{name}:` instead of `{scheme}:`, because pages can't have that one."
+            )),
+            None => notes.push(format!(
+                "Browsers can't open the page with `{scheme}:`. A scheme with nothing but letters, such as `todo`, is `web+todo:` there."
+            )),
+        }
+    }
+    notes
 }
 
 /// Names the manifest after the icon. A page in a folder has a `base` before it.
@@ -488,7 +610,7 @@ mod tests {
     #[test]
     fn what_makes_a_page_installable() {
         let drawing = b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>";
-        let found = manifest("Tea \"time\"", "my icon.svg", drawing);
+        let found = manifest("Tea \"time\"", "my icon.svg", drawing, Vec::new());
         let wanted = r#"{"name":"Tea \"time\"","start_url":".","display":"standalone","icons":[{"src":"assets/my icon.svg","sizes":"any","type":"image/svg+xml"}]}"#;
         assert_eq!(found.as_deref(), Some(wanted));
         let picture = |width: u32, height: u32| {
@@ -500,14 +622,20 @@ mod tests {
             };
             mosaic_image::encode_png(&pixels).expect("a picture")
         };
-        let found = manifest("Tea", "icon.png", &picture(512, 512));
+        let found = manifest("Tea", "icon.png", &picture(512, 512), Vec::new());
         assert!(
             found.is_some_and(|found| found.contains(r#""sizes":"512x512","type":"image/png""#))
         );
         // Too small, not square, and no picture.
-        assert_eq!(manifest("Tea", "icon.png", &picture(64, 64)), None);
-        assert_eq!(manifest("Tea", "icon.png", &picture(512, 200)), None);
-        assert_eq!(manifest("Tea", "icon.png", b"tea"), None);
+        assert_eq!(
+            manifest("Tea", "icon.png", &picture(64, 64), Vec::new()),
+            None
+        );
+        assert_eq!(
+            manifest("Tea", "icon.png", &picture(512, 200), Vec::new()),
+            None
+        );
+        assert_eq!(manifest("Tea", "icon.png", b"tea", Vec::new()), None);
         let page = "<base href=/docs/><link rel=icon href=\"assets/a b.svg\"><title>Tea</title>";
         let wanted = "<base href=/docs/><link rel=icon href=\"assets/a b.svg\"><link rel=manifest href=manifest.json><title>Tea</title>";
         assert_eq!(with_manifest(page), wanted);

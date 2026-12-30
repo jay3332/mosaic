@@ -335,6 +335,35 @@ fn structs_are_the_same_in_c() {
         text,
         data
     );
+    same!(
+        out,
+        abi::Located,
+        "mos_located",
+        what,
+        latitude,
+        longitude,
+        accuracy,
+        at
+    );
+    same!(
+        out,
+        abi::PadNews,
+        "mos_pad_news",
+        what,
+        pad,
+        code,
+        name,
+        can_rumble
+    );
+    same!(
+        out,
+        abi::PadState,
+        "mos_pad_state",
+        sticks = "left_x",
+        triggers = "left_trigger",
+        held
+    );
+    same!(out, abi::SecretTold, "mos_secret_told", what, text);
     same!(out, abi::Converted, "mos_converted", what, width, why, data);
     same!(out, abi::FileError, "mos_file_error", tag, failed);
     same!(
@@ -408,7 +437,8 @@ fn structs_are_the_same_in_c() {
         focus_token,
         push,
         travelled,
-        right_to_left
+        right_to_left,
+        size_themes
     );
     same!(
         out,

@@ -36,6 +36,7 @@ pub(super) fn appearance_of(cx: &Shell) -> Appearance {
         reduced_motion: now.reduced_motion,
         right_to_left: turns::is_rtl(),
         can_hover: false,
+        text_size: 0,
     }
 }
 
@@ -96,7 +97,7 @@ impl Program {
 pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
     match wish {
         // `services::later` has its own thread.
-        Wish::Title(..) | Wish::Close(_) | Wish::Plan(..) | Wish::Withdraw(_) => {}
+        Wish::Title(..) | Wish::Close(_) | Wish::Tap(_) | Wish::Plan(..) | Wish::Withdraw(_) => {}
         Wish::OpenUrl(url) => {
             cx.open_url(&url);
         }
@@ -126,6 +127,7 @@ pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
         | Wish::CopyPicture { .. }
         | Wish::Pick { .. }
         | Wish::SaveAs { .. }
+        | Wish::Message(_)
         | Wish::FullScreen { .. }) => {
             services::refuse(&wish);
         }

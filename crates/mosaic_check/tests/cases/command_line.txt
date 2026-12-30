@@ -164,3 +164,13 @@ test "writes" with { cli: TestCli(reads: "a", at_terminal: true, called_with: ["
   expect cli.written == "a\n"
   expect cli.complaints == ""
 }
+
+## a view without an answer
+import std.cli.{cli}
+async func a() -> bool needs { cli } = await cli.show(close => Button("Close", on click => close()))
+async func b() needs { cli } { await cli.show(_ => Text("Hello")) }
+async func c() -> string? needs { cli } = await cli.show(answer => Button("Ada", on click => answer("Ada")))
+async func d() -> string? needs { cli } = await cli.show((answer: (string) -> void) => Button("Ada", on click => answer("Ada")))
+async func e() needs { cli } { await cli.show(answer => Button("Ada", on click => answer("Ada"))) }
+>> call.arguments 6:90 `"Ada"`: `answer` takes no arguments, and is given 1
+>>   note: an answer needs a type: `cli.show<string>(answer => …)`

@@ -137,6 +137,75 @@ fn can_be_installed_with_an_icon() {
     assert!(!folder.read("dist/web/index.html").contains("manifest"));
 }
 
+/// The manifest names what the `app` says, as browsers want it, and the build says what they don't take.
+#[test]
+fn an_installed_page_can_open_addresses_and_files() {
+    let main = |settings: &str| {
+        format!(
+            "app Tea {{\n{settings}  window Main {{ Teas() }}\n}}\n\
+             component Teas {{\n  consume arrivals\n  state count = 0\n  mount {{ while true {{ let files = await arrivals.opened(); count += files.count }} }}\n  Text(\"$count\")\n}}\n"
+        )
+    };
+    let build = |settings: &str| {
+        let folder = Folder::new(&[
+            ("mosaic.toml", MANIFEST),
+            ("src/main.mos", &main(settings)),
+            (
+                "icon.svg",
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>",
+            ),
+        ]);
+        let said = folder.run(&["build", "-t", "web"]).ended(0);
+        // Lines of notes are cut where the window ends.
+        (
+            folder,
+            said.split_whitespace().collect::<Vec<_>>().join(" "),
+        )
+    };
+    let icon = "  icon = \"icon.svg\"\n";
+    let schemes = "  schemes = [\"tea\", \"mailto\", \"com.example.tea\"]\n";
+    let files = "  file_types = [FileType(\"Tea list\", endings: [\"tea\", \"teas\"], mime: \"application/x-tea\"), FileType(\"Text\", endings: [\"txt\"], mime: \"text/plain\")]\n";
+    let (folder, said) = build(&format!("{icon}{schemes}{files}"));
+    let manifest = folder.read("dist/web/manifest.json");
+    let wanted = [
+        r##""protocol_handlers":[{"protocol":"web+tea","url":"./#opened=%s"},{"protocol":"mailto","url":"./#opened=%s"}]"##,
+        r#""file_handlers":[{"action":".","accept":{"application/x-tea":[".tea",".teas"],"text/plain":[".txt"]}}]"#,
+        r#""launch_handler":{"client_mode":["focus-existing","auto"]}"#,
+    ];
+    for part in wanted {
+        assert!(manifest.contains(part), "{part} is missing in {manifest}");
+    }
+    assert!(said.contains("with `web+tea:` instead of `tea:`"), "{said}");
+    assert!(
+        said.contains("can't open the page with `com.example.tea:`"),
+        "{said}"
+    );
+    assert!(!said.contains("mailto"), "{said}");
+    // As everywhere, a program with files alone can be there several times.
+    let (folder, said) = build(&format!("{icon}{files}"));
+    let manifest = folder.read("dist/web/manifest.json");
+    assert!(manifest.contains("file_handlers"), "{manifest}");
+    assert!(!manifest.contains("protocol_handlers"), "{manifest}");
+    assert!(!manifest.contains("launch_handler"), "{manifest}");
+    assert!(!said.contains("rowsers"), "{said}");
+    // Nothing is left out without a word.
+    let (folder, said) = build(schemes);
+    assert!(!folder.path().join("dist/web/manifest.json").exists());
+    assert!(
+        said.contains("The `schemes` of the `app` do nothing in browsers"),
+        "{said}"
+    );
+    // And without the settings, nothing of it is there.
+    let (folder, said) = build(icon);
+    let manifest = folder.read("dist/web/manifest.json");
+    assert!(
+        manifest.ends_with("\"type\":\"image/svg+xml\"}]}"),
+        "{manifest}"
+    );
+    assert!(!folder.read("dist/web/app.js").contains("launchQueue"));
+    assert!(!said.contains("rowsers"), "{said}");
+}
+
 /// A feed is worked out while building, with the days of its entries.
 #[test]
 fn writes_a_feed() {
@@ -595,6 +664,29 @@ fn says_who_asks_for_the_runtime() {
 }
 
 #[test]
+fn says_what_a_table_could_do_without() {
+    let main = |more: &str| {
+        format!(
+            "app Small {{\n  window Main {{ Hello() }}\n}}\ncomponent Hello {{\n  state rows = [1]\n  Column {{\n    Button(on click => rows.push(rows.count + 1)) {{ \"More\" }}\n    \
+             Table(label: \"Numbers\", rows: rows, key: n => \"$n\", columns: [TableColumn(\"Number\", text: n => \"$n\")]{more})\n  }}\n}}\n"
+        )
+    };
+    let ask = ["build", "-t", "web", "--explain-size"];
+    let ran = Folder::package(&main("")).run(&ask);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    for part in [
+        "What could be left out",
+        "`Table` in src/main.mos:8:5",
+        "`lazy: false` takes it out",
+    ] {
+        assert!(ran.out.contains(part), "{part}: {}", ran.out);
+    }
+    let ran = Folder::package(&main(", lazy: false")).run(&ask);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(!ran.out.contains("What could be left out"), "{}", ran.out);
+}
+
+#[test]
 fn takes_packages_along() {
     let main = "app Small {\n  window Main { Hello() }\n}\nextern js \"twice\" version \"1\" {\n  pure func twice(text: string) -> string\n}\n\
                 component Hello {\n  state n = \"a\"\n  Button(on click => n = twice(n)) { n }\n}\n";
@@ -737,8 +829,12 @@ fn libraries_have_no_things_alone() {
 #[test]
 #[ignore = "takes some minutes the first time, and needs a C compiler"]
 fn makes_programs_and_libraries_with_scenes() {
-    let folder = Folder::new(&[("ball.mos", &format!("{BALL}{SHOWN}"))]);
-    for how in [&["-o", "ball"][..], &["--lib", "-o", "lib"]] {
+    // A program shows the one component that is exported.
+    let ball = BALL.replace("export ", "");
+    let folder = Folder::new(&[("ball.mos", &format!("{ball}{SHOWN}"))]);
+    // Without a target it would be built for pages too, which can't show it.
+    let here = std::env::consts::OS;
+    for how in [&["-t", here, "-o", "ball"][..], &["--lib", "-o", "lib"]] {
         let ran = folder.run(&[&["build", "ball.mos"], how].concat());
         assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     }
@@ -844,7 +940,17 @@ fn says_what_elements_cant_have() {
     let said = [&*ran.out, &*ran.err].concat();
     assert!(said.contains("main.mos:2:3"), "{said}");
     assert!(said.contains("can't have this yet: `Layer`"), "{said}");
+    assert!(said.contains("send an event"), "{said}");
     assert!(!folder.path().join("dist/lib-web/index.js").exists());
+    // The message names what can be taken instead.
+    let folder = Folder::package(
+        "import std.ui.{TextField}\n\nexport component Note {\n  state text = \"\"\n  TextField(label: \"a\", value: bind text)\n}\n",
+    );
+    let ran = folder.run(&["build", "--lib", "-t", "web"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let said = [&*ran.out, &*ran.err].concat();
+    assert!(said.contains("main.mos:5:3"), "{said}");
+    assert!(said.contains("`TextInput` and `Button` don't"), "{said}");
 }
 
 /// As [`makes_programs`], with another library: `MOSAIC_EMBED_LIBRARY`.

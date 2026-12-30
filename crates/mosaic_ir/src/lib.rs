@@ -60,7 +60,7 @@ pub mod view;
 pub mod visit;
 
 use mosaic_base::index::IndexVec;
-use mosaic_base::{Span, Symbol, define_index};
+use mosaic_base::{Ask, Span, Symbol, define_index};
 
 pub use expr::*;
 pub use scenes::first_scene;
@@ -145,6 +145,8 @@ pub struct Program {
     pub themes: IndexVec<ThemeId, Theme>,
     /// Those of them that count without an [`App`].
     pub usual: Usual,
+    /// Those that the library has for itself, such as the ones of its tests. No program can name them, so nothing of a program is ever in one.
+    pub hidden_themes: Vec<ThemeId>,
     /// `Plain`, if [`mono`] may leave it out. The checker needs it for the tokens that every program has.
     pub plain_theme: Option<ThemeId>,
     /// Foreign libraries.
@@ -207,6 +209,11 @@ pub struct Lang {
     pub structs: Vec<(Symbol, StructId)>,
     /// Enums by name.
     pub enums: Vec<(Symbol, EnumId)>,
+}
+
+impl Lang {
+    /// What all blocks of a text in Markdown get. It is in [`Self::structs`] only if a program uses it.
+    pub const MARKDOWN_STYLE: &str = "MarkdownStyle";
 }
 
 /// A module-level constant.
@@ -541,7 +548,7 @@ pub enum Verify {
 pub struct Test {
     /// Its name.
     pub name: String,
-    /// An async function without parameters.
+    /// An async function. Its parameters are what stands in for services: the implementations of those in `services` that have the same type.
     pub func: FuncId,
     /// What `with` gives in place of services, evaluated once before the function is called: those that the function uses itself, and those
     /// of what it renders.
@@ -624,6 +631,11 @@ pub struct App {
     pub terminal_theme: ThemeId,
     /// Theme for terminals with a dark background.
     pub terminal_dark_theme: ThemeId,
+    /// `text_scale = system.text_scale`: fonts and controls follow the size of text that the person has chosen.
+    pub follows_text_size: bool,
+    /// How many themes there are for one size of text, if [`opt::OptOptions::sizes`] has made them for all: those of the next step of
+    /// [`mosaic_abi::TEXT_SIZES`] come behind them, in the same order. Otherwise 0.
+    pub size_themes: u32,
     /// How alike targets must be.
     pub fidelity: Fidelity,
     /// What release builds favor.
@@ -644,6 +656,8 @@ pub struct App {
     pub file_types: Vec<FileType>,
     /// Whether starting it again shows the one that runs, if the program says so. See [`App::is_once`].
     pub once: Option<bool>,
+    /// Why it wants what the system asks people about, as far as it says so.
+    pub reasons: Vec<Reason>,
     /// Service implementations for the whole app, as calls that make instances.
     pub provides: Vec<(ServiceId, Provided)>,
     /// Values for contexts wherever nothing nearer provides them. Tests go without them. There are none after [`crate::mono`], which puts them in
@@ -672,6 +686,28 @@ impl App {
         let place = mosaic_abi::Address::of_program(address, schemes)?;
         Some(format!("/{place}"))
     }
+
+    /// The numbers that a theme has, one for each size of text that the program has its themes for.
+    pub fn in_each_size(&self, theme: ThemeId) -> impl Iterator<Item = ThemeId> + use<> {
+        let count = self.size_themes;
+        let steps = if count == 0 {
+            1
+        } else {
+            mosaic_abi::TEXT_SIZES.len() as u32
+        };
+        (0..steps).map(move |step| ThemeId(theme.0 + step * count))
+    }
+}
+
+/// `location_reason = "To show the weather where you are."`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reason {
+    /// What it is about.
+    pub ask: &'static Ask,
+    /// The sentence for people.
+    pub text: String,
+    /// The same in other languages of the program, by their tags, where it is another one.
+    pub others: Vec<(Symbol, String)>,
 }
 
 /// `FileType("To-do list", endings: ["todo"], mime: "application/x-todo")`: a kind of file that a program opens.

@@ -930,6 +930,44 @@ fn the_program_ends_from_its_menu() {
 }
 
 #[test]
+fn the_menu_for_editing_does_what_its_keys_do() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[("PROBE_TOLD", "1")]) else {
+        return;
+    };
+    let pid = probe.child.id();
+    let choose = |item: &str| {
+        let bar = format!("menu bar 1 of (first process whose unix id is {pid})");
+        mac::script(&format!(
+            r#"tell application "System Events" to click menu item "{item}" of menu "Edit" of menu bar item "Edit" of {bar}"#
+        ))
+    };
+    for (item, letter) in [("Select All", "a"), ("Copy", "c"), ("Undo", "z")] {
+        choose(item);
+        let base = format!("base: \"{letter}\"");
+        let line = probe.wait_for(&["Key(", "pressed: true", &base]);
+        assert!(line.contains("shortcut: true"), "{line}");
+    }
+    // Those of the program besides, whose keys it hears itself.
+    probe.tell("menus");
+    let choose = |item: &str, menu: &str| {
+        let bar = format!("menu bar 1 of (first process whose unix id is {pid})");
+        mac::script(&format!(
+            r#"tell application "System Events" to click menu item "{item}" of menu "{menu}" of menu bar item "{menu}" of {bar}"#
+        ))
+    };
+    choose("New note", "File");
+    probe.wait_for(&["notice Menu(0)"]);
+    choose("Sort", "Notes");
+    probe.wait_for(&["notice Menu(2)"]);
+    // The keys themselves are heard once, by the program and not by the menu.
+    mac::with(COMMAND, code('c'));
+    probe.wait_for(&["Key(", "pressed: true", "base: \"c\""]);
+    let again = ["Key(", "pressed: true", "base: \"c\""];
+    assert_eq!(probe.wait(&again, Duration::from_millis(400)), None);
+}
+
+#[test]
 fn sleep_and_the_end_of_the_session() {
     let _alone = alone();
     // Without being asked, nothing listens.
@@ -1071,20 +1109,25 @@ impl Center {
         text
     }
 
-    /// Does that with the notification that has this text. The system doesn't put each on the screen that comes soon after another one, although its
-    /// log says so. Then it is in the list, at least.
+    /// Does that with the notification that has this text.
     #[track_caller]
     fn act(&self, text: &str, action: &str) {
-        let act = || {
+        self.find(text, || {
             let windows = self.element.list("AXWindows");
             windows.iter().any(|w| w.act_on(text, action))
-        };
+        });
+    }
+
+    /// Waits until it is found. The system doesn't put each notification on the screen that comes soon after another one, although its log says so,
+    /// and may cover it with its own. Then it is in the list, at least.
+    #[track_caller]
+    fn find(&self, text: &str, is_found: impl Fn() -> bool) {
         let end = std::time::Instant::now() + Duration::from_secs(5);
-        while !act() {
+        while !is_found() {
             if std::time::Instant::now() > end {
                 eprintln!("{text} isn't on the screen");
                 self.click_the_clock();
-                until(&format!("{action} is there"), act);
+                until(&format!("{text} is in the list"), &is_found);
                 self.click_the_clock();
                 return;
             }
@@ -1125,9 +1168,8 @@ fn notifications_have_numbers() {
     probe.tell("notify Hello|<b>bold</b> & &lt;more|Yes|No");
     center.act("Notifications may include", "Allow");
     probe.wait_for(&["notice Notification(RequestId(1), Shown)"]);
-    until("the text is as it was given", || {
-        center.text().contains("Hello, <b>bold</b> & &lt;more")
-    });
+    let given = "Hello, <b>bold</b> & &lt;more";
+    center.find(given, || center.text().contains(given));
     if let Some(image) = screenshot(&folder) {
         image.keep("shown");
     }
@@ -1153,6 +1195,15 @@ fn notifications_have_numbers() {
     std::thread::sleep(Duration::from_secs(1));
     let list = center.list();
     assert!(!list.contains("Fifth, "), "{list}");
+    // Nobody waits for one that was planned, so its place is told.
+    probe.tell("place /chats/7?a=b c");
+    probe.tell("plan soon 2000 Soon|text");
+    probe.wait_for(&["notice Notification(RequestId(4), Planned)"]);
+    center.act("Soon, ", "AXPress");
+    probe.wait_for(&["notice Place(\"/chats/7?a=b c\")"]);
+    probe.tell("notify Sixth|text");
+    center.act("Sixth, ", "AXPress");
+    probe.wait_for(&["notice Notification(RequestId(5), Clicked)"]);
     let more = probe.wait(&["notice Notification"], Duration::from_secs(1));
     assert_eq!(more, None);
 }

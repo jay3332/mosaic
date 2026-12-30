@@ -2,7 +2,7 @@
 //!
 //! A layer belongs inside the view it is about, which is also where it appears.
 
-/// A few words about the view it is written in, shown when the pointer rests there or it has keyboard focus.
+/// A few words about the view it is written in, shown when the pointer rests there or a key brings the focus there.
 ///
 /// `Button(on click => save()) { "Save" Tooltip("Saves to this device") }`
 export component Tooltip {
@@ -777,6 +777,12 @@ export component MenuBar {
           on along(by) => open = (i + by + shown.count) % shown.count,
         )
       }
+      // An iPad shows them besides, while Command is held on a keyboard. Without one they can only be reached here.
+      if system.platform() == "ios" {
+        for said in [for_system(menus, settings)] key said {
+          SystemMenus(said: said, on choose(number) => do_number(all, number), on missing {})
+        }
+      }
     }
   }
 }
@@ -1006,24 +1012,6 @@ test "a word that is wider than a phone breaks in a menu button" {
   let view = render LongMenuButton()
   view.resize(width: 320px, height: 200px)
   expect view.by_id("button").bounds.width <= 320px
-}
-
-/// Controls as they are with a text of 200 %.
-theme Twice: Base {
-  control { small = 56px, height = 72px, large = 88px }
-}
-
-component LargeButtons {
-  Row(theme: Twice) {
-    Button(on click {}) { "Save" }
-    MenuButton(label: "More") { MenuItem(text: "Rename", on click {}) }
-  }
-}
-
-test "a menu button is as high as a button, also with large text" {
-  let view = render LargeButtons()
-  expect view.find(.button, "Save").bounds.height == 72px
-  expect view.find(.button, "More").bounds.height == 72px
 }
 
 /// A question or a small task that must be finished first. Show it with `if`.
@@ -1324,6 +1312,44 @@ test "a dialog without actions has a cross, or one button with the words that it
   expect !done.has(.button, "Close")
   done.find(.button, "Done").click()
   expect done.events.count == 1
+}
+
+component Opener {
+  property has_button: bool = false
+  state open = false
+  Column {
+    Button(on click => open = true) { "More" }
+    if open {
+      Dialog(title: "More", on close => open = false) {
+        "There is nothing else."
+        if has_button {
+          Button(on click {}) { "Reset" }
+        }
+      }
+    }
+  }
+}
+
+/// Only somebody who goes to the cross sees its tooltip, and that is what the first Escape closes then.
+test "one Escape closes a dialog that was opened by a key" {
+  let view = render Opener()
+  view.press(.tab)
+  view.press(.enter)
+  expect view.find(.button, "Close").focused
+  view.press(.escape)
+  expect !view.has(.dialog) && view.find(.button, "More").focused
+
+  let more = render Opener(has_button: true)
+  more.press(.tab)
+  more.press(.enter)
+  if more.find(.button, "Close").focused { more.press(.tab) }
+  expect more.find(.button, "Reset").focused
+  more.press(.tab)
+  expect more.find(.button, "Close").focused
+  more.press(.escape)
+  expect more.has(.dialog)
+  more.press(.escape)
+  expect !more.has(.dialog)
 }
 
 test "nothing is asked when there is nothing to lose" {

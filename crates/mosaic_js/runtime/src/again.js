@@ -88,18 +88,38 @@ export const nodeInPlace = ([name, steps, kind], all) => {
 };
 
 /**
+ * Whether a state or a message has what somebody has typed into a field for passwords, also while the field shows it. The storage of a page is no place for
+ * that: it stays there if the page never comes back. Something shorter than four characters is in too many other values, so only a text that is no more than
+ * that counts.
+ */
+export const hasPassword = (value, text) => {
+  const fields = document.querySelectorAll('input[type=password], input[autocomplete$=-password]'), all = [JSON.stringify(value), text ?? ''];
+  return [...fields].some(({ value: word }) => {
+    const quoted = JSON.stringify(word), part = word.length < 4 ? quoted : quoted.slice(1, -1);
+    return word && all.some(json => json.includes(part));
+  });
+};
+
+/**
  * Ends all code, as if everything was removed: tasks are cancelled, `disappear` is told, and `defer`s run. So the state has nothing of what was under way. The
- * instances stay, because the state is theirs. Gives why something has stopped here, which keeps nothing else from ending.
+ * instances stay, because the state is theirs. Gives why something has stopped here, which keeps no other `defer` from running.
  */
 export const endCode = () => {
-  const stops = [];
-  const attempt = f => {
-    // After a stop, no `defer` would do anything.
-    stopped._by = undefined;
-    try { f() } catch (error) { stops.push(error.message) }
+  const stops = [], note = error => { stops.includes(error) || stops.push(error) };
+  let last;
+  // A stop is noted where it happens. No code hears of it, so the `defer`s further out run all the same.
+  const hears = error => {
+    // Something was only tried, and has stopped.
+    if (!error && last) stops.splice(stops.indexOf(last), 1);
+    last = error;
+    if (error) note(error);
   };
-  // What a task waits for ends first. If that stops, its own `defer`s run all the same.
-  const end = t => { attempt(() => cancel(t)), attempt(() => t._steps.return()) };   //?TASKS
+  Object.defineProperties(stopped, { _by: { get: () => undefined, set: hears } });
+  const attempt = f => {
+    last = undefined;
+    try { f() } catch (error) { note(error) }
+  };
+  now._ends = attempt;
   // There are no turns any more.
   now._busy = 1;
   now._clock = undefined;                                                   //?TASKS
@@ -109,21 +129,26 @@ export const endCode = () => {
     const all = [], look = o => { o._path = -1, o._in?.slice().reverse().forEach(look), all.push(o) };
     look(one);
     for (const o of all) {
-      while (o._tasks?.length) end(o._tasks.at(-1));                        //?TASKS
+      while (o._tasks?.length) cancel(o._tasks.at(-1));                     //?TASKS
       if (o._gone) for (let i = o._gone.length; i--;) attempt(o._gone[i]);  //?GONE
-      while (o._parked?.length) end(o._parked.pop());                       //?PARK
+      while (o._parked?.length) cancel(o._parked.pop());                    //?PARK
     }
   }
-  return stops;
+  return stops.map(error => error.message);
 };
-/** Writes down what there is, and why code has stopped when it was ended, for the next page to say. */
-export const writeState = stops => {
+
+/** Writes down what there is, but no passwords: their states start again. The messages say why code has stopped when it was ended, for the next page. */
+export const writeState = messages => {
   const cells = {}, all = allInstances();
   for (const o of all.values()) if (o._states?.length) {
     const own = {};
-    for (const [name, type, shape, now, text] of o._states) try { own[name] = [type, shape, writeValue(now()), text?.()] } catch { /* It starts again. */ }
+    for (const [name, type, shape, now, text] of o._states) try {
+      const cell = [type, shape, writeValue(now()), text?.()];
+      if (!hasPassword(cell[2], cell[3])) own[name] = cell;
+    } catch { /* It starts again. */ }
     (cells[statePath(o)] ||= []).push(own);
   }
+  const stops = messages.map(why => hasPassword(why) ? 'a `defer` or `disappear` has stopped, and its message has what stands in a field for passwords' : why);
   const scrolled = [...document.querySelectorAll('*')].filter(node => node.scrollTop || node.scrollLeft)
     .map(node => [placeInPage(node, all), node.scrollLeft, node.scrollTop]);
   const node = document.activeElement;

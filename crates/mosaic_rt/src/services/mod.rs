@@ -9,10 +9,16 @@ pub(crate) mod disk;
 mod disk_tests;
 pub(crate) mod files;
 pub(crate) mod folder;
+pub(crate) mod gamepad;
 pub(crate) mod http;
 pub(crate) mod later;
+pub(crate) mod location;
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+pub(crate) mod messages;
 pub(crate) mod pictures;
+pub(crate) mod secrets;
 pub(crate) mod socket;
+mod speech;
 pub(crate) mod storage;
 pub(crate) mod tell;
 #[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.
@@ -24,10 +30,13 @@ pub(crate) mod android;
 pub(crate) mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 pub(crate) mod dl;
+#[cfg(target_os = "android")]
+mod keystore;
 
-use mosaic_abi::Address;
+use mosaic_abi::{Address, Tap};
 
 use self::later::Planned;
+use self::messages::{Message, Tells};
 use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
 use crate::core::{borrow, give_list, give_new, keep};
@@ -55,6 +64,8 @@ pub(crate) enum Wish {
     /// The window at this place closes.
     Close(usize),
     OpenUrl(String),
+    /// Only where another program or a test hears of it. Windows and pages do it at once: `front::tap`.
+    Tap(Tap),
     /// The window at this place fills the screen, or doesn't any more.
     FullScreen {
         ticket: Ticket,
@@ -96,6 +107,8 @@ pub(crate) enum Wish {
         title: String,
         text: String,
     },
+    /// Shows a message that somebody can click or answer. Never for a terminal.
+    Message(Box<Message>),
     /// Shows a message at a time. Never for a terminal, where `later` does it.
     Plan(Ticket, Planned),
     /// Takes back what was planned with this name, or shown.
@@ -108,7 +121,7 @@ pub(crate) enum Wish {
     },
 }
 
-fn wish(wish: Wish) {
+pub(crate) fn wish(wish: Wish) {
     with(|rt| rt.wishes.push(wish));
 }
 
@@ -152,8 +165,13 @@ pub(crate) fn refuse(wish: &Wish) {
             finish(*ticket, Answer::Done(false));
         }
         Wish::Plan(ticket, _) => finish(*ticket, Answer::Scheduled(Scheduled::Refused)),
+        Wish::Message(message) => {
+            if let Some((ticket, answer)) = message.answer(false, messages::REFUSED) {
+                finish(ticket, answer);
+            }
+        }
         Wish::Share { ticket, .. } => finish(*ticket, Answer::Shared(Sharing::Cancelled)),
-        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Withdraw(_) => {}
+        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Tap(_) | Wish::Withdraw(_) => {}
     }
 }
 
@@ -166,7 +184,7 @@ pub(crate) fn refuse(wish: &Wish) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_print(line: TextRef) {
     // SAFETY: the caller promises it.
-    crate::front::print(unsafe { borrow(line) });
+    crate::front::print(&crate::stop::told(unsafe { borrow(line) }));
 }
 
 /// `cli.given`
@@ -385,7 +403,7 @@ pub extern "C" fn mos_window_keep_awake(op: *mut Op, inside: Number) {
 /// `menus` is a string of the program.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_window_menu_choice(op: *mut Op, menus: TextRef, inside: Number) {
-    #[cfg(all(feature = "desktop", target_os = "macos"))]
+    #[cfg(all(feature = "desktop", any(target_os = "macos", target_os = "ios")))]
     if crate::front::has_own_window() {
         crate::front::desktop::may_have_menus();
         // SAFETY: the caller promises it.
@@ -427,6 +445,14 @@ pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
     let url = unsafe { borrow(url) };
     if Address::is_outside(url) {
         wish(Wish::OpenUrl(url.to_owned()));
+    }
+}
+
+/// `haptics.tap`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_haptics_tap(tap: u8) {
+    if let Some(tap) = Tap::from_u8(tap) {
+        crate::front::tap(tap);
     }
 }
 
@@ -536,9 +562,9 @@ pub unsafe extern "C" fn mos_files_save_as(op: *mut Op, name: TextRef, data: *co
     wish_for(op, |ticket| Wish::SaveAs { ticket, name, data });
 }
 
-/// `notifications.ask`
+/// `notifications.request`
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_notifications_ask(op: *mut Op) {
+pub extern "C" fn mos_notifications_request(op: *mut Op) {
     wish_for(op, Wish::AskToNotify);
 }
 
@@ -576,7 +602,12 @@ pub unsafe extern "C" fn mos_notifications_schedule(
         at,
         title,
         text,
+        to: String::new(),
     };
+    plan(op, planned);
+}
+
+fn plan(op: *mut Op, planned: Planned) {
     #[cfg(feature = "terminal")]
     if crate::front::has_cells() {
         return later::plan(with(|rt| rt.ops.add(op)), planned);
@@ -584,6 +615,106 @@ pub unsafe extern "C" fn mos_notifications_schedule(
     #[cfg(feature = "desktop")]
     crate::front::desktop::may_plan();
     wish_for(op, |ticket| Wish::Plan(ticket, planned));
+}
+
+/// The program has messages that lead to a place in it: before anything else of it, because the system may have started it for one.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_notifications_listen() {
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_tell();
+    #[cfg(target_family = "wasm")]
+    crate::front::web::may_tell();
+}
+
+/// `notifications.show` with a place
+///
+/// # Safety
+/// All are strings of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_notifications_show_place(
+    op: *mut Op,
+    title: TextRef,
+    text: TextRef,
+    to: TextRef,
+) {
+    #[cfg(feature = "terminal")]
+    if crate::front::has_cells() {
+        // SAFETY: the caller promises it.
+        return unsafe { mos_notifications_show(op, title, text) };
+    }
+    mos_notifications_listen();
+    // SAFETY: the caller promises it.
+    let [title, text, to] = unsafe { [title, text, to].map(|s| borrow(s).to_owned()) };
+    wish_for(op, |ticket| {
+        Wish::Message(Box::new(Message {
+            tells: Tells::Shown(ticket),
+            id: String::new(),
+            title,
+            text,
+            buttons: Vec::new(),
+            to,
+        }))
+    });
+}
+
+/// `notifications.schedule` with a place
+///
+/// # Safety
+/// All are strings of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_notifications_schedule_place(
+    op: *mut Op,
+    title: TextRef,
+    text: TextRef,
+    at: f64,
+    id: TextRef,
+    to: TextRef,
+) {
+    mos_notifications_listen();
+    // SAFETY: the caller promises it.
+    let [title, text, id, to] = unsafe { [title, text, id, to].map(|s| borrow(s).to_owned()) };
+    let planned = Planned {
+        id,
+        at,
+        title,
+        text,
+        to,
+    };
+    plan(op, planned);
+}
+
+/// `notifications.ask`
+///
+/// # Safety
+/// All are strings of the program, and `buttons` is a list of them.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_notifications_question(
+    op: *mut Op,
+    title: TextRef,
+    text: TextRef,
+    buttons: *const List<TextRef>,
+    to: TextRef,
+    id: TextRef,
+) {
+    // SAFETY: the caller promises it.
+    let buttons = unsafe { strings(buttons) };
+    // SAFETY: the same.
+    let [title, text, to, id] = unsafe { [title, text, to, id].map(|s| borrow(s).to_owned()) };
+    // Perhaps nobody ever answers.
+    let ticket = with(|rt| rt.ops.add_listening(op));
+    #[cfg(feature = "terminal")]
+    if crate::front::has_cells() {
+        return later::ask(ticket, id, title, text);
+    }
+    mos_notifications_listen();
+    wish(Wish::Message(Box::new(Message {
+        tells: Tells::Chosen(ticket),
+        id,
+        title,
+        text,
+        buttons,
+        to,
+    })));
 }
 
 /// `notifications.withdraw`

@@ -1,0 +1,46 @@
+//! A program that has texts and controls as large as the person wants them, also in the themes of its parts, and while it runs.
+
+theme Day: Base {
+  font { title = Font(size: 20px, line: 26px, weight: 650) }
+  space { sm = font.body.size / 2 }
+}
+
+theme Dusk: Day {
+  look { dark = true }
+  color { surface = #202030, text = #f0f0e0 }
+  control { height = 40px }
+}
+
+component Sizes {
+  property name: string
+  watch font.body { print("$name: text ${font.body.size / 1px}, lines ${font.body.line / 1px}") }
+  watch control.height { print("$name: control ${control.height / 1px}, space ${space.sm / 1px}, dark: $dark") }
+  Column(gap: space.sm, pad: space.sm, background: color.surface) {
+    Text(name, font: font.title, color: color.text)
+    Row(gap: space.sm, height: control.height) { Box(size: space.sm, background: color.accent); Text("in it") }
+  }
+}
+
+component App {
+  state dusk = false
+  state more = false
+  Column(pad: space.md, gap: space.md, align: .start) {
+    Row(gap: space.sm) {
+      Button(on click => dusk = !dusk) { "Dusk" }
+      Button(on click => more = !more) { "More" }
+    }
+    Sizes("window")
+    Column(theme: if dusk { Dusk } else { Day }) { Sizes("part") }
+    if more {
+      Column(theme: Dusk) { Sizes("new"); Column(theme: Day) { Sizes("inner") } }
+      Column(theme: Day.dark) { Sizes("form") }
+    }
+  }
+}
+
+app Larger {
+  theme = Day
+  dark_theme = Dusk
+  text_scale = system.text_scale
+  window Main(title: "Larger", width: 800px) { App() }
+}

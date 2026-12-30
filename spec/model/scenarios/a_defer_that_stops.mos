@@ -1,0 +1,37 @@
+/// After a stop, nothing of the program runs any more: neither the `defer`s further out, nor those of other tasks, nor `disappear`.
+component App {
+  state is_open = true
+  Column {
+    Button(on click => is_open = false) { "close" }
+    if is_open { Panel() }
+  }
+}
+
+component Panel {
+  consume clock
+  Text("panel", on disappear => print("the panel goes"))
+  mount { await work("older") }
+  mount { await work("newer") }
+
+  async func work(name: string) {
+    defer print("$name: first defer")
+    defer {
+      print("$name: second defer")
+      panic("it can't end")
+    }
+    defer print("$name: third defer")
+    await clock.sleep(1s)
+  }
+}
+
+test "a defer that stops" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "close").click()
+}
+
+/* log
+newer: third defer
+newer: second defer
+stops: program.panic
+*/

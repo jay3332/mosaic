@@ -389,11 +389,22 @@ export const clicksOf = e => {
 
 /** `wheel`, on the element itself, so that the rest of the page scrolls without waiting for the program. A `Scroll` inside that can still move comes first. */
 export const onWheel = (el, f) => el.addEventListener('wheel', e => {
+  // Who gets it is found once, because a handler can change the phase.
+  e._to ??= reached(e.target).find(n => n._wheels || n._phases?.some(here => here()) || canScroll(n, e.deltaX, e.deltaY)); //?WHEEL
+  if (e._to !== el || f._here && !f._here()) return;                                                                       //?WHEEL
   if (reached(e.target).find(n => n === el || n._wheels || canScroll(n, e.deltaX, e.deltaY)) !== el) return;
   e.preventDefault();
   const unit = [1, 100 / 3, innerHeight][e.deltaMode];
   turn(f, { $delta: { $x: e.deltaX * unit * (isMirrored(el) ? -1 : 1), $y: e.deltaY * unit }, $modifiers: modifiers(e) });
-}, { passive: false }, el._wheels = true);
+}, {
+  passive: false,
+  capture: !!f._here, //?WHEEL
+}, el._wheels = true);
+/** `wheel` of a gesture, in the phases for which `here` says so. It hears of it before the handlers of the view itself. */
+export const onPhaseWheel = (el, f, here) => {
+  const own = el._wheels;
+  f._here = here, (el._phases ||= []).push(here), onWheel(el, f), el._wheels = own;
+};
 export const canScroll = (n, x, y) => {
   const { overflowX, overflowY } = getComputedStyle(n), moves = (at, room, by) => by < 0 ? at > 0 : by > 0 && at < room - 1;
   return /auto|scroll/.test(overflowY) && moves(n.scrollTop, n.scrollHeight - n.clientHeight, y) ||

@@ -72,7 +72,7 @@ export component BookList {
   }
 }
 
-/// Keys, what is pasted, and what is selected.
+/// Keys, what is pasted, what is selected, and something wide that Tab gets to.
 export component Note {
   state text = "Dear Ana"
   state selection = TextRange()
@@ -82,6 +82,7 @@ export component Note {
     TextInput(label: "Note", value: bind text, selection: bind selection, id: "text")
     Button(on click => said = "clicked", id: "button") { "button" }
     Text("$said, ${selection.start} to ${selection.end}", id: "said")
+    Scroll(axis: .horizontal, width: 100px) { Box(width: 500px, height: 10px) }
   }
 }
 

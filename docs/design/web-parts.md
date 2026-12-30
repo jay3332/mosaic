@@ -86,7 +86,7 @@ React 19 can use the element without this file: it sets fields that the element 
 | `export.type` | ``the property `draw` of `Chart` can't cross to JavaScript: it is a function`` |
 | `export.name` | ``two exports are called `<track-row>` `` |
 | `export.name` | ``the property `id` of `Review` can't have this name in a web component: every element has an `id`. `` with the hint to call it, for example, `review_id` |
-| `program.unsupported` | ``parts of other pages can't have this yet: a `Dialog` ``, for what a later step brings |
+| `program.unsupported` | ``parts of other pages can't have this yet: `Layer` ``, for what a later step brings, with a note that names what to take instead |
 | `export.name` | ``the property `title` of `Review` has to be a `string` in a web component`` |
 | usage | `` `books` exports no component that a page can use``, fonts of the package until step 4, and `--target web` together with `--max-script` until that counts bundles |
 

@@ -85,4 +85,37 @@ test "Escape gives nothing" with { cli: TestCli(at_terminal: true) } {
   expect view.text == ""
 }
 
+component Report {
+  property lines: List<string>
+  event done()
+  Column {
+    for line in lines { Text(line) }
+    Button("Close", on click => done())
+  }
+}
+
+async func report(lines: List<string>) -> string needs { cli } {
+  if await cli.show(close => Report(lines, on done => close())) { return "seen" }
+  for line in lines { cli.print(line) }
+  return "written"
+}
+
+test "a view without an answer stays until it is closed" with { cli: TestCli(at_terminal: true) } {
+  let view = render CliView()
+  let first = spawn report(["One", "Two"])
+  expect view.text == "One\nTwo\nClose"
+  view.find(.button, "Close").click()
+  expect await first == "seen"
+  let second = spawn report(["Three"])
+  expect view.text == "Three\nClose"
+  view.press(.escape)
+  expect await second == "seen"
+  expect view.text == "" && cli.written == ""
+}
+
+test "without a terminal, a view without an answer says so" with { cli: TestCli() } {
+  expect await report(["One"]) == "written"
+  expect cli.written == "One\n"
+}
+
 test "where nobody can be asked" with { cli: TestCli() } { expect await main(["Ada", "Bob"]) == 1 }

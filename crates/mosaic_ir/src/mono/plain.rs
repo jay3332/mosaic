@@ -1,4 +1,6 @@
-//! Leaves the theme `Plain` out of a program that doesn't use it.
+//! Leaves themes out of a program that doesn't use them: `Plain`, and those that the library has for itself.
+
+use std::collections::BTreeSet;
 
 use mosaic_base::Idx;
 
@@ -7,51 +9,84 @@ use crate::{
     visit::{VisitorMut, write},
 };
 
-/// Takes [`Program::plain_theme`] out of the themes if neither the app nor any code names it, and gives those behind it their new numbers. A
-/// program without an app is shown in it, and so are the views of tests.
+/// Takes [`Program::plain_theme`] out of the themes if neither the app nor any code names it, and gives those behind it their new numbers.
 pub(super) fn leave_out(program: &mut Program) {
-    let Some(plain) = program.plain_theme.take() else {
-        return;
-    };
-    let Some(app) = &program.app else { return };
-    if !program.tests.is_empty() {
+    if let Some(plain) = unused_plain(program) {
+        remove(program, plain);
+    }
+}
+
+/// The same for the [`Program::hidden_themes`], when the program has nothing any more that it doesn't need: only parts of the library name them.
+pub(super) fn leave_out_hidden(program: &mut Program) {
+    // With a theme for each size of text, the numbers say which one belongs to which size.
+    if program.app.as_ref().is_some_and(|app| app.size_themes > 0) {
         return;
     }
+    let named = named(program);
+    let (kept, out) = (program.hidden_themes.iter()).partition(|id| named.contains(id));
+    program.hidden_themes = kept;
+    let mut out: Vec<ThemeId> = out;
+    // The last one first, so that the others keep their numbers until it is their turn.
+    out.sort_unstable();
+    for theme in out.into_iter().rev() {
+        remove(program, theme);
+    }
+}
+
+fn named(program: &Program) -> BTreeSet<ThemeId> {
+    let named = stacks::named(program).into_iter();
+    named.map(|(theme, _)| theme).collect()
+}
+
+/// [`Program::plain_theme`], if nothing is shown in it. A program without an app is, and so are the views of tests.
+fn unused_plain(program: &mut Program) -> Option<ThemeId> {
+    let plain = program.plain_theme.take()?;
+    let app = program.app.as_ref()?;
     let of_app = [
         app.theme,
         app.dark_theme,
         app.terminal_theme,
         app.terminal_dark_theme,
     ];
-    let mut named = stacks::named(program).into_iter();
-    if of_app.contains(&plain) || named.any(|(theme, _)| theme == plain) {
-        return;
+    if !program.tests.is_empty() || of_app.contains(&plain) || named(program).contains(&plain) {
+        return None;
     }
     // What asks for the usual themes in spite of an app gets those of the app.
+    for (id, of_app) in usual(program).into_iter().zip(of_app) {
+        if *id == plain {
+            *id = of_app;
+        }
+    }
+    Some(plain)
+}
+
+fn usual(program: &mut Program) -> [&mut ThemeId; 4] {
     let usual = &mut program.usual;
-    let all = [
+    [
         &mut usual.light,
         &mut usual.dark,
         &mut usual.terminal,
         &mut usual.terminal_dark,
-    ];
-    for (id, of_app) in all.into_iter().zip(of_app) {
-        if *id == plain {
-            *id = of_app;
-        }
-        if id.0 > plain.0 {
-            id.0 -= 1;
-        }
+    ]
+}
+
+/// Takes out a theme that nothing names.
+fn remove(program: &mut Program, left_out: ThemeId) {
+    for id in usual(program) {
+        id.0 -= u32::from(id.0 > left_out.0);
+    }
+    for id in &mut program.hidden_themes {
+        id.0 -= u32::from(id.0 > left_out.0);
     }
     let theme = (program.opaques.iter_enumerated())
         .find(|(_, ty)| ty.name == "Theme")
         .map(|(id, _)| id);
-    program.themes.raw.remove(plain.index());
+    program.themes.raw.remove(left_out.index());
     let types = std::mem::take(&mut program.types);
     let mut without = Without {
         types: &types,
         theme,
-        left_out: plain,
+        left_out,
     };
     write::walk_program(&mut without, program);
     program.types = types;

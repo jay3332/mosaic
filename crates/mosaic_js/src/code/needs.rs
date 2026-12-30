@@ -18,6 +18,7 @@ use mosaic_ir::{
 
 use super::view::Plan;
 use crate::runtime::Part;
+use crate::site::launch::schemes_in_pages;
 
 /// Something in the program that needs a script, or a part of one.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -340,6 +341,32 @@ pub(super) fn live(places: &Places<'_, '_>, silent: Option<&HashSet<FuncId>>) ->
         }
     }
     out
+}
+
+/// The settings of an installed page with which browsers open something in it.
+pub(super) fn opened(program: &Program) -> Vec<Found> {
+    let Some(app) = &program.app else {
+        return Vec::new();
+    };
+    let has_schemes = !schemes_in_pages(app).is_empty();
+    let found = [
+        (has_schemes, "`schemes`", "lets browsers open a place"),
+        (
+            !app.file_types.is_empty(),
+            "`file_types`",
+            "lets browsers open files",
+        ),
+    ];
+    let site = Site {
+        comp: None,
+        at: app.span,
+    };
+    let found = found.into_iter().filter(|(is_there, ..)| *is_there);
+    let found = found.map(|(_, what, why)| Found {
+        why,
+        ..Found::new(what, site)
+    });
+    found.collect()
 }
 
 /// The states that some function of their component gives another value.

@@ -27,6 +27,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly: nearly all; 3 of 5 designs are missing | 1 | medium |
 | [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | partly: the language and the library, and about half of the rules | 1 | large |
 | [20](#20-what-four-more-programs-asked-for) | What can be hit, names in an extension, a last moment to save, kernels and `pixel` that read data, `font.measure` | partly: what can be hit, and half of the events and the library are missing | 1 | medium |
+| [22](#22-a-table-is-one-stop-for-tab) | A `Table` is one stop for Tab, and the arrow keys go through its cells | written, not compiled yet | 1 | medium |
 
 *Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
 Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
@@ -546,7 +547,7 @@ Terminal: 3px are one cell, 48px three rows. Where the terminal keeps Alt with a
 
 ## 13 Fields for numbers and times
 
-Built. In a `TimeField` a typed time is told on Enter and when the focus leaves, not while it is typed: "9" is a time already on the way to "9:30". Its button and Down open hours and minutes, not one list with a time for each `step`, and Up and the page keys do nothing there. So it is a `.text_field` and no `.stepper`. The button isn't a stop for Tab.
+Built. In a `TimeField` a typed time is told on Enter and when the focus leaves, not while it is typed: "9" is a time already on the way to "9:30". Its button, Down and Up open hours and minutes, not one list with a time for each `step`, and the page keys do nothing there. So it is a `.text_field` and no `.stepper`. The button isn't a stop for Tab.
 
 **What for.** Nobody can type 1250 into `NumberField`. For a time of day, `calendar` has a `Combobox` with 96 entries. `TimeField` is also in the task `first-steps`; this is what it should be.
 
@@ -556,7 +557,7 @@ TimeField(label: "Begins", value: bind start, step: 15min)
 ```
 
 - `NumberField` keeps its properties and gets `step: int = 1`. The text can be edited. While it is, it stays as typed, and each text that is a whole number from `low` to `high` calls `change`. On Enter and when the focus leaves, a number outside goes to the nearest limit, and something else goes back to the last value. Spaces and marks between thousands are ignored.
-- `TimeField` has `value: Time?`, `earliest`, `latest`, `step: Duration = 15min`, `hint`, `error` and `event change(value: Time)`, like `DateField`. "9", "930", "9:30" and "9:30 pm" are understood. Down opens the times to choose from; those between the steps can be typed.
+- `TimeField` has `value: Time?`, `earliest`, `latest`, `step: Duration = 15min`, `hint`, `error` and `event change(value: Time)`, like `DateField`. "9", "930", "9:30" and "9:30 pm" are understood. Down and Up open the times to choose from; those between the steps can be typed.
 - In a `NumberField` Up and Down are one `step`, Page Up and Page Down ten. The wheel does nothing. In fields with one line these keys go outward ([1](#1-keys)), so this is an ordinary handler. The `TextInput` has the role `.stepper` with its values, and the buttons are skipped by Tab.
 - **Targets, messages, tests.** Library only. `find(.stepper, "Guests").type("12")`.
 
@@ -667,7 +668,7 @@ In this order, each after two real programs have used what comes before it.
 1. **Carrying, second half.** Lines in place of room where items take the type too, such as folders: the first and last quarter mean before and after, the middle the item itself. Several at once: `carry: Carry(entry, chosen: …)` and `on drop(entries: List<Entry>, before: Entry?)`, always one call; if several are carried, only a `drop` for a list is a target. It is designed together with `Chosen<K>` below. Files that go out to other programs (`out`) come last, system by system; until then, `files.save_as` and `share`.
 2. **Sound on native systems.** A new crate `mosaic_media`: a mixer and small decoders for WAV, MP3 and FLAC, and for the rest what the system has: AVFoundation, Media Foundation, `MediaPlayer`, on Linux GStreamer if it is there. Then the lock screen and media keys, which need no line in a program: they show `title`, `by`, `album` and `cover`, and call `toggle`, `next`, `previous` and `seek`. `background` of a reachable `Player` tells the bundler what to declare.
 3. **Video.** `player.picture` is an `image`, so `Image(player.picture, label: …)` shows a video with corners, motion and shaders. In the first version only `Image` moves; elsewhere it is the cover, with the warning `media.picture`. `Video(source, label:, muted: false, repeat: false)` and `Captions` with a warning for a video without them. There is no `Clip`: a silent `Video` that repeats is one. Needs `window.set_full_screen`.
-4. **Microphone.** `await microphone.record(at_most: 2min)` gives a `Media`; when it is cancelled, nothing is kept, and a permission that comes later opens nothing. `reason` is required, so [11](#11-contexts-without-a-default) comes first. Tests give `TestMicrophone()`. Data in memory gets an address, `Media.bytes(data)`. `Bytes` are a `Uint8Array` in the web runtime, so this costs no more than the memory.
+4. **Microphone.** `await microphone.record(at_most: 2min)` gives a `Media`; when it is cancelled, nothing is kept, and a permission that comes later opens nothing. Why it is wanted stands in the `app`, as `microphone_reason` ([design](asks-the-system.md#why-the-program-asks)). Tests give `TestMicrophone()`. Data in memory gets an address, `Media.bytes(data)`. `Bytes` are a `Uint8Array` in the web runtime, so this costs no more than the memory.
 5. **Camera and calls** are packages, over an image that others paint.
 
 ## 17 What five translated programs asked for
@@ -831,7 +832,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 **The library**, each with a test:
 
 - `Grid`: `align` takes the nine places; `rows: [.fit, 1fr, .fit]`; `columns: .fill(min: 200px)` stretches a few cards over the whole line where `.fit` leaves room for more; `column_span: .all` (16).
-- `asset.text(path)` and `asset.names(folder)` for files of one's own package, checked when the program is (25). `Image(align:)` (26). `http.get(url, query: ["name": name])` and `url.encode(text)` (24). `notifications.ask()` (27).
+- `asset.text(path)` and `asset.names(folder)` for files of one's own package, checked when the program is (25). `Image(align:)` (26). `http.get(url, query: ["name": name])` and `url.encode(text)` (24). `notifications.ask()` (27; `request()` since 30 December).
 - `Duration`, `px` and `deg` have `floor`, `ceil` and `rounded(to:)` (28). `std/icons/all` for those who show all icons (29).
 - `Text(wrap: .balance)` for titles, and `wrap: .off` for a `Text` or a `Span` that stays on one line (67). `Span(raise: 6px)` for raised and lowered words (30). `Stroke(join: .round)` (L 18).
 - `PointerKind.keyboard` and `.assistive` for clicks that aren't presses (45).
@@ -942,10 +943,10 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 **Next**
 
 1. **HTTP bodies** (small): `text`, `bytes` and `form` in both directions. Built ([report](../work/local/http-bodies.md)).
-2. **Large tables** (medium): built in the library, for a `Table` with more than 200 rows ([report](../work/local/large-tables.md)). Only the rows near the visible part exist, the head stays in sight, and the arrow keys, Home, End, Page Up and Page Down go to all rows. Missing in the runtimes: a row that gets the focus is scrolled to the edge of the visible part, and so behind the head, and nothing tells assistive technology how many rows there are.
+2. **Large tables** (medium): built in the library, for a `Table` with more than 200 rows ([report](../work/local/large-tables.md)). `lazy: false` turns that off, for a smaller page ([report](../work/local/table-size.md)). Only the rows near the visible part exist, the head stays in sight, and the arrow keys, Home, End, Page Up and Page Down go to all rows. Missing in the runtimes: a row that gets the focus is scrolled to the edge of the visible part, and so behind the head, and nothing tells assistive technology how many rows there are.
 3. **`UnsavedChanges(when: changed, on save => …)`** (small): built ([report](../work/local/controls.md)). It asks before a window closes or the page changes, on [`window.closing()` and `router.leaving()`](asks-the-system.md#before-a-window-closes).
 4. **Real files** (medium): built ([report](../work/local/files.md), [design](cores.md#9-files)). `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
-5. **Notifications** (small): at a time built, `notifications.schedule(…, at:, id:)` and `withdraw(id)` ([report](../work/local/announce.md)). Missing: buttons, answers and `to:` a route are designed in [`asks-the-system.md`](asks-the-system.md).
+5. **Notifications** (small): at a time built, `notifications.schedule(…, at:, id:)` and `withdraw(id)` ([report](../work/local/announce.md)). Buttons, answers and `to:` a route are being built, as [`asks-the-system.md`](asks-the-system.md#messages-with-an-answer) has them.
 6. **Arrow keys by place in a `.both` group** (small): built.
 7. **The text size that the user has chosen** (medium): [designed](asks-the-system.md#the-color-and-the-text-size-of-the-user), as one line in an `app`.
 8. **Languages** (large): built ([languages.md](languages.md)).
@@ -969,9 +970,9 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Can wait**
 
-22. Pinch and zoom; facts of a page for search engines; `secrets` in the system's keychain; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
+22. Pinch and zoom; facts of a page for search engines; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), `secrets` in the system's keychain ([design](secrets.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
 
-**Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system, sensors and vibration: packages over `extern`, because no two systems have the same.
+**Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system and sensors: packages over `extern`, because no two systems have the same.
 
 ## 21 What the third round of the look asked for
 
@@ -1016,3 +1017,33 @@ Ten more screens and all pictures of the site, painted with the new library ([`l
 - `PhotoViewer` has the colors of the app and isn't always dark. `theme: BaseDark` makes it so.
 
 **Not changed:** `mosaic fmt` still writes one argument on each line when a call doesn't fit into 110 columns (L 39). Four short arguments on six lines are easier to compare than a line that breaks in the middle, and one rule for all is worth more than the lines.
+
+## 22 A table is one stop for Tab
+
+Tab stopped at each button in each row of a `Table`: 200 presses to get past 200 rows. Now it is the grid that people know from the web, [as WAI-ARIA describes it](https://www.w3.org/WAI/ARIA/apg/patterns/grid/). Built in the library alone, with `focus_group` and handlers for keys ([report](../work/local/keys-in-tables.md)).
+
+| Key | At a title | At a row | At a cell | At a control in a cell |
+| --- | --- | --- | --- | --- |
+| Tab | leaves the table | the same | the same | the same |
+| Up, Down | Down: to the first row, or to its cell in this column if the last one was a cell | to the next row; from the first one to the titles | to the cell above or below | to the control in the cell above or below |
+| Left, Right | to the next title that sorts | Right: into the first cell | to the next cell; from the first one to the row | to the next control in the cell, then to the next cell |
+| Home, End | the first and the last title | the first and the last row | the first and the last cell of the row; with Control, of the table | the same |
+| Page Up, Page Down | Page Down: ten rows | ten rows | ten rows | ten rows |
+| Enter | sorts | presses the row | to the first control in it; without one, presses the row | is for the control |
+| F2 | | | to the first control in it | is for the control |
+| Space | sorts | chooses the row, or presses it | the same; where rows do neither, as Enter | is for the control |
+| Escape | | lets go of what is chosen | | back to the cell |
+
+Where the pattern leaves a choice:
+
+- **The row comes first** where it can be pressed or chosen, as in the pattern for a tree with columns. Right leads into the cells only if a column has a `view`, so a table that only shows texts has the keys of its rows and no others.
+- **The arrow keys stop at the cell, also if there is a single button in it.** The pattern would go to the button at once. But nobody can say what is in a cell, and a `Slider` or a `MenuButton` uses the arrow keys itself: on the way down a column of sliders, each one would be moved. From the cell nothing can happen.
+- **From a control, Up and Down go to the control in the next row.** It has left these keys to the table, so those in the same column do, too. A column of switches needs Enter once, and then Down and Space. Left and Right lead to other columns, and so to the cell.
+- **Left and Right go through several controls in one cell** before they leave it. So nobody has to know how many there are.
+- **In a field**, Left, Right, Home and End move the caret. Up and Down leave a field with one line, as in every `focus_group`.
+- **It doesn't go around.** After the last row comes nothing, as in the pattern, and above the first one are the titles. A `RowList` still goes around.
+- **The titles belong to it**, and the box that chooses all rows. That is one stop less, and Up leads there.
+- **A row that is gone**, as after "Delete" in it, gives the keyboard to the one that stands there now. Tab used to find the next button by itself, and with one stop it would leave the table.
+- **For screen readers it is a `grid` if rows can be pressed or chosen**, because then the keys are for the program. Otherwise it stays a `table`, also with buttons in it: people read it with the keys of their screen reader, and those find the buttons.
+
+A `RowList` has a stop for each row that has controls, as before. The list that a `Table` with a `row` becomes in a narrow window is one.

@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use mosaic_base::Idx;
 use mosaic_ir::locale::Directions;
+use mosaic_ir::outside::has_messages_with_places;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Optimize, Program, ServiceId,
@@ -165,6 +166,17 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
     }
     let mut find = Find(program, vec![false; program.themes.len()]);
     read::walk_program(&mut find, program);
+    if let Some(app) = app {
+        for theme in program
+            .themes
+            .indices()
+            .filter(|id| find.1[id.index()])
+            .collect::<Vec<_>>()
+        {
+            app.in_each_size(theme)
+                .for_each(|theme| find.1[theme.index()] = true);
+        }
+    }
     if app.is_none() {
         base_themes(program)
             .into_iter()
@@ -257,6 +269,10 @@ impl<'c, 'p> Views<'c, 'p> {
             ("color_token", self.sheet.number_of(program, COLOR)),
             ("font_token", self.sheet.number_of(program, FONT)),
             ("focus_token", self.sheet.number_of(program, FOCUS)),
+            (
+                "size_themes",
+                app.map_or(0, |app| app.size_themes).to_string(),
+            ),
         ];
         let numbers: Vec<String> = (numbers.iter())
             .filter(|(_, value)| value != "0")
@@ -314,9 +330,17 @@ impl<'c, 'p> Views<'c, 'p> {
                 "void mcu_run(int width, int height);\n\
                  void mcu_run(int width, int height) { mos_main(&app, width, (char **)(intptr_t)height); }\n",
             ),
-            None => out.push(&format!(
-                "int main(int argc, char **argv) {{ return {main}, argc, argv); }}\n"
-            )),
+            None => {
+                let has_places = !has_tests && !is_command && has_messages_with_places(program);
+                let listen = if has_places {
+                    "mos_notifications_listen(); "
+                } else {
+                    ""
+                };
+                out.push(&format!(
+                    "int main(int argc, char **argv) {{ {listen}return {main}, argc, argv); }}\n"
+                ));
+            }
         }
     }
 
@@ -458,7 +482,12 @@ impl<'c, 'p> Views<'c, 'p> {
             .map(|(id, _)| id);
         let mut entries = Vec::new();
         for (id, theme) in program.themes.iter_enumerated() {
-            let name = format!("{}_tokens", crate::names::plain(theme.name.as_str()));
+            let mut name = format!("{}_tokens", crate::names::plain(theme.name.as_str()));
+            // The same themes come again for each size of text.
+            let count = app.map_or(0, |app| app.size_themes as usize);
+            if let Some(step @ 1..) = id.index().checked_div(count) {
+                _ = write!(name, "_{step}");
+            }
             let is_dark = dark.is_some_and(|dark| {
                 matches!(
                     super::style::bare(&theme.values[dark]).kind,

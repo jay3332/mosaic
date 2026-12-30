@@ -7,11 +7,11 @@ mod cells;
 mod services;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Idx, Span, Symbol};
-use mosaic_ir::outside::FromOutside;
+use mosaic_ir::outside::{FromOutside, place_of_message};
 use mosaic_ir::stops::{args_can_stop, before_call, cell_can_stop, value_can_stop};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
@@ -40,6 +40,8 @@ pub(super) struct Facts {
     held_funcs: BTreeSet<(CompId, FuncId)>,
     held_cells: HashSet<(CompId, CellId)>,
     has_works: bool,
+    /// Functions whose name in an instance is another one than their own. See [`names_of_copies`].
+    names: HashMap<FuncId, String>,
     /// What links call.
     pub push: Option<(ServiceId, u32)>,
     /// What is called when the time zone is another one.
@@ -69,6 +71,10 @@ impl Facts {
                 match &e.kind {
                     ExprKind::CallService(service, i, _) => {
                         self.1.called.insert((*service, *i));
+                        if place_of_message(self.0, e).is_some() {
+                            let all = PLACE.iter();
+                            (self.1.called).extend(all.filter_map(|what| what.find(self.0)));
+                        }
                     }
                     ExprKind::ServiceCell(service, i) => {
                         self.1.read.insert((*service, *i));
@@ -100,6 +106,7 @@ impl Facts {
             held_funcs: BTreeSet::new(),
             held_cells: HashSet::new(),
             has_works: false,
+            names: HashMap::new(),
             push: FromOutside::Push.find(program),
             travelled: FromOutside::Travelled.find(program),
         };
@@ -108,11 +115,55 @@ impl Facts {
         if search.1.has_works {
             (search.1.held_cells).extend(cells_of_test_clock(program));
         }
+        search.1.names = names_of_copies(program, &search.1.held_funcs);
         search.1
+    }
+
+    /// Notes that the browser calls these functions, whether the program does or not.
+    pub(super) fn call(&mut self, program: &Program, whats: &[FromOutside]) {
+        let found = whats.iter().filter_map(|what| what.find(program));
+        self.called.extend(found);
+    }
+
+    /// What a function of an instance is called for others: `o.$name(…)`.
+    pub(super) fn name_of(&self, program: &Program, id: FuncId) -> Name {
+        let own = super::short_name(program.funcs[id].name.as_str());
+        Name::field(self.names.get(&id).map_or(own, String::as_str))
     }
 }
 
-/// What `view.open` and `view.open_files` in a test call in the program, the first one that it has.
+/// Names for the functions of a service or an instance that have the same one as another before them: a generic function has a copy for each type that it is
+/// called with. They have a number, as in `recall$2`, which is no name of a program.
+///
+/// The functions of a service and of what implements it stand in the same order, so the same ones have the same names.
+fn names_of_copies(
+    program: &Program,
+    held: &BTreeSet<(CompId, FuncId)>,
+) -> HashMap<FuncId, String> {
+    let mut names = HashMap::new();
+    let mut give = |funcs: &mut dyn Iterator<Item = FuncId>| {
+        let (mut counts, mut seen) = (HashMap::new(), HashSet::new());
+        for id in funcs.filter(|id| seen.insert(*id)) {
+            let name = super::short_name(program.funcs[id].name.as_str());
+            let count = counts.entry(name).or_insert(0_u32);
+            *count += 1;
+            if *count > 1 {
+                names.insert(id, format!("{name}${count}"));
+            }
+        }
+    };
+    for service in &program.services {
+        give(&mut service.methods.iter().copied());
+    }
+    for (id, comp) in program.comps.iter_enumerated() {
+        let methods = comp.implements.iter().flat_map(|of| &of.methods);
+        let held = held.range((id, FuncId(0))..=(id, FuncId(u32::MAX)));
+        give(&mut methods.copied().chain(held.map(|(_, func)| *func)));
+    }
+    names
+}
+
+/// What `view.open` and others in a test call in the program, the first one that it has.
 pub(super) fn opens(program: &Program, id: FuncId) -> Option<&'static [FromOutside]> {
     let FuncBody::Intrinsic(name) = &program.funcs[id].body else {
         return None;
@@ -120,10 +171,13 @@ pub(super) fn opens(program: &Program, id: FuncId) -> Option<&'static [FromOutsi
     opened_by(&mosaic_ir::intrinsics::normalized(name.as_str()))
 }
 
+/// What tells the program that somebody wants to see a place in it.
+pub(super) const PLACE: [FromOutside; 2] = [FromOutside::Arrive, FromOutside::Push];
+
 /// The same for the name of the library function.
 pub(super) fn opened_by(name: &str) -> Option<&'static [FromOutside]> {
     match name {
-        "testview.open" => Some(&[FromOutside::Arrive, FromOutside::Push]),
+        "testview.open" | "testnotifications.lead" => Some(&PLACE),
         "testview.open_files" => Some(&[FromOutside::ArriveFiles]),
         _ => None,
     }
@@ -315,6 +369,12 @@ impl<'p> Gen<'p> {
         let name = cell.name.as_str();
         match &cell.kind {
             CellKind::State(code) => {
+                if self.facts.in_step.contains(&(comp, id)) {
+                    let value = self.call("inStep", Vec::new(), cell.span);
+                    let var = self.save(name, value);
+                    cells.bind(id, var);
+                    return;
+                }
                 let (stmts, value) = match self.history_of(comp) == Some(id) {
                     true => (Vec::new(), self.call("visited", Vec::new(), cell.span)),
                     false => self.apart(|g| g.code(Some(comp), code, Want::Keep)),

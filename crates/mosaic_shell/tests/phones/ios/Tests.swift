@@ -251,6 +251,27 @@ final class Tests: XCTestCase {
         waitFor("notice Clipboard", "copied ")
     }
 
+    /// The system shows them while Command is held, and on newer iPads in a bar. Whoever hears the keys, it happens once.
+    func testMenus() {
+        start()
+        tell("menus")
+        Thread.sleep(forTimeInterval: 2)
+        for (key, number) in [("j", 0), (",", 4)] {
+            let before = lines().count
+            app.typeKey(key, modifierFlags: .command)
+            let isIt = { (line: String) in
+                line.contains("notice Menu(\(number))")
+                    || line.contains("Key(") && line.contains("pressed: true") && line.contains("base: \"\(key)\"")
+            }
+            until("somebody hears it") { self.lines().dropFirst(before).contains(where: isIt) }
+            Thread.sleep(forTimeInterval: 1)
+            let heard = lines().dropFirst(before).filter(isIt)
+            print("a menu is chosen with", heard)
+            XCTAssertEqual(heard.count, 1)
+        }
+        picture("menus")
+    }
+
     func testDialogs() {
         start()
         shows("before the dialogs")
@@ -441,6 +462,7 @@ final class Tests: XCTestCase {
         tell("plan never 4000 Never|text")
         waitFor("notice Notification(RequestId(4), Planned)")
         tell("unplan never")
+        tell("place /chats/7")
         tell("plan soon 12000 Soon|text")
         waitFor("notice Notification(RequestId(5), Planned)")
         XCTAssertFalse(banner.waitForExistence(timeout: 1), "it is there before its time")
@@ -448,6 +470,10 @@ final class Tests: XCTestCase {
         XCTAssert(banner.waitForExistence(timeout: 40), "it comes although the program has ended")
         picture("planned")
         XCTAssert(banner.label.contains("Soon"), banner.label)
+        banner.tap()
+        let field = app.textFields["Text"]
+        XCTAssert(field.waitForExistence(timeout: 20), "the click starts the program")
+        until("it knows the place") { field.value as? String == "/chats/7" }
     }
 
     /// What the probe says for these bytes.
@@ -582,6 +608,20 @@ final class Tests: XCTestCase {
         // VoiceOver does this with two taps.
         app.descendants(matching: .any)["Check me"].tap()
         waitFor("Pointer", "phase: Down")
+    }
+
+    /// The system knows which field has the keyboard. Without that, tests of programs can't type into it.
+    func testTyping() {
+        start(["PROBE_TEXT": "1"])
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+        let introduction = app.buttons["Continue"]
+        if introduction.waitForExistence(timeout: 2) { introduction.tap() }
+        let field = app.textFields["Text"]
+        XCTAssert(field.waitForExistence(timeout: 20))
+        until("the field has the keyboard") { field.value(forKey: "hasKeyboardFocus") as? Bool == true }
+        field.typeText("Milk")
+        until("the text is there") { lines().contains { $0.lowercased() == "text \"milk\"" } }
+        until("the field says it") { (field.value as? String)?.lowercased() == "milk" }
     }
 
     /// The last one, because the system keeps the size.

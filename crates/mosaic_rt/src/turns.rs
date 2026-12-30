@@ -83,6 +83,8 @@ pub(crate) struct Appearance {
     pub reduced_motion: bool,
     pub right_to_left: bool,
     pub can_hover: bool,
+    /// The size of text that the user wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program without `text_scale` doesn't follow it.
+    pub text_size: u8,
 }
 
 impl Default for Appearance {
@@ -92,6 +94,7 @@ impl Default for Appearance {
             reduced_motion: false,
             right_to_left: false,
             can_hover: true,
+            text_size: 0,
         }
     }
 }
@@ -131,7 +134,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
     };
     scene.set_system(system());
     let around = with(|rt| {
-        let theme = rt.theme_for(appearance.dark);
+        let theme = rt.theme_for(appearance.dark, appearance.text_size);
         Surroundings {
             window_width: content.width.into(),
             window_height: content.height.into(),
@@ -158,7 +161,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
 #[cfg(feature = "command-line")]
 pub(crate) fn open_unseen() {
     let around = with(|rt| {
-        let theme = rt.theme_for(false);
+        let theme = rt.theme_for(false, 0);
         Surroundings {
             window_width: 0.0,
             window_height: 0.0,
@@ -277,7 +280,7 @@ fn tell_around(frame: *mut abi::Frame, around: &Surroundings) {
 pub(crate) fn appearance(new: Appearance) {
     for window in 0..with(|rt| rt.windows.len()) {
         let (theme, dark) = with(|rt| {
-            let theme = rt.theme_for(new.dark);
+            let theme = rt.theme_for(new.dark, new.text_size);
             (theme, rt.sheet.is_dark(theme))
         });
         let changed = with(|rt| {
@@ -483,10 +486,26 @@ pub(crate) fn arrive_by_scheme(window: usize, address: &str) -> bool {
     feature = "desktop",
     feature = "terminal",
     feature = "headless",
-    feature = "test"
+    feature = "test",
+    target_family = "wasm"
 ))]
 fn arrive_at(window: usize, path: &str) -> bool {
     tell_place(window, path, |app| app.arrive.or(app.push))
+}
+
+/// Somebody has clicked a message that leads to this place. Anything else than a place in the program shows nothing.
+#[cfg(any(feature = "desktop", target_family = "wasm"))]
+pub(crate) fn lead(place: &str) {
+    lead_in(0, place);
+}
+
+#[cfg(any(feature = "desktop", feature = "test", target_family = "wasm"))]
+pub(crate) fn lead_in(window: usize, place: &str) {
+    if let Some(Address::Inside(path)) = Address::read(place)
+        && path.starts_with('/')
+    {
+        arrive_at(window, path);
+    }
 }
 
 fn tell_place(

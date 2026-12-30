@@ -1,7 +1,7 @@
 # Web components, step 1
 
 Status: working
-Updated: 2026-12-30 07:41 UTC
+Updated: 2026-12-30 07:46 UTC
 Paths: `crates/mosaic_js`, `crates/mosaic_tools/src/build`, `crates/mosaic_check/src/{apps/exports.rs,codes}`, `spec/src/chapters/18-interop.typ`, `docs/design/web-parts.md`, `docs/guide`, `skills/mosaic/references/targets.md`, `.github/workflows/try.yml` (for a while)
 
 Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --target web` makes elements for any page. Written, and no run has passed yet.
@@ -16,14 +16,14 @@ Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --targe
 
 ## How it was tested
 
-Not yet.
+No run has passed yet. The fourth (52696673947) compiled, no expected text of a page in `mosaic_js` changed, and the trial page of section 10 passed in Chromium, Firefox and WebKit. The package itself hasn't run in the three browsers yet.
 
 ## What was found
 
 - `Review` is 11,921 bytes with its styles, 5,693 packed (run 52696673947). The design expected about 8 kB.
-- Runs from the program to the browser: see above. Expected texts of pages in `mosaic_js` didn't change.
 - A view that appears under a mouse is hovered by `lookUnder`, of which the browser knows nothing. When the mouse went on to the page around, the part stayed hovered. It hears movements outside now, and sends the missing `pointerout` inside.
-- `TextField` and `IconButton` are refused, because they have a `tooltip` and a `live` text inside. `TextInput` and `Button` work. Step 3 has both.
+- `TextField` and `IconButton` are refused, because they have a `tooltip` and a `live` text inside. `TextInput` and `Button` work. Step 3 has both. The message of the build names what to take instead.
+- Tab gets to a view that scrolls sideways in Safari only because the runtime sees the key. In a part it saw it only once the focus was inside. Now it listens at the window while a part is shown.
 
 ## Questions
 
@@ -51,6 +51,12 @@ It is taken in here. What it adds for pages, and what that does in a part:
 | The option that a field has chosen in a list (`sayChosen`) | Stays inside the root, because it looks for lists around the field |
 | All of `files`, also choosing and saving in folders | Refused |
 | `window.announce`, `window.set_full_screen`, `window.full_screen` | Refused, with their place |
+| Views that scroll sideways: `stopSideways`, `inStep`, `wheel` in gestures | Work. Tab is heard at the window, see above |
+| Reading aloud, `haptics`, `location`, buttons of a gamepad | As in a page |
+| `gamepad.as_keys` | Refused: its arrows would go to the views of the page |
+| `to` of a message, and `notifications.ask` | Refused: the place would be one of the page. A message without them works |
+| `schemes` and `file_types` of the app | Left out like its windows: they belong to a page that is installed |
+| A `tooltip` only for a focus that somebody moves | Refused with every `tooltip`. The missing `pointerout` has no `relatedTarget`, which will end a tooltip as it should |
 | Works in workers and on the graphics card | A part makes no second script, so they run in the page |
 
 The test in `code/view/guest.rs` that asks about the page saw nothing that begins with `function*`, so `readText` and `stayOpen` weren't found, and `listFiles` was refused although it isn't there anymore. It reads them now, and knows full screen.

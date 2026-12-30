@@ -580,6 +580,18 @@ func end_of_line(data: Bytes, start: int, end: int) -> int {
 /// }
 /// ```
 ///
+/// What `ask` shows waits for `answer`:
+///
+/// ```mosaic
+/// test "starts the timer again" {
+///   let notifications = TestNotifications()
+///   let view = render Timer() with { notifications }
+///   view.find(.button, "Finish").click()
+///   notifications.answer(.button(0))
+///   expect view.text.contains("25:00")
+/// }
+/// ```
+///
 /// What is planned stays in `scheduled`, unless there is a clock that lets its time come:
 ///
 /// ```mosaic
@@ -594,7 +606,7 @@ func end_of_line(data: Bytes, start: int, end: int) -> int {
 /// }
 /// ```
 export service TestNotifications for notifications {
-  /// What the person answers when the program asks.
+  /// What the person answers when the program asks for permission.
   property allowed: bool = true
   /// Waits for a moment, as `clock.until` of a `TestClock` does.
   property until: (async (Instant) -> void)? = none
@@ -602,28 +614,89 @@ export service TestNotifications for notifications {
   state shown: List<string> = []
   /// What is planned and hasn't been shown yet, the next one first.
   state scheduled: List<PlannedMessage> = []
+  /// What somebody can still answer or click, the last one at the end: messages of `ask`, and others that have a `to`.
+  state open: List<OpenMessage> = []
+  /// What was answered to `ask`, by the numbers of the messages, until it goes on.
+  private state answers: Map<int, MessageAnswer> = [:]
+  private state count = 0
   watch scheduled {
     if let until = until, let next = scheduled.first {
       await until(next.at)
       // This comes first, because a change of the list ends this and begins it anew.
-      shown.push(next.text)
+      put(next.text, [], next.to, next.id)
       scheduled = scheduled.filter(m => m.id != next.id)
     }
   }
 
-  async func ask() -> bool = allowed
-  async func show(title: Words, text: Words = "") -> bool {
-    if allowed { shown.push(as_line(title, text)) }
+  /// The person answers the last message that is open, or the one with this `id`. With `.opened`, its `to` opens in the view that was rendered last.
+  /// If there is no such message or button, that stops the test.
+  func answer(what: MessageAnswer, id: string = "") {
+    let found = open.filter(m => id == "" || m.id == id).last
+    let message =
+      found
+      ?? panic("no message ${named(id)}waits for an answer. Open are: ${in_a_row(open.map(m => m.text))}")
+    if let .button(at) = what, at < 0 || at >= message.buttons.count {
+      panic("\"${message.text}\" has no button $at. Its buttons are: ${in_a_row(message.buttons)}")
+    }
+    if what == .opened && message.to != "" { lead(message.to) }
+    end(message, what)
+  }
+
+  async func request() -> bool = allowed
+  async func show(title: Words, text: Words = "", to: string = "") -> bool {
+    if allowed { put(as_line(title, text), [], to, "") }
     return allowed
   }
-  async func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled {
+  async func ask(
+    title: Words,
+    text: Words = "",
+    buttons: List<Words> = [],
+    to: string = "",
+    id: string = "",
+  ) -> MessageAnswer {
     if !allowed { return .refused }
+    if id != "" { withdraw(id) }
+    let number = put(as_line(title, text), buttons.slice(0, 3), to, id, asks: true)
+    defer {
+      open = open.filter(m => m.number != number)
+      answers.remove(number)
+    }
+    await hold(() => answers.contains(number))
+    return answers[number] ?? .closed
+  }
+  async func schedule(title: Words, text: Words = "", at: Instant, id: string, to: string = "") -> Scheduled {
+    if !allowed { return .refused }
+    close(id)
     let others = scheduled.filter(m => m.id != id)
-    scheduled =
-      others.concat([PlannedMessage(id: id, at: at, text: as_line(title, text))]).sorted(by: m => m.at.ms)
+    let planned = PlannedMessage(id: id, at: at, text: as_line(title, text), to: to)
+    scheduled = others.concat([planned]).sorted(by: m => m.at.ms)
     return .while_running
   }
-  func withdraw(id: string) { scheduled = scheduled.filter(m => m.id != id) }
+  func withdraw(id: string) {
+    close(id)
+    scheduled = scheduled.filter(m => m.id != id)
+  }
+
+  private func close(id: string) {
+    for message in open {
+      if message.id == id { end(message, .closed) }
+    }
+  }
+  /// Shows it, and gives its number.
+  private func put(text: string, buttons: List<string>, to: string, id: string, asks: bool = false) -> int {
+    count += 1
+    shown.push(text)
+    if asks || to != "" {
+      open.push(OpenMessage(id: id, text: text, buttons: buttons, to: to, number: count, asks: asks))
+    }
+    return count
+  }
+  private func end(message: OpenMessage, what: MessageAnswer) {
+    open = open.filter(m => m.number != message.number)
+    if message.asks { answers[message.number] = what }
+  }
+  /// Shows a place in the view that was rendered last, as the system does it after a click.
+  private intrinsic func lead(to: string)
 }
 
 /// A message that `TestNotifications` shows later.
@@ -634,6 +707,30 @@ export struct PlannedMessage {
   at: Instant
   /// The title, with the text after a `: `.
   text: string
+  /// The route that a click opens, or empty.
+  to: string = ""
 }
+
+/// A message of `TestNotifications` that somebody can answer or click.
+export struct OpenMessage {
+  /// Its name, or empty.
+  id: string
+  /// The title, with the text after a `: `.
+  text: string
+  /// What is on its buttons.
+  buttons: List<string>
+  /// The route that a click opens, or empty.
+  to: string
+  /// No other message of the test has the same.
+  number: int
+  /// Whether `ask` waits for it.
+  asks: bool
+}
+
+func named(id: string) -> string = if id == "" { "" } else { "`$id` " }
+func in_a_row(texts: List<string>) -> string = if texts.is_empty { "none" } else { texts.join(", ") }
+
+/// `until`, which has another meaning in `TestNotifications`.
+async func hold(is_over: () -> bool) needs {} { await until(is_over) }
 
 func as_line(title: string, text: string) -> string = if text == "" { title } else { "$title: $text" }

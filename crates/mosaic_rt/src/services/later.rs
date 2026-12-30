@@ -19,6 +19,8 @@ pub(crate) struct Planned {
     pub at: f64,
     pub title: String,
     pub text: String,
+    /// The place in the program that a click opens, or empty.
+    pub to: String,
 }
 
 /// Longest time until somebody looks again, in ms: a computer may sleep, and get another time.
@@ -110,9 +112,44 @@ pub(crate) fn plan(ticket: Ticket, planned: Planned) {
     });
 }
 
+/// Questions that wait for an answer in a terminal, with their names. Nobody hears of a click there.
+#[cfg(feature = "terminal")]
+static ASKED: Mutex<Vec<(String, Ticket)>> = Mutex::new(Vec::new());
+
+#[cfg(feature = "terminal")]
+fn asked() -> MutexGuard<'static, Vec<(String, Ticket)>> {
+    ASKED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `notifications.ask` in a terminal: the message is shown, and the call waits until another one takes its place.
+#[cfg(feature = "terminal")]
+pub(crate) fn ask(ticket: Ticket, id: String, title: String, text: String) {
+    // SAFETY: the program has a C string there.
+    let app = crate::runtime::with(|rt| unsafe { crate::abi::c_text(rt.app.title) });
+    if !id.is_empty() {
+        withdraw(&id);
+        asked().push((id.clone(), ticket));
+    }
+    work("notifications", move || {
+        match super::tell::show(app, &title, &text) {
+            Some(number) if !id.is_empty() => plans().was_shown(id, number),
+            Some(_) => {}
+            None => {
+                let answer = super::messages::chosen(super::messages::REFUSED);
+                arrive(Arrival::Answer(ticket, answer));
+            }
+        }
+    });
+}
+
 /// `notifications.withdraw` in a terminal.
 #[cfg(feature = "terminal")]
 pub(crate) fn withdraw(id: &str) {
+    let is_it = |(other, _): &mut (String, Ticket)| other == id;
+    for (_, ticket) in asked().extract_if(.., is_it) {
+        let answer = super::messages::chosen(super::messages::CLOSED);
+        arrive(Arrival::Answer(ticket, answer));
+    }
     if let Some(number) = plans().take_back(id) {
         work("notifications", move || super::tell::take_back(number));
     }
@@ -151,6 +188,7 @@ mod tests {
             at,
             title: String::new(),
             text: String::new(),
+            to: String::new(),
         }
     }
 

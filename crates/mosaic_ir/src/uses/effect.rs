@@ -316,6 +316,7 @@ fn is_plain(program: &Program, ty: &Ty) -> bool {
 fn intrinsic(name: &str) -> Effect {
     // The platform tells what happened in later turns, and none of these has cells.
     const QUIET: &[&str] = &[
+        "advise",
         "canvas.",
         "child.",
         "cli.",
@@ -323,12 +324,15 @@ fn intrinsic(name: &str) -> Effect {
         "clock.",
         "files.",
         "focus.",
+        "haptics.",
         "http.",
+        "location.",
         "log.",
         "notifications.",
         "print",
         "random.",
         "share.",
+        "speech.",
         "storage.",
         "system.",
         "testrandom.",

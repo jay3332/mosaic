@@ -9,7 +9,8 @@ use std::rc::Rc;
 
 use mosaic_check::Project;
 use mosaic_interp::platform::{
-    Answer, HttpFailure, Memory, OperationId, Platform, Request, SocketCall, SocketNews,
+    Answer, HttpFailure, Located, LocationCall, Memory, OperationId, Platform, Request, SocketCall,
+    SocketNews,
 };
 use mosaic_interp::tools::{Action, Awaited, Beside, Lookout, Restored, Session, Setup};
 use mosaic_interp::{Code, Str, Trap};
@@ -45,7 +46,12 @@ impl Platform for World {
                     .push_back((id, Answer::Http(Err(HttpFailure::Offline))));
                 Ok(())
             }
-            Request::Http { .. } | Request::Socket(_) => Ok(()),
+            Request::Location(LocationCall::Allowed { .. }) => {
+                self.answers
+                    .push_back((id, Answer::Location(Located::Allowed)));
+                Ok(())
+            }
+            Request::Http { .. } | Request::Socket(_) | Request::Location(_) => Ok(()),
             other => self.rest.start(id, other),
         }
     }
@@ -83,7 +89,14 @@ fn program(source: &str) -> Rc<Program> {
         .map(|d| mosaic_base::render::text(project.sources(), d, false))
         .collect();
     assert!(errors.is_empty(), "{errors}");
-    Rc::new(mono_with(checked.program, &MonoOptions::app()).expect("a program that ends"))
+    // All of its own components, so that a test can show any of them.
+    let comps = checked.program.comps.iter();
+    let own = comps.filter(|comp| !project.is_std(comp.span.file));
+    let options = MonoOptions {
+        roots: own.map(|comp| comp.path).collect(),
+        ..MonoOptions::app()
+    };
+    Rc::new(mono_with(checked.program, &options).expect("a program that ends"))
 }
 
 /// Shows the app, or a component of it.
@@ -343,6 +356,65 @@ fn all_of_it_ends_though_something_stops() {
     );
 }
 
+const EACH: &str = r#"
+component Main {
+  consume clock
+  state log: List<string> = []
+  async func part(name: string) {
+    var n = 0
+    defer { log.push("$name $n") }
+    defer {
+      n += 1
+      panic("$name stops")
+    }
+    defer { n += 10 }
+    await clock.sleep(10s)
+  }
+  mount {
+    defer { log.push("mount") }
+    defer { panic("mount stops") }
+    log.push("ready")
+  }
+  mount {
+    defer { log.push("around") }
+    await (part("one"), part("two"))
+  }
+  Text("Main")
+}
+"#;
+
+/// Also those further out in the same call, and those of the calls beside it.
+#[test]
+fn every_defer_runs_though_another_one_stops() {
+    let mut session = start(EACH, Some("Main"), World::default());
+    let restored = change(&mut session, EACH);
+    let messages: Vec<_> = restored.stops.iter().map(Trap::message).collect();
+    assert_eq!(messages, ["two stops", "one stops", "mount stops"]);
+    let log = r#"["ready", "two 11", "one 11", "around", "mount", "ready"]"#;
+    assert_eq!(shown(&mut session, "Main", "log"), log);
+}
+
+const SIGN_IN: &str = r#"
+component Main {
+  consume clock
+  state word = ""
+  mount {
+    defer { panic("no user has $word") }
+    await clock.sleep(10s)
+  }
+  TextField(label: "Password", value: bind word, input: .password)
+}
+"#;
+
+#[test]
+fn a_stop_at_the_end_has_no_password() {
+    let mut session = start(SIGN_IN, Some("Main"), World::default());
+    act(&mut session, "type \"Password\" \"hunter2\"");
+    let restored = change(&mut session, SIGN_IN);
+    let messages: Vec<_> = restored.stops.iter().map(Trap::message).collect();
+    assert_eq!(messages, ["no user has •••"]);
+}
+
 const ENDLESS: &str = r#"
 component Main {
   consume clock
@@ -368,6 +440,7 @@ fn an_end_without_an_end_is_left_after_a_while() {
 
 const NEWS: &str = r#"
 import std.http.{Request}
+import std.location.{location}
 
 component Asks {
   consume http
@@ -383,6 +456,12 @@ component Follows {
     let _ = await http.subscribe(Request("https://news.example/all"), event: e => print(e.data))
   }
   Text("Follows")
+}
+
+component Moves {
+  consume location
+  mount { let _ = await location.follow(moved: place => print("${place.accuracy}")) }
+  Text("Moves")
 }
 
 component Shines {
@@ -415,5 +494,6 @@ fn what_stays_open_is_not_waited_for() {
     assert!(gets_idle(NEWS, "Follows", false));
     assert!(gets_idle(NEWS, "Follows", true), "it only pauses");
     assert!(gets_idle(ROOM, "Page", false));
+    assert!(gets_idle(NEWS, "Moves", false));
     assert!(gets_idle(NEWS, "Shines", false));
 }

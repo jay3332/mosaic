@@ -233,6 +233,21 @@ fn what_parts_cant_have_yet() {
         ),
         ("  Box(shared: \"a\", size: 10px)", 3, "`shared`"),
         (
+            "  consume gamepad\n  mount { await gamepad.as_keys() }",
+            4,
+            "`gamepad.as_keys`",
+        ),
+        (
+            "  consume notifications\n  Button(on click => await notifications.show(\"a\", to: \"/b\")) { \"a\" }",
+            4,
+            "the place of a message",
+        ),
+        (
+            "  consume notifications\n  Button(on click => await notifications.ask(\"a\")) { \"a\" }",
+            4,
+            "`notifications.ask`",
+        ),
+        (
             "  Scroll { Column(lazy: true) { for i in 1..900 { Text(\"$i\") } } }",
             3,
             "`lazy`",
