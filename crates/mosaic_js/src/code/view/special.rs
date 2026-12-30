@@ -460,6 +460,10 @@ impl<'p> Gen<'p> {
         if is_modal != Some(false) && has(style, PropId::Modal) {
             self.uses(Of::MODAL);
             self.hears(Listener::Key);
+            // The page around must not hear of a press that began in here, which only `onPointed` knows.
+            if matches!(self.options.entry, crate::Entry::Parts(_)) {
+                self.hears(Listener::Outside);
+            }
         }
         if let Some(f) = self.handler_for(&node.handlers, EventId::Dismiss) {
             self.uses(Of::DISMISS);
