@@ -1,8 +1,7 @@
 //! A timer: async work, custom drawing, a window for its settings, and a test that controls time.
 
-import std.input.{Command, Shortcut}
-
 import std.drawing.{Canvas, Size, Stroke}
+import std.input.{Command, Shortcut}
 import std.test.{TestClock}
 import std.ui.{Badge, Button, IconButton, NumberField, Page}
 
