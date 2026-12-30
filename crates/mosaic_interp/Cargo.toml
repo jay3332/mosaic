@@ -61,6 +61,10 @@ name = "themes"
 required-features = ["check"]
 
 [[test]]
+name = "under_way"
+required-features = ["check"]
+
+[[test]]
 name = "words"
 required-features = ["check"]
 

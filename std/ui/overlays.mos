@@ -757,7 +757,7 @@ export component MenuBar {
     Box(commands: all) {
       // Whatever changes in the menus, a new one tells it.
       for said in [for_system(menus, settings)] key said {
-        SystemMenus(said: said, on choose(number) => run_of(all, number), on missing => is_in_window = true)
+        SystemMenus(said: said, on choose(number) => do_number(all, number), on missing => is_in_window = true)
       }
     }
   } else {
@@ -777,7 +777,7 @@ export component MenuBar {
   }
 }
 
-func run_of(all: List<Command>, number: int) needs {} {
+func do_number(all: List<Command>, number: int) needs {} {
   if let command = all.get(number) {
     if !command.disabled { command.run() }
   }

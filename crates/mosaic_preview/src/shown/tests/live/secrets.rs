@@ -115,7 +115,8 @@ fn a_password_with_a_selection() {
     let moment = everything(&mut open);
     is_clean(&moment);
     let told = |what: &str| moment.log.iter().any(|line| line.what.starts_with(what));
-    assert!(told("change") && told("selection_change"));
+    let whats: Vec<_> = moment.log.iter().map(|line| &line.what).collect();
+    assert!(told("change") && told("selection_change"), "{whats:?}");
     let mut selected = (moment.log.iter()).filter(|line| line.what.starts_with("selection_change"));
     // Nor where the caret is, which says how long it is.
     assert!(selected.all(|line| line.data == "•••"));

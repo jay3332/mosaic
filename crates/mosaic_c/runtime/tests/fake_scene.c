@@ -1060,7 +1060,10 @@ double mos_color_contrast(mos_color c, mos_color o) { return fabs(part(c, 24) - 
 void mos_warned(const char *code, const char *message, const char *file, uint32_t line) { printf("%s: %s, at %s:%u\n", code, message, file ? file : "?", line); }
 
 void (*fake_stopping)(const char *code);
+// A stop frees nothing, and `exit` looks for leaks: what it says must not look like one, whatever the compiler still keeps of it.
+static const char *volatile last_message;
 void mos_stopped(const char *code, const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn) {
+  last_message = message;
   if (fake_stopping) fake_stopping(code);
   printf("stopped: %s: %.*s", code, (int)bytes, message);
   if (file) printf(", at %s:%u", file, line);
