@@ -26,6 +26,9 @@ const NEVER_CALLED: [&str; 11] = [
     "toasts",
 ];
 
+/// Templates of the library for any view. The others come with their component.
+const FOR_ANY: [&str; 2] = ["FocusInside", "Outline"];
+
 /// The imports that a piece of a program needs, a line for each module, by the names in it that live in one module of the library. Nothing is
 /// imported for a name behind a dot, or that the piece declares or imports itself.
 ///
@@ -73,7 +76,7 @@ pub fn imports_for(code: &str) -> String {
             && is_used
         {
             let into = match word.place {
-                Place::Use => &mut templates,
+                Place::Use if !FOR_ANY.contains(&word.text) => &mut templates,
                 _ => &mut found,
             };
             into.entry(module).or_default().insert(word.text);
@@ -133,7 +136,7 @@ fn words(code: &str) -> Vec<Word<'_>> {
     let mut words = Vec::new();
     let mut in_import = false;
     let mut in_services = false;
-    // How many `<` are open behind a name that is declared: `struct Pair<A, B>`.
+    // How many `<` are open behind a name that is declared, or behind `extend`: `struct Pair<A, B>`.
     let mut in_params = 0;
     for (i, token) in tokens.iter().enumerate() {
         in_import = match kind(i) {
@@ -153,6 +156,7 @@ fn words(code: &str) -> Vec<Word<'_>> {
         };
         in_params = match kind(i) {
             T::Lt if in_params > 0 => in_params + 1,
+            T::Lt if before == T::Extend => 1,
             T::Lt
                 if words.last().is_some_and(|word: &Word<'_>| {
                     word.is_declared && !in_import && tokens[i].span.start == word.end
@@ -266,6 +270,8 @@ mod tests {
             // Templates come with their component.
             ("Button(\"a\", use Quiet)", "import std.ui.{Button}\n"),
             ("Box(use Outline) { }", "import std.ui.{Outline}\n"),
+            ("Card(use Outline) { }", "import std.ui.{Card, Outline}\n"),
+            ("extend<Role: Codable, Anchor> Pair<Role, Anchor> { }", ""),
             (
                 "template Tall for Button { height = 9px }",
                 "import std.ui.{Button}\n",
