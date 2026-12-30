@@ -311,3 +311,20 @@ fn interfaces_do_the_same_as_native_programs() {
         });
     });
 }
+
+#[test]
+fn a_part_that_is_not_there_is_named() {
+    let parts = |names: &[&str]| Parts::new(names.iter().map(|name| (*name).to_owned()).collect());
+    assert_eq!(parts(&["interp", "bogus"]).unknown(), Some("bogus"));
+    let all = [
+        "syntax",
+        "check",
+        "interp",
+        "opt",
+        "window",
+        "opt-size",
+        "window-opt-size",
+    ];
+    assert_eq!(parts(&all).unknown(), None);
+    assert_eq!(parts(&[]).unknown(), None);
+}

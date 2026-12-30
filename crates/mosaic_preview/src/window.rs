@@ -314,7 +314,8 @@ impl Windows {
     /// What the person prefers, or what was asked for.
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
-        self.show.look(now.dark, now.reduced_motion, now.can_hover)
+        self.show
+            .look(now.dark, now.reduced_motion, now.can_hover, now.text_scale)
     }
 
     /// Does what the program and its scenes want from the system, and plans what comes next.

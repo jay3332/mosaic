@@ -71,6 +71,10 @@ impl Scene {
             self.let_carried_go(false);
             return true;
         }
+        // It is in front of everything, so the next Escape is for the rest.
+        if key.named == NamedKey::Escape && self.close_hints() {
+            return true;
+        }
         if self.offer_key(key, host) {
             return true;
         }

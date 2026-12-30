@@ -1025,16 +1025,22 @@ fn first_screens() {
 /// The runtime finds out what pressed, and tells of a full storage, only in programs that ask.
 #[test]
 fn a_page_has_only_what_it_asks_for() {
+    let (kind, full) = ("e._kind = ", "setContext(keeping");
     for (path, asks) in [
-        ("examples/todo.mos", false),
-        ("crates/mosaic_js/tests/programs/asks.mos", true),
+        // Its text field asks what pressed it.
+        ("examples/todo.mos", [true, false]),
+        ("examples/pomodoro.mos", [false, false]),
+        ("crates/mosaic_js/tests/programs/asks.mos", [true, true]),
     ] {
         let app = build(path, &Entry::App, true);
         let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
-        assert!(script.contains("localStorage"), "{path}");
-        for part in ["e._kind = ", "setContext(keeping"] {
-            assert_eq!(script.contains(part), asks, "{path}: {part}");
-        }
+        let keeps = path != "examples/pomodoro.mos";
+        assert_eq!(script.contains("localStorage"), keeps, "{path}");
+        assert_eq!(
+            [kind, full].map(|part| script.contains(part)),
+            asks,
+            "{path}"
+        );
     }
 }
 

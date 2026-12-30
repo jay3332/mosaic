@@ -225,11 +225,14 @@ A folder with a `mosaic.toml` is a **package**. A package can use others, from t
 ```toml
 name = "shelf"
 version = "1.0.0"
+edition = "2027"
 
 [dependencies]
 covers = { git = "https://github.com/ana/covers", version = "2.1" }
 shared = { path = "../shared" }
 ```
+
+`edition` is the year of the rules of Mosaic that the package is written with. `mosaic new` writes it, so that a later Mosaic knows which ones you mean. So far there is only this one.
 
 Then `import covers.{Cover}` works like a file of your own. Packages don't have to be registered anywhere: any repository in Git is good, and its versions are tags such as `v2.1.0`.
 

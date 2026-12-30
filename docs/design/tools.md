@@ -119,6 +119,63 @@ There is no server for packages. The list is a repository, `github.com/jay3332/m
 
 `MOSAIC_PACKAGES` names another list: an address, or a folder. For a folder, `mosaic search` also tells what is wrong in its files and ends with code 1, so a list can check what is proposed with `MOSAIC_PACKAGES=. mosaic search`.
 
+A package has a repository of its own. One in a folder of a larger repository can't be added, and so can't be in the list: neither `mosaic.toml` nor the tags would say which folder is meant.
+
+#### For 1.0: a list and packages from a domain of Mosaic
+
+A design. Built is only what the last table says so of. Today a build needs GitHub, or wherever each author has their repository: if one is gone, nobody new can build the program. For 1.0, the list and the packages in it come from a domain of Mosaic, `packages.example` in this section. Reading needs no program there, only files over `https`, so any host can serve them, and a copy is as good as the original.
+
+| File | What it has | Changes |
+| --- | --- | --- |
+| `/list.json` | For each package: name, `about`, `words`, the address of its repository and the newest version. For `mosaic search` and the site | With each release |
+| `/charts/versions.json` | For each version: its number, the `hash` of its files, the size and SHA-256 of the archive, its dependencies, the tag and commit that it comes from, the day, and perhaps why it was withdrawn | Only grows, and a version can be withdrawn |
+| `/charts/2.1.0.tar.gz` | The [files of the version](../../spec/src/chapters/07-declarations.typ), with the same limits: 20,000 files, 256 MB, no links | Never |
+| `/state.json` | A number that grows with every change, the day, the SHA-256 of `list.json` and of every `versions.json`, and a signature | With each change |
+
+**In `mosaic.toml`** a package of the list has only a version, `charts = "2.1"`, which is an error today. What a version means stays: this one or a newer one that is compatible, and never one that nobody asked for. Dependencies stand in `versions.json`, so versions are chosen before any archive is fetched.
+
+**Who puts something there.** First, the list stays the repository `mosaic-packages`, and a job reads it. It visits the repositories in the list, makes an archive of each new tag, checks it with `mosaic check`, and adds it to the files. So an author does what they do today, and only publishing depends on GitHub. Later, `mosaic publish` sends an archive to a small service, for authors without a repository that everybody can read. It needs accounts, so it waits until somebody asks for it.
+
+**Names belong to somebody**: to whoever can push tags to the repository in the entry, and later to the accounts that these people name. Who comes first gets a name, but a pull request for one that pretends to be something else is refused. A name that is in the list never goes to somebody else, also when its package is given up, unless the owner hands it over. Then the first number of the next version has to grow, so nobody gets the code of another person with `mosaic update`. Names that differ only in `_` count as the same.
+
+**A version can't be changed and doesn't vanish.** If a tag moves, the job keeps the old archive and tells the author. An author can withdraw a version: `mosaic add` and `update` don't choose it any more and say why, and programs that have it in `mosaic.lock` go on building. Only what does harm, or what a court or the owner of the rights demands, is taken away. Its line in `versions.json` stays, with the reason, and its number is never given out again. All changes of the JSON files are commits in a public repository, so anybody can see whether an old line was changed.
+
+**What `mosaic` checks.** `state.json` is signed with a key that `mosaic` brings along, together with a second one for the day on which the first is lost. It names the hash of each other file, and `versions.json` that of the archive. So whoever controls the host, a copy or the network can keep something back, but can't change anything. A `state.json` with a smaller number than the last one is refused, and one that is older than 30 days is a warning.
+
+**`mosaic.lock`** gets entries with a `name` in place of `git` and `commit`:
+
+```toml
+format = 2
+
+[[package]]
+name = "charts"
+version = "2.1.0"
+hash = "sha256:…"
+```
+
+`hash` is made of the files and not of the archive, as it is now, so the same version has the same one from Git and from the domain. With the entry there, a build fetches only the archive, and needs neither the list nor a signature. `format = 2` stands only in a file with such an entry. A `mosaic` of today refuses it already, and says that it has to be updated. An entry from another list than the usual one has its address too, `list = "https://…"`.
+
+**A mirror** is a folder with the same files, copied by any means. `MOSAIC_PACKAGES=https://mirror.example/mosaic` reads it, and what is in it needs no trust, because of the signature. Companies can have a list of their own packages in the same form, with a key of their own in `mosaic.toml`: `[lists]`, `ours = { address = "https://…", key = "…" }`, and then `charts = { list = "ours", version = "2.1" }`. A name without `list` never means one of these, so nobody outside can take it over.
+
+**What stays the same.** `{ git = "https://…", version = "2.1" }` and `{ path = "…" }` work as they do now, for packages in no list, and `mosaic.lock` files with only these don't change. The domain is asked for nothing then. `mosaic add github.com/ana/charts` writes the address, also if the package is in the list, and `mosaic add charts` the name. A program can reach the same package both ways, by itself and through another package. Both mean one package if the entry in the list has this address, so its types are the same. A package in the list can only depend on others in the list: otherwise a build would need those repositories all the same.
+
+**A package in a folder of a repository** becomes possible in the list, because its file can say `folder = "packages/game"`, with tags such as `game-v1.0.0`. The archive has only this folder.
+
+| | Today |
+| --- | --- |
+| Another list, for a company or a test | Works: `MOSAIC_PACKAGES`, with an address of Git or a folder |
+| Work without a network, with the last list | Works, once it was fetched. Packages in the cache are never fetched again |
+| Hash of the files, the same on all systems, checked for each package | Works |
+| Limits for what a stranger's package can have | Work for commits. The same rules have to hold for archives |
+| A newer form of `mosaic.lock` is refused with a clear message | Works |
+| `charts = "2.1"` in `mosaic.toml`, `name` in `mosaic.lock` | Missing |
+| Files over `https` | Missing. Only `git` is used so far. `mosaic_socket` has what a program under `mosaic run` uses for `http`, and that can fetch them |
+| Reading archives, `state.json` and its signature | Missing |
+| An address in `MOSAIC_PACKAGES` that isn't Git's | Missing. `mosaic` can ask for `state.json` there first, and take the address for a repository if there is none |
+| The job, the domain, the key | Missing |
+
+It comes in this order: the job and the files, which can be tried on any host; then `mosaic search` and `add` from there; then the signature and `format = 2`, before the first program relies on it. 1,000 packages with 10 versions of 100 kB each are 1 GB, so this doesn't need more than a place for files. The name of the domain, who has the keys, and who decides about a name when two people want it are open.
+
 ## Seeing: `render` and `tree`
 
 `mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. A window that would be too small to read because of its height comes in columns, and what is empty below the lowest view is left out, with a word about it in the label. Missing properties get sample values made from their types and names. It uses the interpreter and the software renderer, so the result is the same on every machine.
@@ -281,16 +338,33 @@ Dot: 1 proved
 
 | | When |
 | --- | --- |
-| broken | A message of the compiler belongs to it, something was found in the running program, or a person has said no |
-| held | Whoever decides it has looked: the compiler, the library, the running program, or a person who has said yes |
+| failed | A message of the compiler belongs to it, something was found in the running program, or a person has said no |
+| passed | Whoever decides it has looked: the compiler, the library, the running program, or a person who has said yes |
 | for a person | There is a question with the places that it is about |
-| about nothing here | The program has nothing like it: without a picture, nobody has to describe one |
+| not applicable | The program has nothing like it: without a picture, nobody has to describe one |
 
-The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, and with text at 200%. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
+The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, with text at 200% at both widths, and with more space between lines and letters. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
 
-Some things only a person can say. If a view listens to `drag` and other things in the window can be done with the keyboard, a button may do the same, so 2.1.1 becomes a question about these places. It is broken if there is nothing else, or if nothing else in the component changes what the drag changes.
+Four of these find what is certain, and the question stays for the rest:
 
-In a package it writes `audit.md` and `audit.json`, and says so. `audit.md` belongs to the code, and `audit.json` is made anew each time. Only what stands behind `Answer:` in `audit.md` stays when it writes again, and once the code has changed, the old answer stands there until there is a new one. Places are seen from the folder of the package. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if something is broken, and with `--complete` also while a question is open. A program with other errors isn't looked at.
+- **More space (1.4.12).** All texts get lines of 1.5 times their size and 0.12 times their size between letters. It is a finding if something is cut off, or lies on something else, that isn't without this. The space between words and paragraphs isn't tried yet, because no view can set it.
+- **What appears (1.4.13).** The pointer goes to each view that listens to `hover`, has a tooltip or looks different under it, and the focus to where Tab went. If something appears, it has to stay while the pointer goes onto it. If it covers something, Escape has to close it, unless it says what is wrong with something that was entered.
+- **Wrong fields (3.3.1).** A field whose border has `color.text_danger` is a finding if no text could say why: none near it, none in this color and none with its name.
+- **Large text in a narrow window (1.4.4).** 320 px with text at 200% counts for programs that run on phones, where nothing else makes text larger. The W3C doesn't ask for both at once where the window can be wider, so for others it is advice.
+
+**Advice** stands in a part of its own and breaks no criterion. Besides narrow windows it is about long ways: more than 50 presses of Tab from the start to the view with the role `main`, or through one group, such as a toolbar or a table. No criterion has a number for that. A press takes most people 0.28 s, and somebody who doesn't know the keyboard 1.2 s (the keystroke-level model of Card, Moran and Newell), so 50 are a minute for the slowest. Nothing is said about the way to the main part if one of the first 50 is a link with `href: "#…"`, which leads past the others.
+
+Some things only a person can say. If a view listens to `drag` and other things in the window can be done with the keyboard, a button may do the same, so 2.1.1 becomes a question about these places. It fails if there is nothing else, or if nothing else in the component changes what the drag changes.
+
+**The answer** is short enough to be read whole. First come the verdict and how many criteria there are of each kind, then what wasn't tried, then each criterion that failed with its level: those of level A first, and then those with the most places. A finding has its place as `file:line:column`, what was measured and what is wanted, what to change, and where it was seen first, with the number of other states and windows. Places where the same is measured and the same change helps are one finding. There are five findings for a criterion at most, each with five more places, and a line says where the rest is.
+
+`--json` has everything, in this order:
+
+- `summary`: `criteria`, `failed`, `passed`, `for_a_person`, `not_applicable` and `states`.
+- `findings`, the most important first: `criterion`, `name`, `level`, `at`, `message`, `change`, `measured` and `wanted` where that is a number, `seen`, `times_seen`, and `also_at` with the other places.
+- `advice`, the same without a criterion, `exceptions`, and `criteria` with the outcome of each and the questions for a person.
+
+In a package it writes `audit.md` and `audit.json`, and says so. `audit.md` belongs to the code, and `audit.json` is made anew each time. Only what stands behind `Answer:` in `audit.md` stays when it writes again, and once the code has changed, the old answer stands there until there is a new one. Places are seen from the folder of the package. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if a criterion failed, and with `--complete` also while a question is open. A program with other errors isn't looked at.
 
 ## What changed: `diff`
 

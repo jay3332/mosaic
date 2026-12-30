@@ -62,6 +62,8 @@ component Home {
 
 **Dark comes for free.** Whoever has set their computer to dark gets the dark form of your theme. It is calculated from the same settings. If you want to decide more, make a theme that begins with yours, `theme Night: Library { look { dark = true, hue = 260.0 } }`, and give it to the app with `dark_theme = Night`. Without `dark = true` it would be a light one. The argument `theme: Night` at a view gives it to this part of the screen alone. A theme that says `look { dark = false }` or `look { dark = true }` itself is always so, whatever the computer is set to.
 
+**Larger text for whoever needs it.** Many people set the texts of their phone or computer larger. With the line `text_scale = system.text_scale` in the `app`, your texts and controls follow that, up to twice their size and while the program runs. `mosaic new` writes this line. Fonts and heights that you take from the theme grow by themselves, `font.body` and `control.height`. A height that you have written in pixels stays as it is, and then a large text doesn't fit into it: look at your program with `mosaic render --text-scale 2`. On pages the browser does all this without the line.
+
 **A terminal has a theme of its own.** Programs also run [in a terminal](19-shipping.md#in-a-terminal), where a line is as high as 16 pixels and a button is one line. So `theme` changes nothing there. Make one from the library's `TerminalTheme`, `theme InTerminal: TerminalTheme { look { hue = 80.0 } }`, and write `terminal_theme = InTerminal` into the app. A terminal with a dark background takes `terminal_dark_theme`, if you give one.
 
 You can also set single tokens, and add new ones:

@@ -85,7 +85,7 @@ const USES: &[Use] = {
         Use {
             name: "tooltips",
             word: "`tooltip`",
-            functions: &["hint", "hintNear", "onHint"],
+            functions: &["hint", "hintNear", "onHint", "onHintKey", "isOnHint"],
             ..NO_USE
         },
         Use {
@@ -311,7 +311,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "what browsers offer",
-            parts: &[TITLE],
+            parts: &[TITLE, LEADS],
             modules: &[
                 "service", "answers", "files", "socket", "gamepad", "location", "pixels", "outside",
             ],

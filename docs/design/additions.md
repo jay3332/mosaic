@@ -547,7 +547,7 @@ Terminal: 3px are one cell, 48px three rows. Where the terminal keeps Alt with a
 
 ## 13 Fields for numbers and times
 
-Built. In a `TimeField` a typed time is told on Enter and when the focus leaves, not while it is typed: "9" is a time already on the way to "9:30". Its button and Down open hours and minutes, not one list with a time for each `step`, and Up and the page keys do nothing there. So it is a `.text_field` and no `.stepper`. The button isn't a stop for Tab.
+Built. In a `TimeField` a typed time is told on Enter and when the focus leaves, not while it is typed: "9" is a time already on the way to "9:30". Its button, Down and Up open hours and minutes, not one list with a time for each `step`, and the page keys do nothing there. So it is a `.text_field` and no `.stepper`. The button isn't a stop for Tab.
 
 **What for.** Nobody can type 1250 into `NumberField`. For a time of day, `calendar` has a `Combobox` with 96 entries. `TimeField` is also in the task `first-steps`; this is what it should be.
 
@@ -557,7 +557,7 @@ TimeField(label: "Begins", value: bind start, step: 15min)
 ```
 
 - `NumberField` keeps its properties and gets `step: int = 1`. The text can be edited. While it is, it stays as typed, and each text that is a whole number from `low` to `high` calls `change`. On Enter and when the focus leaves, a number outside goes to the nearest limit, and something else goes back to the last value. Spaces and marks between thousands are ignored.
-- `TimeField` has `value: Time?`, `earliest`, `latest`, `step: Duration = 15min`, `hint`, `error` and `event change(value: Time)`, like `DateField`. "9", "930", "9:30" and "9:30 pm" are understood. Down opens the times to choose from; those between the steps can be typed.
+- `TimeField` has `value: Time?`, `earliest`, `latest`, `step: Duration = 15min`, `hint`, `error` and `event change(value: Time)`, like `DateField`. "9", "930", "9:30" and "9:30 pm" are understood. Down and Up open the times to choose from; those between the steps can be typed.
 - In a `NumberField` Up and Down are one `step`, Page Up and Page Down ten. The wheel does nothing. In fields with one line these keys go outward ([1](#1-keys)), so this is an ordinary handler. The `TextInput` has the role `.stepper` with its values, and the buttons are skipped by Tab.
 - **Targets, messages, tests.** Library only. `find(.stepper, "Guests").type("12")`.
 

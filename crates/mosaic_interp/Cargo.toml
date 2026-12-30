@@ -50,6 +50,10 @@ name = "pages"
 required-features = ["check"]
 
 [[test]]
+name = "people"
+required-features = ["check"]
+
+[[test]]
 name = "pixels"
 required-features = ["check"]
 

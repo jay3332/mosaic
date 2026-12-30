@@ -235,11 +235,14 @@ impl Frames {
                 .borrow_mut()
                 .as_mut()
                 .and_then(|s| s.begin(width, height));
-            if let Some(mut drawing) = drawing {
-                let damage = app.frame(shell, self.window, drawing.target(scale, time));
-                if let Some(screen) = self.screen.borrow_mut().as_mut() {
-                    screen.end(drawing, metrics, damage.clipped(width, height));
-                }
+            let Some(mut drawing) = drawing else {
+                // There was no memory for it. The window would stay as it is, empty at the start, until the program has something new.
+                self.wanted.set(true);
+                return;
+            };
+            let damage = app.frame(shell, self.window, drawing.target(scale, time));
+            if let Some(screen) = self.screen.borrow_mut().as_mut() {
+                screen.end(drawing, metrics, damage.clipped(width, height));
             }
         });
         self.schedule();

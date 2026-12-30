@@ -24,6 +24,13 @@ draw TimerRing(part: Ratio, tint: Color, track: Color) {
   }
 }
 
+app Pomodoro {
+  title = "Pomodoro"
+  // Texts and controls are as large as the person wants them in all programs.
+  text_scale = system.text_scale
+  window Main { App() }
+}
+
 export component App {
   consume clock
   state phase: Phase = .focus
@@ -32,7 +39,7 @@ export component App {
   state finished = 0
 
   /// The time has to fit into it, also where text is large.
-  computed ring = max(260px, font.display.numeric.longest_word("25:00") + 64px)
+  computed ring = min(self.width, max(260px, font.display.numeric.longest_word("25:00") + 64px))
 
   func change_to(next: Phase) {
     phase = next
@@ -40,23 +47,44 @@ export component App {
     running = false
   }
 
-  Column(width: .fill, height: .fill, align: .center, justify: .center, gap: space.xl) {
-    Badge(phase.title, tone: if phase is .focus { .accent } else { .success })
-    Box(size: ring, align: .center) {
-      TimerRing(
-        part: 1x * (left / phase.length),
-        tint: if phase is .focus { color.accent } else { color.success },
-        track: color.line,
-        size: ring,
-      )
-      Text(
-        left.clock_text(),
-        font: font.display.numeric,
-        role: .status,
-        label: "${phase.title}: ${left.clock_text()} left",
-      )
+  /// A phone on its side has no room for the buttons below the ring, so they are beside it.
+  computed is_low = self.height < ring + 200px && self.width >= ring + 300px
+
+  // For windows that are too small for both.
+  Scroll(width: .fill, height: .fill) {
+    Box(width: .fill, min_height: self.height, align: .center, pad: space.md) {
+      if is_low {
+        Row(gap: space.xxl, align: .center) {
+          face()
+          controls()
+        }
+      } else {
+        Column(gap: space.xl, align: .center) {
+          face()
+          controls()
+        }
+      }
     }
-    Row(gap: space.sm) {
+  }
+
+  func face() -> View = Box(size: ring, align: .center) {
+    TimerRing(
+      part: 1x * (left / phase.length),
+      tint: if phase is .focus { color.accent } else { color.success },
+      track: color.line,
+      size: ring,
+    )
+    Text(
+      left.clock_text(),
+      font: font.display.numeric,
+      role: .status,
+      label: "${phase.title}: ${left.clock_text()} left",
+    )
+  }
+
+  func controls() -> View = Column(gap: space.xl, align: .center) {
+    Badge(phase.title, tone: if phase is .focus { .accent } else { .success })
+    Flow(gap: space.sm, justify: .center) {
       Button(
         use Primary,
         use Large,
@@ -95,4 +123,10 @@ test "counts down and moves on to a break" {
   clock.advance(24min)
   expect view.text.contains("Break")
   expect view.text.contains("1 round finished")
+}
+
+test "everything fits into a phone on its side" {
+  let view = render App()
+  view.resize(812px, 375px)
+  for name in ["Start", "Reset", "Skip"] { expect view.find(.button, name).bounds.bottom <= 375px }
 }

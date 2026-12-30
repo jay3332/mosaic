@@ -83,6 +83,9 @@ pub struct OptOptions {
     pub address_of: Option<fn(&str) -> String>,
     /// Whether what makes the program uses the versions of kernels that work on lanes. A kernel that has some isn't put into another one then.
     pub versions: bool,
+    /// Whether the program gets its themes once for each of [`mosaic_abi::TEXT_SIZES`], if its app follows the size of text: first those that
+    /// it has, then all of them again for the next step. Without it the themes stay as they are, for what works that out while the program runs.
+    pub sizes: bool,
 }
 
 impl Default for OptOptions {
@@ -95,6 +98,7 @@ impl Default for OptOptions {
             stay: &[],
             address_of: None,
             versions: true,
+            sizes: false,
         }
     }
 }

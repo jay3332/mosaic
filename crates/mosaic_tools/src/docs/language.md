@@ -109,9 +109,7 @@ func address(person: Person) -> string = person.email ?? "no address"
 
 ## async, await, spawn
 
-An `async func` can wait, and so can handlers, `watch` and `mount`. `await f()?` waits and leaves on an error, `(await f()).map(…)` goes on with the result, and `await (f(), g())` waits for both. `spawn f()` doesn't wait.
-
-What waits is cancelled when its component goes away: a request in the `mount` of `Answer` ends when `if is_asking { Answer() }` takes it away. `std.tasks.first` and `within` cancel, too.
+An `async func` can wait, and so can handlers, `watch` and `mount`. `await f()?` waits and leaves on an error, `(await f()).map(…)` goes on with the result, and `await (f(), g())` waits for both. `spawn f()` doesn't wait. What waits, such as a request, is cancelled when its component goes away, as when `if asks { Answer() }` leaves it out.
 
 ```mosaic
 async func title(id: int) -> Result<string, HttpError> needs { http } {

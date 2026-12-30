@@ -989,6 +989,15 @@ export struct SwipeAction {
   danger: bool = false
 }
 
+/// Which `SwipeRow` with `closes_others` was opened last.
+service swiped_rows {
+  state latest = 0
+  func next() -> int {
+    latest += 1
+    return latest
+  }
+}
+
 /// A row that can be swiped to the side, so that a finger reaches what else can be done with it: `SwipeRow("Lunch with Mia", actions:
 /// [SwipeAction("Archive", icon: .archive, act: () => archive(mail)), SwipeAction("Delete", icon: .trash, act: () => remove(mail), danger:
 /// true)]) { ListRow(mail.title) }`.
@@ -996,7 +1005,8 @@ export struct SwipeAction {
 /// A short swipe toward the start of the line shows the actions as buttons. A long one does the last of them, so give that one a way
 /// back, such as "Undo" in a message. Not everybody can swipe: a menu at the end of the row has the same actions.
 ///
-/// It stands in a `RowGroup`, or is the `row` of a `RowList`. A press on it still sends the `select` of the list, and a swipe doesn't.
+/// It stands in a `RowGroup`, or is the `row` of a `RowList`. A press on it still sends the `select` of the list, and a swipe doesn't. Several
+/// rows can be open at once, unless they have `closes_others: true`.
 export component SwipeRow {
   /// What the row is about, for the name of its menu.
   property label: Words
@@ -1006,9 +1016,13 @@ export component SwipeRow {
   property children: View
   /// Leaves the menu out. Only where the same can be done in another way that doesn't need a finger, such as on the page of the row.
   property hide_menu: bool = false
-  consume in_row_group
+  /// When a swipe opens it, all other rows that are open close.
+  property closes_others: bool = false
+  consume in_row_group, swiped_rows
   state offset = 0px
   state held = false
+  /// What `swiped_rows` has given it.
+  state number = 0
 
   /// How wide the actions are together. A part of the row stays in sight on a narrow phone, because a press on it closes them.
   computed all = min(space.group * 2.0 * float(actions.count), self.width * 0.75)
@@ -1021,6 +1035,9 @@ export component SwipeRow {
   }
   // Another number of them has another width.
   watch actions.count { offset = 0px }
+  watch swiped_rows.latest {
+    if swiped_rows.latest != number && !held { offset = 0px }
+  }
 
   Box(
     width: .fill,
@@ -1042,7 +1059,9 @@ export component SwipeRow {
           offset = 0px
           if let last = actions.last { last.act() }
         } else {
-          offset = if speed < -300px || speed <= 300px && to < -min(all / 2.0, 48px) { -all } else { 0px }
+          let opens = speed < -300px || speed <= 300px && to < -min(all / 2.0, 48px)
+          offset = if opens { -all } else { 0px }
+          if opens && closes_others { number = swiped_rows.next() }
         }
       },
       on cancel {
@@ -3410,6 +3429,7 @@ test "the arrow keys lead from a box that was pressed back to the tiles" {
 }
 
 component Mails {
+  property closes_others: bool = false
   state mails = ["Lunch with Mia", "Invoice", "Holidays"]
   state done = ""
   Column(pad_y: space.lg, width: 100%) {
@@ -3420,6 +3440,7 @@ component Mails {
           SwipeAction("Archive", icon: .archive, act: () => done = "archived $mail"),
           SwipeAction("Delete", icon: .trash, act: () => mails.remove_where(m => m == mail), danger: true),
         ],
+        closes_others: closes_others,
       ) { ListRow(mail, text: "Some words of it") }
     }
     Text(done)
@@ -3557,6 +3578,19 @@ test "a press on an opened row only closes it" {
   view.find(.button, "Close").click()
   expect !view.has(.button, "Archive")
   expect !view.has(.menu_item, "Delete")
+}
+
+test "opening a row closes the others only where the program says so" {
+  for closes_others in [false, true] {
+    let view = render Mails(closes_others: closes_others)
+    view.resize(width: 400px, height: 400px)
+    let is_open = (mail: string) => view.find(.text, mail).shown.box.x < 0px
+    view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+    view.find(.text, "Holidays").drag(by: Point(-70px, 0px), over: 400ms)
+    expect is_open("Holidays") && is_open("Invoice") != closes_others
+    view.find(.text, "Lunch with Mia").drag(by: Point(-70px, 0px), over: 400ms)
+    expect is_open("Lunch with Mia") && is_open("Holidays") != closes_others
+  }
 }
 
 test "a small push does nothing, and the menu has all" {

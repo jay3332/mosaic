@@ -241,6 +241,8 @@ impl Stage {
                 reduced_motion: around.reduced_motion,
                 rtl: around.rtl,
                 can_hover: !around.touch,
+                // `larger_text` makes it larger, also in programs that don't follow the person.
+                text_size: 0,
             });
             if let Some(size) = around.size {
                 let height = size.height.unwrap_or(HIGH);
@@ -421,12 +423,16 @@ impl Stage {
         let tokens = std::mem::take(&mut self.play.setup.tokens);
         self.play = play;
         self.play.setup.tokens = tokens;
+        self.refit();
+        Ok(restored)
+    }
+
+    /// The same after something has changed: what fills the window would be as high as it was before, and what can shrink would do so.
+    pub(crate) fn refit(&mut self) {
         if self.play.size().height.is_none() {
-            // What fills the window would be as high as it was before.
             self.session.resize(self.play.setup.size);
             self.fit();
         }
-        Ok(restored)
     }
 
     /// The program that runs.

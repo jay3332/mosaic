@@ -10,6 +10,7 @@ use super::sizes::{Asking, Axis, case_of, fills};
 use super::walk::{blocks_of, parts};
 use crate::checker::Checker;
 use crate::hash::Set;
+use crate::text::whole_value;
 
 /// What views ask for in a parent that is as large as what is in it.
 #[derive(Clone, Default)]
@@ -290,7 +291,8 @@ impl Checker<'_> {
             found.push(match size {
                 Some(e) if !is_layer => {
                     let title = format!("let the parent decide the {word}");
-                    diagnostic.fix(FixStatus::Likely, title, e.span, ".fill")
+                    let at = whole_value(&self.project.sources, e.span);
+                    diagnostic.fix(FixStatus::Likely, title, at, ".fill")
                 }
                 _ => diagnostic.note(format!("give the `Layer` a `{word}`")),
             });
