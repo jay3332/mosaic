@@ -284,7 +284,7 @@ component Here {
 | `LocationError` | `.refused`: the person or the system has said no. `.unsupported`: there is nothing here that knows. `.unavailable`: nothing was found, such as indoors, or it is switched off. Each has a `message` |
 | `TestLocation()` in tests | `move(latitude, longitude, accuracy: 10)`, `fail(.refused)`, and `is_followed`, whether the program wants to know now |
 
-**Only while somebody looks.** While no window of the program can be seen, nothing is measured, and calls go on waiting. Nothing goes on in the background, and there is no way to ask for that. When the last call ends, the device stops measuring.
+**Only while somebody looks.** While no window of the program can be seen, nothing is measured, and `follow` goes on waiting. Any window counts, not only the one with the component. Nothing goes on in the background, and there is no way to ask for that. When the last call ends, the device stops measuring.
 
 **The position of a person is private**
 
@@ -295,14 +295,15 @@ component Here {
 
 | | What answers | What to know |
 | --- | --- | --- |
-| iOS, macOS | Core Location, with "while using the app" and `reducedAccuracy` for `.rough` | A program on macOS outside of a bundle, as with `mosaic run`, gets `.unsupported` |
+| iOS, macOS | Core Location, with "while using the app" and `kCLLocationAccuracyThreeKilometers` for `.rough` | A program on macOS outside of a bundle, as with `mosaic run`, gets `.unsupported` |
 | Android | `LocationManager`, without Google's services: the network and the satellites, whichever is there | `.rough` asks only for the approximate place |
-| Windows | `Geolocator` | The person switches it on in the settings, for all programs of the desktop at once |
-| Linux | [GeoClue](https://gitlab.freedesktop.org/geoclue/geoclue) over the bus of the system | `.unsupported` without the service. Some desktops ask, others have a list |
+| Windows | `Geolocator`, with `PositionAccuracy.High` for `.exact` | The person switches it on in the settings, for all programs of the desktop at once |
+| Linux | [GeoClue](https://gitlab.freedesktop.org/geoclue/geoclue) over the bus of the system | `.unsupported` without the service. The portal is only used in a sandbox: outside of one it asks nobody, so a no could be got around. GNOME refuses a program without a desktop file named like its `id`, as with `mosaic run` |
 | Pages | `navigator.geolocation` | Only with `https` or on the own computer, otherwise `.unsupported`. A page in another one needs `allow="geolocation"` |
 | Terminal | Nothing | `.unsupported` |
+| Library in another program | Nothing | `.unsupported`, so it needs no permission and no reason. The app around it can ask itself |
 
-**What crosses into the runtimes** is two calls of an internal service: `location.allowed(exact, reason)`, which asks, and `location.next(exact, after)`, which waits for a place that was measured later than that moment. All rules above are Mosaic code in `std/core/location.mos`, the same everywhere. `MOS_INTERFACE` is 52.
+**What crosses into the runtimes** is two calls of an internal service: `location.allowed(exact, reason)`, which asks, and `location.measured(exact, since)`, which waits for a place that was measured later than that moment. All rules above are Mosaic code in `std/core/location.mos`, the same everywhere. `MOS_INTERFACE` is 52.
 
 **Left out.** Distances: on a sphere they are wrong by up to 0.5 %, and the exact way takes a hundred lines. Height, speed and direction: many devices don't have them. Places in the background and "tell me when somebody comes near": they need other permissions and another review by the stores.
 
