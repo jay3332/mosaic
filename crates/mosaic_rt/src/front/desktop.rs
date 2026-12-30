@@ -6,7 +6,7 @@ mod library;
 use std::cell::{Cell, RefCell};
 
 use mosaic_paint::{IRect, Order, Renderer};
-use mosaic_scene::{Ask, Frame, Input, Point, Scene};
+use mosaic_scene::{Ask, Frame, Input, Key, NamedKey, Point, Scene};
 use mosaic_shell::{
     App, Content, Damage, Dialog, DialogKind, Event, Form, Metrics, Notice, NotificationEvent,
     Offer, Options, PixelFormat, Pointer, PointerPhase, PxRect, RequestId, Shell, Shift, Target,
@@ -1120,7 +1120,10 @@ impl App for Program {
                     Way::Back => {
                         // As with the button of a phone: first that closes what is open.
                         let time = pointer.time;
-                        let key = keys::escape();
+                        let key = Key {
+                            named: NamedKey::Escape,
+                            ..Key::default()
+                        };
                         let is_done = self.input(cx, window, place, Input::Key { time, key });
                         if !is_done {
                             self.step_back(cx, window, place);

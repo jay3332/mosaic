@@ -126,7 +126,7 @@ impl Unfinished {
         let mut places: Vec<usize> = near
             .iter()
             .chain(&any)
-            .map(|at| self.text.floor_char_boundary(*at))
+            .map(|at| letter_at(&self.text, *at))
             .collect();
         places.sort_unstable();
         places.dedup();
@@ -136,7 +136,15 @@ impl Unfinished {
 
 fn first_difference(old: &str, new: &str) -> usize {
     let same = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b);
-    new.floor_char_boundary(same.count())
+    letter_at(new, same.count())
+}
+
+/// Where the letter begins that has this byte. The end of the text stays.
+fn letter_at(text: &str, mut at: usize) -> usize {
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
 }
 
 /// Words, spaces and signs. Together they are the text.
@@ -310,7 +318,7 @@ const WAYS: [(&str, u32, Change); 12] = [
     }),
     ("the end is missing", 3, |pieces, rng| {
         let mut text = pieces.concat();
-        let end = text.floor_char_boundary(rng.below(text.len() + 1));
+        let end = letter_at(&text, rng.below(text.len() + 1));
         text.truncate(end);
         Some(text)
     }),
