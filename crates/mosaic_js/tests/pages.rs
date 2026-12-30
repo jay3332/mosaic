@@ -595,7 +595,8 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
         ),
         (None, format!("Scroll(axis: .horizontal) {{ {wide} }}")),
     ] {
-        let html = only(&format!("component Main {{ {view} }}"));
+        // Alone it would be the `<main>` of the page, which says its name itself.
+        let html = only(&format!("component Main {{ Column {{ {view} }} }}"));
         assert!(!html.contains("app.js"), "{html}");
         let found = stops(&html);
         assert_eq!(found.len(), 1, "{view}: {html}");

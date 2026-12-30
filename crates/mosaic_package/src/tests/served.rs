@@ -666,7 +666,9 @@ fn every_fault_says_what_to_do() {
         (Fault::Large, &all[..], "sends more than", later),
         (Fault::Short, &all[..1], "it isn't JSON", later),
         (Fault::Short, &all[1..], "or only a part of it", later),
-        (Fault::Long, &all[..], "can't be read: ", later),
+        (Fault::Long, &all[..3], "can't be read: ", later),
+        // The list says how large an archive is, so even one byte more is too much.
+        (Fault::Long, &all[3..], "sends more than", later),
         (
             Fault::Status(500),
             &all[..],
