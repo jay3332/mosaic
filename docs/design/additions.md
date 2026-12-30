@@ -495,7 +495,7 @@ component StageColumn {
 | `Grip(label: "Move")` | An icon with `grip: true` in std/ui |
 | `list.place(item, before: before, by: t => t.id)` | `mutating func place<K: Equatable>(item: T, before: T?, by: (T) -> K)`. Takes out every item with the same `by`, and puts `item` before the one with that of `before`, or at the end if there is none. If `before` is the item itself, it stays in its place |
 
-`by` is always written: without it, a card that has changed isn't equal to the old one, and would be there twice. `List.move(from:, to:)` goes away: only two tests use it, `mosaic_c/tests/std.mos` and `mosaic_js/tests/programs/library.mos`.
+`by` is always written: without it, a card that has changed isn't equal to the old one, and would be there twice. `List.move(from:, to:)` goes away: only two tests use it, `mosaic_c/tests/of_std.mos` and `mosaic_js/tests/programs/library.mos`.
 
 **Picking up.**
 
@@ -955,7 +955,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Next**
 
-1. **HTTP bodies** (small): `text`, `bytes` and `form` in both directions. Written on `local/http-bodies`, being tested.
+1. **HTTP bodies** (small): `text`, `bytes` and `form` in both directions. Built ([report](../work/local/http-bodies.md)).
 2. **Large tables** (medium): built in the library, for a `Table` with more than 200 rows ([report](../work/local/large-tables.md)). Only the rows near the visible part exist, the head stays in sight, and the arrow keys, Home, End, Page Up and Page Down go to all rows. Missing in the runtimes: a row that gets the focus is scrolled to the edge of the visible part, and so behind the head, and nothing tells assistive technology how many rows there are.
 3. **`UnsavedChanges(when: changed, on save => …)`** (small): built ([report](../work/local/controls.md)). It asks before a window closes or the page changes, on [`window.closing()` and `router.leaving()`](asks-the-system.md#before-a-window-closes).
 4. **Real files** (medium): built ([report](../work/local/files.md), [design](cores.md#9-files)). `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
@@ -966,12 +966,12 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Then**
 
-9. **Caret and selection of a field** (medium): built, `selection: bind selection` on `TextInput` and the fields of the library, for mentions and smileys, with `Layer(anchor: .caret)` ([design](typing.md#5-the-selection-of-a-textinput)). Positions count scalar values like `slice`, and are always between two clusters.
+9. **Caret and selection of a field** (medium): built, `selection` and `on selection_change` of a `TextInput` ([report](../work/local/field-selection.md)), and a `Layer` at the caret.
 10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
 11. **Choosing several rows of a `Tree`** (small): built, `chosen: bind picked`.
-12. **HTTP that lasts** (medium): built. A `Socket` is in `std.sockets`, and an answer that comes in parts is for `http.parts`, `http.lines`, `http.events` and `http.download` ([cores](cores.md#10-http)).
+12. **HTTP that lasts** (medium): built. A `Socket` (`std.sockets`), answers in parts ([report](../work/local/http-parts.md)), and event streams that connect again ([report](../work/local/http-again.md)).
 13. **`InputKind`** (small): built. `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, and `card_name`, `card_number`, `card_expiry` and `card_code`.
-14. **Addresses that arrive while a program runs**: links and files opened by the system. *Being built* on `local/arriving`: see [asks-the-system.md](asks-the-system.md#addresses-and-files-that-the-system-opens).
+14. **Addresses that arrive while a program runs** (small): built, links and files opened by the system ([report](../work/local/arriving.md)).
 15. **Shortcuts that are written once** (medium): built, as [`Shortcut` and `Command`](typing.md#6-commands-and-shortcuts). The menu bar of macOS later.
     **Keys without a focus that begin where it was last** ([19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for)) (small): missing in the scene and on pages. A command in a row isn't heard any more once the thing with the focus in that row is gone, until somebody goes into a row again.
 16. **Saying something that isn't on the screen** (small): built, `window.announce(text)` ([report](../work/local/announce.md)).
@@ -983,7 +983,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Can wait**
 
-22. Paste of pictures and files; pinch and zoom; facts of a page for search engines; `secrets` in the system's keychain; signing in; `History<T>` for undo; pictures and PDF of a view, and printing.
+22. Pinch and zoom; facts of a page for search engines; `secrets` in the system's keychain; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
 
 **Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system, sensors and vibration: packages over `extern`, because no two systems have the same.
 

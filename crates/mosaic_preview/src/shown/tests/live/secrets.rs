@@ -96,6 +96,29 @@ fn a_person_types_a_password() {
     assert!(!tree.contains(WORD), "{tree}");
 }
 
+/// A field that the program selects in tells its text together with the selection.
+#[test]
+fn a_password_with_a_selection() {
+    let done = "  event done(word: string)\n";
+    let program = PROGRAM
+        .replace(done, &format!("{done}  state chosen: TextRange? = none\n"))
+        .replace(".password, ", ".password, selection: bind chosen, ")
+        + "\nimport std.input.{TextRange}\n";
+    assert_eq!(program.matches("chosen").count(), 2);
+    let folder = Folder::new("secret-selection", &program);
+    let mut open = Open::new(&folder);
+    open.tree();
+    type_it(&mut open);
+    shortcut(&mut open, "a");
+    let moment = everything(&mut open);
+    is_clean(&moment);
+    let told = |what: &str| moment.log.iter().any(|line| line.what.starts_with(what));
+    assert!(told("change") && told("selection_change"));
+    let mut selected = (moment.log.iter()).filter(|line| line.what.starts_with("selection_change"));
+    // Nor where the caret is, which says how long it is.
+    assert!(selected.all(|line| line.data == "•••"));
+}
+
 /// The person looks at it, selects it, copies it, and pastes it where everybody can read it.
 #[test]
 fn a_person_selects_and_copies_a_password() {

@@ -216,7 +216,7 @@ fn at_least(count: &Count, functions: usize) {
     );
 }
 
-/// Another module with types that are called like those of `std.mos`, but are something else.
+/// Another module with types that are called like those of `of_std.mos`, but are something else.
 const SAME_NAMES: &str = r#"
 type Row = int where self >= -4 && self <= 92
 struct Even { row: Row, more: List<Row>, name: string }
@@ -231,7 +231,7 @@ func other_even(row: int, more: List<int>, name: string) -> string {
 pub fn library() -> Project {
     let mut project = Project::new();
     let app = project.add_package("app", "");
-    project.add_file(app, "main.mos", file("mosaic_c/tests/std.mos").as_str());
+    project.add_file(app, "main.mos", file("mosaic_c/tests/of_std.mos").as_str());
     project.add_file(app, "same_names.mos", with_imports(SAME_NAMES));
     project
 }
