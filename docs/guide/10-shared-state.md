@@ -145,7 +145,7 @@ struct Item {
   is_done: bool = false
 }
 
-export component List {
+export component Shopping {
   state items: History<List<Item>> = History([Item("Bread"), Item("Milk"), Item("Apples")])
   computed undo = Command("Undo", keys: Shortcut("z"), disabled: !items.can_undo, run: () => items.undo())
   computed redo = Command(
@@ -181,7 +181,7 @@ export component List {
 }
 
 test "what was removed comes back" {
-  let view = render List()
+  let view = render Shopping()
   view.find(.checkbox, "Milk").click()
   view.find(.button, "Remove what is done").click()
   expect !view.has(.checkbox, "Milk")
