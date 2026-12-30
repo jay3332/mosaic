@@ -453,7 +453,7 @@ impl Walk<'_> {
         let spans = spans.filter(|&&ix| geometry.nodes[ix].kind == NodeKind::Span);
         let spans: Vec<u32> = spans.copied().collect();
         let is_plain = spans.iter().all(|ix| look(ix).background.is_clear());
-        if is_plain || self.instead.is_some() {
+        if is_plain {
             return;
         }
         let s = geometry.scale;
