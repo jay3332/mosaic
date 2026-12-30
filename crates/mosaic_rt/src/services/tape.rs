@@ -46,7 +46,7 @@ mod what {
 enum Deck {
     Silent(Silence),
     #[cfg(feature = "sound")]
-    Heard(heard::Heard),
+    Heard(Box<heard::Heard>),
 }
 
 static DECK: Mutex<Option<Deck>> = Mutex::new(None);
@@ -85,7 +85,7 @@ fn open() -> Deck {
     let is_seen = with(|rt| rt.fake.is_none());
     #[cfg(feature = "sound")]
     if let Some(output) = heard::open(is_seen) {
-        return Deck::Heard(output);
+        return Deck::Heard(Box::new(output));
     }
     if is_seen {
         eprintln!("mosaic: this program is built without sound");
