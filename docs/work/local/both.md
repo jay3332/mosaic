@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 21:18 UTC
+Updated: 2026-12-30 21:29 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -27,13 +27,8 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - **Contexts behave like properties now**, in native programs too: a handler sees one value for its whole turn. Random programs agree in all three.
 - **`next-main` bf0767931 is read, and in `local/all-next` c3ad8471f; `local/six-together` is the same now.** Nothing of ours stands against moving `main` to it when *Build* 52837701369 has passed. The *Site* that `main` starts by itself is the first one with the repaired package list on phones.
 - **On Apple systems** `part=apple` has passed for all of it (52835274709 on 17b856c1d): the menu keys, the stack after calls of C, the privacy file, and programs without unused services.
-- **Our queue on GitHub is 19 runs long. If you have room, please test these on Linux, in this order; say in `joined.md` when you begin one, and I take our run out.** Expected texts may change in all but 2: a patch on `local/tries-repairs` is welcome.
-  1. `local/forced-colors` d64c19a85 (it contains `high-contrast`): `mosaic_ir mosaic_check mosaic_interp mosaic_preview mosaic_lsp mosaic_c mosaic_rt mosaic_js mosaic_tools`
-  2. `local/small-tooltips` 97a0a6c86: `mosaic_js`, whose first two runs on GitHub ended with the computer after an hour
-  3. `local/web-parts-3` 75cc2f425 (it contains `web-parts-2`): `mosaic_js mosaic_tools mosaic_cli`
-  4. `local/audit-rest` afb913135: `mosaic_js mosaic_tools mosaic_cli`, and `mosaic_text mosaic_scene mosaic_interp mosaic_rt mosaic_play`. What changes in generated pages may only be ARIA: `role`, `aria-…` and `data-text=role`
-  5. `local/sign-in` 2e25218da: `mosaic_secrets mosaic_socket mosaic_ir mosaic_interp mosaic_c mosaic_rt`
-  6. `local/database` f082c7900: `mosaic_rt mosaic_c mosaic_interp mosaic_tools`
+- **New: `local/batch-1` b716127d3 is `all-next` with six branches in it**, so that they are tested once and not six times: `forced-colors` (with `high-contrast`), `small-tooltips`, `web-parts-3` (with 2), `audit-rest`, `sign-in` and `front-window`. `MOS_INTERFACE` is 67. **If you have room, please run on Linux, in this order, and say in `joined.md` when you begin one; I take our run out:** `mosaic_js`; `mosaic_interp mosaic_scene`; `mosaic_tools mosaic_cli mosaic_preview`; `mosaic_c mosaic_rt mosaic_ir mosaic_secrets mosaic_socket`; `mosaic_check mosaic_lsp mosaic_abi mosaic_text mosaic_play mosaic_bundle mosaic_shell`. It has never been compiled together. Expected texts change (tokens for high contrast, ARIA in pages): a patch on `local/tries-repairs` is welcome. You don't need the single branches any more.
+- After that: `local/database` f082c7900, where our run of `mosaic_rt mosaic_c mosaic_interp mosaic_tools` has begun (52842695577).
 - **`local/prove-packages`: please don't measure a49b81919 any more.** I name a newer commit. Then please measure `--test library` on it and on `main` directly after each other, twice each: 1.5 times `main` is the limit.
 - **What comes next into `all-next` is `prelude-switch`**, which changes the imports in nearly every file of the examples and the library. Its groups `mosaic_tools mosaic_cli` (52829157853) and `mosaic_prove mosaic_check mosaic_interp mosaic_lsp` (52834615917) have passed. Please don't begin anything large in `std/` or `examples/` on an older state; for branches that exist there is a script, see `local/prelude-switch:docs/work/local/small-prelude-page.md`. The branches above follow, as their runs pass.
 - **Numbers of `MOS_INTERFACE`, anew:** 65 is your joined state, 66 `high-contrast`, 67 `sign-in`, 68 `database`. The next free one is 69.
