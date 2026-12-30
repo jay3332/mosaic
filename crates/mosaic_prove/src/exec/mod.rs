@@ -13,6 +13,7 @@ mod arrange;
 mod callable;
 mod cells;
 mod expr;
+mod given;
 mod intrinsics;
 mod lengths;
 pub(crate) mod locale;
@@ -274,6 +275,8 @@ pub struct Machine<'p> {
     pub limits: Limits,
     /// Where unknown values come from in an example. Without one, everything from outside is a variable.
     pub origin: Origin,
+    /// What the conditions of a `spec` say about properties of the component, by path.
+    pub stated: Leaves,
     /// What was asked of an example so far.
     pub asked: Vec<(String, Ask)>,
     /// Values of `state` cells that code has set.
@@ -360,6 +363,7 @@ impl<'p> Machine<'p> {
             theme_now: None,
             limits: Limits::default(),
             origin: Origin::Unknown,
+            stated: Leaves::new(),
             asked: Vec::new(),
             cells: Rc::default(),
             touched: Vec::new(),

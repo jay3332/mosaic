@@ -1,0 +1,145 @@
+//! What a condition says that a value is. The answers are those for the same component with that value in it.
+
+enum Pace { case slow, case fast }
+
+struct Player { name: string, points: int }
+
+func word(pace: Pace) -> string = match pace {
+  case slow => "Slow"
+  case fast => "Fast"
+}
+
+/// The same twice: with a condition, and with the text itself.
+component Play {
+  property action: string
+  event go()
+  Column(align: .center, pad: 24px) { Button(on click => go()) { Text(action) } }
+  spec {
+    given self.width in 320px..1200px
+    given action == "Play"
+    assert fits(self)  // proved
+    assert self.height == 84px  // proved
+    assert self.texts[0].width <= 100px  // proved
+    assert self.texts[0].width >= 100px  // refuted
+  }
+  spec {
+    given self.width in 320px..1200px
+    given "Play" == action
+    assert fits(self)  // proved
+  }
+  spec {
+    given self.width in 320px..1200px
+    given action == "Play" || action == "Again"
+    assert fits(self)  // proved
+    assert self.texts[0].width <= 40px  // refuted
+  }
+  spec {
+    given self.width in 320px..1200px
+    assert fits(self)  // refuted
+    assert action != "Play" || fits(self)  // proved
+  }
+  // Two conditions that can't both be met.
+  spec {
+    given action == "Play"
+    given action == "Stop"
+    assert fits(self)  // contradiction
+  }
+}
+
+component PlayItself {
+  event go()
+  Column(align: .center, pad: 24px) { Button(on click => go()) { Text("Play") } }
+  spec {
+    given self.width in 320px..1200px
+    assert fits(self)  // proved
+    assert self.height == 84px  // proved
+    assert self.texts[0].width <= 100px  // proved
+    assert self.texts[0].width >= 100px  // refuted
+  }
+}
+
+/// Texts that are made of what is known, and one that is known by another one.
+component Greeting {
+  property name: string
+  property other: string
+  event go()
+  computed greeting = "Hi $name"
+  Column(align: .center, pad: 24px) { Button(on click => go()) { Text(greeting) } }
+  spec {
+    given self.width in 320px..1200px
+    given name == "Ada"
+    assert fits(self)  // proved
+  }
+  spec {
+    given self.width in 320px..1200px
+    given greeting == "Hi Ada"
+    assert fits(self)  // proved
+    assert name == "Ada"  // proved
+  }
+  spec {
+    given self.width in 320px..1200px
+    given name == other
+    given other == "Li"
+    assert fits(self)  // proved
+  }
+}
+
+/// The program finds out itself what it is.
+component Asked {
+  property name: string
+  event go()
+  Column(align: .center, pad: 24px) {
+    if name == "Ada" { Button(on click => go()) { Text(name) } }
+  }
+  spec {
+    given self.width in 320px..1200px
+    assert fits(self)  // proved
+  }
+}
+
+/// How many lines it has is known, too.
+component Lines {
+  property text: string
+  Column { Text(text, wrap: .off) }
+  spec {
+    given text == "one\ntwo"
+    assert self.height == 48px  // proved
+  }
+  spec {
+    given text == "one"
+    assert self.height == 24px  // proved
+  }
+  spec {
+    assert self.height == 24px  // refuted
+  }
+}
+
+/// Numbers, conditions, cases, and parts of a value.
+component Known {
+  property pace: Pace
+  property player: Player
+  property is_open: bool
+  property names: List<string>
+  event go()
+  Column(align: .center, pad: 24px) {
+    Box(width: if is_open { 10px } else { 9000px }, height: 10px)
+    Box(width: 1px * float(player.points * player.points), height: 10px)
+    Button(on click => go()) { Text("${word(pace)}, ${player.name}") }
+    for name in names { Button(on click => go()) { Text(name) } }
+  }
+  spec {
+    given self.width in 320px..1200px
+    given is_open && pace == .fast
+    given player.name == "Ada" && player.points == 12
+    given names == ["Li", "Bo"]
+    assert fits(self)  // proved
+    assert self.children[1].width == 144px  // proved
+    assert self.children.count == 5  // proved
+  }
+  spec {
+    given self.width in 320px..1200px
+    given !is_open
+    given names.count == 0
+    assert fits(self)  // refuted
+  }
+}

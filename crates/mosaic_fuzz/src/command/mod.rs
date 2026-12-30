@@ -2,6 +2,8 @@
 
 #[cfg(feature = "interp")]
 mod facts;
+#[cfg(feature = "prove")]
+mod givens;
 #[cfg(feature = "syntax")]
 mod grammar;
 mod hunt;
@@ -42,6 +44,7 @@ Kinds: pure      a function that uses all of the language without interfaces
        changed   both, in two forms that mean the same
        grammar   texts from the productions, and programs with damage
        facts     values that must fit refinement types, after something may have changed them
+       givens    components with a value that a spec knows and with the same constant, for the prover
 
   --write folder         also writes the texts to files, for spec/check_grammar.py
 
@@ -326,6 +329,10 @@ fn answer(args: Vec<String>) -> ExitCode {
             ["show", "facts"] => facts::show(&o).map(|()| true),
             #[cfg(feature = "interp")]
             ["shrink", "facts"] => facts::shrink(&o).map(|()| true),
+            #[cfg(feature = "prove")]
+            ["run", "givens"] => givens::run(&o),
+            #[cfg(feature = "prove")]
+            ["show", "givens"] => givens::show(&o).map(|()| true),
             #[cfg(feature = "interp")]
             ["try", _] => single::try_file(&o),
             #[cfg(feature = "interp")]

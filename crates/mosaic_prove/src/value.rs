@@ -150,6 +150,8 @@ pub struct Later {
     pub exists: Formula,
     /// The model knows less about it than the program does.
     pub loose: Option<crate::math::LooseId>,
+    /// It is a property of the component that is looked at, or a part of one.
+    pub is_input: bool,
     /// Its shape.
     pub value: OnceCell<Value>,
 }

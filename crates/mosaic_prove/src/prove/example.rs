@@ -91,8 +91,12 @@ impl<'p> Case<'p> {
         for (key, font, visible, widths) in m.texts.measured() {
             let text = m.texts.example_of(model, key);
             let id = (text, m.texts.font_in(model, font), visible.to_string());
-            let natural = number(&widths.natural);
-            let least = number(&widths.least).min(natural.clone());
+            let mut natural = number(&widths.natural);
+            let mut least = number(&widths.least);
+            if let Some([line, word]) = m.texts.most_in(model, key, font, visible) {
+                (natural, least) = (natural.min(line), least.min(word));
+            }
+            let least = least.min(natural.clone());
             example.widths.entry(id).or_insert((natural, least));
         }
         example
@@ -140,6 +144,8 @@ pub(super) fn leaves_in(
             repeat_items(m, model, list, &mut leaves);
         }
     }
+    // The program may not have asked for all of what the conditions say.
+    leaves.extend(m.stated.clone());
     leaves
 }
 

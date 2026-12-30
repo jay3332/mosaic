@@ -155,6 +155,9 @@ impl Machine<'_> {
                 if self.scene.passed_is_plain {
                     self.scene.passed.push(path.as_str().into());
                 }
+                if instance.path.is_empty() {
+                    return self.input(&path, cell.ty);
+                }
                 self.outside_value(&path, cell.ty)
             }
             CellKind::Item | CellKind::Bound | CellKind::SlotParam => {

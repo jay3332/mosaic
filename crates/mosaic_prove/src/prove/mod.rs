@@ -438,6 +438,7 @@ impl<'p> Prover<'p> {
             machine.texts.usual = Some(self.options.measure.clone());
         }
         machine.has_cells = !self.assumed.usual_window;
+        machine.fix_inputs(comp, givens);
         let scope = machine.show(comp);
         if self.assumed.usual_window {
             let g = &mut machine.g;
@@ -470,6 +471,7 @@ impl<'p> Prover<'p> {
             let outside = Formula::or(machine.scene.outside.iter().map(|issue| issue.when.clone()));
             machine.g.cx.fact(holds | outside);
         }
+        machine.texts.tie(&mut machine.g.cx);
         Case { machine, scope }
     }
 
@@ -742,6 +744,7 @@ impl Case<'_> {
         m.reset_steps();
         let ((holds, needs), issues) =
             m.isolated(|m| m.judge(slack, |m| m.code(statement, Some(&scope))));
+        m.texts.tie(&mut m.g.cx);
         let (stops, outside): (Vec<_>, Vec<_>) = issues
             .into_iter()
             .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));

@@ -15,6 +15,7 @@ A seed gives the same program on every machine and in every build.
 | `changed` | Two forms of a program: other names, another order of declarations, a value with a name, `if` as `match`, a view in a component of its own, code that never runs, expressions that read nothing as constants | That both do the same |
 | `grammar` | Texts from the productions of the chapters, also damaged | What the grammar says, as `spec/check_grammar.py` does |
 | `facts` | Values that a condition has tested, something that changes them behind it, and a refinement type that asks for them (`src/facts`) | No value of a refinement type breaks its condition: the interpreter looks again at each one that the checker has proved (`Options::checks_proofs`). What the section "What is known" of chapter 4 promises is accepted |
+| `givens` | Two components: one has a `spec` that says what a property is, as in `given a == "Play"`, and the other has that constant (`src/givens`) | That `mosaic prove` says the same about both |
 
 Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in which `‹right¦wrong›` is the change, and by breaking the tree of a random program (`src/mistake/changes.rs`). One of the latter is a constant that stops only if an expression of the program is evaluated right while compiling. `src/mistake/codes.rs` lists the codes of appendix C that have no program, with the reason. A test fails if a code of the specification is in neither, and another if the checker doesn't find a change of the tables where it should. Changes with the word `open` behind their code are those that it doesn't find yet: `mosaic-fuzz rules` tries them all, and names those that it finds by now.
 
@@ -135,4 +136,4 @@ The last line is `ends`, `stops with` and a code, `takes too long`, or `breaks "
 
 ## Features of the crate
 
-`syntax`, `check` and `interp` each bring in a part of Mosaic to compare, and all are on by default. `js` and `c` add the generators; the tests of the crate then compare those too, and need Node, clang and GCC. Writing programs, predicting them and running commands with `--backend` needs none of them.
+`syntax`, `check`, `interp` and `prove` each bring in a part of Mosaic to compare, and all are on by default. `js` and `c` add the generators; the tests of the crate then compare those too, and need Node, clang and GCC. Writing programs, predicting them and running commands with `--backend` needs none of them.

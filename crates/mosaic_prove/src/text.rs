@@ -4,7 +4,7 @@
 //! (through layout) how wide they are in some font. Equal strings in the same font have the same width; apart from that, fonts can make
 //! any string as wide as they want.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_ir::const_intrinsics;
@@ -25,6 +25,12 @@ const USUAL_WORD: i64 = 10;
 
 /// The most pairs of alternatives that are compared to find out whether two strings are equal.
 const MOST_PAIRS: u32 = 1024;
+
+/// How many pairs of strings are said to look the same if they are equal.
+const MOST_TIED: usize = 512;
+
+/// How many unknown parts a string has at most for this.
+const MOST_LEFT_OUT: usize = 3;
 
 /// How wide a string is in a font.
 #[derive(Clone, Debug)]
@@ -56,18 +62,25 @@ pub struct Font {
 /// Identifies widths: the string, the font, and how many of its lines are shown if it may have more than one.
 type Measured = (Key, Rc<str>, Rc<str>);
 
+/// A string, another one that it may be equal to, and in which font they were measured. `None` if it is about their lines.
+type Tie = (Key, Key, Option<(Rc<str>, Rc<str>)>);
+
 /// Everything known about strings.
 #[derive(Default)]
 pub struct Texts {
     unknown: Vec<Unknown>,
     counts: HashMap<Key, Term>,
     lines: HashMap<Key, Term>,
+    /// The same in the order they were asked for.
+    lined: Vec<Key>,
     equal: HashMap<(Key, Key), Formula>,
     /// The same in the order they were compared. Facts always have to come in the same order, or answers could differ.
     compared: Vec<(Key, Key, Formula)>,
     widths: HashMap<Measured, Widths>,
     /// The same in the order they were asked for.
     listed: Vec<Measured>,
+    /// What [`Texts::tie`] has said.
+    tied: HashSet<Tie>,
     fonts: HashMap<Rc<str>, Font>,
     ascents: HashMap<(Rc<str>, Term), Term>,
     mixed: u32,
@@ -182,6 +195,7 @@ impl Texts {
             cx.usual.push(lines.eq(&breaks + 1));
         }
         self.lines.insert(key.clone(), lines.clone());
+        self.lined.push(key.clone());
         lines
     }
 
@@ -266,9 +280,13 @@ impl Texts {
                 {
                     (x, y) = (rest, more);
                 }
-                if x.len() < parts.len() {
-                    let (x, y) = (Key::joined(x.to_vec()), Key::joined(y.to_vec()));
-                    return self.keys_equal(cx, &x, &y);
+                let is_shorter = x.len() < parts.len();
+                let (mut x, mut y) = (x.to_vec(), y.to_vec());
+                let Some(is_cut) = cut_same_ends(&mut x, &mut y) else {
+                    return Formula::FALSE;
+                };
+                if is_shorter || is_cut {
+                    return self.keys_equal(cx, &Key::joined(x), &Key::joined(y));
                 }
             }
             _ => {}
@@ -336,6 +354,79 @@ impl Texts {
             cx.fact((equal.clone() & &last).implies(known.clone()));
             cx.fact((known & last).implies(equal.clone()));
         }
+    }
+
+    /// Says that strings look the same if they are equal: they are as wide in each font, and have as many lines. That is asked for once
+    /// everything has been measured and compared so far, since the program can do one or the other first. Without this, a condition such as
+    /// `action == "Play"` says nothing about how wide `action` is.
+    pub(crate) fn tie(&mut self, cx: &mut Cx) {
+        // To measure another string can add it to the list.
+        let mut index = 0;
+        while let Some((key, font, visible)) = self.listed.get(index).cloned() {
+            index += 1;
+            for (other, equal) in self.may_equal(&key) {
+                let place = Some((font.clone(), visible.clone()));
+                if !self.is_new_tie(&key, &other, place) {
+                    continue;
+                }
+                let own = self.widths[&(key.clone(), font.clone(), visible.clone())].clone();
+                let widths = self.widths_of(cx, &other, &font, &visible);
+                let same = own.natural.eq(&widths.natural) & own.least.eq(&widths.least);
+                cx.fact(equal.implies(same));
+            }
+        }
+        let mut index = 0;
+        while let Some(key) = self.lined.get(index).cloned() {
+            index += 1;
+            for (other, equal) in self.may_equal(&key) {
+                if !self.is_new_tie(&key, &other, None) {
+                    continue;
+                }
+                let lines = self.lines_of(cx, &key).eq(self.lines_of(cx, &other));
+                let breaks = self.breaks_of(cx, &key).eq(self.breaks_of(cx, &other));
+                cx.fact(equal.implies(lines & breaks));
+            }
+        }
+    }
+
+    fn is_new_tie(&mut self, key: &Key, other: &Key, place: Option<(Rc<str>, Rc<str>)>) -> bool {
+        self.tied.len() < MOST_TIED && self.tied.insert((key.clone(), other.clone(), place))
+    }
+
+    /// What a string is if one of the comparisons so far is true, for the whole string and for each of its parts.
+    fn may_equal(&self, key: &Key) -> Vec<(Key, Formula)> {
+        let parts = match key {
+            Key::Const(_) => return Vec::new(),
+            Key::Joined(parts) => &parts[..],
+            _ => &[],
+        };
+        let with = |old: &Key, new: Option<&Key>| {
+            let new = match new {
+                Some(Key::Joined(new)) => new.clone(),
+                Some(new) => vec![new.clone()],
+                None => Vec::new(),
+            };
+            let parts = parts.iter().flat_map(|part| match part == old {
+                true => new.clone(),
+                false => vec![part.clone()],
+            });
+            Key::joined(parts.collect())
+        };
+        let mut all = Vec::new();
+        for (a, b, equal) in &self.compared {
+            for (one, other) in [(a, b), (b, a)] {
+                if one == key {
+                    all.push((other.clone(), equal.clone()));
+                } else if !matches!(one, Key::Const(_)) && parts.contains(one) {
+                    all.push((with(one, Some(other)), equal.clone()));
+                }
+            }
+        }
+        for id in unknown_parts(key) {
+            let is_empty = self.unknown[id as usize].count.le(0);
+            all.push((with(&Key::Unknown(id), None), is_empty));
+        }
+        all
     }
 
     /// That two strings from outside look the same: as long, with as many lines, and as wide wherever both are measured. For the search for an
@@ -672,6 +763,59 @@ fn given_width(
         natural: wide(widest as usize),
         least: wide(longest as usize),
     }
+}
+
+/// The parts of a string of which it is said how it looks without them. With many of them there would be too many such strings.
+fn unknown_parts(key: &Key) -> Vec<u32> {
+    let Key::Joined(parts) = key else {
+        return Vec::new();
+    };
+    let ids = parts.iter().filter_map(|part| match part {
+        Key::Unknown(id) => Some(*id),
+        _ => None,
+    });
+    let ids: Vec<u32> = ids.collect();
+    if ids.len() > MOST_LEFT_OUT {
+        return Vec::new();
+    }
+    ids
+}
+
+/// Leaves out what two strings both begin and end with, as far as that is known. `None` if they begin or end differently, and otherwise whether
+/// there was something.
+fn cut_same_ends(a: &mut Vec<Key>, b: &mut Vec<Key>) -> Option<bool> {
+    let mut is_cut = false;
+    for at_start in [true, false] {
+        let end = |all: &[Key]| {
+            let key = if at_start { all.first() } else { all.last() };
+            match key {
+                Some(Key::Const(text)) => Some(text.clone()),
+                _ => None,
+            }
+        };
+        let (Some(x), Some(y)) = (end(a), end(b)) else {
+            continue;
+        };
+        let without = |long: &str, short: &str| -> Option<Rc<str>> {
+            let rest = if at_start {
+                long.strip_prefix(short)
+            } else {
+                long.strip_suffix(short)
+            };
+            rest.map(Into::into)
+        };
+        let (long, short, rest) = if let Some(rest) = without(&x, &y) {
+            (&mut *a, &mut *b, rest)
+        } else {
+            (&mut *b, &mut *a, without(&y, &x)?)
+        };
+        let place = |all: &[Key]| if at_start { 0 } else { all.len() - 1 };
+        let (i, j) = (place(long), place(short));
+        long[i] = Key::Const(rest);
+        short.remove(j);
+        is_cut = true;
+    }
+    Some(is_cut)
 }
 
 /// Whether a character ends a line, as in `mosaic_text`.
