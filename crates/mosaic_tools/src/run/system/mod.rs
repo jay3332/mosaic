@@ -13,7 +13,7 @@ mod socket;
 mod storage;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -186,9 +186,8 @@ pub struct System {
     sockets: Option<Sockets>,
     /// Messages for later, each with whether it still is to be shown.
     plans: HashMap<String, Arc<AtomicBool>>,
-    /// Those for which the screen stays on.
-    /// What the desk does until nobody waits for it any more.
-    lasting: HashSet<OperationId>,
+    /// Whether the desk was asked for something that it does until nobody waits for it any more.
+    is_lasting: bool,
 }
 
 impl std::fmt::Debug for System {
@@ -287,7 +286,7 @@ impl System {
             answers: HashMap::new(),
             sockets: None,
             plans: HashMap::new(),
-            lasting: HashSet::new(),
+            is_lasting: false,
         }
     }
 
@@ -561,7 +560,7 @@ impl Platform for System {
                 self.on_thread(Some(id), move || Found::Converted(call.work()));
             }
             Request::KeepAwake { .. } | Request::Location(_) => {
-                self.lasting.insert(id);
+                self.is_lasting = true;
                 self.desk.wish(Wish::Ask(id, request));
             }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
@@ -634,7 +633,7 @@ impl Platform for System {
             under_way.give_up();
         }
         self.watch.cancel(id);
-        if self.lasting.remove(&id) {
+        if self.is_lasting {
             self.desk.wish(Wish::Sleep(id));
         }
     }
