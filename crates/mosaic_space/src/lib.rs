@@ -12,6 +12,8 @@ mod made;
 mod numbers;
 mod shown;
 
+pub use figure::about;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};

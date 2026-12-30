@@ -97,3 +97,16 @@ test "a part that isn't in the file isn't seen" {
   // What isn't seen has the box of the scene.
   expect lost.find(.button, "Part").bounds.width == 300px
 }
+
+test "a file that somebody brings says the same" {
+  let file = asset.bytes("chair.glb")
+  let brought = (await ModelData.read(file)).value
+  expect brought.map(model => model.clips) == chair.clips
+  expect brought.map(model => model.materials) == chair.materials
+  expect brought.map(model => model.parts) == chair.parts
+  expect brought.map(model => (model.low, model.high, model.triangles)) == (chair.low, chair.high, 36)
+  match await ModelData.read([1, 2, 3]) {
+    case ok(_) => expect false
+    case error(e) => expect e.message.contains("damaged")
+  }
+}
