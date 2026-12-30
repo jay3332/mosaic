@@ -1,0 +1,117 @@
+//! Windows of an app that open later. A test has only one window, so they cover what it renders, as on a phone.
+
+import std.input.{Command, Shortcut}
+import std.ui.{Button, Page, Switch}
+
+service options {
+  state is_loud = false
+  func set(loud: bool) { is_loud = loud }
+}
+
+component SettingsPage {
+  consume options, window
+  Page(title: "Preferences") {
+    Switch(label: "Loud", value: options.is_loud, on change(is_on) => options.set(is_on))
+    Text("Width ${window.width}")
+    Button(on click => window.close()) { "Done" }
+  }
+}
+
+/// It asks before it closes.
+component Asks {
+  consume window
+  state asked = 0
+  mount {
+    while true {
+      await window.closing()
+      asked += 1
+    }
+  }
+  Column {
+    Text("Asked $asked")
+    Button(on click => window.close()) { "Leave" }
+    Button(on click => window.open(.settings)) { "More" }
+    Button(on click => window.open(.main)) { "Back" }
+  }
+}
+
+component Home {
+  consume options, window
+  let choose = Command("Settings…", keys: Shortcut(","), run: () => window.open(.settings))
+  Column {
+    Text(if options.is_loud { "LOUD" } else { "quiet" })
+    Button(command: choose)
+    Button(on click => window.open(.asks)) { "Ask" }
+  }
+}
+
+app Later {
+  title = "Later"
+  window Main { Home() }
+  window Settings(title: "Settings", width: 480px, height: 560px) { SettingsPage() }
+  window Asks { Asks() }
+}
+
+test "the settings open with their keys and share what they change" {
+  let view = render Home()
+  expect !view.has(.dialog) && view.text.contains("quiet")
+  view.shortcut(",")
+  expect view.has(.dialog, "Settings")
+  view.shortcut(",")
+  view.find(.switch, "Loud").click()
+  view.find(.button, "Done").click()
+  expect !view.has(.dialog) && view.text.contains("LOUD")
+}
+
+test "the cross and Escape close them" {
+  let view = render Home()
+  view.find(.button, "Settings…").click()
+  view.find(.button, "Close").click()
+  expect !view.has(.dialog)
+  view.find(.button, "Settings…").click()
+  view.press(.escape)
+  expect !view.has(.dialog)
+}
+
+test "a window that asks stays" {
+  let view = render Home()
+  view.find(.button, "Ask").click()
+  expect view.has(.dialog, "Later")
+  view.find(.button, "Close").click()
+  expect view.has(.dialog, "Later") && view.text.contains("Asked 1")
+  view.press(.escape)
+  expect view.text.contains("Asked 2")
+  expect !view.close()
+  expect view.text.contains("Asked 3")
+  view.find(.button, "Leave").click()
+  expect !view.has(.dialog) && view.close()
+}
+
+test "several cover each other, and asking again puts one in front" {
+  let view = render Home()
+  view.shortcut(",")
+  view.find(.button, "Done").click()
+  view.find(.button, "Ask").click()
+  view.find(.button, "More").click()
+  view.find(.switch, "Loud").click()
+  view.press(.escape)
+  expect !view.has(.dialog, "Settings") && view.has(.dialog, "Later")
+  view.find(.button, "More").click()
+  view.find(.button, "Done").click()
+  // The first window asks the others to close, and this one stays.
+  view.find(.button, "Back").click()
+  expect view.has(.dialog, "Later") && view.text.contains("Asked 1")
+}
+
+/// Which window it opens is a value like any other.
+component Opens {
+  property which: AppWindow
+  consume window
+  Button(on click => window.open(which)) { "Open number ${which.number()}" }
+}
+
+test "a window is a value" {
+  let view = render Opens(.asks)
+  view.find(.button, "Open number 2").click()
+  expect view.has(.dialog, "Later")
+}

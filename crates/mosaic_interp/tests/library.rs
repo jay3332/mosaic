@@ -1681,6 +1681,11 @@ fn windows_that_fill_the_screen() {
 }
 
 #[test]
+fn windows_that_open_later() {
+    check("more_windows.mos", include_str!("library/more_windows.mos"), "");
+}
+
+#[test]
 fn screens_that_stay_on() {
     check("awake.mos", include_str!("library/awake.mos"), "");
 }
