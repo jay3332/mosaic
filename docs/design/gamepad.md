@@ -1,6 +1,6 @@
 # Gamepads
 
-**This is designed, and not built.** The report is [`gamepad`](../work/local/gamepad.md). It follows the rules for services in [`asks-the-system.md`](asks-the-system.md): a program asks by using it, and one that doesn't use it has no code of it.
+The report says what is built: [`gamepad`](../work/local/gamepad.md). It follows the rules for services in [`asks-the-system.md`](asks-the-system.md): a program asks by using it, and one that doesn't use it has no code of it.
 
 ## What a program writes
 
@@ -83,7 +83,7 @@ test "the gamepad opens the search" {
 }
 ```
 
-One Xbox gamepad is connected at the beginning. `press`, `hold` and `let_go` take a button, `tilt(left:, right:)` moves the sticks, `connect(name, kind)` and `disconnect(number)` change who is there, and `rumbles` has what the program asked for. The program goes on with each before the test does. The dead zone, the repeating and all of `as_keys` are the same code as in a real program, because they are in the library.
+One Xbox gamepad is connected at the beginning. `press`, `hold` and `let_go_of` take a button, `tilt(left:, right:)` moves the sticks, `pull(left:, right:)` the triggers, `connect(name, kind)` and `disconnect(number)` change who is there, `fail(problem)` takes all away, `rumbles` has what the program asked for, and `backs` counts what `router.back()` would have done. An arrow that is held repeats only with a clock: `TestGamepad(sleep: clock.sleep)`. The program goes on with each before the test does. The dead zone, the repeating and all of `as_keys` are the same code as in a real program, because they are in the library.
 
 ## On each platform
 
@@ -92,11 +92,11 @@ The library has all rules. Below it is a small private service: *what happens ne
 | | How | Limits |
 | --- | --- | --- |
 | Pages | `navigator.getGamepads`, read once per frame while one is connected and the page has the keyboard | A browser shows a gamepad only after a button of it was pressed. In a frame of another site it needs `allow="gamepad"`, otherwise `unsupported` |
-| macOS, iOS | GameController, whose handlers call us | Rumble needs Core Haptics, so `can_rumble` is false at first |
+| macOS, iOS | GameController, loaded when first used, whose handlers call us on the main thread | Rumble needs Core Haptics, so `can_rumble` is false at first. Apple names the buttons of Nintendo's gamepads by their letters, so they are turned around |
 | Windows | `Windows.Gaming.Input`, part of Windows 10 and later, loaded when first used. A thread reads every 8 ms while a gamepad is connected and the window has the keyboard, and looks for new ones twice a second | `Gamepad` for those that behave as an Xbox one, and `RawGameController` with a table for the usual ones of Sony and Nintendo. Others are no gamepads for a program |
 | Linux | evdev: `/dev/input/event*`, and inotify for those that come. A thread sleeps in `poll` | udev gives the person at the screen the right to read gamepads. Over SSH, in a container or in a sandbox without devices it doesn't: then `problem` is `refused`. Only gamepads that the kernel has a driver for, which are the usual ones |
-| Android | `KeyEvent` and `MotionEvent` of the activity, `InputDevice` for names | Without `gamepad`, Android itself makes keys of buttons that nobody uses. With it, the program gets them, and no key as well |
-| Terminal | Nothing | `unsupported` |
+| Android | `KeyEvent` and `MotionEvent`, which the class `Gamepads` takes from the window before the views get them, once a program asks. `InputDevice` for names | Without `gamepad`, Android itself makes keys of buttons that nobody uses. With it, the program gets them, and no key as well. Android has one number for both motors. A library for other programs doesn't have the class, so there it is `unsupported` |
+| Terminals, pages that are painted as one picture, BSD | Nothing | `unsupported` |
 
 **Nothing runs without need.** The service begins when the first component that uses it is shown. The threads of Linux and Windows start then and not before, and rest while the window doesn't have the keyboard. Pages ask for frames only while a gamepad is connected.
 
@@ -112,7 +112,9 @@ The library has all rules. Below it is a small private service: *what happens ne
 | 2. Pages | small |
 | 3. `mosaic_gamepad` with Linux, Windows, macOS and iOS, native programs, `mosaic run` | large |
 | 4. Android | medium |
-| 5. `Trigger.pad(…)` in the package `game`, guide and skill | small |
+| 5. `held` of a `Game` and `held_on` in the package `game`, guide and skill | small |
+
+**In the package `game`**, a `Game` doesn't use the service, because then every game would have its code. It has a property `held`, which it asks for what else is held, and the module `game.pads` has `held_on(gamepad.read(), [.jump: [.south]])` for it.
 
 `MOS_INTERFACE` becomes 53. There is no new event of a view, no new setting and no new property.
 

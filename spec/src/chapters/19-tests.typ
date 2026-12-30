@@ -60,6 +60,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text and picture if `allowed` is `false`. `text` and `picture` are what is on it: the last one that was copied],
   [`TestHttp(status: n, headers: m)`], [An `http` together with its server, which gives its answers in parts (see below)],
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],
+  [`TestGamepad(sleep: f)`], [A `gamepad` with one gamepad of the kind `xbox` (#sec("async-gamepads"))],
   [`TestFiles(m, chosen: l)`], [A `files` of its own, with the data in `m` at the paths in it. The paths in `l` are what the user chooses. `change(path, data)` writes as another program would, and removes the file if `data` is `none`],
   [`TestCli(reads: s, at_terminal: b, called_with: l)`], [From `std.cli`, a `cli` with this input and these arguments. `written` and `complaints` are what was written (#sec("apps-cli"))],
   [`TestNotifications(allowed: b)`], [`ask` and `show` give `allowed`. `shown` lists what was shown. `schedule` gives `.while_running` if `allowed`, and `scheduled` lists what is planned, the next one first. With `until: clock.until`, where `clock` is a `TestClock`, a planned message goes to `shown` when its time has come],

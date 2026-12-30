@@ -212,6 +212,7 @@ test "what was removed comes back" {
 | `router`, `window`, `focus` | Where in the program you are |
 | `system`, `log` | On what it runs; notes for you |
 | `socket`, from `std.sockets` | A server that [stays connected](11-async.md#stay-connected) |
+| `gamepad`, from `std.gamepad` | [Gamepads](09-input.md#gamepad), in games and on televisions |
 | `cli`, from `std.cli` | The words, the input and the output of a [program for the command line](21-command-line.md) |
 
 Some of these can fail, and say so:
