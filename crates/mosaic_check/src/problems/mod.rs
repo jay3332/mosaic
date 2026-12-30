@@ -15,6 +15,7 @@ mod focus;
 mod headings;
 mod keys;
 mod lines;
+mod models;
 mod overflow;
 mod pictures;
 mod provide;
@@ -157,6 +158,7 @@ impl Each for Look<'_> {
         self.other_name_of(usage);
         self.waits_for_key_of(usage);
         self.commands_of_usage(usage);
+        self.names_of_model(usage, around);
     }
 }
 

@@ -43,7 +43,7 @@ async func main(args: List<string>) -> int needs { cli, socket, clock } {
   // It connects again after 0.5 to 1 s, and says hello again.
   cli.print(await socket.next() ?? "over")
   let pause = clock.now() - start
-  cli.print("${pause >= 500ms && pause < 5s}")
+  cli.print(if pause >= 500ms && pause < 5s { "true" } else { "after ${pause / 1ms} ms" })
   socket.send("count")
   cli.print(await socket.next() ?? "over")
   if (await cli.input()).starts_with("leave") { return 0 }

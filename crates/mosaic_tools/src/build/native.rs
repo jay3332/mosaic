@@ -158,6 +158,14 @@ pub fn build(
             cache: &cache,
             program: &program,
         };
+        #[cfg(feature = "quick")]
+        if options.quick {
+            if let Err(found) = super::quick::build(workspace, checked, &whole)? {
+                return Ok(Err(found));
+            }
+            programs.push(program);
+            continue;
+        }
         let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
         match built {
             Ok(built) => {

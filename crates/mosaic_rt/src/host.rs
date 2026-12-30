@@ -90,6 +90,8 @@ impl Host for Program {
         ];
         let holding = states.into_iter().filter(|what| scene.is(node, *what));
         let now = holding.fold(0, |all, what| all | 1 << what as u32);
+        #[cfg(feature = "test-host")]
+        let now = crate::test_host::holding(self.node(node)).unwrap_or(now);
         let mut is_news = false;
         self.asking(node, now, &mut |_| is_news = true);
         if !is_news {

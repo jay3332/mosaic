@@ -25,6 +25,8 @@ pub(crate) struct Lang {
     pub binary: Option<TraitId>,
     pub describable: Option<TraitId>,
     pub image: Option<OpaqueDeclId>,
+    /// `ModelData`, which `asset("chair.glb")` gives.
+    pub model: Option<StructId>,
     /// `Lanes<T>`, what most versions of kernels work on.
     pub lanes: Option<OpaqueDeclId>,
     pub asset: Option<FuncId>,
@@ -177,6 +179,13 @@ impl Checker<'_> {
                 }
             })
         };
+        lang.model = self.modules.iter().find_map(|module| {
+            let found = module.names.get(&Symbol::new("ModelData"))?;
+            match found.def {
+                Def::Type(TypeDef::Struct(id)) if module.is_std => Some(id),
+                _ => None,
+            }
+        });
         lang.binary = one_of("Binary", "core.binary");
         lang.hashed = one_of("Hashed", "core.keys");
         lang.layer = opaque("Layer");

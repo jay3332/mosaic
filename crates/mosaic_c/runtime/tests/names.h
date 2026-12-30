@@ -154,8 +154,14 @@ static const struct {
     {"follow", KIND_STR},
     {"wheel_zooms", KIND_ENUM},
     {"in_front", KIND_NUMBERS},
+    {"room", KIND_NUMBERS},
+    {"playing", KIND_NUMBERS},
+    {"poses", KIND_NUMBERS},
+    {"tints", KIND_NUMBERS},
+    {"materials", KIND_NUMBERS},
+    {"called", KIND_NUMBERS},
 };
-static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", "SceneView", "Group", "Mesh", "Lamp", "Pin", "Backdrop", 0};
+static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", "SceneView", "Group", "Mesh", "Lamp", "Pin", "Backdrop", "Figure", "Limb", 0};
 static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", "key_up", "pull", "shortcut", "has_shortcut", "measure", "wheel_zoom", 0};
 static const char *const align_names[] = {"start", "center", "end", "stretch", "baseline", "top_start", "top", "top_end", "bottom_start", "bottom", "bottom_end", 0};
 static const char *const justify_names[] = {"start", "center", "end", "between", "around", "evenly", 0};

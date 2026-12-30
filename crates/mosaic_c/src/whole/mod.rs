@@ -4,8 +4,9 @@
 mod card;
 mod device;
 mod library;
+mod line;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{error, fmt};
 
 use mosaic_base::progress::{self, What};
@@ -15,6 +16,7 @@ use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, Window, intrinsics, mo
 pub use card::Card;
 pub use device::{ForDevice, translate_for_device};
 pub use library::{Front, Library};
+pub use line::Line;
 
 use crate::context::{Linked, Options, Renderer};
 use crate::driver::{self, Build, Built, Compiler, Links};
@@ -420,6 +422,19 @@ fn written(program: &Program, sources: &SourceMap, options: &Options, roots: Roo
     let output = generate_program(program, sources, options, roots);
     step.reads(output.files.len(), 0);
     output
+}
+
+/// The library for a program that is linked without a C compiler: without anything for graphics cards.
+///
+/// # Errors
+///
+/// When it isn't there and can't be built.
+pub fn library(whole: &Whole) -> Result<PathBuf, Error> {
+    let Options {
+        target, optimize, ..
+    } = *whole.options;
+    let (fronts, cache) = (whole.fronts, whole.cache);
+    (whole.library).get(target, optimize, fronts, false, false, whole.options, cache)
 }
 
 /// Leaves what the program uses, and improves it.
