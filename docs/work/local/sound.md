@@ -1,6 +1,6 @@
 # Sound
 
-Status: ready
+Status: working
 Updated: 2026-12-30 05:17 UTC
 Paths: std/core/media.mos, std/ui/player.mos, crates/mosaic_media/src/{about,deck}.rs, crates/mosaic_media/src/record, crates/mosaic_media/tools/pretend.py, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_js/runtime/src/{sound,microphone}.js, crates/mosaic_rt/src/services/{tape,microphone}.rs, crates/mosaic_c/src/whole/sound.rs, crates/mosaic_tools/src/run/system/tape.rs, examples/memos.mos
 
