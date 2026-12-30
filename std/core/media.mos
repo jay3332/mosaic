@@ -621,7 +621,7 @@ export enum MicrophoneError {
 ///   Button(
 ///     on click {
 ///       if microphone.recording { return microphone.stop() }
-///       if let memo = (await microphone.record(at_most: 2min)).ok { recorded(memo) }
+///       if let memo = (await microphone.record(at_most: 2min)).value { recorded(memo) }
 ///     },
 ///   ) { if microphone.recording { "Stop" } else { "Record" } }
 /// }
