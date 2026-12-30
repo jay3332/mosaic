@@ -1,7 +1,7 @@
 # The window in front
 
 Status: working
-Updated: 2026-12-30 21:17 UTC
+Updated: 2026-12-30 23:32 UTC
 Paths: `crates/mosaic_scene/src/input/command.rs`, `crates/mosaic_rt/src/front/desktop.rs`, `crates/mosaic_preview/src/preview.rs`, `crates/mosaic_shell/src/apple/macos/`, `crates/mosaic_bundle/src/macos/`, `crates/mosaic_cli/tests/examples/`, `std/ui/overlays.mos`
 
 What [after the windows](after-windows.md) left open.
@@ -19,11 +19,13 @@ What [after the windows](after-windows.md) left open.
 ## How it was tested
 
 - The programs in the new tests have no problems in `mosaic check`, and do in `mosaic try` what they should where one window is enough.
+- On `ddc966307`, the test of keys in the scene passed in run 52846813113 and the one for `mosaic run` in 52848409350. Both runs failed only at tests of others. The tests of the library for iOS passed in run 52847972113.
+- Xcode, in *Guide into apple* of run 52857930742 on `c397ffbae`: a project with a library from before builds and runs with the new framework in its place, without its file. Embedded, the file is in the app, for the simulator and for devices.
 
 ## Not confirmed
 
-- None of the new code is compiled, and no new test has run.
-- That a project from before still builds and runs with the new framework, only without its file, and that Xcode puts the file into an app that embeds it. `embedded.py ios` now looks at both with Xcode, in the job *Guide into apple* of `build.yml`.
+- `front_window.py` and `refused.py` haven't run yet. They are in the parts `apple` and `phones` of `shell.yml`, which wait on `local/batch-2`.
+- *Guide into android* failed in run 52857930742: a dialog about the emulator's own launcher was in front. The app below had started and drawn, and the log has no crash of it. `emulator.sh` now turns such dialogs off while the phone starts, and the tests look in the log whether their own program crashed or didn't answer. A new run waits.
 
 ## Questions
 
