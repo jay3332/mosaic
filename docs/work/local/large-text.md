@@ -1,7 +1,7 @@
 # Room for large text in piano_roll, fluid and the previews, links far from the start of a text, and two things with one name in the docs
 
 Status: working
-Updated: 2026-12-30 14:17 UTC
+Updated: 2026-12-30 15:18 UTC
 Paths: crates/mosaic_scene/src/scene.rs, crates/mosaic_scene/src/input/hit.rs, crates/mosaic_tools/src/docs, crates/mosaic_check/src/project.rs, crates/mosaic_lsp/src/completion, crates/mosaic_cli/src/complete.rs, examples/ports/piano_roll, examples/ports/fluid, site/previews, site/pages/reference.md
 
 ## Done
@@ -26,6 +26,8 @@ Paths: crates/mosaic_scene/src/scene.rs, crates/mosaic_scene/src/input/hit.rs, c
 
 ## How it was tested
 
+- The command of run 52775331437, on 5470d6b66: `mosaic docs` with the names above, `mosaic audit` on programs with links far from the start of their line, on the previews and on `piano_roll`, where nothing fails, and the site without the specification, for which `check.mjs` has no problems.
+- With a command from before, which had all of `fluid` and `piano_roll` that is new: their tests, 57 and 298, and the audit of `fluid`, where nothing fails.
 - TODO
 
 ## For others
