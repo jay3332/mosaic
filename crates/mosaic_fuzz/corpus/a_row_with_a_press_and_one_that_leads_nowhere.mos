@@ -1,0 +1,71 @@
+// Both are uses of one component. Only the first can have the focus by itself: what is in the second one has it.
+component App {
+  state to = ""
+  Column {
+    Entry(name: "pressed", to: "", on click => print("pressed"))
+    Entry(name: "still", to: "")
+    Entry(name: "turning", to: to, on click => print("turning"))
+    Entry(name: "leading", to: to)
+    Button(on click => to = if to == "" { "/there" } else { "" }) { "turn" }
+  }
+}
+
+component Entry {
+  property name: string
+  property to: string
+  Row(href: to, label: name) {
+    Button(on click => print("in $name")) { "in $name" }
+  }
+}
+
+func around<E>(view: TestView<E>) -> string {
+  var all: List<string> = []
+  for role in [Role.link, .button] {
+    for found in view.find_all(role) { if found.focused { all.push("${role.name} ${found.label}") } }
+  }
+  return all.join(", ")
+}
+
+test "script" {
+  let view = render App()
+  for _ in 1..3 {
+    for _ in 1..9 {
+      view.press(.tab)
+      print(around(view))
+    }
+    view.find(.button, "turn").click()
+    print(view.spoken.join(" | "))
+  }
+}
+
+// prints "button pressed"
+// prints "button pressed, button in pressed"
+// prints "button in still"
+// prints "button turning"
+// prints "button turning, button in turning"
+// prints "button in leading"
+// prints "button turn"
+// prints "button pressed"
+// prints "button pressed, button in pressed"
+// prints "pressed, button | in pressed, button | still | in still, button | turning, link | in turning, button | leading, link | in leading, button | turn, button"
+// prints "button pressed"
+// prints "button pressed, button in pressed"
+// prints "button in still"
+// prints "link turning"
+// prints "link turning, button in turning"
+// prints "link leading"
+// prints "link leading, button in leading"
+// prints "button turn"
+// prints "button pressed"
+// prints "pressed, button | in pressed, button | still | in still, button | turning, button | in turning, button | leading | in leading, button | turn, button"
+// prints "button pressed"
+// prints "button pressed, button in pressed"
+// prints "button in still"
+// prints "button turning"
+// prints "button turning, button in turning"
+// prints "button in leading"
+// prints "button turn"
+// prints "button pressed"
+// prints "button pressed, button in pressed"
+// prints "pressed, button | in pressed, button | still | in still, button | turning, link | in turning, button | leading, link | in leading, button | turn, button"
+// ends

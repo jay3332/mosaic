@@ -34,7 +34,7 @@ pub(super) struct Facts {
     pub takes_focus: bool,
     /// It can have the focus without `focusable` too.
     is_control: bool,
-    /// It could have the focus without an `href`.
+    /// It could have the focus without an `href`. Where only some uses bring a `click`, the page asks.
     is_otherwise_focused: bool,
     pub has_exit: bool,
     takes_text: bool,
@@ -225,7 +225,7 @@ impl Facts {
             is_layer: node.kind == NodeKind::Layer && !is_set(PropId::HoverOnly),
             takes_focus: takes_text || is_focusable || has_href || events.contains(EventId::Click),
             is_control: takes_text || has_href || events.contains(EventId::Click),
-            is_otherwise_focused: takes_text || is_focusable || events.contains(EventId::Click),
+            is_otherwise_focused: takes_text || is_focusable || sure.click,
             has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
             takes_text,
             can_be_empty: node.kind == NodeKind::Text && can_be_empty(program, node, layer, style),
