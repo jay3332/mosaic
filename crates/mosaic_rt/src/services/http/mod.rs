@@ -193,7 +193,7 @@ pub(crate) fn load(address: &str) -> std::io::Result<Vec<u8>> {
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn reply(address: &str, timeout: f64) -> Result<Result<system::Reply, HttpProblem>, String> {
+fn reply(address: &str, timeout: f64) -> Result<Result<Reply, HttpProblem>, String> {
     let call = Call {
         url: address.to_owned(),
         method: "GET",

@@ -32,7 +32,7 @@ mod what {
 enum Deck {
     Silent(Silence),
     #[cfg(feature = "sound")]
-    Heard(mosaic_media::Deck),
+    Heard(heard::Heard),
 }
 
 static DECK: Mutex<Option<Deck>> = Mutex::new(None);
@@ -56,8 +56,8 @@ fn open() -> Deck {
     // Tests and programs that nobody sees are quiet, and their players go by the clock.
     let is_seen = with(|rt| rt.fake.is_none());
     #[cfg(feature = "sound")]
-    if let Some(output) = heard::output(is_seen) {
-        return Deck::Heard(heard::open(output));
+    if let Some(output) = heard::open(is_seen) {
+        return Deck::Heard(output);
     }
     if is_seen {
         eprintln!("mosaic: this program is built without sound");
@@ -110,10 +110,7 @@ fn answer(ticket: Ticket, what: u8, number: i32, place: f64, text: String) {
         };
         done(op, news);
     };
-    arrive(Arrival::Answer(
-        ticket,
-        Answer::Other(Give(Box::new(give))),
-    ));
+    arrive(Arrival::Answer(ticket, Answer::Other(Give(Box::new(give)))));
 }
 
 #[cfg(feature = "sound")]
@@ -129,20 +126,42 @@ mod heard {
     use crate::ops::Ticket;
     use crate::runtime::with;
 
-    /// Where the sound goes, if it goes anywhere.
-    pub fn output(is_seen: bool) -> Option<Output> {
+    /// The sound of a program that has some.
+    pub struct Heard {
+        pub deck: Deck,
         #[cfg(feature = "headless")]
-        if let Some(path) = std::env::var_os("MOSAIC_SOUND") {
-            return Some(Output::Memory(super::kept::keep(path.into())));
-        }
-        is_seen.then_some(Output::System)
+        pub kept: Option<super::kept::Kept>,
     }
 
-    pub fn open(output: Output) -> Deck {
+    impl Heard {
+        pub fn now(&self) -> Instant {
+            #[cfg(feature = "headless")]
+            if let Some(kept) = &self.kept {
+                return kept.memory.now();
+            }
+            Instant::now()
+        }
+    }
+
+    /// `None` when nobody hears it.
+    pub fn open(is_seen: bool) -> Option<Heard> {
+        #[cfg(feature = "headless")]
+        let kept = super::kept::Kept::wanted();
+        #[cfg(feature = "headless")]
+        let output = kept
+            .as_ref()
+            .map(|kept| Output::Memory(kept.memory.clone()));
+        #[cfg(not(feature = "headless"))]
+        let output = None;
+        let output = output.or(is_seen.then_some(Output::System))?;
         let app = with(|rt| rt.app);
         // SAFETY: the program has it as long as it runs.
-        let name = unsafe { c_text(app.title) }.to_owned();
-        Deck::new(&name, output, source, Arc::new(tell))
+        let name = unsafe { c_text(app.title) };
+        Some(Heard {
+            deck: Deck::new(name, output, source, Arc::new(tell)),
+            #[cfg(feature = "headless")]
+            kept,
+        })
     }
 
     /// What is at an address. Nothing is read yet.
@@ -192,10 +211,9 @@ mod heard {
         Duration::try_from_secs_f64(ms / 1000.0).unwrap_or_default()
     }
 
-    pub fn how(volume: f64, speed: f64, side: f64, moment: f64) -> How {
+    pub fn how(volume: f64, speed: f64, side: f64, moment: f64, now: Instant) -> How {
         // `moment` is by the clock that shows the date, and 0 for now.
         let at = (moment != 0.0).then(|| {
-            let now = Instant::now();
             let since = SystemTime::now().duration_since(UNIX_EPOCH);
             // The clock of a program that nobody sees shows another date.
             let clock = if with(|rt| rt.fake.is_some()) {
@@ -205,7 +223,11 @@ mod heard {
             };
             let after = moment - clock;
             let late = now.checked_sub(time(-after)).unwrap_or(now);
-            if after > 0.0 { now.checked_add(time(after)).unwrap_or(now) } else { late }
+            if after > 0.0 {
+                now.checked_add(time(after)).unwrap_or(now)
+            } else {
+                late
+            }
         });
         How {
             volume: volume as f32,
@@ -219,41 +241,80 @@ mod heard {
 /// `MOSAIC_SOUND`: what a program without a window plays, as a file.
 #[cfg(all(feature = "sound", feature = "headless"))]
 mod kept {
-    use std::io::Write;
     use std::path::PathBuf;
-    use std::time::{Duration, Instant};
 
-    use mosaic_media::Memory;
+    use mosaic_media::{Frame, Memory};
 
     const RATE: u32 = 48_000;
 
-    /// Hears everything at the speed at which it would sound, and writes it as raw samples: 32 bits as a float for the left ear, and then for the right.
-    pub fn keep(path: PathBuf) -> Memory {
-        let memory = Memory::new(RATE);
-        let heard = memory.clone();
-        let hear = move || -> std::io::Result<()> {
-            let mut file = std::fs::File::create(path)?;
-            let start = Instant::now();
-            for part in 1.. {
-                let frames = heard.hear(RATE as usize / 50);
-                let bytes: Vec<u8> = frames
-                    .iter()
-                    .flatten()
-                    .flat_map(|sample| sample.to_le_bytes())
-                    .collect();
-                file.write_all(&bytes)?;
-                let next = Duration::from_millis(20) * part;
-                std::thread::sleep(next.saturating_sub(start.elapsed()));
-            }
-            Ok(())
-        };
-        std::thread::spawn(move || {
-            if let Err(error) = hear() {
-                eprintln!("mosaic: MOSAIC_SOUND: {error}");
-            }
-        });
-        memory
+    /// Everything that was to be heard.
+    pub struct Kept {
+        pub memory: Memory,
+        path: PathBuf,
+        frames: Vec<Frame>,
+        /// ms that have passed for the program.
+        passed: f64,
     }
+
+    impl Kept {
+        pub fn wanted() -> Option<Self> {
+            let path = crate::front::var("MOSAIC_SOUND")?;
+            Some(Self {
+                memory: Memory::new(RATE),
+                path: path.into(),
+                frames: Vec::new(),
+                passed: 0.0,
+            })
+        }
+
+        pub fn pass(&mut self, ms: f64) {
+            self.passed += ms;
+            let all = (self.passed * f64::from(RATE) / 1000.0) as usize;
+            let next = self.memory.hear(all.saturating_sub(self.frames.len()));
+            self.frames.extend(next);
+        }
+    }
+
+    impl Drop for Kept {
+        /// Writes a WAV file with the samples as they are.
+        fn drop(&mut self) {
+            let size = self.frames.len() as u32 * 8;
+            let mut file = Vec::with_capacity(size as usize + 44);
+            let numbers = |file: &mut Vec<u8>, all: &[u32]| {
+                all.iter().for_each(|n| file.extend(n.to_le_bytes()));
+            };
+            file.extend(b"RIFF");
+            numbers(&mut file, &[size + 36]);
+            file.extend(b"WAVEfmt ");
+            // 3 stands for floats and 2 for the ears, then 8 bytes for each frame and 32 bits for each sample.
+            numbers(&mut file, &[16, 3 | 2 << 16, RATE, RATE * 8, 8 | 32 << 16]);
+            file.extend(b"data");
+            numbers(&mut file, &[size]);
+            for sample in self.frames.iter().flatten() {
+                file.extend(sample.to_le_bytes());
+            }
+            if let Err(error) = std::fs::write(&self.path, file) {
+                eprintln!("mosaic: {}: {error}", self.path.display());
+            }
+        }
+    }
+}
+
+/// Lets time pass for the sound of a program without a window. `false` if nobody listens.
+#[cfg(feature = "headless")]
+pub(crate) fn pass(ms: f64) -> bool {
+    #[cfg(feature = "sound")]
+    {
+        let mut deck = DECK.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(Deck::Heard(heard)) = &mut *deck
+            && let Some(kept) = &mut heard.kept
+        {
+            kept.pass(ms);
+            return true;
+        }
+    }
+    let _ = ms;
+    false
 }
 
 /// `tape.has_volume`
@@ -284,7 +345,9 @@ pub unsafe extern "C" fn mos_tape_load(
             }
         }
         #[cfg(feature = "sound")]
-        Deck::Heard(deck) => deck.load(line, number, address, heard::time(place), runs),
+        Deck::Heard(heard) => heard
+            .deck
+            .load(line, number, address, heard::time(place), runs),
     });
     let _ = (place, runs);
 }
@@ -295,7 +358,8 @@ macro_rules! change {
     ($given:expr, $deck:ident => $change:expr) => {{
         let _ = $given;
         deck(|deck| {
-            if let Deck::Heard($deck) = deck {
+            if let Deck::Heard(heard) = deck {
+                let $deck = &mut heard.deck;
                 $change
             }
         })
@@ -348,7 +412,7 @@ pub extern "C" fn mos_tape_close(line: i32) {
             silence.waiting.remove(&line);
         }
         #[cfg(feature = "sound")]
-        Deck::Heard(deck) => deck.close(line),
+        Deck::Heard(heard) => heard.deck.close(line),
     });
 }
 
@@ -362,7 +426,7 @@ pub extern "C" fn mos_tape_next(op: *mut Op, line: i32) {
             silence.tell(line);
         }
         #[cfg(feature = "sound")]
-        Deck::Heard(deck) => deck.news(line, ticket),
+        Deck::Heard(heard) => heard.deck.news(line, ticket),
     });
 }
 
@@ -375,7 +439,7 @@ pub extern "C" fn mos_tape_place(op: *mut Op, line: i32) {
             0.0
         }
         #[cfg(feature = "sound")]
-        Deck::Heard(deck) => deck.place(line).as_secs_f64() * 1000.0,
+        Deck::Heard(heard) => heard.deck.place(line).as_secs_f64() * 1000.0,
     });
     let ticket = with(|rt| rt.ops.add(op));
     let give = Give(Box::new(move |op| done(op, place)));
@@ -397,9 +461,15 @@ pub unsafe extern "C" fn mos_tape_begin(
 ) {
     // SAFETY: the caller promises it.
     let address = unsafe { borrow(address) };
-    change!((sound, address, volume, speed, side, moment), deck => {
-        deck.begin(sound, address, heard::how(volume, speed, side, moment));
+    #[cfg(feature = "sound")]
+    deck(|deck| {
+        if let Deck::Heard(heard) = deck {
+            let how = heard::how(volume, speed, side, moment, heard.now());
+            heard.deck.begin(sound, address, how);
+        }
     });
+    #[cfg(not(feature = "sound"))]
+    let _ = (sound, address, volume, speed, side, moment);
 }
 
 /// `tape.end`

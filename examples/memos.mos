@@ -1,0 +1,55 @@
+//! Tunes and what goes with them: a list, a bar with the controls, and a test in which time passes without a sound.
+
+import std.media.{Media, PlayerBar, player}
+
+const tunes = [
+  asset("tunes/rain.wav").with(title: "Rain on the window"),
+  asset("tunes/steps.wav").with(title: "Up the steps"),
+  asset("tunes/lamp.wav").with(title: "The last lamp"),
+]
+
+export component App {
+  state memos: List<Media> = tunes
+
+  Column(width: .fill, height: .fill) {
+    Heading("Memos", pad: space.lg)
+    Scroll(fill: true) {
+      Column(width: .fill, pad: Insets.xy(x: space.sm, y: 0px)) {
+        for (at, memo) in memos.enumerated() key memo.address { MemoRow(memo, memos: memos, at: at) }
+      }
+    }
+    Divider()
+    Box(width: .fill, pad: space.md) { PlayerBar() }
+  }
+}
+
+component MemoRow {
+  property memo: Media
+  property memos: List<Media>
+  property at: int
+  consume player
+  computed is_here = player.media == memo
+  computed plays = is_here && player.playing
+
+  Row(gap: space.sm, pad: space.xs, radius: radius.md, when is_here { set background = color.accent_soft }) {
+    IconButton(
+      if plays { .pause } else { .play },
+      label: if plays { "Pause ${memo.title}" } else { "Play ${memo.title}" },
+      on click => if is_here { player.toggle() } else { player.play_all(memos, from: at) },
+    )
+    Text(memo.title, fill: true, overflow: .ellipsis)
+    if let length = memo.length { Text(length.clock_text(), color: color.text_muted) }
+  }
+}
+
+test "one tune follows the other" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "Play Rain on the window").click()
+  clock.advance(1s)
+  expect view.find(.slider, "Position").value == "0:01 of 0:04"
+  clock.advance(4s)
+  expect view.has(.button, "Pause Up the steps")
+  view.find(.group, "Player").find(.button, "Pause").click()
+  expect view.has(.button, "Play Up the steps")
+}

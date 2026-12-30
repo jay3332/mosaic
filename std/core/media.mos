@@ -89,7 +89,9 @@ export service sounds {
   state volume: Ratio = 100%
 
   private computed may_sound: bool = background || window.visible
-  watch may_sound { if !may_sound { tape.end(0, 0ms) } }
+  watch may_sound {
+    if !may_sound { tape.end(0, 0ms) }
+  }
 
   /// Plays a sound now, or at the moment `at`.
   ///
@@ -227,7 +229,9 @@ export service player {
     if playing { load() }
   }
   /// Plays if it doesn't, and pauses if it does.
-  func toggle() { if playing { pause() } else { resume() } }
+  func toggle() {
+    if playing { pause() } else { resume() }
+  }
   func pause() { playing = false }
   /// Goes on. After a problem it tries again, and after the end the last one begins again.
   func resume() {
@@ -235,7 +239,9 @@ export service player {
     if ended { return begin(at) }
     playing = true
     blocked = false
-    if is_loaded { claim() } else {
+    if is_loaded {
+      claim()
+    } else {
       number += 1
       load()
     }
@@ -251,9 +257,13 @@ export service player {
     if is_loaded { tape.move(line, position) }
   }
   /// Begins the next one. After the last, that is the first if `repeat` is `.all`, and otherwise nothing happens.
-  func next() { if let after = after { begin(after) } }
+  func next() {
+    if let after = after { begin(after) }
+  }
   /// Begins the one before if this one has played for less than 3s, and otherwise this one again.
-  func previous() { if position < 3s && at > 0 { begin(at - 1) } else { seek(0ms) } }
+  func previous() {
+    if position < 3s && at > 0 { begin(at - 1) } else { seek(0ms) }
+  }
   /// Pauses, and empties the queue.
   func stop() {
     playing = false
@@ -345,13 +355,21 @@ export service player {
     tape.load(line, number, media.address, position, runs)
   }
   /// Now this one is heard, and no other.
-  private func claim() { if !mix && !muted && line != 0 { tape.take(line) } }
+  private func claim() {
+    if !mix && !muted && line != 0 { tape.take(line) }
+  }
   private func adjust() {
-    if line != 0 { tape.adjust(line, if muted { 0.0 } else { float(volume) }, speed) }
+    if line != 0 {
+      tape.adjust(line, if muted { 0.0 } else { float(volume) }, speed)
+    }
   }
 
-  watch tape.sounding { if playing && !mix && !muted && tape.sounding != line { playing = false } }
-  watch runs { if is_loaded { tape.run(line, runs) } }
+  watch tape.sounding {
+    if playing && !mix && !muted && tape.sounding != line { playing = false }
+  }
+  watch runs {
+    if is_loaded { tape.run(line, runs) }
+  }
   // What comes next is told ahead, so that there is no gap.
   watch (number, is_loaded, repeat, at, queue) {
     if is_loaded {
@@ -359,7 +377,11 @@ export service player {
       tape.follow(line, number + 1, queue.get(then)?.address ?? "")
     }
   }
-  mount { defer { if line != 0 { tape.close(line) } } }
+  mount {
+    defer {
+      if line != 0 { tape.close(line) }
+    }
+  }
 
   /// The time goes on.
   watch (runs && !waiting && is_loaded, moves) {
@@ -382,7 +404,9 @@ export service player {
   /// Without a tape, the clock says where it is.
   private func keep_up() {
     let now = clock.now()
-    if is_silent && went { position = min(position + (now - since) * speed, length ?? 0ms) }
+    if is_silent && went {
+      position = min(position + (now - since) * speed, length ?? 0ms)
+    }
     since = now
   }
 
@@ -409,7 +433,7 @@ export service player {
     while true {
       let news = await tape.news(line)
       match news.what {
-        case followed if news.number == number + 1 => {
+        case followed if news.number == number + 1 {
           choose(if repeat == .one { at } else { after ?? at })
           is_loaded = true
         }
@@ -420,15 +444,15 @@ export service player {
         case previous => previous()
         case seek => seek(news.place)
         case stop => pause()
-        case _ if news.number != number => {}
-        case ready => {
+        case _ if news.number != number {}
+        case ready {
           waiting = false
           if news.place > 0ms { length = news.place }
           if news.width > 0px { size = Size(news.width, news.height) }
         }
         case waits => waiting = true
         case ended => over()
-        case blocked => {
+        case blocked {
           playing = false
           waiting = false
           blocked = true
@@ -438,7 +462,7 @@ export service player {
         case unsupported => fail(.unsupported)
         case failed => fail(.failed(news.text))
         case silent => spawn pretend()
-        case _ => {}
+        case _ {}
       }
     }
   }

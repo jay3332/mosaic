@@ -1,0 +1,46 @@
+//! `PlayerBar`: its controls, what they are called, and how it gets narrow.
+
+import std.media.{Media, PlayerBar, player}
+
+component Shelf {
+  property count: int = 2
+  property room: px = 640px
+  consume player
+  Column(width: room) {
+    Button("Begin", on click => player.play_all((0..<count).map(i => Media("$i.mp3", length: 200s))))
+    PlayerBar() { Button("Queue", on click => player.stop()) }
+  }
+}
+
+test "a bar plays, moves and says where it is" {
+  let clock = TestClock()
+  let view = render Shelf() with { clock }
+  let bar = view.find(.group, "Player")
+  expect bar.find(.button, "Play").disabled && bar.find(.slider, "Position").disabled
+  view.find(.button, "Begin").click()
+  clock.advance(65s)
+  let place = bar.find(.slider, "Position")
+  expect place.value == "1:05 of 3:20"
+  // Whoever is there hears the time again after a key, and not every second.
+  place.focus()
+  clock.advance(5s)
+  expect place.value == "1:05 of 3:20"
+  view.press(.right)
+  expect place.value.starts_with("1:1")
+  bar.find(.button, "Next").click()
+  clock.advance(1s)
+  expect bar.find(.button, "Next").disabled && view.has(.button, "Pause")
+  bar.find(.button, "Mute").click()
+  expect bar.find(.slider, "Volume").value == "0%"
+  expect view.has(.button, "Queue")
+}
+
+test "a narrow bar keeps what matters most" {
+  let view = render Shelf(room: 240px)
+  view.find(.button, "Begin").click()
+  expect view.has(.button, "Pause") && view.has(.slider, "Position")
+  expect !view.has(.button, "Previous") && !view.has(.slider, "Volume")
+  let one = render Shelf(count: 1)
+  one.find(.button, "Begin").click()
+  expect !one.has(.button, "Next")
+}

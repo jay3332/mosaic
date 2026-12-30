@@ -11,10 +11,13 @@ mod blocks;
 mod joined;
 #[path = "../../../../ci/left_out.rs"]
 mod left_out;
+#[path = "../../../mosaic_interp/tests/library/media/joined.rs"]
+mod media;
 mod monkey;
 mod native;
 mod person;
 mod pixels;
+mod sound;
 mod source;
 
 use std::path::{Path, PathBuf};
@@ -306,6 +309,19 @@ fn library() {
     cases.push(Case::new(
         &root().join("crates/mosaic_js/tests/programs/both_ways.mos"),
     ));
+    try_all(&cases);
+}
+
+/// Things in space, painted by the same library.
+#[test]
+fn scenes() {
+    let folder = root().join("crates/mosaic_interp/tests/space");
+    let mut cases = Case::all(&folder);
+    for case in &mut cases {
+        if ["model", "preview", "product"].contains(&case.name.as_str()) {
+            case.assets = vec![("chair.glb", root().join("crates/mosaic_3d/tests"))];
+        }
+    }
     try_all(&cases);
 }
 

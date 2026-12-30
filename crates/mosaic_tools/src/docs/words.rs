@@ -151,6 +151,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Motion", "animation easing curve"),
     ("Motions", "animation transition property"),
     ("NavItem", "sidebar menu link navigation"),
+    ("Media", "audio sound music song video recording mp3"),
     ("NumberField", "stepper input integer quantity spinner"),
     ("Page", "screen container content main scaffold"),
     ("Pagination", "pager pages next previous"),
@@ -159,6 +160,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "PhotoViewer",
         "lightbox gallery slideshow carousel swipe zoom pinch image",
     ),
+    ("PlayerBar", "audio player controls music transport"),
     ("Popover", "popup flyout bubble"),
     (
         "Progress",

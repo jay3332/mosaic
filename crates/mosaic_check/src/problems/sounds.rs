@@ -19,7 +19,11 @@ const NOT_ALWAYS: [(&str, &[&str], &str); 5] = [
     ("terminal", &["m4a", "opus", "mp4", "webm"], NEEDS_GSTREAMER),
     ("macos", &["webm"], NOT_BY_APPLE),
     ("ios", &["webm"], NOT_BY_APPLE),
-    ("windows", &["opus"], "Windows can't read Opus in a file of its own"),
+    (
+        "windows",
+        &["opus"],
+        "Windows can't read Opus in a file of its own",
+    ),
 ];
 const NEEDS_GSTREAMER: &str = "on Linux, GStreamer has to be installed for it";
 const NOT_BY_APPLE: &str = "Apple's systems can't read it outside of a browser";
@@ -117,7 +121,8 @@ impl Visitor for Search<'_> {
         {
             let seconds = (length / 1000.0).round();
             let (minutes, seconds) = ((seconds / 60.0).floor(), seconds % 60.0);
-            let message = format!("this is {minutes}:{seconds:02} long, and `sounds` is for short ones");
+            let message =
+                format!("this is {minutes}:{seconds:02} long, and `sounds` is for short ones");
             let found = Diagnostic::warning("media.long", sound.span, message)
                 .note("`player.play` plays it bit by bit, and lets people pause it");
             self.found.push(found);
@@ -142,9 +147,9 @@ impl Search<'_> {
         };
         let ending = ending.to_ascii_lowercase();
         let is_meant = |target: &str| self.targets.iter().any(|named| *named == target);
-        let lacking = NOT_ALWAYS.iter().filter(|(target, endings, _)| {
-            is_meant(target) && endings.contains(&ending.as_str())
-        });
+        let lacking = NOT_ALWAYS
+            .iter()
+            .filter(|(target, endings, _)| is_meant(target) && endings.contains(&ending.as_str()));
         let lacking: Vec<_> = lacking.collect();
         if lacking.is_empty() || !self.told.insert(name) {
             return;
@@ -159,7 +164,8 @@ impl Search<'_> {
                 found = found.note(*reason);
             }
         }
-        found = found.note("`.mp3`, `.ogg` with Vorbis, `.flac` and `.wav` can be played everywhere");
+        found =
+            found.note("`.mp3`, `.ogg` with Vorbis, `.flac` and `.wav` can be played everywhere");
         self.found.push(found);
     }
 }

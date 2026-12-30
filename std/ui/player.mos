@@ -1,6 +1,6 @@
 //! What people press to play something.
 
-import core.media.{Media, player}
+import core.media.{player}
 
 /// The buttons and the bar of the nearest `player`: play and pause, the one before and the next, where it is, and how loud it is, as far as there is room.
 ///

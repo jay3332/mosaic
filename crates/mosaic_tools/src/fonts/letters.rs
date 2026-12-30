@@ -215,6 +215,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "json.decode"
         | "storage.get"
         | "string.from_bytes"
+        | "tape.news"
         | "wire.open"
         | "wire.receive" => Gives::Any,
         _ => return None,

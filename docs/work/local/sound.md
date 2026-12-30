@@ -25,6 +25,9 @@ Section 15 of [additions](../../design/additions.md), then the microphone, on `l
 - Tests, previews and the playground hear nothing. The platform says so, and then the library goes by the clock.
 - `mosaic_media::Deck` knows players and sounds by number. `mosaic run` and built programs share it.
 
+- What the program tells people before they allow the microphone is `microphone_reason` in the `app`, which `local/location` builds with the error `app.reason` and the table `ASKS` in `mosaic_base` ([asks-the-system](../../design/asks-the-system.md), "Why the program asks"). Nothing of it is written here. The `intrinsic` functions are called `microphone.…`, by which that table finds them. Until that branch is merged, bundles for macOS, iOS and Android don't declare the microphone.
+- `MOS_INTERFACE` is 49. No event was added.
+
 ## Found in the work of others
 
 - Models above 1 MB were refused where the bytes of a file are read (`crates/mosaic_check/src/assets/reading.rs`). Repaired.

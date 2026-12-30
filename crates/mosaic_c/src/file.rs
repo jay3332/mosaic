@@ -464,6 +464,7 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
     }
     let paths = paths(cx);
     let kernels = pieces.text.contains(CARD);
+    let space = has_space(&pieces.text);
     Output {
         files: vec![File {
             name: "program.c".into(),
@@ -475,6 +476,8 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
         card: None,
         threads: !cx.apart.is_empty(),
         kernels,
+        space,
+        sound: Vec::new(),
     }
 }
 
@@ -551,6 +554,7 @@ fn assemble_parts(
         }
     }
     let kernels = files.iter().any(|file| file.text.contains(CARD));
+    let space = files.iter().any(|file| has_space(&file.text));
     Output {
         files,
         libraries: cx.libraries(&foreign),
@@ -559,6 +563,8 @@ fn assemble_parts(
         card: None,
         threads: !cx.apart.is_empty(),
         kernels,
+        space,
+        sound: Vec::new(),
     }
 }
 
@@ -594,6 +600,13 @@ fn with_files(cx: &Cx, text: &str) -> String {
 
 /// Is in every file with a kernel that a graphics card can compute.
 const CARD: &str = "static const mos_card_kernel ";
+
+/// Whether a file asks for the part of the library that knows things in space.
+fn has_space(text: &str) -> bool {
+    ["mos_space_use(", "mos_about_model("]
+        .iter()
+        .any(|call| text.contains(call))
+}
 
 /// Adds the first lines, and turns marks into `#line` with one of the `paths`.
 fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {

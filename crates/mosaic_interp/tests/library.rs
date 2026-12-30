@@ -1,10 +1,10 @@
 //! The standard library itself, compiled by the checker: the tests in `tests/library`, and `math.mos` against
 //! [`mosaic_ir::math`].
 
-#[path = "library/media/joined.rs"]
-mod media;
 #[path = "library/sockets/joined.rs"]
 mod joined;
+#[path = "library/media/joined.rs"]
+mod media;
 
 use std::rc::Rc;
 
@@ -810,6 +810,11 @@ fn services() {
 #[test]
 fn sound() {
     check("media.mos", include_str!("library/media.mos"), "");
+    check(
+        "player_bar.mos",
+        include_str!("library/player_bar.mos"),
+        "",
+    );
     check("media_rules.mos", &media::media_rules(), "");
 }
 

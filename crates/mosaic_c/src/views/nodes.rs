@@ -123,7 +123,7 @@ impl<'c, 'p> super::Views<'c, 'p> {
             _ => {}
         }
         if let Some(token) = reads::token_of(e) {
-            let token = &self.sheet.token_names[token];
+            let token = (self.sheet).entry((token, slot.kind == ValueKind::Numbers));
             f.need(Item::Tokens);
             if let Some(some) = slot.some {
                 f.stmt(
@@ -175,6 +175,13 @@ impl<'c, 'p> super::Views<'c, 'p> {
         val: Val,
         ty: TyId,
     ) {
+        if kind == ValueKind::Numbers {
+            let val = f.placed(val, ty);
+            let numbers = self.cx.numbers_place(&mut f.needs, ty, &val.text);
+            f.stmt(&numbers, val.fx);
+            f.stmt(&format!("mos_set_numbers({node}, {place})"), Fx::NONE);
+            return;
+        }
         let repr = self.cx.layouts.get(ty).repr.clone();
         if let Some((name, c_type)) = by_pointer(kind, &repr) {
             if repr == Repr::Color {
@@ -252,6 +259,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             format!("\u{4}{}\u{3}", piece.name)
         };
         t.mark(node.span);
+        if node.kind == NodeKind::SceneView {
+            t.line("mos_space_use();");
+        }
         t.line(&format!(
             "{to}mos_node_new({parent}, {before}, {}, &{style});",
             kind_name(node.kind)

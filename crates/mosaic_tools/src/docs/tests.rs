@@ -76,6 +76,8 @@ fn questions_find_what_they_mean() {
         ("sort a list", "List.sorted"),
         ("wait a second", "clock.sleep"),
         ("websocket", "Socket"),
+        ("audio", "Media"),
+        ("music", "Media"),
         ("read a file", "files.read"),
         ("fetch", "http"),
         ("copy to the clipboard", "clipboard"),

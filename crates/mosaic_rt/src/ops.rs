@@ -251,18 +251,21 @@ fn work_in_order(job: impl FnOnce() + Send + 'static) {
 }
 
 /// What the end of the program waits for besides, if it uses a service that needs it.
-static AT_END: Mutex<Option<fn()>> = Mutex::new(None);
+static AT_END: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
 /// Has the end of the program wait until this is done.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn at_end(wait: fn()) {
-    *AT_END.lock().unwrap_or_else(PoisonError::into_inner) = Some(wait);
+    AT_END
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(wait);
 }
 
 /// Waits until everything that was asked for in order is done, so that the end of the program doesn't cut a file off.
 pub(crate) fn finish_line() {
-    let wait = AT_END.lock().unwrap_or_else(PoisonError::into_inner).take();
-    if let Some(wait) = wait {
+    let all = std::mem::take(&mut *AT_END.lock().unwrap_or_else(PoisonError::into_inner));
+    for wait in all {
         wait();
     }
     #[cfg(not(target_family = "wasm"))]

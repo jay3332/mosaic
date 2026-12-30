@@ -311,7 +311,7 @@ fn begin(app: &'static App, language: String) {
     unsafe { mos_start(app) };
 }
 
-fn var(name: &str) -> Option<String> {
+pub(crate) fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 

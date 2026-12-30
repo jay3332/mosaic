@@ -21,7 +21,8 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | built for the checker and the interpreter, also with keys, `Grip` and lazy columns; not yet for JavaScript, C and the terminal | 3 | large |
 | [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | built | 3 | small |
 | [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
-| [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | not built | 4 | large |
+| [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | built | 4 | large |
+| [22](#22-the-microphone) | `microphone.record`, `Media.bytes` | being built | 5 | large |
 | [16](#16-later-steps) | Second halves: several things, folders; sound on native systems, video, microphone | designed in outline | 5 | large |
 | [17](#17-what-five-translated-programs-asked-for) | Rules about services, layers, clipped views and shortcuts; small additions; five things to design | partly: 6 of 8 rules, most small additions, 2 of 5 designs | 1 | medium |
 | [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly: nearly all; 3 of 5 designs are missing | 1 | medium |
@@ -595,7 +596,7 @@ component Game {
 
 ## 15 Sound
 
-**What for.** `mosaic docs audio` finds nothing, and the newcomer's player only pretends to play. This step makes it play in the browser and in tests. The rest is in [16](#16-later-steps).
+**What for.** `mosaic docs audio` finds nothing, and the newcomer's player only pretends to play. It plays in tests, in the browser, with `mosaic run` and in native programs. Built in `std/core/media.mos`, and the report is [sound](../work/local/sound.md).
 
 **A player is an instance of a service.** So it has state that everybody can follow, functions, and `provide` for one of its own. No new syntax, no kind of view, no object to close.
 
@@ -627,36 +628,36 @@ app Needle {
 
 **`Media`** has `address: string`, `title`, `by`, `album`, `cover: image?`, `length: Duration?`, `size: Size?`, and `Media.url("https://…")`. Two with the same address are the same recording, whatever their titles are.
 
-**`sounds`** is for short sounds that may overlap: `sounds.play(asset("coin.wav"), volume: 60%, speed: 1.1, side: -0.5)` and `set_volume`. It gives a `Playing`, and `playing.stop(fade: 20ms)` ends the sound, also before it has begun. With `at:` it begins at that moment, which is when the device gets it; a program with a picture to the beat will be told later how long it takes from there to the ear. One that would begin more than 200ms late is left out, and those that wait don't count among the 32. If the data isn't there within 200ms, the sound is left out, because a late click is worse than none. At most 32 at once; the oldest ends. `side` goes from -1, only the left ear, to 1, only the right one, and makes the other ear softer: at 0.5 the left one has half, and the right one what the sound has. So nothing gets louder, and a sound in the middle is as loud as without `side`. While no window is visible, nothing sounds: on a phone the program doesn't run then, and it should be the same everywhere. For a timer that rings in the pocket, `notifications.show(…, at: when)` is needed ([below](#what-is-still-missing)).
+`sounds` and `player` are their own default implementations, so `consume player` is enough, and `Player()` is only for a program that wants another one. **`sounds`** is for short sounds that may overlap: `sounds.play(asset("coin.wav"), volume: 60%, speed: 1.1, side: -0.5)` and `set_volume`. It gives a `Playing`, and `playing.stop(fade: 20ms)` ends the sound, also before it has begun. With `at:` it begins at that moment, which is when the device gets it; a program with a picture to the beat will be told later how long it takes from there to the ear. One that would begin more than 200ms late is left out, and those that wait don't count among the 32. If the data isn't there within 200ms, the sound is left out, because a late click is worse than none. At most 32 at once; the oldest ends. `side` goes from -1, only the left ear, to 1, only the right one, and makes the other ear softer: at 0.5 the left one has half, and the right one what the sound has. So nothing gets louder, and a sound in the middle is as loud as without `side`. While no window is visible, nothing sounds: on a phone the program doesn't run then, and it should be the same everywhere. For a timer that rings in the pocket, `notifications.show(…, at: when)` is needed ([below](#what-is-still-missing)).
 
 **`player`** is `service player`, and `Player` its implementation.
 
 | | |
 | --- | --- |
 | Properties | `mix: bool = false` (sounds together with others), `background: bool = false` |
-| States | `queue: List<Media>`, `at: int`, `playing`, `waiting`, `blocked`, `ended`, `muted: bool`, `problem: PlayError?` (`.offline .not_found .unsupported .failed(string)`, with a `message`), `position: Duration`, `length: Duration?`, `size: Size?`, `volume: Ratio`, `speed: float`, `repeat: Repeat` (`.off .all .one`), and `has_volume: bool`, which is `false` in browsers on iPhone and iPad |
+| States | `queue: List<Media>`, `at: int`, `playing`, `waiting`, `blocked`, `ended`, `muted: bool`, `problem: PlayError?` (`.offline .not_found .unsupported .failed(string)`, with a `message`), `position: Duration`, `length: Duration?`, `size: Size?`, `volume: Ratio`, `speed: float`, `repeat: Replay` (`.off .all .one`; motions have a `Repeat` already), and `has_volume: bool`, which is `false` in browsers on iPhone and iPad |
 | Computed | `media: Media?`, `progress: Ratio` (0% without a length), `has_next: bool` |
 | Functions | `play(media)`, `play_all(queue, from: int = 0)`, `set_queue(queue)`, `toggle()`, `pause()`, `resume()`, `seek(to)`, `next()`, `previous()`, `stop()` (pauses and empties the queue), `set_volume(to)`, `set_muted(to)`, `set_speed(to)`, `set_repeat(to)`, `async finished()` |
 
 1. `playing` says what the person wants; the icon of a button follows it. `waiting`: it should play, but there is no data yet. `problem`: why it doesn't. `ended`: the last item is over. Three facts and not one enum, because "paused and still loading" exists.
 2. `play_all(q, from: i)` begins the item `i`, limited to the list, at 0s, also if it is what plays now. `play(m)` is `play_all([m])`.
 3. `set_queue(q)`: if `q` has an item with the address of the one at `at`, the nearest one becomes `at`, takes the new title and cover, and plays on without a break. Otherwise the item with the old number, or the last one, is there from 0s. `playing` stays, or is `false` with an empty queue.
-4. `next()` begins the next item, the first after the last with `repeat == .all`, or does nothing. `previous()` begins the one before if `position` is under 3s and there is one, else it goes to 0s. At the end of an item, `.one` begins it again; otherwise the next one begins; otherwise `playing` is `false`, `ended` is `true` and `position` is the length.
+4. `next()` begins the next item, the first after the last with `repeat == .all`, or does nothing. A `problem` makes `playing` `false`, as `blocked` does, so that the button tries again. `previous()` begins the one before if `position` is under 3s and there is one, else it goes to 0s. At the end of an item, `.one` begins it again; otherwise the next one begins; otherwise `playing` is `false`, `ended` is `true` and `position` is the length.
 5. `resume()` also tries again after a `problem`, and begins again after the end. With an empty queue it does nothing. `seek(t)` is limited, and `position` is `t` at once.
 6. `position` is brought up to date every 100ms while a window is visible, else every second. For a smooth bar: `animate: linear(100ms)`.
 7. Of all players without `mix` that aren't muted, one sounds: the last that was asked. The others get `playing == false`. The library keeps this in one internal state, so the last call in a turn wins. A phone call or another program does the same.
 8. Without `background`, a player pauses while no window is visible, and goes on afterwards. `playing` doesn't change.
 9. If the browser refuses to begin because nobody has pressed anything yet, `playing` becomes `false` and `blocked` `true`, muted or not (Safari refuses silent video too in Low Power Mode). It doesn't begin by itself later: a play button does it.
 10. `await player.finished()` goes on when what plays now is over: at the end of the queue, after `stop()`, on a `problem`, or when something else is begun. With nothing playing, at once. Cancelling it doesn't stop the sound.
-11. An instance ends its sound when it is removed. Nothing is loaded before `play`, `resume`, or a view that reads a `length` that isn't known.
+11. An instance ends its sound when it is removed. Nothing is loaded before `play` or `resume`, so a `length` that isn't known stays `none` until then.
 
 **`PlayerBar { … }`** has the controls of the nearest `player`, as far as there is room; what is written inside comes at the end. The bar is a `Slider` whose words are "1:05 of 3:20". While it has the focus, its words change only after a key or a drag, or a screen reader would talk over the music.
 
-**Targets.** `mosaic_abi`: nothing. The rules above are Mosaic code in `std/core/media.mos`, the same everywhere. Below it is an internal service that plays one thing: load, run, move, set, and "the next news", which tests replace by one that goes by the clock. Web: a `<video>` element for each player, Web Audio for `sounds`, with a `GainNode` for each ear between a splitter and a merger, because a `StereoPannerNode` is 3 dB softer in the middle and adds one ear to the other; 1,020 and 410 bytes with brotli in a draft. The others, until step 2 of [16](#16-later-steps): `sounds` is silent and `player.problem` is `.unsupported`, with one line in the log.
+**Targets.** `mosaic_abi`: nothing. The rules above are Mosaic code in `std/core/media.mos`, the same everywhere. Below it is an internal service that plays one thing: load, run, move, set, and "the next news", which tests replace by one that goes by the clock. Web: a `<video>` element for each player, Web Audio for `sounds`, with a `GainNode` for each ear between a splitter and a merger, because a `StereoPannerNode` is 3 dB softer in the middle and adds one ear to the other; 1,020 and 410 bytes with brotli in a draft. Everywhere else [`mosaic_media`](../../crates/mosaic_media/README.md). A native program has it only if it plays something, and only the decoders for the endings of its files. If it plays an address that isn't a file of its own, it has all of them. A program that is painted into a canvas with WebAssembly has no sound: `player.problem` is `.unsupported`, with one line in the log.
 
 **Messages.** Errors: `asset.missing`, with files of similar names; `asset.kind`, for an ending that isn't in the table; `asset.constant`. Warnings: `media.long`, a sound of over 30 s in `sounds.play`: "This is 3:12 long. `player` plays long things." `media.format`, for a target that can't play the file. `access.unasked_sound`: `play`, `play_all` or `resume` without `set_muted(true)` in a `mount` that runs at the start of the program. `provide.outer` ([11](#11-contexts-without-a-default)) finds the usual mistake with a player of one's own.
 
-**Tests.** Nothing is heard, and time is that of the `clock`: an item lasts as long as its `length`, or 1min. `TestSounds()` has `played`, a list of `Media`. `TestPlayer(fails: .offline, waits: 3s)` answers every item with that.
+**Tests.** Nothing is heard, and time is that of the `clock`: an item lasts as long as its `length`, or 1min. For a test that moves the time, `with { clock }` is enough. A `TestPlayer` in the same `with` goes by that clock too, but one in a variable goes by the clock of the test. `TestSounds()` has `played`, a list of `Media`. `TestPlayer(fails: .offline, waits: 3s)` answers every item with that.
 
 **Rejected.** An object with `play()` and `close()`: a view can't follow it, and it gets lost. A view `Audio(src)` that sounds while it is shown: music outlives its screen. One service for both: every system has two, because a click must start in milliseconds and overlap, and a song is loaded bit by bit. `sounds.play` that can be awaited: it would belong to the button and be cut when a dialog closes.
 
@@ -667,7 +668,7 @@ In this order, each after two real programs have used what comes before it.
 1. **Carrying, second half.** Lines in place of room where items take the type too, such as folders: the first and last quarter mean before and after, the middle the item itself. Several at once: `carry: Carry(entry, chosen: …)` and `on drop(entries: List<Entry>, before: Entry?)`, always one call; if several are carried, only a `drop` for a list is a target. It is designed together with `Chosen<K>` below. Files that go out to other programs (`out`) come last, system by system; until then, `files.save_as` and `share`.
 2. **Sound on native systems.** A new crate `mosaic_media`: a mixer and small decoders for WAV, MP3 and FLAC, and for the rest what the system has: AVFoundation, Media Foundation, `MediaPlayer`, on Linux GStreamer if it is there. Then the lock screen and media keys, which need no line in a program: they show `title`, `by`, `album` and `cover`, and call `toggle`, `next`, `previous` and `seek`. `background` of a reachable `Player` tells the bundler what to declare.
 3. **Video.** `player.picture` is an `image`, so `Image(player.picture, label: …)` shows a video with corners, motion and shaders. In the first version only `Image` moves; elsewhere it is the cover, with the warning `media.picture`. `Video(source, label:, muted: false, repeat: false)` and `Captions` with a warning for a video without them. There is no `Clip`: a silent `Video` that repeats is one. Needs `window.set_full_screen`.
-4. **Microphone.** `await microphone.record(at_most: 2min)` gives a `Media`; when it is cancelled, nothing is kept, and a permission that comes later opens nothing. `reason` is required, so [11](#11-contexts-without-a-default) comes first. Tests give `TestMicrophone()`. Data in memory gets an address, `Media.bytes(data)`. `Bytes` are a `Uint8Array` in the web runtime, so this costs no more than the memory.
+4. **Microphone.** Designed in [22](#22-the-microphone).
 5. **Camera and calls** are packages, over an image that others paint.
 
 ## 17 What five translated programs asked for
@@ -1015,3 +1016,57 @@ Ten more screens and all pictures of the site, painted with the new library ([`l
 - `PhotoViewer` has the colors of the app and isn't always dark. `theme: BaseDark` makes it so.
 
 **Not changed:** `mosaic fmt` still writes one argument on each line when a call doesn't fit into 110 columns (L 39). Four short arguments on six lines are easier to compare than a line that breaks in the middle, and one rule for all is worth more than the lines.
+
+## 22 The microphone
+
+**What for.** Voice messages, memos, and what somebody hums. A call or a meter that listens for hours isn't this.
+
+```mosaic
+import std.media.{Media, MicrophoneError, microphone}
+
+component Memo {
+  event recorded(memo: Media)
+  consume microphone
+  state problem: MicrophoneError? = none
+  Button(
+    on click {
+      if microphone.recording { return microphone.stop() }
+      match await microphone.record(at_most: 2min) {
+        case ok(memo) => recorded(memo)
+        case error(why) => problem = why
+      }
+    },
+  ) { if microphone.recording { "Stop" } else { "Record" } }
+  if microphone.recording { Meter(microphone.level, label: "Loudness") }
+}
+```
+
+**`microphone`** is a service with a default implementation, like `player`.
+
+| | |
+| --- | --- |
+| `await record(at_most: Duration = 2min) -> Result<Media, MicrophoneError>` | Asks the person if nobody has yet, records, and gives the recording at `stop()` or after `at_most` |
+| `stop()` | Ends it, and `record` gives what there is |
+| `cancel()` | Ends it, and `record` gives `.error(.cancelled)`. Nothing is kept |
+| States | `waiting`: the system asks the person, or the device begins. `recording`: it is listening now. `level: Ratio`, new every 100ms: 0% is -60 dB and less, 100% as loud as possible. `position: Duration` |
+| `MicrophoneError` | `.refused`: the person or the system has said no. `.unsupported`: nothing here can record, such as a page without HTTPS. `.not_found`: there is no microphone. `.cancelled`. `.failed(string)`. Each has a `message` |
+
+1. The device is open only while `waiting` or `recording`. No other line of a program can open it.
+2. If the code that waits is cancelled, because its view has gone, that is `cancel()`. A permission that comes later opens nothing.
+3. A second `record` cancels the one before it. A player that sounds pauses first, or it would be in the recording. It doesn't go on by itself.
+4. If the device goes while it records, or a phone takes it away, `record` gives what there is, as at `stop()`.
+5. `level` is there because people have to see that they are heard. It is not data: nobody can make the sound out of it.
+
+**What comes out** is the same everywhere: WAV, one channel, 24 000 samples a second, 16 bits. That is 48 kB each second, all that a voice has, and every server and program reads it. Its `length` is known. An hour needs 173 MB of memory, so longer ones aren't for this function.
+
+**Data in a `Media`.** `Media` gets a field `data: Bytes? = none`, and `Media.bytes(data)` makes one of a file that somebody has chosen. So `player.play(memo)` plays it, `await files.save_as("memo.wav", memo.data ?? [])` keeps it, `http` sends it, and the memory is free when nobody has the value any more. No address has to be given back. The address of such a `Media` is made of the data, so equal data is the same recording.
+
+**Why the program asks** is `microphone_reason` in the `app` ([asks-the-system](asks-the-system.md)). Nothing about it is an argument here.
+
+**Targets.** The rules are in `std/core/media.mos`, over the internal functions `microphone.open`, `microphone.close` and `microphone.news`. Pages: `getUserMedia` and a `MediaRecorder`, whose data the browser decodes to 24 000 samples, so no worklet is needed that a page's rules for scripts could refuse. Everything else: a side for input in `mosaic_media`: PulseAudio, PipeWire's own server for it, and ALSA; WASAPI; CoreAudio; AAudio.
+
+**Tests.** Nothing is recorded, and time is that of the `clock`: the recording is silence as long as `record` was waiting. `TestMicrophone(fails: .refused, level: 40%)` answers with that. In a preview and in the playground it is `.unsupported`.
+
+**Privacy.** The data of a recording stands in no log and in no recording of a program for its developer.
+
+**Rejected.** A stream of samples: nobody has asked for it, and it needs a thread of the program. The kind of file as an argument: then every server needs to know them all. `record` that gives a `Media?`: a person who has said no needs other words than one without a microphone. An app-wide permission service: the question belongs to the press that needs it.

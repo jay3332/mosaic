@@ -5,6 +5,7 @@
 //! | --- | --- |
 //! | `MOSAIC_PICTURE` | writes the first window as a PNG file, once nothing moves any more |
 //! | `MOSAIC_SCRIPT` | reads what a user does from this file, or from the standard input if it is `-`: see `script.rs` |
+//! | `MOSAIC_SOUND` | writes what the program plays as a WAV file. The time of the script passes for it too. Without it, nothing is played |
 //! | `MOSAIC_SIZE` | the size of the window, `800x600`, with `@2` for two pixels in each px |
 //! | `MOSAIC_DARK` | `1` for a dark window |
 //! | `MOSAIC_RENDERER` | `gpu` paints with the graphics processor, and ends the program if there is none |
@@ -75,6 +76,9 @@ pub(super) struct Headless {
 
 /// ms from one frame to the next.
 const FRAME: f64 = 16.0;
+
+/// ms of sound that pass at once.
+const SOUND: f64 = 20.0;
 
 /// Real time that pictures and answers of other threads may take.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -221,13 +225,25 @@ impl Headless {
             } else {
                 next
             };
+            // Sound tells what happens to it at any time.
+            let hears = crate::services::tape::pass(0.0);
+            let next = if hears {
+                next.min(self.now + SOUND)
+            } else {
+                next
+            };
             if next > until {
                 break;
             }
+            crate::services::tape::pass(next - self.now);
             self.now = next;
             self.settle();
         }
+        crate::services::tape::pass(until - self.now);
         self.now = until;
+        if ops::has_arrivals() {
+            self.settle();
+        }
     }
 
     /// Waits for what other threads do: files, pictures, answers of servers.

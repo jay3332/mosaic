@@ -75,6 +75,10 @@ pub struct Built {
     pub card: Option<Card>,
     /// Whether it has the part for kernels on graphics cards.
     pub kernels: bool,
+    /// Whether it has the part for things in space.
+    pub space: bool,
+    /// The parts that it has to be heard.
+    pub sound: Vec<&'static str>,
     /// What a program is linked with too that has this library inside.
     pub needs: Vec<String>,
     /// The classes in Java that belong to a library for Android.
@@ -222,6 +226,8 @@ impl Build<'_> {
             linked,
             card: self.output.card,
             kernels: self.output.kernels,
+            space: self.output.space,
+            sound: self.output.sound.clone(),
             needs: Vec::new(),
             classes: Vec::new(),
         })

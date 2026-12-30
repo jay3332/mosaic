@@ -44,6 +44,8 @@ mp3 = ["mosaic_media?/mp3"]
 vorbis = ["mosaic_media?/vorbis"]
 # All that the system can decode, such as AAC.
 system-sound = ["mosaic_media?/system"]
+# Scenes in space and models, for programs that show some.
+space = ["runtime", "dep:mosaic_space", "mosaic_scene?/space"]
 # Running in a terminal.
 terminal = ["runtime", "dep:mosaic_tui"]
 # Reading and writing on the command line, for programs that show nothing. The other is there for addresses and the language.
@@ -82,6 +84,7 @@ mosaic_scene = { path = "../mosaic_scene", default-features = false, optional = 
 mosaic_shell = { path = "../mosaic_shell", default-features = false, optional = true }
 mosaic_media = { path = "../mosaic_media", default-features = false, optional = true }
 mosaic_socket = { workspace = true, optional = true }
+mosaic_space = { workspace = true, optional = true }
 mosaic_tui = { path = "../mosaic_tui", optional = true }
 # Only for what runs shaders of programs.
 mosaic_gpu = { path = "../mosaic_gpu", optional = true }

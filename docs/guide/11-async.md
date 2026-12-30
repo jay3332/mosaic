@@ -233,6 +233,44 @@ test "what is written without a connection arrives later" {
 - Who this is belongs into `hello`, the first message of every connection: `Socket(url, hello: "token $token")`. An address ends up in the logs of servers.
 - For bytes there are `send_bytes` and `next_bytes`. A browser doesn't notice when a server is gone without a word, so a server should send something now and then.
 
+## Play something
+
+`asset("rain.mp3")` is a recording that comes with your program, and knows how long it is. `player` plays it, and `PlayerBar` has all that people need for it: play and pause, the bar with the time, and how loud it is.
+
+```mosaic
+import std.media.{Media, PlayerBar, player}
+
+const songs = [
+  Media.url("https://example.org/rain.mp3").with(title: "Rain", length: 3min),
+  Media.url("https://example.org/tides.mp3").with(title: "Tides", length: 200s),
+]
+
+component Record {
+  consume player
+  Column(gap: space.sm) {
+    for (at, song) in songs.enumerated() {
+      Button(on click => player.play_all(songs, from: at)) { song.title }
+    }
+    Text("Now: ${player.media?.title ?? "nothing"}")
+    PlayerBar()
+  }
+}
+
+test "the second song begins after the first" {
+  let clock = TestClock()
+  let view = render Record() with { clock }
+  view.find(.button, "Rain").click()
+  clock.advance(181s)
+  expect view.text.contains("Now: Tides")
+}
+```
+
+- `player` is there without a `provide`, and every view can follow it: `player.playing`, `player.position`, `player.waiting` while data is on its way, and `player.problem` with a `message`.
+- Tests are silent. A recording goes by the `clock`, so three minutes of music take no time.
+- For short sounds that may overlap there is `sounds`: `sounds.play(asset("coin.wav"), volume: 60%)`. What is longer than 30 seconds belongs into `player`.
+- Begin only when somebody presses something. Browsers refuse everything else, and then `player.blocked` is `true`. People who use a screen reader can't hear it over sound that begins by itself.
+- [`examples/memos.mos`](../../examples/memos.mos) is a small program with recordings of its own.
+
 ## What comes from outside
 
 A program can rely on what it has calculated itself. A file that somebody chose, an answer of a server and a text in a field can hold anything. Some of that would stop the program: a division of whole numbers by zero, a position that a list doesn't have, a sum that is larger than an `int`. So look at such values where they come in, and once:

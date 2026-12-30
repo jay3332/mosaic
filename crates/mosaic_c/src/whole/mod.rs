@@ -5,6 +5,7 @@ mod card;
 mod device;
 mod library;
 mod line;
+mod sound;
 
 use std::path::{Path, PathBuf};
 use std::{error, fmt};
@@ -193,7 +194,7 @@ fn translate_for(
             text: "`on stop` doesn't work in native programs yet".into(),
         }]));
     }
-    let program = ready(program, options, platform)?;
+    let (program, decoders) = ready(program, options, platform)?;
     let mut options = options.clone();
     let card = has_window.then(|| Card::of(&program, &options)).flatten();
     if has_window && card.is_none() {
@@ -206,7 +207,12 @@ fn translate_for(
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));
     }
-    Ok(Output { card, ..output })
+    let sound = sound::features(&output.files, decoders);
+    Ok(Output {
+        card,
+        sound,
+        ..output
+    })
 }
 
 /// The C of a program that runs the `test` blocks: each one in a process of its own, or only one of them with `--run` and its number.
@@ -328,6 +334,7 @@ pub fn translate_library(
     };
     let step = progress::begin(What::Optimizing);
     let program = mono::mono_with(program, &only).map_err(Error::Program)?;
+    let decoders = sound::decoders(&program);
     let mut program = improved(program, options);
     drop(step);
     let find = |path: &Symbol| {
@@ -344,7 +351,8 @@ pub fn translate_library(
         has_windows: exports.has_windows,
         java: exports.java.clone(),
     };
-    let output = written(&program, sources, options, Roots::library_of(exports));
+    let mut output = written(&program, sources, options, Roots::library_of(exports));
+    output.sound = sound::features(&output.files, decoders);
     if let Some(wrong) = output
         .header
         .as_ref()
@@ -391,8 +399,12 @@ pub fn build_library(
     };
     let mut built = link(&output, whole)?;
     if let Some(header) = header {
+        let has = library::Has {
+            sound: &output.sound,
+            ..library::Has::default()
+        };
         let path = whole.program.with_file_name(format!("{}.h", header.name));
-        built.needs = library::needs(whole.options.target.system, false)
+        built.needs = library::needs(whole.options.target.system, has)
             .map(str::to_owned)
             .collect();
         let text = match whole.options.library {
@@ -431,11 +443,22 @@ pub fn library(whole: &Whole) -> Result<PathBuf, Error> {
         target, optimize, ..
     } = *whole.options;
     let (fronts, cache) = (whole.fronts, whole.cache);
-    (whole.library).get(target, optimize, fronts, false, false, whole.options, cache)
+    (whole.library).get(
+        target,
+        optimize,
+        fronts,
+        library::Has::default(),
+        whole.options,
+        cache,
+    )
 }
 
-/// Leaves what the program uses, and improves it.
-fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Result<Program, Error> {
+/// Leaves what the program uses, and improves it. Also gives the decoders for its recordings, which can't be seen afterwards.
+fn ready(
+    program: Program,
+    options: &Options,
+    platform: Option<Symbol>,
+) -> Result<(Program, Vec<&'static str>), Error> {
     // Who doesn't say the platform compares programs, and may look at everything that is exported.
     let only = match platform {
         Some(_) => mono::MonoOptions {
@@ -446,7 +469,8 @@ fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Resul
     };
     let _step = progress::begin(What::Optimizing);
     let program = mono::mono_with(program, &only).map_err(Error::Program)?;
-    Ok(improved(program, options))
+    let decoders = sound::decoders(&program);
+    Ok((improved(program, options), decoders))
 }
 
 /// Runs the optimizer, after the functions that the C library has are left to it. That of MinGW rounds `fma` twice (its bug 848), and
@@ -492,19 +516,17 @@ pub fn link_with(output: &Output, whole: &Whole, compiler: &Compiler) -> Result<
         _ if whole.options.develop => Optimize::Balanced,
         level => level,
     };
-    let (has_card, has_kernels) = (output.card.is_some(), output.kernels);
-    let library = (whole.library).get(
-        target,
-        level,
-        whole.fronts,
-        has_card,
-        has_kernels,
-        whole.options,
-        whole.cache,
-    )?;
+    let has = library::Has {
+        card: output.card.is_some(),
+        kernels: output.kernels,
+        space: output.space,
+        sound: &output.sound,
+    };
+    let library =
+        (whole.library).get(target, level, whole.fronts, has, whole.options, whole.cache)?;
     let mut link = vec![library.to_string_lossy().into_owned()];
     link.extend_from_slice(whole.link);
-    link.extend(library::needs(target.system, has_card || has_kernels).map(str::to_owned));
+    link.extend(library::needs(target.system, has).map(str::to_owned));
     let options = Options {
         page: target.system == System::Wasm,
         ..whole.options.clone()

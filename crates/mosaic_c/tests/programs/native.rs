@@ -106,6 +106,9 @@ impl Native {
         for file in &output.files {
             std::fs::write(folder.join(&file.name), &file.text).map_err(|e| e.to_string())?;
         }
+        for (name, file) in &source.assets {
+            std::fs::copy(file, folder.join(name)).map_err(|e| e.to_string())?;
+        }
         // Without windows nobody else asks for these.
         let mut link = Vec::new();
         if kind == Kind::Gpu && cfg!(target_os = "macos") {
@@ -223,6 +226,20 @@ impl Made {
 
     fn picture(&self, step: usize) -> PathBuf {
         self.folder.join(format!("{step}.png"))
+    }
+
+    /// Does what a script says. Gives what it printed, and the file with everything that was heard meanwhile.
+    pub fn hear(&self, script: &str) -> (String, PathBuf) {
+        let (path, sound) = (
+            self.folder.join("script.txt"),
+            self.folder.join("heard.wav"),
+        );
+        std::fs::write(&path, script).expect("a file");
+        let mut command = self.command();
+        let command = (command.env("MOSAIC_SCRIPT", &path)).env("MOSAIC_SOUND", &sound);
+        let done = Self::output(command).expect("it runs");
+        let text = [done.stdout, done.stderr].concat();
+        (String::from_utf8_lossy(&text).into_owned(), sound)
     }
 
     /// Does the steps, and gives what came of them, and what is wrong in the end.
