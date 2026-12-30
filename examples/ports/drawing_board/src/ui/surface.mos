@@ -92,6 +92,7 @@ export component Surface {
   }
 
   Box(
+    use FocusInside,
     id: "board",
     width: .fill,
     height: .fill,
@@ -115,8 +116,6 @@ export component Surface {
     align: .top_start,
     focusable: true,
     autofocus: true,
-    // The whole window would get a ring. What is selected shows enough.
-    focus_ring: .clear,
     on key(k) => desk.press_key(k, is_apple),
     on pointer_down(p) => do(fingers.down(p.id, at: vec(p.position), is_touch: p.kind == .touch), p),
     on pointer_move(p) => do(fingers.move(p.id, at: vec(p.position)), p),

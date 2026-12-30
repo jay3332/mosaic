@@ -48,6 +48,9 @@ const CLEAR: u32 = 128;
 const SMALL_TEXT: f32 = 4.5;
 const LARGE_TEXT: f32 = 3.0;
 
+/// So many pixels of a drawing are enough to see that there is something.
+const ENOUGH_DRAWN: usize = 12;
+
 /// About how many pixels of a text are looked at.
 const ENOUGH: usize = 4000;
 
@@ -379,7 +382,23 @@ fn icon(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Option<Sampl
     Some(low(&mut samples))
 }
 
-/// Whether an icon shows where a checkbox or a radio button is, so that it needs no outline. While one is chosen, the icon can be the
+/// Whether enough of a drawing is clearly different from its corner, which nothing is drawn on most of the time.
+fn is_clear_drawing(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> bool {
+    let area = sight.visible_box(n, &sight.own_box(n));
+    let area = area.intersect(&pictures.without.bounds());
+    if area.is_empty() || is_shaded(sight, n, &area) {
+        return false;
+    }
+    let behind = pictures.without.get(area.left, area.top);
+    let places = (area.top..area.bottom).flat_map(|y| (area.left..area.right).map(move |x| (x, y)));
+    let clear = places.filter(|&(x, y)| {
+        let pixel = pictures.without.get(x, y);
+        pixel != behind && contrast(flat(pixel), flat(behind)) >= LARGE_TEXT - SLACK
+    });
+    clear.take(ENOUGH_DRAWN).count() == ENOUGH_DRAWN
+}
+
+/// Whether an icon or a drawing shows where a checkbox or a radio button is, so that it needs no outline. While one is chosen, the icon can be the
 /// mark for that, and then nobody would see the others. Nothing if only marks can tell.
 fn is_seen_by_icon(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<bool> {
     let item = sight.tree.get(sight.scene.nodes.id(sight.all[n].ix));
@@ -391,9 +410,14 @@ fn is_seen_by_icon(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<b
         return Some(false);
     }
     for at in n + 1..sight.all[n].end {
-        if matches!(sight.node(at).content, Content::Icon(_))
-            && icon(sight, pictures, at)?.is_some_and(|low| low.contrast >= LARGE_TEXT - SLACK)
-        {
+        let is_seen = match sight.node(at).content {
+            Content::Icon(_) => {
+                icon(sight, pictures, at)?.is_some_and(|low| low.contrast >= LARGE_TEXT - SLACK)
+            }
+            Content::Canvas(_) => is_clear_drawing(sight, pictures, at),
+            _ => false,
+        };
+        if is_seen {
             return Some(true);
         }
     }
@@ -445,7 +469,7 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
             if is_cut {
                 area = area.intersect(&own);
             }
-            if area.is_empty() || is_shaded(sight, n, &area) {
+            if area.is_empty() || is_shaded(sight, n, &area) || is_below(sight, n, &area) {
                 continue;
             }
             let span = (run.span, run.size);
@@ -479,6 +503,20 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
         }
     }
     Some(())
+}
+
+/// Whether something with a shadow lies on a part of a line, so that what is left of it is no whole letters, and in the shadow.
+fn is_below(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
+    (sight.all[n].end..sight.all.len()).any(|later| {
+        let shadows = sight.node(later).look.shadow.iter();
+        let mut shadows = shadows.flat_map(|all| all.iter());
+        shadows.any(|shadow| !shadow.inset && shadow.color & 0xff != 0)
+            && sight.covers(later)
+            && !sight
+                .visible_box(later, &sight.own_box(later))
+                .intersect(area)
+                .is_empty()
+    })
 }
 
 fn role(sight: &Sight<'_>, n: usize) -> Role {

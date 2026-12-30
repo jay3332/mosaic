@@ -19,7 +19,7 @@ export component ErrorPage {
     role: .alert,
     label: "Error: $message",
   ) {
-    Text(kept(" ERROR "), color: color.glow.cream, background: color.glow.red)
+    Text(kept(" ERROR "), color: color.glow.cream, background: color.glow.red_background)
     Text(message, color: color.glow.normal)
     Text(
       "press any key to return",

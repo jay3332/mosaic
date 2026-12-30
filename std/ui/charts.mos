@@ -182,6 +182,8 @@ struct ChartPlace {
   func x(index: int) -> px =
     if direction is .right_to_left { size.width - from_start(index) } else { from_start(index) }
   func from_start(index: int) -> px = ChartPlace.side + slot * (float(index) + 0.5)
+  /// From a value to the panel about it.
+  func away(kind: ChartKind) -> px = if kind is .bars { slot / 2 + 4px } else { 12px }
   func y(part: float) -> px = above + (bottom - above) * (1.0 - part)
 }
 
@@ -344,7 +346,7 @@ layout BesideValue(index: int, count: int, line: px, kind: ChartKind) {
   func arrange(children: Children, limits: Limits) -> Size {
     let place = ChartPlace(Size(limits.width, 0px), count: count, named: false, line: line)
     let x = place.x(index)
-    let away = if kind is .bars { place.slot / 2 + 4px } else { 12px }
+    let away = place.away(kind)
     for child in children {
       let width = min(child.natural_width, limits.width)
       let at = if x * 2 <= limits.width { x + away } else { x - away - width }
@@ -368,8 +370,15 @@ export component Chart {
   property format: (float) -> Words = short_number
   /// From the lowest line to the highest.
   property plot_height: px = 220px
+  /// The value that was marked last. It is still this one when the pointer goes on to the panel.
   state marked: int? = none
+  state is_over = false
+  /// A key or a finger has marked it, so the panel is there without the pointer.
+  state stays = false
+  /// How wide the part with the values is.
+  state width = 0px
 
+  computed shown_mark: int? = if is_over || stays { marked } else { none }
   computed count = series.map(s => s.values.count).fold(names.count, (a, b) => max(a, b))
   computed scale = ChartScale.covering(
     series.flat_map(s => s.values),
@@ -389,24 +398,27 @@ export component Chart {
     gap: space.md,
     role: .image,
     label: label,
-    value_text: if let i = marked { "${name_of(i)}: ${describe_at(i)}" } else { describe() },
+    value_text: if let i = shown_mark { "${name_of(i)}: ${describe_at(i)}" } else { describe() },
     focusable: !is_empty,
     radius: radius.xs,
-    on blur => marked = none,
+    on blur => stays = false,
     on key(k) {
       if k.leads_back(direction) {
-        marked = max((marked ?? count) - 1, 0)
+        marked = max((shown_mark ?? count) - 1, 0)
       } else if k.leads_on(direction) {
-        marked = min((marked ?? -1) + 1, count - 1)
+        marked = min((shown_mark ?? -1) + 1, count - 1)
       } else if k.is(.home) {
         marked = 0
       } else if k.is(.end) {
         marked = count - 1
-      } else if k.is(.escape) && marked != none {
+      } else if k.is(.escape) && stays {
         marked = none
+        stays = false
+        return true
       } else {
         return false
       }
+      stays = true
       return true
     },
   ) {
@@ -439,22 +451,43 @@ export component Chart {
       }
       Box(
         fill: true,
-        on pointer_move(p) => marked = index_at(p.position.x, p.view_size.width),
-        on hover(inside) => if !inside { marked = none },
+        on pointer_move(p) {
+          width = p.view_size.width
+          marked = index_at(p.position.x, width)
+          stays = p.kind is .touch
+        },
+        on hover(inside) => is_over = inside,
       ) {
-        ChartPlot(series: series, kind: kind, scale: scale, names: names, count: count, marked: marked)
+        ChartPlot(series: series, kind: kind, scale: scale, names: names, count: count, marked: shown_mark)
         if is_empty {
           Text("No values yet", align_self: .center, font: font.small, color: color.text_muted)
         }
         if let i = marked {
-          BesideValue(index: i, count: count, line: font.caption.line, kind: kind) {
-            ChartPanel(name: name_of(i), series: series, index: i, format: format)
+          if stays {
+            BesideValue(index: i, count: count, line: font.caption.line, kind: kind) { panel(i) }
+          } else {
+            let place = ChartPlace(Size(width, 0px), count: count, named: false, line: font.caption.line)
+            let x = place.from_start(i)
+            let away = place.away(kind)
+            Box(offset_x: x - away, width: away * 2, height: .fill) {
+              // It is as wide as the plot, so the pointer is still in this box when it goes to the next value, and the panel stays.
+              Box(offset_x: away - x, width: width, height: .fill)
+              // Like a `Tooltip`: the pointer can go onto it, and Escape closes it.
+              Layer(
+                anchor: if x * 2 <= width { .after } else { .before },
+                hover_only: true,
+                pad_top: place.above,
+                max_width: width,
+              ) { panel(i) }
+            }
           }
         }
       }
     }
   }
 
+  func panel(index: int) -> View =
+    ChartPanel(name: name_of(index), series: series, index: index, format: format)
   func name_of(index: int) -> string = names.get(index) ?? "${index + 1}"
   func describe_at(index: int) -> string = series
     .compact_map(
@@ -630,6 +663,23 @@ test "a chart is read in the direction of the window" {
   }
 }
 
+test "a chart tells the value under the pointer" {
+  let view = render Chart(
+    label: "Visitors",
+    names: ["Monday", "Tuesday", "Wednesday"],
+    series: [Series("Visitors", [120.0, 180.0, 150.0])],
+  )
+  let chart = view.find(.image, "Visitors")
+  let rest = chart.value
+  chart.hover()
+  expect chart.value == "Tuesday: 180"
+  // The arrow keys go on from there.
+  view.press(.tab)
+  view.press(.right)
+  expect chart.value == "Wednesday: 150"
+  view.press(.escape)
+  expect chart.value == rest
+}
 test "the same words never stand beside two lines" {
   let whole = (v: float) => v.text(digits: 0)
   let marks = (values: List<float>, format: (float) -> string) =>
