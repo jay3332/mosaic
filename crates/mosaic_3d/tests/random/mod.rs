@@ -475,7 +475,7 @@ pub fn scene(seed: u64) -> (Scene, View) {
     }
     if q.is(0.4) {
         let playing = vec![Playing::new(0, q.between(0.0, 2.0))];
-        let thing = Thing::Model(cloth(q.next()), playing);
+        let thing = Thing::Model(cloth(q.next()), playing.into());
         let at = place(q.vector(1.0), q.turn(), Vec3::ONE);
         match groups.last() {
             Some(&group) => _ = scene.add_to(group, thing, at),

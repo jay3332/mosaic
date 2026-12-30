@@ -331,10 +331,14 @@ pub enum EventData {
     None,
     /// `click`, `double_click`, `long_press`, `context_menu`, `pointer_*`
     Pointer(Pointer),
+    /// The same for things in space.
+    Hit(Box<SpaceHit>),
     /// `hover`
     Hover(bool),
     /// `drag`
     Drag(Drag),
+    /// `drag` of a thing in space.
+    SpaceDrag(Box<SpaceDrag>),
     /// `wheel`
     Wheel {
         /// How far.
@@ -370,6 +374,38 @@ pub enum EventData {
     Text(Str),
     /// `measure`
     Seen(Seen),
+    /// `wheel_zoom`: how many times nearer.
+    Zoom(f32),
+}
+
+/// Where a thing in space was hit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpaceHit {
+    /// The place in the thing that hears of it. For what is under a thing that is dragged, it is the place in what that thing is in.
+    pub at: [f32; 3],
+    /// Where the surface looks to, counted in the same way, with the length 1.
+    pub normal: [f32; 3],
+    /// The place in the scene.
+    pub scene_at: [f32; 3],
+    /// What the scene would hear.
+    pub pointer: Pointer,
+}
+
+/// A thing in space is dragged. All places count in what it is in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpaceDrag {
+    /// What the scene would hear.
+    pub pointer: Drag,
+    /// What is where its `at` would be seen now, behind it.
+    pub over: Option<SpaceHit>,
+    /// Its `at` when it was taken.
+    pub began: [f32; 3],
+    /// Where the pointer took it.
+    pub taken: [f32; 3],
+    /// From where the pointer is seen.
+    pub eye: [f32; 3],
+    /// In which direction, with the length 1.
+    pub way: [f32; 3],
 }
 
 /// How much room a scene in space has, and how much of its own space the things in it take.
@@ -379,6 +415,8 @@ pub struct Seen {
     pub size: Size,
     /// An upright cylinder with everything in it.
     pub around: Around,
+    /// Something around it can scroll up or down.
+    pub in_scroll: bool,
 }
 
 /// A view was let go where its value can go.

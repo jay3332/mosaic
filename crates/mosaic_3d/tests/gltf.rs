@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use mosaic_3d::{
-    Background, Camera, Change, Cover, Edge, Environment, Error, Lens, Model, Painter, Place,
-    Playing, Quality, Ray, Scene, Shape, Thing, Vec3, View, vec3,
+    About, Background, Camera, Change, Cover, Edge, Environment, Error, Lens, Material, Model,
+    Painter, Part, Place, Playing, Quality, Ray, Scene, Shape, Stand, Thing, Turn, Vec3, View,
+    vec3,
 };
 
 /// The binary part of a file, and where its lists are.
@@ -223,7 +224,10 @@ fn a_packed_file() {
 fn hit_the_flag(file: &[u8]) {
     let mut scene = Scene::new();
     let model = Arc::new(read(file).unwrap());
-    let id = scene.add(Thing::Model(model.clone(), Vec::new()), Place::ORIGIN);
+    let id = scene.add(
+        Thing::Model(model.clone(), Vec::new().into()),
+        Place::ORIGIN,
+    );
     let ahead = |x: f32, y: f32| Ray {
         from: vec3(x, y, 10.0),
         to: -Vec3::Z,
@@ -234,11 +238,179 @@ fn hit_the_flag(file: &[u8]) {
     // At the end the upper bone has turned by a quarter to the left, and the corner has come nearer.
     let mut playing = Playing::new(0, 1.0);
     playing.repeat = false;
-    scene.set_thing(id, Thing::Model(model, vec![playing]));
+    scene.set_thing(id, Thing::Model(model, vec![playing].into()));
     assert_eq!(scene.hit(&ahead(0.9, 1.9)), None);
     // The last corner was at (1, 2), so it is at (-1, 2) now, 2 nearer.
     let hit = scene.hit(&ahead(-0.95, 1.95)).unwrap();
     assert!(hit.at.z > 1.6, "{hit:?}");
+}
+
+/// What a file says about itself is what is in the model that is made of it.
+#[test]
+fn a_file_tells_what_is_in_it() {
+    for file in [&flag()[..], PACKED] {
+        let about = About::of(file, 1 << 20).unwrap();
+        let model = Arc::new(Model::from_glb(file, 1 << 24).unwrap());
+        let named = model.nodes().iter().map(|node| node.name.as_str());
+        let named: Vec<_> = named.filter(|name| !name.is_empty()).collect();
+        assert_eq!(about.parts, named);
+        assert_eq!(about.clips, [("wave".to_owned(), 1.0)]);
+        assert_eq!(about.triangles, 4);
+        let mut scene = Scene::new();
+        scene.add(Thing::from(model), Place::ORIGIN);
+        let bounds = scene.bounds();
+        let far =
+            (bounds.min - about.bounds.min).length() + (bounds.max - about.bounds.max).length();
+        assert!(far < 1e-3, "{bounds:?} {:?}", about.bounds);
+        let size = about.size();
+        assert!((size - vec3(1.0, 2.0, 0.0)).length() < 1e-3, "{size:?}");
+        assert_eq!(About::of(file, 100), Err(Error::TooLarge("a model")));
+        assert!(matches!(
+            Model::from_glb(file, 100),
+            Err(Error::TooLarge(_))
+        ));
+    }
+    let damaged = Err(Error::Damaged("the file isn't glTF"));
+    assert_eq!(About::of(b"no model", 1 << 20), damaged);
+}
+
+/// A door in a wall, with a handle, each a square of its own beside the others. The wall is red and the rest is blue.
+fn wall() -> Model {
+    let mut d = Data::default();
+    let square = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0];
+    let square = d.floats("VEC3", 3, &square);
+    let corners: Vec<u8> = [0_u16, 1, 2, 2, 1, 3]
+        .iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    let corners = d.list(5123, "SCALAR", 6, "", &corners);
+    let mesh = |material: usize| {
+        format!(
+            r#"{{"primitives":[{{"attributes":{{"POSITION":{square}}},"indices":{corners},"material":{material}}}]}}"#
+        )
+    };
+    let file = d.file(&format!(
+        r#""nodes":[{{"name":"wall","mesh":0,"children":[1]}},
+            {{"name":"door","mesh":1,"translation":[2,0,0],"children":[2]}},
+            {{"name":"handle","mesh":1,"translation":[2,0,0]}}],
+        "meshes":[{},{}],
+        "materials":[{{"name":"Paint","pbrMetallicRoughness":{{"baseColorFactor":[1,0,0,1]}}}},{{"name":"Wood"}}]"#,
+        mesh(0),
+        mesh(1)
+    ));
+    let about = About::of(&file, 1 << 20).unwrap();
+    assert_eq!(about.materials, ["Paint", "Wood"]);
+    assert_eq!(about.bounds.max, vec3(5.0, 1.0, 0.0));
+    read(&file).unwrap()
+}
+
+#[test]
+fn parts_of_a_model_are_objects() {
+    let model = Arc::new(wall());
+    let mut scene = Scene::new();
+    let id = scene.add(Thing::from(model.clone()), vec3(0.0, 10.0, 0.0));
+    let inside = scene.add_to(id, Thing::Group, vec3(0.0, 0.0, 7.0)).unwrap();
+    let door = scene.add_to(inside, Thing::Group, Place::ORIGIN).unwrap();
+    let handle = scene.add_to(door, Thing::Group, Place::ORIGIN).unwrap();
+    let at = |scene: &mut Scene, x: f32| {
+        let ray = Ray {
+            from: vec3(x, 10.5, 20.0),
+            to: -Vec3::Z,
+        };
+        scene.hit(&ray).map(|hit| hit.object)
+    };
+    let all = |scene: &mut Scene| [0.5, 2.5, 4.5].map(|x| at(scene, x));
+    assert_eq!(all(&mut scene), [Some(id); 3]);
+    let part = |name: &str, object, place: Place| Part {
+        node: model.node(name).unwrap(),
+        object,
+        place,
+    };
+    let set = |scene: &mut Scene, parts: &[Part]| {
+        let stand = Stand {
+            parts: parts.to_vec(),
+            ..Stand::default()
+        };
+        scene.set_thing(id, Thing::Model(model.clone(), stand));
+    };
+    // What is in the door in the file goes with it, unless something else stands for that.
+    set(&mut scene, &[part("door", door, Place::ORIGIN)]);
+    assert_eq!(all(&mut scene), [Some(id), Some(door), Some(door)]);
+    set(
+        &mut scene,
+        &[
+            part("door", door, Place::ORIGIN),
+            part("handle", handle, Place::ORIGIN),
+        ],
+    );
+    assert_eq!(all(&mut scene), [Some(id), Some(door), Some(handle)]);
+    // They are where the file has them, and not where the group is.
+    assert_eq!(scene.matrix(handle).unwrap().at, vec3(4.0, 10.0, 0.0));
+    let counts = scene.hit_where(
+        &Ray {
+            from: vec3(4.5, 10.5, 20.0),
+            to: -Vec3::Z,
+        },
+        &|id| id != door,
+    );
+    assert_eq!(counts, None);
+    // The door opens around its own origin and takes the handle along: what was to the right is behind it then.
+    let open = Place::ORIGIN.turned(Turn::y(90.0));
+    set(
+        &mut scene,
+        &[
+            part("door", door, open),
+            part("handle", handle, Place::ORIGIN),
+        ],
+    );
+    let far = (scene.matrix(handle).unwrap().at - vec3(2.0, 10.0, -2.0)).length();
+    assert!(far < 1e-5, "{far}");
+    // What is in the part goes along too, and so does all of it with the model.
+    let ball = scene
+        .add_to(handle, Thing::Group, vec3(1.0, 0.0, 0.0))
+        .unwrap();
+    scene.set_place(id, Place::ORIGIN);
+    let far = (scene.matrix(ball).unwrap().at - vec3(2.0, 0.0, -3.0)).length();
+    assert!(far < 1e-5, "{far}");
+    // Without them, the model has all of it again.
+    scene.set_place(id, vec3(0.0, 10.0, 0.0));
+    set(&mut scene, &[]);
+    assert_eq!(all(&mut scene), [Some(id); 3]);
+    assert_eq!(scene.matrix(door).unwrap().at, vec3(0.0, 10.0, 7.0));
+    // Only a group in the model can stand for a part, and one that is gone doesn't.
+    let other = scene.add(Thing::Group, Place::ORIGIN);
+    scene.remove(handle);
+    set(
+        &mut scene,
+        &[
+            part("door", other, Place::ORIGIN),
+            part("handle", handle, Place::ORIGIN),
+        ],
+    );
+    assert_eq!(all(&mut scene), [Some(id); 3]);
+}
+
+#[test]
+fn materials_have_names_and_can_be_others() {
+    let model = Arc::new(wall());
+    let old = &model.materials()[0];
+    assert_eq!(old.0, "Paint");
+    let new = Arc::new(Material::new(0x00_ff00));
+    let mut scene = Scene::new();
+    let stand = Stand {
+        materials: vec![(old.1.clone(), new)],
+        ..Stand::default()
+    };
+    scene.add(Thing::Model(model.clone(), stand), Place::ORIGIN);
+    scene.set_environment(Some(Environment::studio()), 1.0, 0.0);
+    let camera = Camera {
+        place: Place::at(2.5, 0.5, 10.0),
+        lens: Lens::Parallel(1.0),
+    };
+    let view = View::new(60, 10, camera);
+    let picture = Painter::default().paint(&mut scene, &view);
+    let [r, g, b] = [16, 8, 0].map(|shift| picture.pixels()[5 * 60 + 10] >> shift & 255);
+    assert!(g > 2 * r && g > 2 * b, "{r} {g} {b}");
 }
 
 #[test]
@@ -327,7 +499,7 @@ fn use_all(file: &[u8], painter: &mut Painter) -> bool {
     let Ok(model) = read(file) else { return false };
     let playing = (0..model.clips().len()).map(|c| Playing::new(c, 0.6));
     let mut scene = Scene::new();
-    let thing = Thing::Model(Arc::new(model), playing.collect());
+    let thing = Thing::Model(Arc::new(model), playing.collect::<Vec<_>>().into());
     scene.add(thing, Place::ORIGIN);
     let camera = Camera::showing(&scene.bounds(), vec3(0.2, -0.1, -1.0), 30.0);
     let mut view = View::new(24, 24, camera);
@@ -404,7 +576,10 @@ fn packed_models() {
         let clip = model.clips().first();
         let playing = clip.map(|c| Playing::new(0, c.length() * 0.4));
         let mut scene = Scene::new();
-        let thing = Thing::Model(Arc::new(model), playing.into_iter().collect());
+        let thing = Thing::Model(
+            Arc::new(model),
+            playing.into_iter().collect::<Vec<_>>().into(),
+        );
         scene.add(thing, Place::ORIGIN);
         scene.set_environment(Some(Environment::studio()), 1.0, 0.0);
         let camera = Camera::showing(&scene.bounds(), vec3(-0.4, -0.35, -1.0), 35.0);

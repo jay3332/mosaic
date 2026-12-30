@@ -907,7 +907,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "completions",
         about: "Prints a script that completes commands in a shell",
-        details: "For bash, add this to `~/.bashrc`: `source <(mosaic completions bash)`\n\n\
+        details: "For bash, add this to `~/.bashrc`: `eval \"$(mosaic completions bash)\"`\n\n\
                   For zsh, add this to `~/.zshrc`, below `compinit`: `source <(mosaic completions zsh)`\n\n\
                   For fish, run this once: `mosaic completions fish > ~/.config/fish/completions/mosaic.fish`",
         arguments: &[Argument {

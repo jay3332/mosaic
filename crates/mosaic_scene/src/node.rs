@@ -805,6 +805,11 @@ impl Nodes {
         (parent != NIL).then_some(parent)
     }
 
+    /// Whether a node is another one or in it.
+    pub fn is_in(&self, ix: u32, around: u32) -> bool {
+        std::iter::successors(Some(ix), |&at| self.parent(at)).any(|at| at == around)
+    }
+
     pub fn children(&self, ix: u32) -> &[u32] {
         self[ix].children.as_slice()
     }

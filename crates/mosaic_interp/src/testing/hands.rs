@@ -121,6 +121,14 @@ pub(crate) fn reach(
     if let Some(spot) = spot {
         return reach_spot(scene, node, spot);
     }
+    if scene
+        .kind(node)
+        .is_some_and(|kind| kind.is_thing() && !kind.is_laid_out_alone())
+    {
+        // The middle of its picture can be a hole in it, or behind something else.
+        let why = "can't be reached: something is in front of it, or it is outside of the picture";
+        return (scene.point_on_thing(node)).ok_or_else(|| gone(scene, node, why));
+    }
     let point = |x: f32, y: f32| Point::new(at.x + size.width * x, at.y + size.height * y);
     let middle = point(0.5, 0.5);
     let hit = scene.view_at(middle);

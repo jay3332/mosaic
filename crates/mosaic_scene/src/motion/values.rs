@@ -3,7 +3,7 @@
 //! [`shown`] stands between the value that styles ask for and the one that is used. Each value that moves has a
 //! [`Track`], which is there until [`shown`] was asked after its end: then the value is the one that styles ask for.
 
-use mosaic_abi::{Extent, Kept, Part, PropId};
+use mosaic_abi::{Extent, Kept, NodeKind, Part, PropId};
 use mosaic_layout::LayoutStyle;
 
 use super::curve::Moment;
@@ -290,6 +290,8 @@ fn start(
     let mut spots = Box::default();
     let (like, mut legs, open) = match pair(&shown, &goal) {
         Some((like, legs)) => (like, legs, false),
+        // What a hand does to the camera is shown at once.
+        None if node.kind == NodeKind::SceneView && scene.is_held(ix) => return None,
         None if Group::of(prop) == Group::Content => {
             let found: Numbers = space::between(scene, ix, prop, &shown, &goal)?;
             spots = found.spots;

@@ -46,7 +46,10 @@ fn main() {
 
     let mut scene = Scene::new();
     let turned = Place::ORIGIN.turned(Turn::y(degrees));
-    scene.add(Thing::Model(model, playing.into_iter().collect()), turned);
+    scene.add(
+        Thing::Model(model, playing.into_iter().collect::<Vec<_>>().into()),
+        turned,
+    );
     let strength = if has_light { 0.2 } else { 1.0 };
     scene.set_environment(Some(Environment::studio()), strength, 0.0);
     if !has_light {

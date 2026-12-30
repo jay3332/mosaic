@@ -381,6 +381,10 @@ impl Scene {
             let by = RING.0.max(edge) + RING.1 + edge;
             all = union(&all, &own.inset(-by, -by, -by, -by));
         }
+        if crate::space::ring(node, crate::place::Place::corner(self.grid), 1.0).is_some() {
+            let by = RING.0.max(edge) + RING.1 + edge;
+            all = union(&all, &own.inset(-by, -by, -by, -by));
+        }
         if self.in_cells() && self.nodes.is_bar(ix) {
             // Its ends are parts of the cells that they are in, which can be next to those of the box.
             let (x, y) = (

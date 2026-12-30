@@ -3,6 +3,7 @@
 //! Files can come from anywhere, so nothing in them is taken for granted: whatever they contain, the result is a model or
 //! an error, and it takes a limited amount of memory.
 
+mod about;
 mod data;
 mod packed;
 mod surfaces;
@@ -18,6 +19,7 @@ use crate::math::{Matrix, Place, Turn, Vec3, vec3};
 use crate::mesh::{Bones, Form, Mesh, Parts, Vertex};
 use crate::model::{Between, Change, Channel, Clip, Model, Node, Skin};
 use crate::view::Lens;
+pub use about::About;
 use data::{
     Data, MOST, Result, check, extension, finite, list, number, numbers, object, split, text,
     weight, whole, whole_or,
@@ -68,39 +70,133 @@ impl Model {
     /// If the file breaks the rules of the format, needs an extension that isn't known, or would take more than 1 GB.
     pub fn from_gltf(
         bytes: &[u8],
+        file: impl FnMut(&str) -> Option<Vec<u8>>,
+    ) -> std::result::Result<Self, Error> {
+        Self::read(bytes, MOST, file)
+    }
+
+    /// Reads a file that is complete by itself, and may make the program keep so many bytes in memory.
+    ///
+    /// # Errors
+    /// The same as [`Self::from_gltf`], and if it needs another file.
+    pub fn from_glb(bytes: &[u8], most: usize) -> std::result::Result<Self, Error> {
+        Self::read(bytes, most, |_| None)
+    }
+
+    fn read(
+        bytes: &[u8],
+        most: usize,
         mut file: impl FnMut(&str) -> Option<Vec<u8>>,
     ) -> std::result::Result<Self, Error> {
-        let (text, own) = split(bytes)?;
-        let text = std::str::from_utf8(text).unwrap_or_default();
-        let text = text.trim_start_matches('\u{feff}');
-        let used = weight(text);
-        if used > MOST {
-            return Err(Error::TooLarge("a model"));
-        }
-        let json = Json::parse(text).map_err(|_| Error::Damaged("the file isn't glTF"))?;
-        check(&json, &KNOWN)?;
-        // Every file says its version. In one of version 1, or one that is something else, nothing would be found.
-        let asset = object(&json, "asset");
-        let versions = ["minVersion", "version"].map(|name| data::text(asset, name));
-        let Some(version) = versions.into_iter().find(|v| !v.is_empty()) else {
-            return Err(Error::Damaged("the file isn't glTF"));
-        };
-        if version.split('.').next() != Some("2") {
-            return Err(Error::Unsupported("versions of glTF other than 2".into()));
-        }
-        for name in list(&json, "extensionsRequired") {
-            let name = name.as_str().unwrap_or_default();
-            if !KNOWN.contains(&name) {
-                return Err(Error::Unsupported(name.into()));
-            }
-        }
+        let opened = open(bytes, most)?;
+        let json = &opened.json;
         let mut loader = Loader {
-            data: Data::new(&json, own, &mut file, used)?,
-            surfaces: Surfaces::new(&json),
-            meshes: vec![None; list(&json, "meshes").len()],
+            data: opened.data(&mut file)?,
+            surfaces: Surfaces::new(json),
+            meshes: vec![None; list(json, "meshes").len()],
         };
         loader.surfaces.fetch(&mut loader.data, &mut file)?;
         loader.model()
+    }
+}
+
+/// A file whose text was read.
+struct Opened<'a> {
+    json: Json,
+    /// The numbers behind the text.
+    own: Option<&'a [u8]>,
+    /// How much memory the text takes, and how much all may take.
+    used: usize,
+    most: usize,
+}
+
+impl<'a> Opened<'a> {
+    fn data(&'a self, file: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Data<'a>> {
+        Data::new(&self.json, self.own, file, self.used, self.most)
+    }
+}
+
+/// Reads the text of a file, and looks whether it is one that this knows.
+fn open(bytes: &[u8], most: usize) -> Result<Opened<'_>> {
+    let (text, own) = split(bytes)?;
+    let text = std::str::from_utf8(text).unwrap_or_default();
+    let text = text.trim_start_matches('\u{feff}');
+    let used = weight(text);
+    if used > most {
+        return Err(Error::TooLarge("a model"));
+    }
+    let json = Json::parse(text).map_err(|_| Error::Damaged("the file isn't glTF"))?;
+    check(&json, &KNOWN)?;
+    // Every file says its version. In one of version 1, or one that is something else, nothing would be found.
+    let asset = object(&json, "asset");
+    let versions = ["minVersion", "version"].map(|name| data::text(asset, name));
+    let Some(version) = versions.into_iter().find(|v| !v.is_empty()) else {
+        return Err(Error::Damaged("the file isn't glTF"));
+    };
+    if version.split('.').next() != Some("2") {
+        return Err(Error::Unsupported("versions of glTF other than 2".into()));
+    }
+    for name in list(&json, "extensionsRequired") {
+        let name = name.as_str().unwrap_or_default();
+        if !KNOWN.contains(&name) {
+            return Err(Error::Unsupported(name.into()));
+        }
+    }
+    Ok(Opened {
+        json,
+        own,
+        used,
+        most,
+    })
+}
+
+/// How the nodes of a file are in each other.
+struct Tree {
+    /// Each one after the one that it is in: its number in the file, and the place of that one in this order.
+    order: Vec<(usize, Option<u32>)>,
+    /// Which of them are seen, in this order.
+    visible: Vec<bool>,
+}
+
+impl Tree {
+    fn of(json: &Json) -> Result<Self> {
+        let all = list(json, "nodes");
+        // Those that aren't in the scene can still be bones, so they stay, but nothing of them can be seen.
+        let mut inside = vec![false; all.len()];
+        for child in all.iter().flat_map(|n| list(n, "children")) {
+            let child = child.as_i64().and_then(|c| usize::try_from(c).ok());
+            if let Some(inside) = child.and_then(|c| inside.get_mut(c)) {
+                *inside = true;
+            }
+        }
+        let roots: Vec<usize> = (0..all.len()).filter(|&i| !inside[i]).collect();
+        let order = order(all, &roots)?;
+        if order.len() != all.len() {
+            return Err(Error::Damaged("a node is in itself"));
+        }
+        let scene = list(json, "scenes").get(whole_or(json, "scene", 0)?);
+        let shown = scene.map(|s| {
+            let mut shown = vec![false; all.len()];
+            for node in list(s, "nodes") {
+                let node = node.as_i64().and_then(|n| usize::try_from(n).ok());
+                if let Some(shown) = node.and_then(|n| shown.get_mut(n)) {
+                    *shown = true;
+                }
+            }
+            shown
+        });
+        let mut visible: Vec<bool> = Vec::with_capacity(all.len());
+        for &(index, parent) in &order {
+            let own = extension(&all[index], "KHR_node_visibility");
+            let own = own.and_then(|v| v.get("visible")) != Some(&Json::Bool(false));
+            let around = match (parent, &shown) {
+                (Some(p), _) => visible[p as usize],
+                (None, Some(shown)) => shown[index],
+                (None, None) => true,
+            };
+            visible.push(own && around);
+        }
+        Ok(Self { order, visible })
     }
 }
 
@@ -193,6 +289,25 @@ fn light(j: &Json) -> Option<Light> {
     Some(Light { reach, ..light }.colored(numbers(j, "color", [1.0; 3]).into()))
 }
 
+/// A list of numbers, or none if it isn't there.
+fn optional<const N: usize>(data: &mut Data, j: &Json, key: &str) -> Result<Vec<[f32; N]>> {
+    whole(j, key)?.map_or(Ok(Vec::new()), |i| data.numbers(i))
+}
+
+/// Where the copies of a mesh are that is in many places of a node.
+fn instances(data: &mut Data, lists: &Json) -> Result<Vec<Place>> {
+    let at = optional::<3>(data, lists, "TRANSLATION")?;
+    let turn = optional::<4>(data, lists, "ROTATION")?;
+    let scale = optional::<3>(data, lists, "SCALE")?;
+    let count = at.len().max(turn.len()).max(scale.len());
+    let place = |i: usize| Place {
+        at: at.get(i).copied().unwrap_or_default().into(),
+        turn: Turn(turn.get(i).copied().unwrap_or(Turn::NONE.0)).normalized(),
+        scale: scale.get(i).copied().unwrap_or([1.0; 3]).into(),
+    };
+    Ok((0..count).map(place).collect())
+}
+
 /// The corners of triangles, from three ways to list them.
 fn triangles(mode: usize, mut corners: Vec<u32>) -> Vec<u32> {
     match mode {
@@ -218,46 +333,14 @@ impl Loader<'_> {
     fn model(&mut self) -> Result<Model> {
         let json = self.data.json;
         let all = list(json, "nodes");
-        // Those that aren't in the scene can still be bones, so they stay, but nothing of them can be seen.
-        let mut inside = vec![false; all.len()];
-        for child in all.iter().flat_map(|n| list(n, "children")) {
-            let child = child.as_i64().and_then(|c| usize::try_from(c).ok());
-            if let Some(inside) = child.and_then(|c| inside.get_mut(c)) {
-                *inside = true;
-            }
-        }
-        let roots: Vec<usize> = (0..all.len()).filter(|&i| !inside[i]).collect();
-        let order = order(all, &roots)?;
-        if order.len() != all.len() {
-            return Err(Error::Damaged("a node is in itself"));
-        }
-        let scene = list(json, "scenes").get(whole_or(json, "scene", 0)?);
-        let shown = scene.map(|s| {
-            let mut shown = vec![false; all.len()];
-            for node in list(s, "nodes") {
-                let node = node.as_i64().and_then(|n| usize::try_from(n).ok());
-                if let Some(shown) = node.and_then(|n| shown.get_mut(n)) {
-                    *shown = true;
-                }
-            }
-            shown
-        });
+        let Tree { order, visible } = Tree::of(json)?;
         // With what is computed for each of them while it moves.
         self.data.spend(all.len(), size_of::<Node>() + 128)?;
         let mut places = vec![0; all.len()];
-        let mut visible: Vec<bool> = Vec::with_capacity(all.len());
         let mut nodes = Vec::with_capacity(all.len());
         for (place, &(index, parent)) in order.iter().enumerate() {
             places[index] = place as u32;
-            let own = extension(&all[index], "KHR_node_visibility");
-            let own = own.and_then(|v| v.get("visible")) != Some(&Json::Bool(false));
-            let around = match (parent, &shown) {
-                (Some(p), _) => visible[p as usize],
-                (None, Some(shown)) => shown[index],
-                (None, None) => true,
-            };
-            visible.push(own && around);
-            nodes.push(self.node(&all[index], parent, own && around)?);
+            nodes.push(self.node(&all[index], parent, visible[place])?);
         }
         let skins = list(json, "skins").iter();
         let skins = skins
@@ -272,7 +355,8 @@ impl Loader<'_> {
                 self.instances(&all[index], places[index], &mut nodes)?;
             }
         }
-        Model::new(nodes, skins, clips)
+        let materials = self.surfaces.named(json);
+        Ok(Model::new(nodes, skins, clips)?.with_materials(materials))
     }
 
     fn node(&mut self, j: &Json, parent: Option<u32>, visible: bool) -> Result<Node> {
@@ -322,22 +406,14 @@ impl Loader<'_> {
         let Some(many) = extension(j, "EXT_mesh_gpu_instancing") else {
             return Ok(());
         };
-        let lists = object(many, "attributes");
-        let at = self.optional::<3>(lists, "TRANSLATION")?;
-        let turn = self.optional::<4>(lists, "ROTATION")?;
-        let scale = self.optional::<3>(lists, "SCALE")?;
-        let count = at.len().max(turn.len()).max(scale.len());
+        let places = instances(&mut self.data, object(many, "attributes"))?;
         let parts = std::mem::take(&mut nodes[place as usize].parts);
         let each = size_of::<Node>() + 128 + parts.len() * SHOWN;
-        self.data.spend(count, each)?;
-        nodes.extend((0..count).map(|i| Node {
+        self.data.spend(places.len(), each)?;
+        nodes.extend(places.into_iter().map(|own| Node {
             parent: Some(place),
             parts: parts.clone(),
-            place: Place {
-                at: at.get(i).copied().unwrap_or_default().into(),
-                turn: Turn(turn.get(i).copied().unwrap_or(Turn::NONE.0)).normalized(),
-                scale: scale.get(i).copied().unwrap_or([1.0; 3]).into(),
-            },
+            place: own,
             ..Node::default()
         }));
         Ok(())
@@ -345,7 +421,7 @@ impl Loader<'_> {
 
     /// A list of numbers, or none if it isn't there.
     fn optional<const N: usize>(&mut self, j: &Json, key: &str) -> Result<Vec<[f32; N]>> {
-        whole(j, key)?.map_or(Ok(Vec::new()), |i| self.data.numbers(i))
+        optional(&mut self.data, j, key)
     }
 
     fn vectors(&mut self, j: &Json, key: &str) -> Result<Vec<Vec3>> {
@@ -610,7 +686,7 @@ mod tests {
         );
         let json = Json::parse(&json).unwrap();
         let read = |passing| {
-            let mut data = Data::new(&json, None, &mut |_| None, 0)?;
+            let mut data = Data::new(&json, None, &mut |_| None, 0, MOST)?;
             data.passing = passing;
             let mut loader = Loader {
                 data,
@@ -634,12 +710,12 @@ mod tests {
         );
         let json = Json::parse(&json).unwrap();
         let mut loader = Loader {
-            data: Data::new(&json, None, &mut |_| None, 0).unwrap(),
+            data: Data::new(&json, None, &mut |_| None, 0, MOST).unwrap(),
             surfaces: Surfaces::new(&json),
             meshes: vec![None],
         };
         let model = loader.model().unwrap();
-        let of_stance = model.stance(&[]).forms;
+        let of_stance = model.stance(&[], &[]).forms;
         assert!(of_stance.iter().all(|forms| forms.len() == 1000));
         let took = MOST - loader.data.left;
         assert!(took >= 10 * 1000 * 4 * 2, "{took}");
@@ -669,7 +745,7 @@ mod tests {
         );
         let json = Json::parse(&json).unwrap();
         let mut loader = Loader {
-            data: Data::new(&json, Some(&bytes), &mut |_| None, 0).unwrap(),
+            data: Data::new(&json, Some(&bytes), &mut |_| None, 0, MOST).unwrap(),
             surfaces: Surfaces::new(&json),
             meshes: vec![None],
         };

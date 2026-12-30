@@ -18,6 +18,8 @@ pub(crate) struct Sight {
     pub turn: f32,
     pub tilt: f32,
     pub parallel: bool,
+    /// The thing that the middle counts from.
+    pub follow: Option<u32>,
 }
 
 /// What to paint for a picture.
@@ -166,6 +168,7 @@ mod tests {
                     turn,
                     tilt,
                     parallel,
+                    follow: None,
                 };
                 let Larger { view, left, top } = sight.view(&shot).unwrap();
                 assert!(view.width >= shot.width && view.height >= shot.height);

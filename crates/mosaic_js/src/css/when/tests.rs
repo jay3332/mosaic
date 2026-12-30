@@ -416,3 +416,54 @@ fn a_value_is_one_thing() {
     assert!(is(Test::Tag(1)).and(&is(Test::Tag(2))).is_never());
     assert!(!is(Test::Tag(1)).and(&is(Test::Tag(2)).not()).is_never());
 }
+
+/// A menu in a panel in a window, whose rows show two of these things each. The condition is that some row is there, so without it none is. A large program
+/// has hundreds of such rows, and it took minutes to see that the window can be there all the same.
+#[test]
+fn the_work_grows_with_the_alternatives() {
+    let inside = |id, once, all: All| Term {
+        fact: Fact::Content(id, once, all.into()),
+        holds: true,
+    };
+    let compared = |things: Marker| {
+        let shown = |thing| inside(9, false, vec![inside(100 + thing, true, All::new())]);
+        let mut row = When::never();
+        for one in 0..things {
+            for other in 0..one {
+                let menu = inside(3, true, vec![shown(one), shown(other)]);
+                row.0
+                    .push(vec![inside(1, true, vec![inside(2, true, vec![menu])])]);
+            }
+        }
+        let mut whens = row.denials();
+        let count = whens.len();
+        // The window is there, and one thing in the menu.
+        whens.insert(
+            0,
+            When(vec![vec![inside(
+                1,
+                true,
+                vec![inside(2, true, All::new())],
+            )]]),
+        );
+        let one = inside(3, true, vec![shown(0)]);
+        whens.push(When(vec![vec![inside(
+            1,
+            true,
+            vec![inside(2, true, vec![one])],
+        )]]));
+        KNOWN.take();
+        COMPARED.set(0);
+        assert!(can_meet(&whens));
+        let compared = COMPARED.get();
+        assert!(!can_meet(whens.iter().chain([&row])));
+        (count, compared)
+    };
+    let (few, first) = compared(8);
+    let (many, second) = compared(16);
+    println!("{few} alternatives: {first}, {many}: {second}");
+    // Each one is compared with all others, on each of the levels.
+    let growth = many * many / (few * few);
+    assert!(second < first * growth * 2, "{first} {second}");
+    assert!(second < many * many * 20, "{second}");
+}
