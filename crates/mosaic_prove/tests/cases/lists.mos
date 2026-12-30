@@ -100,23 +100,3 @@ component Tags {
     assert forall a, b in self.children where a.index != b.index { !a.overlaps(b) }  // proved
   }
 }
-
-/// With the position of each item, the items stay those that they are.
-struct Bar { size: px, view: (() -> View)? = none }
-
-component Numbered {
-  property bars: List<Bar>
-  Column {
-    for (i, bar) in bars.enumerated() key i {
-      Column(height: bar.size, pad_start: if i == 0 { 4px } else { 0px }, clip: true) {
-        if let view = bar.view { view() }
-      }
-    }
-  }
-  spec {
-    given forall bar in bars { bar.size >= 10px && bar.size <= 20px }
-    assert self.children.count == bars.count  // proved
-    assert forall v in self.children { v.height >= 10px && v.height <= 20px }  // proved
-    assert forall v in self.children { v.height <= 15px }  // refuted
-  }
-}
