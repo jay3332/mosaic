@@ -24,7 +24,7 @@ for (const f of files.filter(f => f.endsWith('.node.mjs'))) {
   report(f, await runTests(name));
 }
 
-// Browser tests start with a line that says how to build them: without which parts, and whether with the style sheet of programs.
+// Browser tests start with a line that says how to build them: without which parts, or with DEV, which the others don't have, and whether with the style sheet of programs.
 const inBrowser = files.filter(f => f.endsWith('.page.js'));
 if (inBrowser.length) {
   const { chromium } = createRequire(import.meta.url)('playwright');
@@ -60,7 +60,7 @@ if (inBrowser.length) {
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const browser = await chromium.launch();
   for (const f of inBrowser) for (const small of [false, true]) {
-    const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || ['DEV'];
+    const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || (first.includes('with DEV') ? [] : ['DEV']);
     const sheet = first.includes('with the real sheet') ? `@layer { ${css} ${layout} }`
       : css + ' #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset: 0 auto auto 0; max-width: 100%; max-height: 100% }';
     const code = await bundle('start', Object.keys(parts).filter(p => !without.includes(p)), {
