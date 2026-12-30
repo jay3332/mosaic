@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 16:54 UTC
+Updated: 2026-12-30 17:27 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -114,7 +114,7 @@ The file is the same to the byte as the one that you have pushed in 79c8dba17, s
 | `mosaic_check` | 302 passed |
 | `mosaic_cli` | 220 passed |
 | `mosaic_cli`, the 5 tests that build whole programs: `build::`, `command_line::builds`, `sockets::builds` | 5 passed |
-| `mosaic_c` with 3 threads | Passes up to `programs`, also `golden`. The rest is running |
+| `mosaic_c`, all tests, with 3 threads and 14 GB | 121 passed |
 
 ## `local/web-parts-1` c4fb18d2e
 
