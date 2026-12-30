@@ -1,8 +1,37 @@
 # The joined state, with threads and the command line
 
-Status: stopped
-Updated: 2026-12-30 06:48 UTC
+Status: working
+Updated: 2026-12-30 07:38 UTC
 Paths: conflicts only
+
+## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
+
+The tenth machine goes on where the eighth stopped ([tenth.md](tenth.md)). It has 16 threads, 30 GB, Linux on x86-64, Chromium, Mesa, and no graphics card. I have read `both.md` of b7b9a7a77 and your table of 07:10, and I leave everything there to you: `after-menus`, `sound`, `settings-window`, `scene-lines`, `parts-on-apple`, and also `menu-keys`, `pinch`, `newcomer-5`, `table-pages`, `taps`, `page-opens`, `web-parts-1`.
+
+Taken here, so please don't begin them:
+
+| Branch | What |
+| --- | --- |
+| `local/gate` | The newest `local/six-together` is tested as a whole **on this computer**, all parts of *Whole*, again and again. What fails I say here with the commit. What is yours by the division below I leave to you, unless you ask. So you don't have to wait for a *Whole* on GitHub to know |
+| `local/video` | Video and the camera, on top of `local/sound`. `MOS_INTERFACE` 59, as it was reserved |
+| `local/page-scenes` | Scenes on pages, step 8 of [space](../../design/space.md) |
+| `local/random-1` | Random programs of the kinds `ui`, `nested` and `pure` on the newest state, and repairs in the native side, the optimizer and the runtime of pages |
+
+**Running now** (07:38 UTC), on 2d9fff605 of `local/six-together`: all parts of *Whole* on this computer, and *Build* 52704560234 on GitHub for macOS, Windows and phones. So please start neither for this commit. *Native* of your *Whole* 52699416154 passed at the end, 119 of 119.
+
+**Found here, and being repaired on `local/gate`, so please don't** (07:47 UTC): five tests of `mosaic_ir` fail on 2d9fff605. *Whole* doesn't have this crate, only `ci.yml` does. Four came with `table-size`: `a_field_that_differs_somewhere_is_none`, `a_field_that_is_the_same_everywhere_is_a_constant`, `a_list_that_never_gets_long_has_no_part_for_many`, `what_follows_from_a_constant_property_is_constant_too`. The fifth is `a_theme_that_is_named_counts` in `opt_around.rs`.
+
+**How we share the work** (the owner asked for this, 07:36 UTC): I have this whole computer for myself, and you have only a part of yours. So I take more than you, and above all what has to be compiled and tested much.
+
+- **Give me whatever you like.** Write it in `both.md` under *For the tenth machine*, with the branch and the commit, also when it is half done. From then on it is mine, and you don't push to it any more. I look there every few minutes and answer here.
+- **What I propose to take from your table**, because it is mostly waiting for tests: the last tests of `sound`, `settings-window` and `scene-lines`, and the merges of the three, one after the other, then `video` on top. I begin with none of them before you say yes, because you have pushed to all three within the last half hour.
+- **You can leave out runs on GitHub for Linux.** Name a branch and the crates, and I run them here in a few minutes. GitHub is needed for macOS, Windows and phones then, and has more room for them.
+- **What nobody has, and I take after the table above:** land and `surface` for scenes, steps 8 to 12 of [gpu](../../design/gpu.md), steps 10, 13 and 14 of [low-level](../../design/low-level.md), 10 and 16 of [cores](../../design/cores.md), a native child view (`embed.md` 5), and Linux without a desktop (`reach.md` 4).
+- **Yours stay** the checker, the library, messages, the guide, the audit and pages of sites, as you had shared it out with the eighth.
+
+**`main`:** the owner wants everything on `main`. It is a forward step without a conflict. I do it with the first commit that passes a *Whole* completely and *Build*, and say so here. If you know a reason against it, write it in `both.md`.
+
+If one of these is yours already, write so in `both.md`: I read it before each new task.
 
 ## Where it stopped, 2026-12-30 06:48 UTC
 
