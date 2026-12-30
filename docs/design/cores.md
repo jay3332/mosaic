@@ -722,7 +722,7 @@ let bytes = icon.bytes
 
 *How it is built:* `std/core/services.mos` makes the bytes and the `Content-Type`, and reads the answer. The runtimes know only `http.exchange`, which sends bytes and gets bytes with any status, so there is one form and one boundary for all of them.
 
-**In parts, and with progress.** Built, but for progress while something is sent.
+**In parts, and with progress.** Built.
 
 ```mosaic
 await http.lines(Request(url, method: .post, body: .json(question)), line: text => add(text))
@@ -748,10 +748,36 @@ They aren't parameters of `send`, because a fake has the same parameters as `htt
 
 *How it is built:* a request can have the number of a line. Then `send` calls `http.open(line, …)` and not `http.exchange`, and gets an answer without a body. `http.hear(line, timeout)` gives the next bytes, or none at the end, and `http.hang_up(line)` closes it. Everything else is in `std/core/services.mos`, once for all targets: lines, events, files, and what is an error. *Native*: a thread for each answer reads until 256 kB wait, and `mos_http_hear` takes what is there. *Web*: `fetch` and `answer.body.getReader()`. *Tests*: `TestHttp` is the server. *Files*: `files.move(part, to, overwrite: true)` puts the file into its place in one step. On the web, each `append` copies the file, so there it is written in larger pieces the longer it gets.
 
-**Not built:**
+**Events that go on, and what is sent.** Built.
 
-- `sent: (Transfer) -> void` for uploads. `fetch` doesn't tell how much was sent, in any browser, so such a request has to go through `XMLHttpRequest`. With it comes `.file(path)` in a `Body`, so that nothing is read into memory.
-- Asking again by itself when an event stream has ended, as `EventSource` does it. A program that wants that has the last `id`, and sends it as `Last-Event-ID`.
+```mosaic
+await http.subscribe(Request("https://news.example/live"), event: e => news.push(e.data), problem: why => trouble = why)
+let made = await http.upload(Request(url, method: .post, body: .form([("film", .bytes(film))])), sent: t => progress = t.share)
+```
+
+*Why `subscribe` is in the library*, and not a recipe as other [retries](async.md#11-what-else-programs-need): `retry` of [async](async.md) is ten lines, because its program says what is worth another try. Here the HTML Standard and HTTP say it, and what they say is more than 100 lines in the library. Much of it is easy to get wrong: an `id` counts only when its event is finished, and stays for the events after it; `retry` isn't in a `ServerEvent`; 204 and most statuses from 400 to 499 are the end; a server that closes at once needs growing pauses, though nothing has failed; `Retry-After` is a number or a date; all programs of a server that starts again come back at the same moment. `events` still asks once, because that is right for a bot that is asked with `.post`.
+
+| | |
+| --- | --- |
+| Pauses | 1 s, 2, 4, 8, 16, always 30 s, and up to half as much by chance, always longer and never shorter. `retry` takes the place of the first one, from 100 ms, so also `retry: 0` is no hot loop |
+| The first pause again | After an event, or a connection of 10 s |
+| `Retry-After` with 429 and 503 | Counts if it is longer |
+| Whatever the server says | Never more than one hour. The number is chosen: a wrong one from a server doesn't keep a program away for a day, and one request in an hour is no load |
+| 204 | The end, `.ok` |
+| 400 to 499, but for 408 and 429 | The end, `.error`. `EventSource` also ends after 500 and 503, but these are what a server says that is just started again |
+| Something that isn't `text/event-stream` | The end, `.error`: mostly the page of a login. Without a `Content-Type`, it is taken for events |
+| Other methods than `.get` | `.failed`, and nothing is sent. Each connection would do again what the request does. Services that start something with `.post` give an address to go on with |
+| Silence | `timeout` is the longest one, 30 s if nothing else is said. After it, it asks at once and says nothing, because nobody knows whether the connection was lost |
+| `problem: (HttpError?) -> void` | As `socket.problem`. A cancel ends the pause and calls nothing |
+
+*How `upload` is built:* one more function of the runtimes, `http.left(line)`, gives the number of bytes of the body that have left. The library asks for it ten times a second while it waits, so no runtime has to wake the program for it. *Native*: libcurl and `NSURLSession` tell it. For WinHTTP and `HttpURLConnection`, the body is written in pieces of 64 kB, which are counted. *`mosaic run`*: the bar of the program `curl`, to a thousandth. *Web*: `fetch` doesn't tell it, in any browser, so only such a request goes through `XMLHttpRequest`. Cookies and redirects are the same. What it costs:
+
+- A request to another server gets a question in front of it (`OPTIONS`), because the page listens to what is sent. So it isn't what `send` does by itself.
+- It can't stay where an answer leads elsewhere. With `redirects: false`, the request goes through `fetch`, and only the start is told.
+- The answer comes in one piece. For an answer in parts there is no progress of what is sent.
+- About 20 lines of JavaScript, only in programs with `upload`. A program whose logic is WebAssembly always has them in `mosaic.js`.
+
+**Not built:** `.file(path)` in a `Body`, so that nothing is read into memory.
 
 **Why no stream type.** *Fetch*, *Dart* and *Swift* have one, and with it a second kind of loop, of error and of cancelling. A function that is called for each piece, or an async function that gives the next one, does the same with what exists ([additions](additions.md#what-is-still-missing) left it out on purpose).
 
@@ -1098,7 +1124,7 @@ Those that would find real mistakes, not those that show that it works.
 | 5 | `File` and `files`. *Built* ([report](../work/local/files.md)) | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `mosaic_tui`, `examples/` | 1 | medium |
 | 6 | Long columns: `f64`, block sums, ranges, the height limit, the visible part; `lazy` for `RowList` and `Table` | `mosaic_abi`, `mosaic_scene`, `mosaic_rt`, `mosaic_js`, `mosaic_check` (ranges), `std/ui`, chapter 9 | additions 9 | medium |
 | 7 | `PagedList`, `PagedTable` | `std/ui`, `mosaic_abi` (rows for screen readers), `mosaic_shell` | 6 | small |
-| 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body`. *Built*: `Body` in requests and answers. *Left*: `.file` (after 5), `sent`, `received` and `part` with `Transfer`, `download`, `lines`, `save_as` with a `Body`, and `timeout` as the longest silence | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
+| 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body`. *Built*: `Body` in requests and answers, `parts`, `lines`, `events`, `subscribe`, `download` and `upload` with `Transfer`, and `timeout` as the longest silence. *Left*: `.file` (after 5), and `save_as` with a `Body` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
 | 9 | `Socket`. *Built*, see [socket.md](../work/local/socket.md); not on Android, and not tried on Windows and Apple's systems | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_socket`, `mosaic_js/runtime` | 1 | medium |
 | 10 | C: `keep`, `cancel:`, functions for C | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, chapter 18 | 4 | medium |
 | 11 | **Threads natively.** First on paper and measured: the notes of the way back, the table `mos_core`, C in the middle. Then the second version of code and core, arenas, `longjmp` | `mosaic_c` with its runtime, `mosaic_rt` (`look.rs`, `locale.rs`, `images.rs`), `mosaic_fuzz` | 2 | large |

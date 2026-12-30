@@ -1,6 +1,6 @@
 //! Services that come with every target. Replace any of them in tests with `render … with { … }`.
 
-import core.tasks.{until}
+import core.tasks.{first, until}
 import core.url.{Url, decode}
 
 /// A moment in time: milliseconds since 1970-01-01 00:00 UTC. `began + 5min` and `began - 5min` are other moments, and
@@ -155,7 +155,8 @@ export struct Request {
   /// How large the answer can be, after it was unpacked. A larger one is an `HttpError.failed`, and the rest of it isn't loaded. The most
   /// that a program can have is 2 GB.
   max_size: ByteSize = 100mb
-  /// The connection on which the answer comes in parts, or 0 for all of it at once.
+  /// The connection on which the answer comes in parts, or 0 for all of it at once. With less than 0, it is that of the positive number, and any status is
+  /// `.ok`, because its headers are wanted.
   private line: int = 0
 
   /// What is sent, as text. It is for a service that answers instead of a server, as in a test.
@@ -213,9 +214,10 @@ struct Received {
   took: Duration
 }
 
-/// How far something is that is loaded.
+/// How far something is that is loaded or sent.
 export struct Transfer {
-  /// How much there is so far. Of an answer that was packed, it is what the program gets, and not what has come over the network.
+  /// How much there is so far. Of an answer that was packed, it is what the program gets, and not what has come over the network. Of a body that is sent, it
+  /// is what has left the program: the last of it can still be on its way.
   done: ByteSize
   /// How much it will be. `none` if the server doesn't say it, or only how large it is while it is packed.
   total: ByteSize? = none
@@ -232,14 +234,16 @@ export struct ServerEvent {
   /// Its kind, if the server has several.
   name: string = "message"
   /// What the server has given last as an `id`, with this event or one before. Whoever sends it as the header `Last-Event-ID` with a new request gets
-  /// what came after it, if the server can do that.
+  /// what came after it, if the server can do that. `http.subscribe` does so by itself.
   id: string = ""
 }
 
 /// HTTP requests.
 ///
 /// `send`, `get` and `post` give an answer when all of it is there. With `parts`, `lines`, `events` and `download`, the program gets it while it comes.
-/// These four have some things in common:
+/// `subscribe` is for events that never end, and `upload` says how much has been sent.
+///
+/// The four in the middle have some things in common:
 ///
 /// - What they call is no `async` function. The next part is read when it is done, and natively, at most 256 kB wait for it. Then the server has to wait, too.
 /// - After a cancel, for example because the component is gone, nothing is called any more, and the connection is closed.
@@ -267,11 +271,15 @@ export service http {
       // One more, to see whether there is more.
       most: most + 1,
     )
-    let line = request.line
+    let line = request.line.abs()
     let answer = if is_followed() { await ask(first, line)? } else { await follow(first, line)? }
-    if !is_fine(answer.status) && (request.redirects || !leads_on(answer)) {
+    if !is_fine(answer.status) && (request.redirects || !leads_on(answer.status, answer.headers)) {
       let said = if line == 0 { answer.body } else { await beginning_of(line, request.timeout) }
-      return .error(.status(answer.status, body: readable(first_part(said))))
+      let text = readable(first_part(said))
+      if request.line < 0 {
+        return .ok(Response(answer.status, headers: answer.headers, body: .text(text), url: answer.url))
+      }
+      return .error(.status(answer.status, body: text))
     }
     if answer.body.count > most {
       return .error(.failed("the answer is larger than the `max_size` of the request"))
@@ -290,7 +298,7 @@ export service http {
     var sent = first.with(redirects: false)
     for _ in 0..20 {
       let answer = await ask(sent, line)?
-      if !first.redirects || !leads_on(answer) { return .ok(answer) }
+      if !first.redirects || !leads_on(answer.status, answer.headers) { return .ok(answer) }
       // On a line, the time is that of each silence.
       let left = if line == 0 { sent.timeout - answer.took } else { sent.timeout }
       if left <= 0ms { return .error(.timeout) }
@@ -372,32 +380,59 @@ export service http {
   /// let result = await http.events(question, event: e => answer += e.data)
   /// ```
   ///
-  /// It can be any request, and it is sent once. When the server ends the answer, the result is `.ok`. A program that wants to go on asks again,
-  /// with the last `id` as the header `Last-Event-ID`.
+  /// It can be any request, and it is sent once. When the server ends the answer, the result is `.ok`. For a stream that goes on as long as the
+  /// program wants, `http.subscribe` connects again.
   ///
   /// `request.timeout` is the longest silence here, and not the time for all of it. `request.max_size` is how large an event can be: after a larger one,
   /// the result is `.error(.failed(…))`.
-  async func events(request: Request, event: (ServerEvent) -> void) -> Result<Response, HttpError> {
+  async func events(request: Request, event: (ServerEvent) -> void) -> Result<Response, HttpError> =
+    (await listen(request, Events(), event)).1
+
+  /// Hears the events of one answer. `known` is what is known from those before. Gives what is known now, and how it has ended. `begun` is called when the
+  /// server has begun to answer.
+  private async func listen(
+    request: Request,
+    known: Events,
+    event: (ServerEvent) -> void,
+    begun: (() -> void)? = none,
+  ) -> (Events, Result<Response, HttpError>) {
     let line = new_line()
     defer { hang_up(line) }
+    var events = known
     let says_type = request.headers.keys.any(name => name.lower() == "accept")
     var headers = request.headers
     if !says_type { headers["Accept"] = "text/event-stream" }
-    let answer = await send(request.with(headers: headers, line: line))?
+    let asked = await send(request.with(headers: headers, line: if events.goes_on { -line } else { line }))
+    let answer = match asked {
+      case ok(answer) => answer
+      case error(why) {
+        // A service that answers itself says it this way.
+        if let .status(code, _) = why { events.is_over = refuses(code) }
+        return (events, .error(why))
+      }
+    }
+    if events.goes_on {
+      if let end = events.meet(answer) { return (events, end) }
+    }
+    if let begun = begun { begun() }
     var cut = Lines(most: request.max_size)
-    var events = Events()
     var nth = 0
     while true {
-      let data = await next(line, answer, nth, request.timeout)?
+      let data = match await next(line, answer, nth, request.timeout) {
+        case ok(data) => data
+        case error(why) => return (events, .error(why))
+      }
       for text in cut.take(data) {
         if let one = events.take(text) { event(one) }
         if events.size > request.max_size { break }
       }
       if cut.is_too_long || events.size > request.max_size {
-        return .error(.failed("an event is larger than the `max_size` of the request"))
+        // It would come again.
+        events.is_over = true
+        return (events, .error(.failed("an event is larger than the `max_size` of the request")))
       }
       // What isn't finished then is no event.
-      if data.is_empty { return .ok(answer.with(body: .empty)) }
+      if data.is_empty { return (events, .ok(answer.with(body: .empty))) }
       nth += 1
     }
   }
@@ -414,6 +449,42 @@ export service http {
     if is_there(line) { return await hear(line, timeout) }
     return .ok(if nth == 0 { answer.bytes } else { [] })
   }
+  /// All of an answer, as `send` gives it. But the time is that of each silence.
+  private async func whole(request: Request) -> Result<Response, HttpError> {
+    let answer = await send(request)?
+    var body: Bytes = []
+    var nth = 0
+    while true {
+      let data = await next(request.line, answer, nth, request.timeout)?
+      if data.is_empty { break }
+      body.append(data)
+      if 1b * body.count > request.max_size {
+        return .error(.failed("the answer is larger than the `max_size` of the request"))
+      }
+      nth += 1
+    }
+    return .ok(answer.with(body: received(body, type: answer.headers["content-type"] ?? "")))
+  }
+  /// Says how much of a body has left, as often as `nap` ends, until this is cancelled.
+  private async func watch(
+    line: int,
+    total: ByteSize,
+    sent: (Transfer) -> void,
+    nap: async () -> void,
+  ) -> Result<Response, HttpError> {
+    var last = 0
+    while true {
+      await more_left(line, last, nap)
+      let now = left(line)
+      // When the server leads elsewhere, all of it is sent again.
+      if now > last {
+        last = now
+        sent(Transfer(1b * now, total))
+      }
+    }
+  }
+  /// Waits until there may be something new. No system says by itself that something has left.
+  private async func more_left(line: int, last: int, nap: async () -> void) { await nap() }
   /// What a server says about an error, as far as somebody wants to know it.
   private async func beginning_of(line: int, timeout: Duration) -> Bytes {
     var said: Bytes = []
@@ -440,6 +511,8 @@ export service http {
   private intrinsic func is_there(line: int) -> bool
   /// The next bytes of the body, and none at its end. It waits for them no longer than this.
   private async intrinsic func hear(line: int, timeout: Duration) -> Result<Bytes, HttpError>
+  /// How many bytes of a body have left so far. Whoever wants to know it asks once before `open`, because a page sends such a request in another way.
+  private intrinsic func left(line: int) -> int
   /// Closes the connection, if there is one, and forgets the number.
   private intrinsic func hang_up(line: int)
 
@@ -536,6 +609,162 @@ async func download(
   return .ok(end)
 }
 
+/// `http.subscribe(request, event: e => …)` gives the events of a server for as long as the program wants them, and connects again whenever the connection
+/// is lost, as `EventSource` does it in a browser.
+///
+/// ```
+/// await http.subscribe(
+///   Request("https://news.example/live"),
+///   event: e => news.push(e.data),
+///   problem: why => trouble = why,
+/// )
+/// ```
+///
+/// With a new connection, it sends the last `id` as the header `Last-Event-ID`, so that the server can go on where it was. If the request has that header
+/// itself, it begins there. Without an `id`, what the server says between two connections is lost.
+///
+/// `problem` is called with the reason when the connection is lost or can't be made, each time, and with `none` when it is there again. For a person,
+/// `trouble.message` says it.
+///
+/// It tries again after 1 s, then 2, 4, 8, 16 and always 30 s. If the server gives a `retry`, it begins with that, but with 100 ms at least. If the server
+/// answers with 429 or 503, and its `Retry-After` is longer, it waits for that. It waits for an hour at most, whatever the server says, and always up to half
+/// as much longer by chance, because other programs want to come back, too. After an event, or a connection of 10 s, it begins with 1 s again.
+///
+/// It goes on after everything that can get better. These are the ends:
+///
+/// - It is cancelled, for example because the component is gone. That also ends a pause.
+/// - The server answers with 204, which means that there is nothing more. The result is `.ok`.
+/// - The server answers with a status from 400 to 499 other than 408 and 429, or with something that isn't `text/event-stream`, or an event is larger than
+///   `request.max_size`. The result is an `.error`.
+/// - The request can't be sent again: only `.get` can, because it changes nothing. The others are for `http.events`, which asks once.
+///
+/// `request.timeout` is the longest silence, 30 s if nothing else is said. After it, it connects again at once, because a connection that is lost can
+/// look like that, too. This is no `problem`. A server should send a comment every 15 s, which is a line that begins with `:`. With one that doesn't, a
+/// longer time is better: `Request(url, timeout: 10min)`.
+///
+/// A page can only ask another server if that allows it, and it has to allow the header `Last-Event-ID`, too. Otherwise the page isn't told why there is no
+/// answer, so it tries again. It knows `Retry-After` only if the server exposes it.
+async func subscribe(
+  request: Request,
+  event: (ServerEvent) -> void,
+  problem: ((HttpError?) -> void)? = none,
+) -> Result<Response, HttpError> needs { http, clock, random } {
+  if let why = not_again(request, in_page: http.is_followed()) { return .error(.failed(why)) }
+  var headers = request.headers
+  let from = headers.keys.find(name => name.lower() == "last-event-id")
+  var known = Events(goes_on: true, last: from.map(name => headers[name] ?? "") ?? "")
+  if let from = from { headers.remove(from) }
+  var pause = 0s
+  var is_lost = false
+  while true {
+    var asks = headers
+    if known.last != "" { asks["Last-Event-ID"] = known.last }
+    known.begin()
+    let began = clock.now()
+    let was_lost = is_lost
+    let (next, end) = await http.listen(request.with(headers: asks), known, event, begun: () => {
+      if let problem = problem, was_lost { problem(none) }
+    })
+    known = next
+    if known.is_over { return end }
+    if known.has_begun { is_lost = false }
+    let is_good = known.count > 0 || known.has_begun && clock.now() - began >= 10s
+    let is_silent = known.has_begun && end is .error(.timeout)
+    let why: HttpError? = match end {
+      case ok(_) if is_good => none
+      case ok(_) => .failed("the server has closed the connection without an event")
+      case error(_) if is_silent => none
+      case error(why) => why
+    }
+    if let why = why {
+      is_lost = true
+      if let problem = problem { problem(why) }
+    }
+    if is_good || is_silent {
+      pause = known.retry
+    } else {
+      pause = max(pause, known.retry)
+    }
+    let wait = max(pause, retry_after(known.delay, clock.now()) ?? 0s)
+    await clock.sleep(if is_silent { shortest_pause } else { wait + pause * (random.float() / 2.0) })
+    pause = max(min(pause * 2.0, 30s), known.retry)
+  }
+}
+
+const shortest_pause = 100ms
+/// Whatever a server says.
+const longest_pause = 1h
+
+/// Why a request can't be sent again and again, if it can't.
+func not_again(request: Request, in_page: bool) -> string? {
+  if request.method != .get {
+    return "`http.subscribe` sends its request again and again, so it has to be a `.get`. `http.events` sends any request, but once"
+  }
+  let (body, _) = match packed(request.body) {
+    case ok(packed) => packed
+    case error(why) => return why
+  }
+  let address = request.url.lower()
+  let is_web = address.starts_with("https://") || address.starts_with("http://")
+  if !is_web && (!in_page || address.contains("://")) {
+    return "the address must begin with https:// or http://"
+  }
+  return problem_of(request, body)
+}
+
+/// How long the header `Retry-After` says to wait, as seconds or as a moment: RFC 9110, 10.2.3.
+func retry_after(text: string, now: Instant) -> Duration? {
+  if let seconds = whole_number(text) { return min(1s * seconds, longest_pause) }
+  // Sun, 06 Nov 1994 08:49:37 GMT
+  let words = text.split(" ")
+  if words.count != 6 || words[5] != "GMT" { return none }
+  let month = months.index_of(words[2])? + 101
+  let at = Instant.parse("${words[3]}-${"$month".slice(1)}-${words[1]}T${words[4]}Z")?
+  return max(min(at - now, longest_pause), 0s)
+}
+
+const months: List<string> =
+  ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// A number of digits only, however many.
+func whole_number(text: string) -> float? =
+  if text != "" && text.chars().all(c => c.is_digit()) { float.parse(text) } else { none }
+
+/// `http.upload(request, sent: t => progress = t.share)` sends something large, says how far it is, and gives the whole answer, as `http.send` does.
+///
+/// ```
+/// let film = Request("https://films.example/new", method: .post, body: .bytes(data, type: "video/mp4"))
+/// let result = await http.upload(film, sent: t => progress = t.share)
+/// ```
+///
+/// `sent` is called before anything is sent, about ten times a second while something leaves, and with what has left at the end. `total` is the size of the
+/// whole body. Between the last byte and the answer, the server works, and nothing is called.
+///
+/// `request.timeout` is the longest silence here, and not the time for all of it, so a slow connection needs no other one.
+///
+/// On the web, it costs something, so `http.send` is better if nobody looks at the numbers: another server has to answer an `OPTIONS` request first, also
+/// for a form that it would get without one. With `redirects: false`, a page isn't told how much has left, and `sent` is only called at the start.
+async func upload(request: Request, sent: (Transfer) -> void) -> Result<Response, HttpError> needs {
+  http,
+  clock,
+} {
+  let (body, type) = packed(request.body).map_error(why => HttpError.failed(why))?
+  let line = http.new_line()
+  defer { http.hang_up(line) }
+  let total = 1b * body.count
+  let _ = http.left(line)
+  sent(Transfer(0b, total))
+  // It is packed only once.
+  let ready = request.with(line: line, body: if body.is_empty { .empty } else { .bytes(body, type: type) })
+  let end = await first(
+    () => http.whole(ready),
+    () => http.watch(line, total, sent, nap: async () => await clock.sleep(100ms)),
+  )
+  let done = http.left(line)
+  if done > 0 { sent(Transfer(1b * done, total)) }
+  return end
+}
+
 func not_written(path: string, why: FileError) -> HttpError =
   .failed("\"$path\" can't be written: ${why.message}")
 
@@ -545,6 +774,9 @@ func length_of(answer: Response) -> ByteSize? {
   let length = float.parse(answer.headers["content-length"] ?? "")?
   return 1b * length
 }
+
+/// Whether a server won't answer in another way later: all but "too slow" and "too many requests".
+func refuses(status: int) -> bool = status >= 400 && status < 500 && status != 408 && status != 429
 
 func is_fine(status: int) -> bool = status >= 200 && status < 300
 
@@ -588,22 +820,70 @@ struct Lines {
   }
 }
 
-/// Makes events of lines: html.spec.whatwg.org, "Interpreting an event stream".
+/// Makes events of lines: html.spec.whatwg.org, "Interpreting an event stream". And what `subscribe` has to know of one answer for the next one.
 struct Events {
+  /// Whether it is for `subscribe`.
+  goes_on: bool = false
+  /// What was said since the last event, or by a server before.
+  private id: string = ""
   private name: string = ""
   private data: List<string> = []
-  private id: string = ""
   /// How much is kept.
   size: ByteSize = 0b
+  /// The `id` that counts, which is the one of the last event that was finished.
+  last: string = ""
+  /// How long to wait at least before asking again.
+  retry: Duration = 1s
+  /// Whether the server has begun to answer with events, and how many there were.
+  has_begun: bool = false
+  count: int = 0
+  /// What the server has said as `Retry-After`.
+  delay: string = ""
+  /// Asking again would be of no use.
+  is_over: bool = false
+
+  /// Before each request.
+  mutating func begin() {
+    id = last
+    name = ""
+    data = []
+    size = 0b
+    has_begun = false
+    count = 0
+    delay = ""
+  }
+
+  /// Looks at what comes in front of the events. Gives how it ends if there won't be any.
+  mutating func meet(answer: Response) -> Result<Response, HttpError>? {
+    let status = answer.status
+    if status == 204 || leads_on(status, answer.headers) {
+      is_over = true
+      return .ok(answer.with(body: .empty))
+    }
+    if !is_fine(status) {
+      is_over = refuses(status)
+      if status == 429 || status == 503 { delay = answer.headers["retry-after"] ?? "" }
+      return .error(.status(status, body: answer.text))
+    }
+    let type = (answer.headers["content-type"] ?? "").lower()
+    if type != "" && !type.starts_with("text/event-stream") {
+      is_over = true
+      return .error(.failed("the server has answered with `$type` and not with `text/event-stream`"))
+    }
+    has_begun = true
+    return none
+  }
 
   /// The event that this line ends, if it ends one.
   mutating func take(line: string) -> ServerEvent? {
     if line == "" {
+      last = id
       let event = ServerEvent(data.join("\n"), name: if name == "" { "message" } else { name }, id: id)
       let is_one = !data.is_empty
       name = ""
       data = []
       size = 0b
+      if is_one { count += 1 }
       return if is_one { event } else { none }
     }
     let end = line.index_of(":")
@@ -618,6 +898,9 @@ struct Events {
       }
       case "event" => name = text
       case "id" if !text.contains("\0") => id = text
+      case "retry" {
+        if let ms = whole_number(text) { retry = max(min(1ms * ms, longest_pause), shortest_pause) }
+      }
       case _ {}
     }
     return none
@@ -644,6 +927,8 @@ struct Events {
 ///
 /// It answers one request after the other. What it says before it is asked is for the next one. For a program that always gets whole answers, a service
 /// with a `send` of its own is shorter.
+///
+/// `http.subscribe` waits before it asks again, so such a test needs a `TestClock`, too, and its `advance`.
 export service TestHttp for http {
   /// The status of all answers.
   property status: int = 200
@@ -664,8 +949,17 @@ export service TestHttp for http {
   func finish() { say(.ok([])) }
   /// The connection breaks before the answer is complete, or something else ends it: `drop(.timeout)` is a server that says nothing for too long.
   func drop(why: HttpError = .offline) { say(.error(why)) }
+  /// The next request is answered with this status, these headers and nothing else, such as `refuse(503, headers: ["Retry-After": "60"])`. The ones after
+  /// it are answered as before.
+  func refuse(status: int, headers: Map<string, string> = [:]) { refusals.push((status, headers)) }
+  /// The server has got so much of a body until now, which `http.upload` tells. When it says something itself, it has got all of it.
+  func take(size: ByteSize) {
+    taken = max(taken, min((size / 1b).floor(), wanted))
+    settle()
+  }
 
   private func say(news: Result<Bytes, HttpError>) {
+    if news is .ok { taken = wanted }
     coming.push(news)
     settle()
   }
@@ -674,6 +968,10 @@ export service TestHttp for http {
 
   /// What the server has said, and the program hasn't heard yet.
   private state coming: List<Result<Bytes, HttpError>> = []
+  private state refusals: List<(int, Map<string, string>)> = []
+  /// How large the body of the last request is, and how much of it the server has got.
+  private state wanted = 0
+  private state taken = 0
   private state last = 0
   private state current = 0
 
@@ -693,10 +991,17 @@ export service TestHttp for http {
       timeout: request.timeout,
     ))
     current = line
-    is_open = true
+    wanted = request.body.count
+    taken = 0
+    is_open = refusals.is_empty
+    let (status, headers) = if refusals.is_empty { (status, headers) } else { refusals.remove(0) }
     var named: Map<string, string> = [:]
     for (name, value) in headers { named[name.lower()] = value }
     return .ok(Received(status, headers: named, body: [], url: request.url, took: 0ms))
+  }
+  private func left(line: int) -> int = if line == current { taken } else { 0 }
+  private async func more_left(line: int, last: int, nap: async () -> void) {
+    await until(() => left(line) > last)
   }
   private async func hear(line: int, timeout: Duration) -> Result<Bytes, HttpError> {
     if !is_open { return .ok([]) }
@@ -805,9 +1110,8 @@ func led_on(sent: Sent, answer: Received) -> Result<Sent, string> {
 }
 
 /// Whether an answer names another address, where the program should ask. Browsers say nothing more about it than the status 0.
-func leads_on(answer: Received) -> bool =
-  answer.status == 0
-  || [301, 302, 303, 307, 308].contains(answer.status) && answer.headers.contains("location")
+func leads_on(status: int, headers: Map<string, string>) -> bool =
+  status == 0 || [301, 302, 303, 307, 308].contains(status) && headers.contains("location")
 
 // Bodies
 

@@ -841,6 +841,12 @@ fn answers_in_parts() {
     check("answers_in_parts.mos", source, "");
 }
 
+#[test]
+fn streams_and_uploads() {
+    let source = include_str!("library/streams_and_uploads.mos");
+    check("streams_and_uploads.mos", source, "");
+}
+
 const BACKGROUND: &str = "got 13, now 310
 started
 a works

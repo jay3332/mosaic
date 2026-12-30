@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 44 // changes whenever something here changes
+#define MOS_INTERFACE 46 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -490,6 +490,7 @@ void mos_http_open(mos_op *op, int32_t line, const mos_request *request); // mos
 bool mos_http_is_there(int32_t line);                                     // from `mos_http_open` to `mos_http_close`
 void mos_http_hear(mos_op *op, int32_t line, double timeout);             // mos_http_part: the next bytes, or none at the end
 void mos_http_close(int32_t line);
+int32_t mos_http_left(int32_t line); // how many bytes of the request's body have left
 
 // Connections of sockets. The program gives each a number of its own.
 typedef struct MOS_ALIASES mos_socket_news {

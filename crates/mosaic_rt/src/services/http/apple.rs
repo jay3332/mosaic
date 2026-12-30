@@ -1,5 +1,7 @@
 //! HTTP on Apple systems, with `NSURLSession`.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::time::Duration;
 
@@ -29,6 +31,8 @@ struct Told {
     redirects: bool,
     /// Only one thing waits there, so that the system waits, too, when nobody takes it.
     news: SyncSender<News>,
+    /// How many bytes of the body have left.
+    sent: Arc<AtomicU64>,
 }
 
 declare_class!(
@@ -67,6 +71,20 @@ declare_class!(
             } else {
                 std::ptr::null_mut()
             },));
+        }
+
+        #[method(URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:)]
+        fn sent(
+            &self,
+            _session: &NSURLSession,
+            _task: &NSURLSessionTask,
+            _count: i64,
+            all: i64,
+            _expected: i64,
+        ) {
+            self.ivars()
+                .sent
+                .store(all.max(0) as u64, Ordering::Relaxed);
         }
 
         #[method(URLSession:task:didCompleteWithError:)]
@@ -209,9 +227,11 @@ pub(super) fn send(call: &Call, taker: &mut dyn Taker) -> Result<(), HttpProblem
                 how.setTimeoutIntervalForResource(seconds);
             }
             let (news, told) = mpsc::sync_channel(1);
+            let sent = Arc::new(AtomicU64::new(0));
             let teller = Teller::new(Told {
                 redirects: call.redirects,
                 news,
+                sent: sent.clone(),
             });
             // The session keeps it as long as it needs it, and calls it on one thread at a time.
             let session = NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
@@ -225,7 +245,9 @@ pub(super) fn send(call: &Call, taker: &mut dyn Taker) -> Result<(), HttpProblem
             let nothing = || HttpProblem::Failed("There was no answer".to_owned());
             let mut has_head = false;
             loop {
-                let goes_on = match told.recv_timeout(Duration::from_millis(100)) {
+                let news = told.recv_timeout(Duration::from_millis(100));
+                taker.sent(sent.load(Ordering::Relaxed));
+                let goes_on = match news {
                     Ok(News::Head(reply)) => {
                         has_head = true;
                         taker.head(reply);

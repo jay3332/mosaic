@@ -2,7 +2,7 @@
 import { setContext } from './env.js';
 import { isExternal } from './router.js';
 import { wait } from './task.js';
-import { fromBytes } from './text.js';
+import { fromBytes, toBytes } from './text.js';
 import { top, turn } from './tree.js';
 import { share } from './value.js';
 import { unknown } from './watch.js';
@@ -43,10 +43,14 @@ const firstBytes = async (answer, most) => {
   for (const part of parts) all.set(part.subarray(0, most - at), at), at += part.length;
   return all;
 };
+/** By the numbers of the std's `Method`. */
+export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+/** The headers of a request. A browser sends each character as one byte, and refuses others: with one for each byte of UTF-8, it sends UTF-8. */
+export const headersOf = request => [...request.$headers].map(([name, value]) => [name, String.fromCharCode(...toBytes(value))]);
 /** Sends a request of `http`, bytes for bytes. */
 export const askServer = async (request, signal) => fetch(request.$url, {
-  method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method],
-  headers: [...request.$headers],
+  method: methods[request.$method],
+  headers: headersOf(request),
   body: request.$body.length ? request.$body : undefined,
   redirect: request.$redirects ? 'follow' : 'manual',
   signal,

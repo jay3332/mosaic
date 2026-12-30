@@ -706,6 +706,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "http.open" => "openAnswer",
         "http.is_there" => "hasAnswer",
         "http.hear" => "hearAnswer",
+        "http.left" => "leftOf",
         "http.hang_up" => "closeAnswer",
         "storage.get" => "getKept",
         "storage.set" => "setKept",

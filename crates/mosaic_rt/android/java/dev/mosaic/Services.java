@@ -40,6 +40,8 @@ final class Services implements Application.ActivityLifecycleCallbacks {
     private static int resumed;
     /** Connections whose answers come in parts, by their numbers. Null until there is one. */
     private static final Map<Integer, HttpURLConnection> open = new HashMap<>();
+    /** How many bytes of their bodies have left. */
+    private static final Map<Integer, Integer> sent = new HashMap<>();
     private static int opened;
 
     private Services() {}
@@ -102,7 +104,16 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                     connection.setDoOutput(true);
                     connection.setFixedLengthStreamingMode(body.length);
                     try (OutputStream out = connection.getOutputStream()) {
-                        out.write(body);
+                        for (int at = 0; at < body.length; ) {
+                            int count = Math.min(body.length - at, 1 << 16);
+                            out.write(body, at, count);
+                            at += count;
+                            synchronized (open) {
+                                if (open.containsKey(number)) {
+                                    sent.put(number, at);
+                                }
+                            }
+                        }
                     }
                 }
                 connection.setReadTimeout(Math.min(timeout, left(end)));
@@ -157,6 +168,14 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         }
     }
 
+    /** How many bytes of the body have left that goes with this number. */
+    static int sent(int number) {
+        synchronized (open) {
+            Integer count = sent.get(number);
+            return count == null ? 0 : count;
+        }
+    }
+
     /** Waits for more of an answer. Nothing at its end. */
     static byte[] next(int number) throws IOException {
         HttpURLConnection connection;
@@ -184,6 +203,7 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         HttpURLConnection connection;
         synchronized (open) {
             connection = open.remove(number);
+            sent.remove(number);
         }
         if (connection != null) {
             connection.disconnect();
