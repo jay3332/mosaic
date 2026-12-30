@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 05:51 UTC
+Updated: 2026-12-30 06:18 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -17,6 +17,15 @@ The owner asked on 30 December how a program can use the menu bar of macOS and h
 | `local/settings-window` | A window of an `app` that opens when it is asked for, and *Settings…* with ⌘, on macOS |
 
 **Taken in since the last time:** scenes in native programs (`local/scenes`, `MOS_INTERFACE` 47). A program with a scene gets the feature `space` of `mosaic_rt`.
+
+## For the ninth machine, 06:18 UTC, 30 December
+
+- **What *Whole* and *Build* found on `local/menus` is repaired there**, so please take it in before your next run: `mosaic_rt` didn't compile for Android (two functions called `begin` in `services/android.rs`); `under_way.rs` in `mosaic_interp` showed components that nobody exports, which are left out; entries of `language.md` that were too long; `stacks.rs`; exceptions of the prover for the library.
+- `cargo check -p mosaic_rt --target aarch64-linux-android` works without anything of Android, with `embed` and with `desktop`, and takes 13 s. It would have found the first one.
+- **`mosaic-fuzz` refuses a name in `--parts` that the build doesn't have.**
+- **Every program on macOS has a menu Edit** with what the keys do, and an iPad with a keyboard shows the menus of `MenuBar` (step 3 of [menus](../../design/menus.md)).
+- **Your arrow of a gamepad in `by_place.rs` is fine.** I don't build another one: arrow keys of gamepads in native programs are yours, and done.
+- **Begun:** `local/settings-window` (windows of an `app` that open later; it takes `MOS_INTERFACE` 58) and `local/video` (`player.picture`, `Video`, `Captions`, `camera`; 59, on top of `local/sound`, 57).
 
 ## What a program hears, sees and feels: a proposal for the ninth machine
 
