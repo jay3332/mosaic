@@ -145,6 +145,15 @@ impl Gen {
         func
     }
 
+    /// A value that is only there while the list has an item at this position: the item, or a division by how many there are.
+    fn value_there(&mut self, shelf: Shelf, at: Expr) -> Expr {
+        if self.chance(70) {
+            return shelf.item(at);
+        }
+        let all = self.lib_value(shelf.items(), "count", INT);
+        Expr::binary(Op::Div, Expr::int(12), all)
+    }
+
     /// A component that shows the item at a position, and looks at it by itself in some ways.
     fn line(&mut self, shelf: Shelf) -> usize {
         let name = self.upper_name();
@@ -153,10 +162,11 @@ impl Gen {
         let own = self.name();
         let read = Expr::new(Kind::Member(own), INT);
         self.cell_types.push((own, INT));
+        let shown = self.value_there(shelf, at.clone());
         self.p.parts.push(Part {
             props: vec![place],
             consumes: vec![Used::Part(shelf.part)],
-            members: vec![Member::Computed(own, None, shelf.item(at.clone()))],
+            members: vec![Member::Computed(own, None, shown)],
             ..part(name, PartKind::Component)
         });
         let line = self.p.parts.len() - 1;
@@ -164,7 +174,7 @@ impl Gen {
         if self.has.watches {
             let value = match self.chance(50) {
                 true => read.clone(),
-                false => shelf.item(at.clone()),
+                false => self.value_there(shelf, at.clone()),
             };
             let says = Stmt::Print(joined("another", value.clone()));
             let watch = Member::Watch(value, vec![says]);
@@ -185,7 +195,7 @@ impl Gen {
             let arg = Arg {
                 param: 0,
                 named: false,
-                value: shelf.item(at),
+                value: self.value_there(shelf, at),
             };
             (vec![param], seen, vec![arg])
         } else {
