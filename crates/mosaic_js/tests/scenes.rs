@@ -125,6 +125,8 @@ fn act(session: &mut Session, step: &str) {
             }
         }
         ("hover", [x, y]) => mouse(Move, *x, *y),
+        // Only pages are asked.
+        ("cursor", _) => {}
         ("wheel", [x, y, by]) => {
             mouse(Move, *x, *y);
             session.input(Input::Wheel {
@@ -262,9 +264,10 @@ fn things_that_move() {
 fn hands_on_a_scene() {
     let steps = [
         "press 197 188",
-        "hover 197 188",
+        "cursor grab",
         "press 197 188",
         "hover 5 5",
+        "cursor auto",
         "drag 103 103 60 40",
         "drag 150 280 50 10",
         "wheel 150 150 -100",

@@ -177,6 +177,7 @@ impl<'p> Gen<'p> {
             &|_| false,
         );
         self.carried(&node.attrs, &of.style, &of.layer, &host);
+        self.gestures_in_space(&node.gestures, node.kind);
         self.gestures(&node.gestures, &host.outer);
         self.motions(css, &of.style, &of.layer, &host, id, None);
         self.after_children(node, &of.style, &of.layer, &host);
@@ -302,6 +303,7 @@ impl<'p> Gen<'p> {
             &listens,
         );
         self.carried(&usage.usage.outer, style, layer, &host);
+        self.gestures_in_space(&usage.usage.outer_gestures, of.node.kind);
         self.gestures(&usage.usage.outer_gestures, &outer);
         self.motions(css, style, layer, &host, node, Some(id));
         let inside = self.go_to(around);

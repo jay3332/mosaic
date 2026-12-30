@@ -61,6 +61,7 @@ dialog::backdrop { background: var(--scrim, transparent); }
 .scene { isolation: isolate; user-select: none; -webkit-user-select: none; }
 .scene > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .thing:not(#_) { display: contents; pointer-events: none; }
+:where(.scene > .thing) { cursor: auto; }
 .thing:is([role], [tabindex], [aria-label]):not(#_) { display: block; position: absolute; inset: 0; }
 .pinned:not(#_), .back:not(#_) { position: absolute; inset: 0 auto auto 0; }
 .pinned { max-width: var(--room-w, 100%) !important; max-height: var(--room-h, 100%) !important; pointer-events: none; clip-path: inset(50%); transform-origin: 0 0; }

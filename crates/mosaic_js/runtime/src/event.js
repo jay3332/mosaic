@@ -321,7 +321,7 @@ export const lookUnder = () => {
   // A claimed press keeps what is hovered.
   if (!last || press._of.get(last.pointerId)?._owner) return;
   let el = document.elementFromPoint(last.clientX, last.clientY);
-  el = thingUnder(el, last.clientX, last.clientY)?._el || el;   //?SPACE
+  el = thingUnder(el, last.clientX, last.clientY)?._el || el;   //?HITS
   if (el && isNews(mouseNow, el, old)) changeTo(el);
 };
 /** Says that the mouse is on something else now, if it is. */

@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Span;
 use mosaic_ir::style::{Cond, Layer, Source, Style, StyleValue};
-use mosaic_ir::{Const, Dim, Expr, ExprKind, Ty, TyId};
+use mosaic_ir::{CompUse, Const, Dim, Expr, ExprKind, Ty, TyId};
 
 use super::attrs::{Asked, Host, given};
 use super::element::bare;
@@ -57,8 +57,8 @@ fn is_told(kind: NodeKind, prop: PropId) -> bool {
 pub(super) fn flat(kind: NodeKind, style: &Style) -> Style {
     let stays = |prop: PropId| match kind {
         NodeKind::SceneView | NodeKind::Pin => prop.kind() != ValueKind::Numbers,
-        // It has no box of its own, except for assistive technology and the ring.
-        _ => prop == PropId::FocusRing,
+        // It has no box of its own, except for assistive technology and the ring. The runtime gives its cursor to the scene.
+        _ => matches!(prop, PropId::FocusRing | PropId::Cursor),
     };
     let mut style = style.clone();
     style.base.retain(|(prop, _)| stays(*prop));
@@ -93,6 +93,16 @@ impl<'p> Gen<'p> {
     pub(super) fn in_space(&mut self, style: &Style, layer: &Layer<'p>, host: &Host, level: usize) {
         if !is_in_space(host.kind) {
             return;
+        }
+        // A scene that nobody can press needs nothing that finds things. `measure` comes from the runtime.
+        let mut events = layer.events.iter();
+        let rules = style.rules.iter().flat_map(|rule| &rule.values);
+        let mut props = style.base.iter().chain(rules).map(|(prop, _)| *prop);
+        if host.kind == NodeKind::Backdrop
+            || events.any(|event| event != EventId::Measure)
+            || is_boxless(host.kind) && props.any(|prop| prop == PropId::Cursor)
+        {
+            self.uses(Part::HITS);
         }
         let n = self.node_var(&host.outer);
         if level == 0 {
@@ -136,6 +146,7 @@ impl<'p> Gen<'p> {
         }
         if !asked.is_empty() {
             // The runtime does it once more when the pointer or the focus comes or goes.
+            self.uses(Part::HITS);
             let f = self.var("ask");
             let work = js::Func::arrow(Vec::new(), asked);
             self.make(Stmt::constant(f, work.into()));
@@ -143,6 +154,13 @@ impl<'p> Gen<'p> {
             self.once(vec![Stmt::expr(hears)]);
             let call = js::Expr::call(f.into(), Vec::new(), Span::default());
             self.piece(asked_bits, vec![Stmt::expr(call)]);
+        }
+    }
+
+    /// Gestures of a scene or a thing have to find what the pointer is over.
+    pub(super) fn gestures_in_space(&mut self, gestures: &[CompUse], kind: NodeKind) {
+        if !gestures.is_empty() && is_in_space(kind) {
+            self.uses(Part::HITS);
         }
     }
 

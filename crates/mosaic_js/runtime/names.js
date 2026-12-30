@@ -91,4 +91,5 @@ export const parts = {
   AGAIN: 'pages of `mosaic run`, whose state goes on when the program was changed (`runAgain`)',
   TESTED: 'tests (`runTest`)',
   SPACE: 'scenes (`thing`)',
+  HITS: 'things in scenes that hear of the pointer',
 };

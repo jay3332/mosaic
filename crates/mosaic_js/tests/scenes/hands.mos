@@ -26,6 +26,7 @@ component App {
         Mesh(
           .box(0.6, 0.6, 0.6),
           label: "Red",
+          cursor: .grab,
           material: plain(color),
           on click(hit) {
             color = if color == #ff0000 { #00c000 } else { #ff0000 }

@@ -782,7 +782,7 @@ fn says_what_cant_show_things_in_space() {
         "src/main.mos",
         format!("import scene3d.{{Mesh, Scene3D}}\n\n{APP}component Ball {{\n  {scene}\n}}\n"),
     );
-    let ran = folder.run(&["build", "-t", "terminal"]);
+    let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
 }
 

@@ -364,7 +364,7 @@ const USES: &[Use] = {
         Use {
             name: "scenes",
             word: "`Scene3D`",
-            parts: &[SPACE],
+            parts: &[SPACE, HITS],
             modules: &["scene"],
             ..NO_USE
         },

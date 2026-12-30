@@ -94,11 +94,11 @@ export const beginScenes = () => {
   scenes._changes = new MutationObserver(all => {
     all.forEach(({ type, target: n }) => {
       if (type !== 'attributes') return void (scenes._moved = true);
-      askThings([n, ...n.querySelectorAll('.thing')]);
+      askThings([n, ...n.querySelectorAll('.thing')]);          //?HITS
       const scene = n.closest('.scene');
       if (scene) scene._places = true;
     });
-    markThings();
+    markThings();                                               //?HITS
     askScenes();
   });
   scenes._less = matchMedia('(prefers-reduced-motion:reduce)');
@@ -106,8 +106,13 @@ export const beginScenes = () => {
   addEventListener('resize', askScenes);
   document.fonts?.ready.then(askScenes);
   // Before everybody else, so that all hear of the thing and not of the scene.
-  ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerover', 'pointerout', 'mousedown', 'click', 'dblclick', 'contextmenu'].forEach(type => addEventListener(type, findThing, true));
-  ['focusin', 'focusout'].forEach(type => addEventListener(type, e => { askThings(chain(e.target)), askScenes() }));
+  ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerover', 'pointerout', 'mousedown', 'click', 'dblclick', 'contextmenu'].forEach(type => addEventListener(type, findThing, true));   //?HITS
+  ['focusin', 'focusout'].forEach(type => addEventListener(type, e => {
+    askThings(chain(e.target));                                 //?HITS
+    // A pin with the focus is there, also behind something.
+    const scene = e.target.closest?.('.scene');
+    if (scene) scene._places = true, askScenes();
+  }));
 };
 /** Notes how large a scene is, for itself and for the pins in it. */
 export const measureBox = n => {
@@ -267,7 +272,7 @@ export const tendScenes = () => {
     if (n._places) n._places = false, placeInScene(n);
   });
   // Something else can be under a mouse that stays.
-  if (isNew) askMouse();
+  if (isNew) askMouse();                                        //?HITS
   const wait = next - now;
   if (test || wait === Infinity) return isTold;
   if (wait < 20) askScenes();
@@ -489,6 +494,9 @@ export const markThings = () => {
   // Once somebody has claimed a press, only that is pressed.
   mark('data-press', down.filter(n => n._kind && !n.querySelector('[data-held]') && !n.parentNode.closest('[data-held]')));
   if (changed.size) askThings([...changed]);
+  // The browser sees only the scene there. `auto` is a thing without a cursor.
+  const el = isBoxless(scenes._over) && scenes._over;
+  scenes._all.forEach(n => n.style.cursor = el && n.contains(el) ? getComputedStyle(el).cursor.replace('auto', '') : '');
   scenes._all.forEach(n => { if (!!n._held !== isTaken(n)) askScenes() });
 };
 export const vector = ([x, y, z]) => ({ $x: x, $y: y, $z: z });

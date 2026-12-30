@@ -1,5 +1,5 @@
 // Pictures of a program with scenes: `node scenes.mjs <folder> <width>x<height> <card or soft> [steps]`. With `soft`, the browser has no WebGL.
-// A step is `press <x> <y>`, `drag <x> <y> <by x> <by y>`, `hover <x> <y>`, `wheel <x> <y> <by>`, `key <name of a key>`, `wait <ms>`, or the name of a button to click.
+// A step is `press <x> <y>`, `drag <x> <y> <by x> <by y>`, `hover <x> <y>`, `wheel <x> <y> <by>`, `key <name of a key>`, `wait <ms>`, `cursor <what the mouse has to look like now>`, or the name of a button to click.
 // Time stands still but for `wait`. After the start and after each step, a line of JSON with the picture as PNG in base 64, and at the end one with what the
 // console said.
 import { launch } from './driver.mjs';
@@ -43,7 +43,10 @@ for (const step of steps) {
   if (verb === 'wait') ms = x;
   else if (verb === 'press') await page.mouse.click(x, y);
   else if (verb === 'hover') await page.mouse.move(x, y);
-  else if (verb === 'key') await page.keyboard.press(given[0]);
+  else if (verb === 'cursor') {
+    const seen = await page.evaluate(() => getComputedStyle(document.querySelector('.scene')).cursor);
+    if (seen !== given[0]) problems.push(`the cursor is ${seen} and not ${given[0]}`);
+  } else if (verb === 'key') await page.keyboard.press(given[0]);
   else if (verb === 'wheel') await page.mouse.move(x, y), await page.mouse.wheel(0, dx);
   else if (verb === 'drag') {
     await page.mouse.move(x, y), await page.mouse.down();
