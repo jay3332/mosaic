@@ -1,7 +1,7 @@
 # The editor server tells mistakes sooner
 
 Status: working
-Updated: 2026-12-30 01:00 UTC
+Updated: 2026-12-30 01:36 UTC
 Paths: crates/mosaic_check, crates/mosaic_lsp, crates/mosaic_base/src/index.rs
 
 What was worth taking from `race-editor`, `race-editor-2` and their branches, which stopped on 25 December, written anew on `both-next` where that has changed too much.
@@ -29,7 +29,12 @@ A part of that is the pause that the server made before each check, which is gon
 
 **The same messages as before**: in 45 examples `mosaic check` says the same with both commands, and pages built from four of them have the same bytes. Both servers got the same 324 random changes to packages of `examples`: after each the complete diagnostics of all files were the same. In these and 1,283 more changes, everything that was told early was still there in the end.
 
-Not tested yet: the crates in *Try*. `mosaic_lsp` had one failure (52645780994), in the new test `mistakes_are_told_before_everything_is_checked`: a mistake was shown twice until everything was checked, if several places had changed at once. That is repaired and waits for its run, and so do `mosaic_check` with the new test `kept` and the run with mistakes on purpose (`local/editor-fast-mistake`, never to be joined).
+**Tests**: *Try* 52653323027 of `mosaic_check`, `mosaic_lsp` and `mosaic_base` (`5fcad1c62`) failed in three places and changed no expected text. All of `mosaic_lsp` and `mosaic_base` passed, and so did `kept`, which compares 1,000 random changes with fresh checks. The failures, all in `mosaic_check`:
+
+- `a_file_is_part_of_the_program_as_it_is` took a constant of the library for its own, by the end of the name. It looks for the whole name now, which no run has tested yet.
+- `golden` (a list of targets in `apps`) and `examples_are_right` (an example in chapter 17) fail in the same way on `local/size-limits`, without this change. `local/four-together` corrects both (`2f8b75fb6`).
+
+Since then `kept` makes 500 changes, for the time that it takes. Not tested yet: whether it finds mistakes made on purpose (`local/editor-fast-mistake`, never to be joined, waits for its run), and the expected texts of `mosaic_c`, `mosaic_js` and the other crates.
 
 ## Questions
 
