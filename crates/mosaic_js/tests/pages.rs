@@ -517,6 +517,43 @@ app Restaurant {
     }
 }
 
+/// In Safari, the keyboard gets only to what HTML says. A page with a script scrolls it for every key that nobody has used.
+#[test]
+fn what_goes_sideways_is_a_stop_only_without_a_script() {
+    let table = "Table(label: \"Prices\", rows: [1, 2, 3], key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n €\")])";
+    let wide = "Text(\"a\", width: 2000px)";
+    let stops = |html: &str| -> Vec<String> {
+        let mut found = tags(html, "div");
+        found.retain(|tag| tag.contains("tabindex=0"));
+        found
+    };
+    for (name, view) in [
+        (Some("Prices"), table.to_owned()),
+        (
+            Some("Plan"),
+            format!("Scroll(axis: .horizontal, label: \"Plan\") {{ {wide} }}"),
+        ),
+        (None, format!("Scroll(axis: .horizontal) {{ {wide} }}")),
+    ] {
+        let html = only(&format!("component Main {{ {view} }}"));
+        assert!(!html.contains("app.js"), "{html}");
+        let found = stops(&html);
+        assert_eq!(found.len(), 1, "{view}: {html}");
+        let has_name = name.is_some_and(|name| {
+            found[0].contains("role=group") && found[0].contains(&format!("aria-label={name}"))
+        });
+        assert_eq!(has_name, name.is_some(), "{view}: {}", found[0]);
+        assert_eq!(found[0].contains("role="), name.is_some(), "{}", found[0]);
+        assert!(found[0].contains("outline-offset:-2px"), "{}", found[0]);
+
+        let html = only(&format!(
+            "component Main {{ state n = 0\n Column {{\n Button(on click => n += 1) {{ \"$n\" }}\n {view}\n }} }}"
+        ));
+        assert!(html.contains("app.js"), "{html}");
+        assert!(stops(&html).is_empty(), "{view}: {html}");
+    }
+}
+
 /// A redirect is a page without a script, so it isn't what asks for one.
 #[test]
 fn a_redirect_is_no_reason_for_a_script() {

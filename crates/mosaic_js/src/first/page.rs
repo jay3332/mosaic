@@ -634,7 +634,7 @@ impl<'a> Browser<'a> {
     }
 
     /// Whether the page has a view that keys scroll although nobody has used it. In one that only goes sideways, such as the one around a wide
-    /// table, that is left to the browser: it can have the focus there.
+    /// table, that is left to the browser: it can have the focus there, see [`super::stops`].
     pub fn scrolls_with_keys(&self) -> bool {
         let dom = self.dom.borrow();
         let mut inside = dom.inside(self.body).into_iter();

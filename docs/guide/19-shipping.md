@@ -88,7 +88,7 @@ A device can do less than a computer. Pictures, `blur`, `rotate`, a `draw`, `htt
 
 ### Pages with little JavaScript
 
-A page has a script only if something can happen on it. Texts, pictures, colors, rows and links need none: a browser can do all that alone. So a page that only shows something is HTML and CSS, and so is a site of several places in which nothing but links leads from one to the next. What scrolls up and down inside of a page still needs one: browsers let keys scroll a `Scroll` only after a press in it.
+A page has a script only if something can happen on it. Texts, pictures, colors, rows and links need none: a browser can do all that alone. So a page that only shows something is HTML and CSS, and so is a site of several places in which nothing but links leads from one to the next. What scrolls up and down inside of a page still needs one: browsers let keys scroll a `Scroll` only after a press in it. One that goes sideways, as around a wide table, needs none: Tab gets to it, and the arrow keys move it. Give it a `label`, so that a screen reader can say what it is. A `Table` passes its own on.
 
 If you want it to stay that way, say so:
 

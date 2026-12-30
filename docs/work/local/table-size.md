@@ -1,7 +1,7 @@
 # What a table costs a page
 
 Status: ready
-Updated: 2026-12-30 06:46 UTC
+Updated: 2026-12-30 06:50 UTC
 Paths: `std/ui/lists.mos`, `std/core/collections.mos`, `crates/mosaic_ir/src/opt*`, `crates/mosaic_js/src/code/in_step.rs`, `crates/mosaic_js/src/first/`, `crates/mosaic_js/runtime/src/scroll.js`, `crates/mosaic_tools/src/build/spare.rs`, `crates/mosaic_interp/src/runtime.rs`, `docs/design/cores.md` (section 12)
 
 A page pays only for what its tables use. **Nothing here was compiled.** The sizes marked "by hand" come from an older command with this `lists.mos`, in which the constants that the compiler should find were written by hand. They show what is possible, not what was built.
@@ -32,7 +32,13 @@ For comparison: a page with a list, a button and no `Table` has 4.8 kB. In the s
 - constant fields of structs with functions in them, such as `TableColumn.order`, and `List.any` over them;
 - cells that are always the same, watches and mounts that do nothing, and events that nobody hears.
 
-**No script for a constant table.** A `Scroll` that only goes sideways no longer asks for a script. Chrome and Firefox let the keyboard get to such a view. Safari doesn't, so there it needs a finger, a wheel or a trackpad if nothing else on the page has a script.
+**No script for a constant table.** A `Scroll` that only goes sideways no longer asks for a script. Chrome and Firefox let the keyboard get to such a view, but Safari doesn't, which would fail 2.1.1 of WCAG. So the HTML of a page without a script makes it a stop (`crates/mosaic_js/src/first/stops.rs`):
+
+- It has `tabindex="0"`, `role="group"` and a name: its own `label`, or that of the only thing in it, such as a `Table`. It isn't a `region`, because that is a landmark, and a page with ten tables would have ten more. Its ring is inside, since lists cut off what is outside.
+- *Without any name* it is a stop without a role, as Chrome and Firefox make one by themselves. A made-up name such as "Scrolls sideways" would be in the wrong language or say nothing. The guide says to give it a `label`. Nothing in `mosaic check` or `mosaic audit` asks for one yet.
+- Where a list, a table or a row is the nearest role around it, it gets no role either, because only their entries may stand in these.
+- It is left out only where there is nothing in the `Scroll`, or where it is `hidden` or `inert`. Whether the contents fit depends on the window and the fonts, and the generator has no layout. So a table that fits is a stop, too.
+- *With a script* nothing has changed, and that isn't a stop: `onScrollKey` scrolls what is around the focus or in it, or else the first view of the page that can still move, for each key that nobody has used. It does nothing where all fits.
 
 **The rule for long tables**
 
@@ -61,15 +67,16 @@ So a table that sorts and shows 10,000 rows starts at about 98.6 kB there, befor
 Untested, because it needs a run:
 
 - all of the Rust and JavaScript, with new tests in `mosaic_ir/tests/opt.rs`, `mosaic_js/tests/left_out.rs`, `mosaic_js/runtime/tests/layer.page.js`, `mosaic_interp/tests/sessions.rs` and `mosaic_cli/tests/program/build.rs`;
+- the stops for the keyboard, with tests in `first/stops.rs` and `mosaic_js/tests/pages.rs` (HTML without a script, and with one), and in `layer.page.js` for the keys with a script;
 - the real sizes. `left_out.rs` only holds that `lazy: false` saves more than 3,000 bytes before compression;
-- a table in Safari and Firefox.
+- a table in Safari and Firefox, and what screen readers say about the stops.
 
 ## Questions
 
-None. Two choices can be taken back: the sideways `Scroll` without a script in Safari, and the 200 rows.
+Should `mosaic check` ask for a `label` at a `Scroll` that only goes sideways and has none? Without that, `mosaic audit` can promise that the keyboard gets to it, but not that it has a name (4.1.2).
 
 ## For others
 
 - `List.any` is a loop now. `crates/mosaic_c/tests/golden/values.c` and `crates/mosaic_check/tests/cases/optional.txt` may have to be written again.
-- This branch has `local/services` and `local/keys-in-tables` in it.
+- This branch has `local/six-together` in it, up to eee136c86.
 - Still possible: `uncover` needs only the vertical half of `offsetFor`, and `ManyRows` costs about 3.4 kB compressed where rows can have the keyboard.

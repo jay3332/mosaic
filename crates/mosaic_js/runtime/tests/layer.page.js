@@ -525,6 +525,14 @@ test('Scroll: some that go sideways together', async () => {
   // One that comes later begins where the others are.
   box.append(all[0].cloneNode(true)), m.turn(() => add(all[2])), await frames(3), same(at(), [60, 60, 60]);
 });
+test('Scroll: keys move one that goes sideways while there is more to see, without a stop of its own', async () => {
+  const [el] = page('<div><div class=Sx style="width:100px;overflow:auto hidden"><p style="margin:0;height:9px;width:500px"></p></div></div>').children;
+  document.activeElement?.blur(), m.pressed._on = undefined, await frames(2);
+  same([el.hasAttribute('tabindex'), m.scrollFor('ArrowLeft'), m.scrollFor('ArrowRight')?.[1]], [false, undefined, { left: 40 }]), same(m.scrollFor('ArrowRight')[0] === el, true);
+  // At its end, only back.
+  el.scrollLeft = 400, same([m.scrollFor('ArrowRight'), m.scrollFor('ArrowLeft')?.[1]], [undefined, { left: -40 }]);
+  el.firstChild.style.width = '50px', await frames(2), same([m.scrollFor('ArrowRight'), m.scrollFor('ArrowLeft')], [undefined, undefined]);
+});
 test('Scroll: a finger pulls it beyond its start', async () => {
   const touch = (el, type, ...at) => {
     const touches = at.map(([x, y], i) => new Touch({ identifier: i, target: el, clientX: x, clientY: y }));
