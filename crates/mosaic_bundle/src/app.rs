@@ -120,8 +120,8 @@ pub enum Permission {
 /// What Mosaic has in Java for Android, and only some programs need.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JavaPart {
-    /// Questions for the microphone and the camera.
-    Devices,
+    /// The questions for the microphone and the camera.
+    Asking,
     /// Gamepads.
     Gamepads,
     /// Where the device is.

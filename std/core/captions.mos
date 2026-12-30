@@ -32,7 +32,9 @@ export func cues(of: string) -> List<Cue> {
       time = none
       text = ""
     } else if let (left, right) = halves(line) {
-      if let from = moment(left), let to = moment(right.trim_start().split(" ").first ?? "") { time = (from, to) }
+      if let from = moment(left), let to = moment(right.trim_start().split(" ").first ?? "") {
+        time = (from, to)
+      }
     }
   }
   return all.sorted(by: cue => cue.from)
@@ -72,7 +74,14 @@ func plain(text: string) -> string {
 }
 func signs(text: string) -> string {
   var out = text
-  for (name, sign) in [("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&lrm;", ""), ("&rlm;", ""), ("&amp;", "&")] {
+  for (name, sign) in [
+    ("&lt;", "<"),
+    ("&gt;", ">"),
+    ("&nbsp;", " "),
+    ("&lrm;", ""),
+    ("&rlm;", ""),
+    ("&amp;", "&"),
+  ] {
     out = out.replace(name, sign)
   }
   return out

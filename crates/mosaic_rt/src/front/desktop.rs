@@ -117,7 +117,7 @@ pub(crate) fn may_locate() {
     });
 }
 
-/// What shows the menus of the window with the keyboard in the bar of the system.
+/// Shows the menus of the window with the keyboard in the bar of the system. Only programs that have some have the code.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 static MENUS: Hook<fn(&mut Program, &mut Shell)> = Hook::new();
 

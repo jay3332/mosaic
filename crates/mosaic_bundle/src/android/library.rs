@@ -62,9 +62,7 @@ impl AndroidLibrary {
     /// What it has of the runtime: the class that every library needs, and those for the parts that a library can use. The app shows messages itself.
     fn services(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
         let all = needed(self.java.as_deref()).map(|(name, text, _)| (*name, *text));
-        all.filter(|(name, _)| {
-            ["Devices.java", "Services.java", "Voice.java", "Web.java"].contains(name)
-        })
+        all.filter(|(name, _)| ["Services.java", "Voice.java", "Web.java"].contains(name))
     }
 
     /// Everything in Java, by the names of the files.
@@ -215,11 +213,7 @@ mod tests {
             uses_network: true,
             asks: vec![Ask::of_service("microphone").unwrap()],
             reads_aloud: true,
-            java: Some(vec![
-                JavaPart::Devices,
-                JavaPart::Requests,
-                JavaPart::Speech,
-            ]),
+            java: Some(vec![JavaPart::Requests, JavaPart::Speech]),
         }
     }
 
@@ -236,14 +230,7 @@ mod tests {
         let mut wanted: Vec<String> = ours.collect();
         wanted.sort();
         wanted.extend(
-            [
-                "Devices.java",
-                "Services.java",
-                "Voice.java",
-                "Web.java",
-                "ReviewView.java",
-            ]
-            .map(str::to_owned),
+            ["Services.java", "Voice.java", "Web.java", "ReviewView.java"].map(str::to_owned),
         );
         assert_eq!(names, wanted);
         for (name, text) in &sources {
@@ -295,7 +282,7 @@ mod tests {
         );
         assert_eq!(
             text(3),
-            "-keep class mosaic.books.Native { *; }\n-keep class mosaic.books.Devices { *; }\n-keep class mosaic.books.Services { *; }\n\
+            "-keep class mosaic.books.Native { *; }\n-keep class mosaic.books.Services { *; }\n\
              -keep class mosaic.books.Voice { *; }\n-keep class mosaic.books.Web { *; }\n"
         );
     }

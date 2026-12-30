@@ -91,7 +91,7 @@ pub(super) fn java<R>(call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Opti
 struct Part(&'static str, OnceLock<Global<JClass<'static>>>);
 
 #[cfg(any(feature = "microphone", feature = "camera"))]
-static DEVICES: Part = Part("Devices", OnceLock::new());
+static ASKING: Part = Part("Asking", OnceLock::new());
 static MESSAGES: Part = Part("Messages", OnceLock::new());
 static VOICE: Part = Part("Voice", OnceLock::new());
 static WEB: Part = Part("Web", OnceLock::new());
@@ -160,16 +160,17 @@ pub(crate) fn ask_to_see(reason: &str) -> bool {
 /// By how many quarters the screen is turned, as `Surface` counts them.
 #[cfg(feature = "camera")]
 pub(crate) fn turned() -> u8 {
-    let turned = DEVICES.java(|env, class| {
-        env.call_static_method(class, jni_str!("turned"), jni_sig!(() -> jint), &[])?
-            .i()
-    });
-    turned.map_or(0, |quarters| (quarters & 3) as u8)
+    ASKING
+        .java(|env, class| {
+            env.call_static_method(class, jni_str!("turned"), jni_sig!(() -> jint), &[])?
+                .i()
+        })
+        .map_or(0, |quarters| (quarters & 3) as u8)
 }
 
 #[cfg(any(feature = "microphone", feature = "camera"))]
 fn ask_with_reason(method: &jni::strings::JNIStr, reason: &str) -> bool {
-    DEVICES
+    ASKING
         .java(|env, class| {
             let reason = env.new_string(reason)?;
             env.call_static_method(

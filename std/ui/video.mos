@@ -42,21 +42,29 @@ component Film {
   state is_large = false
   state has_words = muted || autoplay
   computed said = if let text = captions { cues(of: text) } else { [] }
-  computed words =
-    if has_words {
-      said.filter(cue => player.position >= cue.from && player.position < cue.to).map(cue => cue.text).join("\n")
-    } else {
-      ""
-    }
+  computed words = if has_words {
+    said
+      .filter(cue => player.position >= cue.from && player.position < cue.to)
+      .map(cue => cue.text)
+      .join("\n")
+  } else {
+    ""
+  }
 
   mount { begin() }
   watch source { begin() }
-  watch repeat { player.set_repeat(if repeat { .one } else { .off }) }
+  watch repeat {
+    player.set_repeat(if repeat { .one } else { .off })
+  }
 
   func begin() {
     player.set_repeat(if repeat { .one } else { .off })
     if muted || autoplay { player.set_muted(true) }
-    if autoplay && !reduced_motion { player.play(source) } else { player.prepare(source) }
+    if autoplay && !reduced_motion {
+      player.play(source)
+    } else {
+      player.prepare(source)
+    }
   }
   async func enlarge(to: bool) {
     is_large = to
@@ -136,7 +144,8 @@ export component CameraView {
   property side: CameraSide = .back
   consume camera
   // Without a picture it is as large as most cameras have it, so that nothing jumps.
-  computed aspect = if let size = camera.size, size.height > 0px { size.width / size.height } else { 4.0 / 3.0 }
+  computed aspect =
+    if let size = camera.size, size.height > 0px { size.width / size.height } else { 4.0 / 3.0 }
 
   state is_shown = false
   mount { is_shown = true }

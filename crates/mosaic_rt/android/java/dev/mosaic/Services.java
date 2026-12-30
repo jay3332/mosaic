@@ -3,7 +3,6 @@ package dev.mosaic;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.os.Bundle;
 import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
@@ -11,8 +10,8 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * What every program needs from Android. Called by crates/mosaic_rt/src/services/android.rs. What only some need is in Devices, Messages, Voice and Web,
- * which aren't in the package of the others.
+ * What every program needs from Android. Called by crates/mosaic_rt/src/services/android.rs. What only some need is in Asking, Messages, Voice and Web, which
+ * aren't in the package of the others.
  */
 final class Services implements Application.ActivityLifecycleCallbacks {
     /** The program. */
@@ -61,28 +60,6 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         } catch (FileNotFoundException none) {
             return null;
         }
-    }
-
-    static boolean may(String permission) {
-        return app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    /** Lets the user decide about a permission, and waits for that. Not for the main thread. */
-    static boolean ask(String permission) throws InterruptedException {
-        Activity current = activity;
-        if (may(permission) || current == null) {
-            return may(permission);
-        }
-        long end = System.nanoTime() + 300_000_000_000L;
-        synchronized (Services.class) {
-            int before = resumed;
-            current.runOnUiThread(() -> current.requestPermissions(new String[] {permission}, 0x4d6f));
-            // The question is in front of the activity, which comes back when it was answered.
-            while (resumed == before && !may(permission) && System.nanoTime() < end) {
-                Services.class.wait(1000);
-            }
-        }
-        return may(permission);
     }
 
     /** Lets the user send this to someone. */

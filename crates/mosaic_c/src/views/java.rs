@@ -13,7 +13,6 @@ use crate::{Class, Java};
 /// Names that a class can't have, because the others in its package use them.
 const CLASSES: &[&str] = &[
     "Boolean",
-    "Devices",
     "Double",
     "Enum",
     "Float",

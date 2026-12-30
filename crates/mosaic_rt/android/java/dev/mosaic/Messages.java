@@ -5,6 +5,7 @@ import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Build;
 
 /** Messages of the system. Only in programs that show some. */
@@ -16,12 +17,25 @@ final class Messages {
 
     /** Whether messages may be shown. Older systems don't ask anybody. */
     private static boolean mayShow() {
-        return Build.VERSION.SDK_INT < 33 || Services.may(PERMISSION);
+        return Build.VERSION.SDK_INT < 33 || Services.app.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED;
     }
 
     /** Lets the user decide whether messages may be shown, and waits for that. Not for the main thread. */
     static boolean ask() throws InterruptedException {
-        return mayShow() || Services.ask(PERMISSION);
+        Activity current = Services.activity();
+        if (mayShow() || current == null) {
+            return mayShow();
+        }
+        long end = System.nanoTime() + 300_000_000_000L;
+        synchronized (Services.class) {
+            int before = Services.resumed;
+            current.runOnUiThread(() -> current.requestPermissions(new String[] {PERMISSION}, 0x4d6f));
+            // The question is in front of the activity, which comes back when it was answered.
+            while (Services.resumed == before && !mayShow() && System.nanoTime() < end) {
+                Services.class.wait(1000);
+            }
+        }
+        return mayShow();
     }
 
     /** Shows a message. Newer systems let the user decide first; then this one isn't shown yet. */

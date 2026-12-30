@@ -11,14 +11,14 @@ type Source = (&'static str, &'static str, Option<JavaPart>);
 /// What Mosaic's activity is made of, and what the runtime, gamepads and sound have in Java.
 pub(super) static SOURCES: [Source; 15] = [
     (
+        "Asking.java",
+        include_str!("../../../mosaic_rt/android/java/dev/mosaic/Asking.java"),
+        Some(JavaPart::Asking),
+    ),
+    (
         "Clipboard.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/Clipboard.java"),
         None,
-    ),
-    (
-        "Devices.java",
-        include_str!("../../../mosaic_rt/android/java/dev/mosaic/Devices.java"),
-        Some(JavaPart::Devices),
     ),
     (
         "Files.java",

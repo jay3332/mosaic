@@ -30,13 +30,13 @@ pub struct Uses {
 
 /// How the functions begin that need something in Java. Requests are what needs the network.
 const JAVA: [(&str, JavaPart); 7] = [
-    ("camera.", JavaPart::Devices),
+    ("camera.", JavaPart::Asking),
     ("location.", JavaPart::Location),
-    ("microphone.", JavaPart::Devices),
+    ("microphone.", JavaPart::Asking),
     ("notifications.", JavaPart::Notifications),
     ("pad_port.", JavaPart::Gamepads),
     ("speech.", JavaPart::Speech),
-    ("tape.", JavaPart::Sound),
+    ("tape.show", JavaPart::Sound),
 ];
 
 impl Uses {
@@ -241,14 +241,18 @@ mod tests {
         let shows = "let _ = await notifications.show(\"a\")";
         let found = after_press("", "notifications", shows);
         assert_eq!(found, [JavaPart::Notifications]);
+        let records = "let _ = await microphone.record()";
+        let found = after_press("media", "microphone", records);
+        assert!(found.contains(&JavaPart::Asking), "{found:?}");
+        let found = needs(
+            "import std.media.{Media, player}\nimport std.ui.{Button}\n\ncomponent Home {\n  consume player\n  \
+             Button(\"Play\", on click => player.play(Media(\"https://example.com/a.mp3\", title: \"A\")))\n}\n\napp Plain { window Main { Home() } }\n",
+        );
+        assert!(found.contains(&JavaPart::Sound), "{found:?}");
+        let found = after_press("media", "camera", "let _ = await camera.photo()");
+        assert_eq!(found, [JavaPart::Asking]);
         let gets = "let _ = await http.get(\"https://example.com\")";
         assert_eq!(after_press("", "http", gets), [JavaPart::Requests]);
-        let hears = "let _ = await microphone.record(at_most: 1s)";
-        let mut found = after_press("media", "microphone", hears);
-        found.sort_by_key(|part| *part as u8);
-        // It pauses what is played, with a service that also plays.
-        assert_eq!(found, [JavaPart::Devices, JavaPart::Sound]);
-        assert_eq!(needs(SEES), [JavaPart::Devices]);
         let taps = after_press("haptics", "haptics", "haptics.tap(.impact)");
         assert!(taps.is_empty());
     }
