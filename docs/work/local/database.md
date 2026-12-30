@@ -1,7 +1,7 @@
 # The package `database`
 
 Status: working
-Updated: 2026-12-30 08:54 UTC
+Updated: 2026-12-30 11:20 UTC
 Paths: packages/database, docs/design/{database,reach}.md, `files.whole_path` in std, crates/mosaic_{c,interp,js,play,rt,tools} and spec, .gitattributes
 
 Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on top of `local/six-together` (now `1fcd04142`). The design is [database.md](../../design/database.md), and the chapter for programs the [README](../../../packages/database/README.md).
@@ -33,13 +33,17 @@ A smaller one, in *Left out* of the design: `"… where id = $id"` would read be
 - **In the interpreter**, with the binary of `six-5`, in which `files.whole_path` and `json.fields_of` were replaced, because they are newer: 10 tests of the package, 3 of `examples/notes`, and the program in the README. `mosaic check` finds nothing in `native`.
 - **Transactions** are 4 of the tests of the package, with a stand-in for the C: three at once, a mistake in one, `database` in one (`.busy` after five seconds), and a view that goes away at five different moments.
 
-- **On GitHub**: `gh workflow run try.yml --ref local/database -f packages=true` tests every package on three systems, with `native/try.sh` where there is one.
+- **On GitHub**: `gh workflow run try.yml --ref local/database -f packages=true` tests every package on three systems, with `native/try.sh` where there is one. In 52729349509 all of it passed on Linux, with SQLite itself: `native` is 2.2 MB there. On macOS and Windows the tests in the interpreter passed.
+- **Left out of the Try with `mosaic_rt mosaic_c mosaic_interp mosaic_tools`**, because they fail on the shared branch without this work: `small_programs` (its first differences are those that `local/tries` reports), `a_finger_feels_that_something_comes_loose` and `a_test_that_only_fits_a_wide_window` (both fail in Tries of other branches of the same morning).
+
+## Repaired on the way
+
+- In a native program, a local with the name `result` that lives longer than a wait, in an async function that gives something, had the same name as the result of the task: "the C compiler doesn't accept program.c". The random tasks of `mosaic_c` use the name now.
 
 ## Not confirmed
 
-- **Nothing in Rust was compiled.** `files.whole_path` hasn't run anywhere, neither natively nor in the interpreter or a page.
-- The package was never built: neither `sqlite3.c` with these options nor `native`. That is `sh packages/database/native/try.sh`.
-- Windows, macOS, iOS and Android.
+- `files.whole_path` in a page, where it only gives `.failed`.
+- iOS and Android, and the example in a window.
 - That a page without `files.whole_path` keeps its size. Its JavaScript is a function of its own, and only functions that are used are taken along. That wasn't measured.
 
 ## Questions

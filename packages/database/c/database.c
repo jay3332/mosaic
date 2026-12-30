@@ -454,7 +454,7 @@ static int bind_number(sqlite3_stmt *statement, int place, const char *s, size_t
   return sqlite3_bind_double(statement, place, strtod(digits, NULL));
 }
 // Gives the value at `s` to a place.
-static int bind(sqlite3_stmt *statement, int place, const char *s) {
+static int bind_value(sqlite3_stmt *statement, int place, const char *s) {
   const char *end = after_value(s, 0);
   switch (*s) {
     case 'n': return sqlite3_bind_null(statement, place);
@@ -530,7 +530,7 @@ static int bind_names(sqlite3_stmt *statement, const char *values, const char *n
     const char *name = sqlite3_bind_parameter_name(statement, i);
     if (!name || *name == '?') return add_text(said, "the values are a struct, so each needs a place with a name, such as `:title`"), SQLITE_ERROR;
     const char *value = value_of(values, name + 1);
-    if (value || has_name(names, name + 1)) code = bind(statement, i, value ? value : "null");
+    if (value || has_name(names, name + 1)) code = bind_value(statement, i, value ? value : "null");
     else add_text(said, said->count ? ", and no value for `" : "there is no value for `"), add_text(said, name), add_text(said, "`");
   }
   if (code != SQLITE_OK) return code;
@@ -548,10 +548,10 @@ static int bind_all(sqlite3_stmt *statement, const char *values, const char *nam
   int count = 0;
   if (*values != '[') {
     count = 1;
-    if (places == 1) code = bind(statement, 1, values);
+    if (places == 1) code = bind_value(statement, 1, values);
   } else {
     for (const char *s = after_space(values + 1); *s != ']' && code == SQLITE_OK; count++) {
-      if (count < places) code = bind(statement, count + 1, s);
+      if (count < places) code = bind_value(statement, count + 1, s);
       s = after_space(after_value(s, 0));
       if (*s == ',') s = after_space(s + 1);
     }
@@ -563,12 +563,12 @@ static int bind_all(sqlite3_stmt *statement, const char *values, const char *nam
   return add_text(said, numbers), SQLITE_ERROR;
 }
 
-typedef enum { ANY, BOOLEAN, JSON } column_kind;
+typedef enum { AS_IT_IS, AS_BOOLEAN, AS_JSON } column_kind;
 static column_kind kind_of(sqlite3_stmt *statement, int column) {
   const char *declared = sqlite3_column_decltype(statement, column);
-  if (!declared) return ANY;
-  if (!sqlite3_stricmp(declared, "boolean") || !sqlite3_stricmp(declared, "bool")) return BOOLEAN;
-  return sqlite3_stricmp(declared, "json") ? ANY : JSON;
+  if (!declared) return AS_IT_IS;
+  if (!sqlite3_stricmp(declared, "boolean") || !sqlite3_stricmp(declared, "bool")) return AS_BOOLEAN;
+  return sqlite3_stricmp(declared, "json") ? AS_IT_IS : AS_JSON;
 }
 static void add_cell(text *t, sqlite3_stmt *statement, int column, column_kind kind) {
   switch (sqlite3_column_type(statement, column)) {
@@ -576,7 +576,7 @@ static void add_cell(text *t, sqlite3_stmt *statement, int column, column_kind k
       int64_t whole = sqlite3_column_int64(statement, column);
       char digits[24];
       snprintf(digits, sizeof digits, "%lld", (long long)whole);
-      add_text(t, kind != BOOLEAN || (whole != 0 && whole != 1) ? digits : whole ? "true" : "false");
+      add_text(t, kind != AS_BOOLEAN || (whole != 0 && whole != 1) ? digits : whole ? "true" : "false");
       break;
     }
     case SQLITE_FLOAT: add_number(t, sqlite3_column_double(statement, column)); break;
@@ -584,7 +584,7 @@ static void add_cell(text *t, sqlite3_stmt *statement, int column, column_kind k
       const char *said = (const char *)sqlite3_column_text(statement, column);
       size_t count = (size_t)sqlite3_column_bytes(statement, column);
       if (!said) t->is_full = true;
-      else if (kind == JSON && strlen(said) == count && is_json(said)) add(t, said, count);
+      else if (kind == AS_JSON && strlen(said) == count && is_json(said)) add(t, said, count);
       else add_quoted(t, said, count);
       break;
     }
