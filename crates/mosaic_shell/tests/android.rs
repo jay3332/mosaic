@@ -64,6 +64,7 @@ fn from_java(name: &str) -> String {
         ("long[]", "[jlong]"),
         ("CharSequence", "java.lang.CharSequence"),
         ("Class<?>", "java.lang.Class"),
+        ("Part", "dev.mosaic.Part"),
         ("Context", "android.content.Context"),
         ("Bundle", "android.os.Bundle"),
         ("View", "android.view.View"),
@@ -192,7 +193,7 @@ fn the_activity_has_what_rust_calls() {
         );
     }
     let source = plain(&read("src/android/activity.rs"));
-    let mut calls = 0;
+    let (mut calls, mut of_parts) = (0, 0);
     // Each function calls one method.
     for function in source.split("fn ").filter(|f| f.contains("jni_str!(")) {
         let name = function
@@ -210,8 +211,17 @@ fn the_activity_has_what_rust_calls() {
             let start = function.find("jni_sig!(").unwrap() + "jni_sig!".len();
             from_rust(parentheses(&function[start..]).0)
         };
-        assert_eq!(java.get(name), Some(&signature), "{name}");
+        let part = function.split_once("self.part(\"");
+        let part = part.map(|(_, rest)| rest.split('"').next().unwrap());
+        let of_part = part.map(|class| {
+            let [_, java] = java_methods(class, false);
+            java
+        });
+        let java = of_part.as_ref().unwrap_or(&java);
+        assert_eq!(java.get(name), Some(&signature), "{part:?} {name}");
         calls += 1;
+        of_parts += usize::from(part.is_some());
     }
     assert!(calls > 15, "{calls}");
+    assert_eq!(of_parts, 6);
 }

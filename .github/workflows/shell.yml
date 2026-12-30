@@ -221,6 +221,9 @@ jobs:
       - if: matrix.system == 'android'
         run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: cargo build -p mosaic_cli
+      # What each package had before, and development builds still have.
+      - if: matrix.system == 'android'
+        run: cargo run -p mosaic_bundle --example dex -- all.dex
       - run: $(command -v python3 || command -v python) -u crates/mosaic_cli/tests/examples/only_used.py ${{ matrix.system }} only-used ${{ inputs.look && '--look' || '' }}
       # Other linkers make programs for Windows here than there.
       - if: matrix.system == 'linux' && !cancelled()

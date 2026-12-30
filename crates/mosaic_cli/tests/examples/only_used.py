@@ -96,16 +96,13 @@ NAMES = {
         "speech": ["AVFoundation.framework", "AVSpeechSynthesizer"],
     },
     "android": {
-        "clipboard": ["Ldev/mosaic/Clipboard;"],
-        "files": ["Ldev/mosaic/Files;", "ACTION_OPEN_DOCUMENT", "OPEN_DOCUMENT"],
         "gamepad": ["Ldev/mosaic/Gamepads;", "Landroid/hardware/input/InputManager;"],
-        "haptics": ["Landroid/os/VibrationEffect;", "android.permission.VIBRATE"],
-        "http": ["Ljava/net/HttpURLConnection;", "android.permission.INTERNET"],
+        "http": ["Ldev/mosaic/Web;", "Ljava/net/HttpURLConnection;", "android.permission.INTERNET"],
         "location": ["Ldev/mosaic/Position;", "Landroid/location/LocationManager;", "ACCESS_FINE_LOCATION"],
-        "notifications": ["Ldev/mosaic/Notes;", "Landroid/app/NotificationManager;", "POST_NOTIFICATIONS"],
+        "notifications": ["Ldev/mosaic/Notes;", "Ldev/mosaic/Messages;", "Landroid/app/NotificationManager;", "POST_NOTIFICATIONS"],
         "secrets": ["AndroidKeyStore"],
         "sound": ["Ldev/mosaic/Media;", "Landroid/media/AudioManager;", "Landroid/media/session/MediaSession;"],
-        "speech": ["Landroid/speech/tts/TextToSpeech;"],
+        "speech": ["Ldev/mosaic/Voice;", "Landroid/speech/tts/TextToSpeech;"],
     },
 }
 

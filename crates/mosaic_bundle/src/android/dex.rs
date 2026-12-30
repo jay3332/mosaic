@@ -1,53 +1,94 @@
 //! What Mosaic has in Java, compiled by the tools of Java and Android.
 
-use crate::Error;
 use crate::tool::{self, Folder, run};
+use crate::{Error, JavaPart};
 use std::path::PathBuf;
 use std::process::Command;
 
-/// What Mosaic's activity is made of, and what the runtime and sound have in Java.
-pub(super) const SOURCES: [(&str, &str); 10] = [
+/// A file in Java: its name, its text, and what a program has to use to need it.
+type Source = (&'static str, &'static str, Option<JavaPart>);
+
+/// What Mosaic's activity is made of, and what the runtime, gamepads and sound have in Java.
+pub(super) static SOURCES: [Source; 14] = [
     (
         "Clipboard.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/Clipboard.java"),
+        None,
     ),
     (
         "Files.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/Files.java"),
+        None,
     ),
     (
         "Gamepads.java",
         include_str!("../../../mosaic_gamepad/android/java/dev/mosaic/Gamepads.java"),
+        Some(JavaPart::Gamepads),
     ),
     (
         "Media.java",
         include_str!("../../../mosaic_media/android/java/dev/mosaic/Media.java"),
+        Some(JavaPart::Sound),
+    ),
+    (
+        "Messages.java",
+        include_str!("../../../mosaic_rt/android/java/dev/mosaic/Messages.java"),
+        Some(JavaPart::Notifications),
     ),
     (
         "MosaicActivity.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/MosaicActivity.java"),
+        None,
     ),
     (
         "MosaicView.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/MosaicView.java"),
+        None,
     ),
     (
         "Notes.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/Notes.java"),
+        Some(JavaPart::Notifications),
+    ),
+    (
+        "Part.java",
+        include_str!("../../../mosaic_shell/android/java/dev/mosaic/Part.java"),
+        None,
     ),
     (
         "Position.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/Position.java"),
+        Some(JavaPart::Location),
     ),
     (
         "Services.java",
         include_str!("../../../mosaic_rt/android/java/dev/mosaic/Services.java"),
+        None,
     ),
     (
         "TextConnection.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/TextConnection.java"),
+        None,
+    ),
+    (
+        "Voice.java",
+        include_str!("../../../mosaic_rt/android/java/dev/mosaic/Voice.java"),
+        Some(JavaPart::Speech),
+    ),
+    (
+        "Web.java",
+        include_str!("../../../mosaic_rt/android/java/dev/mosaic/Web.java"),
+        Some(JavaPart::Requests),
     ),
 ];
+
+/// Those that a program needs that uses these parts, or all of them.
+pub(super) fn needed(parts: Option<&[JavaPart]>) -> impl Iterator<Item = &'static Source> {
+    SOURCES.iter().filter(move |(_, _, part)| {
+        let is_used = |part: JavaPart| parts.is_none_or(|parts| parts.contains(&part));
+        part.is_none_or(is_used)
+    })
+}
 
 /// Where Android's SDK is.
 fn sdk() -> Result<PathBuf, Error> {
@@ -154,8 +195,14 @@ fn platform() -> Result<PathBuf, Error> {
 /// All that Mosaic has in Java for Android, compiled with the newest tools that are here. A release of Mosaic has it as a file, for
 /// [`Options::android_dex`](crate::Options::android_dex).
 pub fn classes_dex() -> Result<Vec<u8>, Error> {
+    dex_for(None)
+}
+
+/// The same with only what a program needs that uses these parts.
+pub(super) fn dex_for(parts: Option<&[JavaPart]>) -> Result<Vec<u8>, Error> {
     let folder = Folder::new()?;
-    let classes = compile(SOURCES, &folder)?;
+    let sources = needed(parts).map(|(name, text, _)| (*name, *text));
+    let classes = compile(sources, &folder)?;
     let mut command = Command::new(build_tool("d8")?);
     command
         .args(["--release", "--min-api", "23", "--lib"])
@@ -188,5 +235,37 @@ mod tests {
         }
         found.sort();
         assert_eq!(found, SOURCES.map(|s| s.0));
+    }
+
+    #[test]
+    fn a_program_has_only_the_java_that_it_uses() {
+        let names = |parts: Option<&[JavaPart]>| -> Vec<_> {
+            needed(parts).map(|(name, ..)| *name).collect()
+        };
+        assert_eq!(names(None).len(), SOURCES.len());
+        let plain = names(Some(&[]));
+        for (name, text, part) in &SOURCES {
+            assert_eq!(plain.contains(name), part.is_none(), "{name}");
+            // It has to compile without the others.
+            let words = |text: &str| -> Vec<String> {
+                let code = text.lines().map(|line| line.trim_start());
+                let code = code.filter(|line| !line.starts_with(['*', '/']));
+                let is_end = |c: char| !c.is_alphanumeric() && c != '_';
+                code.flat_map(|line| line.split(is_end).map(str::to_owned))
+                    .collect()
+            };
+            let words = words(text);
+            for (other, _, theirs) in &SOURCES {
+                let class = other.trim_end_matches(".java");
+                let is_there = theirs.is_none() || theirs == part;
+                let is_named = words.iter().any(|word| word == class);
+                // Android has classes with the same names, and the activity has this one as a text.
+                let is_text = text.contains(&format!("\"{class}\""));
+                assert!(is_there || !is_named || is_text, "{name} names {class}");
+            }
+        }
+        let one = names(Some(&[JavaPart::Location]));
+        assert_eq!(one.len(), plain.len() + 1);
+        assert!(one.contains(&"Position.java"));
     }
 }
