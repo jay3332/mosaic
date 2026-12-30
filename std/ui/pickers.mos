@@ -197,6 +197,8 @@ component Entries<T: Equatable> {
   property start: int? = none
   /// It was opened with a finger. Then nothing says where the arrow keys are, until somebody uses them.
   property touched: bool = false
+  /// How high each is at least.
+  property least: px = control.entry
   event choose(item: T)
   /// Enter or a press, after `choose`. For lists that are always open.
   event decide?(item: T)
@@ -253,6 +255,7 @@ component Entries<T: Equatable> {
         role: .option,
         label: name(item),
         selected: chosen,
+        min_height: least,
         focusable: true,
         autofocus: start == i,
         when hovered && start == none && !disabled { set background = color.hover },
@@ -317,7 +320,8 @@ export component ListBox<T: Equatable> {
   }
 }
 
-/// One choice out of many, in a list that opens. With `hide_label` it is only as wide as it has to be, for a toolbar or the end of a `ListRow`.
+/// One choice out of many, in a list that opens. A finger in a narrow window, as on a phone, opens it as a sheet from the bottom. With
+/// `hide_label` it is only as wide as it has to be, for a toolbar or the end of a `ListRow`.
 ///
 /// `use Quiet` leaves the outline out until the pointer is over it, for one in each row of a table or a list. `use Small` makes it lower.
 export component Select<T: Equatable> {
@@ -352,6 +356,8 @@ export component Select<T: Equatable> {
   state start: int? = none
   state touched = false
   state field_width = 0px
+  /// Below the field there is little room on a phone, and a finger covers what it chooses from.
+  computed as_sheet = touched && window.width < 600px
   computed chosen_at = if let chosen = value { options.index_of(chosen) } else { none }
   /// About as wide as the longest name, so that what stands beside it seldom moves with a choice.
   computed widest =
@@ -438,40 +444,68 @@ export component Select<T: Equatable> {
       Icon(.chevrons_up_down, size: control.icon, color: color.text_muted)
     }
     if start != none {
-      Layer(
-        anchor: .below,
-        gap: space.xs,
-        width: .hug,
-        // It keeps away from the edge of the window.
-        pad_end: space.sm,
-        min_width: field_width + space.sm,
-        max_width: max(field_width, widest_list) + space.sm,
-        transform_origin: .top_start,
-        enter: Transition(opacity: 0%, scale: 0.97),
-        exit: .fade,
-        on dismiss => start = none,
-      ) {
-        EntryPanel(clear: if value == none { none } else { clear }, on leave => start = none) {
-          if options.is_empty {
-            Row(use Entry, cursor: .auto, color: color.text_muted) { Text("Nothing to choose from") }
+      if as_sheet {
+        Sheet(
+          title: label,
+          edge: .window_bottom,
+          actions: if value == none { none } else { clear.map(clear_button) },
+          on close => start = none,
+        ) {
+          // The names begin where the title begins.
+          QuietPlace(by: space.md - space.xs, fill: true) {
+            Column { entries(least: max(control.line, 44px)) }
           }
-          Entries(
-            label: label,
-            items: options,
-            name: name,
-            row: row,
-            value: value,
-            start: start,
-            touched: touched,
-            on choose(option) {
-              change(option)
-              start = none
-            },
-          )
+        }
+      } else {
+        Layer(
+          anchor: .below,
+          gap: space.xs,
+          width: .hug,
+          // It keeps away from the edge of the window.
+          pad_end: space.sm,
+          min_width: field_width + space.sm,
+          max_width: max(field_width, widest_list) + space.sm,
+          transform_origin: .top_start,
+          enter: Transition(opacity: 0%, scale: 0.97),
+          exit: .fade,
+          on dismiss => start = none,
+        ) {
+          EntryPanel(clear: if value == none { none } else { clear }, on leave => start = none) {
+            entries(least: control.entry)
+          }
         }
       }
     }
   }
+
+  func entries(least: px) -> View {
+    if options.is_empty {
+      Row(use Entry, min_height: least, cursor: .auto, color: color.text_muted) {
+        Text("Nothing to choose from")
+      }
+    }
+    Entries(
+      label: label,
+      items: options,
+      name: name,
+      row: row,
+      value: value,
+      start: start,
+      touched: touched,
+      least: least,
+      on choose(option) {
+        change(option)
+        start = none
+      },
+    )
+  }
+
+  func clear_button(take_away: () -> void) -> View = Button(
+    on click {
+      take_away()
+      start = none
+    },
+  ) { "Clear" }
 }
 
 /// Without an outline, for places where many of them stand, such as rows and tables.
@@ -502,10 +536,11 @@ layout ChoiceAndIcon(gap: px, wish: px) {
   }
 }
 
-/// As wide as what is in it, which reaches out of its place by the same at both sides.
-layout QuietPlace(by: px) {
+/// As wide as what is in it, or as there is room with `fill`. That reaches out of its place by the same at both sides.
+layout QuietPlace(by: px, fill: bool = false) {
   func arrange(children: Children, limits: Limits) -> Size {
-    let width = min(children[0].natural_width, limits.width + by * 2)
+    let room = limits.width + by * 2
+    let width = if fill { room } else { min(children[0].natural_width, room) }
     children[0].place(x: -by, y: 0px, width: width)
     return Size(max(width - by * 2, 0px), children[0].height)
   }

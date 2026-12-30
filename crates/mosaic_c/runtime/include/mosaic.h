@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 56 // changes whenever something here changes
+#define MOS_INTERFACE 61 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -695,6 +695,9 @@ typedef struct mos_app {
   // For a program that follows the size of text of the system: how many of `themes` there are for one size. Behind them they come again in the same
   // order for each larger one, in the steps of `TEXT_SIZES` in mosaic_abi. Everywhere else a theme is one of the first ones. Otherwise 0.
   uint8_t size_themes;
+  // `router.step_back`: a person goes back with the button or the gesture of a phone. False if there is nowhere to go. With `only_asks` it stays. Like
+  // `push` otherwise.
+  bool (*step_back)(struct mos_frame *window, bool only_asks);
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

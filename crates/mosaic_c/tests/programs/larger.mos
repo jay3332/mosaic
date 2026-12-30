@@ -1,4 +1,4 @@
-//! A program that has texts and controls as large as the person wants them, also in the themes of its parts, and while it runs.
+//! A program whose texts and controls are as large as the person wants them, also in the themes of its parts, and while it runs.
 
 theme Day: Base {
   font { title = Font(size: 20px, line: 26px, weight: 650) }
@@ -41,6 +41,5 @@ component App {
 app Larger {
   theme = Day
   dark_theme = Dusk
-  text_scale = system.text_scale
   window Main(title: "Larger", width: 800px) { App() }
 }

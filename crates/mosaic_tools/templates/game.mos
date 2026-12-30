@@ -4,8 +4,6 @@
 
 app __Name__ {
   title = "__title__"
-  // Texts and controls are as large as the person has chosen for all programs.
-  text_scale = system.text_scale
   window Main(width: 480px, height: 680px, min_width: 280px, min_height: 360px) { Start() }
 }
 
