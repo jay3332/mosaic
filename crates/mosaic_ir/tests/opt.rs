@@ -996,6 +996,73 @@ fn what_follows_from_a_constant_property_is_constant_too() {
     assert!(text.contains("\"0\""), "{text}");
 }
 
+/// A component `Table` that shows "many" where its rows are more than 200. It gets those of `Page`, a state that begins with three, in the
+/// order that `List.sorted` gives. `change` says what `Page` does with them, with `rows`, `List.push` and the type of the list.
+fn with_rows(change: impl FnOnce(&mut Builder, CellId, FuncId, TyId) -> Option<Stmt>) -> String {
+    let mut b = Builder::new();
+    let list = b.list(T::INT);
+    let count = b.intrinsic("list.count", &[("self", list)], T::INT);
+    let sorted = b.intrinsic("List.sorted", &[("self", list)], list);
+    let push = b.intrinsic("list.push", &[("self", list), ("item", T::INT)], T::VOID);
+    b.program.funcs[push].inout_self = true;
+    let table = b.component("Table");
+    b.program.comps[table].exported = false;
+    let rows = b.prop(table, "rows", list, None);
+    let many = b.block(table, ROOT);
+    let text = |e: Expr| View::Node(Box::new(text_node(Code::constant(e))));
+    b.view(table, many, text(string("many")));
+    let of = make(
+        ExprKind::Call(count, vec![], vec![cell(rows, list)]),
+        T::INT,
+    );
+    let is_long = View::If {
+        cond: Code::constant(binary(BinaryOp::Gt, of.clone(), int(200))),
+        then: many,
+        or_else: None,
+        span: Span::default(),
+    };
+    let shown = text(convert(Conversion::ToString, of, T::STR));
+    let root = column(vec![is_long, shown]);
+    b.view(table, ROOT, View::Node(Box::new(root)));
+
+    let page = b.component("Page");
+    let three = make(ExprKind::List(vec![int(1), int(2), int(3)]), list);
+    let own = b.state(page, "rows", three);
+    if let Some(change) = change(&mut b, own, push, list) {
+        let press = b.method(page, ROOT, "press", &[], T::VOID, |_| steps(vec![change]));
+        b.program.funcs[press].is_async = true;
+        b.program.comps[page].mounts.push(press);
+    }
+    let given = ExprKind::Call(sorted, vec![], vec![cell(own, list)]);
+    let usage = instance(table, vec![(rows, make(given, list))]);
+    b.view(page, ROOT, View::Comp(Box::new(usage)));
+    print::program(&run(b.finish(), &release()))
+}
+
+/// What a table has for many rows goes where the program says that there are few, and stays as soon as something could be put into the list.
+#[test]
+fn a_list_that_never_gets_long_has_no_part_for_many() {
+    let few = |list| make(ExprKind::List(vec![int(4), int(5)]), list);
+    let text = with_rows(|_, rows, _, list| Some(assign_cell(rows, few(list))));
+    assert!(!text.contains("many"), "{text}");
+    let text = with_rows(|_, rows, push, list| {
+        let rows = Place {
+            root: PlaceRoot::Cell(rows),
+            path: vec![],
+            ty: list,
+        };
+        let add = ExprKind::CallMut(push, vec![], Box::new(rows), vec![int(4)]);
+        Some(discard(make(add, T::VOID)))
+    });
+    assert!(text.contains("many"), "{text}");
+    let text = with_rows(|b, rows, _, list| {
+        let load = b.intrinsic("load", &[], list);
+        let loaded = make(ExprKind::Call(load, vec![], vec![]), list);
+        Some(assign_cell(rows, loaded))
+    });
+    assert!(text.contains("many"), "{text}");
+}
+
 #[test]
 fn views_with_constant_conditions() {
     let mut b = Builder::new();

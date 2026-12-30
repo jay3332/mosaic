@@ -18,6 +18,7 @@
 mod cells;
 mod cleanup;
 mod constants;
+mod counts;
 mod eval;
 pub mod evaluate;
 mod events;
@@ -45,6 +46,7 @@ use crate::{
     visit::{VisitorMut, write},
 };
 use constants::Constants;
+use counts::Counts;
 use facts::Facts;
 use fields::Fields;
 use simplify::Body;
@@ -144,6 +146,7 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
                 left: &left,
                 facts: Facts::new(&program),
                 fields: Fields::of(&program),
+                counts: Counts::of(&program, &constants.globals),
             };
             this.simplify(&mut program);
             views::simplify(&mut program, &this.facts);
@@ -287,6 +290,7 @@ struct Cx<'a> {
     /// Values of cells of the component that never change, by [`crate::CellId`].
     cells: &'a [Option<Value>],
     fields: &'a Fields,
+    counts: &'a Counts,
     budget: Budget,
     steps: u64,
     left: &'a Cell<u64>,
@@ -321,6 +325,7 @@ struct Round<'a> {
     left: &'a Cell<u64>,
     facts: Facts,
     fields: Fields,
+    counts: Counts,
 }
 
 impl Round<'_> {
@@ -372,6 +377,7 @@ impl Round<'_> {
             tokens: &self.constants.tokens,
             cells,
             fields: &self.fields,
+            counts: &self.counts,
             budget: Budget::new(self.options.favor),
             steps: self.options.steps,
             left: self.left,
