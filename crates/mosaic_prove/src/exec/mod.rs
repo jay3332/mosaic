@@ -50,7 +50,7 @@ pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
 use crate::boxes::{Geometry, NodeId};
-use crate::math::{is_false, is_larger_than};
+use crate::math::{MOST_FACTS, is_false, is_larger_than};
 use crate::scene::Scene;
 use crate::scope::Scope;
 use crate::spec::{Judging, MoreFacts};
@@ -774,7 +774,7 @@ impl<'p> Machine<'p> {
         self.facts = facts;
         let cost = STEPS_OF_A_FACT * (1 + facts as u64 / MANY_FACTS);
         self.steps += 1 + cost * new as u64;
-        if facts >= self.g.cx.most_facts {
+        if facts >= MOST_FACTS {
             // Whoever counts from the start again must not go on either.
             self.steps = self.steps.max(self.limits.steps);
         }

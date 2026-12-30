@@ -16,7 +16,7 @@ use crate::boxes::{Geometry, NodeId};
 use crate::exec::{
     Issue, IssueKind, Leaves, Limits, Machine, WorkedOut, all_languages, text_sizes,
 };
-use crate::math::{Cx, MOST_FACTS};
+use crate::math::Cx;
 use crate::replay::{Example, Replay};
 use crate::scene::Names;
 use crate::scope::Scope;
@@ -58,11 +58,10 @@ const FIRST_ROUND: u64 = 300_000;
 /// All parts of a statement together that need more facts may take as many steps as this many that are too hard.
 const HARD_PARTS: u64 = 4;
 
-/// The most facts about a component at a single size of text, see [`Cx::most_facts`]. To make a large component once more takes longer than the
-/// questions about it, and doesn't help. With all sizes together, `RadioGroup` has 370 facts, `TimeField` 1,906 and `FromAndTo` 3,306, and each
-/// of these is proved for single sizes in one or two seconds. `MenuBar` has 10,664, `Calendar` 36,097 and `Table` 41,449. They stay unknown, and
-/// the last two took 3 and 6 seconds to be made once more.
-const MOST_FACTS_OF_A_SIZE: usize = 8_000;
+/// A component with more facts than this for all sizes of text isn't made again for each of them, since that takes longer than its questions and
+/// didn't help any. Of those that are proved for single sizes, in one to three seconds, `RadioGroup` has 370 facts, `TimeField` 1,906 and
+/// `FromAndTo` 3,306. `MenuBar` has 10,664, `Calendar` 36,097 and `Table` 41,449: they stay unknown, and took two to four seconds longer.
+const MOST_FACTS_APART: usize = 8_000;
 
 /// How often a component is made again because its conditions say more about what it gets: first how many items a list has, and then which.
 const MOST_ROUNDS: u32 = 2;
@@ -100,8 +99,6 @@ pub struct Prover<'p> {
     pub(crate) assumed: Assumed,
     /// Whoever asks only wants to know whether something is proved, so no run to a later state is looked for in which it is wrong.
     pub(crate) only_proofs: bool,
-    /// See [`Cx::most_facts`].
-    most_facts: usize,
     /// The languages that answers are about, by their places in the program.
     languages: Range<usize>,
     /// The sizes of text that they are about, steps of [`mosaic_abi::TEXT_SIZES`].
@@ -202,6 +199,11 @@ impl Group<'_> {
         let mut cases = self.cases.iter().flatten();
         cases.any(|case| case.machine.environment.grows.get())
     }
+
+    fn is_large(&self) -> bool {
+        let mut cases = self.cases.iter().flatten();
+        cases.any(|case| case.machine.g.cx.solver.facts().len() > MOST_FACTS_APART)
+    }
 }
 
 /// Whether some input meets the conditions of a `spec`.
@@ -245,7 +247,6 @@ impl<'p> Prover<'p> {
             worked_out: Rc::default(),
             assumed: Assumed::default(),
             only_proofs: false,
-            most_facts: MOST_FACTS,
             languages: all_languages(program),
             sizes: text_sizes(program),
         }
@@ -260,7 +261,6 @@ impl<'p> Prover<'p> {
             worked_out: self.worked_out.clone(),
             assumed,
             only_proofs: self.only_proofs,
-            most_facts: self.most_facts,
             languages: self.languages.clone(),
             sizes: self.sizes.clone(),
         }
@@ -278,7 +278,7 @@ impl<'p> Prover<'p> {
 
     /// A machine that knows nothing yet but what themes are made of.
     fn machine(&self) -> Machine<'p> {
-        let mut machine = Machine::new(self.program, Geometry::new(Cx::within(self.most_facts)));
+        let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
         machine.worked_out = self.worked_out.clone();
         machine.environment.text_sizes = self.sizes.clone();
         machine
@@ -557,6 +557,7 @@ impl<'p> Prover<'p> {
             || self.assumed.usual_texts
             || is_about_states(self.program, &statement.expr)
             || !shared.groups.iter().any(Group::grows)
+            || shared.groups.iter().any(Group::is_large)
         {
             return together;
         }
@@ -578,7 +579,6 @@ impl<'p> Prover<'p> {
         for size in self.sizes.clone().rev() {
             let prover = Self {
                 sizes: size..size + 1,
-                most_facts: MOST_FACTS_OF_A_SIZE,
                 ..self.assuming(self.assumed)
             };
             let mut alone = Shared::new(shared.statements.iter().copied());
