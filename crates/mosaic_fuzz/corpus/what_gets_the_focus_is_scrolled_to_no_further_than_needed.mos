@@ -1,0 +1,26 @@
+component App {
+  Column {
+    Button(on click => print("b")) { "before" }
+    Scroll(id: "s", height: 180px) {
+      Column {
+        for n in 1..30 { Button(on click => print("$n"), id: "b$n") { "name $n" } }
+      }
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  let now = () => { for n in [1, 9, 12] { print("$n ${view.by_id("b$n").bounds.y}") } }
+  view.find(.button, "name 9").focus()
+  now()
+  view.find(.button, "name 12").focus()
+  now()
+  view.find(.button, "name 1").focus()
+  now()
+  for _ in 0..<7 { view.press(.tab) }
+  now()
+}
+
+// prints "1 -108px\n9 180px\n12 288px\n1 -216px\n9 72px\n12 180px\n1 36px\n9 324px\n12 432px\n1 -72px\n9 216px\n12 324px"
+// ends

@@ -1,7 +1,7 @@
 // Gamepads, as `pad_port` in std/core/gamepad.mos asks for them. What happens to one is the library's `PadNews`, whose `what` is a case of `PadChange`:
 // 0 came, 1 gone, 2 down, 3 up, 4 unsupported, 5 refused. Buttons are the numbers of the browsers' standard layout, and 17 to 20 are the left stick when it points
 // up, down, left or right.
-import { stopsIn } from './focus.js';
+import { focusNear, stopsIn } from './focus.js';
 import { frontLayers } from './layer.js';
 import { scrollFor } from './scroll.js';
 import { wait } from './task.js';
@@ -120,7 +120,7 @@ export const pressForPad = (key, repeated, roots) => {
   if (does || key === 4 || key === 5) return does;
   const stops = stopsIn(roots), i = stops.indexOf(el);
   const next = key === 6 ? stops[(i + 1) % stops.length] : key === 7 ? stops.at(Math.max(i, 0) - 1) : el === document.body ? stops[0] : nearestOnSide(stops.filter(stop => stop !== el), el, key);
-  if (next) return next.focus({ focusVisible: true }), true;
+  if (next) return focusNear(next, { focusVisible: true }), true;
   const [scroll, step] = scrollFor(name) || [];
   scroll?.scrollBy(step);
   return !!scroll;

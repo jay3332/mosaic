@@ -4,7 +4,7 @@ import { now, turn, undo } from './tree.js';
 import { spot, choose } from './block.js';
 import { waits } from './task.js';
 import { nearest, isHere, isMirrored, noteMouse, on, press } from './event.js';
-import { setFocused, stopsIn } from './focus.js';
+import { focusNear, setFocused, stopsIn } from './focus.js';
 import { caretBox } from './field.js';
 import { play } from './motion.js';
 import { sizeOf } from './scroll.js';
@@ -163,7 +163,7 @@ export const keepInside = e => {
 export const tabAround = back => {
   const front = frontLayers(), list = stopsIn(front), from = document.activeElement, i = list.indexOf(from), to = back ? list.at(i < 0 ? -1 : i - 1) : list[(i + 1) % list.length];
   if (!front[0] || i >= 0 && front.find(el => el.contains(from)).contains(to) && from.compareDocumentPosition(to) & (back ? 2 : 4)) return false;
-  to?.focus();
+  if (to) focusNear(to);
   return true;
 };
 /** The layer in front that takes keys. A tooltip doesn't. */

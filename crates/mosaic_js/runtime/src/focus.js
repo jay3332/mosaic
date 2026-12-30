@@ -63,6 +63,11 @@ export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ?
 /** Where Tab stops in some elements, which may be inside of each other: those with a `tab_index` above 0 come first. */
 export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }))
   .sort((a, b) => (a.tabIndex || 1 / 0) - (b.tabIndex || 1 / 0) || 0);
+/** Gives it the focus, and scrolls as little as needed to see it. By itself, Chromium puts what can't be seen in the middle. */
+export const focusNear = (el, options) => {
+  el.focus({ ...options, preventScroll: true });
+  if (document.activeElement === el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+};
 /**
  * To an element, or the first one in it that takes it: in a focus group in there, the one that Tab goes to. What a layer in it shows is in front of it, and not in it.
  * Asking whether one can be seen would lay out the page once more.
@@ -75,7 +80,7 @@ export const giveFocus = el => {
   const group = list[0] && groupOf(list[0]);                                                                        //?GROUP
   if (group && el.contains(group)) list.unshift(...stopOf(group));                                                  //?GROUP
   return list.some(el => {
-    el.focus();
+    focusNear(el);
     return document.activeElement === el && (focusing._asked = el);
   });
 };
@@ -109,8 +114,7 @@ export const focusBack = o => {
     if (focusing._nodes[0] && !isInside(focusing._nodes[0])) return true;
     const el = focusing._past.findLast(el => !el || isHere(el) && !isInside(el) && focusables([el])[0] === el);
     if (el === null) return loseFocus();
-    el?.focus();
-    if (el) focusing._asked = el;
+    if (el) focusNear(el), focusing._asked = el;
     return !!el;
   };
 };
