@@ -338,7 +338,9 @@ impl Stage {
                     break;
                 }
                 // The first line says what is wrong, and the others what is on the screen.
-                let mut lines = trap.message().lines();
+                let secrets = self.session.secrets();
+                let message = secrets.hide(trap.message());
+                let mut lines = message.lines();
                 let why = lines.next().unwrap_or_default();
                 let is_one_of_several = why.contains(" views where one ");
                 let failure =

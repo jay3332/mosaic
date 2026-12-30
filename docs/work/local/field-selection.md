@@ -1,8 +1,8 @@
 # The selection of a TextInput
 
 Status: working
-Updated: 2026-12-30 03:35 UTC
-Paths: `crates/mosaic_scene/src/{edit,layer.rs,access,input}`, `crates/mosaic_abi`, `crates/mosaic_check/src/body/view`, `crates/mosaic_js/runtime/src/{field,layer}.js`, `crates/mosaic_rt/src`, `std/ui/{views,fields}.mos`
+Updated: 2026-12-30 03:43 UTC
+Paths: `crates/mosaic_interp/src/runtime/secrets`, `crates/mosaic_tools/src/why`, `crates/mosaic_scene/src/{edit,layer.rs,access,input}`, `crates/mosaic_abi`, `crates/mosaic_check/src/body/view`, `crates/mosaic_js/runtime/src/{field,layer}.js`, `crates/mosaic_rt/src`, `std/ui/{views,fields}.mos`
 
 Step 6 of `docs/design/typing.md`: `selection` and `on selection_change` for `TextInput`, `TextField`, `TextArea` and `SearchField`, `enter_submits` as an argument of `TextInput`, `Layer(anchor: .caret)`, undo, redo and copy that go on, and the option that a field is on for assistive technology.
 
@@ -51,13 +51,28 @@ Not yet. It is in `local/all-together` now, whose build is also the one for this
 
 Read again after that merge: what is typed into a password field with a `selection` came to tools as it was, because such a field tells its text in another way than the one that hides it (`EventData::Edited`). It is hidden now, and so is where its caret is. `shown/tests/live/secrets.rs` has a test.
 
+*What decides whether a state is hidden.* A text: what it says. Whatever was in a password field is taken out of every answer, wherever it stands. A selection: where it is, because numbers can't be found like that. A cell is `•••` if the program hands it to the `selection` of a field for passwords, followed through properties, computed values, parts of structs and services (`runtime/secrets/bound.rs`). If a property decides whether a field is one (`input: input`), its value in that instance counts. A `TextRange` in an event is hidden if the component has such a field in it.
+
+*Ways out of the interpreter*, read one by one:
+
+| Way | Text | Selection |
+| --- | --- | --- |
+| `try`, `state`, `log`, `mosaic live`, MCP | was hidden, except for `Edited` | hidden now |
+| `why --after` | was hidden | hidden now, also in the `TextInput` itself. `mosaic why '#input' selection` knew no such property, now it does |
+| `why --updates`, `profile` | states were hidden, **the message of a stop wasn't**: `not done: no user has hunter2`, with fields of any kind. Hidden now | hidden now |
+| `tree`, `render` and `why` with `--after` that can't be done | **the hint with what is on the screen wasn't**. Hidden now | not in it |
+| Recordings (`Session::recording`) | have what was typed, because they play it again. No command writes one | the same |
+| `explore` | types nothing that a person typed, and only an example and tests use it | the same |
+| `mosaic test` | a failed test tells the texts of its own source | the same |
+
+The two in bold were seen with a command from before this part. The tests for all of this are `a_selection_in_a_password` and `a_stop_that_tells_a_password` in `stage/trying/tests/secrets.rs`. Neither they nor the change has been compiled yet.
+
 ## Questions
 
 - Rule 6 of the design has a field that gets the focus from code put its caret at the end. Chapter 12 already said: where it was last, and at the end if it never had one. I kept chapter 12. With a `selection`, that counts.
 - Enter with Control submits a `TextInput` with `multiline` on Apple systems too, as `TextArea` did it. Before, only Command did for the bare `TextInput`.
 - `Found.selection`, `Found.composed`, and `cancel`, `paste`, `copy`, `cut` and `correct` on `TestView` of section 14 aren't built. `finish("")` is `cancel`.
 - Programs with fields and commands grow on pages for rule 7, and those with fields and a list with `selected` for `aria-activedescendant`, also without a `selection`.
-- A program that keeps the `selection` of a password in a state still shows tools how long it is. Should such a state be hidden too?
 
 *Limits on pages.* While something is composed, the caret of the input method within it isn't known. A caret that the program moves far away isn't scrolled into sight by every browser. A test on pages can't undo, and Shift with arrows selects nothing there: use `view.select`.
 
