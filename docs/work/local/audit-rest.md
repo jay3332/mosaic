@@ -1,7 +1,7 @@
 # What `mosaic audit` answers by itself
 
 Status: working
-Updated: 2026-12-30 20:33 UTC
+Updated: 2026-12-30 22:38 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_tools/src/stage, crates/mosaic_interp/src/runtime, crates/mosaic_interp/src/tools/session.rs, crates/mosaic_scene/src/dump/contrast.rs, crates/mosaic_text/src, crates/mosaic_js/src/code/view, crates/mosaic_cli/tests/examples, .github/workflows/pages.yml
 
 ## Contrast in `site/previews`
@@ -98,12 +98,18 @@ axe-core 4.14.1 over the pages of the 38 examples that have one, in light and da
 | `target-size` | `glow`, three lines of 16 px | The example is repaired, they are 24 px high in a window. The audit never saw them, because no test ends where they are |
 | `page-has-heading-one`, `region`, `landmark-one-main`, `heading-order`, `aria-allowed-role` | 23 examples | Advice, and no criterion of WCAG |
 
+## More contrast and forced colors
+
+- The rules for forced colors are only in the style sheets of pages, and the audit looks at the interpreter. So it never measures these colors.
+- It never looks at a program with `look.high_contrast` either. In copies of 40 examples whose themes switch it on, it found nothing more but five focus rings in `drawing_board`, and those were false alarms: the ring lies on the thin edge of the box around it, half of its thickness beside that edge, and can be seen well. It takes the best of the thickness now. The test for that hasn't run yet.
+- So there is no look with more contrast for each state. What is missed without it: a fixed color on one that changes, such as white on `color.accent` in dark, which has 1.86:1 then.
+
 ## Checks
 
-- `mosaic audit` over the 42 programs with a build of `70781d00f`. After that, only the check of labels has changed: it took what was chosen in a field for its name, in `board`, `calendar` and the previews.
+- `mosaic audit` over the 42 programs with the build of run 52844482751. Against `70781d00f` there are no new findings, and the ten false or repaired ones about labels and the small mark in `piano_roll` are gone. Six of them again with the small prelude (run 52850836138): the same findings, two of them a few lines further down because of the imports.
 - The five examples that weren't among the 42: `receipts` had a finding, a text in `danger` with 3.5:1 in dark. It is in `text_danger` now, and the audit finds nothing any more.
 - `mosaic check`, `fmt --check` and `test` for the examples that have changed.
 - The test with axe: 38 of 38 pages are fine in run 52829145963, for `bc59c236e`. The run itself is red for the reason below. The test with two pairs instead of four hasn't run yet.
-- Not yet: `Try` and Clippy for the crates, so no new test in Rust has run, and nobody has compared the changed pages with the interpreter. The last change to the check of labels is in no build yet.
+- Tests in Rust: runs 52845448151 (`mosaic_js`) and 52848409350 (`mosaic_tools`, `mosaic_cli`) each had one failure of this work, both mistakes in the test itself. They are repaired in `local/batch-1` and `local/batch-2`, and haven't run since. The three axe repairs after run 52829145963 haven't been seen by axe.
 
 The three runs of Site here were red because of two tests of the site itself, whose repairs have come with `all-next`.
