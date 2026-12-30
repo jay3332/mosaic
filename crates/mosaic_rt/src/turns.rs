@@ -660,6 +660,11 @@ pub(crate) fn arrivals() {
                 items.extend(text);
                 input(window, Input::Drop { position, items });
             }
+            #[cfg(feature = "desktop")]
+            Arrival::Paste(window, files) => {
+                let items = files.iter().map(ops::dropped_file).collect();
+                input(window, Input::PasteItems(items));
+            }
         }
     }
 }

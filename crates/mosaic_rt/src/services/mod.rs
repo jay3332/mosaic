@@ -66,6 +66,12 @@ pub(crate) enum Wish {
         text: String,
     },
     Paste(Ticket),
+    /// A PNG file.
+    CopyPicture {
+        ticket: Ticket,
+        data: Vec<u8>,
+    },
+    PastePicture(Ticket),
     /// The user chooses files with one of these endings.
     Choose {
         ticket: Ticket,
@@ -133,10 +139,12 @@ pub(crate) fn shared_text(text: &str, url: &str) -> String {
 pub(crate) fn refuse(wish: &Wish) {
     match wish {
         Wish::Paste(ticket) => finish(*ticket, Answer::Text(None)),
+        Wish::PastePicture(ticket) => finish(*ticket, Answer::Picture(None)),
         Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
             finish(*ticket, Answer::Files(Vec::new()));
         }
         Wish::Copy { ticket, .. }
+        | Wish::CopyPicture { ticket, .. }
         | Wish::SaveAs { ticket, .. }
         | Wish::AskToNotify(ticket)
         | Wish::FullScreen { ticket, .. }
@@ -254,6 +262,39 @@ pub unsafe extern "C" fn mos_clipboard_write_text(op: *mut Op, text: TextRef) {
     // SAFETY: the caller promises it.
     let text = unsafe { borrow(text) }.to_owned();
     wish_for(op, |ticket| Wish::Copy { ticket, text });
+}
+
+/// `clipboard.read_picture`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_clipboard_read_picture(op: *mut Op) {
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_paste();
+    wish_for(op, Wish::PastePicture);
+}
+
+/// `clipboard.write_picture`
+///
+/// # Safety
+/// `data` is a list of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_clipboard_write_picture(op: *mut Op, data: *const List<u8>) {
+    // SAFETY: the caller promises it.
+    let data = unsafe { List::items(data) };
+    // Other programs would only find out that it is no PNG when they paste it.
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return crate::ops::answer_later(op, Answer::Done(false));
+    }
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_paste();
+    let data = data.to_vec();
+    wish_for(op, |ticket| Wish::CopyPicture { ticket, data });
+}
+
+/// A view with a handler for `paste` is there: files and pictures are pasted from now on, too.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_takes_paste() {
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_paste();
 }
 
 /// The place of the window that a node is in, or of the first one that is open.

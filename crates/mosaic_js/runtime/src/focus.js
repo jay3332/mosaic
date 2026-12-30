@@ -3,6 +3,7 @@ import { now, top, turn } from './tree.js';
 import { setContext } from './env.js';
 import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyData, keyNumber, isMirrored, noteKey } from './event.js';
 import { carryKey, pickByKey } from './carry.js';
+import { droppedItems } from './files.js';
 import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from './layer.js';
 
 /**
@@ -161,6 +162,26 @@ export const keyPlace = () => {
   at = frontLayer() || at;                                                                                            //?LAYER
   while (at && at.nodeType !== 1) at = at.nextSibling;
   return at;
+};
+/**
+ * `paste`: files, or else a text, or else a picture, which browsers give as a file with this name. The cases of the std's `DropItem`: 0 text, 1 file, 2 picture.
+ * A field takes a text itself, and the views around it don't hear of it.
+ */
+export const onPaste = e => {
+  const at = keyPlace(), n = reached(at).find(n => n._paste && isHere(n)), data = e.clipboardData;
+  if (!n) return;
+  const files = [...data?.files || []], [file] = files, text = data?.getData('text/plain');
+  let kind = files.length > 1 || file && (file.name !== 'image.png' || file.type !== 'image/png') ? 1 : text ? 0 : file && 2;
+  if (e._items) kind = [1, 0, 2].find(kind => e._items.some(item => item._tag === kind));                             //?WINDOWS
+  if (kind == null || !kind && at.matches('input,textarea')) return;
+  e.preventDefault();
+  const give = all => {
+    const items = all.filter(item => item._tag === kind && item._0 !== '');
+    if (items.length && isHere(n)) turn(n._paste, items);
+  };
+  if (e._items) return give(e._items);                                                                                //?WINDOWS
+  if (!kind) return give([{ _tag: 0, _0: text }]);
+  (kind === 1 ? droppedItems(data) : file.arrayBuffer().then(data => [{ _tag: 2, _0: new Uint8Array(data) }])).then(give, () => {});
 };
 /** At the end of a turn, and when the focus moves: a view that keys don't get to any longer lets go of those that it has used. */
 export const checkKeys = () => {

@@ -139,6 +139,12 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
+            name: "pasting",
+            word: "`on paste`",
+            functions: &["onPaste"],
+            ..NO_USE
+        },
+        Use {
             name: "hovering",
             word: "`hover`",
             functions: &["onPointerOver", "onPointerOut"],

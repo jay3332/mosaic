@@ -538,6 +538,8 @@ TextField(
 9. Where the system has a second clipboard for what is selected (X11, Wayland), a view with `selection` fills it like a `TextInput`, and a view with `copy` when a press in it ends. The middle button pastes it.
 10. Text that is dropped arrives as `text` only in a view with `selection`. Everywhere else `on drop` is needed, because only the program knows what lies under the pointer.
 
+`on paste(items)` is there already, without a condition, and a picture arrives as `.picture(data)`: [pictures first](asks-the-system.md#pictures-first).
+
 `clipboard.read_text()` stays for a button "Paste". Browsers ask the person then. With `on paste` they don't.
 
 **Why.** Browsers and Flutter have events `copy` and `cut` into which a program puts its data. Our events have no result ([additions 6](additions.md#6-events-that-are-passed-on)). A value also tells a menu whether there is something to copy.

@@ -794,6 +794,16 @@ export const nextFromPlace = list => {
   const found = list.slice(first).findIndex(isAfter);
   return found < 0 ? list.length : first + found;
 };
+/** `view.paste(items)`: Ctrl+V while they are on the clipboard. A text that no handler has used goes into the field that has the focus. */
+export const pasteItems = (view, items) => {
+  using(view);
+  rest();
+  const el = document.activeElement || document.body, e = new Event('paste', { bubbles: true, cancelable: true, composed: true });
+  e._items = items;
+  const text = items.some(item => item._tag === 1) ? '' : items.filter(item => !item._tag).map(item => item._0).join('');
+  if (el.dispatchEvent(e) && text && isField(el)) afterKey(el, 0, text, {});
+  rest();
+};
 export const pressKey = (view, key, held) => {
   using(view);
   strike(key, key === 3 ? ' ' : '', held);
@@ -894,7 +904,7 @@ export const openAddress = (view, address, schemes, go) => {
   return true;
 };
 /** `view.open_files(paths)`: the system opens files with the program. */
-export const openFiles = (view, paths, go) => {
+export const openPaths = (view, paths, go) => {
   using(view);
   rest();
   if (go) turn(go, view._root, paths);

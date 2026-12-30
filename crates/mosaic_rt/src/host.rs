@@ -133,7 +133,7 @@ impl Host for Program {
                     carry::put_down(self.window as u16, node, carried);
                     false
                 }
-                EventData::Drop(items) => {
+                EventData::Drop(items) if event == EventId::Drop => {
                     carry::take_from_outside(node, items);
                     // A gesture can hear of it too.
                     offer(node, event, data)

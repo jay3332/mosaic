@@ -2,7 +2,7 @@
 
 use super::{Call, Taker};
 use crate::ops::HttpProblem;
-use crate::services::android::{begin, close, next, send as ask};
+use crate::services::android::{begin, close, next, send as ask, sent};
 
 /// Closed at the end.
 struct Open(i32);
@@ -28,7 +28,10 @@ pub(super) fn send(call: &Call, taker: &mut dyn Taker) -> Result<(), HttpProblem
     if taker.is_over() {
         return Ok(());
     }
+    taker.on_count(std::sync::Arc::new(move || sent(number)));
     let reply = ask(call, number)?;
+    // Afterwards, the number means nothing.
+    taker.sent(sent(number));
     taker.head(reply);
     loop {
         let part = next(number)?;

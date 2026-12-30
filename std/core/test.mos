@@ -44,6 +44,17 @@ export extend<E> TestView<E> {
   /// Presses the key that types this, with modifiers: `view.press_text("t", Modifiers(alt: true))`. With Alt, Control or Meta, it types nothing. With
   /// Shift, a letter is a capital one.
   intrinsic func press_text(text: string, modifiers: Modifiers = Modifiers())
+  /// Pastes this, as Ctrl+V or Command+V does while it is on the clipboard: text goes into the field that has the focus, and everything else to
+  /// `on paste`. No `on key` hears of it.
+  ///
+  /// ```mosaic
+  /// test "a screenshot is attached" {
+  ///   let view = render Chat()
+  ///   view.paste([.picture(await Pixels(1, data: [255, 0, 0, 255]).png().value ?? [])])
+  ///   expect view.has(.image, "Attached picture")
+  /// }
+  /// ```
+  intrinsic func paste(items: List<DropItem>)
   /// Types text into whatever has the focus.
   intrinsic func type(text: string)
   /// Selects in the field with the focus, from one place to another, where the caret is then. Both are counted as in `TextRange`, so `view.select(3, 3)`
@@ -298,19 +309,35 @@ export service TestStorage for storage {
   }
 }
 
-/// A `clipboard` of its own, which may refuse to take a text, as a browser does when nobody has pressed anything.
+/// A `clipboard` of its own, which may refuse to take something, as a browser does when nobody has pressed anything. What `view.paste` pastes isn't
+/// taken from here.
 export service TestClipboard for clipboard {
   /// Whether the program may put something on it.
   property allowed: bool = true
-  /// What is on it.
+  /// The text on it.
   state text: string = ""
+  /// The picture on it: the bytes of a PNG file.
+  state picture: Bytes? = none
 
   async func read_text() -> string? = if text == "" { none } else { text }
   async func write_text(text: string) -> bool {
-    if allowed { self.text = text }
+    if allowed {
+      self.text = text
+      picture = none
+    }
     return allowed
   }
+  async func read_picture() -> Bytes? = picture
+  async func write_picture(data: Bytes) -> bool {
+    if !allowed || !is_png(data) { return false }
+    picture = data
+    text = ""
+    return true
+  }
 }
+
+/// Whether a file begins like a PNG file.
+func is_png(data: Bytes) -> bool = data.slice(0, 8) == [137, 80, 78, 71, 13, 10, 26, 10]
 
 /// What a [TestFiles] has under a path.
 struct Kept {

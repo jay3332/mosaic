@@ -188,7 +188,7 @@ impl<'p> Gen<'p> {
         };
         let mut result = self.call(runtime, args, nowhere());
         if func.is_async && self.options.entry == crate::Entry::Tests {
-            result = self.call("counted", vec![result], nowhere());
+            result = self.call("countSteps", vec![result], nowhere());
         }
         js::Func::giving(params, result)
     }

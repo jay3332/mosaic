@@ -270,6 +270,14 @@ export intrinsic component View {
   /// between its items, and `before` is the item behind that place, or `none` at the end. A view can have several, each
   /// with a condition: `on drop(task: Task) if !is_full => …`. While something would go to it, `when targeted` holds.
   event drop(item: Equatable, before: Equatable?)
+  /// The person pastes with the keyboard while it or something inside has the focus, or while nothing has it and this is the outermost view. The
+  /// innermost view with a handler gets it: files that were copied, or else a picture if there is no text with it. Text goes into the field that has
+  /// the focus, and only comes here if there is none. `clipboard.read_picture()` gives a picture that has text with it.
+  ///
+  /// ```mosaic
+  /// Column(on paste(items) => for item in items { if let .picture(data) = item { pictures.push(image.bytes(data)) } }) { … }
+  /// ```
+  event paste(items: List<DropItem>)
   /// A screen reader asks for the next value, or it has the focus and Up or Right went down without an `on key` using
   /// it.
   event increment()

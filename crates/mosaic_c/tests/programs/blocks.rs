@@ -116,8 +116,7 @@ fn blocks_of_the_library() {
     let of_interpreter = root().join("crates/mosaic_interp/tests/library");
     cases.extend(Case::all(&of_interpreter));
     // Native programs know no `in_background`, and say so.
-    // `stops` is about values that stop a native program although nobody reads them: see `blocks_of_the_model`.
-    let later = ["background", "stops"];
+    let later = ["background"];
     cases.retain(|case| !later.contains(&case.name.as_str()));
     // It uses the file beside it by the name that a test of the interpreter gives that file.
     let user = cases.iter_mut().find(|case| case.name == "private_user");

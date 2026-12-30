@@ -4,7 +4,10 @@ use mosaic_abi::EventId;
 
 use super::command::is_typed;
 use crate::node::Flags;
-use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, NodeId, PointerKind, Scene, edit};
+use crate::{
+    Ask, Button, DropItem, EventData, Host, Key, Modifiers, NamedKey, NodeId, PointerKind, Scene,
+    edit,
+};
 
 /// A key that is down.
 pub(super) struct Held {
@@ -82,6 +85,10 @@ impl Scene {
         if edit::key(self, text_input, key, host) {
             return true;
         }
+        if text_input.is_none() && edit::pastes(key, self.system) && self.hears_paste() {
+            self.asks.push(Ask::Paste { items: true });
+            return true;
+        }
         if text_input.is_some() && is_typed(key, self.system) {
             return false;
         }
@@ -123,6 +130,49 @@ impl Scene {
             }
         }
         false
+    }
+
+    /// The view that gets what is pasted: the first one with a handler, from the focus outward.
+    fn paste_target(&self) -> Option<u32> {
+        let from = self.key_start();
+        if self.is_off(from) {
+            return None;
+        }
+        self.chain(from)
+            .find(|&ix| self.nodes[ix].listens(EventId::Paste))
+    }
+
+    /// Whether something wants what is pasted besides a text field.
+    pub(crate) fn hears_paste(&self) -> bool {
+        self.paste_target().is_some()
+    }
+
+    /// Files first, then text, then pictures. The views around a field don't hear of a text that goes into it, which may be a password.
+    pub(super) fn paste(&mut self, mut items: Vec<DropItem>, host: &mut dyn Host) -> bool {
+        let is_file = |item: &DropItem| matches!(item, DropItem::File(_));
+        let is_text = |item: &DropItem| matches!(item, DropItem::Text(_));
+        if items.iter().any(is_file) {
+            items.retain(is_file);
+        } else if items.iter().any(is_text) {
+            items.retain(is_text);
+            if let Some(ix) = self.text_input() {
+                let texts = items.iter().filter_map(|item| match item {
+                    DropItem::Text(text) => Some(text.as_str()),
+                    _ => None,
+                });
+                let text: String = texts.collect();
+                edit::insert(self, ix, &text.as_str().into(), host);
+                return true;
+            }
+            // A window gives this when there was nothing.
+            items.retain(|item| !matches!(item, DropItem::Text(text) if text.is_empty()));
+        }
+        let Some(ix) = self.paste_target().filter(|_| !items.is_empty()) else {
+            return false;
+        };
+        let id = self.nodes.id(ix);
+        self.tell_with(id, EventId::Paste, &EventData::Drop(items), host);
+        true
     }
 
     // Keys that are held.

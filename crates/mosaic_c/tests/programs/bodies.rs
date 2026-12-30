@@ -44,6 +44,7 @@ fn answer(mut stream: TcpStream) -> std::io::Result<()> {
     reader.read_line(&mut first)?;
     let (mut types, mut length) = (Vec::new(), 0);
     let (mut secrets, mut host) = (Vec::new(), String::new());
+    let mut last_event = String::new();
     loop {
         let mut line = String::new();
         reader.read_line(&mut line)?;
@@ -55,6 +56,7 @@ fn answer(mut stream: TcpStream) -> std::io::Result<()> {
             "content-length" => length = value.parse().expect("a number"),
             "authorization" | "cookie" | "x-key" => secrets.push(name.to_ascii_lowercase()),
             "host" => host = value.to_owned(),
+            "last-event-id" => last_event = value.to_owned(),
             _ => {}
         }
     }
@@ -99,6 +101,23 @@ fn answer(mut stream: TcpStream) -> std::io::Result<()> {
             write!(stream, "{OPEN}\r\nx")?;
             // Until the other side closes it.
             _ = reader.read(&mut [0]);
+            return Ok(());
+        }
+        "/live" => {
+            // Goes on behind the event that the program has already.
+            let (length, event) = match &*last_event {
+                "" => ("", "retry: 100\nid: 日\ndata: a\n\n"),
+                "日" => ("Content-Length: 1000\r\n", "id: 2\ndata: b\n\n"),
+                _ => {
+                    return write!(
+                        stream,
+                        "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                    );
+                }
+            };
+            let type_ = "Content-Type: text/event-stream\r\n";
+            write!(stream, "{OPEN}{type_}{length}\r\n{event}")?;
+            std::thread::sleep(Duration::from_millis(30));
             return Ok(());
         }
         "/on" => {
@@ -195,6 +214,13 @@ fn answers_in_parts() {
     let source = include_str!("../../../mosaic_interp/tests/http/parts.mos");
     let expected = include_str!("../../../mosaic_interp/tests/http/parts.txt");
     same_as("parts.mos", source, expected);
+}
+
+#[test]
+fn streams_and_uploads() {
+    let source = include_str!("../../../mosaic_interp/tests/http/again.mos");
+    let expected = include_str!("../../../mosaic_interp/tests/http/again.txt");
+    same_as("again.mos", source, expected);
 }
 
 #[test]

@@ -431,6 +431,10 @@ impl Platform for AtPrompt {
         self.system.close_http(line);
     }
 
+    fn http_left(&mut self, line: i32) -> i32 {
+        self.system.http_left(line)
+    }
+
     fn stored(&mut self, key: &str) -> Option<Str> {
         self.system.stored(key)
     }

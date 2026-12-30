@@ -38,7 +38,7 @@ test "searches once after typing stops" {
 - `expect forall price in prices { price > 0 }`, `expect prices.all(price => price > 0)` and `.any(…)` name the item that breaks them, with its position. A loop with an `expect` in it doesn't.
 - A failing `expect` prints the whole tree with roles, names and places. `mosaic tree --test "its name"` and `mosaic render --test "its name"` show the end of any test, also of one that passes.
 - `import std.test.{TestSocket}`, `let server = TestSocket()`, `render Room() with { socket: server }`: then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000)` and `server.refuse(403)`. It needs no clock: after a break, it connects at `accept`.
-- `import std.test.{TestHttp}`, `let server = TestHttp()`, `render Answer() with { http: server }` for an answer in parts: `server.arrive("data: a\n\n")`, `server.finish()`, `server.drop()`, `server.requests`, and `server.is_open`, which is `false` after a cancel. For whole answers, a `FakeHttp` as below is shorter.
+- `import std.test.{TestHttp}`, `let server = TestHttp()`, `render Answer() with { http: server }` for an answer in parts: `server.arrive("data: a\n\n")`, `server.finish()`, `server.drop()`, `server.requests`, and `server.is_open`, which is `false` after a cancel. `server.refuse(503)` answers the next request with a status, and `server.take(400kb)` says how much of an upload has arrived. `http.subscribe` pauses before it asks again, so give it a `TestClock` and `advance` it by 2 s. For whole answers, a `FakeHttp` as below is shorter.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:
 
@@ -52,7 +52,7 @@ service FakeHttp for http {
 
 `.json(value)` is a body, too. In a fake, `request.text` is what the program has sent.
 
-Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])` is a disk with files, and somebody who chooses some. `TestNotifications(until: clock.until)` shows what `schedule` has planned when a `TestClock` comes to its time; `shown` and `scheduled` list the messages.
+Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)`, whose `text` and `picture` are what is on it, and `TestNotifications(allowed: false)`. `view.paste([.picture(data)])` pastes. `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])` is a disk with files, and somebody who chooses some. `TestNotifications(until: clock.until)` shows what `schedule` has planned when a `TestClock` comes to its time; `shown` and `scheduled` list the messages.
 
 ```mosaic
 component CopyLink {

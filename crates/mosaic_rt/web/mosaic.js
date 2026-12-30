@@ -24,7 +24,34 @@ const firstBytes = async (answer, most) => {
   for (const part of parts) all.set(part.subarray(0, most - at), at), (at += part.length);
   return all;
 };
+/** A browser sends each character of a header as one byte, and refuses others: with one for each byte of UTF-8, it sends UTF-8. */
+const inBytes = (text) => String.fromCharCode(...encoder.encode(text));
+/** Sends something as `fetch` does it, and says how much has left. Only this class knows it. It has no way not to follow an answer that leads elsewhere. */
+const sendCounting = (url, { method, headers, body, signal }, most, tell) => new Promise((resolve, reject) => {
+  const request = new XMLHttpRequest();
+  request.open(method, url);
+  request.responseType = "arraybuffer";
+  for (const [name, value] of headers) request.setRequestHeader(name, value);
+  request.upload.onprogress = ({ loaded }) => tell(loaded);
+  request.onprogress = ({ loaded }) => {
+    tell(0);
+    if (loaded < most) return;
+    reject(new Error("the answer is larger than the `max_size` of the request"));
+    request.abort();
+  };
+  request.onload = () => {
+    const lines = request.getAllResponseHeaders().split("\r\n").filter(Boolean);
+    resolve({
+      status: request.status, url: request.responseURL, body: new Blob([request.response]).stream(),
+      headers: lines.map((line) => [line.slice(0, line.indexOf(":")).toLowerCase(), line.slice(line.indexOf(":") + 1).trim()]),
+    });
+  };
+  request.onerror = () => reject(new TypeError("Failed to fetch"));
+  signal.onabort = () => { reject(signal.reason), request.abort(); };
+  request.send(body);
+});
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+const PNG = "image/png";
 const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric",
   card_number: "numeric", card_code: "numeric" };
 const FILLS = {
@@ -47,6 +74,8 @@ export async function start(canvas, source) {
   const cleanups = [];
   // Answers that come in parts, by their numbers.
   const answers = new Map();
+  // How many bytes have left of the bodies for which somebody wants to know it, by the same numbers.
+  const counts = new Map();
 
   // Texts and bytes from one side to the other.
   const bytes = (at, length) => new Uint8Array(wasm.memory.buffer, at, length);
@@ -193,6 +222,33 @@ export async function start(canvas, source) {
       const found = await navigator.clipboard?.readText().catch(() => null);
       wasm.mos_page_clipboard(request, ...give(found));
     },
+    // Browsers give the files of other programs only to an event, which comes after a key that the program hasn't used.
+    paste_items: async (request) => {
+      if (!navigator.clipboard?.read) return imports.paste(request);
+      const all = await navigator.clipboard.read().catch(() => []);
+      const words = all.find((item) => item.types.includes("text/plain")), shot = all.find((item) => item.types.includes(PNG));
+      if (shot && !words) return wasm.mos_page_picture(request, ...give(await (await shot.getType(PNG)).arrayBuffer()));
+      wasm.mos_page_clipboard(request, ...give(words ? await (await words.getType("text/plain")).text() : null));
+    },
+    copy_picture: async (request, at, length) => {
+      const picture = new Blob([new Uint8Array(wasm.memory.buffer, at, length)], { type: PNG });
+      let done = true;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ [PNG]: picture })]);
+      } catch (why) {
+        done = false;
+        console.warn(`clipboard.refused: the browser didn't take the picture. It does right after a press: ${why.message}`);
+      }
+      wasm.mos_page_done(request, done);
+    },
+    paste_picture: async (request) => {
+      let found = null;
+      try {
+        const shot = (await navigator.clipboard.read()).find((item) => item.types.includes(PNG));
+        if (shot) found = await (await shot.getType(PNG)).arrayBuffer();
+      } catch {}
+      wasm.mos_page_picture(request, ...give(found));
+    },
     fill_screen: async (request, on) => {
       const pressed = navigator.userActivation?.isActive !== false;
       await null; // The program is in the middle of something.
@@ -290,15 +346,24 @@ export async function start(canvas, source) {
       const [method, url, ...rest] = words(at, length);
       const headers = [];
       // A page can't choose its own name.
-      for (let i = 0; i < rest.length; i += 2) if (rest[i].toLowerCase() !== "user-agent") headers.push([rest[i], rest[i + 1]]);
+      for (let i = 0; i < rest.length; i += 2) if (rest[i].toLowerCase() !== "user-agent") headers.push([rest[i], inBytes(rest[i + 1])]);
       const data = bodyLength ? bytes(body, bodyLength).slice() : undefined;
       const stop = new AbortController();
-      let isLate = false;
-      const clock = timeout < 2 ** 31 ? setTimeout(() => { isLate = true, stop.abort(); }, timeout) : 0;
+      let isLate = false, clock = 0;
+      const begin = () => {
+        clearTimeout(clock);
+        if (timeout < 2 ** 31) clock = setTimeout(() => { isLate = true, stop.abort(); }, timeout);
+      };
+      begin();
       if (line) answers.set(line, { stop });
+      const tell = (count) => {
+        begin();
+        if (counts.has(line)) counts.set(line, Math.max(counts.get(line), count));
+      };
       try {
         // A page isn't told where an answer leads that it doesn't follow.
-        const answer = await fetch(url, { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" });
+        const how = { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" };
+        const answer = await (redirects && counts.has(line) ? sendCounting(url, how, most, tell) : fetch(url, how));
         if (line && answers.has(line)) answers.get(line).reader = answer.body?.getReader();
         const all = line ? "" : await firstBytes(answer, most);
         const said = [answer.url, ...[...answer.headers].flat()].map((word) => `${word}\0`).join("");
@@ -324,7 +389,12 @@ export async function start(canvas, source) {
         clearTimeout(clock);
       }
     },
+    left_of: (line) => {
+      if (!counts.has(line)) counts.set(line, 0);
+      return counts.get(line);
+    },
     close_answer: (line) => {
+      counts.delete(line);
       answers.get(line)?.stop.abort();
       answers.delete(line);
     },

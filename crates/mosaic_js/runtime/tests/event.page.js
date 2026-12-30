@@ -528,6 +528,29 @@ test('drop', async () => {
   go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-targeted'), go('dragover', a.firstChild)], [true, false]);
   go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some'], [1, 'a.txt']]], false]);
 });
+test('paste', async () => {
+  listen();
+  let a, b, field;
+  page(`<div id=a><p id=b tabindex=0>x</p><input id=c></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), field = find('#c');
+    a._paste = items => log.push(items.map(i => [i._tag, i._0.$name ?? (i._0.length > 9 ? i._0.length : [...i._0].join(''))]));
+  });
+  const shot = new File([new Uint8Array([1, 2, 3])], 'image.png', { type: 'image/png' }), file = new File(['hi'], 'a.txt');
+  const go = async (el, text, ...files) => {
+    const data = new DataTransfer();
+    files.forEach(file => data.items.add(file)), text && data.setData('text/plain', text);
+    const goes = el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    await pause(50);
+    return [goes, ...taken()];
+  };
+  // Where nothing has the focus, the outermost view hears of it.
+  document.activeElement.blur(), same(await go(document.body, 'some'), [false, [[0, 'some']]]);
+  b.focus(), same(await go(b, '', shot), [false, [[2, '123']]]), same(await go(b, 'cells', shot), [false, [[0, 'cells']]]);
+  same(await go(b, 'a.txt', file, shot), [false, [[1, 'a.txt'], [1, 'image.png']]]), same(await go(b, ''), [true]);
+  // A field takes the text, and nobody else hears of it.
+  field.focus(), same(await go(field, 'secret'), [true]), same(await go(field, 'secret', shot), [true]), same(await go(field, 'a.txt', file), [false, [[1, 'a.txt']]]);
+  same(await go(field, '', shot), [false, [[2, '123']]]), a._paste = undefined, same(await go(field, '', shot), [true]);
+});
 test('surroundings', async () => {
   let o;
   page(`<div></div>`, p => { o = p, m.follow(o, m.surroundings(), 1 | 4 | 8 | 16, 1), o._u = d => log.push([m.around._dark, m.around._less, m.around._mirrored]) });

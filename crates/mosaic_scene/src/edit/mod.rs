@@ -35,6 +35,7 @@ use crate::{EventData, Host, Key, NodeId, Point, Pointer, Scene, Str, TextInputS
 pub(crate) use cells::{paint as paint_cells, selected_color};
 pub(crate) use field::InputNode;
 pub(crate) use handles::paint as paint_handles;
+pub(crate) use keys::pastes;
 pub(crate) use paint::{paint, paint_selected};
 
 use caret::Blink;
