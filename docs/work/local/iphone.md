@@ -14,8 +14,10 @@ It was ignored because nothing in the language asked for it. Our shell had the s
 - `system.text_scale` can't be read anywhere else yet, and not be calculated with. That is the smaller solution, and enough for this.
 - `MOS_INTERFACE` is 48, for `size_themes` at the end of `mos_app`.
 - On pages, in terminals, on macOS and on chips the setting is accepted and changes nothing: browsers make their texts larger by themselves, and the others have no such size.
-@SIZES@
-@EXAMPLES@
+- **Size.** `settings` as a program for Linux: 3,227,800 bytes without the setting and 3,252,376 with it, so 24.6 kB more (25.8 kB with `--optimize size`). Packed as an AppImage it is 4 kB. Not measured for iOS, where the tables are the same. For the web, all files are the same byte for byte.
+- An optimized program that is interpreted had only the fonts themselves larger, and not what is made from them. That was a mistake of the new code, found by its test.
+- **The library had heights in pixels** that stayed small beside larger widths: the box of a `Checkbox`, the circle in a `RadioGroup`, the thumb of a `Slider`, and icons in small and large buttons. They follow the theme now. At the usual size nothing looks different.
+- The setting is in `todo`, `settings`, `pomodoro` and `chat`, and in the templates `app`, `phone`, `dashboard` and `game`. Pictures of all of them were looked at in the usual and in double size, 390 px wide. It isn't in `sketch`, where undo and redo leave the screen at double size, nor in `album`, which has no `app`. The larger examples weren't looked at.
 
 ## 2. What VoiceOver gets
 
