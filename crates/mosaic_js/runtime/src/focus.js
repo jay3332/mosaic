@@ -9,6 +9,7 @@ import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from '.
 /**
  * `_nodes`: the element that has the focus and those around it. `_around`: those that were around one that has lost it because it went away. `_asked`: what the program gave the focus to since a pointer went down, or `null`
  * for nothing. `_past`: what had it lately, the last one at the end, and `null` where it was taken away, as by a press beside everything.
+ * `_lost`: what can't have it at the moment, and has lost it in this turn.
  */
 export const focusing = { _nodes: [], _around: [], _asked: undefined, _past: [] };
 /** The cell of `focus.is_typing`. */
@@ -39,6 +40,8 @@ export const onFocusIn = e => {
 /** When the window loses the keyboard, the view keeps it. */
 export const onFocusOut = e => {
   if (placing._moves) return;                                                                                       //?LAYER
+  // It is still there, but not `focusable` any more, and Chromium tells of that at once. The turn may give the focus to something in it, and then it hears nothing.
+  if (now._busy && !e.relatedTarget && isHere(e.target) && !isDisabled(e.target)) return void (focusing._lost = e.target);   //?SOMETIMES
   // In a turn, it is because the view was removed.
   if (!e.relatedTarget && document.activeElement !== e.target) setFocused(undefined, now._busy);
 };
@@ -47,7 +50,9 @@ export const checkFocus = () => {
   const [el] = focusing._nodes;
   if (el && (!isHere(el) || isDisabled(el)
     || isBehind(el)                                                                                                 //?LAYER
+    || focusing._lost === el && document.activeElement !== el                                                       //?SOMETIMES
   )) setFocused(undefined, true), el.blur();
+  focusing._lost = undefined;                                                                                       //?SOMETIMES
 };
 
 export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';

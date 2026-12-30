@@ -330,12 +330,17 @@ test "the photo follows the sliders" {
 test "opens a photo from a file, and makes one of it" {
   let drawing =
     "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'><rect width='4' height='1' fill='#f00'/></svg>"
-  let files = TestFiles(["photos/flag.svg": drawing.to_bytes()], chosen: ["photos/flag.svg"])
+  let files = TestFiles(["photos/flag.svg": drawing.to_bytes()], chosen: ["photos/flag.svg", "flag.png"])
   let view = render App(across: 24, down: 16) with { files }
   view.find(.button, "Open").click()
   expect view.has(.image, "flag")
   expect view.has(.image, "Histogram")
-  // Nobody is there who would choose a place.
+  view.find(.button, "Save").click()
+  expect view.text.contains("Saved, ")
+}
+
+test "says so when nobody chooses a place for a photo" {
+  let view = render App(across: 24, down: 16) with { files: TestFiles() }
   view.find(.button, "Save").click()
   expect view.text.contains("Not saved")
 }

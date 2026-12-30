@@ -398,7 +398,7 @@ fn a_test_that_only_fits_a_wide_window() {
         "\
 export component Page {
   state count = 0
-  Column(gap: 8px) {
+  Column(gap: 8px, width: .fill) {
     if self.width > 600px { Button(\"More\", on click => count += 1) }
     Text(\"$count\")
   }

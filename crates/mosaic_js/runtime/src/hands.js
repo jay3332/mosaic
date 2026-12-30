@@ -292,17 +292,18 @@ export const restart = (view, names) => {
   });
   rest();
 };
+/** Where the element of a window is. One can be 41.5px wide, but the page in a frame has whole pixels, so its edges aren't enough. */
+const windowPlace = ({ _size: [width, height] }) => `position:fixed;left:0;top:0;width:${width}px;height:${height}px`;
 /** Several can be rendered, each in a window of its own, of which the page shows one. The others keep their size and what moves in them: `display:none` would end that. */
 export const bringUp = view => {
   if (hands._view === view) return;
   if (hands._view) {
-    const { _el: el, _size: [width, height] } = hands._view;
     hands._view._focus = document.activeElement;
-    el.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;z-index:-1;pointer-events:none;content-visibility:hidden`;
+    hands._view._el.style.cssText = windowPlace(hands._view) + ';z-index:-1;pointer-events:none;content-visibility:hidden';
   }
   hands._view = view;
   placing._window = view._el;
-  view._el.style.cssText = 'position:fixed;inset:0';
+  view._el.style.cssText = windowPlace(view);
   setSize(...view._size);
   top._root = view._root;
   hints._left = view._focus;
@@ -939,6 +940,7 @@ export const typeInto = (el, text) => {
 export const resizeTo = (view, width, height) => {
   using(view);
   setSize(...view._size = [width, height]);
+  view._el.style.cssText = windowPlace(view);
   dispatchEvent(new Event('resize'));
   rest();
 };
