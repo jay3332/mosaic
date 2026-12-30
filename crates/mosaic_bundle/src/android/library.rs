@@ -1,11 +1,11 @@
 //! An `.aar`: components for an app that is made in another way.
 
-use super::dex::{SOURCES, compile};
+use super::dex::{compile, needed};
 use super::{OLDEST, PAGE, abi, check_pages, parts, too_large};
 use crate::program::{System, choose};
 use crate::tool::Folder;
 use crate::zip::{Pack, Zip};
-use crate::{Error, File, Package, Program};
+use crate::{Error, File, JavaPart, Package, Program};
 use mosaic_base::Ask;
 use std::path::Path;
 
@@ -54,14 +54,21 @@ pub struct AndroidLibrary {
     pub asks: Vec<&'static Ask>,
     /// It reads texts aloud, for which the app has to be able to find the voices.
     pub reads_aloud: bool,
+    /// Which of these it uses. It has only their classes, or without this all of them.
+    pub java: Option<Vec<JavaPart>>,
 }
 
 impl AndroidLibrary {
+    /// What it has of the runtime: the class that every library needs, and those for the parts that a library can use. The app shows messages itself.
+    fn services(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        let all = needed(self.java.as_deref()).map(|(name, text, _)| (*name, *text));
+        all.filter(|(name, _)| ["Services.java", "Voice.java", "Web.java"].contains(name))
+    }
+
     /// Everything in Java, by the names of the files.
     fn sources(&self) -> Vec<(String, String)> {
-        let services = SOURCES.iter().find(|(name, _)| *name == "Services.java");
         let package = format!("package {};", self.package);
-        let ours = VIEW.iter().chain(services).map(|(name, text)| {
+        let ours = VIEW.into_iter().chain(self.services()).map(|(name, text)| {
             let text = text
                 .replace("package mosaic.library;", &package)
                 .replace("package dev.mosaic;", &package)
@@ -69,7 +76,7 @@ impl AndroidLibrary {
                     "loadLibrary(\"library\")",
                     &format!("loadLibrary(\"{}\")", self.name),
                 );
-            ((*name).to_owned(), text)
+            (name.to_owned(), text)
         });
         let own = self.classes.iter();
         ours.chain(own.map(|(name, text)| (format!("{name}.java"), text.clone())))
@@ -106,9 +113,15 @@ impl AndroidLibrary {
         classes: Vec<u8>,
         programs: &[&Program],
     ) -> Result<Vec<(String, Vec<u8>)>, Error> {
-        // The library looks for these two by their names.
-        let rules = ["Native", "Services"]
-            .map(|class| format!("-keep class {}.{class} {{ *; }}\n", self.package));
+        // The library looks for these by their names.
+        let services = self
+            .services()
+            .map(|(name, _)| name.trim_end_matches(".java"));
+        let rules: String = ["Native"]
+            .into_iter()
+            .chain(services)
+            .map(|class| format!("-keep class {}.{class} {{ *; }}\n", self.package))
+            .collect();
         let mut all = vec![
             (
                 "AndroidManifest.xml".to_owned(),
@@ -117,7 +130,7 @@ impl AndroidLibrary {
             ("classes.jar".to_owned(), classes),
             // It has no resources, and this has to be there.
             ("R.txt".to_owned(), Vec::new()),
-            ("proguard.txt".to_owned(), rules.concat().into_bytes()),
+            ("proguard.txt".to_owned(), rules.into_bytes()),
         ];
         for program in programs {
             let name = format!("jni/{}/lib{}.so", abi(program.arch), self.name);
@@ -200,6 +213,7 @@ mod tests {
             uses_network: true,
             asks: vec![Ask::of_service("microphone").unwrap()],
             reads_aloud: true,
+            java: Some(vec![JavaPart::Requests, JavaPart::Speech]),
         }
     }
 
@@ -215,7 +229,9 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap());
         let mut wanted: Vec<String> = ours.collect();
         wanted.sort();
-        wanted.extend(["Services.java".to_owned(), "ReviewView.java".to_owned()]);
+        wanted.extend(
+            ["Services.java", "Voice.java", "Web.java", "ReviewView.java"].map(str::to_owned),
+        );
         assert_eq!(names, wanted);
         for (name, text) in &sources {
             assert!(text.starts_with("package mosaic.books;\n"), "{name}");
@@ -266,7 +282,8 @@ mod tests {
         );
         assert_eq!(
             text(3),
-            "-keep class mosaic.books.Native { *; }\n-keep class mosaic.books.Services { *; }\n"
+            "-keep class mosaic.books.Native { *; }\n-keep class mosaic.books.Services { *; }\n\
+             -keep class mosaic.books.Voice { *; }\n-keep class mosaic.books.Web { *; }\n"
         );
     }
 }

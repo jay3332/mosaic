@@ -351,6 +351,66 @@ test "no letter that is typed into a field is a command" {
   expect log.text == ""
 }
 
+component Entry {
+  state code = ""
+  state log: List<string> = []
+  func named(name: string, keys: Shortcut) -> Command = Command(name, keys: keys, run: () => log.push(name))
+
+  Column(
+    commands: [
+      named("one", .types("1")),
+      named("ask", .types("?")),
+      named("letter", .types("e")),
+      named("space", .key(.space)),
+      named("save", Shortcut("s")),
+      named("digit", Shortcut("1")),
+      named("all", Shortcut("a")),
+      named("paste", Shortcut("v")),
+      named("home", .key(.home)),
+      named("left", .key(.left)),
+      named("back", .key(.backspace)),
+      named("enter", .key(.enter)),
+      named("reload", .key(.f5)),
+      named("escape", .key(.escape)),
+    ],
+  ) {
+    CodeField("Code", value: bind code, on finish(it) => log.push("sent $it"))
+    Text(log.join(", "), id: "log")
+  }
+}
+
+test "a field for a code keeps what is typed and the keys that edit, and the program hears the rest" {
+  let view = render Entry()
+  let field = view.find(.text_field, "Code")
+  let log = view.by_id("log")
+  field.focus()
+  // Also signs that have no place in a code.
+  for text in ["1", "?", "e", "2"] { view.press_text(text) }
+  view.press(.space)
+  for key in [NamedKey.home, .left, .backspace, .enter] { view.press(key) }
+  for key in ["a", "v"] { view.shortcut(key) }
+  expect log.text == ""
+  expect field.focused
+
+  for key in ["s", "1"] { view.shortcut(key) }
+  for key in [NamedKey.f5, .escape] { view.press(key) }
+  expect log.text == "save, digit, reload, escape"
+  expect field.focused
+}
+
+test "Enter sends a code again only when it is finished" {
+  let view = render Entry()
+  let log = view.by_id("log")
+  view.find(.text_field, "Code").focus()
+  view.type("12345")
+  view.press(.enter)
+  expect log.text == ""
+  view.type("6")
+  expect log.text == "sent 123456"
+  view.press(.enter)
+  expect log.text == "sent 123456, sent 123456"
+}
+
 test "letters find an option of a Select, and shortcuts go through" {
   let view = render Writing()
   let log = view.by_id("log")
@@ -398,12 +458,8 @@ component Storing {
     keys: Shortcut("s"),
     run: () => log.push("${at?.hour ?? 0}:${at?.minute ?? 0} ${fruit ?? "-"} ${tags.join("+")}"),
   )
-  computed send = Command(
-    "Send",
-    keys: Shortcut("j"),
-    disabled: name == "",
-    run: () => log.push("send $name"),
-  )
+  computed send =
+    Command("Send", keys: Shortcut("j"), disabled: name == "", run: () => log.push("send $name"))
   computed ask = Command("Ask", keys: Shortcut("d"), run: () => is_asking = true)
   Column(commands: [ask]) {
     TimeField(label: "Time", value: at, on change(new) => at = new)
@@ -414,13 +470,7 @@ component Storing {
       value: fruit,
       on change(new) => fruit = new,
     )
-    ChipField(
-      label: "Tags",
-      value: tags,
-      options: ["new", "old"],
-      name: t => t,
-      on change(new) => tags = new,
-    )
+    ChipField(label: "Tags", value: tags, options: ["new", "old"], name: t => t, on change(new) => tags = new)
     TextInput(
       draft,
       label: "Name",
@@ -431,9 +481,7 @@ component Storing {
     Button(command: save)
     Button(command: send)
     if is_asking {
-      Dialog(title: "Sure?", on close => is_asking = false) {
-        Button("Yes", on click => is_asking = false)
-      }
+      Dialog(title: "Sure?", on close => is_asking = false) { Button("Yes", on click => is_asking = false) }
     }
     Text(log.join(", "), id: "log")
   }

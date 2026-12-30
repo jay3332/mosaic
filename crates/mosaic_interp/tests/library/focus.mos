@@ -178,6 +178,10 @@ test "back to where the focus was" {
   expect view.find(.text_field, "Find").focused
   view.press(.escape)
   expect view.find(.button, "Second").focused
+  // Tab goes on from what had it last.
+  view.find(.button, "Nothing").click()
+  view.press(.tab)
+  expect view.find(.button, "First").focused
   // What had it before nothing had it doesn't get it again.
   view.find(.button, "Nothing").click()
   view.find(.text_field, "Find").focus()
@@ -332,4 +336,27 @@ test "a view that can have the focus only at times" {
     view.find(.button, "Go").click()
     expect who() == (true, true)
   }
+}
+
+component Sizes {
+  consume focus
+  state size = "large"
+  Column {
+    Button(on click => focus.to("sizes")) { "Change" }
+    Box(id: "sizes") {
+      Segments(
+        label: "Size",
+        options: ["small", "medium", "large"],
+        name: s => s,
+        value: size,
+        on change(s) => size = s,
+      )
+    }
+  }
+}
+
+test "code leads to the item of a group that Tab goes to" {
+  let view = render Sizes()
+  view.find(.button, "Change").click()
+  expect view.find(.radio, "large").focused
 }

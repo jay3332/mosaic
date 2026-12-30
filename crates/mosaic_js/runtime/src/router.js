@@ -83,9 +83,17 @@ export const isInternal = href => /^ *(\/(?![/\\])|#(?! *$))[^\0-\x1f\x7f-\x9f]*
 export const isExternal = href => /^ *(https?|mailto|tel|sms):(?! *$| )[^\0-\x1f\x7f-\x9f]*$/i.test(href);
 /** Whether it is a part of the page that is shown, such as `#prices`. */
 const isPart = href => /^ *#/.test(href);
-/** Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. */
-export const setLink = (n, href) => isInternal(href) ? n.setAttribute('href', isPart(href) ? href.trim() : site._path + href.trim())
-  : isExternal(href) ? n.setAttribute('href', href) : n.removeAttribute('href');
+/**
+ * Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. `stops`: it is no `<a>`, and only the address lets it
+ * have the focus.
+ */
+export const setLink = (n, href, stops) => {
+  const leads = isInternal(href) || isExternal(href);
+  if (leads) n.setAttribute('href', isExternal(href) ? href : isPart(href) ? href.trim() : site._path + href.trim());
+  else n.removeAttribute('href');
+  if (stops && !leads) n.removeAttribute('tabindex');
+  else if (stops && !n.hasAttribute('tabindex')) n.tabIndex = 0;
+};
 /** The place in the program that a link leads to, if it stays there. */
 export const insideOf = link => {
   const href = link.getAttribute('href');

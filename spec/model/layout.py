@@ -438,6 +438,7 @@ def arrange(v, h, given):
             elif t in ("auto", "hug"): b, m, g, s = H(c), q, 0, short
             else: b, m, g, s = 0 if given else H(c), q, Y[1], k != "Scroll"
             least = limit_height(c, c.min_height, part_of)
+            if t == "fr" and k == "Scroll" and least is not None: b = H(c)
             if least is not None: m = least
             items.append(dict(b=b, e=c.frame_y, m=m, M=M, g=g, shrinks=s))
         gaps = v.gap * max(0, len(cs) - 1)

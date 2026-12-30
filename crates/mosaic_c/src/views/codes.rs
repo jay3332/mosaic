@@ -260,25 +260,6 @@ pub(crate) fn each_piece(pieces: &[Piece], look: &mut dyn FnMut(Look)) {
     }
 }
 
-/// Calls `look` with the position of each value for a context that these views provide, without those in items.
-pub(crate) fn each_provided(pieces: &[Piece], look: &mut dyn FnMut(u32, &Code)) {
-    for piece in pieces {
-        match piece {
-            Piece::Node(node) => each_provided(&node.children, look),
-            Piece::Choice(choice) => {
-                (choice.branches.iter()).for_each(|b| each_provided(&b.views, look));
-            }
-            Piece::Provide(provide) => {
-                if let Provides::Context(_, code) = provide.what {
-                    look(provide.pos, code);
-                }
-                each_provided(&provide.views, look);
-            }
-            _ => {}
-        }
-    }
-}
-
 /// Calls `look` with every `provide` in the views of a frame, in the order of the source.
 pub(crate) fn each_provide<'a, 'p>(
     pieces: &'a [Piece<'p>],
