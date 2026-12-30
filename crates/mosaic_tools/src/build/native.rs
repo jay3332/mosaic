@@ -349,6 +349,8 @@ impl Used {
             network: uses(&|name| name.starts_with("http.")),
             asks: ASKS
                 .iter()
+                // Nobody tells a program in another one where the device is.
+                .filter(|ask| !(is_library && ask.service == "location"))
                 .filter(|ask| uses(&|name| ask.has(name)))
                 .collect(),
         }
@@ -661,4 +663,58 @@ pub fn unwritable(place: &Path, error: &std::io::Error) -> Failure {
         shown(place),
         describe(error)
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use mosaic_check::{Project, check, reasons};
+
+    use super::Used;
+
+    const WHERE: &str = r#"import std.location.{location}
+
+export component Here {
+  consume location, system
+  state note = ""
+  Text(note)
+  mount {
+    if system.platform() != "android" {
+      note = if let ok(place) = await location.now() { "Within ${place.accuracy} m" } else { "?" }
+    }
+  }
+}
+
+app Around {
+  window Main { Here() }
+}
+"#;
+
+    #[test]
+    fn only_who_asks_needs_a_reason() {
+        let unsaid = |text: &str, target| {
+            let project = Project::single("main.mos", text);
+            let checked = check(&project);
+            let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+            assert!(wrong.is_empty(), "{wrong:?}");
+            let asks = Used::of(&checked, target, false).asks;
+            let found = reasons(&project, &checked.program, target, &asks);
+            found.into_iter().map(|d| d.message).collect::<Vec<_>>()
+        };
+        let message = ["`Around` uses `location`, and doesn't say why"];
+        assert_eq!(unsaid(WHERE, "ios"), message);
+        assert_eq!(unsaid(WHERE, "macos"), message);
+        // It only asks elsewhere.
+        assert!(unsaid(WHERE, "android").is_empty());
+        let said = WHERE.replace(
+            "app Around {",
+            "app Around {\n  location_reason = \"To show how exact it is.\"",
+        );
+        assert!(unsaid(&said, "ios").is_empty());
+    }
+
+    #[test]
+    fn a_library_finds_no_place() {
+        let checked = check(&Project::single("main.mos", WHERE));
+        assert!(Used::of(&checked, "ios", true).asks.is_empty());
+    }
 }
