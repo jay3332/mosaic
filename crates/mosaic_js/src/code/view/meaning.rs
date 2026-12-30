@@ -33,6 +33,9 @@ const fn plain(html: &'static str) -> Attribute {
     Attribute { html, dom: None }
 }
 
+/// The value of something for which ARIA has none. The runtime for tests reads it.
+const VALUE: &str = "data-value";
+
 impl<'p> Gen<'p> {
     /// Attributes, and what the program does with them.
     #[allow(clippy::too_many_lines, reason = "a table")]
@@ -55,16 +58,14 @@ impl<'p> Gen<'p> {
             )
         };
         const STATES: &[&str] = &["", "false", "true", "mixed"];
-        // ARIA knows values only for controls. For others the value is their description, and tests see by the empty attribute that it is one.
-        let describes = matches!(host.element.role, Some("img" | "group"))
+        // ARIA knows texts for values only for what has a number. For others the value is their description, and tests see by the empty attribute that it is
+        // one. What a `combobox` says is written in it, so its value is only for tests.
+        let describes = matches!(host.element.role, Some("img" | "group" | "columnheader"))
             && element::has(style, P::ValueText)
             && !element::has(style, P::Hint);
         // An entry that opens something opens a menu, also in a bar of menus.
         let opens = host.element.role == Some("menuitem") && element::has(style, P::Expanded);
-        let fixed = [
-            ("aria-valuetext", "", describes),
-            ("aria-haspopup", "menu", opens),
-        ];
+        let fixed = [(VALUE, "", describes), ("aria-haspopup", "menu", opens)];
         for (name, value, _) in fixed.into_iter().filter(|(.., is_set)| *is_set) {
             match &mut html {
                 Some(html) => html.set(name, value),
@@ -184,6 +185,7 @@ impl<'p> Gen<'p> {
                 P::Label => dom("aria-label", "ariaLabel"),
                 P::Hint => plain("aria-description"),
                 P::ValueText if describes => plain("aria-description"),
+                P::ValueText if element.role == Some("combobox") => plain(VALUE),
                 P::ValueText => dom("aria-valuetext", "ariaValueText"),
                 P::Checked if element.tag == "button" && element.role.is_none() => {
                     dom("aria-pressed", "ariaPressed")

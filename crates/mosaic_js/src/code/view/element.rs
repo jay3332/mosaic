@@ -569,7 +569,7 @@ impl Element {
 fn has_selected(role: Option<&str>) -> bool {
     matches!(
         role,
-        Some("option" | "tab" | "row" | "gridcell" | "columnheader" | "treeitem" | "cell")
+        Some("option" | "tab" | "row" | "gridcell" | "columnheader" | "treeitem")
     )
 }
 

@@ -371,7 +371,7 @@ export const textsInside = el => {
 };
 /** A view as assistive technology sees it. */
 export const describe = el => {
-  const role = roleOf(el), state = name => el.getAttribute('aria-' + name), shown = state('valuenow'), told = state('valuetext'), more = state('description') || '';
+  const role = roleOf(el), state = name => el.getAttribute('aria-' + name), shown = state('valuenow'), told = el.getAttribute('data-value') ?? state('valuetext'), more = state('description') || '';
   return {
     _el: el,
     _role: role,
