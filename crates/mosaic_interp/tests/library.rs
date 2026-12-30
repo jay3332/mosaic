@@ -1669,6 +1669,11 @@ fn taps_that_are_felt() {
 }
 
 #[test]
+fn texts_that_are_read_aloud() {
+    check("spoken.mos", include_str!("library/spoken.mos"), "");
+}
+
+#[test]
 fn what_the_system_opens() {
     check("opened.mos", include_str!("library/opened.mos"), "");
 }

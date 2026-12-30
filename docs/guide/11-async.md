@@ -326,6 +326,62 @@ test "what is written without a connection arrives later" {
 - Who this is belongs into `hello`, the first message of every connection: `Socket(url, hello: "token $token")`. An address ends up in the logs of servers.
 - For bytes there are `send_bytes` and `next_bytes`. A browser doesn't notice when a server is gone without a word, so a server should send something now and then.
 
+## Read a text aloud
+
+`speech.say` reads a text with a voice of the system, and is over with its last word. Here it reads one step of a recipe after the other, for somebody whose hands are in the dough:
+
+```mosaic
+import std.speech.{speech}
+import std.test.{TestSpeech}
+
+const steps = ["Peel the onions", "Heat the oil", "Wait until they are golden"]
+
+component Recipe {
+  state reads = false
+  Column {
+    Button(if reads { "Stop" } else { "Read to me" }, on click => reads = !reads)
+    if reads { Reader() }
+  }
+}
+
+component Reader {
+  consume speech
+  state step = 0
+  state note = ""
+  Column {
+    Text(steps[step])
+    if note != "" { Text(note) }
+  }
+
+  mount {
+    for (i, text) in steps.enumerated() {
+      step = i
+      if let .error(problem) = await speech.say(text, language: "en") {
+        note = "${problem.message}"
+        return
+      }
+    }
+  }
+}
+
+test "it reads step by step, and stops at once" {
+  let speech = TestSpeech(waits: true)
+  let view = render Recipe() with { speech }
+  view.find(.button, "Read to me").click()
+  expect speech.now == "Peel the onions"
+  speech.finish()
+  expect speech.now == "Heat the oil"
+  view.find(.button, "Stop").click()
+  expect speech.now == none
+}
+```
+
+- The voice stops with its component, also in the middle of a word. So a component that is there as long as it reads needs nothing else for its "Stop".
+- `language` is the one of the text. Without it, the text is in the language of your program. A French word needs `language: "fr"`, or a voice reads it as if it were English.
+- Not every device can do it: some have no voice for a language, a Linux needs speech-dispatcher, and a browser only reads after somebody has pressed something on the page. `problem.message` says it to people.
+- A second `say` waits for the first.
+- It isn't for screen readers. Whoever uses one hears your program already, and would hear two voices at once. [For everybody](09-input.md#for-everybody) says what helps them.
+
 ## What comes from outside
 
 A program can rely on what it has calculated itself. A file that somebody chose, an answer of a server and a text in a field can hold anything. Some of that would stop the program: a division of whole numbers by zero, a position that a list doesn't have, a sum that is larger than an `int`. So look at such values where they come in, and once:

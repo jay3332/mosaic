@@ -382,7 +382,7 @@ About one person in six has a disability, and everybody has one sometimes: a bro
 - **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A `Box`, a `Row` or an `IconButton` that has none is a mistake, and the program isn't built. `mosaic tree` finds a `Button` that has none.
 - **Pictures have a `label`,** or say `label: .decorative`.
 - **`role` says what something is,** when it isn't a button: `role: .slider`, `role: .tab`, `role: .list`. Library components have the right ones.
-- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud. What isn't on the screen is said with `window.announce("Moved to Done")`, after `consume window`.
+- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud by a screen reader. What isn't on the screen is said with `window.announce("Moved to Done")`, after `consume window`.
 - **Color is never the only sign.** Beside the red there is a word or an icon.
 - **What works with the pointer works with the keyboard.** `mosaic tree` lists what doesn't.
 

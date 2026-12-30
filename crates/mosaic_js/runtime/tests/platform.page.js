@@ -578,6 +578,47 @@ test('taps that are felt', () => {
   phone(ms => felt.push(ms), false), m.tapDevice(0), phone(undefined, true), m.tapDevice(0), same(felt, []);
   delete navigator.vibrate, delete navigator.userActivation;
 });
+test('texts that are read aloud', async () => {
+  const log = [], said = [], { warn, setInterval: real } = { warn: console.warn, setInterval }, warned = [];
+  let all = [{ lang: 'en-US', default: true }, { lang: 'fr-CA' }, { lang: 'fr_FR' }], voices, tick;
+  const browser = (more, hasBeenActive = true) => {
+    voices = Object.assign(new EventTarget, { getVoices: () => all, speak: one => { said.push(one), voices.pending = true }, cancel: () => { log.push('cancel'), voices.speaking = voices.pending = false } }, more);
+    Object.defineProperty(globalThis, 'speechSynthesis', { configurable: true, value: more && voices });
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive } });
+  };
+  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } };
+  globalThis.setInterval = (f, ms) => (tick = f, real(() => {}, ms)), console.warn = text => warned.push(text.split(':')[0]);
+  const read = async (text, language) => { const over = result(() => m.readAloud(text, language)); return await pause(5), over };
+  const starts = (text, language) => { const over = result(() => m.readAloud(text, language)); return { over } };
+  try {
+    browser({});
+    // Sentence by sentence, with the voice of the same region.
+    let { over } = starts('One. Two.', 'fr-FR');
+    await pause(5), same(said.map(one => [one.text.trim(), one.lang]), [['One.', 'fr_FR'], ['Two.', 'fr_FR']]);
+    said[0].onstart(), said[0].onend(), said[1].onend(), same(await over, 0);
+    // Another region, and then the one that the person has chosen.
+    said.length = 0, { over } = starts('Hi', 'en-GB'), await pause(5), same(said[0].lang, 'en-US'), said[0].onerror({ error: 'network' }), same(await over, 4);
+    said.length = 0, same([await read('Hallo', 'de'), said], [3, []]);
+    // A browser that never tells the end, and one whose voice doesn't begin.
+    ({ over } = starts('Hi', 'en')), await pause(5), said[0].onstart(), tick(), voices.pending = false, tick(), same(await over, 0);
+    said.length = 0, { over } = starts('Hi', 'en'), await pause(5);
+    for (let i = 0; i < 11; i++) tick();
+    same(await over, 4);
+    // Voices that come later.
+    said.length = 0, all = [], browser({}), { over } = starts('Hi', 'en'), await pause(5), same(said, []);
+    all = [{ lang: 'en-US' }], voices.dispatchEvent(new Event('voiceschanged')), same(said.length, 1), said[0].onerror({ error: 'not-allowed' }), same([await over, warned.splice(0)], [2, ['speech.refused']]);
+    // Nobody wants to hear it any more.
+    said.length = 0, log.length = 0;
+    let o;
+    program(up => { o = child(up), o._n = document.createElement('div'); return o });
+    turn(() => start(o, m.readAloud('A long story', 'en'))), await pause(5), same(said.length, 1), turn(() => m.kill(o)), same(log, ['cancel']);
+    browser({}, false), same([await read('Hi', 'en'), warned.splice(0)], [2, ['speech.refused']]);
+    browser(undefined), same(await read('Hi', 'en'), 1);
+  } finally {
+    globalThis.setInterval = real, console.warn = warn;
+    delete globalThis.speechSynthesis, delete globalThis.SpeechSynthesisUtterance, delete navigator.userActivation;
+  }
+});
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
   const themes = [['light', false], ['dark', true], ['night', true]].map(([name, dark]) => ({ _name: name, _dark: dark, _accent: name + '-accent' })), [light, dark, night] = themes;

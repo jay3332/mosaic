@@ -205,6 +205,7 @@ fn questions_find_what_they_mean() {
         ("redirect", "router.replace"),
         ("open a link in a new tab", "window.open_url"),
         ("vibrate", "haptics.tap"),
+        ("text to speech", "speech.say"),
         ("aria-live", "window.announce"),
         ("fullscreen", "window.set_full_screen"),
         ("wake lock", "window.keep_awake"),
