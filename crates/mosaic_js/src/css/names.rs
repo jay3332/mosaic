@@ -17,7 +17,7 @@ const CLASSES_OF_RUNTIME: [&str; 14] = [
 ];
 
 /// Custom properties with a meaning of their own.
-const PROPERTIES: [&str; 43] = [
+pub(super) const PROPERTIES: [&str; 43] = [
     "no", "ring", "caret", "hint", "picked", "scrim", "dir", "paint", "edge-x", "edge-y", "fade",
     "fx", "fy", "fl", "ax", "ay", "ratio", "icon", "by", "least", "span", "in", "col", "n", "gx",
     "gy", "aw", "ah", "kt", "kb", "ks", "ke", "x", "y", "al", "ar", "ll", "lr", "cx", "cy", "cw",
@@ -127,13 +127,14 @@ enum Named {
 }
 
 impl Names {
-    /// Finds names for all that is in the entries, and in `more` texts that belong to none.
+    /// Finds names for all that is in the entries, and in `more` texts that belong to none. No class is called `taken`.
     pub fn new(
         entries: &Entries,
         symbols: &Symbols,
         views: &IndexVec<ViewId, View>,
         more: &[String],
         dev: bool,
+        taken: Option<&'static str>,
     ) -> Self {
         let mut names = Self {
             of: entries.of.clone(),
@@ -198,7 +199,7 @@ impl Names {
             }];
             (if dev { 0 } else { usize::MAX - count }, place, *named)
         });
-        let mut free = Free::new(reserved().chain(CLASSES_OF_RUNTIME));
+        let mut free = Free::new(reserved().chain(CLASSES_OF_RUNTIME).chain(taken));
         let view_name = |id: EntryId| views[entries.all[id].views[0]].name.clone();
         for (named, _) in list {
             let name = match named {

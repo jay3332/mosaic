@@ -213,6 +213,9 @@ pub(crate) struct Selectors<'s, 'a, 'p> {
     pub meaning: &'s dyn Fn(ViewId) -> Rc<GroupMeaning>,
     /// The program can claim presses.
     pub can_claim: bool,
+    /// The element that windows are in, and the selector for what is around everything.
+    pub window: &'static str,
+    pub root: &'static str,
     /// Some elements have a name that queries ask for.
     pub has_containers: bool,
 }
@@ -295,7 +298,7 @@ impl Selectors<'_, '_, '_> {
         }
         for (all, compound) in &compounds {
             for around in &arounds {
-                let mut before = page(all);
+                let mut before = page(all, self.root);
                 before += if compound.before.is_empty() {
                     around
                 } else {
@@ -657,7 +660,7 @@ impl Selectors<'_, '_, '_> {
         let mut names = Vec::new();
         for (context, views) in Context::in_order(some.iter().map(|i| &all[*i])) {
             if views.is_empty() {
-                names.push("body>".to_string());
+                names.push(format!("{}>", self.window));
             }
             for view in views {
                 let steps = self.web.form(view).content() + usize::from(context.is_boxed);
@@ -670,7 +673,7 @@ impl Selectors<'_, '_, '_> {
 }
 
 /// Conditions about the `<html>` element.
-fn page(all: &All) -> String {
+fn page(all: &All, root: &str) -> String {
     let mut out = String::new();
     let mut has_not = false;
     for term in all {
@@ -687,7 +690,7 @@ fn page(all: &All) -> String {
         (true, _) => out,
         (_, false) => out + " ",
         // Something else around it has no such attribute either.
-        (_, true) => format!(":root{out} "),
+        (_, true) => format!("{root}{out} "),
     }
 }
 
@@ -736,6 +739,8 @@ mod tests {
             (".R>.a", 2000),
             ("*>.a", 1000),
             ("body>.a", 1001),
+            ("m-body>.a", 1001),
+            (".root:not([data-dark=\"1\"]) .a", 3000),
             (":where(.a.b)>.c", 1000),
             (":not(.a.b,.c)", 2000),
             (":hover:not(:has(.L:hover))", 3000),
@@ -786,8 +791,12 @@ mod tests {
         };
         assert_eq!(range(between), "(600px<=width<900px)");
         assert_eq!(
-            page(&vec![of(Fact::Page("[a]".into()), false)]),
+            page(&vec![of(Fact::Page("[a]".into()), false)], ":root"),
             ":root:not([a]) "
+        );
+        assert_eq!(
+            page(&vec![of(Fact::Page("[a]".into()), false)], ".root"),
+            ".root:not([a]) "
         );
     }
 }
