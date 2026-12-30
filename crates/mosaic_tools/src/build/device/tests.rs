@@ -582,6 +582,7 @@ component Home {
   state size = \"Very small\"
   RadioGroup(label: \"Size\", options: [\"Very small\", \"Very large\"], name: o => o, value: bind size)
 }
+import std.ui.{RadioGroup}
 ",
     );
     let seen = (program.run(320, 240, &[Step::Look]))
