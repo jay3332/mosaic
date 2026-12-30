@@ -32,7 +32,7 @@ export component App {
   state finished = 0
 
   /// The time has to fit into it, also where text is large.
-  computed ring = max(260px, font.display.numeric.longest_word("25:00") + 64px)
+  computed ring = min(self.width, max(260px, font.display.numeric.longest_word("25:00") + 64px))
 
   func change_to(next: Phase) {
     phase = next
@@ -56,7 +56,7 @@ export component App {
         label: "${phase.title}: ${left.clock_text()} left",
       )
     }
-    Row(gap: space.sm) {
+    Flow(gap: space.sm, justify: .center) {
       Button(
         use Primary,
         use Large,

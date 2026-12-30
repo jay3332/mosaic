@@ -392,7 +392,7 @@ impl Stage {
     }
 
     /// Makes the window as high as what is in it, if nobody said how high it is. Several get the height of the highest.
-    fn fit(&mut self) {
+    pub(crate) fn fit(&mut self) {
         if self.play.size().height.is_none() {
             let most = (MOST / self.play.around.scale).floor();
             let now = self.session.window();

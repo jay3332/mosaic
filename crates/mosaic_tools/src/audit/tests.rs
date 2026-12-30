@@ -1,4 +1,8 @@
+use mosaic_base::json::Json;
+
 use super::*;
+use crate::answer::{Answer, Exit};
+use crate::style::Style;
 
 const APP: &str = "\
 app Shop {
@@ -72,6 +76,8 @@ fn answers_count_until_something_changes() {
     );
     let page = answered(&page, "2.4.2", "no, Ada Lovelace, 2027-01-31");
     let page = answered(&page, "2.4.6", "I think so");
+    // Files that are older have other words for the parts.
+    let page = page.replace("## Passed", "## Held");
     let next = audit(&workspace, &page, false).unwrap();
     assert_eq!(outcome(&next, "1.1.1"), Outcome::Held);
     assert_eq!(outcome(&next, "2.4.2"), Outcome::Broken);
@@ -173,7 +179,7 @@ export component App {
     assert_eq!(audit.exceptions.len(), 1);
     let text = audit.text(Style::default());
     assert!(
-        text.contains("1.4.3 Contrast (Minimum)\n  main.mos:3:"),
+        text.contains("1.4.3 Contrast (Minimum), level AA, 1 place\n  main.mos:3:"),
         "{text}"
     );
     assert!(audit.page().contains("`access.contrast`, The logo\n"));
@@ -383,6 +389,203 @@ test \"a name\" {{
     let workspace = field("Bob");
     let failed = audit(&workspace, "", false).unwrap();
     assert_eq!(failed.not_tried.len(), 1);
+}
+
+/// The box has room for two lines, and the text needs three with more space between its letters.
+#[test]
+fn more_space_between_letters_needs_room() {
+    let text = |height: &str| {
+        let views = format!(
+            "  Column(pad: 20px, align: .start) {{
+    Box(width: 180px, {height}: 48px, clip: true) {{ Text(\"Two lines that have just enough room\") }}
+  }}"
+        );
+        findings("1.4.12", &views)
+    };
+    none(&text("min_height"));
+    assert_eq!(text("height").len(), 1);
+    // This has too little room without it as well, which the compiler and 1.4.4 say something about.
+    let cut = "  Box(width: 80px, height: 20px, clip: true) { Text(\"Much more than fits\") }";
+    none(&findings("1.4.12", cut));
+}
+
+#[test]
+fn what_appears_at_the_pointer_stays_until_escape() {
+    let card = |out: &str, dismiss: &str, below: &str| {
+        let views = format!(
+            "  state shown = false
+  Column(gap: 8px, pad: 40px, align: .start) {{
+    Box(on hover(over) => {out}) {{
+      Text(\"Pears\")
+      if shown {{
+        Layer(anchor: .below{dismiss}) {{ Box(background: color.surface, pad: 8px) {{ Text(\"Green ones\") }} }}
+      }}
+    }}
+    {below}
+  }}"
+        );
+        findings("1.4.13", &views)
+    };
+    let (goes, stays) = ("shown = over", "if over { shown = true }");
+    let dismiss = ", on dismiss => shown = false";
+    let below = "Text(\"Apples\")";
+    none(&card(stays, dismiss, below));
+    // Whoever sees everything else doesn't have to close it.
+    none(&card(stays, "", ""));
+    let found = card(stays, "", below);
+    assert!(found[0].contains("isn't closed by Escape"), "{found:?}");
+    assert!(!found[0].contains("goes away"), "{found:?}");
+    let found = card(goes, dismiss, below);
+    assert!(found[0].contains("goes away"), "{found:?}");
+    assert!(!found[0].contains("Escape"), "{found:?}");
+}
+
+/// Phones make text larger and stay as narrow as they are. A window of a computer can be wider.
+#[test]
+fn large_text_in_a_narrow_window() {
+    let row = |of: &str, targets: &str| {
+        let main = format!(
+            "app Tried {{ {targets} window Main {{ Main() }} }}
+component Main {{
+  {of}(pad: 16px, gap: 4px) {{
+    for name in [\"Pears\", \"Apples\", \"Plums\"] {{ Button(name, on click {{}}) }}
+  }}
+}}
+"
+        );
+        let workspace = open(&main);
+        let audit = audit(&workspace, "", false).unwrap();
+        (outcome(&audit, "1.4.4"), audit.advice.len())
+    };
+    assert_eq!(row("Flow", "").1, 0);
+    assert_eq!(row("Row", ""), (Outcome::Broken, 0));
+    assert_eq!(row("Row", "targets { ios }"), (Outcome::Broken, 0));
+    assert_eq!(row("Row", "targets { macos, web }"), (Outcome::Held, 1));
+}
+
+/// What `mosaic audit` advises for an app that shows this.
+fn advice(views: &str) -> Vec<String> {
+    let main =
+        format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");
+    let workspace = open(&main);
+    let audit = audit(&workspace, "", false).unwrap();
+    let all = audit.advice.iter().map(|one| one.message.clone()).collect();
+    if audit.advice.is_empty() {
+        assert!(!audit.page().contains("## Advice"));
+    } else {
+        // It is said, and breaks nothing.
+        assert!(audit.page().contains("\n## Advice\n"));
+        assert!(audit.overview(Style::default()).contains("Advice"));
+        assert_ne!(audit.exit(), Exit::Problem);
+    }
+    all
+}
+
+#[test]
+fn many_presses_of_tab_are_worth_a_word() {
+    let page = |first: &str, group: &str, count: usize| {
+        advice(&format!(
+            "  Column(pad: 16px) {{
+    {first}
+    Flow({group}, gap: 4px) {{ for i in 0..<{count} {{ Button(\"$i\", on click {{}}) }} }}
+    Column(role: .main) {{ Button(\"Go\", on click {{}}) }}
+  }}"
+        ))
+    };
+    let toolbar = "role: .toolbar, label: \"Letters\"";
+    none(&page("", toolbar, 49));
+    none(&page(
+        "",
+        &format!("{toolbar}, focus_group: .horizontal"),
+        60,
+    ));
+    let found = page("", toolbar, 60);
+    assert_eq!(found.len(), 2);
+    assert!(found[0].contains("61 presses of Tab to get from the start"));
+    assert!(found[1].contains("60 presses of Tab to get through this"));
+    // Without a role nobody hears that it is a group, and a link to the main part is a way past it.
+    let link = "Text(\"To the main part\", href: \"#main\")";
+    none(&page(link, "clip: false", 60));
+}
+
+#[test]
+fn a_wrong_field_says_why() {
+    let field = |field: &str| {
+        let views = format!(
+            "  state name = \"\"
+  Column(pad: 16px, gap: 16px) {{ {field} }}"
+        );
+        findings("3.3.1", &views)
+    };
+    let own = |rest: &str| {
+        let input =
+            "TextInput(focus_ring: .clear, label: \"Town\", value: bind name, height: 24px)";
+        field(&format!(
+            "Row(use Outline(wrong: true), height: control.height, pad_x: 12px) {{ {input} }} {rest}"
+        ))
+    };
+    none(&field("TextField(label: \"Name\", value: bind name)"));
+    let with = |error: &str| {
+        field(&format!(
+            "TextField(label: \"Name\", value: bind name, error: \"{error}\")"
+        ))
+    };
+    none(&with("Too short"));
+    assert_eq!(with(" ").len(), 1);
+    assert_eq!(own("").len(), 1);
+    none(&own("Text(\"There is no such town\")"));
+}
+
+/// The numbers come first, then level A, then the rest. What one change solves is said once, however often it was seen.
+#[test]
+fn the_summary_is_short() {
+    let texts: String = (0..8)
+        .map(|i| format!("    Text(\"Line {i}\", opacity: 40%)\n"))
+        .collect();
+    let main = format!(
+        "app Tried {{ window Main {{ Main() }} }}
+component Main {{
+  state name = \"\"
+  Column(pad: 16px) {{
+    TextField(label: \"Name\", value: bind name, error: \" \")
+    Box(height: 100px)
+{texts}  }}
+}}
+"
+    );
+    let workspace = open(&main);
+    let audit = audit(&workspace, "", false).unwrap();
+    let text = audit.text(Style::default());
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("WCAG 2.2 AA for shop: 2 criteria failed")
+    );
+    assert!(lines.next().unwrap().starts_with("55 criteria: 2 failed, "));
+    let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what}:\n{text}"));
+    assert!(at("\n3.3.1 Error Identification, level A, 1 place\n") < at("\n1.4.3 "));
+    assert!(at("\n1.4.3 Contrast (Minimum), level AA, 8 places\n") < at("change: #"));
+    assert!(text.contains("main.mos:12:5 and 2 more"), "{text}");
+    assert!(text.contains("the start, 1280 px wide, and "), "{text}");
+    assert!(
+        text.contains("\nFor a person to look at: 1.3.1, "),
+        "{text}"
+    );
+    assert!(text.contains("are in audit.md\n") && audit.is_cut());
+    assert!(text.lines().count() < 25, "{text}");
+    // Programs get the same, with all places.
+    let json = audit.json();
+    let findings = json.at("findings").and_then(Json::as_arr).unwrap();
+    assert_eq!(findings.len(), 2);
+    let word = |key: &str| findings[1].at(key).and_then(Json::as_str);
+    assert_eq!(word("criterion"), Some("1.4.3"));
+    assert_eq!((word("level"), word("wanted")), (Some("AA"), Some("4.5:1")));
+    assert_eq!(word("measured"), Some("2.51:1"));
+    assert!(word("change").unwrap().ends_with(" would be enough."));
+    let also = findings[1].at("also_at").and_then(Json::as_arr).unwrap();
+    assert_eq!(also.len(), 7);
+    let summary = json.at("summary").unwrap();
+    assert_eq!(summary.at("failed").and_then(Json::as_i64), Some(2));
 }
 
 #[test]
