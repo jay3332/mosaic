@@ -257,7 +257,7 @@ impl Drop for Voice {
 }
 
 /// `speech.utter`
-pub(crate) fn speak(op: *mut Op, text: &str, tag: &str) {
+pub(crate) fn read_aloud(op: *mut Op, text: &str, tag: &str) {
     let ticket = with(|rt| rt.ops.add(op));
     let request = wait_for(Waiting::Spoken(ticket));
     with(|rt| rt.ops.hold(ticket, Box::new(Voice(request))));

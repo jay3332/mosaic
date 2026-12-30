@@ -19,7 +19,7 @@ pub unsafe extern "C" fn mos_speech_utter(op: *mut Op, text: TextRef, language: 
     // SAFETY: the caller promises it.
     let (text, language) = unsafe { (borrow(text), borrow(language)) };
     #[cfg(target_family = "wasm")]
-    crate::front::web::speak(op, text, language);
+    crate::front::web::read_aloud(op, text, language);
     #[cfg(not(target_family = "wasm"))]
     speak(op, text.to_owned(), language.to_owned());
 }

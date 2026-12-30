@@ -169,7 +169,7 @@ fn as_data(text: &str) -> String {
 /// Where it listens. None if it is on the network, which nobody does for a program.
 fn place() -> Option<PathBuf> {
     if let Ok(address) = std::env::var("SPEECHD_ADDRESS") {
-        let (kind, path) = address.split_once(':').unwrap_or((&address, ""));
+        let (kind, path) = address.split_once(':').unwrap_or((address.as_str(), ""));
         if kind != "unix_socket" {
             return None;
         }
