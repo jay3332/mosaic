@@ -6,8 +6,10 @@
 //! about = "Line, bar and pie charts"
 //! git = "https://github.com/ana/charts"
 //! words = ["graph", "plot"]
-//! license = "MIT"
 //! ```
+//!
+//! `packages/charts.license` beside it can have the short name of its license. It isn't in the first file, because a `mosaic` from before
+//! refuses a package with a key that it doesn't know, and skips other files.
 //!
 //! The list is only asked when somebody searches or adds a package by its name. What is in `mosaic.toml` afterwards is the address, so a
 //! program doesn't depend on the list, and a change in it changes no program.
@@ -17,7 +19,7 @@
 use std::collections::HashMap;
 use std::path::{self, Path, PathBuf};
 use std::time::Duration;
-use std::{env, fs};
+use std::{env, fs, io};
 
 use mosaic_base::FileId;
 use mosaic_base::diagnostic::closest;
@@ -45,6 +47,8 @@ const FOLDER: &str = "packages";
 const MOMENT: Duration = Duration::from_secs(10 * 60);
 /// How long to wait for somebody who sweeps the cache.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
+/// The endings of the files of a package.
+const ENDINGS: [&str; 2] = [".toml", ".license"];
 /// The most bytes in the file of a package.
 const MOST_BYTES: u64 = 16 << 10;
 /// The most letters in what a package says about itself.
@@ -122,7 +126,13 @@ impl List {
             }
             let name = place.file_stem().unwrap_or_default().to_string_lossy();
             match read(&name, &place) {
-                Ok(package) => list.packages.push(package),
+                Ok(mut package) => {
+                    match read_license(&place.with_extension("license")) {
+                        Ok(license) => package.license = license,
+                        Err(why) => list.mistakes.push((format!("{name}.license"), why)),
+                    }
+                    list.packages.push(package);
+                }
                 Err(why) => list.mistakes.push((format!("{name}.toml"), why)),
             }
         }
@@ -228,6 +238,19 @@ pub(crate) fn is_license(text: &str) -> bool {
     (1..=LONGEST_LICENSE).contains(&text.len()) && text.trim() == text && text.bytes().all(is_known)
 }
 
+/// Reads the file with the license of a package, if there is one.
+fn read_license(place: &Path) -> Result<Option<String>, String> {
+    let is_file = match fs::symlink_metadata(place) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        about => about.is_ok_and(|about| about.is_file() && about.len() <= MOST_BYTES),
+    };
+    let text = is_file.then(|| fs::read_to_string(place).ok()).flatten();
+    let license = text.map(|text| text.trim().to_owned());
+    let license = license.filter(|license| is_license(license));
+    let wrong = "it has a short name such as `MIT` or `MIT OR Apache-2.0`, and nothing else";
+    license.map(Some).ok_or_else(|| wrong.to_owned())
+}
+
 /// Reads the file of a package, or says what is wrong with it.
 fn read(name: &str, place: &Path) -> Result<Listed, String> {
     if !is_package_name(name) {
@@ -265,14 +288,6 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
             words.push(word.as_str().ok_or_else(wrong)?.to_owned());
         }
     }
-    let license = match table.get("license").map(Value::as_str) {
-        None => None,
-        Some(Some(license)) if is_license(license) => Some(license.to_owned()),
-        Some(_) => {
-            let example = "`license` is a short name such as `MIT` or `MIT OR Apache-2.0`";
-            return Err(example.to_owned());
-        }
-    };
     let mut withdrawn = Vec::new();
     if let Some(all) = table.get("withdrawn") {
         let wrong = || {
@@ -286,7 +301,7 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
             withdrawn.push((version, why.to_owned()));
         }
     }
-    let known = ["about", "git", "words", "license", "withdrawn"];
+    let known = ["about", "git", "words", "withdrawn"];
     let mut entries = table.entries.iter();
     if let Some(entry) = entries.find(|entry| !known.contains(&&*entry.key)) {
         return Err(format!("`{}` has no meaning here", entry.key));
@@ -296,7 +311,7 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
         about: about.to_owned(),
         git: git.to_owned(),
         words,
-        license,
+        license: None,
         version: None,
         withdrawn,
     })
@@ -384,7 +399,8 @@ impl Store {
             files.retain(|file| {
                 let name = file.path.strip_prefix(FOLDER);
                 let name = name.and_then(|name| name.strip_prefix('/'));
-                file.size <= MOST_BYTES && name.is_some_and(|name| name.ends_with(".toml"))
+                let is_known = |name: &str| ENDINGS.iter().any(|ending| name.ends_with(ending));
+                file.size <= MOST_BYTES && name.is_some_and(is_known)
             });
             let new = work.folder().join("files");
             clone.write(files, &new)?;

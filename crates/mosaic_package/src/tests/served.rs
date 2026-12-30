@@ -100,11 +100,7 @@ impl Folder {
         folder.tagged("colors", "1.0.0", &[]);
         folder.tagged("charts", "1.0.0", &[]);
         folder.tagged("charts", "2.0.0", &["colors"]);
-        folder.propose(
-            "charts",
-            "charts",
-            "words = [\"plot\"]\nlicense = \"MIT\"\n",
-        );
+        folder.propose("charts", "charts", "words = [\"plot\"]\n");
         folder.propose("colors", "colors", "");
         folder
     }

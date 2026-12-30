@@ -46,13 +46,6 @@ fn packages_are_found_by_what_they_say() {
     let maps = list.get("maps").unwrap();
     assert_eq!(maps.git, "https://github.com/ana/maps");
     assert_eq!(maps.license, None);
-    let license = "MIT OR Apache-2.0";
-    folder.write(
-        "list/packages/maps.toml",
-        &format!("{MAPS}license = \"{license}\"\n"),
-    );
-    let list = List::read(&folder.at("list")).unwrap();
-    assert_eq!(list.get("maps").unwrap().license.as_deref(), Some(license));
 }
 
 /// `site/test/packages.test.mjs` reads the same file, so that the page and the command agree.
@@ -95,7 +88,6 @@ fn mistakes_in_a_list() {
         ("Big", CHARTS),
         ("empty", ""),
         ("folder", "about = \"x\"\ngit = \"../charts\"\n"),
-        ("license", &format!("{CHARTS}license = \"<b>MIT</b>\"\n")),
         ("more", &format!("{CHARTS}version = \"1.0.0\"\n")),
         (
             "password",
@@ -120,7 +112,6 @@ fn mistakes_in_a_list() {
         "Big",
         "empty",
         "folder",
-        "license",
         "more",
         "password",
         "syntax",
@@ -128,6 +119,34 @@ fn mistakes_in_a_list() {
         "words",
     ];
     assert_eq!(wrong, expected.map(|name| format!("{name}.toml")));
+}
+
+/// It has a file of its own, which a `mosaic` from before skips. A mistake in it takes nothing else away.
+#[test]
+fn the_license_of_a_package() {
+    let folder = folder();
+    folder.write("list/packages/maps.license", "MIT OR Apache-2.0\n");
+    for (text, expected) in [
+        ("MIT", Some("MIT")),
+        ("", None),
+        ("<b>MIT</b>", None),
+        ("MIT\nand more", None),
+        (&"M".repeat(61), None),
+    ] {
+        folder.write("list/packages/charts.license", text);
+        let list = List::read(&folder.at("list")).unwrap();
+        assert_eq!(found(&list, ""), ["charts", "maps"]);
+        assert_eq!(list.get("charts").unwrap().license.as_deref(), expected);
+        let maps = list.get("maps").unwrap();
+        assert_eq!(maps.license.as_deref(), Some("MIT OR Apache-2.0"));
+        let wrong: Vec<&str> = list.mistakes.iter().map(|(file, _)| &**file).collect();
+        let wrong_ones = &["charts.license"][usize::from(expected.is_some())..];
+        assert_eq!(wrong, wrong_ones, "{text}");
+    }
+    folder.write("list/packages/charts.license", "MIT");
+    folder.commit("list", &[]);
+    let list = folder.store().list(&folder.url("list")).unwrap();
+    assert_eq!(list.get("charts").unwrap().license.as_deref(), Some("MIT"));
 }
 
 /// It is fetched once, asked again after a while, and is still there without a network.

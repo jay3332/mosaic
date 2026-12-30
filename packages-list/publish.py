@@ -16,6 +16,8 @@ import tomllib
 import zlib
 from pathlib import Path
 
+import check
+
 PACKAGES = Path(__file__).resolve().parent / "packages"
 VERSION = r"(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}"
 PATH = re.compile(rf"state\.json|list\.json|[a-z][a-z0-9_]*/(?:versions\.json|{VERSION}\.tar\.gz)", re.ASCII)
@@ -143,10 +145,18 @@ def proposed(name):
         withdrawn = {number(version): why.strip() for version, why in entry.get("withdrawn", {}).items()}
         return {
             "about": entry["about"].strip(), "git": entry["git"], "words": entry.get("words", []),
-            "license": entry.get("license"), "withdrawn": withdrawn,
+            "license": license_of(name), "withdrawn": withdrawn,
         }
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return {"withdrawn": {}}
+
+
+def license_of(name):
+    """What the file beside it says. Nothing if there is none, or if `mosaic` refuses it."""
+    try:
+        return check.read_license(PACKAGES / f"{name}.license")
+    except (OSError, check.Wrong):
+        return None
 
 
 def new_versions(name, names, made, old, new):

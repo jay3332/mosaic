@@ -270,8 +270,9 @@ So that `mosaic search` finds your package, propose a file for the [list](https:
 about = "Covers for books, drawn from their title"
 git = "https://github.com/ana/covers"
 words = ["library", "reading"]
-license = "MIT"
 ```
+
+If you like, `packages/covers.license` beside it says under which license it is, with a short name such as `MIT`.
 
 Two things are looked at there that nobody asks for elsewhere. The `version` in `mosaic.toml` has to be the one of the tag, so change it before you write `git tag`. And a name must not look like one that is taken: `c0vers` and `cov_ers` count as `covers`.
 
