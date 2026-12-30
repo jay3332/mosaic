@@ -294,7 +294,18 @@ impl CellPainter for Marks<'_> {
             Paint::Solid(color) if !area.leaf && area.meant == [0.0; 2] => self.plain(area, *color),
             _ => {
                 let look = (self.look(area), format!("{paint:?}"));
-                self.mark("fill", area.edges, area.clip, look);
+                let e = area.edges;
+                let is_solid = matches!(paint, Paint::Solid(_)) && !area.leaf;
+                if is_solid && area.meant[1] == 0.0 && e.bottom - e.top > 1 {
+                    // An upright line is the same in each row.
+                    let clip = area.clip.intersect(&self.area);
+                    for top in e.top.max(clip.top)..e.bottom.min(clip.bottom) {
+                        let bottom = top + 1;
+                        self.mark("fill", IRect { top, bottom, ..e }, area.clip, &look);
+                    }
+                    return;
+                }
+                self.mark("fill", e, area.clip, look);
             }
         }
     }
