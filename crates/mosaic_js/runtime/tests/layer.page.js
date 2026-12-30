@@ -302,7 +302,14 @@ test('hover_only', async () => {
   let over;
   a.addEventListener('pointerover', () => over = performance.now());
   await input('move', ...middle(a)), await until(() => made), same([made, m.layers.length, when - over > 395], [1, 1, true]);
+  // It stays while the pointer is on it.
+  await input('move', ...middle(m.layers[0])), await pause(50), same([made, m.layers.length], [1, 1]);
   await input('move', 700, 500), await until(() => !m.layers.length);
+  // Escape closes it alone, and nothing else hears of that.
+  const heard = [];
+  document.addEventListener('keydown', e => heard.push(e.key), { once: true });
+  await input('move', ...middle(a)), await until(() => m.layers.length), await input('press', 'Escape'), await until(() => !m.layers.length), same(heard, []);
+  await input('press', 'Escape'), await until(() => heard.length), await input('move', 700, 500);
   await input('press', 'Tab'), await until(() => m.layers.length), same(document.activeElement.id, 'a'), a.blur(), await until(() => !m.layers.length);
 });
 

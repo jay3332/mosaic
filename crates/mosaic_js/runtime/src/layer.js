@@ -229,7 +229,8 @@ export const placeLayer = el => {
 };
 
 // `hover_only`: a block that is there only while the pointer rests on what it is attached to, or that has the keyboard focus.
-export const hints = { _on: null, _stop: undefined };
+/** `_kept`: whether the pointer is on the hint. */
+export const hints = { _on: null, _stop: undefined, _kept: false };
 /** `make` makes the layer, the last child of `anchor`. Gives the place, for updates with `choose(r, r._v, d)`. */
 export const hint = (up, anchor, make) => anchor._hint = spot(up, undefined, anchor, [make]);
 /** The same for the outermost view of a block, whose parent is known when the block is in the page. `at` is a node that stays in its place. */
@@ -238,15 +239,33 @@ export const hintNear = (up, at, make) => {
   now._first.push([0, () => { if (at.isConnected) at.parentNode._hint = r }]);
   return r;
 };
-/** For `pointerover`, `pointerout`, `focusin`, `focusout` and `pointerdown` on the document. */
+/** Whether the pointer is on the hint or between it and what it is attached to. What is behind the hint gets the events, because nobody can press it. */
+export const isOnHint = e => {
+  const at = hints._on, el = at?._hint._v === 0 && isHere(at) && at._hint._in[0]?._n;
+  if (!el?._layer) return false;
+  const { left, right, top, bottom } = el.getBoundingClientRect(), gap = el._layer._gap || 0, { clientX: x, clientY: y } = e;
+  return x >= left - gap && x <= right + gap && y >= top - gap && y <= bottom + gap;
+};
+/** For `keydown`, before anything else hears of it: Escape closes the hint alone. */
+export const onHintKey = e => {
+  if (e.key !== 'Escape' || e.isComposing || hints._on?._hint._v !== 0) return;
+  e.preventDefault(), e.stopImmediatePropagation(), onHint(e);
+};
+/** For `pointerover`, `pointerout`, `focusin`, `focusout` and `pointerdown` on the document, and `pointermove` once the pointer was on a hint. */
 export const onHint = e => {
-  if (e.type === 'pointerover') noteMouse(e);
-  const inside = e.type === 'pointerover' && e.pointerType !== 'touch' || e.type === 'focusin' && e.target.matches(':focus-visible'),
-    node = inside ? nearest(e.target, n => n._hint) : e.type === 'pointerout' && e.relatedTarget ? hints._on : null;
+  const { type } = e, moves = type === 'pointermove', points = (moves || type === 'pointerover') && e.pointerType !== 'touch';
+  if (type === 'pointerover') noteMouse(e);
+  if (moves && !hints._kept) return;
+  hints._kept = points && isOnHint(e);
+  if (hints._kept) return on('pointermove', onHint);
+  const inside = points || type === 'focusin' && e.target.matches(':focus-visible'),
+    node = inside ? nearest(e.target, n => n._hint) : type === 'pointerout' && e.relatedTarget ? hints._on : null;
   if (node === hints._on) return;
   hints._stop?.();
   const old = hints._on;
   hints._on = node;
   if (old && isHere(old) && !old._hint._v) turn(choose, old._hint, 1, 0);
-  if (node) hints._stop = waits._after(e.type === 'focusin' ? 0 : 400, () => { if (isHere(node)) choose(node._hint, 0, 0) });
+  if (node) hints._stop = waits._after(type === 'focusin' ? 0 : 400, () => {
+    if (isHere(node)) document.addEventListener('keydown', onHintKey, true), choose(node._hint, 0, 0);
+  });
 };

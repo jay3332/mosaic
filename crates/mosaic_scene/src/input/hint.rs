@@ -1,9 +1,9 @@
 //! Layers with `hover_only`, such as tooltips. Each is attached to a view, its anchor, and shown while that is the
-//! innermost one around the pointer or the focus that has such a layer.
+//! innermost one around the pointer or the focus that has such a layer. The pointer can go onto the layer, and Escape closes it.
 
-use mosaic_abi::Interaction;
+use mosaic_abi::{Interaction, PropId};
 
-use crate::{NodeId, Scene};
+use crate::{NodeId, Scene, Value};
 
 /// How long the pointer has to be there, in ms.
 const DELAY: f64 = 400.0;
@@ -45,7 +45,9 @@ impl Hint {
 impl Scene {
     /// Finds out which hints have to be shown.
     pub(super) fn update_hints(&mut self, now: f64) {
-        let pointer = self.anchor_in(&self.input.hover.chain, Interaction::Hovered);
+        let pointer = self.anchor_of_pointed_hint();
+        let pointer =
+            pointer.or_else(|| self.anchor_in(&self.input.hover.chain, Interaction::Hovered));
         let focus = match self.input.focus.visible {
             true => self.anchor_in(&self.input.focus.chain, Interaction::Focused),
             false => None,
@@ -83,6 +85,27 @@ impl Scene {
         self.layers_stale |= before != after;
     }
 
+    /// The anchor of the layer that the pointer has made come and is on now. Nobody can press it, so what is behind it is hit and hovered.
+    fn anchor_of_pointed_hint(&self) -> Option<NodeId> {
+        let at = self.input.hover.at?;
+        let resting = self.input.hint.pointer?;
+        let view = resting.anchor.view;
+        if !resting.long || resting.anchor.closed {
+            return None;
+        }
+        let is_in = |start: f32, length: f32, at: f32| (start..=start + length).contains(&at);
+        let mut layers = self.layers.iter().map(|&ix| self.nodes.id(ix));
+        let is_pointed = layers.any(|layer| {
+            let is_its = self.parent(layer) == Some(view)
+                && self.prop(layer, PropId::HoverOnly) == Value::Bool(true);
+            is_its
+                && self.rect(layer).is_some_and(|(corner, size)| {
+                    is_in(corner.x, size.width, at.x) && is_in(corner.y, size.height, at.y)
+                })
+        });
+        is_pointed.then_some(view)
+    }
+
     /// The innermost view of a chain that has such a layer. All views of the chain have this state.
     fn anchor_in(&self, chain: &[NodeId], state: Interaction) -> Option<NodeId> {
         let hints = self.layers.iter().filter_map(|&ix| {
@@ -95,18 +118,18 @@ impl Scene {
         hints.min().map(|at| chain[at])
     }
 
-    /// Something was pressed.
-    pub(super) fn close_hints(&mut self) {
+    /// Something was pressed, or Escape closes them. True if one was shown.
+    pub(super) fn close_hints(&mut self) -> bool {
         let hint = &mut self.input.hint;
-        for anchor in hint
-            .pointer
-            .iter_mut()
-            .map(|p| &mut p.anchor)
-            .chain(&mut hint.focus)
-        {
-            self.layers_stale |= !anchor.closed;
+        let pointer = hint.pointer.iter_mut().map(|p| (p.long, &mut p.anchor));
+        let focus = hint.focus.iter_mut().map(|anchor| (true, anchor));
+        let mut was_shown = false;
+        for (has_come, anchor) in pointer.chain(focus) {
+            was_shown |= has_come && !anchor.closed;
             anchor.closed = true;
         }
+        self.layers_stale |= was_shown;
+        was_shown
     }
 
     pub(super) fn next_hint(&self) -> Option<f64> {

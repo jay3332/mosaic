@@ -228,12 +228,46 @@ fn hints_wait() {
     stage.wait(400.0);
     stage.check();
     assert!(is_shown(&stage, "f"));
-    // It can't be hit, so it doesn't close itself.
+    // It stays while the pointer is on it, but isn't hit.
     let [x, y, ..] = stage.at(stage.node("f"));
     stage.moved(x + 1.0, y + 1.0);
     stage.check();
-    assert!(!is_shown(&stage, "f"));
+    assert!(is_shown(&stage, "f"));
     assert_eq!(stage.those(Interaction::Hovered), "");
+    stage.moved(x + 1.0, y + 100.0);
+    stage.check();
+    assert!(!is_shown(&stage, "f"));
+}
+
+/// The rest hears of the next Escape.
+#[test]
+fn escape_closes_a_hint_first() {
+    let button = block(50.0, 50.0, RED).on(EventId::Key).on(EventId::Click);
+    let mut stage = Stage::new(row().with([button.with([hint()])]));
+    let escape = |stage: &mut Stage| {
+        stage.key(NamedKey::Escape);
+        stage.check();
+        (is_shown(stage, "c"), stage.log())
+    };
+    stage.key(NamedKey::Tab);
+    stage.check();
+    assert!(is_shown(&stage, "c"));
+    stage.log();
+    assert_eq!(escape(&mut stage), (false, Vec::<String>::new()));
+    assert_eq!(escape(&mut stage), (false, vec!["b key".to_owned()]));
+    // The same for the pointer, but not before it is shown.
+    stage.moved(10.0, 10.0);
+    stage.check();
+    stage.wait(400.0);
+    stage.check();
+    assert!(is_shown(&stage, "c"));
+    stage.log();
+    assert_eq!(escape(&mut stage), (false, Vec::<String>::new()));
+    stage.moved(200.0, 200.0);
+    stage.moved(10.0, 10.0);
+    stage.check();
+    stage.log();
+    assert_eq!(escape(&mut stage), (false, vec!["b key".to_owned()]));
 }
 
 #[test]
