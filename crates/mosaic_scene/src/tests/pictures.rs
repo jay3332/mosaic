@@ -525,6 +525,8 @@ fn rings_around_letters() {
             .pad(12.0)
             .p(PropId::Width, Value::Extent(Extent::Px(130.0)))
             .p(PropId::FocusRing, Value::Color(RING << 8 | 0xff))
+            .slot(PropId::Height, 0)
+            .slot(PropId::Opacity, 1)
             .with([before, link]),
     );
     let span = world.child(node, 1);
@@ -542,6 +544,13 @@ fn rings_around_letters() {
     // It begins behind the words before it.
     let first = (0..140).find(|&x| pixel(&world, x, rows[0] + 8) == RING);
     assert!(first.is_some_and(|x| x > 30), "{first:?}");
+    // In a box that is lower than its letters, they are painted again with it all the same.
+    world.set(node, 0, Value::Extent(Extent::Px(4.0)));
+    world.set(node, 1, Value::F32(0.5));
+    world.check();
+    world.set(node, 1, Value::F32(1.0));
+    world.check();
+    assert_eq!(ringed(&world), rows);
     world.scene.focus(None, true);
     world.check();
     assert!(ringed(&world).is_empty());

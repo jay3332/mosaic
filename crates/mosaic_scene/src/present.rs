@@ -380,6 +380,13 @@ impl Scene {
         if self.geometry().has_rings(node) {
             let by = RING.0.max(edge) + RING.1 + edge;
             all = union(&all, &own.inset(-by, -by, -by, -by));
+            // Letters can be beyond the box of their text. A place is up to a pixel from where it would be without rounding.
+            let by = by + edge;
+            for span in self.geometry().ringed_spans(node) {
+                if let Some(letters) = self.own_rect(span) {
+                    all = union(&all, &letters.inset(-by, -by, -by, -by));
+                }
+            }
         }
         if crate::space::ring(node, crate::place::Place::corner(self.grid), 1.0).is_some() {
             let by = RING.0.max(edge) + RING.1 + edge;

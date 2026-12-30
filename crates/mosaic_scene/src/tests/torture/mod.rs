@@ -780,15 +780,16 @@ fn play(seed: u64, steps: &[u32], log: bool) -> Result<usize, (String, Vec<Strin
         for &step in steps {
             last = step;
             note!(stage.program, "{step}:");
-            if step % REST == REST - 1 {
-                stage.rest()?;
+            let done = if step % REST == REST - 1 {
+                stage.rest()
             } else {
-                stage.step(seed << 16 | u64::from(step))?;
-            }
+                stage.step(seed << 16 | u64::from(step))
+            };
             if log && std::env::var_os("MOSAIC_DUMP").is_some() {
                 let shown = stage.scene.dump(stage.scene.root());
                 note!(stage.program, "{shown}");
             }
+            done?;
         }
         Ok(())
     }));
