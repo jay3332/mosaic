@@ -573,6 +573,8 @@ export component Donut {
   computed least = parts
     .map(p => 8px + 2 * space.sm + least_of_name(p.0) + least_of_value(format(p.1)))
     .fold(0px, (a, b) => max(a, b))
+  /// Words in the middle need more room when they are larger. More than this has no place in a card on a phone.
+  computed ring = min(148px * (control.icon / 16px), 220px)
 
   RingAndList(
     gap: space.xl,
@@ -581,8 +583,8 @@ export component Donut {
     label: label,
     value_text: parts.map(p => "${p.0}: ${format(p.1)}").join(", "),
   ) {
-    Box(size: 148px, align: .center) {
-      DonutRing(parts: parts.map(p => p.1), size: 148px)
+    Box(size: ring, align: .center) {
+      DonutRing(parts: parts.map(p => p.1), size: ring)
       children
     }
     Column(gap: space.sm, hidden: true, font: font.small) {
