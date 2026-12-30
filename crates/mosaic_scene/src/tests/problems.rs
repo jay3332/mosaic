@@ -954,6 +954,22 @@ fn reached_by_keyboard() {
     );
 }
 
+/// As a table without anything to press, which also wants to know when the pointer is used.
+#[test]
+fn a_group_that_hears_keys() {
+    let table = |group: Option<u8>| {
+        let table = block(60.0, 30.0, LIGHT.soft).called("Table");
+        let table = table.on(EventId::PointerDown).on(EventId::Key);
+        match group {
+            Some(axis) => table.p(PropId::FocusGroup, Value::Enum(axis)),
+            None => table,
+        }
+    };
+    expect("a group", &mut plain([table(Some(0))]), &[]);
+    let found = [(Kind::Keyboard, "Table")];
+    expect("no group", &mut plain([table(None)]), &found);
+}
+
 #[test]
 fn what_is_dropped_can_be_pasted() {
     let place = || {

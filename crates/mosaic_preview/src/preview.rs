@@ -8,7 +8,7 @@ use mosaic_abi::{Cursor, Day};
 use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, obj};
 use mosaic_interp::data::Data;
-use mosaic_interp::platform::{Answer, OperationId};
+use mosaic_interp::platform::{Answer, OperationId, TapeCall};
 use mosaic_interp::tools::{Beside, Given, Lookout, Session, Setup, Turn, Waited, Wrong};
 use mosaic_interp::{Look, Options, Value};
 use mosaic_live::{Act, Happened, Moment, Pixels, Question};
@@ -517,6 +517,7 @@ impl Preview {
             self.stop = Some(source::stop(&self.sources, trap, missing, was_ended));
             self.is_told = true;
             hush();
+            (self.session.runtime().platform()).tape(TapeCall::EndAll);
         }
     }
 

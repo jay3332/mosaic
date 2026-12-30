@@ -30,6 +30,9 @@ const LATER: &[&str] = &[
     "view.duplicate_key",
 ];
 
+/// Files that belong to the packages of examples.
+const ASSETS: &[&str] = &["coin.wav", "songs/needle.mp3"];
+
 /// Examples that go on with an earlier one of the same chapter: what they have in them, and what the earlier one has.
 const GO_ON: &[(&str, &str)] = &[("service Audit for payments", "service payments {")];
 
@@ -92,7 +95,11 @@ fn compare(name: &str, code: &str, wrong: &mut String) {
             }
         }
     }
-    let project = project(code);
+    let mut project = project(code);
+    let package = project.root().unwrap();
+    for path in ASSETS {
+        project.add_asset(package, path, "");
+    }
     let checked = check_all(&project);
     let mut found: Vec<(usize, &str)> = Vec::new();
     let mut shown = String::new();

@@ -58,7 +58,7 @@ pub fn translate_for_device(
     if app.is_command {
         return one(at, "it has no command line for `run`".to_owned());
     }
-    let program = ready(program, &options, Some(Symbol::new("device")))?;
+    let (program, _) = ready(program, &options, Some(Symbol::new("device")))?;
     let output = written(&program, sources, &options, Roots::app_of(&program));
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));

@@ -116,6 +116,22 @@ pub(crate) fn ask() -> bool {
     .unwrap_or(false)
 }
 
+/// Whether the program may use the microphone. It asks the person and waits for the answer. Somebody who has said no once reads the `reason` before.
+#[cfg(feature = "microphone")]
+pub(crate) fn ask_to_record(reason: &str) -> bool {
+    java(|env, class| {
+        let reason = env.new_string(reason)?;
+        env.call_static_method(
+            class,
+            jni_str!("askToRecord"),
+            jni_sig!((reason: JString) -> jboolean),
+            &[(&reason).into()],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
 /// Reads a text aloud, until it is over or stopped. On a thread that has time.
 pub(super) fn speak(text: &str, language: &str, stop: &mosaic_speech::Stop) -> Spoken {
     let begun = java(|env, class| {

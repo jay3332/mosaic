@@ -49,6 +49,8 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`speech`], [nothing is heard, and `say` gives `.ok` at once],
   [`http`, `location`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
   [`window`], [nothing happens, except that `open` shows a window that covers the component (#sec("apps-more-windows")). `announce` gives `true`, and `v.announced` has its texts. A window is visible and active until the test hides it, and others that are rendered don't change that. `set_full_screen` gives `true`, and the window fills the screen then. `keep_awake` waits, and holds up neither the test nor the closing of the window],
+  [`sounds`, `player`], [nothing is heard. A recording takes as long as its `length`, or 1min if that is `none`, by the `clock` that the player finds],
+  [`microphone`], [nothing is recorded. `record` gives silence that is as long as it was waiting, by its `clock`],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
 )
@@ -60,6 +62,9 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   table.header[Service][What it is for],
   [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
   [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text and picture if `allowed` is `false`. `text` and `picture` are what is on it: the last one that was copied],
+  [`TestSounds()`], [A `sounds` whose `played` lists what was played (#sec("async-sound"))],
+  [`TestPlayer(fails: e, waits: d)`], [A `player` whose recordings begin after `d`, or have the problem `e` if there is one],
+  [`TestMicrophone(fails: e, loudness: r)`], [A `microphone` that has the problem `e` if there is one, and otherwise the `level` `r` while it records],
   [`TestHttp(status: n, headers: m)`], [An `http` together with its server, which gives its answers in parts (see below)],
   [`TestSecrets(fails: p, kept: m)`], [From `std.test`, a `secrets` of its own (#sec("async-secrets")). With a `fails`, everything fails for this reason. `fail(p)` changes that, and `values` is what is kept, at first `m`],
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],

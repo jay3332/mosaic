@@ -21,6 +21,7 @@ mod pictures;
 mod provide;
 mod rings;
 mod silent;
+mod sounds;
 mod targets;
 
 use std::cell::RefCell;
@@ -143,6 +144,7 @@ impl Checker<'_> {
             &self.program,
             &is_library,
         ));
+        found.append(&mut sounds::sounds(&self.program, &is_library));
         found.append(&mut carrying::carried(&self.program, &is_library));
         self.diagnostics.append(&mut found);
     }

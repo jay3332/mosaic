@@ -9,7 +9,7 @@ mod theme;
 use std::path::Path;
 use std::rc::Rc;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, load};
 use mosaic_interp::Options;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Session, Setup};
@@ -219,8 +219,10 @@ fn examples() {
     let (mut count, mut wrong) = (0, Vec::new());
     for file in files {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
-        let project = Project::single(&name, std::fs::read_to_string(&file).unwrap());
-        let shown = show(&project, &|path| path == name);
+        // Its pictures and sounds lie beside it.
+        let shown = show(&load(&file).project, &|path| {
+            path.ends_with(&format!("examples/{name}"))
+        });
         count += shown.0;
         wrong.extend(shown.1);
     }

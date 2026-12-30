@@ -1,6 +1,5 @@
 //! `render C(…) with { … } at (w, h)`: a live instance for a test.
 
-use mosaic_abi::EventId;
 use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CompId, CompUse, Conversion, Event, Expr, ExprKind, FuncBody, FuncId, Handler,
@@ -371,7 +370,7 @@ impl<'a> Body<'_, 'a> {
                 let is_node = matches!(sig.target, ViewTarget::Node(_));
                 for (i, event) in sig.events.iter().enumerate() {
                     let of = if is_node {
-                        EventId::from_name(event.sig.name.as_str()).map(HandlerEvent::Scene)
+                        (sig.target.own_event(event.sig.name.as_str())).map(HandlerEvent::Scene)
                     } else {
                         Some(HandlerEvent::Comp(i as u32))
                     };

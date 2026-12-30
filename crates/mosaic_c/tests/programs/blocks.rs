@@ -166,6 +166,7 @@ fn blocks_of_the_library() {
         &root().join("crates/mosaic_js/tests/programs/states.mos"),
     ));
     cases.push(Case::new(&crate::joined::socket_rules_file()));
+    cases.push(Case::new(&crate::media::media_rules_file()));
     each(&cases, &compare);
 }
 

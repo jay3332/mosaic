@@ -249,12 +249,28 @@ export func count() -> int = dishes.count
     error(
         "asset.kind",
         "No kind of asset has this ending",
-        "The ending of a file says what it is. Pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`, and models for `scene3d` with `.glb`.",
+        "The ending of a file says what it is. Pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`, models for `scene3d` with `.glb`, and sounds and videos with `.mp3`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.opus`, `.mp4` or `.webm`.",
         r#"
 component Cover { Image(asset("cover.bmp"), label: "A desert under two moons") }
 "#,
         r#"
 component Cover { Image(image.url("https://example.com/cover.png"), label: "A desert under two moons") }
+"#,
+    ),
+    error(
+        "asset.media",
+        "This file is no sound or video that can be played",
+        "`asset(\"song.mp3\")` reads how long a recording is while the program is built. This file is damaged, or something else than its ending says. Open it in the program that it was made with, and save it again. A file that is only renamed keeps its old format.",
+        r#"
+// file: main.mos
+import std.media.{sounds}
+component Coin { consume sounds; Button("Take it", on click => sounds.play(asset("coin.wav"))) }
+// file: coin.wav
+a text
+"#,
+        r#"
+import std.media.{Media, sounds}
+component Coin { consume sounds; Button("Take it", on click => sounds.play(Media.url("https://example.com/coin.wav"))) }
 "#,
     ),
     error(
@@ -487,6 +503,44 @@ const posts = markdown.files<Map<string, string>>("posts")
 export component Post { Markdown(posts[0].text) }
 // file: posts/rice.md
 Wash it **twice**.
+"#,
+    ),
+    warning(
+        "media.format",
+        "A target can't always play this file",
+        "The `app` names the systems that it is for, and one of them can play files of this kind only with something that isn't on every computer. MP3, Vorbis in `.ogg`, FLAC and WAV are read by the program itself, so they play everywhere. For the others it asks the system: on Linux that is GStreamer, which most desktops have. Without it, `player.problem` is `.unsupported`.",
+        r#"
+import std.media.{Media, player}
+component Song { consume player; Button("Play", on click => player.play(Media("song.m4a"))) }
+
+app Needle {
+  targets { linux }
+  window Main(title: "Needle") { Song() }
+}
+"#,
+        r#"
+import std.media.{Media, player}
+component Song { consume player; Button("Play", on click => player.play(Media("song.mp3"))) }
+
+app Needle {
+  targets { linux }
+  window Main(title: "Needle") { Song() }
+}
+"#,
+    ),
+    warning(
+        "media.long",
+        "A long recording is played as a short sound",
+        "`sounds` is for a click or a coin: it reads the whole recording into the memory before it begins, and nobody can pause it. A song or a talk is for a `player`, which reads it bit by bit, says where it is, and has buttons for it. The limit is 30 s.",
+        r#"
+import std.media.{Media, sounds}
+const talk = Media("talk.mp3", length: 5min)
+component Talk { consume sounds; Button("Play", on click => sounds.play(talk)) }
+"#,
+        r#"
+import std.media.{Media, player}
+const talk = Media("talk.mp3", length: 5min)
+component Talk { consume player; Button("Play", on click => player.play(talk)) }
 "#,
     ),
     warning(

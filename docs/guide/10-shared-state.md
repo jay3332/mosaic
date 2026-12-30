@@ -269,6 +269,8 @@ test "what was removed comes back" {
 | `router`, `window`, `focus` | Where in the program you are |
 | `system`, `log` | On what it runs; notes for you |
 | `socket`, from `std.sockets` | A server that [stays connected](11-async.md#stay-connected) |
+| `player` and `sounds`, from `std.media` | [Music and short sounds](11-async.md#play-something) |
+| `microphone`, from `std.media` | [What somebody says](11-async.md#record-something) |
 | `location`, from `std.location` | [Where the device is](11-async.md#where-the-device-is) |
 | `haptics`, from `std.haptics` | [A tap that a finger feels](09-input.md#a-tap-that-is-felt) |
 | `speech`, from `std.speech` | [Reading a text aloud](11-async.md#read-a-text-aloud) |
