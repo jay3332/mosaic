@@ -289,6 +289,11 @@ fn fields_of_events_that_nobody_reads() {
             false,
         ),
         ("on pointer_down(p) => text = \"${p.clicks}\"", false, true),
+        (
+            "on pointer_down(p) { if p.kind is .touch { text = \"a\" } }",
+            false,
+            false,
+        ),
     ] {
         let source = format!(
             "import std.input.{{Key}}
@@ -302,6 +307,7 @@ component Main {{
         let output = build(&source);
         assert_eq!(has(&output, "baseOf"), letters, "{does}");
         assert_eq!(has(&output, "clicksOf"), clicks, "{does}");
+        assert_eq!(has(&output, "placeOf"), does.contains("position"), "{does}");
     }
 }
 
@@ -533,6 +539,30 @@ fn moving_without_springs() {
         assert!(has(&output, "moves"), "{motion}");
         for name in ["speedAlong", "easingOf"] {
             assert_eq!(has(&output, name), is_there, "{name}: {motion}");
+        }
+    }
+}
+
+/// The window is looked at only for what the program asks of it.
+#[test]
+fn facts_that_nobody_asks_for() {
+    for (asks, there) in [
+        ("window.width > 500px", "innerWidth"),
+        ("window.height > 500px", "innerHeight"),
+        ("reduced_motion", "(prefers-reduced-motion:reduce)"),
+        ("can_hover", "(hover:hover)"),
+    ] {
+        let source = format!("component Main {{ Text(if {asks} {{ \"a\" }} else {{ \"b\" }}) }}");
+        let output = build(&source);
+        let script = output.text("app.js").expect("a script");
+        assert!(has(&output, "lookAround"), "{asks}");
+        for fact in [
+            "innerWidth",
+            "innerHeight",
+            "(prefers-reduced-motion:reduce)",
+            "(hover:hover)",
+        ] {
+            assert_eq!(script.contains(fact), fact == there, "{fact}: {asks}");
         }
     }
 }

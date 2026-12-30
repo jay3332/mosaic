@@ -446,7 +446,7 @@ impl Visit for Used<'_> {
     }
 }
 
-/// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field of an event.
+/// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field.
 fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
     let mut kept = String::with_capacity(text.len());
     for line in text.lines() {
@@ -455,7 +455,12 @@ fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String 
         let part = part
             .filter(|part| part.starts_with('$') || part.bytes().all(|b| b.is_ascii_uppercase()));
         if part.is_none_or(|part| match part.starts_with('$') {
-            true => reads(part),
+            // Fields of the std begin with it themselves.
+            true => reads(if part.starts_with("$_") {
+                &part[1..]
+            } else {
+                part
+            }),
             false => parts.has_name(part),
         }) {
             kept.push_str(line);
