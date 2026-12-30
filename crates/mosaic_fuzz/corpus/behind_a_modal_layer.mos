@@ -25,4 +25,4 @@ test "script" {
 }
 
 // prints "inside"
-// ends
+// stops with test.gone

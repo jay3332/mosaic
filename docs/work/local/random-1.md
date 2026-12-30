@@ -38,7 +38,7 @@ Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_
 - **Behind a modal layer, in the pages of Node** (`ui` 89287). A test could still click there. Now it stops with `test.gone`, as everywhere else. What else covers something isn't known in Node.
 - **The selection of a field** (`ui` 84426). A place in the middle of a character, what a range takes, the dots of a password and Shift with an arrow gave other places in the scene, in C and on pages. Now a place inside of a character stands in front of it, a range takes all of it, a password counts its dots, and Shift moves the end with the caret.
 - **`provide` in native programs** (`ui` 84765). `consume` gave the new value in the middle of a handler, though the interpreter and pages set it when the views are updated, so a proof that holds there didn't hold in C. Now it is set with the views everywhere, and the C got shorter. This settles the question in `joined.md` about a `watch` on a context.
-- **The check of the optimizer** told of mistakes that were none, after an input was folded away (`ui` 84157) and for a computed value that a call writes.
+- **The check of the optimizer** told of mistakes that were none: after an input was folded away (`ui` 84157), for a computed value that a call writes, and for a call that got the code of a computed value before that turned out to be constant (`ui` 90126).
 - **Random programs:** a trait's type got `int` where the trait asks for another trait (`nested` 978351), a constant became too large for those that are worked out from it (978760), and `float(match …)` got a branch with a division, which is an error (978063). What a value held that was tried when a native program stops isn't told of any more (`ui` 86379): the notes on the runtime say that it stays until the end. The subject of a `match` got the wrong type where it isn't an optional any more (`nested` 975305), and layouts and grids had become rare because of the new parts.
 
 Mistakes in the scene, found with random scenes (`anything_at_any_time`). The numbers are those of `MOSAIC_FROM`:
@@ -58,6 +58,7 @@ Found with the other random tests of the scene, tried 20 to 40 times as long as 
 - What is carried, or the target, lost `when carried` or `when targeted` if the program put something around it into another place in the tree.
 - A `Layer` that is carried was painted twice and stayed where it was. Now it follows the pointer, as on a page.
 - When what is around a carried view was removed, the view stayed on the screen.
+- A layer that was on its way out when motion no longer takes time, as in some tests, stayed (227182 of `MOSAIC_FROM`).
 - When a view that is carried without a button went away, nobody looked for what the pointer is on by then (story 26397).
 - The picture of a view in its old place kept an old caret or scroll bar while the view itself was outside of the window.
 
