@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: has `all-together` at `3c2fe7d31` (with `three-together`, `put-off`, `field-selection`, `http-again`, `paste-pictures`, models and quick builds) with all imports, not compiled; next a Tool build and the last round of tests
-Updated: 2026-12-30 05:25 UTC
+Status: has `services` at `4fd7c9654` (with `all-together`, `three-together` and all before them) with all imports. A build of the state before it found one error, which is repaired; next a Tool build, then all programs with its command, and the tests when the main agent says so
+Updated: 2026-12-30 05:52 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -57,9 +57,17 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 | `TextRange` | `std.input` |
 | `Model`, `ModelPart`, `ModelData`, `ModelError` | `std.scene3d` |
 | `MenuBar`, `BarMenu` | `std.ui` |
+| `gamepad`, `Pad`, `PadButton`, `PadKind`, `PadPress`, `PadProblem`, `PadReading` | `std.gamepad` |
+| `haptics`, `Tap` | `std.haptics` |
+| `location`, `Place`, `Precision`, `LocationError` | `std.location` |
+| `secrets`, `SecretError` | `std.secrets` |
+| `speech`, `SpeechError` | `std.speech` |
+| `MessageAnswer` | `std.app` |
+| `TextChange` | `std.input` |
+| `TestGamepad`, `Rumble`, `TestHaptics`, `TestLocation`, `TestSecrets`, `TestSpeech`, `OpenMessage` | `std.test` |
 | `Scene3D`, `Camera`, `Mesh`, `Group`, `Light`, `Pin`, `Material`, `Shape` and the seven others of `scene3d` | `std.scene3d` |
 
-None of them joins the prelude or the services behind words. `subscribe` and `upload` belong to the service `http` and need no import. `arrivals` is a service that comes after that list was closed, so `consume arrivals` needs its import, as `toasts` does.
+None of them joins the prelude or the services behind words. `subscribe` and `upload` belong to the service `http` and need no import. `arrivals` is a service that comes after that list was closed, so `consume arrivals` needs its import, as `toasts` does. The same goes for `gamepad`, `haptics`, `location`, `secrets` and `speech`. `imports_for` knows a service by its place behind `consume` or in `needs { … }`, because `location` is often a variable.
 
 ## How it was tested
 

@@ -1436,3 +1436,4 @@ app Shop {
   route "/tea" => A()
   route "/tea/:kind" => Text(route.kind)
 }
+import std.ui.{Button}

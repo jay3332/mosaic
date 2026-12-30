@@ -722,50 +722,50 @@ const COLORED: &[(&str, bool, &str)] = &[
     (
         "one text",
         false,
-        "component Main { Markdown(\"Use `a` for\\n\\n- b\\n\\n```\\nc\\n```\") }\nimport std.markdown.{Markdown}",
+        "component Main { Markdown(\"Use `a` for\\n\\n- b\\n\\n```\\nc\\n```\") }",
     ),
     (
         "one text with a language",
         true,
-        "component Main { Markdown(\"a\\n\\n> ~~~ js\\n> b\\n> ~~~\") }\nimport std.markdown.{Markdown}",
+        "component Main { Markdown(\"a\\n\\n> ~~~ js\\n> b\\n> ~~~\") }",
     ),
     (
         "one of several",
         false,
         "const posts = [Post(\"a\", text: \"*b*\"), Post(\"c\", text: \"`d`\")]
 component Main { state at = 0
-  Column { Button(\"Next\", on click => at += 1); if let post = posts.get(at) { Page(post) } } }\nimport std.ui.{Button, Page}",
+  Column { Button(\"Next\", on click => at += 1); if let post = posts.get(at) { Page(post) } } }",
     ),
     (
         "one of several, and one has a language",
         true,
         "const posts = [Post(\"a\", text: \"*b*\"), Post(\"c\", text: \"```js\\nd\\n```\")]
 component Main { state at = 0
-  Column { Button(\"Next\", on click => at += 1); if let post = posts.get(at) { Page(post) } } }\nimport std.ui.{Button, Page}",
+  Column { Button(\"Next\", on click => at += 1); if let post = posts.get(at) { Page(post) } } }",
     ),
     (
         "either of two",
         false,
         "component Main { state is_long = false
-  Column { Button(\"More\", on click => is_long = true); Markdown(if is_long { \"a **b**\" } else { \"a\" }) } }\nimport std.markdown.{Markdown}\nimport std.ui.{Button}",
+  Column { Button(\"More\", on click => is_long = true); Markdown(if is_long { \"a **b**\" } else { \"a\" }) } }",
     ),
     (
         "what somebody types",
         true,
         "component Main { state text = \"a\"
-  Column { TextArea(\"Text\", value: bind text); Markdown(text) } }\nimport std.markdown.{Markdown}\nimport std.ui.{TextArea}",
+  Column { TextArea(\"Text\", value: bind text); Markdown(text) } }",
     ),
     (
         "a field that changes",
         true,
         "component Main { state post = Post(\"a\", text: \"b\")
-  Column { TextArea(\"Text\", value: bind post.text); Page(post) } }\nimport std.ui.{Page, TextArea}",
+  Column { TextArea(\"Text\", value: bind post.text); Page(post) } }",
     ),
     (
         "a text that is put together",
         true,
         "component Main { state name = \"js\"
-  Column { Button(\"b\", on click => name = \"c\"); Markdown(\"```$name\\na\\n```\") } }\nimport std.markdown.{Markdown}\nimport std.ui.{Button}",
+  Column { Button(\"b\", on click => name = \"c\"); Markdown(\"```$name\\na\\n```\") } }",
     ),
     (
         "out of JSON",
@@ -774,12 +774,12 @@ component Main { state at = 0
   Column {
     Button(\"Read\", on click => { count += 1; found = json.decode<Post>(\"{\\\"name\\\": \\\"$count\\\"}\").value })
     Page(found ?? Post(\"a\", text: \"b\"))
-  } }\nimport std.json\nimport std.ui.{Button, Page}",
+  } }",
     ),
     (
         "code of its own beside it",
         true,
-        "component Main { Column { Markdown(\"a\"); Code(\"let a = 1\", language: \"swift\") } }\nimport std.markdown.{Markdown}\nimport std.ui.{Code}",
+        "component Main { Column { Markdown(\"a\"); Code(\"let a = 1\", language: \"swift\") } }",
     ),
 ];
 

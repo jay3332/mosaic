@@ -28,7 +28,6 @@ An ordinary program hears presses, shows who is there, and lets the gamepad do w
 
 ```mosaic
 import std.gamepad.{gamepad}
-import std.text.{search}
 
 component Shop {
   consume gamepad
