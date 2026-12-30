@@ -349,8 +349,12 @@ fn a_field_that_is_the_same_everywhere_is_a_constant() {
 
 #[test]
 fn a_field_that_differs_somewhere_is_none() {
-    let after = run(columns(&[None, Some(3)], |_, _| {}), &keeping());
-    assert_ne!(body(&after, "f"), "false");
+    let is_asked = |after: &Program| {
+        assert_ne!(body(after, "f"), "false");
+        let first = body(after, "g");
+        assert!(first.contains(".order is some(_)"), "{first}");
+    };
+    is_asked(&run(columns(&[None, Some(3)], |_, _| {}), &keeping()));
     let after = run(
         columns(&[None], |b, column| {
             let maybe = b.optional(T::INT);
@@ -364,7 +368,7 @@ fn a_field_that_differs_somewhere_is_none() {
         }),
         &keeping(),
     );
-    assert_ne!(body(&after, "f"), "false");
+    is_asked(&after);
 }
 
 #[test]
@@ -1044,7 +1048,10 @@ fn with_rows(change: impl FnOnce(&mut Builder, CellId, FuncId, TyId) -> Option<S
     let given = ExprKind::Call(sorted, vec![], vec![cell(own, list)]);
     let usage = instance(table, vec![(rows, make(given, list))]);
     b.view(page, ROOT, View::Comp(Box::new(usage)));
-    print::program(&run(b.finish(), &release()))
+    let text = print::program(&run(b.finish(), &release()));
+    // It is still the list that this gives.
+    assert!(text.contains("@rows: List.sorted"), "{text}");
+    text
 }
 
 /// What a table has for many rows goes where the program says that there are few, and stays as soon as something could be put into the list.
