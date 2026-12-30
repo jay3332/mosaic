@@ -387,7 +387,7 @@ The answer is `false` if no message could be shown. Then the program has to say 
 
 With `enter: .expand`, the others make room for the note bit by bit.
 
-In a test, `notifications` shows nothing and answers `false`. To try both answers, and to see what would have been shown, put a service of your own in its place, at the end of the file. `for notifications` says what it stands in for:
+In a test, `notifications` shows nothing and answers `false`. To try both answers, and to see what would have been shown, put a service of your own in its place, at the end of the file. `for notifications` says what it stands in for, and `show` has the same parameters as the real one:
 
 ```mos
 /// Remembers the titles of messages instead of showing them.
@@ -395,7 +395,7 @@ service FakeNotifications for notifications {
   property allowed: bool = true
   state titles: List<string> = []
 
-  async func show(title: string, text: string = "") -> bool {
+  async func show(title: string, text: string = "", to: string = "") -> bool {
     titles.push(title)
     return allowed
   }
@@ -746,7 +746,7 @@ service FakeNotifications for notifications {
   property allowed: bool = true
   state titles: List<string> = []
 
-  async func show(title: string, text: string = "") -> bool {
+  async func show(title: string, text: string = "", to: string = "") -> bool {
     titles.push(title)
     return allowed
   }

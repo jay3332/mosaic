@@ -1439,3 +1439,13 @@ app Shop {
   route "/tea/:kind" => Text(route.kind)
 }
 import std.ui.{Button}
+>> notification.request 6:23 `notifications.ask()`: `ask` shows a message with buttons, and has nothing to show here
+>>   note: `request` asks the person whether the program may show messages
+>>   fix (likely): use `request`: 6:37 `ask` -> `request`
+>> warning link.nowhere 8:43 `"https://ana.example"`: `"https://ana.example"` is outside of the program, and a message only leads to its places
+>>   note: `window.open_url` opens an address in the browser
+>> warning link.nowhere 9:43 `"tea"`: `"tea"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"/tea"`: 9:44 `tea` -> `/tea`
+>> notification.buttons 10:63 `"d"`: a message has at most 3 buttons, and this one has 4
+>>   note: a click on the message opens its `to`, and that page has room for more

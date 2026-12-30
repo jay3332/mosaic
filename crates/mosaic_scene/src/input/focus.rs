@@ -20,6 +20,8 @@ pub(super) struct Focus {
     around: Vec<NodeId>,
     /// It is `focus_visible`: no press was the last thing that somebody did when it moved.
     pub visible: bool,
+    /// Somebody has brought it there, with a key or by assistive technology, and neither the program nor a layer that came or went.
+    pub by_person: bool,
     /// The program has moved the focus since somebody set this to false.
     pub asked: bool,
     /// New views with `autofocus`. They or something in them get the focus.
@@ -181,6 +183,7 @@ impl Scene {
         }
         self.input.focus.chain = new;
         self.input.focus.visible = visible && to.is_some();
+        self.input.focus.by_person &= visible && was == is;
         // Layers at the caret go to another one, or to their view.
         self.layers_stale |= self.has_layer_at_caret();
         if was == is {

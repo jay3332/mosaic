@@ -559,6 +559,17 @@ impl Runtime {
         self.warnings.push(warning);
     }
 
+    /// What the library says to whoever writes the program, once for each place.
+    pub(crate) fn advise(&mut self, words: &str, span: Span) {
+        let warning = Warning {
+            message: words.to_owned(),
+            span,
+        };
+        if !self.warnings.iter().any(|known| known.span == span) {
+            self.warn(warning);
+        }
+    }
+
     /// About how many steps the code of the program took so far.
     pub fn steps(&self) -> u64 {
         self.steps + u64::from(self.stride() - self.ticks)

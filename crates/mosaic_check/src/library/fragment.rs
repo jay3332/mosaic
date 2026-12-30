@@ -12,10 +12,11 @@ use super::{Home, homes};
 use crate::project::Project;
 
 /// Names in lower case that are used without being called: `consume toasts`, `at: float3`.
-const NEVER_CALLED: [&str; 10] = [
+const NEVER_CALLED: [&str; 11] = [
     "arrivals",
     "card_pad",
     "cli",
+    "control_taps",
     "float2",
     "float3",
     "float4",

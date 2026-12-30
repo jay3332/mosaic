@@ -1755,6 +1755,15 @@ fn taps_that_are_felt() {
 }
 
 #[test]
+fn controls_that_a_finger_feels() {
+    check(
+        "control_taps.mos",
+        include_str!("library/control_taps.mos"),
+        "",
+    );
+}
+
+#[test]
 fn texts_that_are_read_aloud() {
     check("spoken.mos", include_str!("library/spoken.mos"), "");
 }

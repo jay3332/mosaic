@@ -3,6 +3,7 @@ import { inOrder, kill, turn, turnInFrame, now } from './tree.js';
 import { eachKeyed, removeNodes } from './block.js';
 import { carrying, standsFor, stepsIn } from './carry.js';
 import { canScroll, chain, isHere, isMirrored, press } from './event.js';
+import { FOCUSABLE } from './focus.js';
 import { frontLayer, layerOf } from './layer.js';
 import { elementsOf, entering, lessMotion, seen } from './motion.js';
 
@@ -243,6 +244,31 @@ export const placeScroll = el => {
   };
 };
 
+/**
+ * For several elements that scroll sideways together, and nothing else that knows where they are. Gives a function that adds one: whichever is scrolled moves the
+ * others, and one that comes later goes to where they are.
+ */
+export const inStep = () => {
+  const all = new Set;
+  let at = 0;
+  const go = el => el.scrollTo({ left: at, behavior: 'instant' });
+  return el => {
+    const tell = el._tell = () => {
+      // Those that were moved tell of it, too, and maybe when the one that moved them is further on.
+      if (Math.abs(el.scrollLeft - at) < 1) return;
+      at = el.scrollLeft;
+      all.forEach(n => n !== el && go(n));
+    };
+    el.addEventListener('scroll', tell, { passive: true });
+    // Once it is laid out. Somebody can have scrolled it in the page before the script ran.
+    now._later.push([() => {
+      all.forEach(n => n.isConnected || all.delete(n));
+      all.add(el);
+      el.scrollLeft ? tell() : go(el);
+    }]);
+  };
+};
+
 /** What a mouse button or a finger went down on last. */
 export const pressed = { _on: undefined };
 export const onPressed = e => { pressed._on = e.target };
@@ -286,6 +312,28 @@ export const onScrollKey = e => {
   if (!el || byBrowser) return;
   e.preventDefault();
   el.scrollBy({ ...step, behavior: e.repeat || lessMotion() ? 'instant' : 'smooth' });
+};
+
+/**
+ * `keydown` and `readystatechange`: lets Tab get to what only goes sideways, as long as there is more to see and nothing in it takes the focus. Chrome and Firefox
+ * do that by themselves, but Safari doesn't. Looking when Tab is pressed takes no observers, and once more when the page is loaded is for tools that press nothing.
+ * Tests of programs have no such stops.
+ */
+export const stopSideways = e => {
+  if (e.key && e.key !== 'Tab') return;
+  document.querySelectorAll('.Sx').forEach(el => {
+    // Another `tabindex` is one that the program wants.
+    if (!el._goesSideways && el.hasAttribute('tabindex')) return;
+    el._goesSideways = el.scrollWidth > el.clientWidth && !el.querySelector(FOCUSABLE);
+    if (!el._goesSideways) return el.removeAttribute('tabindex');
+    el.tabIndex = 0;
+    // What is around it often cuts off a ring that is outside.
+    el.style.outlineOffset = '-2px';
+    // A table in it, or the rows of one around it.
+    const inner = el.querySelector('[role=table],[role=row]'), up = el.parentNode, named = up.matches('.scroll') ? up : el;
+    const name = !named.role && (named.ariaLabel || inner?.closest('[role=table]')?.ariaLabel);
+    if (name) el.role = inner?.role === 'row' ? 'rowgroup' : 'group', el.ariaLabel = name;
+  });
 };
 
 /** The size of an element's box, without transforms. */

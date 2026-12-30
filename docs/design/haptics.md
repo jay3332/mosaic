@@ -65,6 +65,35 @@ test "each star is felt" {
 }
 ```
 
+## Controls that tap by themselves
+
+A finger covers what it does, and people know from the phones' own controls that they answer it. So four of ours do it as well:
+
+| | when | which |
+| --- | --- | --- |
+| `Switch` | a finger turns it | `.selection` |
+| `Slider` | a finger has brought it to one of its ends, once until it leaves it | `.impact` |
+| `PullToRefresh` | the content is so far down that letting go refreshes, again if the finger goes back and returns | `.impact` |
+| `SwipeRow` | the row is so far aside that letting go does the last action, likewise | `.impact` |
+
+**What the systems do.** Apple's guidelines say that switches, sliders and pickers do it by themselves. A [list of what taps on an iPhone](https://www.macstories.net/stories/system-haptics-on-the-iphone-7/) has the ends of a slider, a switch that is turned, each entry of a wheel, pulling down far enough to refresh, a row that is swiped, and each place in a list that something is carried past. Flutter's copies of the iPhone's controls, which were tuned beside a real one, do the same for the switch, the ends of the slider, the wheel and pulling down. Android names the same moments in `HapticFeedbackConstants` (`TOGGLE_ON`, `SEGMENT_TICK`, `GESTURE_THRESHOLD_ACTIVATE`, which is explained with pull-to-refresh, `DRAG_START`), but its own controls do less. In the sources of the switch, the slider, the wheel and pulling to refresh, for views as well as for Compose, there is nothing. The clock for choosing a time does it (`CLOCK_TICK`), and a list whose rows are carried (`LONG_PRESS`). Both guidelines warn of too much.
+
+**What doesn't tap.**
+
+- **The steps of a `Slider`.** An iPhone does it only at the ends, and with 100 steps it would be a buzz.
+- **`Carousel`.** Nothing snaps in ours, and scrolling is felt nowhere.
+- **`Calendar`, `DateField`, `TimeField`.** The systems do it for wheels and clocks, which one turns without seeing each step. Ours have days, hours and minutes to press, like buttons.
+- **`Button`, `Checkbox`, `RadioGroup`, `Segments`, `Tabs`, `Rating`.** Apple names none of them.
+- **Carrying things, and a finger that rests until something happens.** Both systems do it when something comes loose, and there it helps most, because nothing else says that the finger has rested long enough. But `carry` belongs to every view, and no control hears when it begins. That is work for the scene and the runtime of pages, together with `on long_press` and `on context_menu`, and isn't built.
+
+**Only a finger.** The kind of the pointer decides: a mouse, a pen, keys, a screen reader and code never do it.
+
+**Not on pages.** Browsers only have `navigator.vibrate`, a motor that runs for some milliseconds. Google advises against that for touches: ["Given the choice of buzzy haptics or no haptics for touch feedback, choose no haptics"](https://developer.android.com/develop/ui/views/haptics/haptics-principles). `haptics.tap` of a program still does, because there somebody has decided it. As `system.platform()` is known when a page is built, nothing of it is left there: with copies of the controls, a page with a `Switch` or a `PullToRefresh` has not one byte more, one with a `Slider` 10 bytes, and one with a `SwipeRow` 9 (8 and 1 packed). With taps on pages too, a page with a `Switch` would have 612 packed bytes more.
+
+**One switch for all of them** is the context `control_taps` in `std.ui`: `provide control_taps = false` in the `app`, or around some views. A context, because it can hold for a part, needs nothing at the controls themselves, and a test gives it like any other. People have a setting of their own in the phone. `UIFeedbackGenerator` and `performHapticFeedback` follow it, so the program doesn't ask.
+
+In a test a program runs like a page, so `system` has to say something else for the controls to tap: `render Settings() with { haptics, system: Phone() }`, with a `service Phone for system`.
+
 **What it costs.** A page without it doesn't have the function. A native program without it doesn't have it either: only the C function `mos_haptics_tap` leads to the code of the shell, and the linker leaves both out.
 
 **Left out.** Patterns and strengths, as above. A continuous rumble, which belongs to `gamepad`.

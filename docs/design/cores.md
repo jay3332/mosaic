@@ -779,6 +779,7 @@ let saved = await http.download(Request("https://cats.example/film.mp4"), to: "f
 4. If the connection breaks in the middle, the parts that came were given, and the result is `.error(.offline)`.
 5. `timeout` is the longest silence here, and `max_size` the longest line or the largest event. For `send`, both are what they were.
 6. If the answer is packed (gzip), `done` counts what the program gets, and `total` is `none`.
+7. On macOS and iOS, a native program gets nothing of an answer without a `Content-Type`, or with `text/plain`, before 512 bytes have come or it ends. `NSURLSession` guesses the type from them, and holds back the status and the headers as well. Apple doesn't document it: [programs measured it](https://developer.apple.com/forums/thread/64875). There is no public way to turn it off. WebKit does it with a private property ([`NetworkDataTaskCocoa.mm`](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/NetworkProcess/cocoa/NetworkDataTaskCocoa.mm)). So the server has to name another type, or send `X-Content-Type-Options: nosniff`. `text/event-stream` and JSON aren't held back.
 
 They aren't parameters of `send`, because a fake has the same parameters as `http`, so each fake would have to take them. They ask `send` themselves, and with a fake that only has that, the whole answer is one part.
 
@@ -868,7 +869,15 @@ A socket is an instance of a service, so there is no object that can be lost, an
 
 ## 12 Millions of rows
 
-**What is `lazy` scrolls by itself.** `RowList` and `Table` get `lazy: bool = false`, the property that `Column` has. With it, only the rows near the visible part exist, and the list is its own `Scroll`: nobody puts one around it, and nobody can forget it. A lazy `Table` scrolls in both directions, and its head stays at the top.
+**What is `lazy` scrolls by itself.** `RowList` gets `lazy: bool = false`, the property that `Column` has. With it, only the rows near the visible part exist, and the list is its own `Scroll`: nobody puts one around it, and nobody can forget it.
+
+**A `Table` is lazy by itself.** Its `lazy` is `true` unless somebody says otherwise: with more than 200 rows only those near the visible part exist, and the head stays in sight. The page or the `Scroll` around it still scrolls it, so nothing changes when the 201st row comes. Nobody has to know a word to get a page that doesn't freeze. *Built* ([report](../work/local/table-size.md)):
+
+- What this needs in a page is left out when the compiler knows that there are never more than 200 rows, as for a constant list.
+- `lazy: false` leaves it out, too, for somebody who knows that there are always few. `mosaic build --explain-size` tells what that saves.
+- If there are more than 200 rows then, `mosaic run` and tests say it, once for each table.
+
+What is said below about `lazy` lists is for `RowList`, and not built.
 
 ```mosaic
 RowList(items: people, key: p => p.id, lazy: true, height: .fill, row: p => ListRow(title: p.name))
@@ -878,9 +887,7 @@ RowList(items: people, key: p => p.id, lazy: true, height: .fill, row: p => List
 - *Inside of a page that scrolls* it can be as high as its rows, and the page scrolls them. For that, chapter 9 changes. Today a lazy column works only directly in a `Scroll`. From now on, its visible part is what all scrolls around it and the window leave to see.
 - If nothing limits its height and nothing around it scrolls, development says it (`lazy.height`).
 - Up, Down, Page Up, Page Down, Home and End go from row to row, also to those that don't exist yet.
-- With more than 500 rows and no `lazy`, development says it (`list.not_lazy`).
-
-Built until then: a `Table` with more than 200 rows makes only those near the visible part by itself, without `lazy`. The page or the `Scroll` around it scrolls it, and a `RowList` still makes all rows.
+- With more than 500 rows and no `lazy`, development says it (`list.not_lazy`). Until this is built, a `RowList` makes all rows.
 
 **Rows that are elsewhere**: in a file, in a database, on a server.
 
@@ -1030,7 +1037,7 @@ With `sources` in `mosaic.toml`, C is compiled for the web as well, to one WebAs
 | `lambda.stale` | Exists. No longer given for the lambda of `in_background` |
 | `syntax.number` | Exists. `0b` alone is zero bytes now. For `0b2`: "`0b2` is not a binary number: it has only 0 and 1" |
 | `turn.long`, `list.copied`, `background.large`, `extern.waiting` | Messages in development, see [8](#8-finding-what-is-slow) |
-| `list.not_lazy` | In development, more than 500 rows: "`Table` makes 4,000 rows. `lazy: true` makes only those that can be seen" |
+| `list.not_lazy` | In development, more than 500 rows: "`RowList` makes 4,000 rows. `lazy: true` makes only those that can be seen". A `Table` with `lazy: false` says its own from 200 rows on |
 | `lazy.height` | In development: "This `PagedList` is 240,000 px high, and nothing around it scrolls, so nobody can get to its end". Help: "`height: .fill` lets it scroll by itself". Above 8 million px inside of a page that scrolls: "a page can't be higher than 8 million px on the web", with the same help |
 | `extern.count` | "A `Bytes` from C needs its count". Help: "write where it is: `-> Bytes count: size`". At another type: "only `Bytes`, `string` and lists of numbers have a count". For an expression that writes or waits: "a count is only read" |
 | `extern.keep` | "Nothing says how long `data` is needed: the call has no handle". Help: "a function that needs memory for ever can get it from C, in `sources`" |
@@ -1163,7 +1170,7 @@ Those that would find real mistakes, not those that show that it works.
 | 3 | `turn.long`, `list.copied` | `mosaic_interp`, `mosaic_c/runtime`, `mosaic_js/runtime`, `mosaic_cli`, `mosaic_mcp` | 2 | small |
 | 4 | C: 118, texts with U+FFFD, `count:`, `free:`, `out` for texts, handles that keep others open | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt` (`foreign.rs`), `editors/`, chapter 18 | | medium |
 | 5 | `File` and `files`. *Built* ([report](../work/local/files.md)) | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `mosaic_tui`, `examples/` | 1 | medium |
-| 6 | Long columns: `f64`, block sums, ranges, the height limit, the visible part; `lazy` for `RowList` and `Table` | `mosaic_abi`, `mosaic_scene`, `mosaic_rt`, `mosaic_js`, `mosaic_check` (ranges), `std/ui`, chapter 9 | additions 9 | medium |
+| 6 | Long columns: `f64`, block sums, ranges, the height limit, the visible part; `lazy` for `RowList` (a `Table` has it) | `mosaic_abi`, `mosaic_scene`, `mosaic_rt`, `mosaic_js`, `mosaic_check` (ranges), `std/ui`, chapter 9 | additions 9 | medium |
 | 7 | `PagedList`, `PagedTable` | `std/ui`, `mosaic_abi` (rows for screen readers), `mosaic_shell` | 6 | small |
 | 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body`. *Built*: `Body` in requests and answers, `parts`, `lines`, `events`, `subscribe`, `download` and `upload` with `Transfer`, and `timeout` as the longest silence. *Left*: `.file` (after 5), and `save_as` with a `Body` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
 | 9 | `Socket`. *Built*, see [socket.md](../work/local/socket.md); not on Android, and not tried on Windows and Apple's systems | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_socket`, `mosaic_js/runtime` | 1 | medium |
@@ -1185,7 +1192,7 @@ Each is decided as written above.
 
 1. **`map` uses all cores in a work, without a word for it** ([3](#3-many-at-once)). *Recommended*: purity makes it safe, and a second word would be asked for by everybody and understood by few. The price: the text doesn't show how many cores a line uses.
 2. **An outdated run of an `async computed` that only computes may still arrive, for 250 ms** after it has become out of date ([rule 9](#the-rules)). *Recommended*: without it, the photo editor shows nothing while a slider moves. It is one rule more in chapter 15, and `x.value` can be older than one thinks.
-3. **What is `lazy` scrolls by itself** ([12](#12-millions-of-rows)). *Recommended*: a `Scroll` that is forgotten makes ten million rows. The price: `RowList(lazy: true)` takes `position` and has a height of its own, and `Column(lazy: true)` still needs its `Scroll`.
+3. **What is `lazy` scrolls by itself** ([12](#12-millions-of-rows)). *Recommended*: a `Scroll` that is forgotten makes ten million rows. A `Table` stays with what is around it. The price: `RowList(lazy: true)` takes `position` and has a height of its own, and `Column(lazy: true)` still needs its `Scroll`.
 4. **`await kernel.over(…)` isn't added; `in_background` does it** ([3](#3-many-at-once)). *Recommended*, before gpu.md is built.
 5. **`choose` and `drop` give files without their data** ([9](#9-files)). *Recommended* now: some examples get a line more. Later it would break programs.
 6. **`Response.body` becomes a `Body`, and `answer.text` the text** ([10](#10-http)). It touches about 40 lines in 20 files of examples and tests, and `mosaic fix` can do most of it. *Recommended*: a second field `data` beside `body` would change nothing, but would be wrong in half of all fakes.

@@ -3,14 +3,16 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::PropId;
+use mosaic_abi::{PropId, Tap};
 use mosaic_check::Project;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::testing::items;
 use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
-use mosaic_scene::{NodeId, Size, Value};
+use mosaic_scene::{
+    Button, Input, Modifiers, NodeId, Point, PointerAction, PointerKind, Size, Value,
+};
 
 struct Page {
     session: Session,
@@ -452,5 +454,58 @@ import std.ui.{Button}
         page.session.advance(90.0).expect("it goes on");
         assert_eq!(page.pixel(330, 50), RED);
         assert_ne!(page.pixel(70, 50), RED);
+    });
+}
+
+/// A finger that pushes a row feels when letting go would do its last action. A mouse doesn't, nor does anybody on a page.
+#[test]
+fn a_finger_feels_how_far_it_has_pushed_a_row() {
+    let source = r#"
+import std.ui.{ListRow, SwipeAction, SwipeRow}
+
+component App {
+  state done = 0
+  SwipeRow("Lunch", id: "row", actions: [SwipeAction("Archive", icon: .archive, act: () => done += 1)]) {
+    ListRow("Lunch, archived $done times")
+  }
+}
+"#;
+    Page::each(source, true, |page| {
+        for (kind, system, taps) in [
+            (PointerKind::Touch, "ios", 2),
+            (PointerKind::Touch, "web", 0),
+            (PointerKind::Mouse, "ios", 0),
+        ] {
+            let world = page.session.platform::<Memory>().expect("the platform");
+            system.clone_into(&mut world.name);
+            world.tapped.clear();
+            let row = page.node("row");
+            let (at, size) = page.session.scene().rect(row).expect("it is there");
+            let y = at.y + size.height / 2.0;
+            // It is 400px wide, and 60% of that is far enough: not yet, far enough, back, and far enough again.
+            let steps = [0.0, 30.0, 230.0, 250.0, 260.0, 200.0, 270.0, 270.0];
+            for (i, by) in steps.into_iter().enumerate() {
+                let action = match i {
+                    0 => PointerAction::Down,
+                    7 => PointerAction::Up,
+                    _ => PointerAction::Move,
+                };
+                page.session.input(Input::Pointer {
+                    time: page.session.now(),
+                    action,
+                    position: Point::new(300.0 - by, y),
+                    kind,
+                    id: 1,
+                    button: Button::Primary,
+                    pressure: 1.0,
+                    modifiers: Modifiers::default(),
+                });
+                page.session.advance(20.0).expect("it goes on");
+            }
+            let world = page.session.platform::<Memory>().expect("the platform");
+            assert_eq!(world.tapped, vec![Tap::Impact; taps], "{kind:?}, {system}");
+        }
+        let tree = page.session.tree();
+        assert!(tree.contains("archived 3 times"), "{tree}");
     });
 }

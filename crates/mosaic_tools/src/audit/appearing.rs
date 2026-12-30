@@ -7,7 +7,8 @@ use mosaic_base::Span;
 use mosaic_interp::Trap;
 use mosaic_interp::tools::{Action, Keys, Session, Target};
 use mosaic_scene::{
-    Button, Input, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind, Scene, Value,
+    AssistAction, Button, Input, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind,
+    Scene, Value,
 };
 
 use super::running::{Seen, place};
@@ -205,9 +206,11 @@ fn show(session: &mut Session, node: NodeId, by: By) -> Result<bool, Trap> {
             if !session.scene().is_placed(node) {
                 return Ok(false);
             }
-            session.scene().focus(Some(node), true);
-            // Input is what makes the program hear of it.
-            point(session, PointerAction::Leave, Point::default());
+            // A tooltip doesn't come if the program moves the focus.
+            session.input(Input::Assist {
+                node: node.to_u64(),
+                action: AssistAction::Focus,
+            });
         }
     }
     session.advance(SOON)?;

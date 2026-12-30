@@ -291,7 +291,8 @@ component Parts {
     )
     Text("said: $said")
     if open != "" {
-      Dialog("About $open", on close => open = "") { Text("Nothing") }
+      // The keyboard begins at the button. A cross would show its tooltip, and that takes the first Escape.
+      Dialog("About $open", on close => open = "", cancel: "Done") { Text("Nothing") }
     }
   }
 }

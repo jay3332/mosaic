@@ -229,6 +229,7 @@ test "shows an answer while it is written" {
 ```
 
 - `http.events` is for *server-sent events*, which most services of this kind have. `http.lines` gives one line after the other, for those that send a piece of JSON in each. `http.parts` gives the bytes as they come.
+- If the server is yours, let it name the type of what it sends: `text/event-stream`, or `application/x-ndjson` for lines of JSON. On an iPhone or a Mac, an answer without a type, or with `text/plain`, stays away until 512 bytes of it are there.
 - `await http.download(Request(url), to: "films/cat.mp4", received: t => progress = t.share)` writes a file, and says how far it is. `t.share` is `none` if the server doesn't say how much there will be. The file is there when all of it has come.
 - `await http.upload(request, sent: t => progress = t.share)` does the same for something large that is sent. It gives the whole answer, as `http.send` does. On the web, another server has to answer an `OPTIONS` request for it first, so take `http.send` where nobody looks at the bar.
 - When the component goes away, the connection is closed, and nothing is called any more. So a button cancels a request by taking the component away: `if is_asking { Answer(question) }`, and `on click => is_asking = false`.

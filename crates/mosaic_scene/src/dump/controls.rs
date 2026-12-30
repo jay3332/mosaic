@@ -216,6 +216,8 @@ pub(super) fn unreachable(sight: &Sight<'_>, out: &mut Vec<Found>) {
                 Some(EventId::Click)
             }
             Some(_) => None,
+            // It hears the keys of whatever has the focus in it, and knows which arrow keys lead there. If nothing does, there is nothing to do.
+            None if is_group(sight, n) && node.listens(EventId::Key) => None,
             None => {
                 let has_way = |event| event == EventId::Drop && is_pasted(sight, n);
                 (EVENTS.into_iter()).find(|&event| node.listens(event) && !has_way(event))
@@ -259,14 +261,16 @@ fn has_other_way(sight: &Sight<'_>, n: usize) -> bool {
 
 /// Whether arrow keys go to the view.
 fn is_in_group(sight: &Sight<'_>, n: usize) -> bool {
-    sight.all_around(n).any(|at| {
-        let mut is_group = false;
-        let ix = sight.all[at].ix;
-        sight.scene.each_value(ix, Group::Meaning, |prop, value| {
-            is_group |= prop == PropId::FocusGroup && matches!(value, Value::Enum(_));
-        });
-        is_group
-    })
+    sight.all_around(n).any(|at| is_group(sight, at))
+}
+
+fn is_group(sight: &Sight<'_>, n: usize) -> bool {
+    let mut is_group = false;
+    let ix = sight.all[n].ix;
+    sight.scene.each_value(ix, Group::Meaning, |prop, value| {
+        is_group |= prop == PropId::FocusGroup && matches!(value, Value::Enum(_));
+    });
+    is_group
 }
 
 /// Whether there is something with the keyboard focus in or around a view, or next to it, that is likely to do the

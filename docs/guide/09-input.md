@@ -157,6 +157,8 @@ test "each star is felt" {
 - Phones have it, a Mac while a finger is on its trackpad, and browsers on Android. Nobody is asked, and elsewhere nothing happens, without a word. So whatever a tap says has to be on the screen, too.
 - Leave it for moments that matter. A phone that taps at everything says nothing.
 
+Four controls of the library do it by themselves, as those of the phones do: a `Switch` that is turned, a `Slider` that is brought to one of its ends, and a `PullToRefresh` or a `SwipeRow` that is so far from its place that letting go does something. Only a finger feels it, never somebody with a mouse or a keyboard, and only in programs for phones, not on pages. `provide control_taps = false` in the `app` leaves them all out, or around some views only for these. With `import std.ui.{control_taps}`, that is all.
+
 ## Carrying things
 
 Cards go to another column, songs into a list, rows up and down. For this you need no `drag`. One view says what it carries, another says what it takes, and Mosaic does what is between:

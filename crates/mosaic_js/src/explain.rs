@@ -214,9 +214,17 @@ const USES: &[Use] = {
                 "onPull",
                 "stickToEnd",
                 "placeScroll",
+                "inStep",
                 "onPressed",
                 "onScrollKey",
             ],
+            ..NO_USE
+        },
+        Use {
+            name: "Tab to what scrolls sideways",
+            word: "`Scroll(axis: .horizontal)`",
+            parts: &[SIDEWAYS],
+            functions: &["stopSideways"],
             ..NO_USE
         },
         Use {
@@ -312,7 +320,8 @@ const USES: &[Use] = {
             name: "what browsers offer",
             parts: &[TITLE, LEADS],
             modules: &[
-                "service", "answers", "files", "socket", "gamepad", "location", "pixels", "outside",
+                "service", "answers", "files", "socket", "gamepad", "location", "launch", "pixels",
+                "outside",
             ],
             ..NO_USE
         },

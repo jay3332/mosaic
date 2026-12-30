@@ -308,6 +308,8 @@ The packages that `mosaic build` makes tell the system about it. From then on, `
 
 A short name such as `shelf` works too, and reads better in a mail. But nobody makes sure that only one program has it. If there are two, the system chooses one, or asks. The web address that you have turned around for the `id` is yours, so take that one for everything that matters.
 
+A page can have such addresses too, once somebody has installed it from the browser: see [chapter 19](19-shipping.md#build). Browsers take only names of letters, and put `web+` in front of them. So `shelf` is `web+shelf:/books/Emma` there, and `com.example.shelf` is nothing. If you need both, write `schemes = ["com.example.shelf", "shelf"]`.
+
 Anybody can open such an address: a page can do it as soon as somebody looks at it. So a page of your program must not do anything just because it was opened. `/books/Emma/remove` can ask whether the book should go, but not remove it.
 
 ### Signing in

@@ -109,7 +109,7 @@ const OPEN: [&str; 3] = [
 ];
 
 /// Components of the library with a view that sticks out on purpose, and why.
-const STICKS_OUT: [&str; 23] = [
+const STICKS_OUT: &[&str] = &[
     // The line under the tabs begins a bit further left, so that the words begin where the content does.
     "Tabs",
     // The next photo waits beside the stage, which cuts it off.
@@ -133,8 +133,6 @@ const STICKS_OUT: [&str; 23] = [
     // Tests of `SwipeRow`: the row goes to the side and shows what is behind it. The line above the first one of a `RowGroup` is cut off.
     "OneMail",
     "ThreeActions",
-    // A test of `ListRow` with large text. Its card may be any.
-    "LargeRow",
     // A test of `ListRow` in a `RowGroup`, with that line.
     "Debt",
     // A test of `PullToRefresh`, whose rows reach out by the padding of a `Card`, as `ListRow` does.

@@ -337,7 +337,7 @@ pub fn about_setting(name: &str, is_window: bool) -> Option<&'static str> {
             "What a build for people is best at: `.balanced`, `.speed`, `.size` or `.memory`."
         }
         ("schemes", _) => {
-            "How the app's own addresses begin: with `[\"todo\"]`, the system opens `todo:/lists/7` with the app, at the route `/lists/7`."
+            "How the app's own addresses begin: with `[\"todo\"]`, the system opens `todo:/lists/7` with the app, at the route `/lists/7`. In browsers this is `web+todo:/lists/7`."
         }
         ("file_types", _) => {
             "The kinds of files that the system opens with the app. `await arrivals.opened()` gives them."
