@@ -480,7 +480,32 @@ pub fn block_uses(block: &Block) -> BTreeSet<Id> {
     all.0
 }
 
-/// Whether an expression needs nothing that is around it: no local names, no members, and no
+/// Whether an expression has all names in it that it uses, such as those of its lambdas.
+pub fn has_its_names(e: &Expr) -> bool {
+    struct Holes(BTreeSet<Id>);
+    impl Visit for Holes {
+        fn expr(&mut self, e: &Expr) {
+            if let Kind::Chain(_, hole, _) = &e.kind {
+                self.0.insert(*hole);
+            }
+        }
+    }
+    let used = uses(e);
+    if used.is_empty() {
+        return true;
+    }
+    let alone = Program {
+        items: vec![Item::Const(0, None, e.clone())],
+        ..Program::default()
+    };
+    // Names for what is in the middle of a `?.`.
+    let mut holes = Holes(BTreeSet::new());
+    holes.walk_expr(e);
+    let bound = local_names(&alone);
+    used.is_subset(&(&bound | &holes.0))
+}
+
+/// Whether an expression needs nothing that is around it: no names from there, no members, and no
 /// services.
 pub fn is_alone(e: &Expr) -> bool {
     struct Look(bool);
@@ -495,8 +520,7 @@ pub fn is_alone(e: &Expr) -> bool {
             self.0 &= !is_open
                 && !matches!(
                     e.kind,
-                    Kind::Var(_)
-                        | Kind::Lend(_)
+                    Kind::Lend(_)
                         | Kind::Member(_)
                         | Kind::Consumed(_)
                         | Kind::Shared(..)
@@ -509,5 +533,5 @@ pub fn is_alone(e: &Expr) -> bool {
     }
     let mut look = Look(true);
     look.walk_expr(e);
-    look.0
+    look.0 && has_its_names(e)
 }

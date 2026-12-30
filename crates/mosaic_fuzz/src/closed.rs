@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use crate::ast::*;
 use crate::eval::{Eval, Frame};
 use crate::value::Value;
-use crate::walk::{Visit, local_names, uses};
+use crate::walk::{Visit, has_its_names};
 
 /// What code does or mentions.
 #[derive(Debug, Default)]
@@ -21,8 +21,6 @@ struct Look {
     library: BTreeSet<&'static str>,
     /// Values are compared or described, which can call a function of their type.
     compares: bool,
-    /// Names for what is in the middle of a `?.`.
-    holes: BTreeSet<Id>,
     /// A type that only a generic function knows, or one without values that stay the same.
     is_generic: bool,
 }
@@ -56,9 +54,6 @@ impl Visit for Look {
             }
             Kind::Method { func, .. } | Kind::Computed(_, func) | Kind::FuncValue(func) => {
                 self.funcs.insert(*func);
-            }
-            Kind::Chain(_, hole, _) => {
-                self.holes.insert(*hole);
             }
             Kind::Binary(..) | Kind::Within(..) | Kind::Interpolation(_) => self.compares = true,
             Kind::Library { name, .. } | Kind::LibraryStatic { name, .. } => {
@@ -182,14 +177,7 @@ impl<'p> Closed<'p> {
         {
             return false;
         }
-        let alone = Program {
-            items: vec![Item::Const(0, None, e.clone())],
-            ..Program::default()
-        };
-        let bound = local_names(&alone);
-        uses(e)
-            .iter()
-            .all(|id| bound.contains(id) || look.holes.contains(id))
+        has_its_names(e)
     }
 
     /// Whether an expression calls one of these functions of the library, or a function that does.
