@@ -163,7 +163,9 @@ Different for other reasons:
 - Enter, Backspace and Escape do the same with Shift. On a Mac, Control isn't a second Command key.
 - The window fades in as fast as everything in Mosaic, and not in a second. Another background is there at once.
 - One dark look for everybody, as in the original. Another one is a theme file away: drop an `.svg` or `.json` on the window.
-- The grid needs a keyboard, as the original does. On a phone it can only be watched and selected. In a narrow window the ends of the lines below and of the guide are cut off, as in the original.
+- Letters whose contrast is below 4.5:1 have the nearest color of the same hue that has enough. With the colors of the original these are the letters that no operator uses, and the values below the grid that aren't in use. The points of the grid are as faint as they were. This is so for the colors of a theme file, too.
+- While the keyboard is used, a thin ring inside its edge shows that the grid has the focus.
+- The grid needs a keyboard, as the original does. On a phone it can only be watched and selected. In a narrow window the ends of the guide are cut off, as in the original, and the values below the grid go on in a next line.
 
 Kept, though it looks odd: a place outside of the grid isn't a free cell. `:03C` at the right edge plays with velocity 0 and length 0, `V` in the first column keeps what it reads under no name and gives nothing back, and `F` finds an edge and a free cell different. While inserting, typing the letter that is already there doesn't move the cursor. Commenting a single cell writes two marks. A note of `%` with length 0 is only ended and never begun, and a trigger takes one frame from all notes that sound.
 
