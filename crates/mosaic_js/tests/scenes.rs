@@ -60,7 +60,7 @@ fn passes(name: &str, count: usize) {
 
 #[test]
 fn things_can_be_reached() {
-    passes("reach", 9);
+    passes("reach", 10);
 }
 
 #[test]
@@ -156,6 +156,8 @@ fn act(session: &mut Session, step: &str) {
             }
         }
     }
+    // What is under the mouse now hears of it in the next frame.
+    session.advance(0.0).expect("it goes on");
     assert_eq!(session.stopped(), None, "{step}");
 }
 
@@ -253,6 +255,8 @@ fn things_that_move() {
         "turn",
         "wait 200",
         "wait 400",
+        // It looks as usual again while it goes.
+        "hover 100 165",
         "ball",
         "wait 120",
         "wait 1000",
@@ -458,7 +462,8 @@ component App {{
   state is_over = false
   state last = float3(0, 0, 1)
 
-  Column(align: .start, gap: 10px) {{
+  // Pins can stick out of their scene. On a page they are over what comes after it.
+  Column(align: .start, gap: 40px) {{
     Scene3D("Things", camera: bind camera, wheel_zooms: {zooms}, size: 260px, background: #ffffff{more}) {{
 {inside}      Mesh(.sphere(0.06), at: last, material: Material(#000000, lit: false), inert: true)
     }}
@@ -542,7 +547,7 @@ fn random_scenes() {
         let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
         let path = file.to_str().expect("a path that is text");
         let ways = [(seed % 2 == 0 || std::env::var("DEV").is_ok(), "soft")];
-        let found = differ(path, (300.0, 320.0), &steps, &ways);
+        let found = differ(path, (300.0, 350.0), &steps, &ways);
         if !found.is_empty() {
             wrong.push(format!("{seed}: {steps:?}\n{}", found.join("\n")));
         }

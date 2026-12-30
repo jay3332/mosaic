@@ -119,6 +119,8 @@ export const measureBox = n => {
   const s = getComputedStyle(n), edges = name => ['Top', 'Right', 'Bottom', 'Left'].map(side => parseFloat(s[name + side + (name === 'border' ? 'Width' : '')]) || 0);
   n._box = sizeOf(n), n._borders = edges('border'), n._pads = edges('padding');
   const [top, , , left] = n._pads, [width, height] = roomFor(n);
+  // The camera may depend on it.
+  n._untold = true;
   Object.entries({ '--room-w': width, '--room-h': height, '--room-x': left, '--room-y': top }).forEach(([name, px]) => n.style.setProperty(name, px + 'px'));
 };
 /** The room for things in px: the box inside of border and padding. */
@@ -257,6 +259,8 @@ export const tendScenes = () => {
   for (let round = 0; round < 4; round++) {
     const setting = `${+!!test?._isStill()}${+!!scenes._less?.matches}`;
     if (setting !== scenes._setting) scenes._setting = setting, said.push(7, 0, +setting[0], +setting[1]);
+    // What leaves does so as it looks now.
+    sayValues();
     sayTree();
     sayValues();
     const at = m.room(said.length);

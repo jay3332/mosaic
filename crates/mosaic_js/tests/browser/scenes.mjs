@@ -30,11 +30,13 @@ const show = async () => console.log(JSON.stringify((await page.screenshot({ car
 
 await page.goto(address + '/');
 // A canvas has another size before it has a picture.
-await page.waitForFunction(async () => {
+const isPainted = async () => {
   await goOn(0);
   const all = [...document.querySelectorAll('.scene>canvas')];
   return all.length > 0 && all.every(c => c.width !== 300 || c.height !== 150);
-}, null, { polling: 50, timeout: 20000 }).catch(error => problems.push(String(error)));
+};
+const end = Date.now() + 60000;
+while (!await page.evaluate(isPainted)) if (Date.now() > end) throw Error('no scene is painted');
 await page.evaluate(() => goOn(0));
 await show();
 for (const step of steps) {

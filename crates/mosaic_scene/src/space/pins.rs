@@ -120,7 +120,8 @@ impl Scene {
         false
     }
 
-    /// Puts the pins of all scenes whose picture, size or focus is new where they belong. True if one moved.
+    /// Puts the pins of all scenes whose picture, size or focus is new where they belong. True if there was one: something else can be under the
+    /// pointer then, also in a scene without pins.
     pub(super) fn place_pins(&mut self) -> bool {
         // With or without a ring.
         let focused = self.focused().map(|id| {
@@ -134,19 +135,19 @@ impl Scene {
         if std::mem::replace(&mut spaces.focused, focused) != focused {
             scenes.clone_from(&spaces.scenes);
         }
-        let mut moved = false;
+        let is_new = !scenes.is_empty();
         for id in scenes {
             if let Some(ix) = self.there(id) {
-                moved |= self.place_pins_in(ix);
+                self.place_pins_in(ix);
             }
         }
-        moved
+        is_new
     }
 
-    fn place_pins_in(&mut self, scene: u32) -> bool {
+    fn place_pins_in(&mut self, scene: u32) {
         let geometry = self.geometry();
         let Some(spaces) = &self.spaces else {
-            return false;
+            return;
         };
         let to = ToPicture::of(&geometry, scene);
         let [top, _, _, left] = geometry.insets(&self.nodes[scene]);
@@ -247,7 +248,7 @@ impl Scene {
             }
         }
         let Some(space) = self.nodes[scene].space() else {
-            return moved;
+            return;
         };
         let new = Over { pins, behind, ring };
         if space.over.pins != new.pins
@@ -261,7 +262,6 @@ impl Scene {
         if moved {
             access::changed(self, scene);
         }
-        moved
     }
 
     /// The point of a pin that lies at its place, as parts of its width and of its height. The start is at the left.

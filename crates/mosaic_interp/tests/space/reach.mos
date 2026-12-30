@@ -228,3 +228,26 @@ test "the camera doesn't go away from what is dragged out of the picture" {
   view.find(.image, "Ball").drag(by: Point(90px, 0px))
   expect view.has(.text, "as fast")
 }
+
+component Aside {
+  state is_aside = false
+  state is_over = false
+  Column(align: .start) {
+    Scene3D("Two", camera: front, size: 200px) {
+      Mesh(
+        .panel(0.5, 0.5),
+        at: float3(if is_aside { 0.7 } else { 0 }, 0, 0.5),
+        label: "Front",
+        on click => is_aside = true,
+      )
+      Mesh(.panel(0.4, 0.4), label: "Back", on hover(inside) => is_over = inside)
+    }
+    Text(if is_over { "over the back" } else { "elsewhere" })
+  }
+}
+
+test "what a mouse that stays is on hears of it" {
+  let view = render Aside() at (200px, 260px)
+  view.find(.button, "Front").click()
+  expect view.has(.text, "over the back")
+}

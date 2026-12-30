@@ -105,7 +105,7 @@ fn a_landing_page_looks_the_same_every_time() {
 /// Presses, keys, drags and flat views at places in space.
 #[test]
 fn things_can_be_reached() {
-    passes("reach.mos", REACH, 9);
+    passes("reach.mos", REACH, 10);
 }
 
 /// The programs of the design, with their own tests.
