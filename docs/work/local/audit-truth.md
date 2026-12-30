@@ -1,7 +1,7 @@
 # False alarms of `mosaic audit`
 
 Status: working
-Updated: 2026-12-29 22:23 UTC
+Updated: 2026-12-30 01:20 UTC
 Paths: `crates/mosaic_scene/src/{canvas.rs,dump,input/hit.rs,tests}`, `crates/mosaic_interp/src/runtime/frames.rs`, `crates/mosaic_interp/tests/library/own_sizes.mos`, `crates/mosaic_tools/src/audit`, `docs/design/tools.md`
 
 The seven kinds are those in `docs/work/local/examples-audit.md`. Most of these checks are in `mosaic_scene`, so `mosaic render`, `mosaic tree` and the warnings of `mosaic test` change with the audit.
@@ -35,8 +35,10 @@ All programs of `local/examples-audit` but `ports/fluid`, with the commands from
 ## How it was tested
 
 - Tool run 52624216487 passed for `3f2cd0a7c`. The numbers above are from that command, and so are these: each program of the new tests of the audit has the finding or doesn't, as the test says, `own_sizes.mos` passes, and small programs like the new tests of `mosaic_scene` say the same as these.
-- Try 52624476673 for the same commit failed because of a missing import in a test, so no test ran. That is repaired, and the next Try waits in line.
-- After that command was built, two things changed: the message about a small target without a height says how high it is seen, and what fades in over a control is looked at once it is there. Neither has been run yet.
+- **Try 52647171210 on `b1e60e0b5`** (`mosaic_scene mosaic_interp mosaic_tools mosaic_js`): all new tests pass, and so does everything else but two tests of `mosaic_js`: `works_of_native_programs` and `works_in_the_smallest_pieces`, both at `case20` of `workers.rs`. Format and clippy pass, and no expected text has changed. The Try before it, 52624476673, stopped at a missing import in a test.
+- `case20` isn't from here. It fails in the same way in 52589357239 on `local/both-next`, where this branch begins. `e0c914dc7` in `local/four-together` is about that, and this branch doesn't have it. So the status stays `working` until a run with both has passed.
+- With `local/four-together` (813e1a9a2) there are no conflicts. The two together haven't been built.
+- After the command of the Tool run was built, two things changed: the message about a small target without a height says how high it is seen, and what fades in over a control is looked at once it is there. The tests pass with both, but the examples weren't audited again, and no test is about these two alone.
 
 ## Questions
 
@@ -45,3 +47,4 @@ None.
 ## For others
 
 - `SideColumn` of `examples/ports/drawing_board`, see 7, is repaired on `local/side-column`.
+- `local/four-together` has `Content::Space`, which this branch doesn't know. `Scene::hides` in `input/hit.rs` takes it for something that one can see through, so a control behind the picture of a scene with things in space isn't found as hidden. If that picture is always opaque, it belongs beside `Content::Image` there.
