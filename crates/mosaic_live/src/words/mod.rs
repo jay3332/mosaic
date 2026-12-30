@@ -100,6 +100,13 @@ pub enum Act {
         /// How far its content goes on, to the right and down.
         by: [f32; 2],
     },
+    /// Moves two fingers on a view.
+    Pinch {
+        /// The view.
+        view: u64,
+        /// How many times as far apart they end.
+        times: f32,
+    },
     /// Pastes this, as with the shortcut.
     Paste {
         /// Gets the focus first. Without it, what has the focus hears of it.
@@ -699,7 +706,7 @@ impl fmt::Debug for Pixels {
 }
 
 /// Which words there are. A larger number has more of them: every version still knows those before.
-pub const WORDS: u32 = 3;
+pub const WORDS: u32 = 4;
 
 /// Who a program is. It says so itself, also while it is busy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

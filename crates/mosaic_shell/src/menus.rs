@@ -24,6 +24,8 @@ pub struct MenuItem {
     pub title: String,
     /// It can be chosen now.
     pub enabled: bool,
+    /// Something is in front of what it belongs to, such as a dialog, so it can't be chosen in any case.
+    pub behind: bool,
     /// The keys that are shown beside it.
     pub keys: Option<MenuKeys>,
 }
@@ -49,12 +51,15 @@ impl MenuEntry {
     /// - `item` or `settings`, its number, `on` or `off`, its keys, and its title. The keys are `c`, `s` and `a` for Command, Shift and Option,
     ///   then a space and the key. Nothing stands there if it has none.
     ///
-    /// What isn't one of these is left out.
-    pub fn read(text: &str) -> Vec<Self> {
-        text.lines().filter_map(Self::read_line).collect()
+    /// What isn't one of these is left out. `behind` is about all of them.
+    pub fn read(text: &str, behind: bool) -> Vec<Self> {
+        let entries = text.lines();
+        entries
+            .filter_map(|line| Self::read_line(line, behind))
+            .collect()
     }
 
-    fn read_line(line: &str) -> Option<Self> {
+    fn read_line(line: &str, behind: bool) -> Option<Self> {
         let mut parts = line.split('\t');
         let kind = parts.next()?;
         match kind {
@@ -65,6 +70,7 @@ impl MenuEntry {
                 let item = MenuItem {
                     number: parts.next()?.parse().ok()?,
                     enabled: parts.next()? == "on",
+                    behind,
                     keys: MenuKeys::read(parts.next()?),
                     title: parts.next()?.to_owned(),
                 };
@@ -102,6 +108,7 @@ mod tests {
             number,
             title: title.to_owned(),
             enabled,
+            behind: true,
             keys,
         };
         let keys = |shift, key: &str| MenuKeys {
@@ -118,6 +125,6 @@ mod tests {
             MenuEntry::End,
             MenuEntry::Settings(item(2, "Settings…", true, Some(keys(false, ",")))),
         ];
-        assert_eq!(MenuEntry::read(text), wanted);
+        assert_eq!(MenuEntry::read(text, true), wanted);
     }
 }

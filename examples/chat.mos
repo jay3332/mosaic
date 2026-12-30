@@ -36,8 +36,6 @@ export service HttpAssistant for assistant {
 
 app ChatApp {
   title = "Chat"
-  // Texts and controls are as large as the person wants them in all programs.
-  text_scale = system.text_scale
   window Main { App() }
 }
 

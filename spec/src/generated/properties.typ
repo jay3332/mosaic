@@ -66,7 +66,7 @@
     [`height`], [`Extent`], [`.auto`], [every view], [layout, moves (size)], [How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. Where the height of the `Row`, `Column` or `Flow` around follows from its content, `50%` can count as `.auto`: give that one a height.],
     [`hidden`], [`bool`], [`false`], [every view], [meaning], [Skipped by screen readers, with everything inside. It can still be seen: use `if` to take something away.],
     [`hint`], [`Words`], [_unset_], [every view], [meaning], [More for screen readers to say after the name, such as what happens next. It isn't on the screen.],
-    [`hover_only`], [`bool`], [`false`], [`Layer`], [meaning], [Shown only while the pointer rests on its anchor, or after a key has brought the focus there. For tooltips.],
+    [`hover_only`], [`bool`], [`false`], [`Layer`], [meaning], [Shown only while the pointer rests on its anchor, or after a key has brought the focus there. For tooltips. The pointer can go onto it, and Escape closes it.],
     [`href`], [`string`], [_unset_], [every view], [meaning], [Makes it a link, to a route of the app such as `/books/3` or to an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. Any other leads nowhere. An `on click` runs before.],
     [`id`], [`string`], [_unset_], [every view], [meaning], [A name for `focus.to`, for tests and for tools. Nobody sees it.],
     [`inert`], [`bool`], [`false`], [every view], [meaning], [Not there for presses, keys, the focus and screen readers, with everything inside. It can still be seen, and has no look of its own: for what is behind something else, on its way out, or shown as an example.],
@@ -309,7 +309,7 @@
     [`Tracks`], [enum], [`count(int)`, `fit(min: px, most: int = 0)`, `list(List<Extent>)`, `fill(min: px, most: int = 0)`],
     [`Transition`], [struct], [`opacity: Ratio = 100%`, `offset_x: Offset = 0px`, `offset_y: Offset = 0px`, `scale: float = 1.0`, `rotate: deg = 0deg`, `collapse: bool = false`, `motion: Motions? = none`, `delay: Duration = 0ms`, `repeats: Repeat = .once`, `with_parent: bool = false`],
     [`Tristate`], [enum], [`unset`, `off`, `on`, `mixed`],
-    [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`],
+    [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`, `position: Point = .zero`],
   )
 }
 

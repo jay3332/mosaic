@@ -32,7 +32,7 @@ pub(super) struct Facts {
     pub is_layer: bool,
     /// People can get to it with a key.
     pub takes_focus: bool,
-    /// They can without `focusable`, too.
+    /// It can have the focus without `focusable` too.
     is_control: bool,
     pub has_exit: bool,
     takes_text: bool,

@@ -35,6 +35,8 @@ pub struct FormatReport {
     pub failures: Vec<(String, String)>,
     /// Whether nothing was written.
     pub check: bool,
+    /// How many problems are shown, if somebody has said it.
+    pub limit: Option<usize>,
 }
 
 /// The formatted form of a text, with its own line breaks, or what is wrong with it.
@@ -271,10 +273,10 @@ impl FormatReport {
     fn report(&self) -> Report<'_> {
         let subject = count(self.files, "file");
         let view = View {
-            limit: LIMIT,
+            limit: self.limit.unwrap_or(LIMIT),
             first: None,
         };
-        Report::new(&self.sources, subject, &self.problems, &|_| false, view)
+        Report::new(&self.sources, subject, &self.problems, &|_| false, view).with_limit()
     }
 }
 

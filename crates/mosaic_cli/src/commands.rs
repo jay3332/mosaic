@@ -34,7 +34,7 @@ const IN: Opt = Opt {
     value: Some(Value::Folder),
 };
 
-/// How much `check` and `fix` say.
+/// How much `check`, `fix` and `fmt` say.
 const LIMIT: Opt = Opt {
     name: "limit",
     letter: None,
@@ -412,12 +412,15 @@ pub const COMMANDS: &[Command] = &[
             needed: false,
             many: true,
         }],
-        options: &[Opt {
-            name: "check",
-            letter: None,
-            about: "Changes nothing, and reports what isn't formatted",
-            value: None,
-        }],
+        options: &[
+            Opt {
+                name: "check",
+                letter: None,
+                about: "Changes nothing, and reports what isn't formatted",
+                value: None,
+            },
+            LIMIT,
+        ],
         example: "mosaic fmt src",
         run: package::fmt,
     },
@@ -529,7 +532,7 @@ pub const COMMANDS: &[Command] = &[
         name: "try",
         about: "Uses a program as a person would, and shows what each action changes",
         details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `context_menu`, `hover`, `focus`, \
-                  `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `pad south` for a gamepad, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
+                  `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `pad south` for a gamepad, `drag slider \"Volume\" 100,0`, `scroll list 300`, `pinch image \"Plan\" 2`, \
                   `paste \"Hello\"`, `paste picture shot.png`, `drop #files file notes.txt`, `select \"Note\" 0,5`, \
                   `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
                   A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \

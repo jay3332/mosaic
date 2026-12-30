@@ -21,9 +21,7 @@ use crate::{
 pub(super) fn settle(program: &mut Program, target: Symbol, with_tests: bool) {
     if let Some(app) = &mut program.app {
         settle_themes(app, target);
-        // Browsers make everything larger by themselves, a terminal has one size, and macOS and chips have no such setting.
-        app.follows_text_size &=
-            !matches!(target.as_str(), "web" | "terminal" | "macos" | "device");
+        app.follows_text_size &= mosaic_abi::has_text_sizes(target.as_str());
         if target != "web" {
             // Elsewhere nobody asks for them from outside.
             app.files.clear();

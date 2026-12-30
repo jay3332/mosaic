@@ -357,6 +357,13 @@ impl<'c, 'p> Views<'c, 'p> {
                 ["path"].as_slice(),
             ),
             (
+                "router",
+                "step_back",
+                "step_back",
+                "mos_frame *window, bool only_asks",
+                &["only_asks"],
+            ),
+            (
                 "arrivals",
                 "arrive",
                 "arrive",
@@ -398,7 +405,14 @@ impl<'c, 'p> Views<'c, 'p> {
             };
             out.need_all(self.cx, &needs);
             let name = self.global(format!("{service}_{method}_called"));
-            out.push(&format!("static void {name}({params}) {{ {call}; }}\n"));
+            // The one that tells something.
+            let (ret, give) = match method {
+                "step_back" => ("bool", "return "),
+                _ => ("void", ""),
+            };
+            out.push(&format!(
+                "static {ret} {name}({params}) {{ {give}{call}; }}\n"
+            ));
             _ = write!(text, ", .{field} = {name}");
         }
         text

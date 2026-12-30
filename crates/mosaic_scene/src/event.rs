@@ -161,6 +161,16 @@ pub enum Input {
         /// Which. Only `named` and `base` count.
         key: Key,
     },
+    /// A key that is only held with others, such as Shift, went down or was let go. Alt alone leads to a bar of menus and back. Nothing is missing
+    /// where nobody tells this. Don't send it again while a key is held.
+    HeldKey {
+        /// It is Alt, and not the one that types other characters.
+        is_alt: bool,
+        /// It went down.
+        pressed: bool,
+        /// Keys held, whether this one is among them or not.
+        modifiers: Modifiers,
+    },
     /// Text from the keyboard or an input method, after `Key` was not used.
     Text(Str),
     /// Text that an input method is still composing, with the selected part in characters. Empty ends composing, and what it
@@ -364,6 +374,8 @@ pub enum EventData {
         delta: Point,
         /// Keys held.
         modifiers: Modifiers,
+        /// Where the pointer is, relative to the view's top start corner.
+        position: Point,
     },
     /// `key`, `key_up`
     Key(Key),
@@ -393,8 +405,6 @@ pub enum EventData {
     Text(Str),
     /// `measure`
     Seen(Seen),
-    /// `wheel_zoom`: how many times nearer.
-    Zoom(f32),
     /// `change` of a field whose program knows the selection: `selection_change` comes first, in the same turn.
     Edited {
         /// The new text.

@@ -71,6 +71,16 @@ pub(super) fn input(input: &Input) -> Json {
             key_number(key.named),
             (&*key.base).into(),
         ]),
+        Input::HeldKey {
+            is_alt,
+            pressed,
+            modifiers,
+        } => list([
+            "held_key".into(),
+            (*is_alt).into(),
+            (*pressed).into(),
+            super::modifiers(*modifiers),
+        ]),
         Input::Text(text) => texts("text", text),
         Input::Compose {
             text,
@@ -175,6 +185,11 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
                 base: text(base)?,
                 ..Key::default()
             },
+        },
+        ("held_key", [is_alt, pressed, held]) => Input::HeldKey {
+            is_alt: is_alt.as_bool()?,
+            pressed: pressed.as_bool()?,
+            modifiers: read_modifiers(held)?,
         },
         ("text", [typed]) => Input::Text(text(typed)?),
         ("compose", [typed, over, selection]) => {
