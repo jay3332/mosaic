@@ -374,11 +374,15 @@ impl<'a> Body<'_, 'a> {
             "False" => false,
             _ => return None,
         };
-        if matches!(names.role, Role::Bind(_)) || self.enum_case(ty, name.name).is_some() {
+        if self.enum_case(ty, name.name).is_some() {
             return None;
         }
         let below = self.c.below_optionals(self.c.underlying(ty));
         let is_bool = matches!(self.c.kind(self.c.underlying(below)), Ty::Bool);
+        // `if let True = x` tests a `bool`. Other values get this name, as they get every other one.
+        if matches!(names.role, Role::Bind(_)) && !(is_bool && names.can_fail) {
+            return None;
+        }
         let diagnostic = if is_bool || self.c.has_error(ty) {
             let message = format!("`{}` is written `{value}`", name.name);
             Diagnostic::error("syntax.keyword", name.span, message).fix(
