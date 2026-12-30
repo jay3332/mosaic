@@ -604,16 +604,6 @@ impl<'a> Body<'_, 'a> {
         };
         let (free, known) = (free(&sig.sig.params), free(&every.sig.params));
         let free = free.into_iter();
-        // Elsewhere, `align` is for the lines of a text, too.
-        if text == "align" && matches!(of.as_str(), "Text" | "Heading") && has("text_align") {
-            self.report(diagnostic.fix(
-                FixStatus::Likely,
-                "use `text_align`",
-                name.span,
-                "text_align",
-            ));
-            return;
-        }
         // What is close to a property of the component itself is meant more likely than what the name says elsewhere.
         let close = similar(text, free.clone());
         if close.is_none()

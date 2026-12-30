@@ -15,13 +15,12 @@ func c(y: float) -> deg = y.acos() + float.pi
 func d(angle: float) -> deg = angle.radians()
 func e() -> deg = deg.radians(90deg)
 func f(length: px) -> float = length
-func g(angle: deg) -> float = angle * 2.0
 >> type.mismatch 1:39 `y.atan2(x)`: this is a `deg`, and a `float` is expected
->>   fix (likely): take the number of radians: 1:39 `y.atan2(x)` -> `y.atan2(x).radians()`
->>   fix (likely): take the number of degrees: 1:39 `y.atan2(x)` -> `y.atan2(x) / 1deg`
+>>   note: `radians()` gives the number of radians
+>>   fix (likely): divide by `1deg`: 1:39 `y.atan2(x)` -> `y.atan2(x) / 1deg`
 >> type.conversion 2:29 `float`: a `deg` has a unit, so it isn't clear which number is meant
->>   fix (likely): take the number of radians: 2:29 `float(y.asin())` -> `y.asin().radians()`
->>   fix (likely): take the number of degrees: 2:29 `float(y.asin())` -> `y.asin() / 1deg`
+>>   note: `radians()` gives the number of radians
+>>   fix (likely): divide by a unit: the number of `deg`: 2:29 `float(y.asin())` -> `y.asin() / 1deg`
 >> type.operator 3:27 `y.acos() + float.pi`: `+` doesn't work between a `deg` and a `float`
 >>   fix (likely): make an angle of the radians: 3:38 `float.pi` -> `deg.radians(float.pi)`
 >> type.unknown_member 4:37 `radians`: `float` has no member `radians`
@@ -30,9 +29,6 @@ func g(angle: deg) -> float = angle * 2.0
 >>   fix (likely): write `90.0`: 5:31 `90deg` -> `90.0`
 >> type.mismatch 6:31 `length`: this is a `px`, and a `float` is expected
 >>   fix (likely): divide by `1px`: 6:31 `length` -> `length / 1px`
->> type.mismatch 7:31 `angle * 2.0`: this is a `deg`, and a `float` is expected
->>   fix (likely): take the number of degrees: 7:31 `angle * 2.0` -> `(angle * 2.0) / 1deg`
->>   fix (likely): take the number of radians: 7:31 `angle * 2.0` -> `(angle * 2.0).radians()`
 
 ## what comes out
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }

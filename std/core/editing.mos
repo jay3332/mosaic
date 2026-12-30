@@ -159,21 +159,16 @@ export struct History<T> {
   place: int? = none
   was_space: bool = false
   was_deleting: bool = false
-  /// In which field that was.
-  in_field: string = ""
 
   computed can_undo: bool = !past.is_empty
   computed can_redo: bool = !future.is_empty
 
   /// Remembers what is there now. For typing, tell it what is written over what: then a word is one step, and so are letters
-  /// that are deleted one behind the other. If the value has several texts, say with `field` which one it is, such as `"name 17"`: a word never goes on
-  /// in another one.
-  mutating func step(more: string = "", over: TextRange = TextRange(), field: string = "") {
+  /// that are deleted one behind the other.
+  mutating func step(more: string = "", over: TextRange = TextRange()) {
     let deletes = more == "" && !over.is_empty
     let is_letter = more != "\n" && more.graphemes().count == 1
-    let goes_on = if field != in_field {
-      false
-    } else if deletes {
+    let goes_on = if deletes {
       was_deleting && (place == over.end || place == over.start)
     } else {
       is_letter && over.is_empty && !was_deleting && place == over.start && (more == " " || !was_space)
@@ -186,7 +181,6 @@ export struct History<T> {
     place = if deletes || is_letter { over.start + more.count } else { none }
     was_space = more == " "
     was_deleting = deletes
-    in_field = field
   }
 
   /// The same for a field, which only says what its text is now: call it with the old text and the new one before you keep that. If
@@ -201,12 +195,9 @@ export struct History<T> {
   ///   })
   /// }
   /// ```
-  ///
-  /// If one history is for several fields, such as those of a table, say with `field` which one it is:
-  /// `orders.step_text(order.customer, new, field: "customer ${order.id}")`.
-  mutating func step_text(old: string, new: string, caret: int? = none, field: string = "") {
+  mutating func step_text(old: string, new: string, caret: int? = none) {
     let change = TextChange.between(old, new, caret: caret)
-    if !change.is_empty { step(change.more, change.over, field) }
+    if !change.is_empty { step(change.more, change.over) }
   }
 
   mutating func undo() {

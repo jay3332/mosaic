@@ -11,7 +11,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic new <name> [--template app\|phone\|dashboard\|site\|terminal\|tool\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
 | `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
 | `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely, `--limit` as for `check` |
-| `mosaic fmt [path]` | Formats. `--check` only reports, `--limit` as for `check` |
+| `mosaic fmt [path]` | Formats. `--check` only reports |
 | `mosaic search <words>` | Finds packages in the [list](#packages-by-name), by their names and what they say about themselves |
 | `mosaic add <place> [--name …]` | Adds a dependency: a folder, a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1`, or a name in the list, `charts` or `charts@2` |
 | `mosaic remove <name>…` | Removes dependencies |

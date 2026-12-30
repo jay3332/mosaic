@@ -64,20 +64,19 @@ impl Checker<'_> {
         let (of, word) = (info.name, self.comp_word(comp));
         for name in unused {
             let line = self.without_consumed(comp, name.span);
-            let mut diagnostic = Diagnostic::warning(
-                "needs.unused",
-                name.span,
-                format!("the {word} `{of}` doesn't use `{}`", name.name),
+            self.report(
+                Diagnostic::warning(
+                    "needs.unused",
+                    name.span,
+                    format!("the {word} `{of}` doesn't use `{}`", name.name),
+                )
+                .fix(
+                    FixStatus::Certain,
+                    format!("remove `{}`", name.name),
+                    line,
+                    "",
+                ),
             );
-            if name.name == "window" {
-                diagnostic = diagnostic.note("`window.width`, `window.height`, `window.visible`, `window.active` and `window.full_screen` are known without it");
-            }
-            self.report(diagnostic.fix(
-                FixStatus::Certain,
-                format!("remove `{}`", name.name),
-                line,
-                "",
-            ));
         }
         // Others see everything of a service, and a drawing has nothing else.
         let sort = self.comps[comp].sort;

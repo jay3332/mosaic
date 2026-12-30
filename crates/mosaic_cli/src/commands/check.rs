@@ -24,7 +24,7 @@ pub fn check(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     output.show_progress();
     let mut workspace = Workspace::open(&path)?;
     again(call, output, &mut workspace, |workspace, output| {
-        output.answer(&workspace.report(view(workspace, &path, limit)).with_limit())
+        output.answer(&workspace.report(view(workspace, &path, limit)))
     })
 }
 
@@ -114,9 +114,7 @@ pub fn fix(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     output.show_progress();
     let mut workspace = Workspace::open(&path)?;
     let fixes = fix_all(&mut workspace, call.has("all"))?;
-    let rest = workspace
-        .report(view(&workspace, &path, limit))
-        .with_limit();
+    let rest = workspace.report(view(&workspace, &path, limit));
     output.answer(&FixReport { fixes, rest, limit })
 }
 
@@ -130,8 +128,7 @@ fn view(workspace: &Workspace, path: &Path, limit: usize) -> View {
     View { limit, first }
 }
 
-/// How many problems somebody wants to see.
-pub fn limit(call: &Call) -> Result<usize, Failure> {
+fn limit(call: &Call) -> Result<usize, Failure> {
     match call.value("limit") {
         None => Ok(View::default().limit),
         Some(all) if all == "all" => Ok(usize::MAX),

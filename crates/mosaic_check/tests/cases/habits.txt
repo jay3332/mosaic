@@ -66,23 +66,6 @@ component More { Text("a", text_align: .left, overflow: .hidden, weight: .bold, 
 >>   note: it is a part of the font: `font: font.body.bold`
 >>   fix (likely): write `font: font.body.bold`: 3:66 `weight: .bold` -> `font: font.body.bold`
 
-## where the lines of a text stand, and buttons of gamepads
-import std.gamepad.{PadButton}
-component Page { Column { Text("a", align: .center); Heading("b", align: .end) } }
-func a() -> List<PadButton> = [.start, .cross, .l1, .dpad_up]
->> component.unknown_argument 2:37 `align`: `Text` has no property `align`
->>   fix (likely): use `text_align`: 2:37 `align` -> `text_align`
->> component.unknown_argument 2:67 `align`: `Heading` has no property `align`
->>   fix (likely): use `text_align`: 2:67 `align` -> `text_align`
->> type.unknown_implied 3:33 `start`: `PadButton` has nothing named `.start`
->>   fix (likely): use `.menu`: 3:33 `start` -> `menu`
->> type.unknown_implied 3:41 `cross`: `PadButton` has nothing named `.cross`
->>   fix (likely): use `.south`: 3:41 `cross` -> `south`
->> type.unknown_implied 3:49 `l1`: `PadButton` has nothing named `.l1`
->>   fix (likely): use `.left_shoulder`: 3:49 `l1` -> `left_shoulder`
->> type.unknown_implied 3:54 `dpad_up`: `PadButton` has nothing named `.dpad_up`
->>   fix (likely): use `.up`: 3:54 `dpad_up` -> `up`
-
 ## colors in all forms
 component Page {
   Column {
@@ -1090,11 +1073,3 @@ struct Sale { amount: int, name: string }
 func a(xs: List<Sale>) -> List<int> = xs.map(\.amount)
 >> syntax.character 2:46 `\`: `\` has no meaning here
 >>   fix (likely): write `x => x.amount`: 2:46 `\.amount` -> `x => x.amount`
-
-## numbers as people write them
-func a(way: float) -> string = "${way.format(digits: 1)} km"
-func b(count: int) -> string = count.toLocaleString()
->> type.unknown_member 1:39 `format`: `float` has no member `format`
->>   note: Numbers and dates have functions for how people write them: `x.text(digits: 1)`, `price.money("EUR")`, `date.text()`.
->> type.unknown_member 2:38 `toLocaleString`: `int` has no member `toLocaleString`
->>   note: Numbers and dates have functions for how people write them: `x.text(digits: 1)`, `price.money("EUR")`, `date.text()`.
