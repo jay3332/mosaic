@@ -134,6 +134,7 @@ component Shop {
   consume gamepad
   property has_menu: bool = false
   state log: List<string> = []
+  state is_open = has_menu
   mount { await gamepad.as_keys() }
   Column(gap: space.sm) {
     Button("Bread", on click => log.push("bread"))
@@ -144,15 +145,21 @@ component Shop {
     Box(
       width: 100px,
       height: 20px,
-      tab_index: 0,
+      focusable: true,
       label: "Volume",
       on key(key) {
         log.push(key.named.name)
         return key.named == .right
       },
     )
-    if has_menu {
-      Layer(modal: true, on dismiss => log.push("dismissed")) { Button("Close", on click {}) }
+    if is_open {
+      Layer(
+        modal: true,
+        on dismiss {
+          log.push("dismissed")
+          is_open = false
+        },
+      ) { Button("Close", on click {}) }
     }
     Text(log.join(" "))
   }
@@ -191,7 +198,7 @@ test "east closes what is in front, and goes back" {
   let pad = TestGamepad()
   let view = render Shop(has_menu: true) with { gamepad: pad }
   pad.press(.east)
-  expect view.text.contains("dismissed") && pad.backs == 0
+  expect view.text.contains("dismissed") && !view.has(.button, "Close") && pad.backs == 0
   let other = render Shop() with { gamepad: pad }
   pad.press(.east)
   expect pad.backs == 1 && !other.text.contains("dismissed")
