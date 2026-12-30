@@ -516,6 +516,15 @@ impl<'a> Body<'a> {
             ExprKind::Call(_, _, args) | ExprKind::CallValue(_, args) => args,
             _ => &[],
         };
+        if captures.is_none()
+            && let Some(value) = self.always(func, args)
+        {
+            *e = Expr {
+                span: e.span,
+                ..value
+            };
+            return;
+        }
         // A call on a value of a service implementation runs elsewhere.
         if args.len() > self.cx.program.funcs[func].params as usize {
             return self.hoist(e);

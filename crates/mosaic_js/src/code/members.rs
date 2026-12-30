@@ -119,6 +119,12 @@ impl Facts {
         search.1
     }
 
+    /// Notes that the browser calls these functions, whether the program does or not.
+    pub(super) fn call(&mut self, program: &Program, whats: &[FromOutside]) {
+        let found = whats.iter().filter_map(|what| what.find(program));
+        self.called.extend(found);
+    }
+
     /// What a function of an instance is called for others: `o.$name(…)`.
     pub(super) fn name_of(&self, program: &Program, id: FuncId) -> Name {
         let own = super::short_name(program.funcs[id].name.as_str());
@@ -363,6 +369,12 @@ impl<'p> Gen<'p> {
         let name = cell.name.as_str();
         match &cell.kind {
             CellKind::State(code) => {
+                if self.facts.in_step.contains(&(comp, id)) {
+                    let value = self.call("inStep", Vec::new(), cell.span);
+                    let var = self.save(name, value);
+                    cells.bind(id, var);
+                    return;
+                }
                 let (stmts, value) = match self.history_of(comp) == Some(id) {
                     true => (Vec::new(), self.call("visited", Vec::new(), cell.span)),
                     false => self.apart(|g| g.code(Some(comp), code, Want::Keep)),

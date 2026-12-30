@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 SYSTEM = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
 # A program that isn't for this target, or has nothing to show, such as a file with components.
-NOT_MEANT = re.compile(r"isn't made for|app\.missing|there is nothing to show|error\[app\.")
+NOT_MEANT = re.compile(r"isn't made for|has no command line on|app\.missing|there is nothing to show|error\[app\.")
 # How long a program has to stay alive, in seconds.
 ALIVE = 4
 # How long a build may take, in seconds. The first one compiles the parts of Mosaic in Rust.
@@ -190,6 +190,8 @@ def from_elsewhere(out):
 
 
 def main():
+    # Windows writes files and pipes with an old set of letters, which has none for some messages.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("only", nargs="*", help="parts of the paths of examples")
     parser.add_argument("--target", action="append", help="web, terminal, or the name of a system. Without it, the first two and this system")

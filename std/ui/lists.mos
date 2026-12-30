@@ -1,5 +1,8 @@
 //! Lists, tables and trees.
 
+/// Tells whoever works on the program, in `mosaic run` and in tests, once for each place that the component is used at.
+intrinsic func advise(words: string)
+
 /// Whether something stands straight in a `RowGroup`, and so is one of its rows: from edge to edge, with the room that a `ListRow` has, and
 /// with a line above it, which the group hides for the first. `Switch` and `Disclosure` ask for it, and components of your own can, too.
 export context in_row_group: bool = false
@@ -302,7 +305,7 @@ export component RowList<T> {
       }
     }
 
-  func line_above(at: int) -> Border = if at > 0 && look.ruled { Border(color.line) } else { .off }
+  func line_above(at: int) -> Border = Border(color.line, width: if at > 0 && look.ruled { 1px } else { 0px })
 
   func line(i: int, item: T) -> View {
     provide in_row_group = false {
@@ -1000,7 +1003,8 @@ service swiped_rows {
 /// true)]) { ListRow(mail.title) }`.
 ///
 /// A short swipe toward the start of the line shows the actions as buttons. A long one does the last of them, so give that one a way
-/// back, such as "Undo" in a message. Not everybody can swipe: a menu at the end of the row has the same actions.
+/// back, such as "Undo" in a message. Not everybody can swipe: a menu at the end of the row has the same actions. On a phone, the finger feels a
+/// tap when it has moved the row so far that letting go does the last action: see [control_taps].
 ///
 /// It stands in a `RowGroup`, or is the `row` of a `RowList`. A press on it still sends the `select` of the list, and a swipe doesn't. Several
 /// rows can be open at once, unless they have `closes_others: true`.
@@ -1015,7 +1019,7 @@ export component SwipeRow {
   property hide_menu: bool = false
   /// When a swipe opens it, all other rows that are open close.
   property closes_others: bool = false
-  consume in_row_group, swiped_rows
+  consume in_row_group, swiped_rows, control_taps, haptics, system
   state offset = 0px
   state held = false
   /// What `swiped_rows` has given it.
@@ -1046,9 +1050,11 @@ export component SwipeRow {
     use Sideways(
       from: offset,
       way: if direction is .right_to_left { -1.0 } else { 1.0 },
-      on move(to) {
+      on move(to, kind) {
         held = true
-        offset = if actions.is_empty { 0px } else { to.clamp(-self.width, 0px) }
+        let now = if actions.is_empty { 0px } else { to.clamp(-self.width, 0px) }
+        if now < -far && offset >= -far { tap_for(kind, .impact) }
+        offset = now
       },
       on end(to, speed) {
         held = false
@@ -1146,6 +1152,8 @@ const pull_far: px = 64px
 ///
 /// Not everybody can pull, and a mouse never does, so there is a button above the content as well. While `busy` is true, it shows that. If it
 /// didn't work, say so where the content is, such as in a `Callout`.
+///
+/// On a phone, the finger feels a tap when it has pulled so far that letting go refreshes: see [control_taps].
 export component PullToRefresh {
   /// What scrolls. Something has to limit the height, as for a `Scroll`.
   property children: View
@@ -1157,6 +1165,7 @@ export component PullToRefresh {
   property hide_button: bool = false
   /// Get what is new.
   event refresh()
+  consume control_taps, haptics, system
   /// How far a finger holds the content down.
   state pulled = 0px
   computed is_far = pulled >= pull_far
@@ -1166,7 +1175,10 @@ export component PullToRefresh {
       width: .fill,
       height: .fill,
       on pull(p) {
-        pulled = if p.let_go || busy { 0px } else { p.distance }
+        let now = if p.let_go || busy { 0px } else { p.distance }
+        // Only a finger pulls.
+        if now >= pull_far && !is_far { tap_for(.touch, .impact) }
+        pulled = now
         if p.let_go && p.distance >= pull_far && !busy { refresh() }
       },
     ) {
@@ -1262,7 +1274,7 @@ test "without the button, something still says that it is loading" {
 /// A push along the line. `on drag` would also take the finger that only wants to scroll the list.
 /// `from` is where the row is when it begins. All lengths are toward the end of the line, so `way` is -1 where lines end on the left.
 gesture Sideways(from: px, way: float) {
-  event move(offset: px)
+  event move(offset: px, kind: PointerKind)
   event end(offset: px, speed: px)
   event cancel()
   consume clock
@@ -1305,7 +1317,7 @@ gesture Sideways(from: px, way: float) {
   when pushing {
     on pointer_move(p) {
       add(p.position.x * way)
-      move(base + (p.position.x - start.x) * way)
+      move(base + (p.position.x - start.x) * way, p.kind)
     }
     on pointer_up(p) {
       add(p.position.x * way)
@@ -1596,6 +1608,9 @@ export component Table<T> {
   /// How one of the rows looks where there is less room than `least_width`, as on a phone: usually a `ListRow`. The table is a `RowList` of
   /// these then, in the same order. If it can be sorted, there is a button for it above the list.
   property row: ((T) -> View)? = none
+  /// With more than 200 rows, only those near the visible part exist. `false` makes all of them at once, however many there are. Say it where there
+  /// are always few and a small page matters: `mosaic build --explain-size` tells what it saves.
+  property lazy: bool = true
   /// Shown when there are no rows, usually an `EmptyState`.
   property empty: View? = none
   /// Rows can be pressed as soon as `select` is handled. `false` turns that off for a while.
@@ -1624,7 +1639,7 @@ export component Table<T> {
   state orders: List<Sorting> = [Sorting(sorted_by, descending: descending)]
   state choosing = Choosing()
   /// There are many, or there were. What is in the rows would begin anew if this changed back.
-  state is_long = rows.count > most_at_once
+  state is_long = lazy && rows.count > most_at_once
   /// The row that gets the keyboard, if there are many.
   state wanted: int? = none
   /// How far it is scrolled sideways, for the head and the rows.
@@ -1648,6 +1663,9 @@ export component Table<T> {
   /// Another number for each time that a cell is to get the keyboard, and 0 once it is there.
   state asked = 0
   state asks = 0
+  // What no table of a program has leaves nothing behind in it: the compiler finds out that these are `false` then.
+  /// The title of some column sorts.
+  computed sorts = columns.any(c => c.order != none)
   /// There can be something to do in a cell. Otherwise the arrow keys go from row to row only.
   computed has_cells = columns.any(c => c.view != none)
   /// The rows can have the keyboard.
@@ -1656,11 +1674,15 @@ export component Table<T> {
   computed is_one_stop = has_cells || select != none || chosen != none || move != none
   /// The titles that sort, and the box for all rows.
   computed heads: List<Spot> = (if chosen != none && !rows.is_empty { [Spot.all] } else { [] }).concat(
-    columns.enumerated().filter(c => c.1.order != none).map(c => Spot.title(c.0)),
+    if sorts {
+      columns.enumerated().filter(c => c.1.order != none).map(c => Spot.title(c.0))
+    } else {
+      []
+    },
   )
   computed opens = selectable ?? (select != none)
   /// Where a column decides about the order, nobody else can.
-  computed can_move = move != none && !orders.any(by => order_of(by) != none)
+  computed can_move = move != none && !(sorts && orders.any(by => order_of(by) != none))
 
   func brings(item: T) -> Line? = if can_move { Line(key(item), of: label) } else { none }
 
@@ -1672,8 +1694,10 @@ export component Table<T> {
   }
 
   watch rows.count > most_at_once {
-    if rows.count > most_at_once { is_long = true }
+    if lazy && rows.count > most_at_once { is_long = true }
+    count_rows()
   }
+  mount { count_rows() }
   // The row with the keyboard is gone, as after a press on "Delete" in it. The one that stands there now gets it.
   watch rows.count {
     if has_it && !rows.is_empty {
@@ -1687,7 +1711,9 @@ export component Table<T> {
   }
   watch (sorted_by, descending) { put(Sorting(sorted_by, descending: descending)) }
 
-  computed shown: List<T> = orders.fold(
+  computed shown: List<T> = if sorts { sorted() } else { rows }
+
+  func sorted() -> List<T> = orders.fold(
     rows,
     (list, by) => run(() => {
       let order = order_of(by) else { return list }
@@ -1703,6 +1729,13 @@ export component Table<T> {
   func way(column: string) -> Direction? {
     if column == "" || orders.last?.column != column { return none }
     return if orders.last?.descending == true { .descending } else { .ascending }
+  }
+
+  /// Says it while somebody works on the program. A finished one has nothing of this.
+  func count_rows() {
+    if !lazy && rows.count > most_at_once {
+      advise("the `Table` \"$label\" makes all of its ${rows.count} rows at once, because of `lazy: false`. Leave that out, and only those near the visible part are made")
+    }
   }
 
   func put(by: Sorting) {
@@ -1943,7 +1976,7 @@ export component Table<T> {
       // The surface has an edge, or reaches out of a card.
       least: if let pad = card_pad { least - min(pad, space.lg) * 2 } else { least + 2px },
       narrow: Column(gap: space.xs) {
-        if rows.count > 1 && columns.any(c => c.order != none) {
+        if rows.count > 1 && sorts {
           // A `Scroll` around the table leaves room for the ring of the focus.
           Box(align_self: .end, pad: raw 4px) {
             SortButton(
@@ -2013,15 +2046,27 @@ export component Table<T> {
     if rows.is_empty { Nothing(shown: empty) }
     Scroll(axis: .horizontal, position: bind side) {
       Column(min_width: least, width: .fill) {
-        ManyRows(
-          count: shown.count,
-          key: i => key(shown[i]),
-          // The table itself has the keys.
-          can_focus: false,
-          wanted: bind wanted,
-          row: i => near_row(i),
-          on arrived => take(),
-        )
+        if is_one_stop {
+          ManyRows(
+            count: shown.count,
+            key: i => key(shown[i]),
+            // The table itself has the keys.
+            can_focus: false,
+            wanted: bind wanted,
+            row: i => near_row(i),
+            on arrived => take(),
+          )
+        } else {
+          // What is in a row has no say in how wide it is, as in `ManyRows`.
+          Box(width: .fill) {
+            Column(lazy: true, width: .fill) {
+              for (i, item) in shown.enumerated() key key(item) {
+                // What a function gives could be several views, and those would all be made at once.
+                Column(width: .fill) { line(i, item) }
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -2098,7 +2143,7 @@ export component Table<T> {
         pad_x: space.lg,
         gap: space.lg,
         border_bottom: color.line,
-        focus_group: if is_one_stop { none } else { .horizontal },
+        focus_group: if is_one_stop || !sorts { none } else { .horizontal },
       ) { titles() }
     }
   }
@@ -2115,8 +2160,8 @@ export component Table<T> {
         label: words(item),
         name: name(item),
         chosen: before.contains(key(item)),
-        is_open: opens && key(item) == selected,
-        selected: opens && key(item) == selected,
+        is_open: opens && is_open(item),
+        selected: opens && is_open(item),
         opens: opens,
         some: choice != .off,
         border_top: line_above(i),
@@ -2151,10 +2196,10 @@ export component Table<T> {
         on pass(c) => pass(i, c),
         on left => press_later(i),
         id: "row-${key(item)}",
-        use RowLook(pressable: true, ground: if key(item) == selected { color.accent_soft } else { .clear }),
+        use RowLook(pressable: true, ground: if is_open(item) { color.accent_soft } else { .clear }),
         role: .table_row,
         label: words(item),
-        selected: key(item) == selected,
+        selected: is_open(item),
         border_top: line_above(i),
         min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
         carry: brings(item),
@@ -2162,7 +2207,7 @@ export component Table<T> {
         on click => select(item),
         on focus => reach(i),
       )
-    } else {
+    } else if is_one_stop {
       TableLine(
         item: item,
         columns: columns,
@@ -2174,8 +2219,8 @@ export component Table<T> {
         on left => press_later(i),
         id: "row-${key(item)}",
         role: .table_row,
-        selected: key(item) == selected,
-        background: if key(item) == selected { color.accent_soft } else { .clear },
+        selected: is_open(item),
+        background: if is_open(item) { color.accent_soft } else { .clear },
         border_top: line_above(i),
         min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
         carry: brings(item),
@@ -2184,8 +2229,22 @@ export component Table<T> {
         when carried { set background = color.surface_raised; set shadow = shadow.lg },
         on focus => reach(i),
       )
+    } else {
+      // Nothing in it can have the keyboard.
+      TableLine(
+        item: item,
+        columns: columns,
+        role: .table_row,
+        selected: is_open(item),
+        background: if is_open(item) { color.accent_soft } else { .clear },
+        border_top: line_above(i),
+        min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
+      )
     }
   }
+
+  /// It is the one that `selected` says.
+  func is_open(item: T) -> bool = selected != "" && key(item) == selected
 
   /// A row has the keyboard, or something in it.
   func reach(row: int) {
@@ -2207,22 +2266,38 @@ export component Table<T> {
   /// All words of a row, for assistive technology.
   func words(row: T) -> string = columns.map(c => c.text(row)).filter(words => words != "").join(", ")
 
-  func line_above(at: int) -> Border = if at > 0 && look.ruled { Border(color.line) } else { .off }
+  func line_above(at: int) -> Border = Border(color.line, width: if at > 0 && look.ruled { 1px } else { 0px })
 
   func titles() -> View {
     for (i, column) in columns.enumerated() key i {
-      TableHead(
-        title: column.title,
-        hidden_title: column.hide_title,
-        width: column.width,
-        align: column.align,
-        sortable: column.order != none,
-        sorted: way(column.title),
-        pad_start: more_room(columns, i),
-        id: "title-$i",
-        on focus => at = .title(i),
-        on sort => press(column.title),
-      )
+      if column.order == none {
+        Row(
+          role: .column_header,
+          label: column.title,
+          width: column.width,
+          min_width: 0px,
+          pad_start: more_room(columns, i),
+          justify: end_of(column.align),
+          font: font.caption.medium,
+          color: color.text_muted,
+          when disabled { set opacity = 50% },
+        ) {
+          if !column.hide_title { Text(column.title, overflow: .ellipsis) }
+        }
+      } else {
+        SortingTitle(
+          title: column.title,
+          width: column.width,
+          align: column.align,
+          sorted: way(column.title),
+          pad_start: more_room(columns, i),
+          id: "title-$i",
+          on focus {
+            if is_one_stop { at = .title(i) }
+          },
+          on sort => press(column.title),
+        )
+      }
     }
   }
 }
@@ -2274,61 +2349,46 @@ component ByWidth {
 
 enum Direction { case ascending, case descending }
 
-component TableHead {
+func end_of(align: TextAlign) -> Justify = match align {
+  case end => .end
+  case center => .center
+  case _ => .start
+}
+
+/// The title of a column that sorts.
+component SortingTitle {
   property title: Words
-  property hidden_title: bool
   property align: TextAlign
-  property sortable: bool
   property sorted: Direction?
   event sort()
   /// The arrow shows up before it is needed, so that people find it.
   state near = false
 
-  if !sortable {
-    Row(
-      role: .column_header,
-      label: title,
-      min_width: 0px,
-      justify: end_of(align),
-      font: font.caption.medium,
-      color: color.text_muted,
-      when disabled { set opacity = 50% },
-    ) {
-      if !hidden_title { Text(title, overflow: .ellipsis) }
-    }
-  } else {
-    Row(
-      role: .column_header,
-      label: title,
-      value_text: match sorted {
-        case none => "not sorted"
-        case ascending => "ascending"
-        case descending => "descending"
-      },
-      min_width: 0px,
-      min_height: control.target,
-      gap: space.xxs,
-      cursor: .pointer,
-      radius: radius.xs,
-      font: font.caption.medium,
-      color: if sorted == none { color.text_muted } else { color.text },
-      justify: end_of(align),
-      when hovered && !disabled { set color = color.text },
-      when disabled { set opacity = 50%; set cursor = .not_allowed },
-      on hover(inside) => near = inside,
-      on click => sort(),
-    ) {
-      // On the side where the title has room, so that it stays above its column.
-      if align is .end { arrow() }
-      Text(title, overflow: .ellipsis)
-      if !(align is .end) { arrow() }
-    }
-  }
-
-  func end_of(align: TextAlign) -> Justify = match align {
-    case end => .end
-    case center => .center
-    case _ => .start
+  Row(
+    role: .column_header,
+    label: title,
+    value_text: match sorted {
+      case none => "not sorted"
+      case ascending => "ascending"
+      case descending => "descending"
+    },
+    min_width: 0px,
+    min_height: control.target,
+    gap: space.xxs,
+    cursor: .pointer,
+    radius: radius.xs,
+    font: font.caption.medium,
+    color: if sorted == none { color.text_muted } else { color.text },
+    justify: end_of(align),
+    when hovered && !disabled { set color = color.text },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
+    on hover(inside) => near = inside,
+    on click => sort(),
+  ) {
+    // On the side where the title has room, so that it stays above its column.
+    if align is .end { arrow() }
+    Text(title, overflow: .ellipsis)
+    if !(align is .end) { arrow() }
   }
 
   func arrow() -> View = Icon(
@@ -2387,12 +2447,12 @@ struct InCell { column: int, on_cell: bool, step: CellStep, asked: int }
 component TableLine<T> {
   property item: T
   property columns: List<TableColumn<T>>
-  property has_cells: bool
-  property here: InCell?
-  event arrive(column: int)
-  event leave()
-  event pass(column: int)
-  event left()
+  property has_cells: bool = false
+  property here: InCell? = none
+  event arrive?(column: int)
+  event leave?()
+  event pass?(column: int)
+  event left?()
   // On the web, a row with a `TextField` in it has to say that it is as wide as the table.
   Row(width: .fill, min_height: control.line + 4px, pad_x: space.lg, pad_y: space.sm, gap: space.lg) {
     for (c, column) in columns.enumerated() key c {
@@ -3121,6 +3181,50 @@ test "a long table can be sorted, and rows in it chosen" {
   view.find(.column_header, "Client").click()
   view.find_all(.table_row)[1].focus()
   expect view.find(.table_row, "Client 999, b999").focused
+}
+
+test "a table without anything to do sorts, and has no place for the keyboard in its rows" {
+  let bills = [Bill("b2", "Ana"), Bill("b1", "Ben")]
+  let view = render Table(
+    label: "Bills",
+    rows: bills,
+    key: b => b.id,
+    columns: [
+      TableColumn("Client", text: b => b.client),
+      TableColumn("Number", text: b => b.id, order: (a, b) => a.id.compare(b.id)),
+    ],
+    selected: "b2",
+  ) at (700px, 600px)
+  let names = () => view.find_all(.table_row).map(r => r.text)
+  let before = names()
+  view.find(.column_header, "Number").click()
+  expect names()[1] == before[2] && names()[2] == before[1]
+  view.press(.tab)
+  view.press(.down)
+  expect view.find_all(.table_row).map(r => r.focused) == [true, false, false]
+}
+
+test "a long table without anything to do makes only the rows near the visible part" {
+  let bills = (0..<1000).map(i => Bill("b$i", "Client $i"))
+  let view = render Scroll(width: .fill, height: 100%) {
+    Table(label: "Bills", rows: bills, key: b => b.id, columns: [TableColumn("Client", text: b => b.client)])
+  } at (700px, 600px)
+  let count = view.find_all(.table_row).count
+  expect count > 10 && count < 60
+  expect view.text.contains("Client 5") && !view.text.contains("Client 900")
+}
+
+test "a table that isn't lazy makes all rows" {
+  let view = render Scroll(width: .fill, height: 100%) {
+    Table(
+      label: "Numbers",
+      rows: (0..<300).map(i => i),
+      key: i => "$i",
+      columns: [TableColumn("Number", text: i => "$i")],
+      lazy: false,
+    )
+  } at (700px, 600px)
+  expect view.find_all(.table_row).count == 301
 }
 
 test "a long table can get short and empty" {

@@ -270,8 +270,7 @@ impl Scene {
                 let Some(ix) = self.first_that_can_focus(ix) else {
                     return false;
                 };
-                self.give_focus(Some(ix), true);
-                self.reveal_later(ix);
+                self.bring_focus(ix);
             }
             AssistAction::Increment if !off => self.tell(id, EventId::Increment, host),
             AssistAction::Decrement if !off => self.tell(id, EventId::Decrement, host),

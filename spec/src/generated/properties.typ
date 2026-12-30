@@ -66,7 +66,7 @@
     [`height`], [`Extent`], [`.auto`], [every view], [layout, moves (size)], [How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. Where the height of the `Row`, `Column` or `Flow` around follows from its content, `50%` can count as `.auto`: give that one a height.],
     [`hidden`], [`bool`], [`false`], [every view], [meaning], [Skipped by screen readers, with everything inside. It can still be seen: use `if` to take something away.],
     [`hint`], [`Words`], [_unset_], [every view], [meaning], [More for screen readers to say after the name, such as what happens next. It isn't on the screen.],
-    [`hover_only`], [`bool`], [`false`], [`Layer`], [meaning], [Shown only while the pointer rests on its anchor or the anchor has keyboard focus. For tooltips.],
+    [`hover_only`], [`bool`], [`false`], [`Layer`], [meaning], [Shown only while the pointer rests on its anchor, or after a key has brought the focus there. For tooltips.],
     [`href`], [`string`], [_unset_], [every view], [meaning], [Makes it a link, to a route of the app such as `/books/3` or to an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. Any other leads nowhere. An `on click` runs before.],
     [`id`], [`string`], [_unset_], [every view], [meaning], [A name for `focus.to`, for tests and for tools. Nobody sees it.],
     [`inert`], [`bool`], [`false`], [every view], [meaning], [Not there for presses, keys, the focus and screen readers, with everything inside. It can still be seen, and has no look of its own: for what is behind something else, on its way out, or shown as an example.],
