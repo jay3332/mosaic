@@ -103,6 +103,7 @@ platform Map { impl web "map.js" }
 extern c "sqlite3.h" link "sqlite3" {
   type Database close sqlite3_close
   func sqlite3_open(path: string, out db: Database) -> int32
+  func column_blob(row: Row, out problem: string? free: "free") -> Bytes? count: size(row) free: "pack_free"
 }
 
 kernel blend(a: uint8, b: uint8) -> uint8 {

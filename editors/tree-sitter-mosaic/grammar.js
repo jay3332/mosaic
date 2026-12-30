@@ -184,10 +184,15 @@ export default grammar({
       field('name', choice(alias($._member_name, $.identifier), $.type_identifier, $.operator_name)),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
-      optional(seq('->', field('return_type', $.type))),
+      optional(seq('->', field('return_type', $.type), optional($._memory))),
       optional($.needs_clause),
       optional(choice(seq('=', field('body', $.expression)), field('body', $.block))),
     ),
+    /** `count: size free: "pack_free"`: what a foreign function says about memory that it gives. */
+    _memory: $ => repeat1(choice(
+      seq('count', ':', field('count', $.expression)),
+      seq('free', ':', field('free', $.string)),
+    )),
     /** The sign of `func +(other: Money) -> Money`. */
     operator_name: _ => /[-+*\/%&|^!]/,
     parameters: $ => seq('(', commaSep($.parameter), ')'),
@@ -195,6 +200,7 @@ export default grammar({
       optional(choice('out', 'keep', 'mutating')),
       field('name', choice($._any_name, alias(choice('out', 'keep'), $.identifier))),
       $._type_annotation,
+      optional($._memory),
       optional(seq('=', field('default', $.expression))),
     ),
     needs_clause: $ => seq('needs', '{', commaSep($._lower_name), '}'),

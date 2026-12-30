@@ -102,6 +102,95 @@ extern rust "crate" version "1.2" default_features false { }
       (boolean))))
 
 ================================================================================
+Memory of a foreign function
+================================================================================
+
+extern c "a.h" {
+  func a(data: Bytes, out size: int) -> Bytes count: size free: "free"
+  func b(row: Row, column: int) -> Bytes? count: size(row, column) = "blob"
+  func c(count: int, out all: List<int> count: count / 8 + 1, out problem: string? free: "free") -> int
+  func free(count: int) -> string free: "free" needs { files }
+}
+let count = free
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (extern_declaration
+    (identifier)
+    (string
+      (string_content))
+    (function_declaration
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type_identifier))
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier)
+      (identifier)
+      (string
+        (string_content)))
+    (function_declaration
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type_identifier))
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (optional_type
+        (type_identifier))
+      (call_expression
+        (identifier)
+        (arguments
+          (identifier)
+          (identifier)))
+      (string
+        (string_content)))
+    (function_declaration
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type_identifier))
+        (parameter
+          (identifier)
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (type_identifier)))
+          (binary_expression
+            (binary_expression
+              (identifier)
+              (integer))
+            (integer)))
+        (parameter
+          (identifier)
+          (optional_type
+            (type_identifier))
+          (string
+            (string_content))))
+      (type_identifier))
+    (function_declaration
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier)
+      (string
+        (string_content))
+      (needs_clause
+        (identifier))))
+  (let_statement
+    (identifier)
+    (identifier)))
+
+================================================================================
 Kernels
 ================================================================================
 
