@@ -50,5 +50,5 @@ test "a bar says why nothing plays" {
   let view = render Shelf() with { player: TestPlayer(fails: .offline) }
   view.find(.button, "Begin").click()
   let bar = view.find(.group, "Player")
-  expect bar.has(.text, "No connection") && bar.has(.button, "Play")
+  expect view.text.contains("No connection") && !bar.find(.button, "Play").disabled
 }

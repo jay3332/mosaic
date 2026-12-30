@@ -1,7 +1,7 @@
 # Sound
 
 Status: working
-Updated: 2026-12-30 07:22 UTC
+Updated: 2026-12-30 08:01 UTC
 Paths: std/core/media.mos, std/ui/player.mos, crates/mosaic_media/src/{about,deck}.rs, crates/mosaic_media/src/record, crates/mosaic_media/tools/pretend.py, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_js/runtime/src/{sound,microphone}.js, crates/mosaic_rt/src/services/{tape,microphone}.rs, crates/mosaic_c/src/whole/sound.rs, crates/mosaic_tools/src/run/system/tape.rs, examples/memos.mos
 
 Sections 15 and 23 of [additions](../../design/additions.md), on `local/sound`.
@@ -71,6 +71,7 @@ The microphone does the same, and the lock screen shows nothing any more.
 
 ## How it was tested
 
+- After the merge with the other services, Tool 52705808355 compiles `mosaic` (31e0c036b). With it, `media.mos`, `microphone.mos`, `player_bar.mos` and `examples/memos.mos` pass in the interpreter, and a build for Android asks for the `microphone_reason`. **Not run since the merge:** pages, native programs, the crates' own tests, and Android. The lines below are from before it.
 - Rules: `media.mos`, `player_bar.mos`, `microphone.mos` and `media/rules.mos` in the tests of the interpreter, each in the interpreter, as pages (`mosaic_js --test views`) and as native programs (`mosaic_c`, `blocks_of_the_library`). `rules.mos` puts a stand-in for `tape` under the library, and tries news of a system, lock screens and several players.
 - Chromium without a window: `sound.page.js` (8) and `microphone.page.js` (5), full and minified: blocked without a press, pause, seek, next, volume, both ears, overlap, end of an instance, and the microphone with Chromium's fake device. A built page recorded a tone, played it, showed its title to `mediaSession`, and cancelled.
 - `needed.rs`: a page without sound has no code of it, one with only `sounds` has no player, and only one that records names `getUserMedia`.
