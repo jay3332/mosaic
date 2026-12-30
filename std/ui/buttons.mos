@@ -159,7 +159,7 @@ export template Small for Button {
   set room = space.md
   set font = font.label.with(size: font.label.size * 13 / 14, line: font.label.line * 9 / 10)
   set radius = radius.sm
-  set icon_size = 14px
+  set icon_size = control.icon - 2px
 }
 
 /// For the one action of a page, and for fingers.
@@ -167,7 +167,7 @@ export template Large for Button {
   set height = control.large
   set room = space.xl
   set font = font.label.with(size: font.label.size * 8 / 7, line: font.label.line * 6 / 5)
-  set icon_size = 18px
+  set icon_size = control.icon + 2px
 }
 
 /// A button that is only an icon. `label` says what it does, to assistive technology and in a tooltip.
@@ -179,7 +179,7 @@ export component IconButton {
   /// For what can be switched on and off: highlighted while it is on. Leave it out for all other buttons.
   property active: bool? = none
   /// `use Small` and `use Large` set it.
-  property icon_size: px = 18px
+  property icon_size: px = control.icon + 2px
   /// It was pressed.
   event click()
   /// As large as its picture, except where that is one letter.
@@ -285,7 +285,7 @@ export template Small for MenuButton {
   set room = space.md
   set font = font.label.with(size: font.label.size * 13 / 14, line: font.label.line * 9 / 10)
   set radius = radius.sm
-  set icon_size = 14px
+  set icon_size = control.icon - 2px
 }
 
 /// For fingers.
@@ -293,7 +293,7 @@ export template Large for MenuButton {
   set height = control.large
   set room = space.xl
   set font = font.label.with(size: font.label.size * 8 / 7, line: font.label.line * 6 / 5)
-  set icon_size = 18px
+  set icon_size = control.icon + 2px
 }
 
 component Saving {

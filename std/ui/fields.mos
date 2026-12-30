@@ -322,6 +322,9 @@ export component SearchField {
   }
 }
 
+/// As high as it is wide, except in a terminal, where it is one line.
+func mark_height() -> px = if look.ruled { control.mark } else { 18px }
+
 /// The square of a `Checkbox`, or the circle of a choice in a `RadioGroup`.
 component Mark {
   property on: bool
@@ -334,13 +337,13 @@ component Mark {
   computed fill_strong = if wrong { color.danger_strong } else { color.accent_strong }
   computed edge = if on { fill } else if wrong { color.text_danger } else { color.line_strong }
   /// The edge of a circle closes in to a dot.
-  computed thickness = if on && round { 5px } else { 1px }
+  computed thickness = if on && round { mark_height() / 3.6 } else { 1px }
   // As high as a line of the words beside it.
-  Box(height: 20px, align: .center) {
+  Box(height: if look.ruled { font.small.line } else { 20px }, align: .center) {
     Box(
       // Terminals draw a circle in one cell, and a square with something at both sides of its mark.
-      width: if round { control.track - 6px } else { control.mark },
-      height: if round { control.track - 6px } else { 18px },
+      width: if round && !look.ruled { control.track - 6px } else { control.mark },
+      height: if round && !look.ruled { control.track - 6px } else { mark_height() },
       align: .center,
       // However round a theme is, a square doesn't become a circle, which would be one choice out of many.
       radius: if round { radius.full } else { min(radius.xs, 5px) },
@@ -439,11 +442,11 @@ export component Checkbox {
 
   func mark() -> View = Mark(on: value || mixed, over: over, wrong: error != "") {
     if mixed {
-      Icon(.minus, size: 14px, stroke_width: 3.0)
+      Icon(.minus, size: mark_height() - 4px, stroke_width: 3.0)
     } else if value {
       Icon(
         .check,
-        size: 14px,
+        size: mark_height() - 4px,
         stroke_width: 3.0,
         enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick),
       )
@@ -808,6 +811,8 @@ export component Slider<T: Steppable> {
   computed least = low.as_float()
   computed most = high.as_float()
   computed pace = step.as_float()
+  /// As high as it is wide, except in a terminal, where it is one line.
+  computed thumb_height = if look.ruled { control.thumb } else { 18px }
   computed part = 1x * ((value.as_float() - least) / max(most - least, 0.000001)).clamp(0.0, 1.0)
 
   /// Goes to the nearest value that is possible.
@@ -892,7 +897,7 @@ export component Slider<T: Steppable> {
         radius: Corners(top_start: radius.xl, bottom_start: radius.xl),
         background: color.accent,
       )
-      Box(width: control.thumb, height: 18px, align: .center) {
+      Box(width: control.thumb, height: thumb_height, align: .center) {
         // The two parts of the track meet under the thumb.
         Row {
           Box(fill: true, height: 4px, background: color.accent)
@@ -900,7 +905,7 @@ export component Slider<T: Steppable> {
         }
         Box(
           width: control.thumb,
-          height: 18px,
+          height: thumb_height,
           radius: radius.full,
           // A ring would reach into the lines beside this one in a terminal.
           background: if by_key && !look.ruled { color.focus } else { color.on_accent },
