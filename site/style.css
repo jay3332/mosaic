@@ -155,7 +155,7 @@ td:first-child code{white-space:nowrap}
 .text .packages .code pre{padding:14px 96px 14px 18px}.packages .copy{display:block;opacity:1;height:44px;inset:3px 3px auto auto;border-radius:22px}
 @media(min-width:768px){.text .packages li{grid-template-columns:minmax(0,1fr) minmax(0,24em)}}
 .swatches{flex:none;outline:1px solid var(--j);outline-offset:-1px}
-.members>div:target,h2:target,h3:target{box-shadow:inset 4px 0 var(--cyan)}
+.members>div:target,h2:target,h3:target,.packages li:target{box-shadow:inset 4px 0 var(--cyan)}
 .note{margin:0 var(--pad) 26px;padding:2px 0 2px 16px;display:grid;gap:14px;box-shadow:inset 4px 0 var(--tone,var(--cyan))}.note:first-child{margin-top:26px}
 
 /* Lists of pages. Each leads somewhere, so it has the arrow, and a group of many opens. */

@@ -8,6 +8,7 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import playwright from 'playwright';
 import { html } from '../lib/render.mjs';
+import { searchIndex } from '../lib/search.mjs';
 import { serve } from '../serve.mjs';
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), '../dist');
@@ -140,6 +141,35 @@ for (const name of browsers) {
       const still = await open('packages', { change: shelf(made), javaScriptEnabled: false });
       assert.equal(await still.page.locator('.packages li:visible').count(), 300);
       await still.close();
+    });
+
+    test('the search leads to a package, and packages leave room for pages', async () => {
+      const { page, wrong, close } = await open('packages', { change: shelf(made) });
+      let loads = 0;
+      await page.route(`${site.address}search.json`, async route => {
+        loads++;
+        const index = await (await route.fetch()).json();
+        const { pages } = searchIndex({ pages: new Map([['packages', { path: 'packages', title: 'Packages', blocks: [{ type: 'packages', list: made }] }]]) });
+        const section = index.sections.push('Made up') - 1;
+        index.pages.push(...pages.slice(1).map(([path, title, , parts]) => [path, title, section, parts]));
+        await route.fulfill({ json: index });
+      });
+      assert.equal(loads, 0);
+      await page.keyboard.press('/');
+      const field = page.getByRole('combobox', { name: 'Search' });
+      await field.fill('package');
+      await page.locator('#the-found li').first().waitFor();
+      const places = await page.locator('#the-found a').evaluateAll(all => all.map(a => a.hash));
+      assert.equal(places.filter(hash => hash.startsWith('#package-package_')).length, 4);
+      assert.ok(places.length > 4, places.join());
+      await field.fill('package_299');
+      await page.keyboard.press('Enter');
+      await page.waitForURL(`${site.address}packages#package-package_299`);
+      const top = () => page.locator('.packages li:target').evaluate(li => li.getBoundingClientRect().top);
+      assert.ok((await top()) < 800);
+      assert.equal(loads, 1);
+      assert.deepEqual(wrong, []);
+      await close();
     });
 
     test('nothing moves while a page loads', async t => {

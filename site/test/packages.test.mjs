@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { html, markdown } from '../lib/render.mjs';
 import { known, packages, state } from '../lib/packages.mjs';
+import { searchIndex } from '../lib/search.mjs';
 import { plain } from '../lib/markdown.mjs';
 import { search } from '../packages.js';
 
@@ -40,6 +41,15 @@ test('what is known about a package', () => {
   assert.match(page, /<b>charts<\/b> <span>2\.1\.0 · MIT<\/span>/);
   assert.match(page, /<b>maps<\/b> <span>No license given<\/span>/);
   assert.match(page, /<code>mosaic add maps<\/code>/);
+});
+
+test('the search of the site knows each package, and where it stands on the page', () => {
+  const blocks = [{ type: 'packages', list: [charts] }];
+  const { sections, pages } = searchIndex({ pages: new Map([['packages', { path: 'packages', title: 'Packages', blocks }]]) });
+  const [path, title, section, [[id, heading, text]]] = pages.at(-1);
+  assert.deepEqual([title, sections[section], id, heading, text], ['charts', 'Packages', '', '', 'Line, bar and pie charts · graph']);
+  assert.ok(html(blocks, context).includes(`<li id="${path.split('#')[1]}" `));
+  assert.equal(searchIndex({ pages: new Map([['packages', { path: 'packages', title: 'Packages', blocks: [] }]]) }).pages.length, 1);
 });
 
 test('the page says from when the list is, and when there is none', () => {

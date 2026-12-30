@@ -40,8 +40,11 @@ export function state(list, day) {
 const add = one => `mosaic add ${one.name}`;
 const facts = one => [one.version, one.license ?? 'No license given'].filter(Boolean).join(' · ');
 
+/** Where a package stands on the page. Its name alone could be the `id` of something else. */
+export const place = one => `package-${one.name}`;
+
 export const shelf = list => `<ul class=packages>
-${list.map(one => `<li data-words="${attribute(JSON.stringify(one.words))}"><div><p><b>${escape(one.name)}</b> <span>${escape(facts(one))}</span></p><p class=about>${escape(one.about)}</p><p><a href="${attribute(new URL(one.git).href)}" rel="nofollow noopener">${escape(one.git.slice(8))}</a></p></div><figure class=code><pre><code>${escape(add(one))}</code></pre></figure></li>`).join('\n')}
+${list.map(one => `<li id="${attribute(place(one))}" data-words="${attribute(JSON.stringify(one.words))}"><div><p><b>${escape(one.name)}</b> <span>${escape(facts(one))}</span></p><p class=about>${escape(one.about)}</p><p><a href="${attribute(new URL(one.git).href)}" rel="nofollow noopener">${escape(one.git.slice(8))}</a></p></div><figure class=code><pre><code>${escape(add(one))}</code></pre></figure></li>`).join('\n')}
 </ul>`;
 
 /** The same as a table, for the page as Markdown and for the site in Mosaic. */

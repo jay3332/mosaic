@@ -1,5 +1,6 @@
 // What the search looks through. The page loads it when somebody begins to search, and the script does the rest without a server.
 
+import { place } from './packages.mjs';
 import { parts } from './render.mjs';
 
 /**
@@ -18,5 +19,8 @@ export function searchIndex(site) {
     if (page.lead) inside[0].text = `${page.lead} ${inside[0].text}`;
     pages.push([page.path, page.title, number(page.severity ? 'Messages' : (page.section?.title ?? '')), inside.filter(p => p.id || p.text).map(p => [p.id, p.title, p.text])]);
   }
+  // Each package has a place on its page, and is found by its name, what it is for and its other words.
+  const list = site.pages.get('packages')?.blocks.find(b => b.type === 'packages')?.list ?? [];
+  for (const one of list) pages.push([`packages#${place(one)}`, one.name, number('Packages'), [['', '', [one.about, ...one.words].join(' · ')]]]);
   return { sections, pages };
 }

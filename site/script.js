@@ -92,7 +92,9 @@ function search(words) {
     });
     if (best) out.push(best);
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, 12);
+  // Hundreds of packages can have a word in their names, and would leave no room for the pages.
+  let packages = 4;
+  return out.sort((a, b) => b.score - a.score).filter(({ path }) => !path.startsWith('packages#') || packages-- > 0).slice(0, 12);
 }
 
 /** Text with the words marked, from a little before the first one. */
