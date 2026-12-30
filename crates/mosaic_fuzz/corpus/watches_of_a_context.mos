@@ -1,0 +1,61 @@
+// Chapter 14, "Watches": those of one context start in the order of the tree, and in each instance in the order in which they are written.
+context level: int = 0
+
+component Inner {
+  consume level
+  property name: string
+  watch level { print("in $name: $level") }
+  Text("$level")
+}
+
+component Reads {
+  consume level
+  property name: string
+  watch level * 2 { print("$name, first: ${level * 2}") }
+  watch level { print("$name, second: $level") }
+  Column {
+    Text(name)
+    Inner(name: name)
+  }
+}
+
+component App {
+  state count = 0
+  state is_more = false
+  Column {
+    Button("up", on click => count += 1)
+    Button("more", on click => is_more = true)
+    provide level = count {
+      if is_more { Reads(name: "new") }
+      Reads(name: "a")
+      Reads(name: "b")
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "up").click()
+  // What is made later stands before the others.
+  view.find(.button, "more").click()
+  print("more")
+  view.find(.button, "up").click()
+}
+
+// prints "a, first: 2"
+// prints "a, second: 1"
+// prints "in a: 1"
+// prints "b, first: 2"
+// prints "b, second: 1"
+// prints "in b: 1"
+// prints "more"
+// prints "new, first: 4"
+// prints "new, second: 2"
+// prints "in new: 2"
+// prints "a, first: 4"
+// prints "a, second: 2"
+// prints "in a: 2"
+// prints "b, first: 4"
+// prints "b, second: 2"
+// prints "in b: 2"
+// ends

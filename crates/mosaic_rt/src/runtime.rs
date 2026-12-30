@@ -263,15 +263,15 @@ impl Drop for Window {
 pub(crate) fn at_work<R>(window: usize, f: impl FnOnce(&mut Scene) -> R) -> R {
     let scene = with(|rt| {
         let window = &mut rt.windows[window];
-        window.now = ptr::null_mut();
-        window.scene
+        // A test can look at a window in a handler, which has got the scene.
+        let now = std::mem::replace(&mut window.now, ptr::null_mut());
+        if now.is_null() { window.scene } else { now }
     });
     // SAFETY: windows are never taken out of the list while the program runs, so the scene is there; and while `now` is null or belongs to
     // `lent`, nobody else makes a reference to it.
     let result = f(unsafe { &mut *scene });
     with(|rt| {
-        let window = &mut rt.windows[window];
-        window.now = window.scene;
+        rt.windows[window].now = scene;
     });
     result
 }

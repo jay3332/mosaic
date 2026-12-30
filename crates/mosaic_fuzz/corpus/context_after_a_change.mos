@@ -1,0 +1,107 @@
+// Chapter 8, "Contexts": a context has its value until the views of its provider are updated, as a property does. Natively a handler got the new one at once.
+import std.tasks.{until}
+
+context level: int = 0
+context word: string = "none"
+
+service counter {
+  state count = 0
+  func next() { count += 1 }
+}
+
+component Reader {
+  property given: int
+  event up()
+  consume counter, level, word
+  computed twice = level * 2
+
+  watch counter.count {
+    print("first watch: count ${counter.count}, level $level, twice $twice, given $given")
+  }
+  watch level {
+    print("second watch: level $level, twice $twice, given $given, $word")
+  }
+
+  func tell() {
+    print("function: level $level, twice $twice, given $given, $word")
+  }
+
+  Column {
+    Button(
+      "up",
+      on click {
+        up()
+        let now = counter.count
+        print("handler: now $now, level $level, twice $twice, given $given, $word")
+        tell()
+      },
+    )
+    Button(
+      "wait",
+      on click {
+        up()
+        let now = counter.count
+        spawn later(now)
+      },
+    )
+    Text("$level $word", id: "level")
+  }
+
+  async func later(now: int) {
+    print("task: now $now, level $level")
+    await until(() => level == now)
+    print("later: now $now, level $level, given $given")
+  }
+}
+
+/// Reads one context and provides another one.
+component Middle {
+  property children: View
+  consume level
+  provide word = "word $level" {
+    Column { children }
+  }
+}
+
+component App {
+  consume counter
+  Column {
+    provide level = counter.count {
+      Middle { Reader(given: counter.count, on up => counter.next()) }
+      for i in 0..<2 key i {
+        provide level = counter.count * 10 + i { Item(name: "item $i") }
+      }
+    }
+  }
+}
+
+component Item {
+  property name: string
+  consume level
+  watch level { print("$name: $level") }
+  Text("$level")
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "up").click()
+  print(view.by_id("level").text)
+  view.find(.button, "wait").click()
+  print(view.by_id("level").text)
+}
+
+// prints "handler: now 1, level 0, twice 0, given 0, word 0"
+// prints "function: level 0, twice 0, given 0, word 0"
+// prints "first watch: count 1, level 0, twice 0, given 0"
+// prints "second watch: level 1, twice 2, given 1, word 1"
+// prints "item 0: 10"
+// prints "item 1: 11"
+// prints "1 word 1"
+// prints "task: now 2, level 1"
+// prints "first watch: count 2, level 1, twice 2, given 1"
+// prints "later: now 2, level 2, given 2"
+// prints "second watch: level 2, twice 4, given 2, word 2"
+// prints "item 0: 20"
+// prints "item 1: 21"
+// prints "2 word 2"
+// ends

@@ -142,7 +142,9 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
                     lines += printed.len();
                     stops += usize::from(*end != crate::machine::End::Fine);
                 }
-                length += case.source().len();
+                let source = case.source();
+                o.write(&format!("{seed}.mos"), &source)?;
+                length += source.len();
                 waiting.push((seed, case));
             }
             Err(why) => {

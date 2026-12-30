@@ -872,14 +872,9 @@ impl Runtime {
         }
     }
 
-    /// The scene of a window of a test. It shows what the test has changed before, such as the state of a service.
+    /// The scene of a window of a test. It shows what the test has changed before, such as the state of a service. In a turn, such as for an
+    /// `until` that the test has spawned, it shows what the views were when they were updated last.
     pub(crate) fn scene(&mut self, window: u32) -> Result<&mut Scene, Trap> {
-        if self.is_in_turn && self.lent.is_none() {
-            return Err(Trap::new(
-                Code::Unsupported,
-                "only the code of a test can look at what it has rendered",
-            ));
-        }
         self.follow_test()?;
         Ok(self.scene_of(window))
     }

@@ -64,8 +64,6 @@ impl<'c, 'p> Views<'c, 'p> {
             "typedef struct {name} {{
   mos_source source;
   mos_frame *owner;
-  mos_inst *in;
-  {given}(*get)(mos_inst *in);
   {};
 {has}}} {name};
 MOS_LOCAL {name} *{name}_use(mos_frame *up, uint32_t pos) {{
@@ -76,7 +74,7 @@ MOS_LOCAL {name} *{name}_use(mos_frame *up, uint32_t pos) {{
 {}  }}
   return c;
 }}
-MOS_LOCAL {given}{name}_get({name} *c) {{ return c->get ? c->get(c->in) : {by}c->value; }}
+MOS_LOCAL {given}{name}_get({name} *c) {{ return {by}c->value; }}
 MOS_LOCAL void {name}_leave({name} *c) {{
   if (c->owner) mos_frame_drop(c->owner);
 }}
@@ -87,17 +85,6 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         out.problems.extend(t.problems);
         out.need_all(cx, &t.needs);
         out.push_function(&text);
-    }
-
-    /// The function that gives a value that an instance provides.
-    pub(super) fn get_context(&self, plan: &Plan<'p>, pos: u32) -> String {
-        let mut name = String::new();
-        super::codes::each_provide(&plan.frames[0].views, &mut |piece| {
-            if piece.pos == pos {
-                name = format!("{}_{}_given", plan.name, piece.name);
-            }
-        });
-        name
     }
 
     // Services -----------------------------------------------------------------------------------------------------------
