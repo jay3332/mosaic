@@ -159,21 +159,18 @@ fn statements_hold_for_each_size_of_text() {
         ("font.small.line", 20, 40),
         ("font.small.size", 14, 28),
     ] {
-        let source = |setting: &str| {
-            format!(
-                r#"
+        let bar = format!(
+            r#"
 component Bar {{
   Column(width: 200px, height: 60px) {{ Box(width: 100px, height: {height}) }}
   spec {{ assert self.children[0].height <= {usual}px }}
   spec {{ assert self.children[0].height <= {most}px }}
 }}
-app Small {{
-  {setting}
-  window Main {{ Bar() }}
-}}
 "#
-            )
-        };
+        );
+        // An app that uses it can follow the size.
+        let alone = both_of_bar(bar.clone());
+        assert_eq!(alone, ["refuted", "proved"], "{height}, without an app");
         for (setting, expected) in [
             ("", ["refuted", "proved"]),
             ("text_scale = system.text_scale", ["refuted", "proved"]),
@@ -182,7 +179,8 @@ app Small {{
             ("targets { web, macos }", ["proved", "proved"]),
             ("targets { web, ios }", ["refuted", "proved"]),
         ] {
-            let found = both_of_bar(source(setting));
+            let app = format!("app Small {{\n  {setting}\n  window Main {{ Bar() }}\n}}\n");
+            let found = both_of_bar(format!("{bar}{app}"));
             assert_eq!(found, expected, "{height}, {setting}");
         }
     }

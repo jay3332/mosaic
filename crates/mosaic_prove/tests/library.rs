@@ -153,6 +153,8 @@ const STICKS_OUT: &[&str] = &[
     "Switch",
     // A test of `Table`.
     "Steps",
+    // The `Popover` around it leaves it 336px. By itself, it gets 320px, and with text of twice the size it needs 322px.
+    "TimeCells",
     // It has the `Steps` of a form, which begin a bit further left for the same reason.
     "Booking",
     // The icon beside what is wrong is 1px lower, which looks right beside letters. In a theme whose lines are no higher than it, that is outside.

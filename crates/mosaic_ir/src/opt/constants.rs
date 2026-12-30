@@ -46,7 +46,7 @@ impl Constants {
         let globals = fold_globals(program, &work);
         // Without themes for each size of text, whoever runs the program makes texts larger, and has to work out what is made from them.
         let grows = options.sizes == Sizes::Running
-            && (program.app.as_ref()).is_some_and(|app| app.follows_text_size);
+            && (program.app.as_ref()).is_none_or(|app| app.follows_text_size);
         let growing = if grows {
             growing(program)
         } else {

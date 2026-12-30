@@ -148,9 +148,9 @@ impl<'p> Uses<'p> {
             for theme in [app.theme, app.dark_theme] {
                 self.say(format_args!("may use {}", program.themes[theme].name));
             }
-            if app.follows_text_size {
-                self.say(format_args!("text in {TEXT_SIZES:?}"));
-            }
+        }
+        if (program.app.as_ref()).is_none_or(|app| app.follows_text_size) {
+            self.say(format_args!("text in {TEXT_SIZES:?}"));
         }
         let is_used = |name: &str| {
             matches!(

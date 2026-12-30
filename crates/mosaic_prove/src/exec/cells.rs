@@ -17,10 +17,11 @@ use crate::value::Value;
 /// Where text has only its usual size.
 pub(super) const USUAL_TEXT: std::ops::Range<u8> = 0..1;
 
-/// The sizes of text that the person can choose on one of the targets, steps of [`TEXT_SIZES`].
+/// The sizes of text that the person can choose on one of the targets, steps of [`TEXT_SIZES`]. A component without an app may be used in one
+/// where they can.
 pub(crate) fn text_sizes(program: &Program) -> std::ops::Range<u8> {
     let has_sizes = |target: &Symbol| mosaic_abi::has_text_sizes(target.as_str());
-    let follows = program.app.as_ref().is_some_and(|app| {
+    let follows = program.app.as_ref().is_none_or(|app| {
         app.follows_text_size && (app.targets.is_empty() || app.targets.iter().any(has_sizes))
     });
     if follows {
@@ -257,7 +258,7 @@ impl Machine<'_> {
     pub fn themes(&mut self) -> Rc<Vec<(Formula, PileId)>> {
         if self.environment.themes.is_empty() {
             let window = |is_dark| self.stacks.window(Window::new(false, is_dark));
-            let mut all: Vec<PileId> = match &self.program.app {
+            let usual: Vec<PileId> = match &self.program.app {
                 Some(app) => {
                     let is_terminal = app.targets.iter().any(|target| target == "terminal");
                     let has_terminal = is_terminal && self.has_cells;
@@ -272,12 +273,7 @@ impl Machine<'_> {
                     let around = around
                         .into_iter()
                         .map(|id| self.stacks.on(window(false), id, None));
-                    let usual: Vec<PileId> = windows.chain(around).collect();
-                    // Each size of text that the person can have has themes of its own.
-                    let steps = self.environment.text_sizes.clone();
-                    let all = steps.flat_map(|step| usual.iter().map(move |pile| (*pile, step)));
-                    all.map(|(pile, step)| self.stacks.sized(pile, step))
-                        .collect()
+                    windows.chain(around).collect()
                 }
                 None => {
                     // Their sizes are cells of a terminal, so only an app for terminals has them.
@@ -292,6 +288,12 @@ impl Machine<'_> {
                     all.map(pile).collect()
                 }
             };
+            // Each size of text that the person can have has themes of its own.
+            let steps = self.environment.text_sizes.clone();
+            let all = steps.flat_map(|step| usual.iter().map(move |pile| (*pile, step)));
+            let mut all: Vec<PileId> = all
+                .map(|(pile, step)| self.stacks.sized(pile, step))
+                .collect();
             let mut seen = HashSet::new();
             all.retain(|pile| seen.insert(*pile));
             let mut left = Formula::TRUE;

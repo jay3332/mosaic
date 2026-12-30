@@ -111,7 +111,7 @@ impl Runtime {
     /// The size of text in all windows, a step of [`mosaic_abi::TEXT_SIZES`]. In a terminal there is one.
     fn text_size(&self) -> u8 {
         let app = self.program.app.as_ref();
-        let follows = app.is_some_and(|app| app.follows_text_size) && !self.is_terminal;
+        let follows = app.is_none_or(|app| app.follows_text_size) && !self.is_terminal;
         if follows { self.look.text_size } else { 0 }
     }
 

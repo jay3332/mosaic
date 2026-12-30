@@ -123,7 +123,7 @@ impl Stacks {
         self.sized(whole(theme, is_dark), self.step(pile))
     }
 
-    /// The same pile with this size of text, a step of [`TEXT_SIZES`]. Only a program whose app follows the size of text has others than 0.
+    /// The same pile with this size of text, a step of [`TEXT_SIZES`]. A program whose app doesn't follow the size of text only has 0.
     pub fn sized(&self, pile: PileId, step: u8) -> PileId {
         let whole = self.themes * FORMS;
         PileId(pile.0 % whole + u32::from(step) * whole)
