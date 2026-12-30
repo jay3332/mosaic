@@ -56,8 +56,9 @@ dialog::backdrop { background: var(--scrim, transparent); }
 .picture, .picture * { animation: none !important; transition: none !important; }
 .carrying * { cursor: grabbing !important; }
 
-/* @part scenes. The picture lies between what is behind all things and the pins. A thing has a box of its own only for assistive technology and for the
-   ring, where the runtime puts it. Presses are for the things under the pointer, which the runtime finds, and in a pin for what hears them. */
+/* @part scenes. The picture is under all others. `.back` gets the presses that no thing takes, and shows only its ring. A thing has a box of its own only for
+   assistive technology and for the ring, where the runtime puts it. Presses are for the things under the pointer, which the runtime finds, and in a pin for what
+   hears them. */
 .scene { isolation: isolate; user-select: none; -webkit-user-select: none; }
 .scene > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .thing:not(#_) { display: contents; pointer-events: none; }
@@ -65,6 +66,6 @@ dialog::backdrop { background: var(--scrim, transparent); }
 .thing:is([role], [tabindex], [aria-label]):not(#_) { display: block; position: absolute; inset: 0; }
 .pinned:not(#_), .back:not(#_) { position: absolute; inset: 0 auto auto 0; }
 .pinned { max-width: var(--room-w, 100%) !important; max-height: var(--room-h, 100%) !important; pointer-events: none; clip-path: inset(50%); transform-origin: 0 0; }
-.back { z-index: -1; width: var(--room-w, 100%) !important; height: var(--room-h, 100%) !important; }
+.back { width: var(--room-w, 100%) !important; height: var(--room-h, 100%) !important; }
 .back:not(#_) { inset: var(--room-y, 0) auto auto var(--room-x, 0); }
 .hears { pointer-events: auto; }

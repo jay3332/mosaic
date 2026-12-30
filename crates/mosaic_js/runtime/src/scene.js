@@ -3,7 +3,7 @@
 // With WebGL there is one canvas for all scenes, which isn't in the page, and each scene has a picture of its own from it.
 import { colorsOf } from './canvas.js';
 import { askMouse, canScroll, chain, isDisabled, isMirrored, noteMouse, placeOf, pointer, press } from './event.js';
-import { FOCUSABLE } from './focus.js';
+import { FOCUSABLE, quietly } from './focus.js';
 import { inside } from './outside.js';
 import { sizeOf } from './scroll.js';
 import { wait } from './task.js';
@@ -413,8 +413,8 @@ export const placeInScene = n => {
       if (isShown) {
         const [right, down] = originOf(toldOf(el, ORIGIN)?.[0]);
         pins.push([el, inFront, far]);
-        // Like all flat views, it begins at a whole pixel.
-        const at = (px, part) => `round(${px}px - ${part * 100}%,${1 / devicePixelRatio}px)`;
+        // Like all flat views, it begins at a whole pixel. What is a little below a half is rounded up, as everywhere in Mosaic.
+        const at = (px, part) => `round(${px + 1 / 64 / devicePixelRatio}px - ${part * 100}%,${1 / devicePixelRatio}px)`;
         set(el, 'transform', `translate(${at(x / sx - outer[0], right)},${at(y / sy - outer[1], down)})`);
         set(el, 'filter', fade < 1 ? `opacity(${fade})` : '');
       }
@@ -424,8 +424,11 @@ export const placeInScene = n => {
       // One that isn't seen is where the scene is.
       let box = [0, 0, n._shot[0], n._shot[1]];
       if (m.area(el._name)) box = answers(4);
-      const [left, top, right, bottom] = box, corner = el._corner = [left / sx, top / sy];
-      [['left', corner[0] - outer[0]], ['top', corner[1] - outer[1]], ['width', (right - left) / sx], ['height', (bottom - top) / sy]].forEach(([name, px]) => set(el, name, px + 'px'));
+      // The ring is between whole pixels, and so are the pins in it.
+      const snap = px => Math.floor(px * devicePixelRatio + 0.5 + 1 / 64) / devicePixelRatio;
+      const [left, top, right, bottom] = box.map((px, i) => snap(px / (i % 2 ? sy : sx)));
+      el._corner = [left, top];
+      Object.entries({ left: left - outer[0], top: top - outer[1], width: right - left, height: bottom - top }).forEach(([name, px]) => set(el, name, px + 'px'));
     }
   }
   // The farthest first, and those that are in front of everything last.
@@ -480,7 +483,11 @@ export const findThing = e => {
   // The browser would give the keyboard to what it sees there.
   e.preventDefault();
   const el = to.closest(FOCUSABLE);
-  el && !isDisabled(el) ? el.focus({ preventScroll: true, focusVisible: false }) : document.activeElement?.blur();
+  if (el && !isDisabled(el)) return el.focus({ preventScroll: true, focusVisible: false });
+  document.activeElement?.blur();
+  if (to.hasAttribute('tabindex')) return;
+  // Tab goes on from the last that had the focus, and has to do so from here.
+  quietly(() => { to.tabIndex = -1, to.focus({ preventScroll: true }), to.blur(), to.removeAttribute('tabindex') });
 };
 /** Says on the elements of things which are hovered and pressed. */
 export const markThings = () => {

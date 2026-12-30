@@ -1,7 +1,7 @@
 // Commands: `command` and `commands` of views. Their keys are heard in the whole window, once everything else has left a key alone.
 import { turn } from './tree.js';
 import { baseOf, isApple, isDisabled, isHere, isLink, keyData, keyNumber, nearest, outOf, tell } from './event.js';
-import { FOCUSABLE, focusing } from './focus.js';
+import { FOCUSABLE, focusing, quietly } from './focus.js';
 import { hasStep, isAtCaret } from './field.js';
 import { frontLayer, isBehind } from './layer.js';
 
@@ -119,11 +119,8 @@ export const onCommandPress = e => {
   ) return;
   e.preventDefault();
   if (el._composing) {
-    // That ends what an input method composes. The program doesn't hear that the focus was away.
-    const types = ['focusin', 'focusout'], hide = e => e.stopImmediatePropagation();
-    types.forEach(type => addEventListener(type, hide, true));
-    el.blur(), el.focus();
-    types.forEach(type => removeEventListener(type, hide, true));
+    // That ends what an input method composes.
+    quietly(() => { el.blur(), el.focus() });
   }
   // It has only been in the layer, and the focus hasn't left what is around that.
   if (!owner?._command) return;                                                                                       //?CARET

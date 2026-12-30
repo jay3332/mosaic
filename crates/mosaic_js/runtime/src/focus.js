@@ -56,6 +56,13 @@ export const checkFocus = () => {
 };
 
 export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
+/** Moves the focus without telling anybody. */
+export const quietly = move => {
+  const types = ['focusin', 'focusout'], hide = e => e.stopImmediatePropagation();
+  types.forEach(type => addEventListener(type, hide, true));
+  move();
+  types.forEach(type => removeEventListener(type, hide, true));
+};
 /** What can have the focus in some elements, in order, if it can be seen. */
 export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]')
   && !isBehind(el)                                                                                                  //?LAYER

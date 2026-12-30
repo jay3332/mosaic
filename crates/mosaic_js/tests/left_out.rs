@@ -295,8 +295,10 @@ fn fields_of_events_that_nobody_reads() {
 
 component Main {{
   state text = \"\"
-  Box(size: 10px, label: \"a\", role: .group, focusable: true, {does})
-  Text(text)
+  Column {{
+    Box(size: 10px, label: \"a\", role: .group, focusable: true, {does})
+    Text(text)
+  }}
 }}"
         );
         let output = build(&source);

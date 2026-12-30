@@ -8,15 +8,15 @@ import { open, serve } from './run.mjs';
 const [folder, size, by, ...steps] = process.argv.slice(2), [width, height] = size.split('x').map(Number);
 const early = `
   let now = 1000, last = 0;
-  const frames = new Map;
+  const frames = new Map, ownFrame = window.requestAnimationFrame.bind(window);
   performance.now = () => now;
   window.requestAnimationFrame = f => (frames.set(++last, f), last);
   window.cancelAnimationFrame = id => frames.delete(id);
   window.goOn = async ms => {
     now += ms;
-    // Browsers tell of sizes and of what is in sight after a frame of their own.
+    // Browsers tell of sizes and of what is in sight after a frame of their own, which takes long on a busy machine.
     for (let i = 0; i < 6; i++) {
-      await new Promise(done => setTimeout(done, 20));
+      await new Promise(done => ownFrame(() => setTimeout(done, 5)));
       if (!i) dispatchEvent(new Event('resize'));
       const all = [...frames.values()];
       frames.clear();

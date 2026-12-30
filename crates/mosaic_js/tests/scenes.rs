@@ -279,8 +279,10 @@ fn hands_on_a_scene() {
 /// Writes a program with a random scene, and does something random with it.
 struct Dice {
     state: u64,
-    /// The focus came by a key. After a press of the mouse, browsers show it with the next key, and others with the next Tab.
+    /// The focus came by a key.
     has_ring: bool,
+    /// How often Tab surely finds something. After the last view, browsers leave the page.
+    tabs: u32,
 }
 
 impl Dice {
@@ -473,27 +475,41 @@ component App {{
 
     fn step(&mut self) -> String {
         let [x, y] = [0; 2].map(|_| 20 + self.below(220));
-        let kind = self.below(9);
+        let mut kind = self.below(9);
+        // Browsers go on to show the focus of what a key has reached when somebody presses it.
+        if self.has_ring && (2..=4).contains(&kind) {
+            kind = 0;
+        }
         self.has_ring &= kind > 4;
         match kind {
-            0 => "a".into(),
-            1 => "b".into(),
-            2 | 3 => format!("press {x} {y}"),
+            0 => {
+                self.tabs = 1;
+                "a".into()
+            }
+            1 => {
+                self.tabs = 0;
+                "b".into()
+            }
+            2 | 3 => {
+                self.tabs = 2;
+                format!("press {x} {y}")
+            }
             4 => {
+                self.tabs = 2;
                 let [dx, dy] = [0; 2].map(|_| self.below(80) as i64 - 40);
                 format!("drag {x} {y} {dx} {dy}")
             }
             5 => format!("hover {x} {y}"),
             6 => format!("wheel {x} {y} {}", self.pick(&["-100", "150"])),
-            7 => format!("wait {}", 16 + self.below(200)),
-            _ if self.has_ring => {
-                let key = self.pick(&["Tab", "Enter", "ArrowLeft", "ArrowUp"]);
-                format!("key {key}")
+            8 if self.has_ring && self.one_in(2) => {
+                format!("key {}", self.pick(&["Enter", "ArrowLeft", "ArrowUp"]))
             }
-            _ => {
+            8 if self.tabs > 0 => {
                 self.has_ring = true;
+                self.tabs -= 1;
                 "key Tab".into()
             }
+            _ => format!("wait {}", 16 + self.below(200)),
         }
     }
 }
@@ -515,13 +531,17 @@ fn random_scenes() {
         let mut dice = Dice {
             state: seed,
             has_ring: false,
+            tabs: 3,
         };
         let file = folder.join(format!("{seed}.mos"));
         std::fs::write(&file, dice.program()).expect("a file");
-        let steps: Vec<String> = (0..12).map(|_| dice.step()).collect();
+        let mut steps: Vec<String> = (0..12).map(|_| dice.step()).collect();
+        if let Ok(own) = std::env::var("STEPS") {
+            steps = own.split(';').map(String::from).collect();
+        }
         let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
         let path = file.to_str().expect("a path that is text");
-        let ways = [(seed % 2 == 0, "soft")];
+        let ways = [(seed % 2 == 0 || std::env::var("DEV").is_ok(), "soft")];
         let found = differ(path, (300.0, 320.0), &steps, &ways);
         if !found.is_empty() {
             wrong.push(format!("{seed}: {steps:?}\n{}", found.join("\n")));
