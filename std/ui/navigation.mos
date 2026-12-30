@@ -769,7 +769,8 @@ export component Page {
 
 /// A part of a page with a title, and `space.lg` between its children.
 export component Section {
-  /// The name of the part, which is a heading.
+  /// The name of the part, which is a heading. Beside other things it keeps its words whole, but a word that is wider than 240px can break.
+  /// What must not break, such as an amount, belongs into a `Stat` or a `Text`.
   property title: Words
   /// More about it, below the title.
   property text: Words = ""

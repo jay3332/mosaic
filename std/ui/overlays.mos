@@ -731,6 +731,7 @@ export component MenuButton {
       icon: icon,
       icon_end: .chevron_down,
       height: high,
+      max_width: if has_number(label) { 100% } else { .auto },
       icon_size: icon_size,
       room: room,
       label: if shows == none { "" } else { label },

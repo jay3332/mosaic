@@ -67,8 +67,25 @@ component Titles {
   }
 }
 
+theme Twice: Base {
+  font { title = Font(look.font, size: 56px, line: 68px, weight: 600) }
+}
+
+/// A number that wants to stay whole beside something that wants all the room.
+component Number {
+  property wide: px
+  property large: bool
+  Row(width: wide, gap: space.sm, label: "number ${if large { 2 } else { 1 }}", role: .group, theme: if large { Twice } else { Base }) {
+    Stat("Visitors", value: "1,234,567,890")
+    Text("A long sentence stands beside it and wants as much room as it can get")
+  }
+}
+
 component Main {
   Scroll(height: 100%) {
+    for large in [false, true] key large {
+      for wide in [900px, 140px, 200px, 260px, 320px, 440px, 600px] key wide { Number(wide: wide, large: large) }
+    }
     for (i, title) in titles.enumerated() key title {
       for (j, wide) in [280px, 320px, 390px, 620px, 900px].enumerated() key j {
         Titles(n: 60 + i * 10 + j * 2, wide: wide, title: title)

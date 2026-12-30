@@ -426,6 +426,7 @@ export component Checkbox {
       width: .hug,
       // With words, it is never narrower than its box and the longest of them.
       min_width: if hide_label { control.target } else { .auto },
+      max_width: if has_number(label) { 100% } else { .auto },
       justify: if hide_label { .center } else { .start },
       align: .start,
       gap: space.sm,
@@ -618,7 +619,13 @@ export component RadioGroup<T: Equatable> {
     }
   }
 
-  Field(label: if hide_label { "" } else { label }, hint: hint, error: error, named: true) {
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    max_width: if options.any(o => has_number(name(o))) { 100% } else { .auto },
+  ) {
     Column(
       role: .radio_group,
       label: label,
@@ -666,6 +673,7 @@ component RadioLine {
     gap: space.sm,
     // Without words it is a circle, and can still be hit.
     min_width: if label == "" { control.small } else { .auto },
+    max_width: if has_number(label) { 100% } else { .auto },
     pad_y: space.xxs,
     pad_end: if fills { 0px } else { space.xs },
     radius: radius.xs,
@@ -883,9 +891,8 @@ export component Slider<T: Steppable> {
         WholeWords(label, face: font.label, most: 150px, fill: true) {
           Text(label, font: font.label, min_width: 0px)
         }
-        WholeWords(name(value), face: font.small.numeric, most: 120px) {
-          Text(name(value), font: font.small.numeric, color: color.text_muted, min_width: 0px)
-        }
+        // The label gets as narrow as it can before a number breaks.
+        Text(name(value), font: font.small.numeric, color: color.text_muted, min_width: 0px)
       }
     }
     Row(
