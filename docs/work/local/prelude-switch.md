@@ -120,6 +120,12 @@ The run wrote four expected texts, which were read: five fixes bring the import 
 
 At the end one *Whole* instead of single groups, if nothing else needs it then. The main agent is asked before.
 
+### Suggestions of the language server
+
+`the_next_word_is_offered_after_its_first_letter` leaves out names that somebody invents, and now also those after `service` and those of the cases of an enum. No guess can be right there: the name is new, as in `service HttpAssistant for assistant` and `enum Who { case me }`. Nothing was offered at these places before either: the commands of `17b856c1d` (without the switch) and `377a3a3a1` (with it) both answer `service Clok`, `service clo`, `export service H` and `enum Who { case m }` with an empty list. Where a name that exists is meant, both offer it: `clock` after `service Mine for clo`, and the case after `match e { case a`, which the test still counts. The test only met these places now because the imports of `chat.mos` moved the words that it picks.
+
+After `let clock = T` in a test, `TestClock` may be the fifth suggestion; it had to be one of the first four before.
+
 ## Questions
 
 None that stops the work.
