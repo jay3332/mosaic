@@ -38,6 +38,7 @@ Before is the command of `5921da79d`, after is that of `c824d06c3`, with the sam
 
 - **`seven_guis`**: six ways of 500 presses of Tab through the sheet with 2,600 cells, and each way takes 4.5 s. It is the program: after each press it computes all cells again, and `mosaic tree` takes about as long for the same presses. The audit does nothing twice there. Three of the ways belong to one test, so threads can't share them.
 - **`darkroom`**: the app starts once for each of the six things around it, as before, and computes its photo each time, with 42 million steps. A program can look at its window when it starts, so one start can't stand for another one.
+- **`memos.mos`** took longer than 116 s when this began. That is gone, but not because of this branch: the audit before it (`17b856c1d`) takes 3.4 s now, or 2.0 s of the processor, and this one 1.6 s, or 1.5 s. Both say the same.
 
 ## The limits
 
