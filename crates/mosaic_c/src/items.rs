@@ -58,6 +58,8 @@ pub enum Op {
     See,
     /// Marks what a value owns, before another thread gets it.
     Mark,
+    /// Gives the scene all numbers in a value.
+    Numbers,
 }
 
 impl Op {
@@ -85,6 +87,7 @@ impl Op {
             Self::Tell => "tell",
             Self::See => "see",
             Self::Mark => "mark",
+            Self::Numbers => "numbers",
         }
     }
 }

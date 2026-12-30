@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 46;
+pub const INTERFACE: u32 = 47;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -475,6 +475,64 @@ pub struct Drag {
     pub velocity: Point,
     pub size: Size,
     pub claimed: bool,
+}
+
+/// `mos_numbers`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Numbers {
+    pub at: *const f32,
+    pub count: u32,
+}
+
+/// `mos_place`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+/// `mos_hit`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Hit {
+    pub at: Place,
+    pub scene_at: Place,
+    pub normal: Place,
+    pub pointer: Pointer,
+}
+
+/// A hit, or none.
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Over {
+    pub value: Hit,
+    pub has: bool,
+}
+
+/// `mos_space_drag`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct SpaceDrag {
+    pub pointer: Drag,
+    pub over: Over,
+    pub began: Place,
+    pub taken: Place,
+    pub eye: Place,
+    pub way: Place,
+}
+
+/// `mos_seen`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Seen {
+    pub size: Size,
+    pub middle: Place,
+    pub radius: f64,
+    pub height: f64,
+    pub in_scroll: bool,
 }
 
 /// `mos_wheel`

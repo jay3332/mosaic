@@ -68,6 +68,8 @@ mod runtime;
 mod scene_api;
 #[cfg(feature = "runtime")]
 mod services;
+#[cfg(feature = "space")]
+mod space;
 #[cfg(feature = "runtime")]
 mod stop;
 #[cfg(feature = "command-line")]

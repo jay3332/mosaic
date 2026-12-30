@@ -18,12 +18,12 @@ pub(crate) struct Sheet {
     /// Values that don't fit into a `mos_prop`.
     pub constants: Vec<(Constant, ValueKind)>,
     numbers: HashMap<Constant, u32>,
-    /// Tokens that a style names.
-    pub tokens: Vec<TokenId>,
+    /// Tokens that a style names, and whether it is for a thing in space, which has all values as numbers.
+    pub tokens: Vec<(TokenId, bool)>,
     /// `T_color_surface`
     pub token_names: IndexVec<TokenId, String>,
     /// How the scene looks at each token, for its value in a theme.
-    kinds: HashMap<TokenId, ValueKind>,
+    kinds: HashMap<(TokenId, bool), ValueKind>,
 }
 
 /// A value that isn't wrapped into types any more.
@@ -35,6 +35,37 @@ pub(super) fn bare(mut e: &Expr) -> &Expr {
         e = of;
     }
     e
+}
+
+/// All numbers in a constant, as [`ValueKind::Numbers`] says.
+fn flat(e: &Expr, out: &mut Vec<f64>) {
+    let e = bare(e);
+    match &e.kind {
+        ExprKind::Const(Const::Bool(on)) => out.push(f64::from(u8::from(*on))),
+        ExprKind::Const(Const::Int(n)) => out.push(*n as f64),
+        ExprKind::Const(Const::Float(x)) => out.push(*x),
+        ExprKind::Const(Const::Color(color)) => {
+            let parts = color.to_be_bytes();
+            out.extend(parts.map(|part| f64::from(f32::from(part) / 255.0)));
+        }
+        ExprKind::Const(Const::Bytes(bytes)) => {
+            out.push(bytes.len() as f64);
+            out.extend(bytes.iter().map(|byte| f64::from(*byte)));
+        }
+        ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
+            parts.iter().for_each(|part| flat(part, out));
+        }
+        ExprKind::List(items) => {
+            out.push(items.len() as f64);
+            items.iter().for_each(|item| flat(item, out));
+        }
+        ExprKind::Variant(case, parts) => {
+            out.push(f64::from(*case));
+            parts.iter().for_each(|part| flat(part, out));
+        }
+        // The checker lets nothing else into these properties.
+        _ => {}
+    }
 }
 
 /// Whether a value fits into a `mos_prop`.
@@ -78,7 +109,7 @@ fn float_of(e: &Expr) -> f64 {
 
 impl Sheet {
     /// Looks at all styles and what they need of the themes.
-    pub fn new(program: &Program, styles: &Styles, extra: &[TokenId]) -> Self {
+    pub fn new(program: &Program, styles: &Styles, extra: &[(TokenId, bool)]) -> Self {
         let mut sheet = Self {
             constants: Vec::new(),
             numbers: HashMap::default(),
@@ -101,15 +132,18 @@ impl Sheet {
                 }
             }
         }
-        for token in extra {
-            let ty = program.tokens[*token].ty;
-            sheet.add_token(*token, kind_of(program, ty));
+        for (token, in_space) in extra {
+            let kind = match in_space {
+                true => ValueKind::Numbers,
+                false => kind_of(program, program.tokens[*token].ty),
+            };
+            sheet.add_token(*token, kind);
         }
         sheet.tokens.sort_unstable();
         for theme in &program.themes {
             for token in sheet.tokens.clone() {
                 let kind = sheet.kinds[&token];
-                if let Some(value) = Constant::new(bare(&theme.values[token])) {
+                if let Some(value) = Constant::new(bare(&theme.values[token.0])) {
                     sheet.add_constant(&value, kind);
                 }
             }
@@ -117,7 +151,14 @@ impl Sheet {
         sheet
     }
 
+    /// The name of the number of a token in the tables of themes.
+    pub fn entry(&self, (token, in_space): (TokenId, bool)) -> String {
+        let end = if in_space { "_in_space" } else { "" };
+        format!("{}{end}", self.token_names[token])
+    }
+
     fn add_token(&mut self, token: TokenId, kind: ValueKind) {
+        let token = (token, kind == ValueKind::Numbers);
         let known = self.kinds.entry(token).or_insert_with(|| {
             self.tokens.push(token);
             kind
@@ -157,7 +198,8 @@ impl Sheet {
                 } else {
                     "MOS_PROP_TOKEN"
                 };
-                format!("{how}({name}, {})", self.token_names[*token])
+                let token = self.entry((*token, kind == ValueKind::Numbers));
+                format!("{how}({name}, {token})")
             }
             StyleValue::Const(value) => self.value(name, kind, value.expr()),
         }
@@ -253,7 +295,7 @@ impl Sheet {
             return String::new();
         }
         let all: Vec<String> = (self.tokens.iter())
-            .map(|t| self.token_names[*t].clone())
+            .map(|token| self.entry(*token))
             .collect();
         format!("enum {{{}}};\n", wrapped(&all))
     }
@@ -262,7 +304,7 @@ impl Sheet {
     pub fn define_theme(&self, program: &Program, name: &str, theme: ThemeId) -> String {
         let values: Vec<String> = (self.tokens.iter())
             .map(|token| {
-                let value = &program.themes[theme].values[*token];
+                let value = &program.themes[theme].values[token.0];
                 match value.kind {
                     // It is unset: a property that nothing has.
                     ExprKind::None => "MOS_PROP_LARGE(0, UINT32_MAX)".into(),
@@ -287,8 +329,30 @@ impl Sheet {
         let mut compared = Vec::new();
         for (i, (value, kind)) in self.constants.iter().enumerate() {
             let e = value.expr();
-            let mut before = Vec::new();
             let name = format!("c_{i}");
+            if *kind == ValueKind::Numbers {
+                let mut numbers = Vec::new();
+                flat(e, &mut numbers);
+                let texts: Vec<String> = numbers.iter().map(|n| float32(*n)).collect();
+                let at = if texts.is_empty() {
+                    "NULL".to_owned()
+                } else {
+                    _ = writeln!(
+                        text,
+                        "static const float {name}_at[] = {{{}}};",
+                        wrapped(&texts)
+                    );
+                    format!("{name}_at")
+                };
+                _ = writeln!(
+                    text,
+                    "static const mos_numbers {name} = {{{at}, {}}};",
+                    texts.len()
+                );
+                all.push(format!("&{name}"));
+                continue;
+            }
+            let mut before = Vec::new();
             let initial = cx.initial(needs, &mut before, &name, e);
             before.iter().for_each(|line| text.push_str(line));
             if *kind == ValueKind::Str {
@@ -317,8 +381,8 @@ impl Sheet {
     /// The number of a token plus 1, or 0 when nothing names it.
     pub fn number_of(&self, program: &Program, name: &str) -> String {
         (self.tokens.iter())
-            .find(|t| program.tokens[**t].name.as_str() == name)
-            .map_or("0".into(), |t| format!("1 + {}", self.token_names[*t]))
+            .find(|(t, in_space)| !in_space && program.tokens[*t].name.as_str() == name)
+            .map_or("0".into(), |token| format!("1 + {}", self.entry(*token)))
     }
 }
 

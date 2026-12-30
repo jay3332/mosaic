@@ -1090,6 +1090,7 @@ dependencies = [
  "mosaic_scene",
  "mosaic_shell",
  "mosaic_socket",
+ "mosaic_space",
  "mosaic_text",
  "mosaic_tui",
  "objc2",

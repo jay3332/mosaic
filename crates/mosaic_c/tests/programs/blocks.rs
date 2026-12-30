@@ -30,7 +30,12 @@ fn expected(source: &Source) -> Result<Vec<(String, Ended)>, String> {
             step_limit: Some(20_000_000_000),
             ..Options::default()
         };
-        let platform = Box::new(Memory::default());
+        let assets = source.assets.iter();
+        let mut memory = Memory::default();
+        memory.assets = assets
+            .map(|(name, file)| ((*name).to_owned(), file.clone()))
+            .collect();
+        let platform = Box::new(memory);
         let mut runtime = Runtime::new(Rc::clone(&program), platform, options);
         let end = runtime.run_test(test);
         let platform: &mut dyn Any = runtime.platform();
@@ -100,6 +105,21 @@ fn compare(case: &Case, native: &Native) -> Result<(), String> {
 #[test]
 fn blocks_of_the_model() {
     let cases = Case::all(&root().join("spec/model/scenarios"));
+    each(&cases, &compare);
+}
+
+/// Things in space: the same places, hits and pins, though another library paints them.
+#[test]
+fn blocks_with_scenes() {
+    let folder = root().join("crates/mosaic_interp/tests/space");
+    let mut cases = Case::all(&folder);
+    // These compare themselves with pictures. `scenes` in `main.rs` compares all of their pixels.
+    cases.retain(|case| !["chart", "landing"].contains(&case.name.as_str()));
+    for case in &mut cases {
+        if ["model", "preview", "product"].contains(&case.name.as_str()) {
+            case.assets = vec![("chair.glb", root().join("crates/mosaic_3d/tests"))];
+        }
+    }
     each(&cases, &compare);
 }
 

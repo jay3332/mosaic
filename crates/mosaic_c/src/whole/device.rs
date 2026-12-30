@@ -149,7 +149,11 @@ fn spelled(name: &str) -> &str {
 fn kind_of(node: &Node) -> Option<What> {
     matches!(
         node.kind,
-        NodeKind::Span | NodeKind::Image | NodeKind::Canvas | NodeKind::Platform
+        NodeKind::Span
+            | NodeKind::Image
+            | NodeKind::Canvas
+            | NodeKind::Platform
+            | NodeKind::SceneView
     )
     .then(|| What::Kind(node.kind.name()))
 }
