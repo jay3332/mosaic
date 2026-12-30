@@ -14,7 +14,7 @@ use mosaic_solver::{Formula, Outcome, Rational, Term};
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::{Geometry, NodeId};
 use crate::exec::{
-    Depends, Issue, IssueKind, Leaves, Limits, Machine, WorkedOut, all_languages, text_sizes,
+    Issue, IssueKind, Leaves, Limits, Machine, WorkedOut, all_languages, text_sizes,
 };
 use crate::math::Cx;
 use crate::replay::{Example, Replay};
@@ -96,7 +96,7 @@ pub struct Prover<'p> {
     pub(crate) only_proofs: bool,
     /// The languages that answers are about, by their places in the program.
     languages: Range<usize>,
-    /// The sizes of text that they are about, steps of [`mosaic_abi::TEXT_SIZES`]. A machine has the first one.
+    /// The sizes of text that they are about, steps of [`mosaic_abi::TEXT_SIZES`].
     sizes: Range<u8>,
 }
 
@@ -166,11 +166,11 @@ pub struct Case<'p> {
 pub(crate) struct Shared<'s, 'p> {
     /// All statements that matter.
     statements: Vec<&'s Code>,
-    /// The component with one size of text and in a few languages at a time, see [`Prover::in_each`].
+    /// The component in a few languages at a time, see [`Prover::by_language`].
     groups: Vec<Group<'p>>,
 }
 
-/// A component with one size of text in some of the languages.
+/// A component in some of the languages.
 #[derive(Default)]
 struct Group<'p> {
     /// The component, by how many items of a list can be talked about at once.
@@ -182,15 +182,17 @@ struct Group<'p> {
 }
 
 impl Group<'_> {
-    /// What the component depends on.
-    fn depends(&self) -> Depends {
-        let cases = self.cases.iter().flatten();
-        let cases = cases.map(|case| case.machine.depends());
-        let all = cases.chain(self.explored.as_ref().map(Explored::depends));
-        all.fold(Depends::default(), |all, one| Depends {
-            speaks: all.speaks || one.speaks,
-            grows: all.grows || one.grows,
-        })
+    /// Whether anything of the component depends on the language, as far as it was looked at. If not, the answer is the same in all others.
+    fn speaks(&self) -> bool {
+        let mut cases = self.cases.iter().flatten();
+        cases.any(|case| case.machine.speaks())
+            || self.explored.as_ref().is_some_and(Explored::speaks)
+    }
+
+    /// Whether anything of the component depends on the size of text, as far as it was looked at.
+    fn grows(&self) -> bool {
+        let mut cases = self.cases.iter().flatten();
+        cases.any(|case| case.machine.environment.grows.get())
     }
 }
 
@@ -201,16 +203,6 @@ pub(crate) enum Met {
     No,
     /// It takes too long to find out.
     TooHard,
-}
-
-impl<'p> Shared<'_, 'p> {
-    /// What is known for the prover with this number.
-    fn group(&mut self, index: usize) -> &mut Group<'p> {
-        if self.groups.len() <= index {
-            self.groups.resize_with(index + 1, Group::default);
-        }
-        &mut self.groups[index]
-    }
 }
 
 impl<'s> Shared<'s, '_> {
@@ -264,38 +256,21 @@ impl<'p> Prover<'p> {
         }
     }
 
-    /// Asks for one size of text after the other, the usual one first, and in each for a few languages at a time, the program's own first. With
-    /// all of them in one question, the solver gives up on much that is easy in each. `ask` gets a prover for some of them and its number. It
-    /// says what the answer depends on, or `None` to stop.
-    fn in_each(&self, mut ask: impl FnMut(&Self, usize) -> Option<Depends>) {
-        let starts = self.languages.clone().step_by(MOST_LANGUAGES);
-        for (i, size) in self.sizes.clone().enumerate() {
-            let mut grows = false;
-            for (j, start) in starts.clone().enumerate() {
-                let prover = Self {
-                    languages: start..self.languages.end.min(start + MOST_LANGUAGES),
-                    sizes: size..size + 1,
-                    ..self.assuming(self.assumed)
-                };
-                let Some(depends) = ask(&prover, i * starts.len() + j) else {
-                    return;
-                };
-                grows |= depends.grows;
-                if !depends.speaks {
-                    break;
-                }
-            }
-            if !grows {
-                break;
-            }
-        }
+    /// The same for a few languages at a time, the program's own first.
+    fn by_language(&self) -> Vec<Self> {
+        let all = self.languages.clone().step_by(MOST_LANGUAGES);
+        all.map(|start| Self {
+            languages: start..self.languages.end.min(start + MOST_LANGUAGES),
+            ..self.assuming(self.assumed)
+        })
+        .collect()
     }
 
     /// A machine that knows nothing yet but what themes are made of.
     fn machine(&self) -> Machine<'p> {
         let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
         machine.worked_out = self.worked_out.clone();
-        machine.environment.text_size = self.sizes.start;
+        machine.environment.text_sizes = self.sizes.clone();
         machine
     }
 
@@ -345,21 +320,21 @@ impl<'p> Prover<'p> {
         SpecAnswer::Answers(answers.collect())
     }
 
-    /// Whether some input meets the conditions, in some language and at some size of text.
+    /// Whether some input meets the conditions, in some language.
     pub(crate) fn met(&self, comp: CompId, givens: &[Code], shared: &mut Shared<'_, 'p>) -> Met {
         let mut met = Met::No;
-        self.in_each(|prover, index| {
-            let group = shared.group(index);
+        let provers = self.by_language();
+        shared.groups.resize_with(provers.len(), Group::default);
+        for (prover, group) in provers.iter().zip(&mut shared.groups) {
             match prover.met_in(comp, givens, group) {
-                Met::Yes => {
-                    met = Met::Yes;
-                    return None;
-                }
+                Met::Yes => return Met::Yes,
                 Met::TooHard => met = Met::TooHard,
                 Met::No => {}
             }
-            Some(group.depends())
-        });
+            if !group.speaks() {
+                break;
+            }
+        }
         met
     }
 
@@ -397,25 +372,25 @@ impl<'p> Prover<'p> {
 
     /// Whether a statement is proved, without looking for an example if it isn't.
     pub(crate) fn proves(&self, comp: CompId, givens: &[Code], statement: &Code) -> bool {
-        let mut holds = true;
-        self.in_each(|prover, _| {
-            let mut depends = Depends {
-                speaks: true,
-                grows: true,
-            };
-            holds = prover.proves_in(comp, givens, statement, &mut depends);
-            holds.then_some(depends)
-        });
-        holds
+        for prover in self.by_language() {
+            let mut speaks = true;
+            if !prover.proves_in(comp, givens, statement, &mut speaks) {
+                return false;
+            }
+            if !speaks {
+                break;
+            }
+        }
+        true
     }
 
-    /// The same in the languages and at the size of text of this prover. `depends` says afterwards whether they matter.
+    /// The same in the languages of this prover. `speaks` says afterwards whether they matter.
     fn proves_in(
         &self,
         comp: CompId,
         givens: &[Code],
         statement: &Code,
-        depends: &mut Depends,
+        speaks: &mut bool,
     ) -> bool {
         let mut prover = self.assuming(self.assumed);
         prover.only_proofs = true;
@@ -431,7 +406,7 @@ impl<'p> Prover<'p> {
                 continue;
             }
             if prover.prove(&mut case, &asked).is_ok() && !case.machine.scene.has_circle {
-                *depends = case.machine.depends();
+                *speaks = case.machine.speaks();
                 return true;
             }
             if case.machine.changing.is_empty() && !case.machine.scene.has_circle {
@@ -560,38 +535,82 @@ impl<'p> Prover<'p> {
         statement: &Code,
         shared: &mut Shared<'_, 'p>,
     ) -> Verdict {
-        let statements = shared.statements.clone();
-        let mut all: Option<Verdict> = None;
-        self.in_each(|prover, index| {
-            let is_between =
-                prover.sizes.start > self.sizes.start && prover.sizes.end < self.sizes.end;
-            if is_between && matches!(all, Some(Verdict::Unknown(_))) {
-                // There is no proof any more, and the largest text is the one that most likely has an example.
-                return Some(Depends {
-                    speaks: false,
-                    grows: true,
-                });
+        let together = self.decide_together(comp, givens, statement, shared);
+        let is_too_hard = match &together {
+            Verdict::Unknown(all) => all.iter().any(|reason| matches!(reason.why, Why::TooHard)),
+            _ => false,
+        };
+        if !is_too_hard
+            || self.sizes.len() == 1
+            || is_about_states(self.program, &statement.expr)
+            || !shared.groups.iter().any(Group::grows)
+        {
+            return together;
+        }
+        let apart = self.decide_by_size(comp, givens, statement, shared);
+        apart.unwrap_or(together)
+    }
+
+    /// The same for one size of text after the other, where all of them in one question were too hard. Each has a machine of its own, and only
+    /// one is there at a time. `None` if it isn't known at some size either.
+    fn decide_by_size(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        shared: &Shared<'_, 'p>,
+    ) -> Option<Verdict> {
+        let mut all = Some(Verdict::Proved(Stats::default()));
+        for size in self.sizes.clone() {
+            // There is no proof any more, and the largest text is the one that most likely has an example.
+            if all.is_none() && (self.only_proofs || size + 1 < self.sizes.end) {
+                continue;
             }
-            let group = shared.group(index);
+            let prover = Self {
+                sizes: size..size + 1,
+                ..self.assuming(self.assumed)
+            };
+            let mut alone = Shared::new(shared.statements.iter().copied());
+            let next = prover.decide_together(comp, givens, statement, &mut alone);
+            all = match next {
+                Verdict::Proved(_) => all.map(|before| before.and(next)),
+                Verdict::Refuted(_) => return Some(next),
+                Verdict::Unknown(_) => None,
+            };
+        }
+        all
+    }
+
+    /// Decides it for all languages and sizes of text of this prover.
+    fn decide_together(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        shared: &mut Shared<'_, 'p>,
+    ) -> Verdict {
+        let provers = self.by_language();
+        let Shared { statements, groups } = shared;
+        groups.resize_with(provers.len(), Group::default);
+        let mut all: Option<Verdict> = None;
+        for (prover, group) in provers.iter().zip(groups) {
             // A condition can be about the language.
-            if self.languages.len() > MOST_LANGUAGES && !givens.is_empty() {
+            if provers.len() > 1 && !givens.is_empty() {
                 let is_met = prover.met_in(comp, givens, group) != Met::No;
-                if !is_met && group.depends().speaks {
-                    return Some(group.depends());
+                if !is_met && group.speaks() {
+                    continue;
                 }
             }
-            let next = prover.decide_in(comp, givens, statement, &statements, group);
-            let is_last = match &next {
-                Verdict::Proved(_) => false,
-                Verdict::Refuted(_) => true,
-                Verdict::Unknown(_) => self.only_proofs,
-            };
-            all = Some(match all.take() {
+            let next = prover.decide_in(comp, givens, statement, statements, group);
+            let is_wrong = matches!(next, Verdict::Refuted(_));
+            all = Some(match all {
                 None => next,
                 Some(before) => before.and(next),
             });
-            (!is_last).then(|| group.depends())
-        });
+            if is_wrong || !group.speaks() {
+                break;
+            }
+        }
         all.unwrap_or_else(|| Verdict::Proved(Stats::default()))
     }
 

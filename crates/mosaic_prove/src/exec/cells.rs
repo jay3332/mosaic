@@ -9,10 +9,13 @@ use mosaic_ir::stacks::{PileId, Window};
 use mosaic_ir::{CellId, CellKind, Program, ThemeId, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
-use super::{Cells, Depends, IssueKind, Leaf, Machine, Moment, Origin, Rounded, Updated};
+use super::{Cells, IssueKind, Leaf, Machine, Moment, Origin, Rounded, Updated};
 use crate::math::{Range, is_false};
 use crate::scope::{Instance, Scope};
 use crate::value::Value;
+
+/// Where text has only its usual size.
+pub(super) const USUAL_TEXT: std::ops::Range<u8> = 0..1;
 
 /// The sizes of text that the person can choose on one of the targets, steps of [`TEXT_SIZES`].
 pub(crate) fn text_sizes(program: &Program) -> std::ops::Range<u8> {
@@ -20,7 +23,11 @@ pub(crate) fn text_sizes(program: &Program) -> std::ops::Range<u8> {
     let follows = program.app.as_ref().is_some_and(|app| {
         app.follows_text_size && (app.targets.is_empty() || app.targets.iter().any(has_sizes))
     });
-    0..if follows { TEXT_SIZES.len() as u8 } else { 1 }
+    if follows {
+        0..TEXT_SIZES.len() as u8
+    } else {
+        USUAL_TEXT
+    }
 }
 
 impl Machine<'_> {
@@ -265,7 +272,12 @@ impl Machine<'_> {
                     let around = around
                         .into_iter()
                         .map(|id| self.stacks.on(window(false), id, None));
-                    windows.chain(around).collect()
+                    let usual: Vec<PileId> = windows.chain(around).collect();
+                    // Each size of text that the person can have has themes of its own.
+                    let steps = self.environment.text_sizes.clone();
+                    let all = steps.flat_map(|step| usual.iter().map(move |pile| (*pile, step)));
+                    all.map(|(pile, step)| self.stacks.sized(pile, step))
+                        .collect()
                 }
                 None => {
                     // Their sizes are cells of a terminal, so only an app for terminals has them.
@@ -280,9 +292,6 @@ impl Machine<'_> {
                     all.map(pile).collect()
                 }
             };
-            for pile in &mut all {
-                *pile = self.stacks.sized(*pile, self.environment.text_size);
-            }
             let mut seen = HashSet::new();
             all.retain(|pile| seen.insert(*pile));
             let mut left = Formula::TRUE;
@@ -301,12 +310,20 @@ impl Machine<'_> {
         self.environment.themes.clone()
     }
 
-    /// What it depends on, as far as was looked at.
-    pub(crate) fn depends(&self) -> Depends {
-        Depends {
-            speaks: self.speaks(),
-            grows: self.environment.grows.get(),
+    /// When the text has which size, a step of [`TEXT_SIZES`]. Nothing if it always has the usual one.
+    pub fn text_sizes(&mut self) -> Vec<(u8, Formula)> {
+        let steps = self.environment.text_sizes.clone();
+        if steps == USUAL_TEXT {
+            return Vec::new();
         }
+        let themes = self.themes();
+        let when = |step: u8| {
+            let of_size = themes
+                .iter()
+                .filter(|(_, pile)| self.stacks.step(*pile) == step);
+            (step, Formula::or(of_size.map(|(when, _)| when.clone())))
+        };
+        steps.map(when).collect()
     }
 
     /// `dark` is the token `look.dark` of the theme in use.

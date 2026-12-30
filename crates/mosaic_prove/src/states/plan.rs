@@ -112,6 +112,9 @@ impl Walk<'_, '_> {
         wishes.push(sizes.to_vec());
         let dark = m.dark();
         wishes.push(vec![!dark]);
+        if let Some((_, usual)) = m.text_sizes().first() {
+            wishes.push(vec![usual.clone()]);
+        }
         if let Some(Value::Str(tag)) = seen(m, LANGUAGE).map(|tag| m.settle(&tag)) {
             let own = Text::constant(&m.usual_tag());
             wishes.push(vec![m.texts.equal(&mut m.g.cx, &tag, &own)]);
@@ -267,7 +270,11 @@ impl Walk<'_, '_> {
             }
         }
         pins.push(if given.dark { dark } else { !dark });
-        given.text_size = m.environment.text_size;
+        let sizes = m.text_sizes().into_iter();
+        if let Some((step, holds)) = { sizes }.find(|(_, holds)| model.holds(holds)) {
+            given.text_size = step;
+            pins.push(holds);
+        }
         for (name, is_set) in [
             ("reduced_motion", &mut given.reduced_motion),
             ("can_hover", &mut given.can_hover),

@@ -229,17 +229,10 @@ pub struct Environment {
     pub themes: Rc<Vec<(Formula, PileId)>>,
     /// Each of the themes by itself, with the tokens that were looked at in it.
     pub(super) alone: HashMap<PileId, Rc<PartTheme>>,
-    /// The size of all text, a step of [`mosaic_abi::TEXT_SIZES`].
-    pub(crate) text_size: u8,
+    /// The sizes that text may have, steps of [`mosaic_abi::TEXT_SIZES`].
+    pub(crate) text_sizes: Range<u8>,
     /// Whether a token was looked at that follows the size of text. The code of a `layout` runs elsewhere and says so here, too.
-    pub(super) grows: Rc<Cell<bool>>,
-}
-
-/// What an answer depends on, as far as was looked at. If it is the same in all languages or at all sizes of text, it needn't be asked again.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Depends {
-    pub speaks: bool,
-    pub grows: bool,
+    pub(crate) grows: Rc<Cell<bool>>,
 }
 
 /// Runs code.
@@ -373,7 +366,10 @@ impl<'p> Machine<'p> {
             effects: Rc::new(Ignore),
             path: Formula::TRUE,
             issues: Vec::new(),
-            environment: Environment::default(),
+            environment: Environment {
+                text_sizes: cells::USUAL_TEXT,
+                ..Environment::default()
+            },
             theme_now: None,
             limits: Limits::default(),
             origin: Origin::Unknown,

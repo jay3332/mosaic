@@ -13,6 +13,7 @@ use super::{Case, Prover, slack_to_refute};
 use crate::answer::{Fact, Input, Part, ROOM, Refutation, Shown};
 use crate::boxes::{Metric, NodeId};
 use crate::exec::{Leaf, Leaves, Machine, optional_name};
+use crate::math::is_true;
 use crate::replay::{Example, Replay};
 use crate::scene::Foreign;
 use crate::value::{Later, List, UnknownList, Value};
@@ -247,9 +248,18 @@ impl<'p> Prover<'p> {
                 value: Shown::px(size),
             })
             .collect();
-        inputs.extend(Input::text_size(self.sizes.start));
         let plain = self.decisive_plain(comp, givens, statement, &mut replay);
         inputs.extend(replay.inputs(&plain));
+        let mut sizes = replay.machine.text_sizes().into_iter();
+        let size = sizes.find(|(_, holds)| is_true(holds));
+        if let Some(size) = size.and_then(|(size, _)| Input::text_size(size)) {
+            // The theme needn't say it, too.
+            for theme in inputs.iter_mut().filter(|i| i.path.starts_with("theme ")) {
+                let end = theme.path.find(", text ").unwrap_or(theme.path.len());
+                theme.path.truncate(end);
+            }
+            inputs.push(size);
+        }
         for (text, font, visible) in decisive {
             let id = (text, font, visible);
             let natural = &replay.example.widths[&id].0;

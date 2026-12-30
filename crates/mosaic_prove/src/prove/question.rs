@@ -138,16 +138,18 @@ impl<'p> Prover<'p> {
     /// Decides a question about code. The code runs twice: on values that can be anything, and on those of an example.
     fn pure(&self, span: mosaic_base::Span, ask: impl Fn(&mut Machine<'p>) -> Parts) -> Verdict {
         let mut all: Option<Verdict> = None;
-        self.in_each(|prover, _| {
+        for prover in self.by_language() {
             let mut m = prover.machine_within(Limits::default());
             let next = prover.pure_in(span, &ask, &mut m);
-            let is_last = matches!(next, Verdict::Refuted(_));
-            all = Some(match all.take() {
+            let is_last = matches!(next, Verdict::Refuted(_)) || !m.speaks();
+            all = Some(match all {
                 None => next,
                 Some(before) => before.and(next),
             });
-            (!is_last).then(|| m.depends())
-        });
+            if is_last {
+                break;
+            }
+        }
         all.expect("a program has a language")
     }
 
@@ -289,7 +291,7 @@ impl<'p> Prover<'p> {
         if !is_wrong {
             return None;
         }
-        let mut inputs: Vec<Input> = Input::text_size(self.sizes.start).into_iter().collect();
+        let mut inputs = Vec::new();
         for later in m.seen.clone() {
             let value = later.value.get().expect("it was looked at").clone();
             // The parts of a value that is there as a whole already aren't inputs of their own.

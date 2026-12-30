@@ -227,7 +227,7 @@ app Demo {
   window Main { Beside(title: "a") }
 }
 
-/// Its rows are as high as a function from outside makes them, at every width.
+/// Its rows are as high as their texts, at every width.
 layout Under() {
   func arrange(children: Children, limits: Limits) -> Size {
     children[0].place(x: 0px, y: 0px, width: limits.width)
@@ -237,10 +237,9 @@ layout Under() {
 
 export component Listed {
   property names: List<string>
-  property row: (string) -> View
   Under(width: .fill) {
     Column {
-      for name in names key name { Column { row(name) } }
+      for name in names key name { Column { Text(name) } }
     }
   }
   spec {
@@ -265,6 +264,8 @@ export component Numbered {
     given forall bar in bars { bar.size >= 10px && bar.size <= 20px }
     assert self.children.count == bars.count  // proved
     assert forall v in self.children { v.height >= 10px && v.height <= 20px }  // proved
+  }
+  spec {
     assert forall v in self.children { v.height <= 15px }  // refuted
   }
 }
