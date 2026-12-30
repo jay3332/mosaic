@@ -965,6 +965,7 @@ component Main {
     Text(\"Faint\", opacity: 40%)
   }
 }
+import std.drawing.{Point, Size}
 ";
     let workspace = open(main);
     let audit = audit(&workspace, "", false).unwrap();
@@ -1007,6 +1008,7 @@ component Main {
     Text(\"Faint\", opacity: 40%)
   }
 }
+import std.ui.{Button, Tooltip}
 ";
     let workspace = open(main);
     let audit = audit(&workspace, "", false).unwrap();

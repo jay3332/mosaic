@@ -612,7 +612,7 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
     }
     // `Markdown` always has a script. The runtime gives the stop the name of the table, which is that of the heading above it.
     let html = only(
-        "import markdown.{Markdown}\ncomponent Main { Markdown(\"# Prices\\n\\n|a|\\n|-|\") }",
+        "import std.markdown.{Markdown}\ncomponent Main { Markdown(\"# Prices\\n\\n|a|\\n|-|\") }",
     );
     assert!(html.contains("role=table aria-label=Prices"), "{html}");
     assert!(stops(&html).is_empty(), "{html}");

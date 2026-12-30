@@ -4,6 +4,7 @@
 import std.style.{Shadow, ShadowLayer}
 import std.test.{accessible, fits}
 import std.ui.{Button}
+import std.media.{player}
 
 component Tolerance {
   Column { Text("a"); Text("b"); Box(width: 10px, height: 10px) }

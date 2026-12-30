@@ -364,7 +364,8 @@ draw Hills {
     return if high > 0 { #ff0000 } else { #0000ff }
   }
 }
-app Main { window Main() { Hills(width: 40px, height: 20px) } }";
+app Main { window Main() { Hills(width: 40px, height: 20px) } }
+import std.drawing.{Point, Size}";
     let unseen = |most: Option<u64>| {
         let options = Options {
             pixel_limit: most,
