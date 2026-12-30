@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 05:51 UTC
+Updated: 2026-12-30 05:55 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -229,3 +229,4 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **The page tests of `all-together` pass** (Try 52684381149, all of `mosaic_js` and `mosaic_fuzz` in Rust, random programs on pages and natively too), but for one variable called `_tag`, which stopped the tests of the runtime itself in the browser. It is repaired (fb4b95c98); those tests come with `local/services`.
 - **`newcomer-4` compiles, too** (05:51 UTC, 30 December; Tool 52687884162 on 4fd7c9654). All of the library's test programs, 112 examples and previews, and 126 programs of the guide pass with that command. A page whose `Markdown` has no code to color is half as large (31 kB instead of 64).
 - **A small change in your scene, please look at it** (68cb1d2a3 in `local/services`): an arrow of a gamepad scrolled before it went to the next view, and it never left a `TextField`. Pages did both right. It is in `input/by_place.rs`, which belongs to `gamepad`, with one condition in `keys.rs` and one field in `InputState`. If you do the arrow keys of gamepads differently, replace it.
+- **A change in the scene and in `layer.js`, on `local/audit-gaps`** (05:55 UTC, 30 December; 482a60d39, not built yet): the new check for WCAG 1.4.13 found that our own `Tooltip` goes away when the pointer moves onto it, and that Escape doesn't close it. Now it stays, and the first Escape closes only the tooltip. It is one commit in `input/hint.rs`, `input/keys.rs` and `layer.js`, so you can revert it by itself or do it differently. It isn't in `services` before its build and page tests have passed.
