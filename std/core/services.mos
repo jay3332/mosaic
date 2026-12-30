@@ -4,10 +4,14 @@ import core.tasks.{first, until}
 import core.url.{Url, decode}
 
 /// A moment in time: milliseconds since 1970-01-01 00:00 UTC. `began + 5min` and `began - 5min` are other moments, and
-/// `clock.now() - began` is the time between two, as for a stopwatch.
+/// `clock.now() - began` is the time between two, as for a stopwatch. `<` says which one is earlier, and lists of them can be sorted.
 export struct Instant {
   /// The number of milliseconds, less than 0 before 1970.
   ms: float
+}
+/// The earlier one is less.
+extend Instant: Comparable {
+  func compare(other: Instant) -> Order = ms.compare(other.ms)
 }
 
 /// Time and timers.
