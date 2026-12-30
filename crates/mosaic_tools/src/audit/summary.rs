@@ -181,10 +181,15 @@ impl Answer for Audit<'_> {
         if !open.is_empty() {
             let numbers = format!("For a person to look at: {}", open.join(", "));
             let _ = writeln!(out, "{}", style.wrap(&numbers, 0, 2));
-            let _ = writeln!(out, "The questions with their places are in {rest}");
         }
-        if self.is_cut() {
-            let _ = writeln!(out, "All places of what failed are in {rest}");
+        let more = match (open.is_empty(), self.is_cut()) {
+            (true, true) => "All places of what failed are",
+            (false, true) => "The questions, and all places of what failed, are",
+            (false, false) => "The questions with their places are",
+            (true, false) => "",
+        };
+        if !more.is_empty() {
+            let _ = writeln!(out, "{more} in {rest}");
         }
         if !self.written.is_empty() {
             let names: Vec<_> = self.written.iter().map(|name| style.name(name)).collect();

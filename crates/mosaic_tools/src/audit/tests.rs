@@ -407,6 +407,21 @@ fn more_space_between_letters_needs_room() {
     // This has too little room without it as well, which the compiler and 1.4.4 say something about.
     let cut = "  Box(width: 80px, height: 20px, clip: true) { Text(\"Much more than fits\") }";
     none(&findings("1.4.12", cut));
+    // Nothing that somebody could read is lost: a background, and a text of spaces.
+    let background = "  Row(width: 300px, height: 18px, clip: true) {
+    Text(\"Pears\", font: font.body.with(size: 16px, line: 18px), background: color.fill)
+  }";
+    none(&findings("1.4.12", background));
+    let spaces = "  Text(\"\\u{a0}\\u{a0}\\u{a0}\", width: 14px, overflow: .clip)";
+    none(&findings("1.4.12", spaces));
+    // The window grows with what can shrink, and letters without a color are on top of nothing.
+    let rows = "  RowGroup {
+    ListRow(title: \"Name\", href: \"/name\") { \"Villa Coop\" }
+    ListRow(title: \"Eggs\") { Text(\"23\", font: font.label.semibold.numeric) }
+  }";
+    none(&findings("1.4.12", rows));
+    let code = "  state code = \"481\"\n  CodeField(label: \"Code\", value: bind code)";
+    none(&findings("1.4.12", code));
 }
 
 #[test]

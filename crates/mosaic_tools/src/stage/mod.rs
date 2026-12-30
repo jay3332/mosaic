@@ -392,7 +392,7 @@ impl Stage {
     }
 
     /// Makes the window as high as what is in it, if nobody said how high it is. Several get the height of the highest.
-    pub(crate) fn fit(&mut self) {
+    fn fit(&mut self) {
         if self.play.size().height.is_none() {
             let most = (MOST / self.play.around.scale).floor();
             let now = self.session.window();
@@ -421,12 +421,16 @@ impl Stage {
         let tokens = std::mem::take(&mut self.play.setup.tokens);
         self.play = play;
         self.play.setup.tokens = tokens;
+        self.refit();
+        Ok(restored)
+    }
+
+    /// The same after something has changed: what fills the window would be as high as it was before, and what can shrink would do so.
+    pub(crate) fn refit(&mut self) {
         if self.play.size().height.is_none() {
-            // What fills the window would be as high as it was before.
             self.session.resize(self.play.setup.size);
             self.fit();
         }
-        Ok(restored)
     }
 
     /// The program that runs.

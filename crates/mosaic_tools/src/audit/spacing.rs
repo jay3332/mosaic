@@ -31,7 +31,7 @@ pub(super) fn widen(stage: &mut Stage) {
         // Input is what makes a window look again.
         let size = stage.session().scene().window_size();
         stage.session().resize(size);
-        stage.fit();
+        stage.refit();
     }
 }
 
