@@ -1543,10 +1543,16 @@ component Crowded {
   property whole: bool
   computed least: Extent = if whole { .hug } else { .auto }
   Column(width: 320px) {
-    Beside { Button(id: "0", min_width: least, on click {}) { "Two words here" } }
+    Beside {
+      Button(id: "0", min_width: least, on click {}) { "Two words here" }
+    }
     Beside { Badge("Two words here", id: "1", min_width: least) }
-    Beside { Switch("Two words here", id: "2", min_width: least, value: true, on change {}) }
-    Beside { Checkbox("Two words here", id: "3", min_width: least, value: true, on change {}) }
+    Beside {
+      Switch("Two words here", id: "2", min_width: least, value: true, on change {})
+    }
+    Beside {
+      Checkbox("Two words here", id: "3", min_width: least, value: true, on change {})
+    }
     Beside {
       RadioGroup(
         label: "Words",
