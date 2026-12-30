@@ -41,6 +41,16 @@ Whoever wants the menus on macOS only, because there are buttons for everything,
 
 The keys of these commands are heard like those of `commands:` on the view around the whole window: after the fields and after views nearer to the focus. On macOS the system asks the menu bar first, so the shell gives a key to the program before the bar, and to the bar only what no view has used. Otherwise ⌘N in a dialog would do another thing than on Linux.
 
+**In another window**, such as the settings: that window hears a key first, with its fields and all of its commands. What it doesn't use goes to the commands in the `MenuBar` of the first window, on macOS, Windows and Linux. The other commands of the first window hear nothing, and neither does anybody if the window in front has a `MenuBar` itself: then those are the menus of the program now, as in the bar of macOS. A letter that is typed in a field there stays there. What others do, looked up in December 2026:
+
+| | A key in a window beside the main one |
+| --- | --- |
+| [AppKit](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/EventOverview/EventArchitecture/EventArchitecture.html) | The views of the window in front, then the menu bar |
+| Windows | The system leaves it to the program. [MFC](https://learn.microsoft.com/en-us/cpp/mfc/tn021-command-and-message-routing) asks an inner window first and then the one with the menus |
+| GTK 4 (`gtk_window_set_application` in its source) | The keys of the application are heard in each of its windows, even before the views there |
+
+So all of them let the menus hear it, and two of three ask the window in front first. The rule is in the scene (`leaves_to_menus` and `key_for_menus`), which knows a bar by its role, also the one on macOS that nobody sees. The bar of macOS itself is only for the pointer: its keys go to the program, whichever window is in front.
+
 **Behind a dialog** these commands can't be chosen in the bar of macOS either, nor on an iPad: they are grey while keys wouldn't reach them, because a layer that takes the window is in front. That is one question to the scene, `hears_keys_at`, about the view of the `MenuBar`. The menus of the system stay: *Edit*, *Window*, and *About* to *Quit*. A command of the program with the keys of one of the system, such as its own *Undo*, does there what the system's does, for the field in the dialog.
 
 ## The keyboard in the row

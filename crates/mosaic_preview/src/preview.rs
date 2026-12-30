@@ -376,8 +376,13 @@ impl Preview {
                 let Some((input, typed)) = keys::key(&key) else {
                     return false;
                 };
+                let pressed = match &input {
+                    Input::Key { key, .. } => Some(key.clone()),
+                    _ => None,
+                };
                 // What a key types counts only if nothing has a use for the key itself.
-                if self.input(input) {
+                if self.input(input) || pressed.is_some_and(|pressed| self.key_for_menus(&pressed))
+                {
                     return true;
                 }
                 typed.into_iter().collect()
@@ -420,6 +425,17 @@ impl Preview {
         }
         let number = self.session.window();
         let is_used = self.run(|session| session.runtime().input(number, input));
+        self.settle();
+        is_used
+    }
+
+    /// Offers a key that nothing in this window has used to the menus of the first one.
+    fn key_for_menus(&mut self, key: &mosaic_scene::Key) -> bool {
+        let number = self.session.window();
+        if number == 0 || !self.scene().leaves_to_menus(key) {
+            return false;
+        }
+        let is_used = self.run(|session| session.runtime().key_for_menus(key));
         self.settle();
         is_used
     }

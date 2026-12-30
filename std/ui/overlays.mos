@@ -891,7 +891,8 @@ component SystemMenus {
       if let number = int.parse(answer) { choose(number) }
     }
   }
-  Box(commands: commands)
+  // Keys that another window hasn't used look for this role. Nobody has to hear of a bar without titles.
+  Box(role: .menu_bar, hidden: true, commands: commands)
 }
 
 /// The menus as `mosaic_shell` reads them. Each command has its place among all of them as its number, and the settings come last.

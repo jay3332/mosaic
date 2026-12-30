@@ -237,9 +237,9 @@ struct Program {
     filling: Vec<Filling>,
     /// The screen stays on.
     is_awake: bool,
-    /// The menus in the bar of the system, whether something is in front of what they belong to, and the place of their window.
+    /// The menus in the bar of the system, and whether something is in front of what they belong to.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    menus: (String, bool, usize),
+    menus: (String, bool),
     /// Messages for later that the system doesn't show by itself.
     plans: Plans<RequestId>,
     /// Those that somebody can click or answer.
@@ -584,19 +584,16 @@ impl Program {
         let Some(menus) = menus else {
             return;
         };
-        let menus = menus.map(|(_, place, menus)| {
+        let menus = menus.map(|(.., menus)| {
             let behind = with(|rt| {
                 let found = rt.at(menus.view);
                 found.is_some_and(|(scene, view)| !scene.hears_keys_at(view))
             });
-            (menus.text, behind, place)
+            (menus.text, behind)
         });
         let menus = menus.unwrap_or_default();
         if self.menus != menus {
-            let mut views = self.views.iter();
-            let view = views.find(|view| view.place == Some(menus.2));
-            let entries = mosaic_shell::MenuEntry::read(&menus.0, menus.1);
-            cx.set_menus(&entries, view.map(|view| view.window));
+            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus.0, menus.1));
             self.menus = menus;
         }
     }
@@ -1175,9 +1172,24 @@ impl App for Program {
             }
             Event::Key(key) => {
                 if let Some((input, typed)) = keys::key(&key) {
-                    let used = self.input(cx, window, place, input);
+                    let pressed = match &input {
+                        Input::Key { key, .. } => Some(key.clone()),
+                        _ => None,
+                    };
+                    let mut used = self.input(cx, window, place, input);
                     if let Some(typed) = typed.filter(|_| !used) {
                         self.input(cx, window, place, typed);
+                    }
+                    // The windows of a library have nothing to do with each other.
+                    #[cfg(feature = "embed")]
+                    let pressed = pressed.filter(|_| !self.is_library);
+                    if let Some(pressed) = pressed.filter(|_| !used)
+                        && turns::key_for_menus(place, &pressed)
+                    {
+                        used = true;
+                        if let Some(first) = self.window_at(0) {
+                            cx.request_frame(first);
+                        }
                     }
                     if !used
                         && key.pressed

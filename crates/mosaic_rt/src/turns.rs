@@ -439,6 +439,16 @@ pub(crate) fn input(window: usize, input: Input) -> bool {
     act(window, |scene, program| scene.input(input, program))
 }
 
+/// A key that nothing in a window has used, for the menus of the first one: see [`Scene::leaves_to_menus`].
+#[cfg(feature = "desktop")]
+pub(crate) fn key_for_menus(window: usize, key: &mosaic_scene::Key) -> bool {
+    window != 0
+        && is_open(window)
+        && is_open(0)
+        && at_work(window, |scene| scene.leaves_to_menus(key))
+        && act(0, |scene, program| scene.key_for_menus(key, program))
+}
+
 /// Does something with a scene, which can call the program, and then follows the links that this has pressed.
 pub(crate) fn act<R>(window: usize, f: impl FnOnce(&mut Scene, &mut Program) -> R) -> R {
     let (result, places) = at_work(window, |scene| {
