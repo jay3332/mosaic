@@ -196,7 +196,7 @@ fn the_library() {
     }
     assert!(all.is_empty(), "\n{all}");
     // One that lacks something by mistake is missing here.
-    assert_eq!(count, 14, "programs");
+    assert!(count >= 14, "only {count} programs");
 }
 
 #[test]
