@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 67;
+pub const INTERFACE: u32 = 71;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -1188,7 +1188,9 @@ pub struct Theme {
     pub name: *const c_char,
     /// Whether it is meant for dark surroundings.
     pub dark: bool,
-    /// [`App::token_count`] of them.
+    /// How much further on the tokens from [`App::first_sized`] on are.
+    pub sized: u16,
+    /// Where `mosaic_abi::token_at` says, [`App::token_count`] of them.
     pub tokens: *const Prop,
 }
 
@@ -1244,6 +1246,7 @@ pub struct App {
     pub color_token: u16,
     pub font_token: u16,
     pub focus_token: u16,
+    pub first_sized: u16,
     pub push: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
     pub travelled: Option<unsafe extern "C" fn()>,
     pub right_to_left: Option<unsafe extern "C" fn() -> bool>,

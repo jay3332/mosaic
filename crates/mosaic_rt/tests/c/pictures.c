@@ -50,7 +50,7 @@ static void draw(void *cx, mos_canvas *canvas, mos_size size) {
   mos_image_drop(image);
 }
 
-static const mos_theme themes[] = {{"Base", false, NULL}};
+static const mos_theme themes[] = {{"Base", false, 0, NULL}};
 static const mos_app app = {.interface = MOS_INTERFACE, .id = "pictures", .name = "pictures", .title = "pictures", .version = "1", .themes = themes, .theme_count = 1};
 
 int main(void) {

@@ -64,7 +64,7 @@ static void change(App *app, uint32_t first, uint32_t second) {
 }
 static void themes(void) {
   static const mos_window windows[] = {{.name = "App", .open = App_open}};
-  static const mos_theme all[] = {{"Day", false, NULL}, {"Night", true, NULL}};
+  static const mos_theme all[] = {{"Day", false, 0, NULL}, {"Night", true, 0, NULL}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1, .themes = all, .theme_count = 2};
   mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false, false};
   mos_start(&app);
@@ -99,7 +99,7 @@ static void types(App *app, bool active, bool typing, const char *what) {
 }
 static void windows(void) {
   static const mos_window all[] = {{.name = "App", .open = App_open}};
-  static const mos_theme themes[] = {{"Day", false, NULL}, {"Night", true, NULL}};
+  static const mos_theme themes[] = {{"Day", false, 0, NULL}, {"Night", true, 0, NULL}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = all, .window_count = 1, .themes = themes, .theme_count = 2};
   const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false, false};
   mos_start(&app);

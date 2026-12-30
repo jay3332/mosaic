@@ -49,6 +49,7 @@ use crate::file::Pieces;
 use crate::host::{Host, Instance};
 use crate::items::{Item, Needs};
 use crate::names::{self, Names};
+use crate::target::System;
 use crate::types::layout::Repr;
 
 pub use app::Roots;
@@ -93,6 +94,7 @@ impl<'c, 'p> Views<'c, 'p> {
         let mut names = cx.names.clone();
         for name in [
             "themes",
+            "theme_tokens",
             "constants",
             "files",
             "windows",
@@ -122,7 +124,14 @@ impl<'c, 'p> Views<'c, 'p> {
         let sheet = {
             let mut extra = app::tokens(program);
             extra.extend(codes::chosen_tokens(program, &reached));
-            Sheet::new(program, &styles, &extra)
+            let app = roots.app(program);
+            let used = app::used_themes(program, app);
+            // A device has one size of text, and its scene reads only one kind of row.
+            let sizes = match cx.options.target.system {
+                System::Device => 0,
+                _ => app::set_of(app) as usize,
+            };
+            Sheet::new(program, &styles, &extra, &used, sizes)
         };
         let mut style_names: IndexVec<StyleId, String> =
             (0..styles.list().len()).map(|_| String::new()).collect();

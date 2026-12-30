@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 67 // changes whenever something here changes
+#define MOS_INTERFACE 71 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -712,7 +712,10 @@ double mos_color_contrast(mos_color c, mos_color other);
 typedef struct mos_theme {
   const char *name;
   bool dark;
-  const mos_prop *tokens; // mos_app.token_count of them
+  // The token `t` is `tokens[t]`, and `tokens[t + sized]` from mos_app.first_sized on: themes share their rows, and what a size of text changes can
+  // have rows of its own. Null if the program never uses the theme.
+  uint16_t sized;
+  const mos_prop *tokens;
 } mos_theme;
 
 struct mos_frame;
@@ -742,6 +745,7 @@ typedef struct mos_app {
   uint16_t surface_token, settle_token;
   // The same for `color.text`, `font.body` and `color.focus`: the color, font and focus ring of everything in a window that says nothing else.
   uint16_t color_token, font_token, focus_token;
+  uint16_t first_sized; // see mos_theme. Always 0 for a device
   // What the library calls in services by itself, and then mos_settle, all in one turn. Null if the program doesn't use the service.
   void (*push)(struct mos_frame *window, mos_str path); // `router.push`: a link in this window leads to a place in the program. The path is lent
   void (*travelled)(void);                              // `time_zone.travelled`: this place has other clocks now, as in another time zone

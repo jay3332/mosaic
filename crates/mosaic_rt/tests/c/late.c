@@ -19,7 +19,7 @@ static mos_node node;
 static void say(const char *what) { fake_layout(), printf("%s: %g wide, %u pictures\n", what, (double)fake_width(node), fake_pictures()); }
 static void show(mos_image image) { mos_set_image(node, MOS_AT_SLOT(0, SLOT), image); }
 
-static const mos_theme themes[] = {{"Base", false, NULL}};
+static const mos_theme themes[] = {{"Base", false, 0, NULL}};
 static const mos_app app = {.interface = MOS_INTERFACE, .id = "late", .name = "late", .title = "late", .version = "1", .themes = themes, .theme_count = 1};
 
 int main(void) {

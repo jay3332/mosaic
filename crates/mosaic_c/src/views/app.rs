@@ -147,7 +147,7 @@ pub(super) fn tokens(program: &Program) -> Vec<(TokenId, bool)> {
 }
 
 /// The themes that the program can show.
-fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
+pub(super) fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
     struct Find<'p>(&'p Program, Vec<bool>);
     impl Visitor for Find<'_> {
         fn theme_id(&mut self, id: &ThemeId) {
@@ -186,7 +186,7 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
 }
 
 /// How many themes there are for one size of text and one contrast, or 0 if there are none for others.
-fn set_of(app: Option<&App>) -> u32 {
+pub(super) fn set_of(app: Option<&App>) -> u32 {
     let sizes = app.map_or(0, |app| app.size_themes);
     if sizes > 0 {
         return sizes;
@@ -225,7 +225,7 @@ impl<'c, 'p> Views<'c, 'p> {
         let app = self.roots.app(program);
         let has_tests = self.define_tests(out).is_some();
         let windows = self.define_windows(out);
-        self.define_themes(out, app);
+        self.define_themes(out);
         out.push(crate::file::FILES);
         let mut text = String::new();
         let main = (self.roots.windows(program).first()).map(|(comp, _)| &program.comps[*comp]);
@@ -278,6 +278,7 @@ impl<'c, 'p> Views<'c, 'p> {
             ("color_token", self.sheet.number_of(program, COLOR)),
             ("font_token", self.sheet.number_of(program, FONT)),
             ("focus_token", self.sheet.number_of(program, FOCUS)),
+            ("first_sized", self.sheet.rows.first_sized.to_string()),
             ("size_themes", set_of(app).to_string()),
             (
                 "contrast_themes",
@@ -501,36 +502,36 @@ impl<'c, 'p> Views<'c, 'p> {
         count
     }
 
-    fn define_themes(&self, out: &mut Pieces, app: Option<&App>) {
+    fn define_themes(&self, out: &mut Pieces) {
         let program = self.cx.program;
         let mut needs = Needs::default();
         let mut text = self.sheet.define_constants(self.cx, &mut needs);
-        let used = used_themes(program, app);
         let dark = (program.tokens.iter_enumerated())
             .find(|(_, token)| token.name.as_str() == "look.dark")
             .map(|(id, _)| id);
+        let rows = &self.sheet.rows;
+        if !rows.entries.is_empty() {
+            _ = writeln!(
+                text,
+                "static const mos_prop theme_tokens[] = {{{}}};",
+                super::style::wrapped(&rows.entries)
+            );
+        }
         let mut entries = Vec::new();
-        for (id, theme) in program.themes.iter_enumerated() {
-            let mut name = format!("{}_tokens", crate::names::plain(theme.name.as_str()));
-            // The same themes come again for each size of text and for more contrast.
-            let count = set_of(app) as usize;
-            if let Some(step @ 1..) = id.index().checked_div(count) {
-                _ = write!(name, "_{step}");
-            }
+        for (theme, place) in program.themes.iter().zip(&rows.places) {
             let is_dark = dark.is_some_and(|dark| {
                 matches!(
                     super::style::bare(&theme.values[dark]).kind,
                     ExprKind::Const(Const::Bool(true))
                 )
             });
-            let is_there = used[id.index()] && !self.sheet.tokens.is_empty();
-            if is_there {
-                text.push_str(&self.sheet.define_theme(program, &name, id));
-            }
+            let (sized, tokens) = match place {
+                Some((row, sized)) => (*sized, format!("theme_tokens + {row}")),
+                None => (0, "NULL".to_owned()),
+            };
             entries.push(format!(
-                "{{{}, {is_dark}, {}}}",
+                "{{{}, {is_dark}, {sized}, {tokens}}}",
                 quoted(theme.name.as_str()),
-                if is_there { name.as_str() } else { "NULL" }
             ));
         }
         out.need_all(self.cx, &needs);

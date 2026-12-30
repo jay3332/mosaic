@@ -29,7 +29,7 @@ static const void *const constants[] = {
   &s_run, &s_Run,
 };
 
-static const mos_theme themes[] = {{"Base", false, NULL}, {"BaseDark", true, NULL}};
+static const mos_theme themes[] = {{"Base", false, 0, NULL}, {"BaseDark", true, 0, NULL}};
 
 // Styles -----------------------------------------------------------------------------------------------------------------
 

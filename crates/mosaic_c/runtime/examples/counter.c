@@ -45,8 +45,8 @@ static const mos_prop BaseDark_tokens[] = {
   MOS_PROP_U32(0, 0x296CD8FF), MOS_PROP_U32(0, 0xFFFFFFFF), MOS_PROP_U32(0, 0x397BE9FF), MOS_PROP_U32(0, 0x0B0C0EFF), MOS_PROP_U32(0, 0x0F1216FF),
 };
 static const mos_theme themes[] = {
-  {"Base", false, Base_tokens},
-  {"BaseDark", true, BaseDark_tokens},
+  {"Base", false, 0, Base_tokens},
+  {"BaseDark", true, 0, BaseDark_tokens},
 };
 
 // Styles -----------------------------------------------------------------------------------------------------------------

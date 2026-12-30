@@ -135,8 +135,12 @@ impl Sheet {
         // SAFETY: the program has as many themes and tokens as it says, and they never change.
         let theme = unsafe { abi::slice(self.app.themes, usize::from(self.app.theme_count)) }
             .get(usize::from(theme))?;
-        let tokens = unsafe { abi::slice(theme.tokens, usize::from(self.app.token_count)) };
-        tokens.get(usize::from(token)).copied()
+        if token >= self.app.token_count || theme.tokens.is_null() {
+            return None;
+        }
+        let at = mosaic_abi::token_at(token, self.app.first_sized, theme.sized);
+        // SAFETY: a theme that is there has a value for each token of the program.
+        Some(unsafe { *theme.tokens.add(at) })
     }
 
     /// The motion of transitions that don't say their own.

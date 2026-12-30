@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use mosaic_abi::{Interaction, PropId, ValueKind};
-use mosaic_base::IndexVec;
+use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::{Cond, Constant, Style, StyleValue, Styles};
 use mosaic_ir::{Const, Conversion, Expr, ExprKind, Program, ThemeId, TokenId, Ty};
 
@@ -24,6 +24,79 @@ pub(crate) struct Sheet {
     pub token_names: IndexVec<TokenId, String>,
     /// How the scene looks at each token, for its value in a theme.
     kinds: HashMap<(TokenId, bool), ValueKind>,
+    pub rows: Rows,
+}
+
+/// The values of all tokens in all themes, as `mos_theme` says. Each row is there once.
+#[derive(Default)]
+pub(crate) struct Rows {
+    pub entries: Vec<String>,
+    /// For each theme that the program can show: where its row begins, and `mos_theme.sized`.
+    pub places: Vec<Option<(usize, usize)>>,
+    /// `mos_app.first_sized`. 0 if there is one kind of row.
+    pub first_sized: usize,
+}
+
+impl Rows {
+    /// `themes` has the values of each theme that the program can show. Its themes come again after `sizes` of them for each of
+    /// [`mosaic_abi::TEXT_SIZES`], and then all of these for more contrast. Without sizes, the second ones are those for more contrast.
+    ///
+    /// Colors are the same in all sizes, and sizes in all colors, so two kinds of rows are fewer values than one for each combination. Where they aren't,
+    /// there is one kind. The first result says which token gets each number.
+    fn new(themes: &[Option<Vec<String>>], sizes: usize) -> (Vec<usize>, Self) {
+        let count = themes.iter().flatten().next().map_or(0, Vec::len);
+        let all = sizes * mosaic_abi::TEXT_SIZES.len();
+        let changes = |token: &usize| {
+            themes.iter().enumerate().any(|(at, theme)| {
+                let usual = at.checked_div(all).map(|set| set * all + at % sizes);
+                match (theme, usual.and_then(|usual| themes[usual].as_ref())) {
+                    (Some(theme), Some(usual)) => theme[*token] != usual[*token],
+                    _ => false,
+                }
+            })
+        };
+        let (mut order, sized): (Vec<_>, Vec<_>) = (0..count).partition(|token| !changes(token));
+        let first_sized = order.len();
+        order.extend(sized);
+        let split = Self::shared(themes, &order, first_sized);
+        let usual: Vec<usize> = (0..count).collect();
+        let whole = Self::shared(themes, &usual, 0);
+        let fits = |(_, sized): &(usize, usize)| u16::try_from(*sized).is_ok();
+        if split.entries.len() < whole.entries.len() && split.places.iter().flatten().all(fits) {
+            (order, split)
+        } else {
+            (usual, whole)
+        }
+    }
+
+    fn shared(themes: &[Option<Vec<String>>], order: &[usize], first_sized: usize) -> Self {
+        let mut entries = Vec::new();
+        let mut add = |tokens: &[usize]| -> Vec<Option<usize>> {
+            let mut known = HashMap::default();
+            let mut place = |theme: &Vec<String>| {
+                let row: Vec<String> = tokens.iter().map(|token| theme[*token].clone()).collect();
+                *known.entry(row).or_insert_with_key(|row| {
+                    entries.extend_from_slice(row);
+                    entries.len() - row.len()
+                })
+            };
+            (themes.iter())
+                .map(|theme| theme.as_ref().map(&mut place))
+                .collect()
+        };
+        let (first, rest) = order.split_at(first_sized);
+        let (first, rest) = (add(first), add(rest));
+        let place = |(first, rest): (Option<usize>, Option<usize>)| match first_sized {
+            0 => Some((rest?, 0)),
+            // All rows of the second kind are behind those of the first.
+            _ => Some((first?, rest? - first? - first_sized)),
+        };
+        Self {
+            entries,
+            places: first.into_iter().zip(rest).map(place).collect(),
+            first_sized,
+        }
+    }
 }
 
 /// A value that isn't wrapped into types any more.
@@ -108,14 +181,21 @@ fn float_of(e: &Expr) -> f64 {
 }
 
 impl Sheet {
-    /// Looks at all styles and what they need of the themes.
-    pub fn new(program: &Program, styles: &Styles, extra: &[(TokenId, bool)]) -> Self {
+    /// Looks at all styles and what they need of the themes. `used` are the themes that the program can show, and `sizes` is how many it has for one size of text, or 0.
+    pub fn new(
+        program: &Program,
+        styles: &Styles,
+        extra: &[(TokenId, bool)],
+        used: &[bool],
+        sizes: usize,
+    ) -> Self {
         let mut sheet = Self {
             constants: Vec::new(),
             numbers: HashMap::default(),
             tokens: Vec::new(),
             token_names: IndexVec::new(),
             kinds: HashMap::default(),
+            rows: Rows::default(),
         };
         let mut taken = names::Names::default();
         for token in &program.tokens {
@@ -148,6 +228,13 @@ impl Sheet {
                 }
             }
         }
+        let is_there = |id: &ThemeId| used[id.index()] && !sheet.tokens.is_empty();
+        let themes: Vec<_> = (program.themes.indices())
+            .map(|id| is_there(&id).then(|| sheet.values(program, id)))
+            .collect();
+        let (order, rows) = Rows::new(&themes, sizes);
+        sheet.tokens = order.iter().map(|at| sheet.tokens[*at]).collect();
+        sheet.rows = rows;
         sheet
     }
 
@@ -300,9 +387,9 @@ impl Sheet {
         format!("enum {{{}}};\n", wrapped(&all))
     }
 
-    /// `static const mos_prop Base_tokens[] = {…};`
-    pub fn define_theme(&self, program: &Program, name: &str, theme: ThemeId) -> String {
-        let values: Vec<String> = (self.tokens.iter())
+    /// The values of a theme, in the order of the tokens.
+    fn values(&self, program: &Program, theme: ThemeId) -> Vec<String> {
+        (self.tokens.iter())
             .map(|token| {
                 let value = &program.themes[theme].values[token.0];
                 match value.kind {
@@ -311,11 +398,7 @@ impl Sheet {
                     _ => self.value("0", self.kinds[token], value),
                 }
             })
-            .collect();
-        format!(
-            "static const mos_prop {name}[] = {{{}}};\n",
-            wrapped(&values)
-        )
+            .collect()
     }
 
     /// The constants, and `constants[]`.
@@ -485,4 +568,84 @@ fn cond(of: &Cond, out: &mut Vec<String>) {
 
 fn is_name(which: Interaction) -> String {
     format!("MOS_IS_{}", super::nodes::constant(which))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZES: usize = mosaic_abi::TEXT_SIZES.len();
+
+    /// Looks as the runtime does.
+    fn read(rows: &Rows, theme: usize, token: usize) -> Option<&str> {
+        let (row, sized) = rows.places[theme]?;
+        let [token, first_sized, sized] =
+            [token, rows.first_sized, sized].map(|n| u16::try_from(n).expect("it is small"));
+        Some(&rows.entries[row + mosaic_abi::token_at(token, first_sized, sized)])
+    }
+
+    /// Compares each token of each theme with the full table, and gives how many values are in the rows.
+    fn right(themes: &[Option<Vec<String>>], sizes: usize) -> usize {
+        let (order, rows) = Rows::new(themes, sizes);
+        for (at, theme) in themes.iter().enumerate() {
+            let Some(theme) = theme else {
+                assert_eq!(rows.places[at], None);
+                continue;
+            };
+            assert_eq!(order.len(), theme.len());
+            for (number, token) in order.iter().enumerate() {
+                let seen = read(&rows, at, number);
+                assert_eq!(seen, Some(&*theme[*token]), "theme {at}, token {token}");
+            }
+        }
+        let full: usize = themes.iter().flatten().map(Vec::len).sum();
+        assert!(rows.entries.len() <= full);
+        rows.entries.len()
+    }
+
+    /// Three themes, of which the program never shows the second one, in all sizes and both contrasts.
+    fn themes(
+        sizes: usize,
+        of: impl Fn(usize, usize, usize) -> Vec<String>,
+    ) -> Vec<Option<Vec<String>>> {
+        let mut all = Vec::new();
+        for contrast in 0..2 {
+            for size in 0..sizes {
+                all.extend((0..3).map(|theme| (theme != 1).then(|| of(theme, size, contrast))));
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn every_token_of_every_theme_is_found() {
+        // The font is between the colors, and each theme has another one.
+        let usual = |theme: usize, size: usize, contrast: usize| {
+            vec![
+                format!("surface {theme}"),
+                format!("font {theme} {size}"),
+                format!("text {theme} {contrast}"),
+                "gap".to_owned(),
+            ]
+        };
+        // Three values for each theme and contrast, and one for each theme and size.
+        assert_eq!(right(&themes(SIZES, usual), 3), 4 * 3 + 2 * SIZES);
+        // Without sizes of text, what more contrast changes has rows of its own.
+        assert_eq!(right(&themes(1, usual), 3), 2 * 3 + 4);
+        // Nothing but the themes themselves.
+        let small = &themes(1, usual)[..3];
+        assert_eq!(right(small, 0), 2 * 4);
+        assert_eq!(right(&[None, None], 0), 0);
+    }
+
+    #[test]
+    fn what_cant_be_divided_is_not_larger_than_before() {
+        let each = |theme: usize, size: usize, contrast: usize| {
+            let of = |name: &str| format!("{name} {theme} {size} {contrast}");
+            vec![of("a"), of("b")]
+        };
+        let all = themes(SIZES, each);
+        assert_eq!(right(&all, 3), 2 * 2 * SIZES * 2);
+        assert_eq!(Rows::new(&all, 3).1.first_sized, 0);
+    }
 }

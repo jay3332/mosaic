@@ -38,7 +38,7 @@ static mos_frame *App_open(mos_node parent) {
 }
 
 static const char *const files[] = {"stops.mos"};
-static const mos_theme themes[] = {{"Base", false, NULL}, {"BaseDark", true, NULL}};
+static const mos_theme themes[] = {{"Base", false, 0, NULL}, {"BaseDark", true, 0, NULL}};
 static const mos_window windows[] = {{.name = "App", .open = App_open}};
 static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "stops", .name = "stops", .title = "stops", .version = "0.1.0",

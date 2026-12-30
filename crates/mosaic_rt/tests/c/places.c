@@ -32,7 +32,7 @@ static void push(mos_frame *window, mos_str path) {
   printf("place: %.*s%s\n", (int)path->bytes, path->text, window ? "" : ", nowhere");
 }
 
-static const mos_theme themes[] = {{"Base", false, NULL}, {"BaseDark", true, NULL}};
+static const mos_theme themes[] = {{"Base", false, 0, NULL}, {"BaseDark", true, 0, NULL}};
 static const char *const schemes[] = {"places", NULL};
 static const mos_window windows[] = {{.name = "App", .open = App_open}};
 static const mos_app app = {

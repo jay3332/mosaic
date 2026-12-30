@@ -483,7 +483,7 @@ static mos_frame *App_open(mos_node parent) {
   return &self->inst.frame;
 }
 
-static const mos_theme themes[] = {{"Base", false, NULL}, {"BaseDark", true, NULL}};
+static const mos_theme themes[] = {{"Base", false, 0, NULL}, {"BaseDark", true, 0, NULL}};
 static const mos_window windows[] = {{.name = "App", .open = App_open}};
 static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "services", .name = "services", .title = "services", .version = "1.2.3",

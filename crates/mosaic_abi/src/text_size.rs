@@ -65,6 +65,13 @@ pub fn follows_text(token: &str) -> bool {
     token.starts_with("font.") || token.starts_with("control.")
 }
 
+/// Where the value of a token is in the row of a theme of a native program: the tokens from `first_sized` on are `sized` further on, because what the
+/// size of text changes can have rows of its own.
+pub const fn token_at(token: u16, first_sized: u16, sized: u16) -> usize {
+    let more = if token < first_sized { 0 } else { sized };
+    token as usize + more as usize
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
