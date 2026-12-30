@@ -287,7 +287,7 @@ component MarkedText {
 
   Row {
     for (is_marked, part) in runs(text, places) {
-      Text(kept(part), underline: is_marked, width: cell_width() * cells(part), overflow: .clip)
+      Text(kept(part), underline: is_marked, min_width: cell_width() * cells(part), overflow: .clip)
     }
   }
 }
@@ -322,7 +322,7 @@ component PagesView {
           "•",
           label: "Page ${page + 1}",
           width: cell_width(),
-          color: if page == stash.page { glow.bright_gray } else { glow.dark_gray },
+          color: if page == stash.page { glow.normal } else { glow.dark_gray },
           focusable: false,
           cursor: .pointer,
           on click => go_to(page),

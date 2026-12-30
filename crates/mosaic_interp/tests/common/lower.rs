@@ -846,7 +846,15 @@ impl Lower {
             None => {
                 let event = mosaic_abi::EventId::from_name(name.as_str())
                     .unwrap_or_else(|| panic!("no event {name}"));
-                (HandlerEvent::Scene(event), self.event_params(name.as_str()))
+                let params = match event {
+                    // It takes what it says.
+                    mosaic_abi::EventId::Drop => {
+                        let types = handler.params.iter().map(|param| param.ty.as_ref());
+                        types.map(|ty| self.ty(ty.expect("a type"))).collect()
+                    }
+                    _ => self.event_params(name.as_str()),
+                };
+                (HandlerEvent::Scene(event), params)
             }
         };
         let id = self.b.declare(&format!("on {name}"), &[], T::VOID);

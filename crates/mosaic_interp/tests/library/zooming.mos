@@ -143,8 +143,8 @@ test "a canvas that takes the wheel alone" {
   let view = render Board(wheel_zooms: true)
   let board = view.by_id("board")
   board.scroll(Point(0px, -400px))
-  expect view.by_id("says").text == "1 272% -172 -172 0px"
+  expect view.by_id("says").text == "1 300% -200 -200 0px"
   // What goes to the side does not enlarge.
   board.scroll(Point(40px, 10px))
-  expect view.by_id("says").text == "1 272% -172 -172 10px"
+  expect view.by_id("says").text == "1 300% -200 -200 10px"
 }

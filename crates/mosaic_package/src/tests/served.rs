@@ -105,6 +105,8 @@ impl Folder {
 
 /// What a server answers.
 type Answers = BTreeMap<String, Vec<u8>>;
+/// What a server was asked for, in this order.
+type Asked = Arc<Mutex<Vec<String>>>;
 
 fn fine(body: &[u8]) -> Vec<u8> {
     let head = format!(
@@ -115,11 +117,11 @@ fn fine(body: &[u8]) -> Vec<u8> {
 }
 
 /// A server that gives out what stands in a table, as long as the test runs. Gives its address, the table, and what it was asked for.
-fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Arc<Mutex<Vec<String>>>) {
+fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Asked) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let (answers, asked) = (Arc::new(Mutex::new(answers)), Arc::default());
-    let shared: (_, Arc<Mutex<Vec<String>>>) = (Arc::clone(&answers), Arc::clone(&asked));
+    let shared: (_, Asked) = (Arc::clone(&answers), Arc::clone(&asked));
     let answer = move |mut stream: TcpStream| {
         let (mut head, mut part) = (Vec::<u8>::new(), [0; 1024]);
         while !head.ends_with(b"\r\n\r\n") {
@@ -140,9 +142,7 @@ fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Arc<Mutex<Vec<String
     (address, answers, asked)
 }
 
-fn serve_files(
-    files: &BTreeMap<String, Vec<u8>>,
-) -> (String, Arc<Mutex<Answers>>, Arc<Mutex<Vec<String>>>) {
+fn serve_files(files: &BTreeMap<String, Vec<u8>>) -> (String, Arc<Mutex<Answers>>, Asked) {
     let answers = files
         .iter()
         .map(|(path, bytes)| (path.clone(), fine(bytes)));

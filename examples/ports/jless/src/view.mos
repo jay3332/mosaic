@@ -35,6 +35,8 @@ export component JsonView {
   state page: Page? = none
   /// What the wheel has moved without coming to the next line.
   state turned = 0px
+  /// The keys go to the lines, and not to the prompt or a button.
+  state has_keys = false
 
   /// True when the key was for the program.
   func pressed(k: Key) -> bool {
@@ -123,7 +125,10 @@ export component JsonView {
           clip: true,
           focusable: true,
           autofocus: true,
+          // The line that the keys work on shows it.
           focus_ring: .clear,
+          on focus => has_keys = true,
+          on blur => has_keys = false,
           on key(k) => pressed(k),
           on pointer_down(p) {
             if p.button != .primary { return }
@@ -136,7 +141,9 @@ export component JsonView {
           // Without this height, the lines would push the last two ones out of a window that gets lower. `min_height: 0px` around
           // them doesn't help.
           Column(height: 0px, width: .fill) {
-            for (i, line) in session.lines().enumerated() key line.row ?? -i { LineView(line: line) }
+            for (i, line) in session.lines().enumerated() key line.row ?? -i {
+              LineView(line: line, has_keys: has_keys)
+            }
           }
         }
       }
@@ -179,6 +186,7 @@ func kept(text: string) -> string = text.replace(" ", with: "\u{A0}")
 /// One line. It is looked at again only when something in it changes.
 component LineView {
   property line: ShownLine
+  property has_keys: bool
 
   Row(
     height: cell_height(),
@@ -188,20 +196,22 @@ component LineView {
     selected: line.is_focused,
     expanded: line.is_open,
     hidden: line.row == none,
-    background: if line.is_focused { color.accent_soft } else { .clear },
+    background: if !line.is_focused { .clear } else if has_keys { color.accent_soft } else { color.fill },
     when hovered && !line.is_focused && line.row != none { set background = color.hover },
   ) {
     if line.row == none {
       Text("~", color: color.text_muted)
     } else {
-      for piece in line.printed.margin.pieces.concat(line.printed.content.pieces) {
-        Text(
-          kept(piece.text),
-          hidden: true,
-          color: text_color(piece.look),
-          background: background(piece.look),
-          font: weight(piece.look),
-        )
+      // A line has as many letters as there is room for. Only with more space between them than usual it ends earlier.
+      Text(hidden: true, overflow: .ellipsis) {
+        for piece in line.printed.margin.pieces.concat(line.printed.content.pieces) {
+          Span(
+            kept(piece.text),
+            color: text_color(piece.look),
+            background: background(piece.look),
+            font: weight(piece.look),
+          )
+        }
       }
       if line.printed.is_cut {
         Spacer()
