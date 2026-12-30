@@ -861,6 +861,7 @@ pub(crate) unsafe extern "C" fn mos_test_paste(
 
 /// `found.scroll(…)`
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) extern "C" fn mos_found_scroll(
     of: u32,
     x: f64,
