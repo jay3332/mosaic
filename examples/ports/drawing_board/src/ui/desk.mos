@@ -83,6 +83,8 @@ export service desk {
   state is_typing: bool = false
 
   computed board = editor.board
+  /// Nothing is drawn yet, and nobody has begun to.
+  computed is_welcoming: bool = board.all.is_empty && editor.tool == .selection && editor.writing == none
   computed camera = editor.camera
   computed selected = editor.selected
   /// There is a drawing, but nothing of it can be seen.

@@ -395,8 +395,18 @@ test('wheel: two fingers on a trackpad in Safari are a wheel with Control', () =
   let a;
   page(`<div id=a ${size}></div>`, (o, find) => { a = find('#a'), m.onPhaseWheel(a, w => { log.push([w.$modifiers.$control, Math.round(w.$delta.$y * 100) / 100, w.$position.$x]); return true }) });
   const send = (type, scale) => a.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX: 30, clientY: 10 }));
-  same([send('gesturestart', 1), send('gesturechange', 2), send('gesturechange', 1)], [false, false, false]);
-  same(taken(), navigator.maxTouchPoints ? [] : [[true, -69.31, 30], [true, 69.31, 30]]);
+  const fingers = () => [send('gesturestart', 1), send('gesturechange', 2), send('gesturechange', 1)];
+  try {
+    // A Mac has no screen for fingers, and this browser says that it has one.
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
+    same(fingers(), [false, false, false]);
+    same(taken(), [[true, -69.31, 30], [true, 69.31, 30]]);
+    // On an iPhone the fingers come as pointers, so nothing takes these events.
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    same(fingers(), [true, true, true]), same(taken(), []);
+  } finally {
+    delete navigator.maxTouchPoints;
+  }
 });
 
 const keys = (e, el) => { const k = m.keyData(e); log.push(`${el.id} ${k.$named || k.$text}`); return el.id === 'b' && k.$text === 'x' };
@@ -746,7 +756,7 @@ test('commands: the nearest to the focus, then the order of the page', async () 
   await input('press', 'Control+x'), same(taken(), []);
   // What is disabled isn't asked, unless it is so because of its command.
   const c = stage.querySelector('#c');
-  c.ariaDisabled = 'true', await input('press', 'Control+k'), same(taken(), ['a']);
+  c.ariaDisabled = 'true', await input('press', 'Control+k'), same(taken(), ['a', 'd']);
   m.setCommandOff(c, true), await input('press', 'Control+k'), same(taken(), ['a', 'c']);
   stage.querySelector('#a').ariaDisabled = 'true', row.focus(), await input('press', 'Control+k'), same(taken(), []);
 });

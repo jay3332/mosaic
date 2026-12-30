@@ -5,27 +5,26 @@ import line_view.{LineView, kept}
 import look.{Palette, bar_height, bar_pad, cell_height, cell_width}
 import pager.{Pager}
 
+func wants_dark(pager: Pager) -> bool = match pager.options.tones {
+  case auto => look.dark
+  case .dark => true
+  case light => false
+}
+
+/// What is behind a document. It is another one than around it where the style isn't that of the system.
+export func ground_of(pager: Pager) -> Color =
+  if wants_dark(pager) == look.dark { color.surface } else if look.dark { #ffffff } else { #161616 }
+
 export component PagerView {
   property pager: Pager
   event press(key: string)
   event follow(path: string)
 
-  computed is_dark = match pager.options.tones {
-    case auto => look.dark
-    case .dark => true
-    case light => false
-  }
-  computed palette = Palette(is_dark: is_dark)
+  computed is_dark = wants_dark(pager)
+  computed palette = Palette(is_dark: is_dark, ground: color.glow.ground.map(_ => ground_of(pager)))
 
   Column(width: .fill, height: .fill) {
-    Column(
-      role: .article,
-      label: pager.document.name,
-      width: .fill,
-      fill: true,
-      clip: true,
-      background: if is_dark == look.dark { .clear } else { palette.paper },
-    ) {
+    Column(role: .article, label: pager.document.name, width: .fill, fill: true, clip: true) {
       // Without this height, the lines would push the status line out of a window that gets lower.
       Column(height: 0px, width: .fill) {
         for (number, line) in pager.shown key number {

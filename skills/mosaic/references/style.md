@@ -63,7 +63,7 @@ component Filter {
 - A look used twice is a template. A structure used twice is a component. Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
 - Under the pointer, something neutral gets `color.hover` over its own ground, and something filled gets `…_strong`. Pressed is `color.press`.
 - `color.fill` is the ground of marks, tracks and wells. It shows on every surface, and `surface_sunken` doesn't. The chosen one of a few things in such a well has `color.chosen` and `color.on_chosen`.
-- What touches the edge of a `Scroll` or a card draws its ring inside: `when focus_visible { set focus_ring = color.focus_edge; set shadow = shadow.focus }`.
+- What touches the edge of a `Scroll` or a card draws its ring inside: `when focus_visible { set focus_ring = color.focus_edge; set shadow = shadow.focus }`. For a board or a grid that fills the window and takes the keys, that is `Box(use FocusInside, …)`.
 - `raw` in front of a color or spacing literal says "on purpose". Look for a token first.
 
 ## Motion
