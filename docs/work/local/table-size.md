@@ -1,7 +1,7 @@
 # What a table costs a page
 
-Status: ready
-Updated: 2026-12-30 07:23 UTC
+Status: working
+Updated: 2026-12-30 08:28 UTC
 Paths: `std/ui/lists.mos`, `std/core/collections.mos`, `crates/mosaic_ir/src/opt*`, `crates/mosaic_js/src/code/in_step.rs`, `crates/mosaic_js/src/first/`, `crates/mosaic_js/runtime/src/scroll.js`, `crates/mosaic_tools/src/build/spare.rs`, `crates/mosaic_tools/src/audit/sideways.rs`, `crates/mosaic_interp/src/runtime.rs`, `docs/design/cores.md` (section 12)
 
 A page pays only for what its tables use. **Nothing here was compiled.** The sizes marked "by hand" come from an older command with this `lists.mos`, in which the constants that the compiler should find were written by hand. They show what is possible, not what was built.
@@ -69,6 +69,13 @@ So a table that sorts and shows 10,000 rows starts at about 98.6 kB there, befor
 - The site with its new names: its 13 tests pass, and `mosaic audit` finds nothing with a command that doesn't have the new check yet.
 - `mosaic fmt` on `lists.mos`, `rustfmt`, and the checks for names and interface numbers.
 
+- Try 52702118941 (fa612098e) ran these tests for the first time. Four in `mosaic_ir/tests/opt.rs` were programs that aren't valid, and are repaired as on `local/gate`. The one in `mosaic_cli/tests/program/build.rs` had found a mistake: "What could be left out" was only there for a `Table` with `lazy: true` written out, and not where nothing is said, which is the usual case. The repair hasn't run yet.
+- Try 52706268107 (66f6d1965) ran the rest. Four tests were red, and nothing of what follows has run yet:
+  - `everything_in_the_library_is_there` read only `std/core`. It reads `std/ui` too now, so `about_model` needs no exception any more.
+  - `a_table_with_too_many_rows_is_told` stood in a file without the library. It is in `tests/library.rs` now, compiled with `advice: true`, as `mosaic run` and `mosaic test` do.
+  - `what_scrolls_sideways_has_a_name` was right, and `mosaic audit` was wrong: **it never found such a stop.** It took `focusable`, which is `false` for a view that says nothing, for the word of the program that this is no stop. It asks the scene now, as Tab does (`Scene::is_no_stop`).
+  - `everything_in_the_library_fits` isn't about the new table. See *For others*.
+
 Untested, because it needs a run:
 
 - all of the Rust and JavaScript, with new tests in `mosaic_ir/tests/opt.rs`, `mosaic_js/tests/left_out.rs`, `mosaic_js/runtime/tests/layer.page.js`, `mosaic_interp/tests/sessions.rs` and `mosaic_cli/tests/program/build.rs`;
@@ -82,6 +89,8 @@ None.
 
 ## For others
 
+- **The prover and `ANSWERED`.** At a9bbbee71 it answered 225 of 390 components, 57.7 %, which is less than the 60 % that the test asks for. The test didn't get that far there, because it stopped at `LargeRow` before. At 66f6d1965 it was 227 of 395. All names that were unknown before still are, with the same reasons, and `Table<int>`, `RowList<int>` and `TableLine<int>` are new names: a new test in `lists.mos` was the first with a table of numbers. It has `Bill`s now like the others, which makes it 226 of 391, 57.8 %. For 60 % nine more are needed. The largest group is `RowList<…>`, 12 times "it takes too long to decide".
+- `mosaic audit` can find a `Carousel` whose slides take no focus: its strip is a stop on pages and has no name, only the region around it has. A `label: label` on the `Scroll` would do, but then a screen reader says the name twice. Not changed.
 - `List.any` is a loop now. `crates/mosaic_c/tests/golden/values.c` and `crates/mosaic_check/tests/cases/optional.txt` may have to be written again.
 - This branch has `local/six-together` in it, up to cc7a81726.
 - Still possible: `uncover` needs only the vertical half of `offsetFor`, and `ManyRows` costs about 3.4 kB compressed where rows can have the keyboard.

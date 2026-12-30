@@ -137,7 +137,6 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/full.mos",
     "crates/mosaic_interp/tests/library/full_each.mos",
     "crates/mosaic_interp/tests/library/awake.mos",
-    "crates/mosaic_interp/tests/library/large_text.mos",
     "crates/mosaic_interp/tests/library/felt.mos",
     "crates/mosaic_interp/tests/library/spoken.mos",
     "crates/mosaic_interp/tests/library/later.mos",
@@ -172,6 +171,7 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/waits_for_views.mos",
     "crates/mosaic_interp/tests/library/gamepad.mos",
     "crates/mosaic_interp/tests/library/table_keys.mos",
+    "crates/mosaic_interp/tests/library/large_text.mos",
     // The browser reads the pictures.
     "crates/mosaic_interp/tests/library/pictures.mos",
     "crates/mosaic_interp/tests/library/pasting.mos",

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mosaic_base::json::Json;
-use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, SourceFile, Span, obj};
+use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, obj};
 use mosaic_check::add_import;
 use mosaic_ir::ViewKind;
 use mosaic_syntax::ast::{Block, Call, Expr, ExprKind, ItemKind, MemberKind, Stmt, StmtKind};
@@ -172,7 +172,7 @@ impl Actions<'_> {
                 return None;
             }
             let file = self.question.project.sources().file(span.file);
-            let edit = text_edit(file, removed(file, edit), &edit.text);
+            let edit = text_edit(file, edit.place(file), &edit.text);
             match files.iter_mut().find(|(file, _)| *file == span.file) {
                 Some((_, edits)) => edits.push(edit),
                 None => files.push((span.file, vec![edit])),
@@ -210,7 +210,7 @@ impl Actions<'_> {
             let file = self.question.source();
             let edits = all
                 .iter()
-                .map(|edit| text_edit(file, removed(file, edit), &edit.text));
+                .map(|edit| text_edit(file, edit.place(file), &edit.text));
             let edit = self.here(edits.collect());
             self.add(
                 "Fix everything that is safe to fix",
@@ -538,20 +538,6 @@ impl Lines {
             }
         }
         out
-    }
-}
-
-/// The place of an edit. If it takes out what is on some lines with the line break, the spaces before that go too, because they
-/// would come before the next line.
-fn removed(file: &SourceFile, edit: &Edit) -> Span {
-    let span = edit.span;
-    let before = &file.text[..span.start as usize];
-    let start = before.trim_end_matches([' ', '\t']).len();
-    let is_line = file.text[..span.end as usize].ends_with('\n') && !span.is_empty();
-    let is_whole = is_line && !before[..start].ends_with(|c| c != '\n');
-    match edit.text.is_empty() && is_whole {
-        true => Span::new(span.file, start as u32, span.end),
-        false => span,
     }
 }
 

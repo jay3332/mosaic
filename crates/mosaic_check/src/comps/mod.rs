@@ -18,7 +18,7 @@ pub(crate) mod specs;
 use std::sync::Arc;
 
 use gesture::Phase;
-use mosaic_abi::{Interaction, NodeKind};
+use mosaic_abi::{EventId, Interaction, NodeKind};
 use mosaic_base::{BitSet, Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, Component, Expr, ExprKind, FuncId,
@@ -69,6 +69,17 @@ pub(crate) enum ViewTarget {
     Gesture(CompId),
     /// Nothing: this only declares what every view takes.
     Every,
+}
+
+impl ViewTarget {
+    /// The event of the scene that a node calls `name`, for those that only its kind has. To the scene, `change` is something that a person can
+    /// always do to a field, whatever else happens, and the one of a `Scroll` is another.
+    pub fn own_event(self, name: &str) -> Option<EventId> {
+        match name {
+            "change" if self == Self::Node(NodeKind::Scroll) => Some(EventId::Scroll),
+            name => EventId::from_name(name),
+        }
+    }
 }
 
 impl ViewSig {

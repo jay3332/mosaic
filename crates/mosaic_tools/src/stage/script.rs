@@ -13,7 +13,7 @@ use mosaic_interp::Look;
 use mosaic_interp::tools::{Given, Setup};
 use mosaic_ir::expr::Const;
 use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::opt::{OptOptions, Sizes, opt};
 use mosaic_ir::view::CellKind;
 use mosaic_ir::{App, ExprKind, Program, ThemeId};
 use mosaic_scene::Size;
@@ -497,6 +497,7 @@ fn take(
     }
     let options = OptOptions {
         keep_unused: true,
+        sizes: Sizes::Running,
         ..OptOptions::default()
     };
     Ok((opt(program, &options), component))
