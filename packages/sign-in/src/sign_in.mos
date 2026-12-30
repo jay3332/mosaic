@@ -1,0 +1,349 @@
+//! Signing in with any service that speaks OAuth 2: with the browser of the system, an authorization code and PKCE, and nothing else.
+//!
+//! ```mosaic
+//! import sign_in.{OAuth, Provider, account}
+//!
+//! const books = Provider(
+//!   authorize: "https://books.example/authorize",
+//!   token: "https://books.example/token",
+//!   client: "shelf",
+//!   back: "com.example.shelf:/signed-in",
+//! )
+//!
+//! app Shelf {
+//!   id = "com.example.shelf"
+//!   schemes = ["com.example.shelf"]
+//!   provide account = OAuth(books)
+//!   window Main(title: "Shelf") { Shelves() }
+//! }
+//! ```
+
+import protocol.{Tokens, code_in, path_of, question, request, tokens_in, unguessable}
+import std.secrets.{SecretError, secrets}
+import std.tasks.{first, until}
+
+/// A service with which people can sign in. All of this comes from the service, when you tell it about your program. Tell it that the program is a
+/// "public" or "native" one: it has no secret, because everybody who has the program could read it there.
+export struct Provider {
+  /// The address of the page on which people sign in, often called the authorization endpoint.
+  authorize: string
+  /// The address that gives tokens, often called the token endpoint.
+  token: string
+  /// What the service calls your program, often `client_id`. It is no secret.
+  client: string
+  /// The address of your program to which the browser goes with the answer, such as `com.example.shelf:/signed-in`. What is in front of the `:` has to
+  /// be one of the `schemes` of the `app`, and needs a dot, because it is a domain of yours turned around. The service has to know the address, too.
+  back: string
+  /// What the program wants to do, in the words of the service: `["books.read"]`. Ask for as little as you can.
+  scopes: List<string> = []
+  /// How the service calls itself, letter for letter, such as `https://books.example`. Give it if the service says that it sends `iss` with its answers.
+  /// Then an answer without it, or with another one, is refused. If you have two services that don't send it, give each a `back` of its own.
+  issuer: string? = none
+  /// The address that ends tokens, often called the revocation endpoint. Without one, signing out only forgets them here.
+  revoke: string? = none
+  /// What else the service wants to know when somebody signs in, such as `[("audience", "https://api.books.example")]`.
+  more: List<(string, string)> = []
+
+  /// What is wrong with it, for whoever writes the program.
+  computed mistake: string? = if client == "" {
+    "`client` is empty"
+  } else if !is_safe(authorize) || !is_safe(token) || !is_safe(revoke ?? token) {
+    "`authorize`, `token` and `revoke` have to begin with https://, and can't have a #"
+  } else if !is_own(back) {
+    "`back` has to be an address of the program such as com.example.shelf:/signed-in, with a dot in front of the colon"
+  } else if let (name, _) = more.find(pair => own_names.contains(pair.0)) {
+    "`more` can't have `$name`"
+  } else {
+    none
+  }
+}
+
+/// What [Provider.more] can't replace.
+const own_names = [
+  "response_type",
+  "response_mode",
+  "client_id",
+  "client_secret",
+  "redirect_uri",
+  "scope",
+  "state",
+  "code_challenge",
+  "code_challenge_method",
+]
+
+/// `https`, or a server on this computer, while somebody develops it.
+func is_safe(address: string) -> bool {
+  let url = Url.parse(address) else { return false }
+  let is_here = ["127.0.0.1", "[::1]", "localhost"].contains(url.host)
+  return (url.scheme == "https" || url.scheme == "http" && is_here) && !address.contains("#")
+}
+
+/// A scheme that belongs to a domain, or one that a browser gives to a page that was installed.
+func is_own(address: string) -> bool {
+  let scheme = Url.parse(address)?.scheme ?? ""
+  return scheme.contains(".") || scheme.starts_with("web+")
+}
+
+/// Why somebody can't sign in, or gets no token.
+export enum SignInError {
+  /// The person has said no, or the service for them.
+  case refused
+  /// Nobody is signed in, or not any more: the service doesn't renew the tokens. Show how to sign in.
+  case signed_out
+  /// `sign_in` was called again, or `sign_out`, so this attempt has ended. There is nothing to show.
+  case replaced
+  /// The answer isn't from the service that was asked.
+  case wrong_sender
+  /// The service has said no to the program: `code` is a word such as `invalid_scope`, and `description` is what it says to those who write programs.
+  case service(code: string, description: string)
+  /// The service can't be reached, or answers with something that isn't an answer.
+  case http(HttpError)
+  /// The tokens can't be removed from this device.
+  case device(SecretError)
+  /// Something is wrong with the [Provider].
+  case setup(message: string)
+
+  /// For people.
+  computed message: Words = match self {
+    case refused => "Signing in was refused"
+    case signed_out => "Please sign in again"
+    case replaced => "Signing in was started once more"
+    case wrong_sender => "The answer came from somebody else, so nobody was signed in"
+    case service(code, _) => "The service doesn't allow this ($code)"
+    case http(why) => why.message
+    case device(why) => why.message
+    case setup(m) => m
+  }
+}
+
+/// Whether somebody is signed in.
+export enum Status {
+  /// Nobody knows yet: the system is being asked for what it has kept. It takes a moment at the start, so show nothing.
+  case starting
+  case signed_out
+  case signed_in
+}
+
+/// Who is signed in. [OAuth] is the real one, and [TestAccount] the one for tests.
+///
+/// ```mosaic
+/// component Shelves {
+///   consume account
+///   state problem: SignInError? = none
+///   async func sign_in() {
+///     problem = none
+///     if let .error(why) = await account.sign_in(), why != .replaced { problem = why }
+///   }
+///   match account.status {
+///     case starting {}
+///     case signed_out {
+///       Button(use Primary, on click => sign_in()) { "Sign in" }
+///       if let why = problem { Text(why.message, color: color.text_danger) }
+///     }
+///     case signed_in => Books()
+///   }
+/// }
+/// ```
+export service account {
+  state status: Status = .starting
+  /// Why nobody will be signed in any more at the next start. On pages it is always `.unsupported`: there, tokens are only in memory, because every script
+  /// of a page can read what the page keeps.
+  state problem: SecretError? = none
+  /// Opens the page of the service in the browser, and waits for the answer. It has no end when the person closes that page, so leave the button there:
+  /// calling it again begins anew, and the first call gives `.replaced`. Call it at once in the click, or browsers don't open the page.
+  ///
+  /// It goes on when the component that calls is gone.
+  async func sign_in() -> Result<void, SignInError>
+  /// The token for a request: `headers: ["Authorization": "Bearer $token"]`. It is renewed first if its time is nearly over. If several ask at once, it is
+  /// renewed once, and all get the same.
+  ///
+  /// If a server answers with 401 all the same, ask for another one with `token(instead_of: token)`, and send the request once more.
+  async func token(instead_of: string? = none) -> Result<string, SignInError>
+  /// Forgets the tokens, and tells the service that nobody may use them any more. With an error, they are forgotten here, too, except with `.device`.
+  ///
+  /// The person stays signed in with the service in the browser.
+  async func sign_out() -> Result<void, SignInError>
+}
+
+/// How long a token has to be good for, at least.
+const margin = 30s
+
+/// An [account] with a service that speaks OAuth 2.
+export service OAuth for account {
+  property provider: Provider
+  consume arrivals, clock, http, random, secrets, window
+  state status: Status = .starting
+  state problem: SecretError? = none
+  private state tokens: Tokens? = none
+  private state attempts = 0
+  private state is_renewing = false
+  /// Why the last renewal has failed.
+  private state not_renewed: SignInError? = none
+
+  mount {
+    let kept = await secrets.get(name_of(provider))
+    // Somebody was faster.
+    if status != .starting { return }
+    match kept {
+      case ok(text) => tokens = json.decode<Tokens>(text ?? "").value
+      case error(why) => problem = why
+    }
+    status = if tokens == none { .signed_out } else { .signed_in }
+  }
+
+  // These three belong to the service and not to who calls: a view that shows a button is gone as soon as the status changes, and what was begun has to
+  // be kept all the same.
+  async func sign_in() -> Result<void, SignInError> {
+    let work = spawn attempt()
+    return await work
+  }
+  async func sign_out() -> Result<void, SignInError> {
+    let work = spawn leave()
+    return await work
+  }
+  async func token(instead_of: string? = none) -> Result<string, SignInError> {
+    await until(() => status != .starting)
+    let held = tokens else { return .error(.signed_out) }
+    let is_good = if let end = held.until { clock.now() + margin < Instant(end) } else { true }
+    if is_good && held.access != instead_of { return .ok(held.access) }
+    if !is_renewing {
+      is_renewing = true
+      let _ = spawn renew(held)
+    }
+    await until(() => !is_renewing)
+    if let why = not_renewed { return .error(why) }
+    return if let new = tokens { .ok(new.access) } else { .error(.signed_out) }
+  }
+
+  private async func attempt() -> Result<void, SignInError> {
+    if let why = provider.mistake { return .error(.setup(why)) }
+    attempts += 1
+    let number = attempts
+    let secret = unguessable()
+    let state = unguessable()
+    window.open_url(question(provider, state, secret))
+    let code = await first<Result<string, SignInError>>(() => answer(state), async () => {
+      await until(() => attempts != number)
+      return .error(.replaced)
+    })?
+    let new = await ask([
+      ("grant_type", "authorization_code"),
+      ("code", code),
+      ("redirect_uri", provider.back),
+      ("code_verifier", secret),
+    ])?
+    if attempts != number {
+      let _ = await end(new)
+      return .error(.replaced)
+    }
+    let _ = await take(new)
+    return .ok
+  }
+
+  /// Anybody can open an address of the program, so what isn't for this attempt doesn't end it.
+  private async func answer(state: string) -> Result<string, SignInError> {
+    while true {
+      if let told = code_in(await arrivals.place(path_of(provider.back)), provider, state) { return told }
+    }
+  }
+
+  private async func renew(held: Tokens) {
+    defer is_renewing = false
+    not_renewed = none
+    let renewal = held.renewal else {
+      let _ = await take(none)
+      return
+    }
+    let got = await ask([("grant_type", "refresh_token"), ("refresh_token", renewal)])
+    if tokens != held {
+      // Somebody has signed out or in meanwhile.
+      if let .ok(new) = got { let _ = await end(new) }
+      return
+    }
+    match got {
+      case ok(new) {
+        // The old one stays good only if there is no new one.
+        let _ = await take(new.with(renewal: new.renewal ?? renewal))
+      }
+      case error(.service("invalid_grant", _)) { let _ = await take(none) }
+      case error(why) => not_renewed = why
+    }
+  }
+
+  private async func leave() -> Result<void, SignInError> {
+    attempts += 1
+    let old = tokens
+    let kept = await take(none)
+    let told = if let old = old { await end(old) } else { .ok }
+    if let .error(why) = kept, why != .unsupported { return .error(.device(why)) }
+    return told
+  }
+
+  /// From now on these tokens count, or none.
+  private async func take(new: Tokens?) -> Result<void, SecretError> {
+    tokens = new
+    status = if new == none { .signed_out } else { .signed_in }
+    let name = name_of(provider)
+    let done =
+      if let new = new { await secrets.set(name, json.encode(new)) } else { await secrets.remove(name) }
+    problem = if let .error(why) = done { why } else { none }
+    return done
+  }
+
+  private async func ask(fields: List<(string, string)>) -> Result<Tokens, SignInError> {
+    // The time of the token begins when the service makes it, which nobody here can see. This is earlier.
+    let asked = clock.now()
+    return tokens_in(await http.send(request(provider.token, provider.client, fields)), asked)
+  }
+
+  private async func end(old: Tokens) -> Result<void, SignInError> {
+    let address = provider.revoke else { return .ok }
+    let (token, kind) =
+      if let renewal = old.renewal { (renewal, "refresh_token") } else { (old.access, "access_token") }
+    let fields = [("token", token), ("token_type_hint", kind)]
+    let done =
+      (await http.send(request(address, provider.client, fields))).map_error(e => SignInError.http(e))?
+    return if done.status == 200 { .ok } else { .error(.http(.status(done.status, ""))) }
+  }
+}
+
+/// Under which name the tokens are kept. Every system shows it to others.
+func name_of(provider: Provider) -> string = "sign_in ${provider.client} ${provider.token}"
+
+/// An [account] for tests, without a service and without a browser.
+///
+/// ```mosaic
+/// import sign_in.{TestAccount}
+///
+/// test "says why nobody was signed in" {
+///   let view = render Shelves() with { account: TestAccount(signed_in: false, fails: .refused) }
+///   view.find(.button, "Sign in").click()
+///   expect view.text.contains("Signing in was refused")
+/// }
+/// ```
+export service TestAccount for account {
+  /// Whether somebody is signed in from the start.
+  property signed_in: bool = true
+  /// Why nothing works, if that is so.
+  property fails: SignInError? = none
+  state status: Status = if signed_in { .signed_in } else { .signed_out }
+  state problem: SecretError? = none
+  /// How often the token was renewed. The tokens are `token-0`, `token-1` and so on.
+  state renewals = 0
+
+  async func sign_in() -> Result<void, SignInError> {
+    if let why = fails { return .error(why) }
+    status = .signed_in
+    return .ok
+  }
+  async func token(instead_of: string? = none) -> Result<string, SignInError> {
+    if status != .signed_in { return .error(.signed_out) }
+    if let why = fails { return .error(why) }
+    if instead_of == "token-$renewals" { renewals += 1 }
+    return .ok("token-$renewals")
+  }
+  async func sign_out() -> Result<void, SignInError> {
+    status = .signed_out
+    return if let why = fails { .error(why) } else { .ok }
+  }
+}

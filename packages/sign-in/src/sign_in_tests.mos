@@ -1,0 +1,418 @@
+//! Signing in with a service that is made up, but keeps to the rules.
+
+import protocol.{Tokens, challenge, code_in, for_address, path_of, question, tokens_in, unguessable}
+import sign_in.{OAuth, Provider, TestAccount, account}
+import std.tasks.{until}
+import std.test.{TestClock, TestSecrets}
+
+const books: Provider = Provider(
+  authorize: "https://books.example/authorize",
+  token: "https://books.example/token",
+  client: "shelf",
+  back: "com.example.shelf:/signed-in",
+  scopes: ["books.read", "books.write"],
+  revoke: "https://books.example/revoke",
+)
+const kept_as = "sign_in shelf https://books.example/token"
+
+/// Remembers what the program has opened in the browser.
+service Browser for window {
+  state opened: List<string> = []
+  func open_url(url: string) { opened.push(url) }
+  /// The last one.
+  computed page: string = opened.last ?? ""
+}
+
+/// What a page was asked.
+func asked(page: string, name: string) -> string = Url.parse(page)?.query.get(name) ?? ""
+
+/// The service. Each token for renewing works once: whoever comes with an old one is a thief, and then none works any more.
+service Books for http {
+  /// The page that was opened last.
+  property page: () -> string
+  /// The number of the tokens that somebody has got before.
+  property begins: int = 0
+  /// What it says instead of an answer.
+  property fails: HttpError? = none
+  state failing: HttpError? = fails
+  state requests: List<UrlQuery> = []
+  /// The number of the tokens that work. With 0, none does.
+  state number = begins
+  state ended: List<string> = []
+  state is_slow = false
+
+  func fail(why: HttpError?) { failing = why }
+  /// From now on it takes its time, until it is told not to.
+  func be_slow(on: bool) { is_slow = on }
+  /// As if somebody else had renewed the tokens.
+  func be_robbed() { number += 1 }
+  async func send(request: Request) -> Result<Response, HttpError> {
+    let form = UrlQuery(request.text)
+    requests.push(form)
+    await until(() => !is_slow)
+    if let why = failing { return .error(why) }
+    if request.method != .post || form.get("client_id") != "shelf" || request.redirects {
+      return no("invalid_client")
+    }
+    if request.url == books.revoke {
+      ended.push(form.get("token") ?? "")
+      return .ok(Response(200, body: .empty))
+    }
+    let is_right = match form.get("grant_type") {
+      case "authorization_code" =>
+        form.get("code") == "good"
+        && challenge(form.get("code_verifier") ?? "") == asked(page(), "code_challenge")
+        && form.get("redirect_uri") == asked(page(), "redirect_uri")
+      case "refresh_token" => number > 0 && form.get("refresh_token") == "renewal-$number"
+      case _ => false
+    }
+    number = if is_right { number + 1 } else { 0 }
+    if !is_right { return no("invalid_grant") }
+    return .ok(Response(
+      200,
+      body: .text("""{"access_token":"access-$number","token_type":"Bearer","expires_in":3600,"refresh_token":"renewal-$number"}"""),
+    ))
+  }
+  func no(why: string) -> Result<Response, HttpError> = .error(.status(400, """{"error":"$why"}"""))
+}
+
+/// Shows what happens. Each `Ask` is a view that needs a token.
+component Door {
+  consume account, arrivals
+  state place = ""
+  state said = ""
+  state is_open = true
+
+  async func sign_in() {
+    said = if let .error(why) = await account.sign_in() { "${why.message}" } else { "in" }
+  }
+  async func sign_out() {
+    said = if let .error(why) = await account.sign_out() { "${why.message}" } else { "out" }
+  }
+
+  Column {
+    Text(account.status.name, id: "status")
+    Text(said, id: "said")
+    Text(account.problem?.message ?? "", id: "problem")
+    if account.status == .signed_out {
+      Button(on click => sign_in()) { "Sign in" }
+    }
+    if account.status == .signed_in {
+      Button(on click => sign_out()) { "Sign out" }
+    }
+    // What the browser does when the service has an answer.
+    TextField(
+      label: "Address",
+      value: bind place,
+      on submit {
+        arrivals.arrive(place)
+        place = ""
+      },
+    )
+    if is_open {
+      Ask("one")
+      Ask("two")
+    }
+    Button(on click => is_open = !is_open) { "Close" }
+  }
+}
+
+component Ask {
+  property name: string
+  consume account
+  state token = "nothing"
+  state wrong: string? = none
+  async func ask() {
+    token = match await account.token(instead_of: wrong) {
+      case ok(token) => token
+      case error(why) => "${why.message}"
+    }
+  }
+  Column {
+    Text(token, id: name)
+    Button(on click => ask()) { "Ask $name" }
+    Button(on click { wrong = token }) { "Refuse $name" }
+  }
+}
+
+/// The place to which the service sends the browser.
+func answer_of(page: string, more: List<(string, string)> = [("code", "good")]) -> string =
+  "/signed-in?${UrlQuery.from(more.concat([("state", asked(page, "state"))])).text}"
+
+test "the numbers of RFC 7636" {
+  // Appendix B.
+  let secret: Bytes = [
+    116, 24, 223, 180, 151, 153, 224, 37, 79, 250, 96, 125, 216, 173, 187, 186,
+    22, 212, 37, 77, 105, 214, 191, 240, 91, 88, 5, 88, 83, 132, 141, 121,
+  ]
+  expect for_address(secret) == "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+  expect challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+    == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+  // Appendix A.
+  expect for_address([3, 236, 255, 224, 193]) == "A-z_4ME"
+}
+
+test "asks with a new secret each time" {
+  let (one, two) = (unguessable(), unguessable())
+  expect one != two
+  expect one.count == 43
+  let asked = Url.parse(question(books.with(more: [("audience", "https://api.example")]), "s", "geheim"))
+  expect asked?.path == "/authorize"
+  expect asked?.query.pairs
+    == [
+      ("response_type", "code"),
+      ("client_id", "shelf"),
+      ("redirect_uri", "com.example.shelf:/signed-in"),
+      ("state", "s"),
+      ("code_challenge", challenge("geheim")),
+      ("code_challenge_method", "S256"),
+      ("scope", "books.read books.write"),
+      ("audience", "https://api.example"),
+    ]
+  // An address that has a query keeps it.
+  let tenant = question(books.with(authorize: "https://books.example/a?tenant=7"), "s", "geheim")
+  expect tenant.starts_with("https://books.example/a?tenant=7&response_type=code&")
+}
+
+test "says what is wrong with a service" {
+  expect books.mistake == none
+  expect books.with(token: "http://127.0.0.1:8080/token").mistake == none
+  expect books.with(back: "web+shelf:/signed-in").mistake == none
+  for wrong in [
+    books.with(client: ""),
+    books.with(token: "http://books.example/token"),
+    books.with(authorize: "https://books.example/#/authorize"),
+    books.with(revoke: "books.example/revoke"),
+    books.with(back: "shelf:/signed-in"),
+    books.with(back: "https://shelf.example/signed-in"),
+    books.with(more: [("response_type", "token")]),
+  ] {
+    expect wrong.mistake != none
+  }
+  expect path_of("com.example.shelf:/signed-in") == "/signed-in"
+  expect path_of("com.example.shelf://signed-in") == "/signed-in"
+}
+
+test "takes only an answer to its own question" {
+  let strict = books.with(issuer: "https://books.example")
+  expect code_in("/signed-in?code=1&state=s", books, "s") == .ok("1")
+  expect code_in("/signed-in?state=s&code=a%2Fb%3D?#_=_", books, "s") == .ok("a/b=?")
+  for other in [
+    "/signed-in",
+    "/signed-in?code=1",
+    "/signed-in?code=1&state=x",
+    "/signed-in?code=1&state=s&state=s",
+    "/signed-in#state=s&code=1",
+  ] {
+    expect code_in(other, books, "s") == none
+  }
+  // RFC 9207, 2.1: the example of the RFC.
+  let example =
+    "/cb?code=x1848ZT64p4IirMPT0R-X3141MFPTuBX-VFL_cvaplMH58&state=ZWVlNDBlYzA1NjdkMDNhYjg3ZjUxZjAyNGQzMTM2NzI&iss=https%3A%2F%2Fhonest.as.example"
+  let state = "ZWVlNDBlYzA1NjdkMDNhYjg3ZjUxZjAyNGQzMTM2NzI"
+  expect code_in(example, strict.with(issuer: "https://honest.as.example"), state)
+    == .ok("x1848ZT64p4IirMPT0R-X3141MFPTuBX-VFL_cvaplMH58")
+  for iss in ["", "&iss=https%3A%2F%2Fbooks.example%2F", "&iss=https%3A%2F%2Fbooks.example&iss=x"] {
+    expect code_in("/signed-in?code=1&state=s$iss", strict, "s") == .error(.wrong_sender)
+    expect code_in("/signed-in?error=access_denied&state=s$iss", strict, "s") == .error(.wrong_sender)
+  }
+  expect code_in("/signed-in?error=access_denied&state=s", books, "s") == .error(.refused)
+  expect code_in("/signed-in?error=invalid_scope&error_description=No+such+scope&state=s", books, "s")
+    == .error(.service("invalid_scope", "No such scope"))
+  for odd in ["/signed-in?state=s", "/signed-in?state=s&code=", "/signed-in?state=s&code=1&code=2"] {
+    expect code_in(odd, books, "s") is .error(.http(_))
+  }
+}
+
+test "reads what comes back for a code" {
+  let at = Instant(1000.0)
+  let read = (text: string) => tokens_in(.ok(Response(200, body: .text(text))), at)
+  expect read("""{"access_token":"a","token_type":"bearer","expires_in":2,"refresh_token":"r"}""")
+    == .ok(Tokens("a", renewal: "r", until: 3000.0))
+  expect read("""{"access_token":"a","token_type":"Bearer"}""") == .ok(Tokens("a"))
+  // Some say with the status 200 what went wrong.
+  expect read("""{"error":"bad_verification_code"}""") == .error(.service("bad_verification_code", ""))
+  for odd in ["", "access_token=a&token_type=bearer", "{}", """{"access_token":"a","token_type":"mac"}"""] {
+    expect read(odd) is .error(.http(_))
+  }
+  expect tokens_in(.error(.status(500, "Oh no")), at) == .error(.http(.status(500, "Oh no")))
+}
+
+test "somebody signs in, and is still signed in at the next start" {
+  let (clock, secrets, window) = (TestClock(), TestSecrets(), Browser())
+  let http = Books(() => window.page)
+  let view = render Door() with { account: OAuth(books), clock, http, secrets, window }
+  expect view.by_id("status").text == "signed_out"
+  view.find(.button, "Sign in").click()
+  // Somebody else opens our address, and it changes nothing.
+  view.find(.text_field, "Address").type("/signed-in?code=evil&state=x")
+  view.press(.enter)
+  view.find(.text_field, "Address").type("/signed-in?error=access_denied")
+  view.press(.enter)
+  expect http.requests.is_empty
+  view.find(.text_field, "Address").type(answer_of(window.page))
+  view.press(.enter)
+  clock.advance(1s)
+  expect view.by_id("said").text == "in"
+  expect secrets.values[kept_as]?.contains("renewal-1") ?? false
+
+  let later = render Door() with { account: OAuth(books), clock, http, secrets, window }
+  expect later.by_id("status").text == "signed_in"
+  later.find(.button, "Ask one").click()
+  expect later.by_id("one").text == "access-1"
+  expect http.requests.count == 1
+
+  later.find(.button, "Sign out").click()
+  expect later.by_id("said").text == "out"
+  expect secrets.values.is_empty
+  expect http.ended == ["renewal-1"]
+  later.find(.button, "Ask one").click()
+  expect later.by_id("one").text == "Please sign in again"
+}
+
+test "only the last attempt counts" {
+  let (clock, window) = (TestClock(), Browser())
+  let http = Books(() => window.page)
+  let view = render Door() with { account: OAuth(books), clock, http, window }
+  view.find(.button, "Sign in").click()
+  let first = answer_of(window.page)
+  view.find(.button, "Sign in").click()
+  expect view.by_id("said").text == "Signing in was started once more"
+  view.find(.text_field, "Address").type(first)
+  view.press(.enter)
+  expect http.requests.is_empty
+  view.find(.text_field, "Address").type(answer_of(window.page))
+  view.press(.enter)
+  clock.advance(1s)
+  expect view.by_id("status").text == "signed_in"
+}
+
+test "says why nobody was signed in" {
+  let (clock, window) = (TestClock(), Browser())
+  let http = Books(() => window.page)
+  let view = render Door() with { account: OAuth(books), clock, http, window }
+  for (more, said) in [
+    ([("error", "access_denied")], "Signing in was refused"),
+    ([("error", "invalid_scope")], "The service doesn't allow this (invalid_scope)"),
+    ([("code", "bad")], "The service doesn't allow this (invalid_grant)"),
+  ] {
+    view.find(.button, "Sign in").click()
+    view.find(.text_field, "Address").type(answer_of(window.page, more))
+    view.press(.enter)
+    clock.advance(1s)
+    expect view.by_id("said").text == said
+    expect view.by_id("status").text == "signed_out"
+  }
+  http.fail(.offline)
+  view.find(.button, "Sign in").click()
+  view.find(.text_field, "Address").type(answer_of(window.page))
+  view.press(.enter)
+  clock.advance(1s)
+  expect view.by_id("said").text == "No internet connection"
+
+  let wrong = render Door() with { account: OAuth(books.with(client: "")), clock, http, window }
+  wrong.find(.button, "Sign in").click()
+  expect wrong.by_id("said").text == "`client` is empty"
+}
+
+const kept: Map<string, string> = [kept_as: """{"access":"access-1","renewal":"renewal-1","until":3600000}"""]
+
+test "two that ask at once get one renewal" {
+  let (clock, secrets, window) = (TestClock(at: Instant(3580000.0)), TestSecrets(kept: kept), Browser())
+  let http = Books(() => window.page, begins: 1)
+  let view = render Door() with { account: OAuth(books), clock, http, secrets, window }
+  // It has 20 seconds left.
+  http.be_slow(true)
+  view.find(.button, "Ask one").click()
+  view.find(.button, "Ask two").click()
+  expect view.by_id("two").text == "nothing"
+  http.be_slow(false)
+  clock.advance(1s)
+  expect [view.by_id("one").text, view.by_id("two").text] == ["access-2", "access-2"]
+  expect http.requests.count == 1
+  // The server refuses it, and both have heard of it, one later than the other.
+  view.find(.button, "Refuse one").click()
+  view.find(.button, "Refuse two").click()
+  view.find(.button, "Ask one").click()
+  view.find(.button, "Ask two").click()
+  expect [view.by_id("one").text, view.by_id("two").text] == ["access-3", "access-3"]
+  expect http.requests.count == 2
+  expect secrets.values[kept_as]?.contains("renewal-3") ?? false
+}
+
+test "a renewal is kept when the view that asked is gone" {
+  let (clock, secrets, window) = (TestClock(at: Instant(3600000.0)), TestSecrets(kept: kept), Browser())
+  let http = Books(() => window.page, begins: 1)
+  let view = render Door() with { account: OAuth(books), clock, http, secrets, window }
+  http.be_slow(true)
+  view.find(.button, "Ask one").click()
+  view.find(.button, "Close").click()
+  http.be_slow(false)
+  clock.advance(1s)
+  expect secrets.values[kept_as]?.contains("renewal-2") ?? false
+}
+
+test "without the service nothing is forgotten, and a no signs out" {
+  let (clock, secrets, window) = (TestClock(at: Instant(3600000.0)), TestSecrets(kept: kept), Browser())
+  let http = Books(() => window.page, begins: 1)
+  let view = render Door() with { account: OAuth(books), clock, http, secrets, window }
+  http.fail(.offline)
+  view.find(.button, "Ask one").click()
+  expect view.by_id("one").text == "No internet connection"
+  expect view.by_id("status").text == "signed_in"
+  http.fail(none)
+  http.be_robbed()
+  view.find(.button, "Ask one").click()
+  expect view.by_id("one").text == "Please sign in again"
+  expect view.by_id("status").text == "signed_out"
+  expect secrets.values.is_empty
+}
+
+test "a renewal brings nobody back who has signed out" {
+  let (clock, secrets, window) = (TestClock(at: Instant(3600000.0)), TestSecrets(kept: kept), Browser())
+  let http = Books(() => window.page, begins: 1)
+  let view = render Door() with { account: OAuth(books), clock, http, secrets, window }
+  http.be_slow(true)
+  view.find(.button, "Ask one").click()
+  view.find(.button, "Sign out").click()
+  http.be_slow(false)
+  clock.advance(1s)
+  expect view.by_id("status").text == "signed_out"
+  expect view.by_id("one").text == "Please sign in again"
+  expect secrets.values.is_empty
+  expect http.ended == ["renewal-2", "renewal-1"]
+}
+
+test "where nothing can be kept, somebody is signed in until the end" {
+  let (clock, window) = (TestClock(), Browser())
+  let http = Books(() => window.page)
+  let view = render Door() with {
+    account: OAuth(books),
+    clock,
+    http,
+    secrets: TestSecrets(fails: .unsupported),
+    window,
+  }
+  view.find(.button, "Sign in").click()
+  view.find(.text_field, "Address").type(answer_of(window.page))
+  view.press(.enter)
+  clock.advance(1s)
+  expect view.by_id("status").text == "signed_in"
+  expect view.by_id("problem").text == "Nothing can be kept safely on this device"
+  view.find(.button, "Sign out").click()
+  expect view.by_id("said").text == "out"
+}
+
+test "the account for tests" {
+  let view = render Door() with { account: TestAccount() }
+  view.find(.button, "Ask one").click()
+  view.find(.button, "Refuse one").click()
+  expect view.by_id("one").text == "token-0"
+  view.find(.button, "Ask one").click()
+  expect view.by_id("one").text == "token-1"
+  view.find(.button, "Sign out").click()
+  expect view.by_id("status").text == "signed_out"
+  let refused = render Door() with { account: TestAccount(signed_in: false, fails: .refused) }
+  refused.find(.button, "Sign in").click()
+  expect refused.by_id("said").text == "Signing in was refused"
+}
