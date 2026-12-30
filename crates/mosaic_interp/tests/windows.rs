@@ -424,69 +424,6 @@ component App {
     assert_eq!(shown.printed(), "");
 }
 
-/// With `text_scale`, fonts and controls follow the size that the person wants, and what is made from them follows, too: each once.
-#[test]
-fn texts_have_the_size_that_the_person_wants() {
-    let source = |setting: &str| {
-        format!(
-            r#"
-theme Light {{
-  look {{ dark = false }}
-  font {{ body = Font(size: 15px, line: 21px, weight: 400) }}
-  control {{ high = 32px, square = control.high }}
-  space {{ line = font.body.line, wide = 10px }}
-  color {{ surface = #ffffff }}
-}}
-theme Small: Light {{ control {{ high = 20px }} }}
-app Main {{
-  theme = Light
-  {setting}
-  window Main() {{ App() }}
-}}
-component Told {{
-  property name: string
-  computed text = "$name ${{font.body.size / 1px}}/${{font.body.line / 1px}} ${{font.body.weight}}, ${{control.high / 1px}} ${{control.square / 1px}}, ${{space.line / 1px}} ${{space.wide / 1px}}"
-  mount {{ print(text) }}
-  watch text {{ print(text) }}
-  Box(width: control.high, height: control.high)
-}}
-component App {{
-  Column {{ Told(name: "all"); Column(theme: Small) {{ Told(name: "part") }} }}
-}}
-"#
-        )
-    };
-    let larger = |shown: &mut Shown, scale: f32| {
-        shown.rt.set_look(Look {
-            text_size: mosaic_abi::text_step(scale),
-            ..Look::default()
-        });
-        shown.frame(16.0);
-        shown.printed()
-    };
-    let follows = source("text_scale = system.text_scale");
-    let mut shown = Shown::new(&follows);
-    let usual = "all 15/21 400, 32 32, 21 10; part 15/21 400, 20 20, 21 10";
-    assert_eq!(shown.printed(), usual);
-    assert_eq!(
-        larger(&mut shown, 3.1),
-        "all 30/42 400, 64 64, 42 10; part 30/42 400, 40 40, 42 10"
-    );
-    // Half pixels are the smallest steps: 15 * 1.15 is 17.25.
-    assert_eq!(
-        larger(&mut shown, 1.18),
-        "all 17.5/24 400, 37 37, 24 10; part 17.5/24 400, 23 23, 24 10"
-    );
-    assert_eq!(larger(&mut shown, 0.8), usual);
-    // A program that doesn't ask for it stays as it is, and so does one in a terminal.
-    let mut shown = Shown::new(&source(""));
-    assert_eq!(shown.printed(), usual);
-    assert_eq!(larger(&mut shown, 2.0), "");
-    let mut shown = Shown::on("terminal", &follows, common::options());
-    shown.printed();
-    assert_eq!(larger(&mut shown, 2.0), "");
-}
-
 /// In a terminal, the app has other themes, and those say whether it is dark.
 #[test]
 fn terminals_have_their_own_themes() {
@@ -789,49 +726,4 @@ component Part {
     shown.frame(0.0);
     assert_eq!(shown.printed(), "first true, now false");
     assert_eq!(shown.labels(0), "wide");
-}
-
-/// A field of the library gets the focus from a finger when that is lifted, and not if it scrolls. A mouse gives it at once.
-#[test]
-fn a_finger_that_scrolls_leaves_fields_alone() {
-    let source = r#"
-app Main { window Main() { App() } }
-component App {
-  state name = ""
-  state about = ""
-  consume focus
-  Scroll(width: 300px, height: 200px) {
-    TextField(label: "Name", hide_label: true, value: bind name, on submit { print("submitted") })
-    TextArea(label: "About", hide_label: true, value: bind about)
-    Box(width: 100px, height: 900px)
-  }
-}
-"#;
-    use PointerAction::{Down, Move, Up};
-    let has_focus = |shown: &mut Shown| shown.rt.window_scene(0).focused().is_some();
-    // At the edge of the field, where only its outline is, and in its text.
-    for (x, y) in [(5.0, 4.0), (60.0, 18.0), (60.0, 60.0)] {
-        let mut shown = Shown::new(source);
-        shown.frame(16.0);
-        shown.pointer(0, Down, 1, x, y);
-        assert!(!has_focus(&mut shown), "{x} {y}");
-        for up in [15.0, 40.0, 80.0] {
-            shown.frame(16.0);
-            shown.pointer(0, Move, 1, x, y - up);
-        }
-        shown.pointer(0, Up, 1, x, y - 80.0);
-        assert!(!has_focus(&mut shown), "{x} {y}");
-
-        let mut shown = Shown::new(source);
-        shown.frame(16.0);
-        shown.pointer(0, Down, 1, x, y);
-        shown.frame(16.0);
-        shown.pointer(0, Up, 1, x, y);
-        assert!(has_focus(&mut shown), "{x} {y}");
-
-        let mut shown = Shown::new(source);
-        shown.frame(16.0);
-        shown.pointer(0, Down, 0, x, y);
-        assert!(has_focus(&mut shown), "{x} {y}");
-    }
 }

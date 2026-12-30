@@ -258,9 +258,9 @@ impl Runtime {
             make_larger(&program, program.tokens[token].ty, &mut value, step);
             return Ok(table.values[token].get_or_init(|| value).clone());
         }
-        // The optimizer has worked out what is made of tokens, but not with those that somebody has given values since.
+        // The optimizer has worked out what is made of tokens, but not with those that somebody has given values since, or that are larger.
         let derived = program.tokens[token].derived.as_ref();
-        let derived = derived.filter(|_| !self.usual.tokens.is_empty());
+        let derived = derived.filter(|_| step > 0 || !self.usual.tokens.is_empty());
         let Some(expr) = derived.or_else(|| stacks.value(&program, table.pile, token)) else {
             let message = format!(
                 "the theme has no value for `{}`",

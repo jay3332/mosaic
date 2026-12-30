@@ -44,17 +44,25 @@ impl Constants {
             is_first,
         };
         let globals = fold_globals(program, &work);
+        // Without themes for each size of text, whoever runs the program makes texts larger, and has to work out what is made from them.
+        let grows = !options.sizes
+            && program
+                .app
+                .as_ref()
+                .is_some_and(|app| app.follows_text_size);
         let written =
             (is_first && options.sizes && has_sizes(program)).then(|| program.themes.raw.clone());
-        let mut themes = fold_themes(program, &globals, &work);
+        let mut themes = fold_themes(program, &globals, &work, grows);
         if let Some(written) = written {
             add_sizes(program, written);
-            themes = fold_themes(program, &globals, &work);
+            themes = fold_themes(program, &globals, &work, grows);
         }
         let count = program.tokens.len();
         // An exploration can change tokens.
-        let fixed =
-            options.level == OptLevel::Release && program.explores.is_empty() && !themes.is_empty();
+        let fixed = options.level == OptLevel::Release
+            && program.explores.is_empty()
+            && !themes.is_empty()
+            && !grows;
         let mut tokens = vec![None; count];
         if fixed {
             let used: Vec<_> = (themes_in_use(program).iter().map(|i| &themes[i])).collect();
@@ -332,8 +340,13 @@ pub(super) fn global_order(
 /// Values of tokens by theme and token.
 type Themes = Vec<Vec<Option<Value>>>;
 
-/// Evaluates every token in every theme.
-fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>) -> Themes {
+/// Evaluates every token in every theme. If the text `grows` while the program runs, what is made from other tokens stays as it is written.
+fn fold_themes(
+    program: &mut Program,
+    globals: &[Option<Value>],
+    work: &Work<'_>,
+    grows: bool,
+) -> Themes {
     /// A token whose value was looked for, and found or not.
     type Seen = Option<Option<Value>>;
     struct Theme<'a> {
@@ -385,6 +398,9 @@ fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>
         let written: Vec<Option<Expr>> = (values.iter().zip(theme.values))
             .map(|(value, e)| match value {
                 Some(value) if !is_constant(e) => {
+                    if grows && needs_tokens(e) {
+                        return None;
+                    }
                     value.size(LARGEST)?;
                     to_expr(program, value, e.ty, e.span)
                 }
@@ -491,6 +507,12 @@ impl Visitor for Needs {
             read::walk_expr(self, e);
         }
     }
+}
+
+fn needs_tokens(e: &Expr) -> bool {
+    let mut needs = Needs::default();
+    needs.expr(e);
+    needs.tokens
 }
 
 /// Whether a test in this expression sets cells of a block, which needs it to stay even when it never holds.
