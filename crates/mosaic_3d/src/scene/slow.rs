@@ -6,6 +6,7 @@
 //! for sure, and what may be true.
 
 use super::*;
+use crate::Playing;
 use crate::paint::Painter;
 use crate::view::{Background, Camera, Lens};
 
@@ -353,7 +354,7 @@ fn hits_of_what_moves() {
             .unwrap();
         for step in 0..4 {
             let playing = vec![Playing::new(0, step as f32 * 0.5)];
-            scene.set_thing(id, Thing::Model(model.clone(), playing));
+            scene.set_thing(id, Thing::Model(model.clone(), playing.into()));
             wrong.add(seed, check_boxes(&mut scene, &view));
             let area = scene.area_in(id, &view).unwrap();
             for i in 0..64 {

@@ -309,7 +309,7 @@ pub fn moving() -> (Scene, View) {
         channels: vec![nod],
     };
     let arm = Model::new(nodes, vec![skin], vec![clip]).unwrap();
-    let thing = Thing::Model(Arc::new(arm), vec![Playing::new(0, 0.8)]);
+    let thing = Thing::Model(Arc::new(arm), vec![Playing::new(0, 0.8)].into());
     scene.add(thing, Place::ORIGIN);
 
     let spot = Picture::spot(32);
