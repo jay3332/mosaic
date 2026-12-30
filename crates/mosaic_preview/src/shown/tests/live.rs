@@ -63,7 +63,6 @@ impl Open {
     fn with_tool<T: Send>(&mut self, tool: impl FnOnce(Connection) -> T + Send) -> T {
         let places = self.places.clone();
         let number = self.screen.shown.number().expect("there is a door");
-        let had_tool = self.has_door_open();
         thread::scope(|scope| {
             let tool = scope.spawn(move || {
                 tool(Connection::open(&places, number).expect("the program is there"))
@@ -81,14 +80,9 @@ impl Open {
                     }
                 }
             }
-            let answer = tool.join().expect("the tool is content");
-            // The program has to hear that the tool is gone. A thread of the door notices that, which can take a while on a busy computer.
-            let end = Instant::now() + Duration::from_secs(2);
-            while !had_tool && self.has_door_open() && Instant::now() < end {
-                thread::sleep(Duration::from_millis(1));
-            }
+            // The program has to hear that the tool is gone.
             self.go_on();
-            answer
+            tool.join().expect("the tool is content")
         })
     }
 
@@ -120,12 +114,6 @@ impl Open {
             }
             tool.join().expect("the tool is content")
         })
-    }
-
-    /// Whether a tool is connected, also if the program hasn't heard of it.
-    fn has_door_open(&self) -> bool {
-        let live = self.screen.shown.live.as_ref();
-        live.is_some_and(|live| live.door.is_used())
     }
 
     /// Whether a tool waits for something that needs time.

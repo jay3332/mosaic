@@ -256,6 +256,11 @@ def android(out):
             text = dump.stdout.decode(errors="replace")
             if all(part in text for part in wanted):
                 return text
+            # The launcher of the emulator can be slow after the start, and its dialog is in front of everything.
+            button = re.search(r'resource-id="android:id/aerr_close"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', text)
+            if button and "Launcher isn't responding" in text:
+                left, top, right, bottom = map(int, button.groups())
+                run(adb, "shell", "input", "tap", (left + right) // 2, (top + bottom) // 2)
             time.sleep(2)
         (out / "android.log").write_text(run(adb, "logcat", "-d"))
         sys.exit(f"the screen doesn't have {wanted}:\n{text[:6000]}")

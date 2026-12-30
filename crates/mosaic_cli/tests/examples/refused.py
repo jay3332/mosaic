@@ -60,6 +60,11 @@ def screen_with(wanted):
         text = adb("exec-out", "uiautomator", "dump", "/dev/tty")
         if re.search(wanted, text):
             return text
+        # The launcher of the emulator can be slow after the start, and its dialog is in front of everything.
+        button = re.search(r'resource-id="android:id/aerr_close"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', text)
+        if button and "Launcher isn't responding" in text:
+            left, top, right, bottom = map(int, button.groups())
+            adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
         time.sleep(1)
     print(adb("logcat", "-d", "-t", "200"))
     sys.exit(f"{wanted} isn't there: {text[:6000]}")
