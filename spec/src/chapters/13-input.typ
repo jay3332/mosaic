@@ -158,10 +158,17 @@ component Mail {
 
 == Wheel and scrolling <input-wheel>
 
-A wheel or trackpad goes to the chain of the view that is hit. From the inside out, the first view decides that has a handler for `wheel`, or that is a `Scroll` which can still move in this direction. The view gets the event, or the `Scroll` moves.
+A wheel or trackpad goes to the chain of the view that is hit. From the inside out, each view that has a handler for `wheel` is offered the event, and a `Scroll` that can still move in this direction moves. The first view that uses the event, or that moves, is the last one that gets it.
+
+A handler for `wheel` uses it. It can have a condition, as one for `key` (#sec("input-keys")): `on wheel(w) if w.modifiers.control => …`. If the condition is false, the next handler is asked, and then the views around. A call of a view, or a phase of a gesture, can have any number of these handlers, and after them one without a condition. A handler that has used the wheel is the last one of its view that gets it, too.
+
 "This direction" is the axis of the longer part of the movement. A `Scroll` that moves gets all of it, as far as it has these axes. While Shift is held, a wheel that only turns up and down moves a `Scroll` sideways. A handler still gets the movement as it was.
 If a view in the chain is `disabled`, handlers for `wheel` don't count, and a `Scroll` still moves.
-`delta` is in `px`. A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window.
+`delta` is in `px`. A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window. `position` is where the pointer is, relative to the top start corner of the view.
+
+*Two fingers on a trackpad* that move apart or together are a wheel with Control, whether the key is held or not. `delta.y` is $-100 ln f$ px, where $f$ is how many times as far apart they are as before.
+
+#choice[A system that doesn't tell programs about two fingers on a trackpad sends nothing for them.]
 
 A `Scroll` whose position, content or visible part is another one than it has told last calls `change` with its position, once a frame at most, before the frame is painted. If something changes again in the same frame, because of what `change` has done, it calls it in the next one. This is also so if it moved because its content became smaller, or through `focus` or `position` (#sec("layout-scroll")). `x` counts from the start side. What it gives has the goal `.nowhere`.
 A new `Scroll` counts as one that has told a position and sizes of 0. So it calls `change` after its first layout, also at its start, in a turn of its own after the `mount`s, and it does so with the place to which `position`, `stick_to_end` or a kept position has led it. With `position: bind place`, `place` says from then on where it is. One without content and without a size has nothing to tell, and one that a `layout` leaves out tells nothing until it is placed.
@@ -346,7 +353,7 @@ A handler for `key` can have a condition: `on key(k) if k.is(.escape) => close()
 - The body gives no value. `return` leaves it, and `return e` is an error (#code-ref("statement.return")). If it contains `await` or `spawn`, all of it is a task that starts with the key. In a phase of a gesture nothing can wait, there as elsewhere (#code-ref("gesture.handler")).
 - A call of a view, or a phase of a gesture, can have any number of these handlers, and after them one without a condition, which gives a value as above. They are asked in the order in which they are written.
 
-Handlers for `drop` can have a condition too (#sec("input-carry")). Other events have none, because nobody else would get them if one were false (#code-ref("event.guard")).
+Handlers for `wheel` (#sec("input-wheel")) and `drop` (#sec("input-carry")) can have a condition too. Other events have none, because nobody else would get them if one were false (#code-ref("event.guard")).
 
 #example[
 ```mosaic
@@ -586,7 +593,7 @@ Each view that is made gets a gesture of its own, with its own state. It lives a
 `state`, `computed`, `consume` and `func` mean the same as in a component, and events are called in the same way (#sec("components-events")). `consume` finds the contexts and services that a component in the place of the view would find.
 
 *Phases.* `when name { … }` declares a #term[phase]. A gesture is always in exactly one, and starts in the first one that is written. In the block are the handlers that count in this phase.
-They can be for `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`. For the rules above, the view has a handler for an event if one of its gestures has one in the phase that it is in. A `key` that is used by one handler of the view isn't offered to the next.
+They can be for `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`. For the rules above, the view has a handler for an event if one of its gestures has one in the phase that it is in. A `key` or a `wheel` that is used by one handler of the view isn't offered to the next.
 
 *`go`.* `go x` makes $x$ the phase and leaves the handler, as `return` does. State isn't reset. A handler for `key` that is left in this way has used the key. `go` can only stand in the handlers of a phase, not in a function or lambda.
 Handlers of the new phase are used from the next event on.

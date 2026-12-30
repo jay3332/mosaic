@@ -364,6 +364,8 @@ pub enum EventData {
         delta: Point,
         /// Keys held.
         modifiers: Modifiers,
+        /// Where the pointer is, relative to the view's top start corner.
+        position: Point,
     },
     /// `key`, `key_up`
     Key(Key),
@@ -393,8 +395,6 @@ pub enum EventData {
     Text(Str),
     /// `measure`
     Seen(Seen),
-    /// `wheel_zoom`: how many times nearer.
-    Zoom(f32),
     /// `change` of a field whose program knows the selection: `selection_change` comes first, in the same turn.
     Edited {
         /// The new text.

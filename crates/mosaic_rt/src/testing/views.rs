@@ -861,8 +861,31 @@ pub(crate) unsafe extern "C" fn mos_test_paste(
 
 /// `found.scroll(…)`
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_found_scroll(of: u32, x: f64, y: f64, at: At) {
-    touch(of, at, |hands, node| hands.scroll(node, point(x, y)));
+pub(crate) extern "C" fn mos_found_scroll(
+    of: u32,
+    x: f64,
+    y: f64,
+    shift: bool,
+    control: bool,
+    alt: bool,
+    meta: bool,
+    at: At,
+) {
+    let modifiers = Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    };
+    touch(of, at, |hands, node| {
+        hands.scroll(node, point(x, y), modifiers)
+    });
+}
+
+/// `found.pinch(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_pinch(of: u32, times: f64, at: At) {
+    touch(of, at, |hands, node| hands.pinch(node, times as f32));
 }
 
 /// `found.pull(…)`

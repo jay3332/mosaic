@@ -1,0 +1,337 @@
+//! Making something larger with two fingers, the wheel and keys: a picture, a map or a canvas.
+
+/// What two fingers have done since the last report, or one, or a wheel. [Zoom.after] goes along with it.
+export struct Pinched {
+  /// So many times as large as at the last report. More than 1 if the fingers have moved apart.
+  times: float = 1
+  /// The place between the fingers now, relative to the view's top start corner. With a wheel it is where the pointer is.
+  at: Point
+  /// How far that place has moved since the last report.
+  by: Point = .zero
+  /// How many fingers there are. A mouse that is pressed counts as one, and a wheel as none.
+  fingers: int = 0
+  /// Whether Shift, Control and so on were held down when it began.
+  modifiers: Modifiers = Modifiers()
+  /// The last finger has just let go, or this is a wheel.
+  let_go: bool = true
+  /// Speed in px per second, if a single finger has let go while it moved.
+  velocity: Point = .zero
+}
+
+/// How large something is seen, and where its top start corner is. `Zoom()` is as it is without.
+///
+/// A view shows it with `transform_origin: .top_start, scale: zoom.times, offset_x: zoom.offset.x, offset_y: zoom.offset.y`, and a `draw`
+/// moves by `zoom.offset` before it scales by `zoom.times`.
+export struct Zoom {
+  times: float = 1
+  offset: Point = .zero
+
+  /// After [Pinch] has reported something: what was between the fingers still is. It never gets smaller than `least` or larger than `most`.
+  func after(p: Pinched, least: float = 1, most: float = 8) -> Zoom {
+    let next = (times * p.times).clamp(least, most)
+    let before = p.at - p.by
+    return Zoom(next, p.at - (before - offset) * (next / times))
+  }
+  /// So many times as large as now, around a place that stays where it is.
+  func by(times: float, at: Point, least: float = 1, most: float = 8) -> Zoom =
+    after(Pinched(times: times, at: at), least: least, most: most)
+  /// The nearest one that leaves no empty edge in a place of this size, if what is shown is as large as the place.
+  func inside(size: Size) -> Zoom {
+    let (x, y) = (size.width * (1 - times), size.height * (1 - times))
+    return with(offset: Point(offset.x.clamp(min(x, 0px), max(x, 0px)), offset.y.clamp(min(y, 0px), max(y, 0px))))
+  }
+  /// Which place of what is shown is seen here.
+  func place(at: Point) -> Point = (at - offset) * (1 / times)
+}
+
+test "a zoom keeps what is between the fingers" {
+  let at = Point(100px, 50px)
+  let twice = Zoom().by(2, at: at)
+  expect twice == Zoom(2, Point(-100px, -50px))
+  expect twice.place(at) == at
+  // Both fingers have moved by 10px as well.
+  let moved = twice.after(Pinched(times: 2, at: Point(110px, 60px), by: Point(10px, 10px)))
+  expect moved.times == 4 && moved.place(Point(110px, 60px)) == at
+  // Not beyond the limits, and then it only moves.
+  expect Zoom().by(0.5, at: at) == Zoom()
+  expect Zoom(8).after(Pinched(times: 2, at: at, by: Point(5px, 0px))) == Zoom(8, Point(5px, 0px))
+  expect Zoom().by(0.5, at: at, least: 0.25) == Zoom(0.5, Point(50px, 25px))
+}
+
+test "a zoom without an empty edge" {
+  let size = Size(200px, 100px)
+  expect Zoom(2, Point(30px, -300px)).inside(size) == Zoom(2, Point(0px, -100px))
+  expect Zoom(2, Point(-50px, -50px)).inside(size) == Zoom(2, Point(-50px, -50px))
+  expect Zoom(1, Point(9px, -9px)).inside(size) == Zoom()
+  // What is smaller than its place stays inside.
+  expect Zoom(0.5, Point(-10px, 90px)).inside(size) == Zoom(0.5, Point(0px, 50px))
+}
+
+/// Two fingers that move apart or together, on a screen or a trackpad, and the wheel with Control or Command:
+/// `use Pinch(on change(p) => zoom = zoom.after(p))`. [Zoomable] does all of it for something with a place of its own.
+///
+/// - `pulls` says where one finger, or the mouse, has to go to move it too. `.horizontal` leaves a finger that goes up or down to the page
+///   around it, and `none` every single one. A mouse can go anywhere.
+/// - `wheel_zooms` takes the wheel without a key as well, so the page doesn't scroll here.
+/// - `yields` lets something inside with `on drag` have a single finger or the mouse first.
+///
+/// Not everybody has two fingers or a wheel, so there has to be a button or a key for the same.
+export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: bool = false) {
+  /// The fingers have moved, the last one has let go, or the wheel has turned.
+  event change(p: Pinched)
+  /// A double click, or two taps, at this place.
+  event twice?(at: Point)
+  consume clock
+  state places: Map<int, Point> = [:]
+  state start: Point = .zero
+  state modifiers = Modifiers()
+  /// Where the place between the fingers was in the last tenth of a second.
+  state track: List<(Instant, Point)> = []
+  /// The last press that didn't become a pull.
+  state tapped: (Instant, Point)? = none
+
+  /// The place between the first two fingers, and how far they are apart.
+  func measured() -> (Point, px) {
+    let all = places.values
+    if all.count < 2 { return (all.first ?? .zero, 0px) }
+    return (Point((all[0].x + all[1].x) / 2, (all[0].y + all[1].y) / 2), max(all[0].distance(all[1]), 1px))
+  }
+
+  func put(p: Pointer) {
+    places[p.id] = p.position
+    track = []
+  }
+
+  func move(p: Pointer) {
+    if places[p.id] == none { return }
+    let (from, before) = measured()
+    places[p.id] = p.position
+    let (to, after) = measured()
+    let now = clock.now()
+    track.remove_where(it => now - it.0 > 100ms)
+    track.push((now, to))
+    change(Pinched(
+      times: if before > 0px { after / before } else { 1 },
+      at: to,
+      by: to - from,
+      fingers: places.count,
+      modifiers: modifiers,
+      let_go: false,
+    ))
+  }
+
+  func end(velocity: Point) {
+    let (at, _) = measured()
+    places = [:]
+    change(Pinched(at: at, fingers: 1, modifiers: modifiers, velocity: velocity))
+  }
+
+  func speed() -> Point {
+    let now = clock.now()
+    let recent = track.filter(it => now - it.0 < 100ms)
+    let first = recent.first else { return .zero }
+    let last = recent.last else { return .zero }
+    let time = (now - first.0) / 1s
+    return if time > 0 { (last.1 - first.1) * (1 / time) } else { .zero }
+  }
+
+  /// Whether a single finger has gone far enough, in a direction in which it pulls.
+  func pulls_away(p: Pointer) -> bool {
+    let axis = pulls else { return false }
+    let way = p.position - start
+    if p.kind is .mouse { return p.position.distance(start) > 3px }
+    if p.position.distance(start) <= 10px { return false }
+    return match axis {
+      case both => true
+      case horizontal => way.x.abs() > way.y.abs()
+      case vertical => way.y.abs() > way.x.abs()
+    }
+  }
+
+  /// How many times larger a movement of the wheel makes it, if it does.
+  func zoomed(w: Wheel) -> float? {
+    // On a trackpad, two fingers send small steps with Control. A step of a mouse wheel is 100px.
+    if w.modifiers.control { return (-w.delta.y / 100px).clamp(-0.25, 0.25).exp() }
+    if !w.modifiers.meta && (!wheel_zooms || w.delta.x.abs() >= w.delta.y.abs()) { return none }
+    return (-w.delta.y / 400px).clamp(-1, 1).exp()
+  }
+
+  when idle {
+    on pointer_down(p) {
+      if !(p.button is .primary) { return }
+      places = [:]
+      put(p)
+      start = p.position
+      modifiers = p.modifiers
+      go pressed
+    }
+    on wheel(w) if let times = zoomed(w) => change(Pinched(times: times, at: w.position, modifiers: w.modifiers))
+  }
+  when pressed {
+    on pointer_down(p) {
+      put(p)
+      claim()
+      go moving
+    }
+    on pointer_move(p) {
+      if places[p.id] == none || !pulls_away(p) { return }
+      if yields { go near }
+      claim()
+      move(p)
+      go moving
+    }
+    on pointer_up(p) {
+      // Not `clicks`, which counts only what is less than 10px apart. Two taps of a finger rarely are.
+      let now = clock.now()
+      if let before = tapped, now - before.0 < 400ms && p.position.distance(before.1) < 24px {
+        tapped = none
+        twice(p.position)
+      } else {
+        tapped = (now, p.position)
+      }
+      go idle
+    }
+  }
+  // Something inside takes the press before the next movement, if it wants to.
+  when near {
+    on pointer_down(p) {
+      put(p)
+      claim()
+      go moving
+    }
+    on pointer_move(p) {
+      claim()
+      move(p)
+      go moving
+    }
+    on pointer_up => go idle
+  }
+  when moving {
+    on pointer_down(p) {
+      put(p)
+      claim()
+    }
+    on pointer_move(p) => move(p)
+    on pointer_up(p) {
+      if places.count < 2 {
+        end(speed())
+        go idle
+      }
+      places.remove(p.id)
+      track = []
+    }
+    on pointer_cancel {
+      end(.zero)
+      go idle
+    }
+  }
+}
+
+/// Something that people can look at more closely where it is: a picture, a plan, a wide table. It is as large as its place at first.
+///
+/// Two fingers, the wheel with Control or Command, a double click, two buttons in the corner and the keys `+`, `-` and `0` change how large
+/// it is. Once it is larger than its place, a finger, the mouse and the arrow keys move it. Before that, a finger scrolls the page.
+///
+/// ```mosaic
+/// Zoomable(label: "Plan of the station", height: 400px) {
+///   Image("plan.png", label: "Plan of the station", size: 100%, fit: .contain)
+/// }
+/// ```
+export component Zoomable {
+  /// What is in it, for a screen reader.
+  property label: Words
+  /// It is laid out once, for the size of the place, and only painted larger.
+  property children: View
+  /// How many times as large it can get.
+  property most: float = 8
+  /// The two buttons in the corner. Without them there has to be another way for people who have neither two fingers nor a wheel. The keys work then
+  /// while it has the focus itself.
+  property buttons: bool = true
+  /// It is seen larger, smaller, or elsewhere.
+  event change?(zoom: Zoom)
+  state zoom = Zoom()
+  state stage: Size = .zero
+  /// It stays right under the fingers. Otherwise it glides there.
+  state follows = false
+  computed enlarged = zoom.times > 1
+
+  func show(next: Zoom) {
+    let now = next.inside(stage)
+    if now == zoom { return }
+    zoom = now
+    change(now)
+  }
+  func step(times: float) {
+    follows = false
+    show(zoom.by(times, at: stage.center, most: most))
+  }
+  func move(x: float, y: float) {
+    follows = false
+    show(zoom.with(offset: zoom.offset - Point(stage.width * x, stage.height * y)))
+  }
+
+  func key(k: Key) -> bool {
+    // With them, the browser makes the whole page larger.
+    if k.command || k.modifiers.control || k.modifiers.alt || k.modifiers.meta { return false }
+    match k.text {
+      case "+" | "=" => step(1.5)
+      case "-" => step(1 / 1.5)
+      case "0" => step(0)
+      case _ => return enlarged && arrow(k)
+    }
+    return true
+  }
+  func arrow(k: Key) -> bool {
+    let (x, y) = match k.named {
+      case up => (0.0, -0.2)
+      case down => (0.0, 0.2)
+      case left | right => (if k.leads_back(direction) { -0.2 } else { 0.2 }, 0.0)
+      case _ => return false
+    }
+    move(x, y)
+    return true
+  }
+
+  Box(role: .group, label: label, width: .fill, focusable: !buttons, on key(k) => key(k)) {
+    Box(
+      size: 100%,
+      clip: true,
+      cursor: if enlarged { .grab } else { .auto },
+      on resize(size) {
+        stage = size
+        show(zoom)
+      },
+      use Pinch(
+        pulls: if enlarged { .both } else { none },
+        on change(p) {
+          // The small steps of a trackpad follow the fingers, too.
+          follows = !p.let_go || p.fingers == 0 && (p.times - 1).abs() < 0.1
+          show(zoom.after(p, most: most))
+        },
+        on twice(at) {
+          follows = false
+          show(if enlarged { Zoom() } else { zoom.by(2.5, at: at, most: most) })
+        },
+      ),
+    ) {
+      Box(
+        size: 100%,
+        transform_origin: .top_start,
+        scale: zoom.times,
+        offset_x: zoom.offset.x,
+        offset_y: zoom.offset.y,
+        animate: if follows { .instant } else { motion.quick },
+      ) {
+        children
+      }
+    }
+    if buttons {
+      Row(align_self: .bottom_end, pad: space.sm) {
+        Row(background: color.surface_raised, radius: radius.md, shadow: shadow.sm, border: color.line) {
+          IconButton(icon: .zoom_out, label: "Zoom out", on click => step(1 / 1.5))
+          IconButton(icon: .zoom_in, label: "Zoom in", on click => step(1.5))
+        }
+      }
+    }
+  }
+}
