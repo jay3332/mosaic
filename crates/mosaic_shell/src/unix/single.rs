@@ -26,7 +26,6 @@ const SHORT: f64 = 300.0;
 const LATE: f64 = 2_000.0;
 
 /// How a start goes on.
-#[expect(clippy::large_enum_variant, reason = "a program has only one")]
 pub(super) enum Start {
     /// The program that runs has what this one was started for.
     IsElsewhere,
