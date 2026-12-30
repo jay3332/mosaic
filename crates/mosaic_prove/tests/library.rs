@@ -328,7 +328,7 @@ fn everything_in_the_library_fits() {
     let exceptions = STICKS_OUT.iter().chain(&MISTAKES);
     let not_seen = exceptions.filter(|name| !refuted.iter().any(|r| short(r) == **name));
     // What isn't known may still stick out.
-    let (open, fits): (Vec<_>, Vec<_>) =
+    let (open, fits): (Vec<&&str>, Vec<&&str>) =
         not_seen.partition(|name| unknown.iter().any(|u| short(u) == **name));
     println!("Exceptions for which there is no example any more: {open:?}");
     assert!(
