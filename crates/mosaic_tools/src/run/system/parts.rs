@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::ChildStderr;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use mosaic_interp::platform::HttpFailure;
 
-use super::http::{Call, MARK_SENT, Private, Reply, failure, not_started, read, start};
+use super::http::{Call, MARK_SENT, Reply, UnderWay, failure, not_started, read, start};
 
 /// So much waits for the program at most.
 const ROOM: usize = 256 << 10;
@@ -18,8 +19,9 @@ const ROOM: usize = 256 << 10;
 pub(super) struct Flow {
     state: Mutex<State>,
     changed: Condvar,
+    under_way: UnderWay,
     /// Where `curl` writes the heads.
-    head: Private,
+    head: PathBuf,
 }
 
 #[derive(Default)]
@@ -28,7 +30,6 @@ struct State {
     part: Vec<u8>,
     /// Nothing more comes, and why.
     end: Option<Result<(), HttpFailure>>,
-    child: Option<std::process::Child>,
     /// How many bytes of the body have left.
     sent: usize,
     is_closed: bool,
@@ -37,10 +38,13 @@ struct State {
 impl Flow {
     /// Sends something.
     pub fn open(call: Call) -> Result<Arc<Self>, HttpFailure> {
+        let under_way = UnderWay::default();
+        let head = under_way.file(&[]).map_err(|why| not_started(&why))?;
         let flow = Arc::new(Self {
             state: Mutex::default(),
             changed: Condvar::new(),
-            head: Private::new(&[]).map_err(|why| not_started(&why))?,
+            under_way,
+            head,
         });
         let loading = flow.clone();
         thread::spawn(move || {
@@ -56,15 +60,7 @@ impl Flow {
     }
 
     fn load(&self, call: &Call) -> Result<(), HttpFailure> {
-        let keep = |child| {
-            let mut state = self.state();
-            state.child = Some(child);
-            if state.is_closed {
-                state.stop();
-            }
-        };
-        // The body of the request is needed until the end.
-        let (output, told, _body) = start(call, &self.head, keep)?;
+        let (output, told) = start(call, &self.head, &self.under_way)?;
         let words = thread::scope(|scope| {
             let words = told.map(|told| scope.spawn(move || self.listen(told, call.body.len())));
             if let Some(mut output) = output {
@@ -79,9 +75,7 @@ impl Flow {
             words.and_then(|words| words.join().ok())
         });
         let words = words.unwrap_or_default();
-        let child = self.state().child.take();
-        let code = child.and_then(|mut child| child.wait().ok()?.code());
-        match code {
+        match self.under_way.code().ok().flatten() {
             Some(0) => Ok(()),
             // The connection broke in the middle.
             Some(18 | 55 | 56 | 92) if self.reply().is_some() => Err(HttpFailure::Offline),
@@ -153,7 +147,7 @@ impl Flow {
 
     /// What comes in front of the body, when all of that is there.
     fn reply(&self) -> Option<Reply> {
-        let heads = fs::read(&self.head.0).ok()?;
+        let heads = fs::read(&self.head).ok()?;
         let heads = String::from_utf8_lossy(&heads).replace("\r\n", "\n");
         let reply = read(&heads[..heads.rfind("\n\n")? + 1]);
         // Before that, a server only says that it goes on.
@@ -228,11 +222,9 @@ impl Flow {
 
     /// Closes the connection. Whoever waits for something of it gets an error.
     pub fn close(&self) {
-        let mut state = self.state();
-        state.is_closed = true;
-        state.stop();
-        drop(state);
+        self.state().is_closed = true;
         self.changed.notify_all();
+        self.under_way.give_up();
     }
 }
 
@@ -241,14 +233,6 @@ fn share_of(bar: &[u8]) -> Option<f64> {
     let bar = std::str::from_utf8(bar).ok()?;
     let number: f64 = bar.trim_start_matches(['\r', '#', ' ']).parse().ok()?;
     (0.0..=100.0).contains(&number).then_some(number / 100.0)
-}
-
-impl State {
-    fn stop(&mut self) {
-        if let Some(child) = &mut self.child {
-            let _ = child.kill();
-        }
-    }
 }
 
 #[cfg(test)]

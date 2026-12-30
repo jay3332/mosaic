@@ -216,7 +216,10 @@ pub(super) fn unreachable(sight: &Sight<'_>, out: &mut Vec<Found>) {
                 Some(EventId::Click)
             }
             Some(_) => None,
-            None => EVENTS.into_iter().find(|&event| node.listens(event)),
+            None => {
+                let has_way = |event| event == EventId::Drop && is_pasted(sight, n);
+                (EVENTS.into_iter()).find(|&event| node.listens(event) && !has_way(event))
+            }
         };
         if let Some(event) = event
             && !is_reached(sight, n)
@@ -227,6 +230,12 @@ pub(super) fn unreachable(sight: &Sight<'_>, out: &mut Vec<Found>) {
             out.push(found);
         }
     }
+}
+
+/// Whether what is dropped there can also be pasted.
+fn is_pasted(sight: &Sight<'_>, n: usize) -> bool {
+    let mut views = std::iter::once(n).chain(sight.all_around(n));
+    views.any(|at| sight.node(at).listens(EventId::Paste))
 }
 
 /// Whether an event is about a way that the pointer goes. A button somewhere else often does the same, such as one that adds an entry

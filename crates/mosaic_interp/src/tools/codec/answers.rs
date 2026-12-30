@@ -69,6 +69,7 @@ pub(in crate::tools) fn outside(outside: &Outside) -> Json {
             one("arguments", list(all.collect::<Vec<Json>>()))
         }
         Outside::IsSo(is_so) => one("is_so", (*is_so).into()),
+        Outside::Left(left) => one("left", (*left).into()),
         Outside::Name(name) => one("name", name.as_str().into()),
         Outside::Language(language) => one("language", language.as_str().into()),
         Outside::Matches(done) => one("matches", result(done, |same| (*same).into(), trap)),
@@ -122,6 +123,7 @@ pub(in crate::tools) fn read_outside(json: &Json) -> Option<Outside> {
         "copied" => Outside::Copied(first.as_bool()?),
         "arguments" => Outside::Arguments(first.as_arr()?.iter().filter_map(text).collect()),
         "is_so" => Outside::IsSo(first.as_bool()?),
+        "left" => Outside::Left(first.as_i64()?.try_into().ok()?),
         "name" => Outside::Name(string(first)?),
         "language" => Outside::Language(string(first)?),
         "matches" => Outside::Matches(read_result(first, Json::as_bool, read_trap)?),

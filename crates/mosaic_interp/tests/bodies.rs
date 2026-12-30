@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
@@ -10,6 +11,7 @@ use mosaic_check::Project;
 use mosaic_interp::platform::{Answer, HttpResponse, Memory, OperationId, Platform, Request};
 use mosaic_interp::tools::{Session, Setup};
 use mosaic_interp::{Str, Trap};
+use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::OptLevel;
 
@@ -18,6 +20,10 @@ use mosaic_ir::opt::OptLevel;
 struct World {
     rest: Memory,
     answers: VecDeque<(OperationId, Answer)>,
+    /// The server takes 1000 bytes more each time that somebody looks, and never answers.
+    is_silent: bool,
+    left: i32,
+    closed: Rc<RefCell<Vec<i32>>>,
 }
 
 /// What the server sees of a request besides its content.
@@ -98,6 +104,9 @@ impl Platform for World {
         self.rest.random()
     }
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
+        if self.is_silent && matches!(request, Request::Http { .. }) {
+            return Ok(());
+        }
         let Request::Http {
             method,
             url,
@@ -132,6 +141,13 @@ impl Platform for World {
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
         self.answers.pop_front().or_else(|| self.rest.finished())
     }
+    fn close_http(&mut self, line: i32) {
+        self.closed.borrow_mut().push(line);
+    }
+    fn http_left(&mut self, _: i32) -> i32 {
+        self.left += 1000;
+        self.left
+    }
     fn stored(&mut self, key: &str) -> Option<Str> {
         self.rest.stored(key)
     }
@@ -152,8 +168,7 @@ impl Platform for World {
     }
 }
 
-/// Runs a program that asks the server, and looks at what it prints.
-fn same_as(source: &'static str, expected: &str) {
+fn program(source: &'static str) -> Program {
     let project = Project::single("bodies.mos", source);
     let checked = mosaic_check::check(&project);
     let errors = checked.diagnostics.iter().filter(|d| d.is_error());
@@ -161,7 +176,12 @@ fn same_as(source: &'static str, expected: &str) {
         .map(|d| mosaic_base::render::text(project.sources(), d, false))
         .collect();
     assert!(errors.is_empty(), "{errors}");
-    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    mono_with(checked.program, &MonoOptions::app()).expect("a program that ends")
+}
+
+/// Runs a program that asks the server, and looks at what it prints.
+fn same_as(source: &'static str, expected: &str) {
+    let program = program(source);
     for level in [OptLevel::None, OptLevel::Release] {
         let program = Rc::new(common::optimized(&program, level));
         let world = Box::new(World::default());
@@ -190,4 +210,57 @@ fn answers_that_lead_elsewhere() {
         include_str!("http/elsewhere.mos"),
         include_str!("http/elsewhere.txt"),
     );
+}
+
+const SENDS: &str = r#"
+import std.http.{Request}
+
+component Main {
+  consume http, clock
+  state sent = 0b
+  mount {
+    let film = Request("http://server.example/film", method: .post, body: .text("x".repeated(9000)))
+    let _ = await http.upload(film, sent: next => sent = next.done)
+  }
+  Text("Sent: $sent")
+}
+
+app Sends {
+  window First { Main() }
+}
+"#;
+
+#[test]
+fn a_recording_knows_what_has_left() {
+    let program = Rc::new(program(SENDS));
+    let world = Box::new(World {
+        is_silent: true,
+        ..World::default()
+    });
+    let session = Session::record(program.clone(), world, Setup::default(), common::options());
+    let mut session = session.unwrap();
+    session.advance(500.0).unwrap();
+    assert!(!session.tree().contains("Sent: 0"), "{}", session.tree());
+    let recording = session.recording().unwrap();
+    let mut again = Session::replay(program, &recording, common::options()).unwrap();
+    assert_eq!(again.tree(), session.tree());
+    assert_eq!(again.snapshot(), session.snapshot());
+}
+
+/// `defer` doesn't come to it, because the code from before never goes on.
+#[test]
+fn a_changed_program_closes_the_connections_from_before() {
+    let closed = Rc::<RefCell<Vec<i32>>>::default();
+    let world = Box::new(World {
+        is_silent: true,
+        closed: closed.clone(),
+        ..World::default()
+    });
+    let before = Rc::new(program(SENDS));
+    let session = Session::start(before.clone(), world, Setup::default(), common::options());
+    let mut session = session.unwrap();
+    session.advance(500.0).unwrap();
+    assert!(closed.borrow().is_empty());
+    session.reload(before).unwrap();
+    assert_eq!(*closed.borrow(), [1]);
 }

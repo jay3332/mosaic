@@ -372,7 +372,13 @@ impl Runtime {
             data,
             EventData::Text(_) | EventData::Edited { .. } | EventData::Range(_) | EventData::Key(_)
         );
-        let data = match is_typed && self.is_secret(window, view.id) {
+        // Views around the field hear its keys too.
+        let focused = match data {
+            EventData::Key(_) => self.windows[window as usize].scene.focused(),
+            _ => None,
+        };
+        let mut heard = [Some(view.id), focused].into_iter().flatten();
+        let data = match is_typed && heard.any(|node| self.is_secret(window, node)) {
             true => super::HIDDEN.to_owned(),
             false => describe(data),
         };
