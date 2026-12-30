@@ -485,6 +485,14 @@ impl TextView {
         }
     }
 
+    /// This item has the focus in the first tree that the system gets.
+    #[cfg(feature = "accessibility")]
+    pub(super) fn set_first_item(&self, item: accesskit::NodeId) {
+        if let Some(window) = self.window() {
+            window.set_first_item(item);
+        }
+    }
+
     /// It gets the keys for a field of the program.
     #[cfg(feature = "accessibility")]
     pub(super) fn is_typing(&self) -> bool {

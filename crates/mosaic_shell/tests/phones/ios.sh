@@ -60,25 +60,6 @@ xcrun simctl bootstatus "$phone" -b > /dev/null
 trap 'xcrun simctl shutdown "$phone"' EXIT
 xcrun simctl install "$phone" "$app"
 
-# For a while: only this.
-{
-  developer=$(xcode-select -p)
-  find "$developer/Platforms/iPhoneSimulator.platform/Developer/Library" -name "XCTAutomationSupport" -o -name "XCUIAutomation" -o -name "XCTestCore" | while read -r file; do
-    [ -f "$file" ] || continue
-    echo "##### $file"
-    strings -a "$file" | grep -iE "keyboard ?focus|HasKeyboard" | sort -u | head -60
-    xcrun otool -arch arm64 -tvV "$file" | awk '/^[-+_a-zA-Z].*:$/ { if (hit) print body; body = ""; hit = 0; n = 0 } { if (n++ < 90) body = body "\n" $0 } /[kK]eyboardFocus/ { hit = 1 }' | head -700
-  done
-  root=$(xcrun simctl list runtimes -j | python3 -c 'import json, sys; print([r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if "iOS" in r["name"]][-1])')
-  find "$root/System/Library" \( -path "*AccessibilityBundles/UIKit*" -o -name "UIAccessibility" -o -name "AXRuntime" -o -name "XCTAutomation*" \) -type f | while read -r file; do
-    echo "##### $file"
-    strings -a "$file" | grep -iE "keyboardFocus|firstResponder|IsEditing|FocusedElement" | sort -u | head -80
-  done
-} > "$out/inside.log" 2>&1 || true
-TEST_RUNNER_OUT=$out xcodebuild test-without-building -only-testing:Tests/Tests/testDiagnose -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" > "$out/diagnosis.log" 2>&1 || true
-tail -40 "$out/diagnosis.log"
-exit 0
-
 # By itself, with what it has drawn.
 SIMCTL_CHILD_PROBE_SECONDS=2 SIMCTL_CHILD_PROBE_SAVE=$out/drawn.png xcrun simctl launch --console-pty "$phone" org.mosaic.Probe | tee "$out/alone.log"
 # On a busy machine the last lines don't always arrive when the program ends just after them, but the file does.

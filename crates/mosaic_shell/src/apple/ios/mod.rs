@@ -7,8 +7,6 @@ mod dialog;
 mod drop;
 mod forms;
 pub(super) mod link;
-#[cfg(feature = "accessibility")]
-mod look;
 #[cfg(not(feature = "accessibility"))]
 mod places;
 mod text;
