@@ -1,0 +1,66 @@
+// Whether all tests of an `if` have held was forgotten in C when the task waited in the branch or in one of the tests, so the `else` could run as well.
+
+func half(n: int) -> int? = if n % 2 == 0 { n / 2 } else { none }
+
+component App {
+  consume clock
+  async func later<T>(value: T) -> T {
+    await clock.sleep(5ms)
+    return value
+  }
+  async func waits_inside(n: int) {
+    if let some = half(n), let all = half(some) {
+      await clock.sleep(10ms)
+      print("$n: a quarter is $all")
+    } else {
+      print("$n: no quarter")
+    }
+  }
+  async func waits_in_a_test(n: int) {
+    if let some = half(n), let all = await later(half(some)) {
+      print("$n: a quarter is $all")
+    } else {
+      print("$n: no quarter")
+    }
+  }
+  async func waits_for_both(n: int, text: string) {
+    if n > 1, let some = half(n), let all = await later(half(some)) {
+      let kept = "$text and $text"
+      await clock.sleep(1ms)
+      print("$n: $all and $kept")
+    } else {
+      await clock.sleep(1ms)
+      print("$n: nothing for $text")
+    }
+  }
+  Button(on click {
+    for n in 1..4 {
+      await waits_inside(n)
+      await waits_in_a_test(n)
+      await waits_for_both(n, "number $n")
+    }
+  }) {
+    "press"
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "press").click()
+  clock.advance(1s)
+}
+
+// prints "1: no quarter"
+// prints "1: no quarter"
+// prints "1: nothing for number 1"
+// prints "2: no quarter"
+// prints "2: no quarter"
+// prints "2: nothing for number 2"
+// prints "3: no quarter"
+// prints "3: no quarter"
+// prints "3: nothing for number 3"
+// prints "4: a quarter is 1"
+// prints "4: a quarter is 1"
+// prints "4: 1 and number 4 and number 4"
+// ends

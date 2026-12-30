@@ -421,6 +421,11 @@ impl<'c, 'p> Fun<'c, 'p> {
         (name.to_owned(), format!("{ty}{space}"))
     }
 
+    /// Whether a variable is in the frame of a task.
+    pub(crate) fn is_framed(&self, key: Key) -> bool {
+        self.choices.framed.contains(&key)
+    }
+
     /// Notes that a variable is used now. When the body waited since it was made, it has to be in the frame.
     pub(crate) fn touch(&mut self, key: Key, born: u32) {
         if self.waits > born && !self.choices.framed.contains(&key) {

@@ -35,7 +35,7 @@ struct Ended {
     alive: Alive,
     is_dead: bool,
     /// The variable that says that it ran, when others are needed around it.
-    flag: Option<String>,
+    flag: Option<(String, Key)>,
 }
 
 /// Takes `a && b && c` apart.
@@ -363,16 +363,17 @@ impl<'c, 'p> Fun<'c, 'p> {
             }
             return Some(self.matches(&val, value.ty, pattern, &mut Vec::new()));
         }
-        let (name, _) = self.temp();
-        self.declared += 1;
-        self.line(&format!("bool {name} = false;"));
-        let place = name.clone();
+        let (name, key) = self.temp();
+        let (place, head) = self.declare(&name, key, "bool");
+        self.line(&format!("{head}{place} = false;"));
+        let (found, born) = (place.clone(), self.waits);
         self.choose(
             tests,
-            Box::new(move |f| f.stmt(&format!("{place} = true"), Fx::NONE)),
+            Box::new(move |f| f.stmt(&format!("{found} = true"), Fx::NONE)),
             None,
         );
-        Some(Val::place(name, Own::Plain, Fx::NONE))
+        self.touch(key, born);
+        Some(Val::place(place, Own::Plain, Fx::NONE))
     }
 
     /// Runs `then` when all tests hold, and `other` when one of them doesn't.
@@ -416,12 +417,15 @@ impl<'c, 'p> Fun<'c, 'p> {
         // Slots up to here are the business of this function, and those of further tests that of `deeper`.
         let start = self.alive();
         let mut then = Some(then);
+        let born = self.waits;
         let (cond, body, ended) =
             self.level(passed, &mut rest, &mut then, 1, other.is_some(), &start);
-        if let Some(flag) = &ended.flag {
-            self.declared += 1;
-            self.line(&format!("bool {flag} = false;"));
-        }
+        let flag = ended.flag.map(|(name, key)| {
+            self.touch(key, born);
+            let (place, head) = self.declare(&name, key, "bool");
+            self.line(&format!("{head}{place} = false;"));
+            place
+        });
         self.fx = self.fx.and(cond.fx);
         self.set_alive(&start);
         if let Own::Slot(id) = looked_at
@@ -444,12 +448,12 @@ impl<'c, 'p> Fun<'c, 'p> {
                 other(f);
             }
         };
-        let ((), other) = if ended.flag.is_none() {
+        let ((), other) = if flag.is_none() {
             self.aside(write_else)
         } else {
             self.inside(write_else)
         };
-        if let Some(flag) = ended.flag {
+        if let Some(flag) = flag {
             // `body` is also left when one of the later tests fails. What only the end of `then` has to drop comes behind it.
             let mut branches = [(Aside::default(), ended.alive), (other, self.alive())];
             self.join(start.len(), &mut branches);
@@ -538,10 +542,12 @@ impl<'c, 'p> Fun<'c, 'p> {
                 let needs_flag = depth > 1 && !is_dead && (has_other || alive != *start);
                 let mut body = body;
                 let flag = needs_flag.then(|| {
-                    let (flag, _) = self.temp();
-                    let line = format!("{}{flag} = true;\n", "  ".repeat(self.indent + 1));
-                    body.text.insert_str(0, &line);
-                    flag
+                    let (flag, key) = self.temp();
+                    let frame = if self.is_framed(key) { "f->" } else { "" };
+                    let space = "  ".repeat(self.indent + 1);
+                    body.text
+                        .insert_str(0, &format!("{space}{frame}{flag} = true;\n"));
+                    (flag, key)
                 });
                 return (
                     cond,
