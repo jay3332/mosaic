@@ -1,7 +1,7 @@
 # From the ninth machine: what needs a decision, and what changes for programs
 
 Status: working
-Updated: 2026-12-30 07:03 UTC
+Updated: 2026-12-30 08:43 UTC
 Paths: none
 
 Each question has the answer that is built now or that I recommend. If you write nothing, it stays like that.
@@ -109,3 +109,15 @@ component Main {
 On a Mac the menus stand in the bar of the system, and *Settings…* in the program's own menu. On Windows, Linux and pages they are a row in the window. *Undo*, *Copy* and the others of *Edit* are there without a word. A window of its own for the settings is in work. The reasons are in `docs/design/menus.md`.
 
 If you would write it in another way, say so before the first release, because it is hard to change later. And please look at it once on a real Mac.
+
+## New on 30 December: packages from your own server, and text sizes
+
+The recommendation counts until you say something else. Details: `docs/work/local/package-files.md` and `phone-habits.md`.
+
+| | Question | Recommendation |
+| --- | --- | --- |
+| I | Where does the job run that checks new versions of packages and writes the files for them? | A workflow in `mosaic-packages`, once a day and after each merge, without secrets in the part that visits the repositories of strangers |
+| J | Where are the files until there is a domain? | GitHub's pages of that repository |
+| K | When does the domain have to be there? | Before the first release that uses the files by default, because its address stands in every `mosaic` that is given out |
+| L | Who makes the keys that sign the list? | You, both of them, and the second one never on a computer with a network |
+| M | On phones with very large text, titles grow less than text (20 becomes 34, not 40), so that long words don't break. WCAG 1.4.4 asks for twice the size | Keep it, as Android does, and say so in the guide |
