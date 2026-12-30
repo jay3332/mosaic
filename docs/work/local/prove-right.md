@@ -1,25 +1,30 @@
 # The prover: a wrong answer, slow answers, and the orders table
 
 Status: working
-Updated: 2026-12-30 09:56 UTC
-Paths: crates/mosaic_{prove,fuzz,tools}, examples/apps/orders, site/shots, site/files/shots
+Updated: 2026-12-30 11:28 UTC
+Paths: crates/mosaic_{prove,fuzz,tools,check}, std/ui, examples/apps/orders, site/shots, site/files/shots
 
-`mosaic prove` said `refuted` for a button that fits, because its text was given by a `given`. Two pages took 14 s and 93 s to be "unknown". Both are repaired. Why `RowList` takes too long **isn't found out yet**, see below.
+`mosaic prove` said `refuted` for a button that fits, because its text was given by a `given`. Two pages took 14 s and 93 s to be "unknown". Both are repaired. On the way a worse mistake came up: **what was proved could be wrong with larger text**, because fonts never grew in proofs. That repair is written, but **not compiled yet**.
 
-**What was compiled and what wasn't.** The Tool build 52716233367 is `2640ada45`: all measurements below are with it. What changed in Rust after it (`148fb8b41`, `8f35c6b5a` and `de1cdf3dc`) is neither compiled nor run: a second Tool build and a Try of `mosaic_prove` and `mosaic_ir` are queued. No test of `mosaic_prove` or `mosaic_fuzz` has run on this branch at all.
+**What was compiled and what wasn't.** The Tool builds of `2640ada45` and `2e3ae49f7` succeeded. Everything from `26b53c85f` on is neither compiled nor run, apart from the test in `examples/apps/orders`: a third Tool build is queued, and after it a Try of `mosaic_prove` and `mosaic_ir`. No test of `mosaic_prove`, `mosaic_fuzz` or `mosaic_check` has run on this branch at all.
 
 ## Done
 
 | What was wrong | How it is now |
 | --- | --- |
 | `given action == "Play"` was a fact about an unknown text, whose width stayed open. So the prover showed an example in which "Play" is wider than it can be | A property that a `given` fixes is that constant from the beginning, also in a part of a struct, an optional, an enum with values, a list and a `computed`. `crates/mosaic_prove/src/exec/given.rs`. Texts that the program compares itself, as in `if a == "Play" { a }`, are as wide as what they are equal to |
-| Texts that a `given` fixes in other words, such as `"Hi $a" == "Hi Ada"` or `["Li"].contains(a)`: "unknown", where the constant has an answer | If the conditions prove that a text or the length of a list is a constant, the component is made again with it. **Not compiled** |
+| Texts that a `given` fixes in other words, such as `"Hi $a" == "Hi Ada"` or `["Li"].contains(a)`: "unknown", where the constant has an answer | If the conditions prove that a text or the length of a list is a constant, the component is made again with it. |
 | A search for an example went on for more than a minute after it was clear that there is no proof | It has a limit of its own, for ordinary statements in later states and for examples after a proof that is too hard. The limits of proofs are as they were |
 | `mosaic prove` decided everything twice that wasn't proved | Once |
-| "It takes too long to decide", without a place | It names up to two views, and what only limits are known of. For statements about states, as in `examples/apps/stack`, it names the turn and what only limits are known of there (**not compiled**) |
+| "It takes too long to decide", without a place | It names up to two views, and what only limits are known of. For statements about states, as in `examples/apps/stack`, it names the turn and what only limits are known of there |
+| Fonts had their usual size in proofs, also where a person has larger text; only single lengths such as `control.height` grew. `Box(height: font.small.line)` was "proved" to be at most 20 px high, and is 40 px at twice the size. This is in `six-together` too | They grow as in the program: `26b53c85f`, **not compiled**. Line heights, `longest_word` and icons that are as large as a line follow from the font. Letter spacing doesn't grow in programs either |
+| In a `layout`, the prover forgot how high the rows of a list are, so a `RowList` in a card stayed unknown | It keeps that: `09b90c6f2`, **not compiled** |
+| After `for (i, x) in list.enumerated()` it no longer knew that functions in the items come from outside, so `TableLine` stayed unknown | It knows which items they are: `71b185848`, **not compiled** |
+| It stopped after four findings without a word, and such a component counted as answered | It says "stopped after 4 findings", and the component counts as not answered: `4f00a8846`, **not compiled** |
+| `card_pad` could be negative, which no card is | Its type is `CardPad`, which isn't: `e30003bb2`, **not compiled** |
 | No example had a large table with fields | `examples/apps/orders`: 2000 orders, with a sum, a search, a choice of several, undo and redo. The header of the price stands above its field. It is in the tests for pages and in `site/shots/shots.json`. The site and the test of the prover find it by its folder. The README names no single example, so nothing is new there |
 
-New for whoever works on it: `mosaic-fuzz run givens` compares a `given` with the same constant, for random values, conditions and views. `mosaic-fuzz fits <path> [name]` asks the question of `everything_in_the_library_fits` about any program, with times and reasons (**not compiled**).
+New for whoever works on it: `mosaic-fuzz run givens` compares a `given` with the same constant, for random values, conditions and views. `mosaic-fuzz fits <path> [name]` asks the question of `everything_in_the_library_fits` about any program, with times and reasons.
 
 `VERSION` of the stored answers went from 2 to 3, so old ones aren't used any more. Nothing in the language changed.
 
@@ -50,10 +55,25 @@ The orders table: no problems in `check`, 5 tests, `audit` with 0 of 55 criteria
 
 None at the moment.
 
-## Open: `RowList`
+## Open: how much of the library is answered
 
-The cause isn't known yet. `mosaic prove` can't ask the question of the library test, so there are only cut-down copies with a `spec`, in which what is passed is a box. Without the private context `only_near` they are proved in about a second, also with rows to choose. With it, a view of any width stands in the list, and they are refuted. In a card they are unknown after 6.6 s. That points to `only_near` and to the card, but it isn't the same question: the test takes for granted that what is passed fits. `mosaic-fuzz fits` will ask the right one. `ANSWERED` and all limits of proofs are as they were, and there is no new exception.
+`RowList` isn't slow because of `only_near` or of a width without limits, as I first thought. The smallest component with the same mistake is a loop of wrapped rows inside of a `layout`; the same in a `Box` is proved at once. A `RowList` reaches out of a card with a `layout`.
+
+With the build of `2e3ae49f7`, `RowList` counts as answered only because the prover stopped after four findings. That number isn't worth anything, and the new one can be lower. `ANSWERED` and all limits of proofs are as they were, and there is no new exception.
+
+The library with that build, asked with `mosaic-fuzz fits`:
+
+| | Components | Answered | Time |
+| --- | --- | --- | --- |
+| In a program without an `app`, where text has its usual size | 310 | 198 (63.9 %) | 99 s |
+| In `examples/apps/orders`, where it has six | 317 | 193 (60.9 %) | 150 s |
+
+This isn't the number that `ANSWERED` is about, which is taken over all examples.
+
+Decided, and to come as a commit of its own after the Try: a program without an `app` is proved for all six sizes of text as well, since any app can use a package or a component of the library.
 
 ## For others
 
 - In the dark theme, a checked box in a row that is chosen has a contrast of 2.9:1 to the row, and 1.87:1 under the pointer. `mosaic render` says so; `mosaic audit` found nothing.
+- **The audit of `examples/apps/orders` fails on purpose** until `local/keys-rest` is in `six-together`: its last test ends with a chosen row, whose box has an outline of 1.87:1. The new colors are there. Nothing is to be repaired in the example.
+- **Breaking:** `card_pad` is a `CardPad?` and no longer a `px?`. `provide card_pad = 16px` stays as it is. A length that is worked out or comes from the theme goes in with `CardPad.from(space.lg)`. The message of the checker says so.
