@@ -7,6 +7,7 @@
 mod appearing;
 mod fields;
 mod page;
+mod pointed;
 mod questions;
 mod running;
 mod sideways;

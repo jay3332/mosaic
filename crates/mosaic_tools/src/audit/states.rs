@@ -19,7 +19,7 @@ use mosaic_scene::{NodeId, Point, PointerAction, Problem, ProblemKind, Scene};
 use super::appearing::{self, Tried};
 use super::running::{Around, Seen, all_around, is_lost, name, place};
 use super::views::inside;
-use super::{fields, sideways, spacing, walk};
+use super::{fields, pointed, sideways, spacing, walk};
 use crate::answer::Failure;
 use crate::stage::{Play, Ready, Stage, Subject};
 
@@ -170,25 +170,32 @@ fn look_with(all: &[Ready], about: About, step: &Step, threads: usize) -> Vec<Ve
     looks.into_inner().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What was tried in all states up to now.
+#[derive(Default)]
+struct Common {
+    tried: Tried,
+    pointed: pointed::Known,
+}
+
 /// What was tried at the pointer counts for all states, so these take turns, in their order. Otherwise it would depend on the threads what
 /// is found.
 struct Line {
-    now: Mutex<(Vec<bool>, Tried)>,
+    now: Mutex<(Vec<bool>, Common)>,
     moves: Condvar,
 }
 
 impl Line {
     fn new(count: usize) -> Self {
         Self {
-            now: Mutex::new((vec![false; count], Tried::default())),
+            now: Mutex::new((vec![false; count], Common::default())),
             moves: Condvar::new(),
         }
     }
 
     /// Waits until all before this one are done.
-    fn wait(&self, number: usize) -> Tried {
+    fn wait(&self, number: usize) -> Common {
         let now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
-        let is_early = |now: &mut (Vec<bool>, Tried)| now.0[..number].contains(&false);
+        let is_early = |now: &mut (Vec<bool>, Common)| now.0[..number].contains(&false);
         let now = self.moves.wait_while(now, is_early);
         std::mem::take(&mut now.unwrap_or_else(PoisonError::into_inner).1)
     }
@@ -198,8 +205,8 @@ impl Line {
         !now.0[..number].contains(&false)
     }
 
-    fn give_back(&self, tried: Tried) {
-        self.now.lock().unwrap_or_else(PoisonError::into_inner).1 = tried;
+    fn give_back(&self, common: Common) {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner).1 = common;
     }
 
     /// This one doesn't need it any more.
@@ -225,6 +232,8 @@ struct State<'a> {
     first: Option<Shown>,
     /// Nothing has happened since then.
     is_untouched: bool,
+    /// The controls in it whose edges are worth a look.
+    controls: Vec<pointed::Kind>,
 }
 
 /// Whoever comes next waits for it, also if something has gone wrong here.
@@ -253,6 +262,7 @@ impl<'a> State<'a> {
             stage: None,
             first: None,
             is_untouched: false,
+            controls: Vec::new(),
         }
     }
 
@@ -272,7 +282,13 @@ impl<'a> State<'a> {
         }
         for (around, look) in done.iter_mut().rev() {
             if self.has_way(*around, look) && !self.shows_more(*around) {
-                self.go_through(*around, look);
+                self.go_through(*around, look, None);
+            } else if self.around.is_some()
+                && self.is_dark(*around)
+                && self.has_colors(*around, look)
+            {
+                // It isn't its turn, so nobody else knows what was looked at.
+                self.point(*around, look, &mut pointed::Known::new());
             }
         }
         done
@@ -287,6 +303,16 @@ impl<'a> State<'a> {
         self.all_around[around].is_plain() && !self.about.is_in_cells
     }
 
+    /// Whether what is around it only changes colors, or nothing, so that it is worth a look at controls under the pointer.
+    fn has_colors(&self, around: usize, look: &Look) -> bool {
+        let is_wide = self.all_around[around].is_plain() || self.is_dark(around);
+        is_wide && !look.is_last && !self.about.is_in_cells
+    }
+
+    fn is_dark(&self, around: usize) -> bool {
+        self.all_around[around].surroundings.dark
+    }
+
     /// Whether something is left for [`finish`](Self::finish).
     fn needs_line(&self, done: &[(usize, Look)]) -> bool {
         let mut done = done.iter();
@@ -295,11 +321,46 @@ impl<'a> State<'a> {
 
     /// Goes through the windows with the pointer too, once all states before this one are done with that.
     fn finish(&mut self, done: &mut [(usize, Look)]) {
-        for (around, look) in done {
+        let mut common = None;
+        for (around, look) in &mut *done {
             if self.has_way(*around, look) && self.shows_more(*around) {
-                self.go_through(*around, look);
+                self.go_through(*around, look, Some(&mut common));
             }
         }
+        let mut common = common.unwrap_or_else(|| self.line.wait(self.number));
+        for (around, look) in done {
+            if self.has_colors(*around, look) {
+                self.point(*around, look, &mut common.pointed);
+            }
+        }
+        self.line.give_back(common);
+    }
+
+    /// Puts the pointer on the controls that nobody has looked at yet.
+    fn point(&mut self, around: usize, look: &mut Look, known: &mut pointed::Known) {
+        let is_dark = self.is_dark(around);
+        let is_new = |control: &pointed::Kind| !known.contains(&control.among(is_dark));
+        if !self.controls.iter().any(is_new) {
+            return;
+        }
+        if self.around.is_some() {
+            self.stage = None;
+        }
+        let Ok(stage) = self.stage_with(around) else {
+            return;
+        };
+        if stage.stop().is_some() {
+            return;
+        }
+        for window in stage.windows() {
+            stage.session().use_window(window);
+            let mut new = pointed::controls(stage);
+            new.retain(|(_, control)| known.insert(control.among(is_dark)));
+            within_steps(stage, |stage| {
+                pointed::look(stage, &new, &mut look.on_the_way);
+            });
+        }
+        self.is_untouched = false;
     }
 
     /// Looks at all windows without doing anything.
@@ -330,10 +391,14 @@ impl<'a> State<'a> {
             return look;
         }
         look.was_seen = true;
+        let mut controls = Vec::new();
         let widened = has_space.then(|| spacing::widen(stage));
         for window in stage.windows() {
             stage.session().use_window(window);
             problems(stage, is_app, only_about_room, &mut look);
+            if !about.is_in_cells {
+                controls.extend(pointed::controls(stage).into_iter().map(|(_, kind)| kind));
+            }
             if !only_about_room {
                 fields::look(stage, &mut look.on_screen);
                 if about.is_for_web {
@@ -346,13 +411,20 @@ impl<'a> State<'a> {
         {
             self.stage = None;
         }
+        if self.controls.is_empty() {
+            self.controls = controls;
+        }
         look
     }
 
     /// Goes through all windows with Tab, and with the pointer.
-    fn go_through(&mut self, around: usize, look: &mut Look) {
+    fn go_through(
+        &mut self,
+        around: usize,
+        look: &mut Look,
+        mut common: Option<&mut Option<Common>>,
+    ) {
         let is_plain = self.all_around[around].is_plain();
-        let shows_more = self.shows_more(around);
         let (line, number) = (self.line, self.number);
         let Ok(stage) = self.stage_with(around) else {
             return;
@@ -360,23 +432,19 @@ impl<'a> State<'a> {
         if stage.stop().is_some() {
             return;
         }
-        let mut tried = None;
         for window in stage.windows() {
             stage.session().use_window(window);
             let stops = within_steps(stage, |stage| {
                 walk::walk(stage, is_plain, &mut look.on_the_way)
             });
             if let Some(stops) = stops
-                && shows_more
+                && let Some(common) = &mut common
             {
-                let tried = tried.get_or_insert_with(|| line.wait(number));
+                let tried = &mut common.get_or_insert_with(|| line.wait(number)).tried;
                 within_steps(stage, |stage| {
                     appearing::look(stage, &stops, tried, &mut look.on_the_way);
                 });
             }
-        }
-        if let Some(tried) = tried {
-            line.give_back(tried);
         }
         let stopped = stage.session().stopped();
         look.is_cut = stopped.is_some_and(|trap| trap.code() == Code::Interrupted);

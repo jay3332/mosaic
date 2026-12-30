@@ -917,3 +917,32 @@ test \"shows words\" {
         ["the test \"shows words\", 1280 px wide, text at 200%"]
     );
 }
+
+/// The row has another color under the pointer, and the edge of the box is gone then. In the row that is chosen it is gone without it.
+#[test]
+fn controls_can_be_seen_under_the_pointer() {
+    let row = |under: &str, chosen: &str| {
+        let views = format!(
+            "  state on = false
+  Row(pad: 20px, role: .option, selected: {chosen}, background: #ffffff, when hovered {{ background: {under} }}) {{
+    Box(role: .checkbox, checked: on, label: \"Paid\", width: 24px, height: 24px, border: 2px #767676, on click => on = !on)
+  }}"
+        );
+        findings("1.4.11", &views)
+    };
+    none(&row("#ffffff", "false"));
+    let found = row("#8a8a8a", "false");
+    let [only] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert!(
+        only.starts_with("Under the pointer: The outline of "),
+        "{only}"
+    );
+    // Without the pointer it says so by itself, and only once.
+    let faint = "  Box(role: .checkbox, checked: false, label: \"Paid\", width: 24px, height: 24px, border: 2px #dddddd, on click {})";
+    let found = findings("1.4.11", faint);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("The outline of "), "{found:?}");
+    none(&findings("1.4.3", faint));
+}

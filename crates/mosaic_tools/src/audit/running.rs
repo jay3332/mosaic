@@ -354,7 +354,7 @@ fn judge_look(
         } else if is_about_room(problem.kind) && !around.has_large_text {
             trial.unfit.push(here);
         }
-        let of = match criterion_of(problem.kind, around, trial.is_for_phones) {
+        let of = match criterion_of(&problem, around, trial.is_for_phones) {
             Breaks::Nothing => continue,
             Breaks::Criterion(number) => Some(number),
             Breaks::NoCriterion if problem.is_sure => None,
@@ -443,7 +443,7 @@ fn note<'a>(mut known: impl Iterator<Item = &'a mut Finding>, new: &Finding) -> 
 }
 
 /// What was measured, and what is wanted, where that is one number.
-fn measured(problem: &Problem) -> Option<(String, String)> {
+pub(super) fn measured(problem: &Problem) -> Option<(String, String)> {
     let round = |by: f32| (by * 10.0).round() / 10.0;
     Some(match problem.kind {
         ProblemKind::Contrast => {
@@ -494,9 +494,10 @@ enum Breaks {
     Nothing,
 }
 
-fn criterion_of(kind: ProblemKind, around: &Around, is_for_phones: bool) -> Breaks {
-    Breaks::Criterion(match kind {
-        ProblemKind::Contrast => "1.4.3",
+fn criterion_of(problem: &Problem, around: &Around, is_for_phones: bool) -> Breaks {
+    Breaks::Criterion(match problem.kind {
+        ProblemKind::Contrast if problem.is_text => "1.4.3",
+        ProblemKind::Contrast => "1.4.11",
         ProblemKind::NoName => "4.1.2",
         ProblemKind::Small => "2.5.8",
         ProblemKind::Keyboard => "2.1.1",

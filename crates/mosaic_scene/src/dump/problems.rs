@@ -88,6 +88,8 @@ pub struct Problem {
     pub more: u32,
     /// Whether it is one for certain. What a drag does, a button somewhere else may do as well, and only a person can say so.
     pub is_sure: bool,
+    /// Whether it is about letters. Of a [`Contrast`](ProblemKind::Contrast), all else is an icon, or the edge of a control.
+    pub is_text: bool,
     /// The problem in words, with a way to solve it: [`wrong`](Self::wrong) and [`change`](Self::change).
     pub message: String,
     /// What is wrong, as a sentence.
@@ -267,6 +269,7 @@ impl Scene {
                     needed: found.needed,
                     more: found.more,
                     is_sure: found.is_sure,
+                    is_text: found.detail == Detail::Letters,
                     message,
                     wrong,
                     change,
