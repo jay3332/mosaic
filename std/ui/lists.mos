@@ -756,6 +756,7 @@ export component SelectionBar {
     role: .toolbar,
     label: "Selection",
     width: .fill,
+    min_width: 0px,
     min_height: control.height,
     enter: Transition(opacity: 0%, motion: motion.quick),
     on key(k) {

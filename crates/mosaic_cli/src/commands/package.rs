@@ -5,6 +5,7 @@ use std::io::{self, Read};
 use mosaic_tools::format::{check_text, decode, files_of, format_files, format_text};
 use mosaic_tools::{Exit, Failure};
 
+use super::check::limit;
 use crate::arguments::Call;
 use crate::output::Output;
 
@@ -25,12 +26,16 @@ pub fn fmt(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         }
         return fmt_input(call, output);
     }
-    output.answer(&format_files(&files_of(&paths)?, call.has("check")))
+    let limit = limit(call)?;
+    let mut report = format_files(&files_of(&paths)?, call.has("check"));
+    report.limit = Some(limit);
+    output.answer(&report)
 }
 
 /// Reads a program and writes it formatted, as editors want it.
 fn fmt_input(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     const NAME: &str = "<standard input>";
+    let limit = limit(call)?;
     let mut bytes = Vec::new();
     io::stdin().read_to_end(&mut bytes).map_err(|error| {
         let reason = mosaic_tools::files::describe(&error);
@@ -44,8 +49,9 @@ fn fmt_input(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         output.write(&formatted)?;
         return Ok(Exit::Fine);
     }
-    let report = check_text(NAME, text);
+    let mut report = check_text(NAME, text);
     if call.has("check") || output.json {
+        report.limit = Some(limit);
         return output.answer(&report);
     }
     // Standard output is for the program, so nobody takes the messages for it.

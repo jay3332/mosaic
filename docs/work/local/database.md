@@ -1,10 +1,10 @@
 # The package `database`
 
 Status: working
-Updated: 2026-12-30 08:52 UTC
+Updated: 2026-12-30 08:54 UTC
 Paths: packages/database, docs/design/{database,reach}.md, `files.whole_path` in std, crates/mosaic_{c,interp,js,play,rt,tools} and spec, .gitattributes
 
-Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on top of `local/six-together` (`10e8bfedb`). The design is [database.md](../../design/database.md), and the chapter for programs the [README](../../../packages/database/README.md).
+Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on top of `local/six-together` (now `1fcd04142`). The design is [database.md](../../design/database.md), and the chapter for programs the [README](../../../packages/database/README.md).
 
 ## Done
 
@@ -24,6 +24,8 @@ Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on to
 3. **`mosaic test` can't test C.** So `native` is a program that tests itself, and an app has one database, so it has to be started several times to be several versions.
 
 A smaller one, in *Left out* of the design: `"… where id = $id"` would read best, but a text with `$` is put together at once. It needs a kind of text that keeps its values apart.
+
+**A mistake of mine, repaired:** the first commit of this branch, `c50373294`, had old versions of 36 files of other work in it, so it undid changes that `six-together` had (`10e8bfedb`). They are back. Compared with `1fcd04142`, the branch now changes nothing that isn't named above. Anything that took a commit of `local/database` in before this one has to look at that.
 
 ## How it was tested
 

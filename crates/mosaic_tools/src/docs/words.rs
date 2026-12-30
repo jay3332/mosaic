@@ -402,8 +402,13 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("files.move", "rename mv"),
     ("files.read", "read file text"),
     ("files.read_part", "chunk stream seek range"),
+    ("files.save_as", "download export"),
     ("files.whole_path", "absolute realpath c rust ffi native"),
     ("float.money", "currency price write format"),
+    (
+        "float.text",
+        "format number decimals thousands tolocalestring",
+    ),
     (
         "focus",
         "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref input field",

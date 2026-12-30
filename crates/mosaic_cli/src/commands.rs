@@ -34,7 +34,7 @@ const IN: Opt = Opt {
     value: Some(Value::Folder),
 };
 
-/// How much `check` and `fix` say.
+/// How much `check`, `fix` and `fmt` say.
 const LIMIT: Opt = Opt {
     name: "limit",
     letter: None,
@@ -412,12 +412,15 @@ pub const COMMANDS: &[Command] = &[
             needed: false,
             many: true,
         }],
-        options: &[Opt {
-            name: "check",
-            letter: None,
-            about: "Changes nothing, and reports what isn't formatted",
-            value: None,
-        }],
+        options: &[
+            Opt {
+                name: "check",
+                letter: None,
+                about: "Changes nothing, and reports what isn't formatted",
+                value: None,
+            },
+            LIMIT,
+        ],
         example: "mosaic fmt src",
         run: package::fmt,
     },
