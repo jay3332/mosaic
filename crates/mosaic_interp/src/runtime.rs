@@ -158,9 +158,9 @@ pub struct Runtime {
     /// What was removed and whose code still has to run, in this order.
     ending: VecDeque<remove::Removed>,
     /// What has stopped so far, while [all code ends](Self::end_all_code).
-    stops: Option<Vec<Trap>>,
+    pub(crate) stops: Option<Vec<Trap>>,
     /// The call that stopped last meanwhile, as it was then.
-    stopped_in: Option<Saved>,
+    pub(crate) stopped_in: Option<Saved>,
     /// Scopes and nodes that are about to go, for each removal that has begun behind those of the one around it.
     going: (Vec<Rc<Scope>>, Vec<Rc<NodeView>>),
     routes: Vec<Option<Rc<routes::Route>>>,
