@@ -559,11 +559,7 @@ impl Runtime {
                 if was_dark != look.dark || !is_text_as_before {
                     rt.show_theme(window)?;
                     rt.show_parts(window)?;
-                    let top = rt.windows[window as usize].top.clone();
-                    rt.services
-                        .iter()
-                        .chain(&top)
-                        .for_each(super::theme::scope_moved);
+                    rt.theme_has_moved(window);
                 }
                 rt.environment_is_new(window);
             }
@@ -650,7 +646,7 @@ impl Runtime {
     }
 
     /// Notes everything that depends on facts about a window.
-    fn environment_is_new(&mut self, window: u32) {
+    pub(super) fn environment_is_new(&mut self, window: u32) {
         let stamp = self.now.next();
         self.windows[window as usize].around.changed = stamp;
         for top in self.tops() {
