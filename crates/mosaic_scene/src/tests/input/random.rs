@@ -600,8 +600,12 @@ fn run(seed: u64, disabling: bool) {
                         world.scene.dump(world.scene.root())
                     );
                 }
-                world.check();
+                let frame = world.check();
                 log.push(format!("{step}: a frame at {}", world.now));
+                if frame.next.is_some() {
+                    // What began to move is somewhere else than it was laid out, and only the next one looks for the pointer there.
+                    world.check();
+                }
                 check_state(&world, &log, seed);
             }
             _ => {

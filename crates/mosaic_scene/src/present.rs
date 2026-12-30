@@ -151,6 +151,14 @@ impl Scene {
         self.damage.add(area);
     }
 
+    /// A caret or bar of a node looks different. In a picture of it that can be seen, also while the node itself is outside.
+    pub(crate) fn damage_picture_of(&mut self, ix: u32) {
+        if crate::input::pictured(self).is_some_and(|of| self.contains(of, ix)) {
+            let area = self.area_of_picture(self.window.pixels());
+            self.damage.add(area);
+        }
+    }
+
     /// Answers questions about what is painted in the tree, in which a picture stands for what is carried.
     fn in_tree(&self) -> Geometry<'_> {
         Geometry {

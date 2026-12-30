@@ -370,6 +370,8 @@ pub(crate) fn update_bars(scene: &mut Scene) {
         let pixels = scroll.pixels(scale);
         let seen = scroll.bars.seen.replace(pixels).unwrap_or(pixels);
         let moved = [seen.1 != pixels.1, seen.0 != pixels.0];
+        let looks = |bars: &[Bar; 2]| bars.map(|bar| (bar.opacity, bar.wide));
+        let looked = looks(&scroll.bars.each);
         for ((bar, moved), active) in scroll.bars.each.iter_mut().zip(moved).zip(active) {
             if moved || active {
                 bar.until = Some(now + LINGER);
@@ -385,6 +387,9 @@ pub(crate) fn update_bars(scene: &mut Scene) {
             }
         }
         let bars = scroll.bars.each;
+        if looks(&bars) != looked {
+            scene.damage_picture_of(ix);
+        }
         for sideways in [false, true] {
             let opacity = bars[usize::from(sideways)].opacity;
             if opacity == 0.0 {

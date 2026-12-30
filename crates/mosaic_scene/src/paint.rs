@@ -109,8 +109,9 @@ impl Scene {
         area: IRect,
         instead: Option<&dyn Instead>,
     ) {
-        let layers: Vec<u32> = self.layers_in_order().collect();
         let lifted = crate::input::lifted(self);
+        let layers = self.layers_in_order().filter(|&ix| Some(ix) != lifted);
+        let layers: Vec<u32> = layers.collect();
         let pictured = crate::input::pictured(self).unwrap_or(NIL);
         let clip = area
             .intersect(&painter.clip_bounds())
@@ -166,7 +167,7 @@ impl Scene {
             walk.layer(ix, window);
         }
         if let Some(ix) = lifted {
-            walk.tree(ix);
+            walk.layer(ix, window);
         }
         edit::paint_handles(&self.edit, painter, clip);
         painter.restore();

@@ -306,6 +306,7 @@ impl Scene {
         if self.must_let_go() {
             return self.end_carry(false, host);
         }
+        self.mark_again();
         self.follow();
         let ends = |scene: &Self| scene.input.carrying.now.as_ref().and_then(|c| c.ends);
         if ends(self) == Some(true) && !self.in_frame && !self.is_settled() {
@@ -328,6 +329,23 @@ impl Scene {
         let ended = ends(self).filter(|drops| !drops || !self.in_frame);
         if let Some(drops) = ended {
             self.end_carry(drops, host);
+        }
+    }
+
+    /// Views that the program has put into another place in the tree have forgotten that they are carried or a target.
+    pub(super) fn mark_again(&mut self) {
+        let Some(carry) = &self.input.carrying.now else {
+            return;
+        };
+        let target = carry.over.as_ref().map(|over| over.target);
+        let marks = [
+            (Some(carry.from), Interaction::Carried),
+            (target, Interaction::Targeted),
+        ];
+        for (view, what) in marks {
+            if let Some(ix) = view.and_then(|view| self.there(view)) {
+                self.set_state(ix, what, true);
+            }
         }
     }
 
@@ -710,7 +728,10 @@ impl Scene {
         let (x, y) = origin_of(node.look.origin, node.is_rtl());
         let middle = PxPoint::new(rect.width * x, rect.height * y);
         let at = around.apply(middle);
-        let offset = geometry.pose(ix, When::Now).offset;
+        let mut offset = geometry.pose(ix, When::Now).offset;
+        if let Some(layer) = node.layer() {
+            offset = minus(offset, layer.at);
+        }
         Lift {
             at: super::finite(Point::new(
                 at.x - middle.x - offset.x,
@@ -1154,7 +1175,8 @@ pub(crate) fn lifted(scene: &Scene) -> Option<u32> {
 pub(crate) fn pictured(scene: &Scene) -> Option<u32> {
     let carry = scene.input.carrying.now.as_ref()?;
     let is_there = carry.home == Home::Picture && carry.phase != Phase::Fading;
-    lifted(scene).filter(|_| is_there)
+    // A layer isn't in what is around it, and leaves nothing there.
+    lifted(scene).filter(|&ix| is_there && !scene.nodes[ix].is_layer())
 }
 
 /// Notes what that picture covers now, and gives what it covered before.

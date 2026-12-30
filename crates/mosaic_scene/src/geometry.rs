@@ -144,7 +144,8 @@ impl<'a> Geometry<'a> {
 
     /// Whether a node isn't painted with what it is in.
     pub fn is_apart(&self, ix: u32) -> bool {
-        self.nodes[ix].is_apart() && self.still != ix
+        let node = &self.nodes[ix];
+        node.is_layer() || node.is_lifted() && self.still != ix
     }
 
     pub fn look(&self, ix: u32, when: When) -> &'a Look {
@@ -232,11 +233,7 @@ impl<'a> Geometry<'a> {
             pose.offset.y += at.y;
             pose.opacity *= fade;
         }
-        if let Some(layer) = node.layer() {
-            let at = old.map_or(layer.at, |old| old.layer.0);
-            pose.offset.x += at.x;
-            pose.offset.y += at.y;
-        } else if self.still != ix
+        if self.still != ix
             && node.is_lifted()
             && let Some(lift) = node.lift()
         {
@@ -245,6 +242,10 @@ impl<'a> Geometry<'a> {
             pose.offset.y += at.y - rect.y;
             pose.scale *= lift.scale;
             pose.rotate += lift.rotate;
+        } else if let Some(layer) = node.layer() {
+            let at = old.map_or(layer.at, |old| old.layer.0);
+            pose.offset.x += at.x;
+            pose.offset.y += at.y;
         }
         if self.grid.is_cells() {
             // Cells are upright and have one size, so nothing in them is turned or scaled.

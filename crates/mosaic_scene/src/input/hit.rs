@@ -200,7 +200,8 @@ impl Scene {
             let Some(layer) = self.nodes[ix].layer().filter(|layer| layer.open) else {
                 continue;
             };
-            if self.nodes[ix].has(Flags::LEAVING) || self.is_out_of_reach(ix) {
+            let node = &self.nodes[ix];
+            if node.has(Flags::LEAVING) || node.is_lifted() || self.is_out_of_reach(ix) {
                 continue;
             }
             let hit = self.hit_in(ix, point, sight);

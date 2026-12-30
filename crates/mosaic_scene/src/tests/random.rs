@@ -865,7 +865,8 @@ fn run(seed: u64, edits: usize, gentle: bool) {
         if step == edits - 1 && seed % 10 < 3 {
             save(&format!("random-{seed}"), &whole);
         }
-        if step % 5 == 4 {
+        // Until a picture is there, the one before it stays, which a new scene doesn't know.
+        if step % 5 == 4 && !world.scene.pictures.some_stay() {
             let (mut fresh, made) = match model.fresh(&world.scene) {
                 Ok(fresh) => fresh,
                 Err(what) => panic!(

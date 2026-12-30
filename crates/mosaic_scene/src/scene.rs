@@ -625,7 +625,7 @@ impl Scene {
             && let Some(ix) = work.pop()
         {
             work.extend_from_slice(self.nodes.children(ix));
-            if self.nodes[ix].kind == NodeKind::Layer {
+            if self.nodes[ix].is_apart() {
                 self.damage_now(ix);
             }
             let node = &self.nodes[ix];
@@ -862,8 +862,8 @@ impl Scene {
             scrolled: node.scroll().map_or((0, 0), |s| s.pixels(scale)),
             layer: match (node.layer(), node.lift()) {
                 _ if node.is_pin() => (crate::space::pin_at(node), true),
-                (Some(layer), _) => (layer.at, layer.open),
-                (None, Some(lift)) => (lift.at, true),
+                (layer, Some(lift)) => (lift.at, layer.is_none_or(|layer| layer.open)),
+                (Some(layer), None) => (layer.at, layer.open),
                 (None, None) => (Point::default(), true),
             },
             mirrored: node.is_mirrored(),

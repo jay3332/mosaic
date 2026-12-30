@@ -481,6 +481,9 @@ pub(crate) fn places_changed(scene: &mut Scene) {
 /// of the tree and put back into it still has the pointer, a press or the focus.
 pub(crate) fn keep_states(scene: &mut Scene) {
     scene.update_pressed();
+    if scene.is_carrying() {
+        scene.mark_again();
+    }
     let (hover, focus) = (&scene.input.hover, &scene.input.focus);
     let (hovered, focused) = (hover.chain.clone(), focus.chain.clone());
     let visible = focus.first().filter(|_| focus.visible);

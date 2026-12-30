@@ -202,13 +202,11 @@ impl Scene {
             sorted: Vec::new(),
         };
         walk.tree(self.root);
-        for ix in self.layers_in_order() {
+        let lifted = input::lifted(self);
+        let layers = self.layers_in_order().filter(|&ix| Some(ix) != lifted);
+        // What is carried is in front of all others.
+        for ix in layers.chain(lifted) {
             walk.layer(ix, window);
-        }
-        if let Some(ix) = input::lifted(self) {
-            walk.at = ix;
-            walk.out.layer(ix.wrapping_add(1));
-            walk.tree(ix);
         }
     }
 }
