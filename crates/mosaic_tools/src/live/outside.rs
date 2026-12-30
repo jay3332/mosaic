@@ -238,6 +238,7 @@ impl<P: Platform> Platform for Watched<P> {
                 | Request::FileDiffers(..)
                 | Request::StoredChanged(_)
                 | Request::Pad
+                | Request::Hear(_)
         ) {
             self.trace.0.borrow_mut().waiting.push((id, what));
         }
