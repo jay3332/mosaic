@@ -12,7 +12,7 @@ use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
 use super::{Device, LOOK, RATE, Refusal, Take, Wanted};
-use crate::apple::{Status, StreamDescription, code};
+use crate::apple::{Status, StreamDescription, code, unsaid};
 
 type Queue = *mut c_void;
 
@@ -96,6 +96,9 @@ fn is_allowed(wanted: &Wanted) -> Result<(), Refusal> {
     const WAITS: u8 = 0;
     const YES: u8 = 1;
     const NO: u8 = 2;
+    if let Some(missing) = unsaid("NSMicrophoneUsageDescription") {
+        return Err(Refusal::Failed(missing));
+    }
     // SAFETY: the framework is linked, and these are the documented types.
     let state: isize = unsafe {
         msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: AVMediaTypeAudio]

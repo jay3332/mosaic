@@ -13,6 +13,7 @@ use objc2::{ClassType, DeclaredClass, class, declare_class, msg_send, msg_send_i
 use objc2_foundation::NSString;
 
 use super::{Blind, Eye, Shared, View};
+use crate::apple::unsaid;
 use crate::picture::apple::{Sample, kind, look, settings};
 
 #[link(name = "AVFoundation", kind = "framework")]
@@ -108,6 +109,9 @@ fn is_allowed(shared: &Shared) -> bool {
 /// See [`super::watch`].
 pub(super) fn watch(eye: &mut Eye, is_front: bool) -> Blind {
     let shared = Arc::clone(&eye.shared);
+    if let Some(missing) = unsaid("NSCameraUsageDescription") {
+        return Blind::Failed(missing);
+    }
     if !is_allowed(&shared) {
         return Blind::Refused;
     }
