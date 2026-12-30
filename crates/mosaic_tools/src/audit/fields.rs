@@ -22,12 +22,12 @@ pub(super) fn look(stage: &mut Stage, found: &mut Vec<Seen>) {
     };
     let nodes = without_words(stage.session().scene(), danger);
     for node in nodes {
-        found.push(Seen {
-            of: Some("3.3.1"),
-            message: "this field is marked as wrong, and no words say why. Give it an `error`, or show a text below it that is also its `hint`"
-                .to_owned(),
-            span: place(stage, Some(node)),
-        });
+        found.push(Seen::of(
+            "3.3.1",
+            "this field is marked as wrong, and no words say why",
+            "Give it an `error`, or show a text below it that is also its `hint`.",
+            place(stage, Some(node)),
+        ));
     }
 }
 

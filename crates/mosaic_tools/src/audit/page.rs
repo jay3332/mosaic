@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use super::summary::{groups, seen};
 use super::{Asked, Audit, Finding, Outcome};
 use crate::report::count;
 
@@ -16,14 +17,19 @@ const BEFORE: &str = "> Before the last change: ";
 const NOTE: &str = "<!-- the answer ";
 /// What breaks no criterion.
 const ADVICE: &str = "## Advice";
-const SECTIONS: [&str; 7] = [
-    "## Broken",
+const SECTIONS: [&str; 11] = [
+    "## Failed",
     "## For a person",
+    "## Passed",
+    "## Passed without a question",
+    "## Not applicable",
+    ADVICE,
+    "## Exceptions",
+    // What they were called at first.
+    "## Broken",
     "## Held",
     "## Held without a question",
     "## Nothing here is about these",
-    ADVICE,
-    "## Exceptions",
 ];
 
 /// What somebody has said to a question.
@@ -196,13 +202,13 @@ impl Audit<'_> {
         for why in &self.not_tried {
             let _ = writeln!(out, "\nNot tried: {why}.");
         }
-        self.section(&mut out, "Broken", Outcome::Broken, "");
+        self.section(&mut out, "Failed", Outcome::Broken, "");
         let how = "Write `yes` or `no` behind `Answer:`, with your name and the day: `Answer: yes, Ada Lovelace, 2027-01-31`. What \
                    follows in the next lines is up to you. An answer counts until what it is about changes.";
         self.section(&mut out, "For a person", Outcome::Open, how);
-        self.section(&mut out, "Held", Outcome::Held, "");
-        self.table(&mut out, "Held without a question", Outcome::Held);
-        self.table(&mut out, "Nothing here is about these", Outcome::Absent);
+        self.section(&mut out, "Passed", Outcome::Held, "");
+        self.table(&mut out, "Passed without a question", Outcome::Held);
+        self.table(&mut out, "Not applicable", Outcome::Absent);
         if !self.advice.is_empty() {
             let _ = write!(
                 out,
@@ -253,16 +259,25 @@ impl Audit<'_> {
             return;
         }
         out.push('\n');
-        for finding in findings {
+        for group in groups(findings) {
+            let finding = group.first;
             out.push_str("- ");
             if let Some(span) = finding.span {
                 let _ = write!(out, "`{}`: ", self.in_package(span));
             }
             out.push_str(&finding.message.replace('\n', " "));
-            if let Some(seen) = &finding.seen {
+            if let Some(seen) = seen(finding) {
                 let _ = write!(out, " ({seen})");
             }
             out.push('\n');
+            if !finding.change.is_empty() {
+                let _ = writeln!(out, "  - Change: {}", finding.change.replace('\n', " "));
+            }
+            if !group.also.is_empty() {
+                let places = group.also.iter().map(|span| self.in_package(*span));
+                let places: Vec<String> = places.map(|at| format!("`{at}`")).collect();
+                let _ = writeln!(out, "  - Also: {}", places.join(", "));
+            }
         }
     }
 

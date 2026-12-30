@@ -281,10 +281,10 @@ Dot: 1 proved
 
 | | When |
 | --- | --- |
-| broken | A message of the compiler belongs to it, something was found in the running program, or a person has said no |
-| held | Whoever decides it has looked: the compiler, the library, the running program, or a person who has said yes |
+| failed | A message of the compiler belongs to it, something was found in the running program, or a person has said no |
+| passed | Whoever decides it has looked: the compiler, the library, the running program, or a person who has said yes |
 | for a person | There is a question with the places that it is about |
-| about nothing here | The program has nothing like it: without a picture, nobody has to describe one |
+| not applicable | The program has nothing like it: without a picture, nobody has to describe one |
 
 The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, with text at 200% at both widths, and with more space between lines and letters. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
 
@@ -297,9 +297,17 @@ Four of these find what is certain, and the question stays for the rest:
 
 **Advice** stands in a part of its own and breaks no criterion. Besides narrow windows it is about long ways: more than 50 presses of Tab from the start to the view with the role `main`, or through one group, such as a toolbar or a table. No criterion has a number for that. A press takes most people 0.28 s, and somebody who doesn't know the keyboard 1.2 s (the keystroke-level model of Card, Moran and Newell), so 50 are a minute for the slowest. Nothing is said about the way to the main part if one of the first 50 is a link with `href: "#…"`, which leads past the others.
 
-Some things only a person can say. If a view listens to `drag` and other things in the window can be done with the keyboard, a button may do the same, so 2.1.1 becomes a question about these places. It is broken if there is nothing else, or if nothing else in the component changes what the drag changes.
+Some things only a person can say. If a view listens to `drag` and other things in the window can be done with the keyboard, a button may do the same, so 2.1.1 becomes a question about these places. It fails if there is nothing else, or if nothing else in the component changes what the drag changes.
 
-In a package it writes `audit.md` and `audit.json`, and says so. `audit.md` belongs to the code, and `audit.json` is made anew each time. Only what stands behind `Answer:` in `audit.md` stays when it writes again, and once the code has changed, the old answer stands there until there is a new one. Places are seen from the folder of the package. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if something is broken, and with `--complete` also while a question is open. A program with other errors isn't looked at.
+**The answer** is short enough to be read whole. First come the verdict and how many criteria there are of each kind, then what wasn't tried, then each criterion that failed with its level: those of level A first, and then those with the most places. A finding has its place as `file:line:column`, what was measured and what is wanted, what to change, and where it was seen first, with the number of other states and windows. Places where the same is measured and the same change helps are one finding. There are five findings for a criterion at most, each with five more places, and a line says where the rest is.
+
+`--json` has everything, in this order:
+
+- `summary`: `criteria`, `failed`, `passed`, `for_a_person`, `not_applicable` and `states`.
+- `findings`, the most important first: `criterion`, `name`, `level`, `at`, `message`, `change`, `measured` and `wanted` where that is a number, `seen`, `times_seen`, and `also_at` with the other places.
+- `advice`, the same without a criterion, `exceptions`, and `criteria` with the outcome of each and the questions for a person.
+
+In a package it writes `audit.md` and `audit.json`, and says so. `audit.md` belongs to the code, and `audit.json` is made anew each time. Only what stands behind `Answer:` in `audit.md` stays when it writes again, and once the code has changed, the old answer stands there until there is a new one. Places are seen from the folder of the package. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if a criterion failed, and with `--complete` also while a question is open. A program with other errors isn't looked at.
 
 ## What changed: `diff`
 

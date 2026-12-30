@@ -21,6 +21,11 @@ const SOON: f64 = 1500.0;
 /// So often a place in the source is tried. Not everything that it makes shows something.
 const TRIES: usize = 3;
 
+/// What to do.
+const ESCAPE: &str = "Give the `Layer` an `on dismiss` that closes it.";
+const HOVER: &str = "Close it a while after the pointer has left, and not while it is on what is in the layer. For a few words, `Tooltip` does \
+                     that.";
+
 /// What makes something appear.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum By {
@@ -52,8 +57,8 @@ pub(super) fn look(stage: &mut Stage, stops: &[NodeId], tried: &mut Tried, found
             Ok(None) => {}
             Ok(Some((span, wrong))) => {
                 *times = TRIES;
-                if let Some(message) = wrong {
-                    found.push(Seen::of("1.4.13", message, span.or(Some(own))));
+                if let Some((message, change)) = wrong {
+                    found.push(Seen::of("1.4.13", message, &change, span.or(Some(own))));
                 }
             }
             Err(_) => return,
@@ -89,8 +94,8 @@ fn what_may_show(scene: &Scene, stops: &[NodeId]) -> Vec<(NodeId, By)> {
     all
 }
 
-/// Where the program makes what has appeared, and what is wrong with it.
-type Came = (Option<Span>, Option<String>);
+/// Where the program makes what has appeared, and what is wrong with it, with what to do about that.
+type Came = (Option<Span>, Option<(String, String)>);
 
 /// Nothing if nothing has appeared. The error is that the program has stopped.
 fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap> {
@@ -140,20 +145,23 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
         By::Pointer => "at the pointer",
         By::Focus => "with the focus",
     };
-    let message = match (goes, stays) {
-        (true, true) => {
+    let (message, change) = match (goes, stays) {
+        (true, true) => (
             "what appears here at the pointer covers something and isn't closed by Escape, and it goes away when the pointer moves onto it"
-                .to_owned()
-        }
-        (true, false) => {
-            "what appears here at the pointer goes away when the pointer moves onto it".to_owned()
-        }
-        (false, true) => {
-            format!("what appears here {at} covers something and isn't closed by Escape")
-        }
+                .to_owned(),
+            [ESCAPE, HOVER].join(" "),
+        ),
+        (true, false) => (
+            "what appears here at the pointer goes away when the pointer moves onto it".to_owned(),
+            HOVER.to_owned(),
+        ),
+        (false, true) => (
+            format!("what appears here {at} covers something and isn't closed by Escape"),
+            ESCAPE.to_owned(),
+        ),
         (false, false) => return Ok(Some((span, None))),
     };
-    Ok(Some((span, Some(message))))
+    Ok(Some((span, Some((message, change)))))
 }
 
 fn open(session: &mut Session) -> Vec<NodeId> {

@@ -48,22 +48,25 @@ pub(super) struct Seen {
     /// The criterion that it breaks. Without one it is advice.
     pub of: Option<&'static str>,
     pub message: String,
+    /// What to do about it. Empty if that isn't known.
+    pub change: String,
+    /// What was measured, and what is wanted.
+    pub measured: Option<(String, String)>,
     pub span: Option<Span>,
 }
 
 impl Seen {
-    pub fn of(number: &'static str, message: impl Into<String>, span: Option<Span>) -> Self {
+    pub fn of(
+        number: &'static str,
+        message: impl Into<String>,
+        change: &str,
+        span: Option<Span>,
+    ) -> Self {
         Self {
             of: Some(number),
             message: message.into(),
-            span,
-        }
-    }
-
-    pub fn advice(message: String, span: Option<Span>) -> Self {
-        Self {
-            of: None,
-            message,
+            change: change.to_owned(),
+            measured: None,
             span,
         }
     }
@@ -307,7 +310,9 @@ fn look(
             Some(number) if !problem.is_sure => unsure.push((number, problem.node)),
             _ => found.push(Seen {
                 of,
-                message: problem.message,
+                measured: measured(&problem),
+                message: problem.wrong,
+                change: problem.change,
                 span,
             }),
         }
@@ -338,29 +343,70 @@ fn look(
         }
     }
     let seen = format!("{}, {}", name(subject), around.name);
+    let ran = &mut trial.ran;
     for one in found {
         let finding = Finding {
             message: one.message,
+            change: one.change,
+            measured: one.measured,
             span: one.span,
-            seen: Some(seen.clone()),
+            seen: vec![seen.clone()],
         };
         let Some(number) = one.of else {
-            let known = trial.ran.findings.iter();
-            let larger = known.filter(|(other, _)| *other == "1.4.4");
-            let mut known = larger.map(|(_, known)| known).chain(&trial.ran.advice);
-            if !known.any(|known| is_same(known, &finding)) {
-                trial.ran.advice.push(finding);
+            let known = ran.findings.iter();
+            let mut larger = known.filter(|(other, _)| *other == "1.4.4");
+            if !larger.any(|(_, known)| is_same(known, &finding)) {
+                if note(ran.advice.iter_mut(), &finding) {
+                    ran.advice.push(finding);
+                }
             }
             continue;
         };
         if finding.span.is_some_and(|span| is_left_out(number, span)) {
             continue;
         }
-        let mut known = trial.ran.findings.iter();
-        if !known.any(|(other, known)| *other == number && is_same(known, &finding)) {
-            trial.ran.findings.push((number, finding));
+        let known = ran.findings.iter_mut();
+        let known = known.filter(|(other, _)| *other == number);
+        if note(known.map(|(_, known)| known), &finding) {
+            ran.findings.push((number, finding));
         }
     }
+}
+
+/// True for something new. What is known has only been seen once more.
+fn note<'a>(mut known: impl Iterator<Item = &'a mut Finding>, new: &Finding) -> bool {
+    let Some(known) = known.find(|known| is_same(known, new)) else {
+        return true;
+    };
+    for seen in &new.seen {
+        if !known.seen.contains(seen) {
+            known.seen.push(seen.clone());
+        }
+    }
+    false
+}
+
+/// What was measured, and what is wanted, where that is one number.
+fn measured(problem: &Problem) -> Option<(String, String)> {
+    let round = |by: f32| (by * 10.0).round() / 10.0;
+    Some(match problem.kind {
+        ProblemKind::Contrast => {
+            // Rounded down, as in the message.
+            let ratio = (problem.found * 100.0).floor() / 100.0;
+            (format!("{ratio}:1"), format!("{}:1", round(problem.needed)))
+        }
+        ProblemKind::Small => (
+            format!("{}px", round(problem.found)),
+            format!("{}px", round(problem.needed)),
+        ),
+        ProblemKind::Outside | ProblemKind::Overlap => {
+            (format!("{}px", round(problem.found)), "0px".to_owned())
+        }
+        ProblemKind::CutText if problem.other.is_some() => {
+            (format!("{}px", round(problem.found)), "0px".to_owned())
+        }
+        _ => return None,
+    })
 }
 
 /// The same place is wrong in many states, and one is enough to find it.

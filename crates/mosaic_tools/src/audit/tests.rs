@@ -1,4 +1,8 @@
+use mosaic_base::json::Json;
+
 use super::*;
+use crate::answer::{Answer, Exit};
+use crate::style::Style;
 
 const APP: &str = "\
 app Shop {
@@ -72,6 +76,8 @@ fn answers_count_until_something_changes() {
     );
     let page = answered(&page, "2.4.2", "no, Ada Lovelace, 2027-01-31");
     let page = answered(&page, "2.4.6", "I think so");
+    // Files that are older have other words for the parts.
+    let page = page.replace("## Passed", "## Held");
     let next = audit(&workspace, &page, false).unwrap();
     assert_eq!(outcome(&next, "1.1.1"), Outcome::Held);
     assert_eq!(outcome(&next, "2.4.2"), Outcome::Broken);
@@ -173,7 +179,7 @@ export component App {
     assert_eq!(audit.exceptions.len(), 1);
     let text = audit.text(Style::default());
     assert!(
-        text.contains("1.4.3 Contrast (Minimum)\n  main.mos:3:"),
+        text.contains("1.4.3 Contrast (Minimum), level AA, 1 place\n  main.mos:3:"),
         "{text}"
     );
     assert!(audit.page().contains("`access.contrast`, The logo\n"));
@@ -528,6 +534,58 @@ fn a_wrong_field_says_why() {
     assert_eq!(with(" ").len(), 1);
     assert_eq!(own("").len(), 1);
     none(&own("Text(\"There is no such town\")"));
+}
+
+/// The numbers come first, then level A, then the rest. What one change solves is said once, however often it was seen.
+#[test]
+fn the_summary_is_short() {
+    let texts: String = (0..8)
+        .map(|i| format!("    Text(\"Line {i}\", opacity: 40%)\n"))
+        .collect();
+    let main = format!(
+        "app Tried {{ window Main {{ Main() }} }}
+component Main {{
+  state name = \"\"
+  Column(pad: 16px) {{
+    TextField(label: \"Name\", value: bind name, error: \" \")
+    Box(height: 100px)
+{texts}  }}
+}}
+"
+    );
+    let workspace = open(&main);
+    let audit = audit(&workspace, "", false).unwrap();
+    let text = audit.text(Style::default());
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("WCAG 2.2 AA for shop: 2 criteria failed")
+    );
+    assert!(lines.next().unwrap().starts_with("55 criteria: 2 failed, "));
+    let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what}:\n{text}"));
+    assert!(at("\n3.3.1 Error Identification, level A, 1 place\n") < at("\n1.4.3 "));
+    assert!(at("\n1.4.3 Contrast (Minimum), level AA, 8 places\n") < at("change: #"));
+    assert!(text.contains("main.mos:12:5 and 2 more"), "{text}");
+    assert!(text.contains("the start, 1280 px wide, and "), "{text}");
+    assert!(
+        text.contains("\nFor a person to look at: 1.3.1, "),
+        "{text}"
+    );
+    assert!(text.contains("are in audit.md\n") && audit.is_cut());
+    assert!(text.lines().count() < 25, "{text}");
+    // Programs get the same, with all places.
+    let json = audit.json();
+    let findings = json.at("findings").and_then(Json::as_arr).unwrap();
+    assert_eq!(findings.len(), 2);
+    let word = |key: &str| findings[1].at(key).and_then(Json::as_str);
+    assert_eq!(word("criterion"), Some("1.4.3"));
+    assert_eq!((word("level"), word("wanted")), (Some("AA"), Some("4.5:1")));
+    assert_eq!(word("measured"), Some("2.51:1"));
+    assert!(word("change").unwrap().ends_with(" would be enough."));
+    let also = findings[1].at("also_at").and_then(Json::as_arr).unwrap();
+    assert_eq!(also.len(), 7);
+    let summary = json.at("summary").unwrap();
+    assert_eq!(summary.at("failed").and_then(Json::as_i64), Some(2));
 }
 
 #[test]

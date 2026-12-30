@@ -86,7 +86,8 @@ pub(super) fn walk(
         if whereabouts(stage.session()) != start {
             let at = place(stage, now.or(before));
             let message = "the focus alone opens a window or goes to another address";
-            found.push(Seen::of("3.2.1", message, at));
+            let change = "Do that when it is pressed, with `click`.";
+            found.push(Seen::of("3.2.1", message, change, at));
             return None;
         }
         let Some(node) = now else { break };
@@ -96,7 +97,8 @@ pub(super) fn walk(
             if stage.session().scene().focused() == now {
                 let at = place(stage, now);
                 let message = "neither Tab nor Shift+Tab leave this";
-                found.push(Seen::of("2.1.2", message, at));
+                let change = "Leave Tab to the window: a handler for `key` gives `false` for it.";
+                found.push(Seen::of("2.1.2", message, change, at));
             }
             break;
         }
@@ -110,7 +112,9 @@ pub(super) fn walk(
         }
         if stage.session().scene().is_covered(node) {
             let message = "nothing can be seen of this while it has the focus";
-            found.push(Seen::of("2.4.11", message, place(stage, now)));
+            let change =
+                "Scroll it into sight when it gets the focus, or let nothing lie in front of it.";
+            found.push(Seen::of("2.4.11", message, change, place(stage, now)));
         } else if let Some(front) = stage.session().scene().unseen_in_front(node) {
             let what = place(stage, Some(front)).map(|span| {
                 let file = workspace.sources().file(span.file);
@@ -122,7 +126,9 @@ pub(super) fn walk(
             let message = format!(
                 "no pointer can press this: {what} lies in front of all of it, though nothing can be seen of that there"
             );
-            found.push(Seen::of("2.5.8", message, place(stage, now)));
+            let change =
+                "Make what lies in front no larger than what can be seen of it, or put it behind.";
+            found.push(Seen::of("2.5.8", message, change, place(stage, now)));
         }
     }
     if is_measured {
@@ -133,9 +139,18 @@ pub(super) fn walk(
 
 /// Says where a way is long. That breaks no criterion.
 fn measure(stage: &mut Stage, met: &[Stop], has_begun: bool, found: &mut Vec<Seen>) {
-    let count = |presses: usize| match presses < MOST {
-        true => presses.to_string(),
-        false => format!("{MOST} or more"),
+    let mut say = |presses: usize, what: &str, change: &str, span| {
+        let presses = match presses < MOST {
+            true => presses.to_string(),
+            false => format!("{MOST} or more"),
+        };
+        found.push(Seen {
+            of: None,
+            message: format!("it takes {presses} presses of Tab to get {what}"),
+            change: change.to_owned(),
+            measured: Some((format!("{presses} presses"), format!("{MANY} presses"))),
+            span,
+        });
     };
     // Whoever begins somewhere else, such as in a field with `autofocus`, doesn't come this way.
     if !has_begun
@@ -143,21 +158,20 @@ fn measure(stage: &mut Stage, met: &[Stop], has_begun: bool, found: &mut Vec<See
         && at >= MANY
         && !met[..MANY].iter().any(|stop| stop.is_shortcut)
     {
-        let message = format!(
-            "it takes {} presses of Tab to get from the start to this, the main part. Put a button in front of all that gives it the focus, or make \
-             one stop of a long group before it with `focus_group`",
-            count(at + 1)
+        say(
+            at + 1,
+            "from the start to this, the main part",
+            "Put a button in front of all that gives it the focus, or make one stop of a long group before it with `focus_group`.",
+            place(stage, met[at].main),
         );
-        let at = place(stage, met[at].main);
-        found.push(Seen::advice(message, at));
     }
     for (group, presses) in long_groups(met) {
-        let message = format!(
-            "it takes {} presses of Tab to get through this. With `focus_group` it is one stop, and arrow keys go from one to the next in it",
-            count(presses)
+        say(
+            presses,
+            "through this",
+            "With `focus_group` it is one stop, and arrow keys go from one to the next in it.",
+            place(stage, Some(group)),
         );
-        let at = place(stage, Some(group));
-        found.push(Seen::advice(message, at));
     }
 }
 
