@@ -202,11 +202,11 @@ export component App {
       label: "Photo",
       height: control.bar,
       pad_x: space.lg,
-      gap: space.md,
+      gap: if is_wide { space.md } else { space.xs },
       border_bottom: color.line,
     ) {
-      Text("Darkroom", font: font.label, fill: true)
-      Text(note, font: font.caption, color: color.text_muted, live: .polite)
+      Text("Darkroom", font: font.label, fill: true, overflow: .ellipsis)
+      if is_wide { note_line() }
       Button("Reset", use Quiet, disabled: look == Look(), on click => look = Look())
       Button("Open", use Quiet, busy: opens, on click => open())
       Button("Save", busy: saves, disabled: photo == none, on click => save())
@@ -218,6 +218,12 @@ export component App {
       }
     } else {
       Column(fill: true, align: .stretch) {
+        // Beside the buttons is no room for it.
+        Column(live: .polite) {
+          if note != "" {
+            Box(pad_x: space.lg, pad_y: space.xs) { note_line() }
+          }
+        }
         Paper(developed.value ?? none, name: name)
         Column(height: 50%, border_top: color.line) { Controls(look: bind look, counts: counts) }
       }
@@ -225,6 +231,7 @@ export component App {
   }
 
   computed counts = (developed.value ?? none)?.counts ?? []
+  func note_line() -> View = Text(note, font: font.caption, color: color.text_muted, live: .polite)
 }
 
 component Paper {
@@ -330,12 +337,17 @@ test "the photo follows the sliders" {
 test "opens a photo from a file, and makes one of it" {
   let drawing =
     "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'><rect width='4' height='1' fill='#f00'/></svg>"
-  let files = TestFiles(["photos/flag.svg": drawing.to_bytes()], chosen: ["photos/flag.svg"])
+  let files = TestFiles(["photos/flag.svg": drawing.to_bytes()], chosen: ["photos/flag.svg", "flag.png"])
   let view = render App(across: 24, down: 16) with { files }
   view.find(.button, "Open").click()
   expect view.has(.image, "flag")
   expect view.has(.image, "Histogram")
-  // Nobody is there who would choose a place.
+  view.find(.button, "Save").click()
+  expect view.text.contains("Saved, ")
+}
+
+test "says so when nobody chooses a place for a photo" {
+  let view = render App(across: 24, down: 16) with { files: TestFiles() }
   view.find(.button, "Save").click()
   expect view.text.contains("Not saved")
 }

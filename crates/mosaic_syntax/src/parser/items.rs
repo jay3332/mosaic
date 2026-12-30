@@ -797,7 +797,7 @@ fn literal_type(expr: &Expr) -> Option<&'static str> {
         ExprKind::Color(_) => "Color",
         ExprKind::Paren(inner) => literal_type(inner)?,
         ExprKind::Is(..) | ExprKind::Unary(UnaryOp::Not, _) => "bool",
-        ExprKind::Binary(op, ..) => match op {
+        ExprKind::Binary(
             BinaryOp::Or
             | BinaryOp::And
             | BinaryOp::Eq
@@ -806,9 +806,9 @@ fn literal_type(expr: &Expr) -> Option<&'static str> {
             | BinaryOp::Gt
             | BinaryOp::Le
             | BinaryOp::Ge
-            | BinaryOp::In => "bool",
-            _ => return None,
-        },
+            | BinaryOp::In,
+            ..,
+        ) => "bool",
         ExprKind::If(i) => {
             let of = |block: &Block| match &block.stmts.last()?.kind {
                 StmtKind::Expr(value) => literal_type(value),

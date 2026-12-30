@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-# Only for `tests/blocks.rs`, `tests/library.rs`, `tests/pages.rs`, `tests/pixels.rs`, `tests/space.rs`, `tests/words.rs` and `tests/components`, which compile the standard library with the checker: `cargo test --features check`.
+# Only for `tests/blocks.rs`, `tests/library.rs`, `tests/pages.rs`, `tests/pixels.rs`, `tests/sessions.rs`, `tests/space.rs`, `tests/words.rs` and `tests/components`, which compile the standard library with the checker: `cargo test --features check`.
 check = ["dep:mosaic_check"]
 
 [dependencies]
@@ -55,6 +55,10 @@ required-features = ["check"]
 
 [[test]]
 name = "pixels"
+required-features = ["check"]
+
+[[test]]
+name = "sessions"
 required-features = ["check"]
 
 [[test]]

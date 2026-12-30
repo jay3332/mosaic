@@ -56,6 +56,7 @@ export const parts = {
   POINTER: '`Layer(anchor: .pointer)`, or an `anchor` that is computed',
   FOCUS: '`focus`, `blur`, `autofocus`, `focus.to`',
   GROUP: '`focus_group`',
+  SOMETIMES: '`focusable` that changes, of a view that is no control',
   FIELD: '`submit`',
   SELECTION: '`selection` of a field',
   SENDS: '`enter_submits`',

@@ -10,9 +10,8 @@
 mod edits;
 pub mod text;
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
-
 use crate::ast::{Kind, Stmt};
+use crate::caught::caught;
 use crate::make::Case;
 use crate::ui::{Member, Node, View};
 use crate::walk::Visit;
@@ -197,7 +196,7 @@ impl Shrinker<'_> {
     /// The program after some changes, if it is still one, and shorter.
     fn edited(&self, edits: &[Edit]) -> Option<Case> {
         let mut case = self.best.clone();
-        catch_unwind(AssertUnwindSafe(|| {
+        caught(|| {
             for edit in edits {
                 edit.apply(&mut case);
             }
@@ -218,7 +217,7 @@ impl Shrinker<'_> {
             let was_known = case.expected.is_some();
             case.predict();
             (case.expected.is_some() || !was_known).then_some(case)
-        }))
+        })
         .ok()?
     }
 }
