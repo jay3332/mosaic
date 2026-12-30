@@ -1,5 +1,5 @@
 //! Parts of a program whose behavior this crate doesn't know: layout, styles, themes, motion,
-//! layers, focus, keys, gestures, lazy lists and sizes.
+//! layers, focus, keys, commands, gestures, the wheel, what is carried and dropped, lazy lists and sizes.
 //!
 //! Each is a component of its own with random numbers, words and arguments, and steps for the
 //! script that use it and print what is observable. What depends on fonts or is left open by the
@@ -70,10 +70,15 @@ impl Gen {
             (Gen::focused, false),
             (Gen::keyed_view, false),
             (Gen::pasted, false),
+            (Gen::held, false),
+            (Gen::commanded, false),
+            (Gen::dropped, false),
+            (Gen::wheeled, false),
             (Gen::gesture, false),
             (Gen::scrolled, true),
             (Gen::pulled, false),
             (Gen::dragged, false),
+            (Gen::carried, true),
             (Gen::spans, false),
         ];
         let kinds: Vec<_> = (KINDS.iter())
@@ -644,6 +649,201 @@ impl Gen {
         Scene { items, steps }
     }
 
+    /// Keys that stay down, while the view that used one loses the focus, is disabled or goes away.
+    fn held(&mut self, name: &str) -> Scene {
+        let [outer, inner, off, there] = [(); 4].map(|()| self.text_name());
+        let mut keys = vec![".right", ".left", ".up", ".f2", ".page_down"];
+        let [a, b, c] = [(); 3].map(|()| keys.remove(self.rng.below(keys.len())));
+        let items = vec![format!(
+            "component {name} {{\n  state {off} = false\n  state {there} = true\n  \
+             Column(\n    on key(k) => k.is({b}) || k.is({c}),\n    \
+             on key_up(k) => print(\"{outer} up ${{k.named.name}} ${{k.modifiers.shift}}\"),\n  ) {{\n    \
+             if {there} {{\n      Box(\n        label: \"{inner}\", role: .group, height: 24px, focusable: true, disabled: {off},\n        \
+             on key(k) {{\n          print(\"{inner} ${{k.named.name}}\")\n          \
+             if k.is(.delete) {{ {there} = false }}\n          if k.is(.end) {{ {off} = true }}\n          \
+             return k.is({a}) || (k.is({b}) && k.modifiers.shift) || k.is(.end)\n        }},\n        \
+             on key_up(k) => print(\"{inner} up ${{k.named.name}} ${{k.modifiers.shift}}\"),\n        \
+             on blur => print(\"{inner} blur\"),\n      )\n    }}\n    \
+             Button(on click {{ {off} = false; {there} = true }}) {{ \"{off}\" }}\n  }}\n}}"
+        )];
+        let found = format!("view.find(.group, \"{inner}\")");
+        let to_it =
+            format!("if view.has(.group, \"{inner}\") && !{found}.disabled {{ {found}.focus() }}");
+        let mut steps = vec![to_it.clone()];
+        let (mut up, mut down) = (vec![a, b, c], Vec::new());
+        for _ in 0..self.rng.below(8) + 5 {
+            steps.push(match self.rng.below(12) {
+                0..=4 if !up.is_empty() => {
+                    let key = up.remove(self.rng.below(up.len()));
+                    down.push(key);
+                    let with = self.one_of(&["", "", ", modifiers: Modifiers(shift: true)"]);
+                    format!("view.hold({key}{with})")
+                }
+                5..=7 if !down.is_empty() => {
+                    let key = down.remove(self.rng.below(down.len()));
+                    up.push(key);
+                    format!("view.release({key})")
+                }
+                8 => format!("view.press({})", self.one_of(&[".end", ".delete"])),
+                9 => format!("view.find(.button, \"{off}\").click()"),
+                10 => "view.hide()\nview.show()".to_string(),
+                _ => to_it.clone(),
+            });
+        }
+        steps.extend(down.iter().map(|key| format!("view.release({key})")));
+        Scene { items, steps }
+    }
+
+    /// Commands with the same keys in several places, some of them off or not there, beside a field that stores what was typed first.
+    fn commanded(&mut self, name: &str) -> Scene {
+        let [count, on, off, named, row, field] = [(); 6].map(|()| self.text_name());
+        let mut letters = vec!["j", "l", "m", "k", "u"];
+        let [a, b, c] = [(); 3].map(|()| letters.remove(self.rng.below(letters.len())));
+        let key = self.one_of(&[".f8", ".f2", ".escape"]);
+        let [first, inside, around, last] = [(); 4].map(|()| self.one_of(&[a, b, b, c]));
+        let items = vec![format!(
+            "component {name} {{\n  state {on} = true\n  state {off} = false\n  state {count} = 0\n  state {field} = \"\"\n  \
+             computed add =\n    Command(\"{count}\", keys: Shortcut(\"{a}\"), more_keys: [Shortcut.key({key})], disabled: {off}, \
+             run: () => {count} += 1)\n  \
+             Column(commands: [add, {named}(\"{name} around\", \"{around}\")]) {{\n    \
+             if {on} {{ Box(commands: [{named}(\"{name} first\", \"{first}\")]) }}\n    \
+             for n in [1, 2] key n {{\n      Row(label: \"{row} $n\", on click => print(\"{row} $n\")) {{\n        \
+             Button(command: {named}(\"{row} take $n\", \"{inside}\")) {{ \"{row} take $n\" }}\n      }}\n    }}\n    \
+             TextInput(\n      {field},\n      label: \"{field}\",\n      on change(text) => {field} = text,\n      \
+             on blur {{\n        print(\"{field} blur\")\n        {off} = false\n      }},\n    )\n    \
+             Button(command: add, on click => print(\"{count} click\"))\n    \
+             Button(command: if {on} {{ {named}(\"{name} maybe\", \"{last}\") }} else {{ none }}) {{ \"{name} maybe\" }}\n    \
+             Button(on click => {on} = !{on}) {{ \"{on}\" }}\n    Button(on click => {off} = !{off}) {{ \"{off}\" }}\n    \
+             Text(\"${count}\", id: \"{count}\")\n  }}\n\n  \
+             func {named}(title: string, letter: string) -> Command =\n    \
+             Command(title, keys: Shortcut(letter), run: () => print(title))\n}}"
+        )];
+        let button = |label: &str| format!("view.find(.button, \"{label}\")");
+        let mut steps = Vec::new();
+        for _ in 0..self.rng.below(8) + 5 {
+            steps.push(match self.rng.below(9) {
+                0..=3 => format!("view.shortcut(\"{}\")", self.one_of(&[a, b, c])),
+                4 => format!("view.press({key})"),
+                5 => format!(
+                    "{}.focus()",
+                    button(&format!("{row} {}", self.one_of(&["1", "2"])))
+                ),
+                6 => format!("view.find(.text_field, \"{field}\").focus()\nview.type(\"x\")"),
+                7 => {
+                    let found = button(&match self.rng.below(3) {
+                        0 => count.clone(),
+                        1 => format!("{name} maybe"),
+                        _ => format!("{row} take 1"),
+                    });
+                    format!("if !{found}.disabled {{ {found}.click() }}")
+                }
+                _ => format!("{}.click()", button(self.rng.pick(&[&on, &off]))),
+            });
+            steps.push(format!("print(view.by_id(\"{count}\").text)"));
+        }
+        Scene { items, steps }
+    }
+
+    /// Files and texts from other programs, for views in views that don't always take them.
+    fn dropped(&mut self, name: &str) -> Scene {
+        let [outer, inner, count, told, item] = [(); 5].map(|()| self.text_name());
+        let most = self.rng.below(4);
+        let mut only = |rest: usize| match self.rng.below(3) {
+            0 => String::new(),
+            1 => format!(" if {count} < {most}"),
+            _ => format!(" if {count} % 2 == {rest}"),
+        };
+        let (outer_if, inner_if) = (only(0), only(1));
+        let off = match self.chance(50) {
+            true => format!(", disabled: {count} == {most}"),
+            false => String::new(),
+        };
+        let items = vec![
+            format!(
+                "func {told}({item}: DropItem) -> string = match {item} {{\n  case text(text) => text\n  \
+                 case file(file) => \"${{file.path}} ${{file.name}} ${{file.size / 1b}}\"\n  case picture(data) => \"${{data.count}}\"\n}}"
+            ),
+            format!(
+                "component {name} {{\n  state {count} = 0\n  \
+                 Column(id: \"{outer}\", pad: space.sm, on drop(all: List<DropItem>){outer_if} {{\n    \
+                 print(\"{outer} ${{all.map({told}).join(\" | \")}}\")\n    {count} += all.count\n  }}) {{\n    \
+                 Box(id: \"{inner}\", width: 80px, height: 40px{off}, on drop(all: List<DropItem>){inner_if} {{\n      \
+                 print(\"{inner} ${{all.map({told}).join(\" | \")}}\")\n      {count} += 1\n    }})\n    \
+                 Box(id: \"{inner}_none\", height: 20px)\n    Button(on click => {count} = 0) {{ \"{count}\" }}\n    \
+                 Text(\"${count}\", id: \"{count}_text\")\n  }}\n}}"
+            ),
+        ];
+        let mut steps = Vec::new();
+        for _ in 0..self.rng.below(5) + 3 {
+            steps.push(if self.rng.below(6) == 0 {
+                format!("view.find(.button, \"{count}\").click()")
+            } else {
+                let end = self.one_of(&["", "", "_none"]);
+                let what = self.one_of(&[
+                    ".text(\"a\")",
+                    ".text(\"é\\n👍🏽\"), .text(\"\")",
+                    ".file(File(\"some/a.txt\", \"a.txt\", 3b))",
+                    ".file(File(\"b\", \"b\")), .text(\"b\")",
+                ]);
+                format!("view.by_id(\"{inner}{end}\").drop([{what}])")
+            });
+            steps.push(format!("print(view.by_id(\"{count}_text\").text)"));
+        }
+        Scene { items, steps }
+    }
+
+    /// The wheel over a view that perhaps listens to it, in a gesture or by itself, and is disabled now and then. A list around it moves if nobody
+    /// does. Each phase of the gesture has a handler: windows don't let the wheel go by in the others yet.
+    fn wheeled(&mut self, name: &str) -> Scene {
+        let [outer, inner, list, off, sum] = [(); 5].map(|()| self.text_name());
+        let [slow, fast, turned] = [(); 3].map(|()| self.text_name());
+        let turn = self.type_name();
+        let most = 5 * (self.rng.below(12) + 1);
+        let around = match self.chance(50) {
+            true => format!("on wheel(w) => print(\"{outer} ${{w.delta.x}} ${{w.delta.y}}\")"),
+            false => format!("id: \"{outer}\""),
+        };
+        let own = match self.chance(50) {
+            true => format!(
+                ", on wheel(w) {{\n        {sum} += w.delta.y\n        print(\"{inner} ${sum}\")\n      }}"
+            ),
+            false => String::new(),
+        };
+        // Whether a list can still move depends on sizes.
+        let list = match self.set.measures {
+            true => format!(
+                "Scroll(id: \"{list}\", width: 120px, height: 40px, on change(p) => print(\"{list} ${{p.offset.y}}\"))"
+            ),
+            false => "Column".to_string(),
+        };
+        let mut items = Vec::new();
+        let mut uses = String::new();
+        if self.chance(35) {
+            uses = format!(", use {turn}(on {turned}(by) => print(\"{turned} $by\"))");
+            items.push(format!(
+                "gesture {turn} {{\n  event {turned}(by: px)\n  state sum = 0px\n  when {slow} {{\n    on wheel(w) {{\n      sum += w.delta.y\n      \
+                 {turned}(sum)\n      if sum.abs() >= {most}px {{ go {fast} }}\n    }}\n  }}\n  \
+                 when {fast} {{\n    on wheel(w) {{\n      {turned}(w.delta.x)\n      sum = 0px\n      go {slow}\n    }}\n  }}\n}}"
+            ));
+        }
+        items.push(format!(
+            "component {name} {{\n  state {off} = false\n  state {sum} = 0px\n  Column({around}) {{\n    {list} {{\n      \
+             Box(id: \"{inner}\", height: 60px, disabled: {off}{own}{uses})\n      Box(id: \"{inner}_last\", height: 40px)\n    }}\n    \
+             Button(on click => {off} = !{off}) {{ \"{off}\" }}\n    Text(\"${sum}\")\n  }}\n}}"
+        ));
+        let mut steps = Vec::new();
+        for _ in 0..self.rng.below(6) + 3 {
+            steps.push(if self.rng.below(5) == 0 {
+                format!("view.find(.button, \"{off}\").click()")
+            } else {
+                let end = self.one_of(&["", "", "_last"]);
+                let (x, y) = (5 * self.rng.range(-3, 3), 5 * self.rng.range(-8, 12));
+                format!("view.by_id(\"{inner}{end}\").scroll(by: Point({x}px, {y}px))")
+            });
+        }
+        Scene { items, steps }
+    }
+
     /// A gesture with phases, that claims presses or not.
     fn gesture(&mut self, name: &str) -> Scene {
         let [swipe, idle, pressed, moving] = [
@@ -827,6 +1027,82 @@ impl Gen {
                     5 * self.rng.range(-20, 20)
                 ),
             });
+        }
+        Scene { items, steps }
+    }
+
+    /// Two lists whose items go from one to the other and back, by the mouse and by keys. The first item can perhaps not be carried.
+    fn carried(&mut self, name: &str) -> Scene {
+        let item = self.type_name();
+        let [said, left, right, id] = [(); 4].map(|()| self.text_name());
+        let (kind, size) = match self.rng.below(3) {
+            0 => ("Row", "width: 30px, height: 20px"),
+            _ => ("Column", "height: 20px"),
+        };
+        let count = self.rng.below(4) + 2;
+        let only = match self.rng.below(3) {
+            0 => String::new(),
+            1 => format!(" if {right}.count < {}", self.rng.below(3) + 1),
+            _ => " if it.number != 2".to_string(),
+        };
+        let carry = self.one_of(&["it", "if it.number == 1 { none } else { it }"]);
+        let has_grip = self.chance(50);
+        let inside = match has_grip {
+            true => format!("Grip(label: \"{id} move ${{it.number}}\")"),
+            false => "Text(\"${it.number}\")".to_string(),
+        };
+        let numbers = |list: &str| format!("${{{list}.map(i => \"${{i.number}}\").join(\" \")}}");
+        let items = vec![
+            format!("struct {item} {{\n  number: int\n}}"),
+            format!(
+                "component {name} {{\n  state {left}: List<{item}> = (1..{count}).map(n => {item}(n))\n  state {right}: List<{item}> = []\n  \
+                 Row(align: .start) {{\n    \
+                 {kind}(width: 160px, height: 120px, id: \"{left}\", role: .group, label: \"{left}\", on drop(it: {item}, before: {item}?) {{\n      \
+                 {right}.remove_where(i => i.number == it.number)\n      {left}.place(it, before: before, by: i => i.number)\n    }}) {{\n      \
+                 for it in {left} key it.number {{\n        \
+                 Row(carry: {carry}, {size}, id: \"{id} ${{it.number}}\") {{ {inside} }}\n      }}\n    }}\n    \
+                 Column(width: 60px, height: 120px, id: \"{right}\", role: .group, label: \"{right}\", \
+                 on drop(it: {item}, before: {item}?){only} {{\n      \
+                 {left}.remove_where(i => i.number == it.number)\n      {right}.place(it, before: before, by: i => i.number)\n    }}) {{\n      \
+                 for it in {right} key it.number {{\n        \
+                 Row(carry: it, height: 20px, id: \"{id} ${{it.number}}\") {{ {inside} }}\n      }}\n    }}\n    \
+                 Text(\"{} / {}\", id: \"{said}\")\n  }}\n}}",
+                numbers(&left),
+                numbers(&right),
+            ),
+        ];
+        let mut steps = Vec::new();
+        for _ in 0..self.rng.below(5) + 3 {
+            // Not the first, and not onto itself: on its grip, that is a click.
+            let n = self.rng.below(count - 1) + 2;
+            let other = (n + self.rng.below(count - 1)) % count + 1;
+            let it = format!("view.by_id(\"{id} {n}\")");
+            match self.rng.below(6) {
+                0..=1 => steps.push(format!("{it}.drag(to: view.by_id(\"{id} {other}\"))")),
+                2 => {
+                    let to = *self.rng.pick(&[&left, &right]);
+                    steps.push(format!("{it}.drag(to: view.by_id(\"{to}\"))"));
+                }
+                3 => {
+                    let (x, y) = (10 * self.rng.range(-4, 14) + 5, 5 * self.rng.range(-6, 16));
+                    steps.push(format!("{it}.drag(by: Point({x}px, {y}px))"));
+                }
+                _ if has_grip => {
+                    steps.push(format!("view.find(.button, \"{id} move {n}\").focus()"));
+                    steps.push("view.press(.enter)".into());
+                    for _ in 0..self.rng.below(4) + 1 {
+                        let key = self
+                            .one_of(&[".down", ".up", ".left", ".right", ".tab", ".home", ".end"]);
+                        steps.push(format!("view.press({key})"));
+                    }
+                    let end = self.one_of(&[".enter", ".enter", ".escape"]);
+                    steps.push(format!("view.press({end})"));
+                    steps.push("print(view.announced.join(\" | \"))".into());
+                }
+                // On its grip, this picks it up as well.
+                _ => steps.push(format!("{it}.click()\nview.press(.escape)")),
+            }
+            steps.push(format!("print(view.by_id(\"{said}\").text)"));
         }
         Scene { items, steps }
     }
