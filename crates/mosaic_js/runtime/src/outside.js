@@ -128,6 +128,8 @@ export const closing = new Set;
 export function* testClosing() { yield t => (closing.add(t), () => closing.delete(t)) }
 /** The last of three cases: `cancelled` for `share.send`, `refused` for `notifications.schedule`. */
 export function* testShare() { return yield later(2) }
+/** `notifications.ask`: nobody has seen it. */
+export function* testAsk() { return yield later(-3) }
 export function* testPaste() { return yield later(inside._copied) }
 export function* testCopy(text) {
   inside._copied = text;

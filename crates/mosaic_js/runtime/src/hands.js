@@ -17,6 +17,7 @@ import { frontLayers, placeLayers, placing } from './layer.js';
 import { lookOver, setFull, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
+import { isInternal } from './router.js';
 import { titleIn } from './service.js';
 
 /** `_view`: the window that a test looks at. `_over`: what the mouse is on. `_time`: how much time has passed, in ms. */
@@ -902,6 +903,16 @@ export const openAddress = (view, address, schemes, go) => {
   turn(go, view._root, '/' + place);
   rest();
   return true;
+};
+/** `notifications.answer(.opened)`, for a message that leads to this place: the window that was opened last shows it. */
+export const leadTo = (to, go) => {
+  if (!hands._view || !go || to[0] !== '/' || !isInternal(to)) return;
+  const view = [...document.body.children].findLast(el => el._shows)._shows, show = () => turn(go, view._root, to);
+  if (now._busy) return show();
+  using(view);
+  rest();
+  show();
+  rest();
 };
 /** `view.open_files(paths)`: the system opens files with the program. */
 export const openPaths = (view, paths, go) => {

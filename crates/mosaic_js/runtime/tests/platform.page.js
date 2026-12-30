@@ -799,6 +799,36 @@ test('notifications at a time', async () => {
   may = 'denied', same([await plan('f', -5, 'f'), taken()], [2, []]);
   globalThis.Notification = undefined, same(await plan('g', -5, 'g'), 2), globalThis.Notification = real;
 });
+test('notifications that somebody clicks', async () => {
+  const real = globalThis.Notification, all = [], log = [];
+  let may = 'granted';
+  globalThis.Notification = class {
+    static requestPermission() { return Promise.resolve(may) }
+    constructor(title, { body, tag }) { all.push(Object.assign(this, { title, body, tag })) }
+    // Browsers tell of it, whoever closes it.
+    close() { this.isGone || (this.isGone = true, this.onclose?.()) }
+  };
+  const go = (o, place) => log.push(place), taken = () => log.splice(0), shown = async count => (await until(() => all.length === count), all[count - 1]);
+  same([await result(() => m.showPlace('a', 'text', '/tea', go)), all[0].body], [true, 'text']);
+  all[0].onclick(), same([taken(), all[0].isGone], [['/tea'], true]);
+  // One that leads nowhere, or to another site, only shows the page.
+  for (const [i, to] of ['', '//a.b', 'https://a.b', '#part'].entries()) await result(() => m.showPlace('a', '', to, go)), all[i + 1].onclick();
+  await result(() => m.showPlace('a', '', '/tea')), all[5].onclick(), same(taken(), []);
+  // One for later.
+  same(await result(() => m.planNotice('b', '', 0, 'b', '/later', go)), 1), all[6].onclick(), same(taken(), ['/later']);
+  all.length = 0;
+  const ask = (id = '', to = '/tea') => { const answer = result(() => m.askNotice('c', 'text', to, id, go)); answer.then(number => log.push(number)); return answer };
+  // The place comes before the answer.
+  let answer = ask('c');
+  (await shown(1)).onclick(), same([await answer, all[0].tag, all[0].isGone], [-1, 'c', true]), same(taken(), ['/tea', -1]);
+  answer = ask(), (await shown(2)).close(), same(await answer, -2);
+  // Another one takes its place, and it is taken back.
+  answer = ask('d'), await shown(3);
+  const next = ask('d');
+  same(await answer, -2), await shown(4), same(all[2].isGone, true), m.withdrawNotice('d'), same([await next, all[3].isGone], [-2, true]);
+  taken(), may = 'denied', same(await ask(), -3), may = 'granted', globalThis.Notification = undefined, same(await ask(), -3);
+  globalThis.Notification = real;
+});
 
 test('a first screen in the HTML is used, and goes on from there', () => {
   // The same program makes the HTML and adopts it.

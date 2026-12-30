@@ -62,6 +62,7 @@ export const parts = {
   HOLD: '`long_press`, `context_menu`',
   TURNED: '`rotate`, `scale`, or a movement with `scale` or `rotate`, together with positions of `Pointer` or `Drag`',
   PRESS: 'DRAG, CLAIM, HOLD or LOST',
+  LEADS: '`notifications.schedule` with a `to`',
   LOST: 'events of a pointer, in programs in which something can become `disabled` or `inert`',
   LINK: 'links, in programs where the script has a say in clicks: with ROUTER, OPENS, LAYER, PRESS, `click`, `key` or `disabled`. Browsers follow the others',
   OPENS: 'links with controls in them, which no browser follows by itself',
