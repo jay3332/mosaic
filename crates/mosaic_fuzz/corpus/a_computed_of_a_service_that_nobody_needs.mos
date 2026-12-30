@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // On a page, the code of a `computed` of a service didn't run where nobody wants its value, though it can stop the program.
 service frost {
   state by = 1

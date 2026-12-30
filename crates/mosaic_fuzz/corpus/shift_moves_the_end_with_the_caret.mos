@@ -1,3 +1,5 @@
+import std.input.{Modifiers, NamedKey, TextRange}
+
 component App {
   state text = "a👍🏽bc"
   state chosen = TextRange.at(0)

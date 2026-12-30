@@ -1,3 +1,6 @@
+import std.input.{NamedKey}
+import std.ui.{Button}
+
 // On a page, a view that a key goes through heard of `blur`, `focus` and `key_up` that a handler inside of it led to before it heard of the key.
 component App {
   Column(on key(k) => print("around ${k.named.name}")) {

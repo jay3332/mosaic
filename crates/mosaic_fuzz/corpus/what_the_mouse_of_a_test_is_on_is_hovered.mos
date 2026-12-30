@@ -1,5 +1,7 @@
 // The events of a test don't make anything `:hover` in a real browser, so `when hovered` was never true in Chromium.
 
+import std.ui.{Base}
+
 component Card {
   property name: string
   Box(id: name, width: 100px, pad: space.sm, when hovered { set pad = space.xl }) {

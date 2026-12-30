@@ -1,5 +1,7 @@
 // Only one use of `Line` can be pressed. The other one can have the keyboard because it can be carried, and pages forgot that.
 
+import std.ui.{Button}
+
 struct Thing { name: string }
 
 component Line {

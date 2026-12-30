@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // What a `provide` gives is like a property: it changes when the views are updated, and not in the middle of a handler. So a proof holds for it, too.
 type Small = int where self < 3
 

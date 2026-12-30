@@ -1,3 +1,6 @@
+import std.style.{Role}
+import std.ui.{Button}
+
 component App {
   state place = ""
   state all = [1, 2]

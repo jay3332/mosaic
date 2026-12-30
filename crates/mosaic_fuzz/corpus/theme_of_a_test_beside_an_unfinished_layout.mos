@@ -1,5 +1,7 @@
+import std.ui.{Base}
+
 // A theme that only a test names, beside a layout whose function is missing: the checker looks for what tests show, and went after that function.
-theme Quiet {
+theme Quiet: Base {
   color { accent = #336699 }
 }
 

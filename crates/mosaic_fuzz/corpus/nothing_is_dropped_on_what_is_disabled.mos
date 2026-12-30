@@ -1,3 +1,5 @@
+import std.input.{DropItem}
+
 component App {
   state count = 0
   Column(on drop(all: List<DropItem>) => print("around ${all.count}")) {

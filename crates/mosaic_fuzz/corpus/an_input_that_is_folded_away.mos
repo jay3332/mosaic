@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 // The computed value names a state that the task writes, but only in a part that nobody asks for. So the optimizer takes the name out.
 component App {
   state name = "a"

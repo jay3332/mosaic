@@ -1,6 +1,9 @@
 // The window of a test that provides something has services of its own. When a `watch` was the first to need one, the page looked at the same component
 // again in that round, before what else had to start.
 
+import std.test.{TestClock}
+import std.ui.{Button}
+
 service log {
   state lines = 0
   func say(text: string) {

@@ -1,3 +1,5 @@
+import std.input.{TextRange}
+
 // What people see as one character has several places in a text. A caret goes in front of it, and a selection takes all of it. A password counts its dots.
 component App {
   state text = "a👍🏽bc"

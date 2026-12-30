@@ -1,3 +1,7 @@
+import std.input.{NamedKey}
+import std.test.{TestView}
+import std.ui.{Button}
+
 // A box can only have the focus while it is `focusable`. Otherwise `focus.to` leads to what is in it, and a box that stops being so loses the focus. What is around a view with the focus is `focused`, too.
 component Cell {
   consume focus

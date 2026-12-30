@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // A layer whose `modal` can change holds nothing back while it isn't modal.
 component App {
   state open = 0

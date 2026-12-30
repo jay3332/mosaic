@@ -1,5 +1,7 @@
 // What is behind a modal layer can't be reached. Pages in Node let a test do it all the same.
 
+import std.ui.{Button}
+
 component App {
   state is_open = false
   Column {

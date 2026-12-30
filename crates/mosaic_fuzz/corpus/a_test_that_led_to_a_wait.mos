@@ -1,5 +1,8 @@
 // Whether all tests of an `if` have held was forgotten in C when the task waited in the branch or in one of the tests, so the `else` could run as well.
 
+import std.test.{TestClock}
+import std.ui.{Button}
+
 func half(n: int) -> int? = if n % 2 == 0 { n / 2 } else { none }
 
 component App {

@@ -1,3 +1,7 @@
+import std.style.{Role}
+import std.test.{TestView}
+import std.ui.{Button}
+
 // Both are uses of one component. Only the first can have the focus by itself: what is in the second one has it.
 component App {
   state to = ""
