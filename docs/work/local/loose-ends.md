@@ -29,4 +29,4 @@ I would take the first. Nothing was changed for it here.
 
 ## Not confirmed
 
-Nothing here is compiled yet, and no test has run. The command of 760430c26 stops at `until_spawned_in_a_test.mos`, as it should without the repair.
+Nothing here is compiled yet, and no test of the branch has run. `watches_of_a_context.mos` is right with the command of 760430c26 in the interpreter, also with optimized code and in a window. It has run neither natively nor on a page. The command of 760430c26 stops at `until_spawned_in_a_test.mos`, as it should without the repair.
