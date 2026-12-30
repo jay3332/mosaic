@@ -1590,6 +1590,15 @@ fn the_pointer_in_a_component() {
 }
 
 #[test]
+fn views_that_move_under_the_pointer() {
+    check(
+        "hover_moved.mos",
+        include_str!("library/hover_moved.mos"),
+        "",
+    );
+}
+
+#[test]
 fn what_goes_by_its_own_size() {
     check("own_sizes.mos", include_str!("library/own_sizes.mos"), "");
 }

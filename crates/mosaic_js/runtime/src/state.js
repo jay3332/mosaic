@@ -1,6 +1,6 @@
 // `self.hovered`, `self.pressed` and `self.focused`: whether the pointer, a press or the focus is somewhere in the root view of a component. The browser knows it
 // only for style sheets, so it is followed here.
-import { chain } from './event.js';
+import { chain, noteMouse } from './event.js';
 import { undo, mark, turn } from './tree.js';
 
 /** Who asks, and the elements that it is about: under the pointer, pressed by each pointer, and with the focus. */
@@ -12,7 +12,7 @@ export const statesOf = (o, bit) => {
     asking._on = true;
     // Before the program hears of these events.
     const follow = (type, change) => document.addEventListener(type, e => { change(e), lookForStates() }, true), end = e => { asking._down.delete(e.pointerId) };
-    follow('pointerover', e => { if (e.pointerType !== 'touch') asking._over = e.target });
+    follow('pointerover', e => { noteMouse(e); if (e.pointerType !== 'touch') asking._over = e.target });
     follow('pointerout', e => { if (!e.relatedTarget) asking._over = null });
     follow('pointerdown', e => { if (!e.button) asking._down.set(e.pointerId, e.target) });
     follow('pointerup', end);
