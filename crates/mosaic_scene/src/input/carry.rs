@@ -1020,6 +1020,8 @@ impl Scene {
             Some(carry) if is_seen => carry.phase = Phase::Fading,
             _ => self.end_landing(),
         }
+        // Nothing moves to its place, after which the pointer would be looked for.
+        self.update_hover(self.now);
     }
 
     /// Another view shows now what was carried. It goes on from where that was.
