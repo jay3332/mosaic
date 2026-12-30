@@ -42,7 +42,7 @@ component RecordButton {
         Button("Record", icon: .mic, disabled: microphone.waiting, on click { await record() })
       }
     }
-    if let why = problem { Text(why.message, color: color.danger, live: .polite) }
+    if let why = problem { Text(why.message, color: color.text_danger, live: .polite) }
   }
 
   async func record() {

@@ -352,10 +352,12 @@ impl Play {
     }
 
     /// Whether a [`Stage`](super::Stage) shows it in the cells of a terminal: if somebody wants that, or it is only made for one. A test
-    /// runs as with `mosaic test`, which knows only windows.
+    /// runs as with `mosaic test`, which knows only windows, and a page has no terminal.
     pub fn is_in_cells(&self) -> bool {
         let is_test = matches!(self.subject, Subject::Test { .. });
-        !is_test && (self.around.terminal || is_only_in_cells(&self.program))
+        !cfg!(target_family = "wasm")
+            && !is_test
+            && (self.around.terminal || is_only_in_cells(&self.program))
     }
 
     /// The size of the window: what was asked for, that of the window of the app, or that of a phone for a component.

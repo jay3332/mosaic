@@ -323,6 +323,7 @@ impl Stage {
 
     /// The picture of what is shown of the window of the session, all of it or down to a height in px.
     pub(crate) fn picture(&mut self, scale: f32, down_to: Option<f32>) -> Pixmap {
+        #[cfg(not(target_family = "wasm"))]
         if self.play.is_in_cells() {
             // Its own pixels are those of a window with one for each px.
             let height = down_to.unwrap_or(self.size().1);
@@ -816,8 +817,9 @@ fn start(play: &Play) -> Result<Session, Failure> {
         traces: play.traces,
         stack_limit: STACK_LIMIT,
         fonts: match in_cells {
+            #[cfg(not(target_family = "wasm"))]
             true => Rc::new(render::terminal_fonts),
-            false => OwnFonts::among(&play.places).with(usual.fonts.clone()),
+            _ => OwnFonts::among(&play.places).with(usual.fonts.clone()),
         },
         ..usual
     };

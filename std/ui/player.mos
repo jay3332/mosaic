@@ -77,6 +77,6 @@ export component PlayerBar {
       }
       if let more = children { more }
     }
-    if let why = player.problem { Text(why.message, font: font.small, color: color.danger, live: .polite) }
+    if let why = player.problem { Text(why.message, font: font.small, color: color.text_danger, live: .polite) }
   }
 }
