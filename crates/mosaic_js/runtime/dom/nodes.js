@@ -71,7 +71,7 @@ export const events = {
   Event, MouseEvent, PointerEvent,
   WheelEvent: kind(MouseEvent, { deltaX: 0, deltaY: 0, deltaMode: 0 }),
   KeyboardEvent,
-  InputEvent: kind(Event, { data: null, inputType: '', isComposing: false }),
+  InputEvent: kind(Event, { data: null, inputType: '', isComposing: false }), CompositionEvent: kind(Event, { data: '' }),
   FocusEvent: kind(Event, { relatedTarget: null }), CustomEvent: kind(Event, {}), DragEvent: kind(MouseEvent, { dataTransfer: null }), ClipboardEvent: kind(Event, {}),
 };
 
