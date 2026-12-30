@@ -10,7 +10,7 @@ use mosaic_scene::{Called, Host, Line, Scene, Size};
 
 use super::Runtime;
 use crate::instance::{GIVEN, Scope};
-use crate::platform::{Answer, OperationId, PadNews, Platform};
+use crate::platform::{Answer, OperationId, PadAxes, PadNews, Platform};
 use crate::value::{List, Theme};
 use crate::views::scopes_in;
 use crate::{Code, Trap, Value};
@@ -26,6 +26,18 @@ const MOMENTS: u32 = 10_000;
 
 /// The same for a program that somebody uses, which then goes on between the pictures.
 const LIVE_MOMENTS: u32 = 10;
+
+/// The two of `PadButton` that are also in `PadAxes::triggers`.
+const TRIGGERS: [i32; 2] = [6, 7];
+
+/// What a tool holds of a gamepad.
+#[derive(Default)]
+pub(super) struct PadHeld {
+    /// Its number.
+    pub pad: i32,
+    /// One bit for each button.
+    pub buttons: i32,
+}
 
 /// What there is where neither the program nor a window says anything else.
 #[derive(Default)]
@@ -178,8 +190,14 @@ impl Runtime {
         self.stopped.clone().map_or(Ok(()), Err)
     }
 
-    /// Presses a button of a gamepad and lets it go. If there is none, one is connected before. The number is that of the case of `PadButton`.
+    /// Presses a button of a gamepad and lets it go, as [`hold_pad`](Self::hold_pad) and [`release_pad`](Self::release_pad).
     pub(crate) fn press_pad(&mut self, button: i32) -> Result<(), Trap> {
+        self.hold_pad(button)?;
+        self.release_pad(button)
+    }
+
+    /// Presses a button of a gamepad that stays down. If there is none, one is connected before. The number is that of the case of `PadButton`.
+    pub(crate) fn hold_pad(&mut self, button: i32) -> Result<(), Trap> {
         if self.waits_for_pad().is_none() {
             return Err(Trap::new(
                 Code::TestNotFound,
@@ -187,25 +205,56 @@ impl Runtime {
                     .to_owned(),
             ));
         }
-        let known = self.pads.first().copied();
-        let pad = known.unwrap_or(1);
-        let came = known.is_none().then(|| PadNews::Came {
-            pad,
-            kind: 0,
-            name: "Xbox Wireless Controller".to_owned(),
-            can_rumble: false,
-        });
-        let pressed = [PadNews::Down(pad, button), PadNews::Up(pad, button)];
-        for news in came.into_iter().chain(pressed) {
-            // The button may have closed what listened.
-            let Some(id) = self.waits_for_pad() else {
-                break;
-            };
-            self.platform.cancel(id);
-            self.finished(id, Answer::Pad(news));
-            self.settle_now()?;
+        if self.pad_held.buttons >> button & 1 == 1 {
+            return Ok(());
         }
-        Ok(())
+        if self.pads.is_empty() {
+            self.tell_pad(PadNews::Came {
+                pad: 1,
+                kind: 0,
+                name: "Xbox Wireless Controller".to_owned(),
+                can_rumble: false,
+            })?;
+        }
+        if self.pad_held.buttons == 0 {
+            self.pad_held.pad = self.pads.first().copied().unwrap_or(1);
+        }
+        self.pad_held.buttons |= 1 << button;
+        self.tell_pad(PadNews::Down(self.pad_held.pad, button))
+    }
+
+    /// Lets go of a button that [`hold_pad`](Self::hold_pad) holds.
+    pub(crate) fn release_pad(&mut self, button: i32) -> Result<(), Trap> {
+        if self.pad_held.buttons >> button & 1 == 0 {
+            return Ok(());
+        }
+        self.pad_held.buttons &= !(1 << button);
+        self.tell_pad(PadNews::Up(self.pad_held.pad, button))
+    }
+
+    /// Says something about a gamepad to whoever listens. The button before may have closed that.
+    fn tell_pad(&mut self, news: PadNews) -> Result<(), Trap> {
+        let Some(id) = self.waits_for_pad() else {
+            return Ok(());
+        };
+        self.platform.cancel(id);
+        self.finished(id, Answer::Pad(news));
+        self.settle_now()
+    }
+
+    /// How a gamepad is held, by its person and by [`hold_pad`](Self::hold_pad).
+    pub(crate) fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        let mut axes = self.platform.pad_axes(pad);
+        if pad == self.pad_held.pad {
+            let buttons = self.pad_held.buttons;
+            axes.held |= buttons;
+            for (trigger, button) in axes.triggers.iter_mut().zip(TRIGGERS) {
+                if buttons >> button & 1 == 1 {
+                    *trigger = 1.0;
+                }
+            }
+        }
+        axes
     }
 
     fn waits_for_pad(&self) -> Option<OperationId> {

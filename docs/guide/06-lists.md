@@ -234,6 +234,8 @@ A `Table` with more than 200 rows does this by itself, and its head stays in sig
 
 With the keyboard, a `Table` is one stop for Tab, even if each of its rows has buttons in it. The arrow keys go from row to row and from cell to cell, Enter or F2 goes to the button or field in a cell, and Escape comes back to the cell. You write nothing for that.
 
+What needs the arrow keys itself gets them once the keyboard is in there: a `Slider` moves, and `Segments` and a `RadioGroup` choose, and go on to the next cell after the last one. A `Switch` only needs Space, so Down goes on to the switch below. In a `RowList` and a `TileList`, Enter presses the row. There F2 or Tab leads to what is in it, and Escape back to the row.
+
 `1..10_000` are the numbers from 1 to 10,000. `0..<10` begins with 0 and ends with 9.
 
 ---

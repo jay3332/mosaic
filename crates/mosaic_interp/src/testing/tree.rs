@@ -149,6 +149,12 @@ fn is_control(scene: &Scene, node: NodeId) -> bool {
         || !string(scene, node, PropId::Href).is_empty()
 }
 
+fn wants_keys(scene: &Scene, node: NodeId) -> bool {
+    is_control(scene, node)
+        || yes(&scene.prop(node, PropId::Focusable))
+        || scene.is_moved_by_keys(node)
+}
+
 fn role(scene: &Scene, node: NodeId) -> Role {
     let set = case(scene, node, PropId::Role, Role::from_u8);
     if let Some(role) = set.filter(|role| *role != Role::None) {
@@ -314,7 +320,7 @@ pub fn items(scene: &Scene) -> Vec<Item> {
         around.is_behind = front.is_behind(scene, node, around.is_behind);
         // A layer only belongs to the view around it. Its content is something else.
         around.is_labelled &= scene.kind(node) != Some(NodeKind::Layer);
-        if !around.is_behind && (!around.is_labelled || is_control(scene, node)) {
+        if !around.is_behind && (!around.is_labelled || wants_keys(scene, node)) {
             let mut item = describe(scene, node);
             if item.role != Role::None {
                 item.depth = around.depth;
@@ -496,10 +502,8 @@ pub(crate) fn is_there(scene: &Scene, node: NodeId) -> bool {
 
 /// Whether a view can have the focus.
 pub(crate) fn can_focus(scene: &Scene, node: NodeId) -> bool {
-    let wants_keys = is_control(scene, node)
-        || yes(&scene.prop(node, PropId::Focusable))
-        || scene.is_moved_by_keys(node);
-    if !wants_keys || scene.is(node, Interaction::Disabled) || !has_place(scene, node) {
+    if !wants_keys(scene, node) || scene.is(node, Interaction::Disabled) || !has_place(scene, node)
+    {
         return false;
     }
     let front = Front::of(scene);
