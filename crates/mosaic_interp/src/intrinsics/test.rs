@@ -65,6 +65,14 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, a| look(cx, a, |scene, node| testing::describe(scene, node).label)),
     ),
     (
+        "found.pinch",
+        Now(|cx, a| {
+            hands(cx, a, |hands, node, a| {
+                hands.pinch(node, a[1].as_float() as f32)
+            })
+        }),
+    ),
+    (
         "found.pull",
         Now(|cx, a| {
             hands(cx, a, |hands, node, a| {
@@ -76,7 +84,7 @@ pub(super) const TABLE: &Table = &[
         "found.scroll",
         Now(|cx, a| {
             hands(cx, a, |hands, node, a| {
-                hands.scroll(node, drawing::point(&a[1]))
+                hands.scroll(node, drawing::point(&a[1]), modifiers(&a[2]))
             })
         }),
     ),

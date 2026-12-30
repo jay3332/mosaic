@@ -823,7 +823,6 @@ fn describe(data: &EventData) -> String {
             let offset = drag.pointer.offset;
             format!("{:?} by {}, {}", drag.pointer.phase, offset.x, offset.y)
         }
-        EventData::Zoom(times) => format!("{times} times"),
         EventData::Seen(seen) => format!("{} x {}", seen.size.width, seen.size.height),
     }
 }

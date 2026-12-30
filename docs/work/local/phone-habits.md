@@ -1,7 +1,7 @@
 # What people expect on phones
 
 Status: working
-Updated: 2026-12-30 07:55 UTC
+Updated: 2026-12-30 08:27 UTC
 Paths: crates/mosaic_abi/src/text_size.rs, crates/mosaic_check/src/apps/app.rs, crates/mosaic_ir/src/opt.rs, crates/mosaic_rt/src/front/swipe.rs, std/ui/pickers.mos, std/core/services.mos
 
 Three answers to questions 1, 3 and 5 of [iphone.md](iphone.md), before the owner has answered. Each is one commit that can be taken back alone.
@@ -20,6 +20,17 @@ Three answers to questions 1, 3 and 5 of [iphone.md](iphone.md), before the owne
 
 `MOS_INTERFACE` is 61, for `step_back` at the end of `mos_app`. 57 to 60 are used on other branches.
 
+## Afterwards: words that break in large text
+
+The cause was a default. All fonts were twice as large, so a heading of 20px had 40px, and one long word had no room on a phone. "Notifications" broke as the title of a `Page` at 360px.
+
+- **Titles grow less** (243b7456f). Text up to 16px gets twice as large at most, and what a font has above that counts by half, about as on Android: 20px become 34px, 28px become 38px, and 52px stay. Controls grow as before. This can be taken back alone, and is part of question 1 of the [design](../../design/asks-the-system.md#titles-grow-less).
+- **`compass` and `conduit`** (7e56e898a) keep their words whole, also without that rule: the date of a trip stands above a long name, and the title takes the largest font that has room.
+- **`Donut`** (082437bf9): its ring was always 148px wide, and large words in the middle lay on it. Now it grows with the text, to 220px at most. In the usual size it is as before.
+- **The guide** says that what has text in it needs a `min_height` and not a `height` (badeb98b6).
+
+**Fixed heights in `std/ui`**, by reading all of them: each one with text in it is a `control.*` or the line of a font, which grow. Those in pixels are lines, bars and sliders without text. The ring of `Donut` was the only exception. `mosaic audit` with text at 200% found nothing cut off in the tests of `buttons`, `charts`, `dates`, `navigation`, `overlays`, `panes` and `pickers`. It can't load `basics`, `fields`, `lists` and `markdown` as single files.
+
 ## What programs have to change
 
 - Nothing has to. A program with heights in pixels can cut its texts when somebody has chosen large ones. `mosaic render --text-scale 2` shows it.
@@ -27,15 +38,21 @@ Three answers to questions 1, 3 and 5 of [iphone.md](iphone.md), before the owne
 
 ## Looked at
 
-With a finished `mosaic`, at 390 x 844 and double size: the examples `album`, `chat`, `files`, `mentions`, `pomodoro`, `settings`, `sketch` and `todo`, the ports `compass`, `conduit`, `jetsnack`, `syncups` and `uptime`, and the apps `notes`, `player` and `stack`. Nothing is cut off. In `sketch`, undo and redo stay on the screen now. Words break in the middle in `compass` ("Alaska"), `conduit` ("Commonplace") and `uptime` ("ECONNREFUSED"). The sheet of `Select` in the usual and in double size: choosing, "Clear", Escape, and where the focus is afterwards.
+With a finished `mosaic`, at 390 x 844 and double size: the examples `album`, `chat`, `files`, `mentions`, `pomodoro`, `settings`, `sketch` and `todo`, the ports `compass`, `conduit`, `jetsnack`, `syncups` and `uptime`, and the apps `notes`, `player` and `stack`. Nothing is cut off. In `sketch`, undo and redo stay on the screen now. Words broke in the middle in `compass` ("Alaska"), `conduit` ("Commonplace") and `uptime` ("ECONNREFUSED"). The first two are repaired, see below. The sheet of `Select` in the usual and in double size: choosing, "Clear", Escape, and where the focus is afterwards.
 
 `mosaic prove` in the usual size and in all sizes, for `calendar`, `commander`, `player`, `stack`, `compass`, `syncups` and the stars of the tutorial: it says the same about each of their components. `Main` of `stack`, `MeetingCard` and `SyncUpCard` aren't decided in either, as the list in `crates/mosaic_prove/tests/library.rs` says. The other examples and the library haven't been tried in this way.
 
 ## Not run
 
-All Rust and C here is written and read, and not compiled. No phone or simulator has run any of it.
+Up to 9d20d5470 the Rust is compiled: the Tool build has passed (run 52708199103). No Rust test has run on any of it. 243b7456f, with Rust in four crates, is newer and not even compiled. No phone or simulator has run any of it.
+
+## For others
+
+- **`mosaic audit` doesn't see a text that sticks out of a fixed height** and lies over what is below it, only one that is cut off. `mosaic render --text-scale 2` names both. So the guide points to `render`.
 
 ## Left
+
+- Words of about 18 letters, such as "Benachrichtigungen", still break in a title at the largest size on a phone. The library has no hyphens for them.
 
 - **The page doesn't follow the finger** on its way back. For that the scene would have to keep a picture of the page before.
 - A view of Mosaic in another program, such as one in Swift, keeps the usual size of text, and has no way back from the edge.

@@ -68,6 +68,10 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
             view: view?,
             by: by(far),
         },
+        Action::Pinch(_, times) => Act::Pinch {
+            view: view?,
+            times: *times,
+        },
         Action::Paste(target, handed) => Act::Paste {
             view: maybe(target)?,
             what: handed_over(handed),
@@ -169,6 +173,7 @@ fn action_of(act: &Act) -> Result<Action, String> {
         Act::Pad(name) => Action::Pad(name.clone()),
         Act::Drag { view, by } => Action::Drag(on(view)?, far(by)),
         Act::Scroll { view, by } => Action::Scroll(on(view)?, far(by)),
+        Act::Pinch { view, times } => Action::Pinch(on(view)?, *times),
         Act::Paste { view, what } => Action::Paste(maybe(view)?, handed(what)),
         Act::Drop { view, what } => Action::Drop(on(view)?, handed(what)),
         Act::Select {
@@ -237,6 +242,7 @@ fn try_to(
         | Act::Focus(view)
         | Act::Drag { view, .. }
         | Act::Scroll { view, .. }
+        | Act::Pinch { view, .. }
         | Act::Drop { view, .. }
         | Act::Type {
             view: Some(view), ..
@@ -274,7 +280,7 @@ mod tests {
     fn actions_come_back() {
         let text = "click \"Save\"; double_click #a; context_menu #a; hover button \"x\"; focus \"a\"; type \"b\"; \
                     type #a \"b\"; press enter; press shift+a; press control+alt+page_down; press \"+\"; \
-                    shortcut s; drag \"a\" 10,20; scroll \"a\" 30; paste \"b\"; paste #a \"b\"; \
+                    shortcut s; drag \"a\" 10,20; scroll \"a\" 30; pinch \"a\" 1.5; paste \"b\"; paste #a \"b\"; \
                     drop #a \"b\"; select all; select #a 3,1; resize 390x844; back; pad south; set count 5";
         let number = 1 << 32 | 7;
         let view = Target::View(NodeId::from_u64(number).expect("a view can have it"));
@@ -290,6 +296,7 @@ mod tests {
                 Action::Focus(_) => Action::Focus(view.clone()),
                 Action::Drag(_, by) => Action::Drag(view.clone(), by),
                 Action::Scroll(_, by) => Action::Scroll(view.clone(), by),
+                Action::Pinch(_, times) => Action::Pinch(view.clone(), times),
                 Action::Type(Some(_), text) => Action::Type(Some(view.clone()), text),
                 Action::Paste(Some(_), handed) => Action::Paste(Some(view.clone()), handed),
                 Action::Drop(_, handed) => Action::Drop(view.clone(), handed),

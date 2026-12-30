@@ -237,17 +237,22 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         ));
     }
 
-    /// Calls a handler, and returns `true` if it has used a key.
+    /// Calls a handler, and returns `true` if it has used a key or the wheel.
     fn answer(&mut self, t: &mut Text<'v, 'c, 'p>, func: FuncId, event: EventId) {
         let program = self.views.cx.program;
         let f = &program.funcs[func];
         let is_answer =
-            event == EventId::Key && matches!(program.types.get(f.ret), Ty::Bool) && !f.is_async;
+            event.is_answered() && matches!(program.types.get(f.ret), Ty::Bool) && !f.is_async;
         let call = self.call_with(t, func, &[Given::Pointer("data")]);
         if is_answer {
             t.line(&format!("if ({call}) return true;"));
-        } else if !call.is_empty() {
-            t.line(&format!("{call};"));
+        } else {
+            if !call.is_empty() {
+                t.line(&format!("{call};"));
+            }
+            if event.is_used_silently() {
+                t.line("return true;");
+            }
         }
     }
 }

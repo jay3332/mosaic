@@ -156,6 +156,8 @@ test "each star is felt" {
 
 Four controls of the library do it by themselves, as those of the phones do: a `Switch` that is turned, a `Slider` that is brought to one of its ends, and a `PullToRefresh` or a `SwipeRow` that is so far from its place that letting go does something. Only a finger feels it, never somebody with a mouse or a keyboard, and only in programs for phones, not on pages. `provide control_taps = false` in the `app` leaves them all out, or around some views only for these. With `import std.ui.{control_taps}`, that is all.
 
+A thing with `carry` taps as well when a finger has rested on it until it comes loose. There it is as in the rest of the phone, and `control_taps` doesn't change it.
+
 ## Carrying things
 
 Cards go to another column, songs into a list, rows up and down. For this you need no `drag`. One view says what it carries, another says what it takes, and Mosaic does what is between:
@@ -510,7 +512,65 @@ It is a small machine with **phases**. The first one, `idle`, is where it waits.
 
 There is a button with a cross, too. Not everybody can swipe, and nobody can see that it is possible.
 
+A phase can also hear `hover`, `key` and `wheel`. The last two can have a condition, and only if it holds are they used: `on wheel(w) if w.modifiers.control => …` leaves every other turn of the wheel to the page, which scrolls.
+
 This shows how a gesture is made. For the rows of a list there is `SwipeRow`, which shows actions behind the row and has a menu with the same ones. As the `row` of a `RowList` it gets along with `on select`: a press opens the row, and a swipe doesn't.
+
+## Two fingers
+
+A picture, a plan or a wide table that people want to see more closely goes into a `Zoomable`:
+
+```mosaic
+export component App {
+  Column(pad: space.xl, max_width: 600px) {
+    Zoomable(label: "Seats in the hall", height: 260px) {
+      Column(size: 100%, align: .center, justify: .center, gap: space.xs) {
+        for row in ["A", "B", "C", "D", "E", "F"] {
+          Text((1..12).map(seat => "$row$seat").join("  "), font: font.small)
+        }
+      }
+    }
+  }
+}
+```
+
+For a picture, that is `Image(asset("plan.png"), label: …, size: 100%, fit: .contain)` in it.
+
+Two fingers enlarge it, on a screen or a trackpad, and so do the wheel with Control or Command, a double click, two buttons in its corner, and the keys `+`, `-` and `0`. Once it is enlarged, a finger, the mouse and the arrow keys move it.
+
+A map or a canvas that draws for itself takes the gesture behind it, `Pinch`, and keeps a `Zoom`:
+
+```mosaic
+const stars = [Point(80px, 60px), Point(130px, 90px), Point(190px, 70px), Point(230px, 120px)]
+
+draw Sky(zoom: Zoom, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.translate(zoom.offset)
+    canvas.scale(zoom.times)
+    for star in stars { canvas.fill_circle(star, 2px, tint) }
+  }
+}
+
+export component App {
+  state zoom = Zoom()
+
+  Column(pad: space.xl, gap: space.md, align: .start) {
+    Box(
+      role: .image,
+      label: "Four stars",
+      size: 300px,
+      clip: true,
+      use Pinch(pulls: .both, on change(p) => zoom = zoom.after(p, most: 20)),
+    ) { Sky(zoom: zoom, tint: color.accent, size: 100%) }
+    Row(gap: space.sm) {
+      Button(on click => zoom = zoom.by(1.5, at: Point(150px, 150px), most: 20)) { "Closer" }
+      Button(on click => zoom = Zoom()) { "Back" }
+    }
+  }
+}
+```
+
+`after` keeps what is between the fingers where it is. Without `pulls`, one finger is left to the page. Not everybody has two fingers or a wheel, so the buttons do the same.
 
 ---
 

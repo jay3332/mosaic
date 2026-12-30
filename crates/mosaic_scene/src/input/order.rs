@@ -234,6 +234,13 @@ impl Scene {
         order.iter().map(|stop| self.nodes.id(stop.ix)).collect()
     }
 
+    /// Whether `focusable: false` or a `tab_index` below 0 says that Tab goes past a view.
+    pub fn is_no_stop(&self, node: NodeId) -> bool {
+        self.nodes
+            .find(node)
+            .is_some_and(|ix| self.part(ix).tab_index < 0)
+    }
+
     // Moving.
 
     /// Moves the focus to the next or the previous stop. False if there is none, or if it goes out of the scene.
