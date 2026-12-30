@@ -209,6 +209,11 @@ pub struct Lang {
     pub enums: Vec<(Symbol, EnumId)>,
 }
 
+impl Lang {
+    /// What all blocks of a text in Markdown get. It is in [`Self::structs`] only if a program uses it.
+    pub const MARKDOWN_STYLE: &str = "MarkdownStyle";
+}
+
 /// A module-level constant.
 #[derive(Clone, Debug)]
 pub struct Global {
@@ -541,7 +546,7 @@ pub enum Verify {
 pub struct Test {
     /// Its name.
     pub name: String,
-    /// An async function without parameters.
+    /// An async function. Its parameters are what stands in for services: the implementations of those in `services` that have the same type.
     pub func: FuncId,
     /// What `with` gives in place of services, evaluated once before the function is called: those that the function uses itself, and those
     /// of what it renders.

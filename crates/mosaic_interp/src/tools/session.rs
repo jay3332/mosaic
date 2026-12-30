@@ -781,6 +781,11 @@ impl Session {
         })
     }
 
+    /// Looks at the scene of the window while everything in it is where it comes to rest, for whoever paints it in another way.
+    pub fn at_rest<R>(&mut self, look: impl FnOnce(&mut Scene) -> R) -> R {
+        self.runtime.at_rest(self.window, look)
+    }
+
     /// The same as a PNG file.
     pub fn png(&mut self) -> Vec<u8> {
         png::encode(&self.picture())

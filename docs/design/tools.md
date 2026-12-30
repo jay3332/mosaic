@@ -57,6 +57,7 @@ What agents need that people don't is in the design from the start: answers that
 | `--rtl` | From right to left in any language | |
 | `--text-scale 1.5` | Larger text | `1,1.5` |
 | `--touch` | Fingers, which need larger controls | |
+| `--terminal` | The cells of a terminal, each 8 by 16 px, 80 by 24 of them if no size is given. A program that is only made for terminals, or for the command line, is always shown like that | |
 | `--reduced-motion` | People who want less motion | |
 | `--time 2026-05-15T10:30` | What the clocks show. Without it, 10:30 on 15 May 2026 in UTC | |
 | `--with service=Fake` | What takes the place of a service | `http=FakeHttp,clock=FakeClock` for different ones |

@@ -252,7 +252,9 @@ test "what was removed comes back" {
 - A new change ends what could be redone.
 - To know whether something has to be saved, compare: `items.value != saved`. After an undo back to the saved state, there is nothing to save any more.
 - It keeps 200 steps. They cost little memory, because only what has changed is there twice.
-- A `TextField` has an undo of its own, and Ctrl+Z in it goes to that one first. For a text that your program edits itself, `History<EditedText>` makes one step of each word: `text.step(more, over)`, then `text.value.write(more, over)`.
+- A `TextField` has an undo of its own, and Ctrl+Z in it goes to that one first. If its text is part of what your own "Undo" takes back, `step_text` finds out what was typed, so each word is one step: `on change(new) { note.step_text(note.value, new); note.value = new }`.
+- `TextChange.between(old, new)` says what was written over which characters, for a server that wants to hear only that.
+- For a text that your program edits itself, `History<EditedText>` makes one step of each word: `text.step(more, over)`, then `text.value.write(more, over)`.
 
 ## Services that come with Mosaic
 

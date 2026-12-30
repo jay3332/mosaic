@@ -36,7 +36,9 @@ pub(super) struct Outside {
 impl Outside {
     pub fn new(wanted: &Wanted<'_>) -> Self {
         Self {
-            stage: wanted.is_on_stage.then(|| Offstage::new(&wanted.around)),
+            stage: wanted
+                .is_on_stage
+                .then(|| Offstage::new(&wanted.around, false)),
             told: 0,
             printed: Vec::new(),
             asked: Vec::new(),

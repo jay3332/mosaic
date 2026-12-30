@@ -96,6 +96,7 @@ fn questions_find_what_they_mean() {
         ("two panes", "SplitPane"),
         ("write money", "int.money"),
         ("midnight", "Date.start"),
+        ("diff of two texts", "TextChange.between"),
         ("favicon", "app"),
         ("stay at the end", "Scroll.stick_to_end"),
         ("scroll to the bottom", "Scroll.stick_to_end"),
