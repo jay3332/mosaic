@@ -811,7 +811,8 @@ fn cut_same_ends(a: &mut Vec<Key>, b: &mut Vec<Key>) -> Option<bool> {
         let end = |all: &[Key]| {
             let key = if at_start { all.first() } else { all.last() };
             match key {
-                Some(Key::Const(text)) => Some(text.clone()),
+                // Every string begins with an empty one. To leave that out would ask the same again.
+                Some(Key::Const(text)) if !text.is_empty() => Some(text.clone()),
                 _ => None,
             }
         };
