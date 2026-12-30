@@ -552,7 +552,7 @@ impl<'p> Prover<'p> {
     }
 
     /// The same for one size of text after the other, where all of them in one question were too hard. Each has a machine of its own, and only
-    /// one is there at a time. `None` if it isn't known at some size either.
+    /// one is there at a time. The largest comes first: it is the one that most likely has an example, or isn't known either, which is `None`.
     fn decide_by_size(
         &self,
         comp: CompId,
@@ -560,25 +560,21 @@ impl<'p> Prover<'p> {
         statement: &Code,
         shared: &Shared<'_, 'p>,
     ) -> Option<Verdict> {
-        let mut all = Some(Verdict::Proved(Stats::default()));
-        for size in self.sizes.clone() {
-            // There is no proof any more, and the largest text is the one that most likely has an example.
-            if all.is_none() && (self.only_proofs || size + 1 < self.sizes.end) {
-                continue;
-            }
+        let mut all = Verdict::Proved(Stats::default());
+        for size in self.sizes.clone().rev() {
             let prover = Self {
                 sizes: size..size + 1,
                 ..self.assuming(self.assumed)
             };
             let mut alone = Shared::new(shared.statements.iter().copied());
             let next = prover.decide_together(comp, givens, statement, &mut alone);
-            all = match next {
-                Verdict::Proved(_) => all.map(|before| before.and(next)),
+            match next {
+                Verdict::Proved(_) => all = all.and(next),
                 Verdict::Refuted(_) => return Some(next),
-                Verdict::Unknown(_) => None,
-            };
+                Verdict::Unknown(_) => return None,
+            }
         }
-        all
+        Some(all)
     }
 
     /// Decides it for all languages and sizes of text of this prover.
