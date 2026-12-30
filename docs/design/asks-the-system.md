@@ -149,7 +149,7 @@ service notifications {
 
 | | |
 | --- | --- |
-| `ask()` for permission is `request()` now | `ask` was taken by it since `library-2`. The question with buttons is what people will look for under this name, and `request` is what all systems call the other one. An old `notifications.ask()` is an error, because the title is missing, so no program changes without a word |
+| `ask()` for permission is `request()` now | `ask` was taken by it since `library-2`. The question with buttons is what people will look for under this name, and `request` is what all systems call the other one. An old `notifications.ask()` is the error `notification.request`, which names the new function, and `mosaic fix` writes it |
 | `show` and `schedule` have `to`, too | Most messages have no buttons: "Ann has written" should lead to the chat. Nobody should have to wait for an answer for that. For `schedule` it is the only way, since the program has often ended by then |
 | `to` opens by itself | Before, it did so only after the program had ended, and the program had to call `router.push` in all other cases. Whoever forgot one of the two had a message that works only sometimes |
 | `MessageAnswer` | `Answer` is a name that programs have themselves, for a quiz or a form |
@@ -161,7 +161,7 @@ service notifications {
 | --- | --- | --- | --- |
 | iOS, macOS in a bundle | yes, `UNNotificationAction` | `didReceiveNotificationResponse` | The system starts it and says the same. It has to be listened to before the start is over |
 | macOS outside of a bundle, as with `mosaic run` | no | isn't told | nothing |
-| Windows | yes | `Activated` | The system starts the class that is written into the registry with the first message that has a `to` (`INotificationActivationCallback`). It needs no package |
+| Windows | yes | `Activated` | Installed programs: the system starts the class that the installer has registered (`INotificationActivationCallback`). Others: nothing |
 | Android | yes | a `PendingIntent` for the activity | The same intent starts it, and has the place in it |
 | Linux | if the service has `actions` | `ActionInvoked` | Desktops take the messages of a program away when it ends, or forget who sent them |
 | Pages | no | `onclick` of the `Notification` | nothing, once the page is closed |
@@ -169,6 +169,8 @@ service notifications {
 | Terminal | no | isn't told | nothing |
 
 **Why no buttons in pages.** Browsers allow buttons only on messages that a service worker shows, and tell only that worker what was pressed. Mosaic writes no worker. A page may have one of its own, but unless that one passes it on, the program would never hear of the press, nor of a click any more. So nothing is given to a worker that Mosaic doesn't know. When Mosaic writes one, buttons and a `to` after the end (`clients.openWindow`) belong there.
+
+**What is written into the registry of Windows.** Only the installer writes the class, and only for a program that uses `to` or `ask`: `CLSID\{…}\LocalServer32` with the path of the program, and its name under `AppUserModelId\<id>`. These are entries of the package like those for `schemes`, so Windows takes them away when somebody removes the program. The program itself only reads them. One that isn't installed, as with `mosaic run`, writes nothing of this kind.
 
 **Who can send such a place.** On Windows and Android, other programs of the same device can start the program with a place that no message had. It is checked as every address from outside, and is a wish like one: it goes to a page and does nothing else.
 
@@ -187,7 +189,7 @@ test "starts the timer again" {
 ```
 
 - `answer(what, id: "")` answers the message that came last, or the one with this `id`. With `.opened`, `to` opens in the view of the test. It also takes messages of `show` and `schedule` with a `to`, for which only `.opened` and `.closed` have a meaning. If there is no such message, or no such button, the test fails and says which ones there are.
-- `asked` lists the messages that wait, each with `title`, `text`, `buttons`, `to` and `id`. `shown` has all of them, as before.
+- `open` lists the messages that somebody can still answer or click, each with `text`, `buttons`, `to` and `id`. `shown` has all that were shown, as before.
 - With `allowed: false`, every `ask` is `.refused`. So it is in a test that says nothing about messages.
 
 **An answer that people type** comes later, and fits in here: `ask(…, reply: "Write to Ann")` shows a field with this hint, and `MessageAnswer` gets `case reply(text)`. Apple has `UNTextInputNotificationAction`, Windows an `<input>` in the toast, Android `RemoteInput`, and some desktops on Linux `inline-reply`. Where there is no field, a click leads to `to` as always. A `match` over `MessageAnswer` then needs the new case. If the program has ended, the text needs a place that waits until somebody asks, as files have one in `arrivals`: that is the part to think about first.
@@ -335,6 +337,7 @@ A test keeps this so: `hello` has the same operations and calls none of these fu
 | `event.unknown` | An `on` in an `app` for something else. The list has the three new ones now |
 | `app.leave_alone` | A warning: `on leave` without `on sleep`, for phones or pages. The fix writes `on sleep` with the same block |
 | `notification.buttons` | More than three buttons in a list that is written out |
+| `notification.request` | `notifications.ask()` without anything: it was the question for permission once. The fix writes `request` |
 
 ## Who builds what
 
