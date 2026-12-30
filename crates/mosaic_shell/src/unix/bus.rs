@@ -728,6 +728,16 @@ pub(super) struct Writer {
 }
 
 impl Writer {
+    /// What was written, for tests.
+    #[cfg(test)]
+    pub(super) fn read(&self) -> Reader<'_> {
+        Reader {
+            bytes: &self.bytes,
+            at: 0,
+            swapped: false,
+        }
+    }
+
     /// Fills up to the next multiple. Needed before structs and dictionary entries, with 8.
     pub(super) fn align(&mut self, to: usize) {
         self.bytes.resize(self.bytes.len().next_multiple_of(to), 0);

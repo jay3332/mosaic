@@ -57,7 +57,7 @@ pub enum Wish {
     Paste(OperationId),
     /// Something that the front end shows, or answers with "no".
     Ask(OperationId, Request),
-    /// The screen needn't stay on any more for this [`Request::KeepAwake`].
+    /// Nobody waits any more for this [`Request::KeepAwake`] or [`Request::Location`], so the screen needn't stay on, and nothing has to be measured.
     Sleep(OperationId),
 }
 
@@ -187,7 +187,8 @@ pub struct System {
     /// Messages for later, each with whether it still is to be shown.
     plans: HashMap<String, Arc<AtomicBool>>,
     /// Those for which the screen stays on.
-    awake: HashSet<OperationId>,
+    /// What the desk does until nobody waits for it any more.
+    lasting: HashSet<OperationId>,
 }
 
 impl std::fmt::Debug for System {
@@ -286,7 +287,7 @@ impl System {
             answers: HashMap::new(),
             sockets: None,
             plans: HashMap::new(),
-            awake: HashSet::new(),
+            lasting: HashSet::new(),
         }
     }
 
@@ -559,8 +560,8 @@ impl Platform for System {
             Request::Picture(call) => {
                 self.on_thread(Some(id), move || Found::Converted(call.work()));
             }
-            Request::KeepAwake { .. } => {
-                self.awake.insert(id);
+            Request::KeepAwake { .. } | Request::Location(_) => {
+                self.lasting.insert(id);
                 self.desk.wish(Wish::Ask(id, request));
             }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
@@ -633,7 +634,7 @@ impl Platform for System {
             under_way.give_up();
         }
         self.watch.cancel(id);
-        if self.awake.remove(&id) {
+        if self.lasting.remove(&id) {
             self.desk.wish(Wish::Sleep(id));
         }
     }

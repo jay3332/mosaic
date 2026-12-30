@@ -70,7 +70,10 @@ impl Checker<'_> {
                     self.report(self.stops(name, span, &places, &why));
                 }
                 (Outcome::Done, Some(result)) => match goal {
-                    Goal::Setting(name, written) => self.set(name, &result, &written.expr),
+                    Goal::Setting(name, written) => {
+                        self.set(name, &result, &written.expr);
+                        self.tell_reason(name, written);
+                    }
                     Goal::Window(at, name, _) => self.window_argument(at, name, result),
                     Goal::Nowhere => {}
                 },
@@ -86,6 +89,21 @@ impl Checker<'_> {
             }
         }
         self.sizes_of_windows();
+    }
+
+    /// The library shows a reason itself where the system doesn't. It has a context for it with the name of the setting.
+    fn tell_reason(&mut self, name: Symbol, written: Code) {
+        if Ask::of_setting(name.as_str()).is_none() {
+            return;
+        }
+        let mut contexts = self.contexts.iter_enumerated();
+        let told = contexts.find(|(id, place)| {
+            self.program.contexts[*id].name == name && self.modules[place.module].is_std
+        });
+        let told = told.map(|(id, _)| id);
+        if let (Some(id), Some(app)) = (told, &mut self.program.app) {
+            app.contexts.push((id, written));
+        }
     }
 
     /// Puts the value of a setting into the app. `written` is what stands there.

@@ -812,6 +812,11 @@ fn sockets() {
 }
 
 #[test]
+fn location() {
+    check("location.mos", include_str!("library/location.mos"), "");
+}
+
+#[test]
 fn answers_in_parts() {
     let source = include_str!("library/answers_in_parts.mos");
     check("answers_in_parts.mos", source, "");

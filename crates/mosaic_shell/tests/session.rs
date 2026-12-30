@@ -187,6 +187,78 @@ fn nobody_keeps_the_screen_on() {
     }
 }
 
+#[test]
+fn geoclue_tells_where_the_computer_is() {
+    let _alone = alone();
+    let Some((x, mut services, _bus)) = with_services("geoclue", &["geoclue"]) else {
+        return;
+    };
+    let mut probe = probe(&x, "0", &[("PROBE_TOLD", "1")]);
+    probe.tell("whereabouts rough");
+    services.wait_for(&["DesktopId = org.mosaic.Probe"]);
+    services.wait_for(&["RequestedAccuracyLevel = 5"]);
+    services.wait_for(&["Start"]);
+    probe.wait_for(&["notice LocationAllowed(Ok(()))"]);
+    // What comes before the program wants it isn't lost.
+    services.tell("place 59.3 18.1 300");
+    std::thread::sleep(SOON / 4);
+    probe.tell("locate rough");
+    probe.wait_for(&["place 59.3 18.1 300"]);
+    services.tell("stranger place 1 2 3");
+    services.wait_for(&["tried"]);
+    services.tell("place 59.4 18.2 20");
+    probe.wait_for(&["place 59.4 18.2 20"]);
+    probe.tell("locate exact");
+    services.wait_for(&["Stop"]);
+    services.wait_for(&["RequestedAccuracyLevel = 8"]);
+    probe.tell("locate off");
+    services.wait_for(&["Stop"]);
+    services.tell("place 59.5 18.3 20");
+    assert_eq!(probe.wait(&["place"], SOON), None);
+    // Nothing goes on after a question that nobody has followed up.
+    probe.tell("whereabouts exact");
+    probe.wait_for(&["notice LocationAllowed(Ok(()))"]);
+    services.wait_for(&["Stop"]);
+}
+
+#[test]
+fn the_portal_tells_a_place_in_a_sandbox() {
+    let _alone = alone();
+    let Some((x, mut services, _bus)) = with_services("portal-place", &["portal"]) else {
+        return;
+    };
+    let mut probe = x.probe(&[("PROBE_TOLD", "1"), ("FLATPAK_ID", "org.mosaic.Probe")]);
+    probe.tell("whereabouts exact");
+    services.wait_for(&["CreateSession", "'accuracy': 5"]);
+    probe.wait_for(&["notice LocationAllowed(Ok(()))"]);
+    probe.tell("locate exact");
+    services.tell("place -33.9 151.2 10");
+    probe.wait_for(&["place -33.9 151.2 10"]);
+    probe.tell("locate off");
+    services.wait_for(&["Close"]);
+}
+
+#[test]
+fn nobody_tells_where_the_computer_is() {
+    let _alone = alone();
+    for (services, sandbox, why) in [
+        (&["logind"][..], None, "Unsupported"),
+        (&["geoclue", "refuse"], None, "Refused"),
+        (&["portal", "refuse"], Some("org.mosaic.Probe"), "Refused"),
+    ] {
+        let Some((x, _services, _bus)) = with_services("no-place", services) else {
+            return;
+        };
+        let told = [("PROBE_TOLD", "1")].into_iter();
+        let all: Vec<_> = told.chain(sandbox.map(|id| ("FLATPAK_ID", id))).collect();
+        let mut probe = probe(&x, "0", &all);
+        probe.tell("whereabouts rough");
+        probe.wait_for(&[&format!("notice LocationAllowed(Err({why}))")]);
+        probe.tell("locate rough");
+        probe.wait_for(&[&format!("notice Location(Err({why}))")]);
+    }
+}
+
 /// As at the end of a login: the first asks, and the second comes right after it.
 #[test]
 fn signals_end_a_program_after_it_has_saved() {

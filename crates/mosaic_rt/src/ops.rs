@@ -392,7 +392,12 @@ impl Ops {
     }
 
     /// Whether the program still waits for this.
-    #[cfg(any(feature = "test", feature = "command-line"))]
+    #[cfg(any(
+        feature = "test",
+        feature = "command-line",
+        feature = "desktop",
+        target_family = "wasm"
+    ))]
     pub fn waits(&self, ticket: Ticket) -> bool {
         self.waiting.contains_key(&ticket)
     }

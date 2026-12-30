@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use jni::errors::{Error, Result, ThrowRuntimeExAndDefault};
 use jni::objects::{JClass, JObject, JObjectArray, JString};
-use jni::sys::{jboolean, jfloat, jint, jlong};
+use jni::sys::{jboolean, jdouble, jfloat, jint, jlong};
 use jni::{Env, EnvUnowned, NativeMethod, native_method};
+use mosaic_abi::{NoLocation, Place};
 
 use super::activity::Activity;
 use super::input::{RawKey, RawPointer, key as read_key, modifiers, pointer as read_pointer};
@@ -39,6 +40,8 @@ const METHODS: &[NativeMethod] = &[
     native_method! { fn clipboard(request: jint, text: JString) },
     native_method! { fn chosen(request: jint, paths: [JString]) },
     native_method! { fn notification(number: jint, event: jint) },
+    native_method! { fn location_allowed(why: jint) },
+    native_method! { fn located(why: jint, latitude: jdouble, longitude: jdouble, accuracy: jdouble, time: jlong) },
     native_method! { fn dragged(phase: jint, x: jfloat, y: jfloat, paths: [JString], text: JString) },
     native_method! { fn pointer(
         phase: jint, tool: jint, id: jint, x: jfloat, y: jfloat, pressure: jfloat, tilt: jfloat, orientation: jfloat,
@@ -299,6 +302,45 @@ fn chosen(env: &mut Env, this: JObject, request: jint, files: JObjectArray<JStri
 }
 
 /// The numbers of events are those of `Notes.java`.
+/// Why there is no place, or none if there is one.
+fn no_location(why: jint) -> Option<NoLocation> {
+    Some(match why {
+        0 => return None,
+        1 => NoLocation::Refused,
+        2 => NoLocation::Unsupported,
+        _ => NoLocation::Unavailable,
+    })
+}
+
+fn location_allowed(env: &mut Env, this: JObject, why: jint) -> Result<()> {
+    if program(env, &this).is_some() {
+        let answer = no_location(why).map_or(Ok(()), Err);
+        reactor::post(Item::Notice(Notice::LocationAllowed(answer)));
+    }
+    Ok(())
+}
+
+fn located(
+    env: &mut Env,
+    this: JObject,
+    why: jint,
+    latitude: jdouble,
+    longitude: jdouble,
+    accuracy: jdouble,
+    time: jlong,
+) -> Result<()> {
+    if program(env, &this).is_some() {
+        let found = match no_location(why) {
+            Some(why) => Some(Err(why)),
+            None => Place::checked(latitude, longitude, accuracy, time as f64).map(Ok),
+        };
+        if let Some(found) = found {
+            reactor::post(Item::Notice(Notice::Location(found)));
+        }
+    }
+    Ok(())
+}
+
 fn notification(env: &mut Env, this: JObject, number: jint, event: jint) -> Result<()> {
     let event = match event {
         0 => NotificationEvent::Shown,

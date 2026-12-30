@@ -341,11 +341,41 @@ fn answer(answer: &Answer) -> Json {
             }
             .into(),
         ),
+        Answer::Location(located) => one("location", self::located(*located)),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Socket(news) => one("socket", socket(news)),
         Answer::Converted(made) => one("converted", result(made, converted, picture_failure)),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
+}
+
+/// A recording can come to others, so it has no place of a person. When it is played, the device is at 0° N, 0° E.
+fn located(located: Located) -> Json {
+    match located {
+        Located::Allowed => "allowed".into(),
+        Located::At(place) => obj! { "at" => num(place.at) },
+        Located::Not(NoLocation::Refused) => "refused".into(),
+        Located::Not(NoLocation::Unsupported) => "unsupported".into(),
+        Located::Not(NoLocation::Unavailable) => "unavailable".into(),
+    }
+}
+
+fn read_located(json: &Json) -> Option<Located> {
+    if let Some(at) = json.get("at") {
+        return Some(Located::At(Place {
+            latitude: 0.0,
+            longitude: 0.0,
+            accuracy: 0.0,
+            at: read_num(at)?,
+        }));
+    }
+    Some(match json.as_str()? {
+        "allowed" => Located::Allowed,
+        "refused" => Located::Not(NoLocation::Refused),
+        "unsupported" => Located::Not(NoLocation::Unsupported),
+        "unavailable" => Located::Not(NoLocation::Unavailable),
+        _ => return None,
+    })
 }
 
 fn read_answer(json: &Json) -> Option<Answer> {
@@ -404,6 +434,7 @@ fn read_answer(json: &Json) -> Option<Answer> {
             "refused" => Scheduled::Refused,
             _ => return None,
         }),
+        "location" => Answer::Location(read_located(value)?),
         "text" => Answer::Text(text(value)),
         "socket" => Answer::Socket(read_socket(value)?),
         "converted" => Answer::Converted(read_result(value, read_converted, read_picture_failure)?),

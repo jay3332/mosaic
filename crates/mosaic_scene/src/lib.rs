@@ -60,6 +60,7 @@ mod host;
 mod input;
 mod layer;
 mod lazy;
+mod locator;
 mod look;
 mod look_up;
 mod motion;
@@ -101,6 +102,7 @@ pub use cells::{
 pub use dump::{Called, Checks, Line, Place, Problem, ProblemKind, Scrolled};
 pub use event::*;
 pub use host::{ArrangeCx, Frame, Host, Move};
+pub use locator::Locator;
 pub use mosaic_layout::UNLIMITED;
 pub use mosaic_paint::{Cap, FillRule, Join, Path};
 pub use motion::{InMotion, Shown};

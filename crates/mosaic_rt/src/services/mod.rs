@@ -11,6 +11,7 @@ pub(crate) mod files;
 pub(crate) mod folder;
 pub(crate) mod http;
 pub(crate) mod later;
+pub(crate) mod location;
 pub(crate) mod pictures;
 pub(crate) mod socket;
 pub(crate) mod storage;

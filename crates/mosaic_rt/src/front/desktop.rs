@@ -3,7 +3,7 @@
 #[cfg(feature = "embed")]
 mod library;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
@@ -65,6 +65,28 @@ static KEEPER: Main<Cell<Option<Keeper>>> = Main::new(Cell::new(None));
 /// The program has `window.keep_awake`.
 pub(crate) fn may_keep_awake() {
     KEEPER.set(Some(Shell::keep_awake));
+}
+
+/// Follows what the program wants to know about the place of the device, after something that the system says about it.
+type Finder = fn(&mut Shell, Option<Notice>);
+
+/// Only programs that can ask for it have the code.
+static FINDER: Main<Cell<Option<Finder>>> = Main::new(Cell::new(None));
+
+/// The program has `location`.
+pub(crate) fn may_locate() {
+    FINDER.set(Some(|cx, notice| {
+        match notice {
+            Some(Notice::LocationAllowed(answer)) => services::location::answered(answer),
+            Some(Notice::Location(found)) => services::location::found(found),
+            _ => {}
+        }
+        let cx = RefCell::new(cx);
+        services::location::follow(
+            |exact, reason| cx.borrow_mut().ask_location(exact, reason),
+            |exact| cx.borrow_mut().locate(exact),
+        );
+    }));
 }
 
 /// What shows messages at a time.
@@ -276,6 +298,9 @@ impl Program {
             if std::mem::replace(&mut self.is_awake, wanted) != wanted {
                 keep_awake(cx, wanted);
             }
+        }
+        if let Some(find) = FINDER.get() {
+            find(cx, None);
         }
         let now = cx.now();
         let all = self.turns.have_passed() || turns::waits_for_frame();
@@ -945,6 +970,11 @@ impl App for Program {
                     cx.focus_window(view.window);
                 }
                 self.notified(request, event);
+            }
+            Notice::LocationAllowed(_) | Notice::Location(_) => {
+                if let Some(find) = FINDER.get() {
+                    find(cx, Some(notice));
+                }
             }
             Notice::NotAwake(why) => {
                 self.is_awake = false;

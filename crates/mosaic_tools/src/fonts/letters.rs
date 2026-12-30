@@ -169,6 +169,8 @@ fn gives(name: &str) -> Option<Gives> {
         | "unit_text" | "weekday_text" => Gives::Language,
         "decode_picture"
         | "encode_picture"
+        | "location.allowed"
+        | "location.measured"
         | "next_turn"
         | "until_holds"
         | "first_of"

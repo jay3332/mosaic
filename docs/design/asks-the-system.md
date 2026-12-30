@@ -267,9 +267,9 @@ component Here {
   state place: Place? = none
   state problem: LocationError? = none
   mount { problem = await location.follow(.exact, new => place = new) }
-  if let place {
+  if let place = place {
     Text("${place.latitude}, ${place.longitude}, within ${place.accuracy.round()} m")
-  } else if let problem {
+  } else if let problem = problem {
     Text(problem.message)
   }
 }

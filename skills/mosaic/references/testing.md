@@ -38,6 +38,7 @@ test "searches once after typing stops" {
 - `expect forall price in prices { price > 0 }`, `expect prices.all(price => price > 0)` and `.any(…)` name the item that breaks them, with its position. A loop with an `expect` in it doesn't.
 - A failing `expect` prints the whole tree with roles, names and places. `mosaic tree --test "its name"` and `mosaic render --test "its name"` show the end of any test, also of one that passes.
 - `import std.test.{TestSocket}`, `let server = TestSocket()`, `render Room() with { socket: server }`: then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000)` and `server.refuse(403)`. It needs no clock: after a break, it connects at `accept`.
+- `import std.test.{TestLocation}`, `let device = TestLocation()`, `render Shops() with { location: device }`: then `device.move(59.33, 18.07, accuracy: 20)`, `device.fail(.refused)` and `device.is_followed`.
 - `import std.test.{TestHttp}`, `let server = TestHttp()`, `render Answer() with { http: server }` for an answer in parts: `server.arrive("data: a\n\n")`, `server.finish()`, `server.drop()`, `server.requests`, and `server.is_open`, which is `false` after a cancel. For whole answers, a `FakeHttp` as below is shorter.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:

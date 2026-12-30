@@ -412,6 +412,12 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("lambda", "closure arrow anonymous function"),
     ("layout", "custom arrange measure custommultichildlayout"),
     ("let", "variable val assign deep clone copy"),
+    (
+        "location",
+        "geolocation gps position coordinates latitude longitude corelocation locationmanager",
+    ),
+    ("location.follow", "watchposition track"),
+    ("location.now", "getcurrentposition where am i"),
     ("log", "console debug print"),
     ("look.dark", "mode night"),
     (

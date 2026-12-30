@@ -27,6 +27,7 @@ mod core;
 mod drawing;
 mod lanes;
 mod locale;
+mod location;
 mod look;
 mod numbers;
 pub(crate) use numbers::quick_math;
@@ -96,6 +97,7 @@ const TABLES: &[&Table] = &[
     crate::kernel::TABLE,
     lanes::TABLE,
     locale::TABLE,
+    location::TABLE,
     look::TABLE,
     numbers::TABLE,
     services::TABLE,

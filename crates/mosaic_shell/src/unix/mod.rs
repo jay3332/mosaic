@@ -9,6 +9,7 @@ mod dl;
 mod exchange;
 mod forms;
 mod locale;
+mod location;
 mod memory;
 mod notes;
 mod portal;
@@ -157,6 +158,13 @@ trait Staying: Service {
     fn keep(&mut self, on: bool, queue: &mut VecDeque<Item>);
 }
 
+/// Knows where the device is.
+trait Locating: Service {
+    fn ask(&mut self, exact: bool, queue: &mut VecDeque<Item>);
+
+    fn locate(&mut self, exact: Option<bool>, queue: &mut VecDeque<Item>);
+}
+
 fn poll_for(bus: Option<&bus::Bus>) -> libc::pollfd {
     libc::pollfd {
         fd: bus.map_or(-1, bus::Bus::descriptor),
@@ -184,6 +192,8 @@ pub(crate) struct Common {
     notes: Option<Box<dyn Showing>>,
     /// Keeps the screen on, from the first time on that the program wants it.
     awake: Option<Box<dyn Staying>>,
+    /// Knows where the device is, from the first question on.
+    location: Option<Box<dyn Locating>>,
     /// Hears of other starts, if the program is there only once.
     single: Option<Single>,
     /// Lets one of our windows have the focus, because the user has clicked something of ours that isn't a window.
@@ -210,6 +220,25 @@ pub(crate) fn keep_awake(backend: &mut dyn Backend, on: bool) {
         .awake
         .get_or_insert_with(|| Box::new(Awake::new(options)));
     awake.keep(on, &mut common.queue);
+}
+
+/// The system has no place for the reason.
+pub(crate) fn ask_location(backend: &mut dyn Backend, exact: bool, _: &str) {
+    let common = backend.common();
+    let options = &common.options;
+    let location = common
+        .location
+        .get_or_insert_with(|| Box::new(location::Location::new(options)));
+    location.ask(exact, &mut common.queue);
+}
+
+pub(crate) fn locate(backend: &mut dyn Backend, exact: Option<bool>) {
+    let common = backend.common();
+    let options = &common.options;
+    let location = common
+        .location
+        .get_or_insert_with(|| Box::new(location::Location::new(options)));
+    location.locate(exact, &mut common.queue);
 }
 
 /// Shows it, or shows it instead of the one that has the number already.
@@ -265,6 +294,7 @@ impl Common {
             session: None,
             notes: None,
             awake: None,
+            location: None,
             single: None,
             token: None,
             options,
@@ -319,6 +349,9 @@ impl Common {
         if let Some(awake) = &mut self.awake {
             awake.pump(&mut self.queue);
         }
+        if let Some(location) = &mut self.location {
+            location.pump(&mut self.queue);
+        }
         if let Some(single) = &mut self.single {
             single.pump(&mut self.queue);
             if let Some(token) = single.take_token() {
@@ -334,6 +367,7 @@ impl Common {
             .into_iter()
             .chain(self.notes.as_deref().map(|n| n as &dyn Service))
             .chain(self.awake.as_deref().map(|a| a as &dyn Service))
+            .chain(self.location.as_deref().map(|l| l as &dyn Service))
             .chain(self.single.as_ref().map(|s| s as &dyn Service))
     }
 

@@ -1,0 +1,219 @@
+//! Where the device is.
+//!
+//! ```mosaic
+//! import std.location.{LocationError, Place, location}
+//!
+//! component Here {
+//!   consume location
+//!   state place: Place? = none
+//!   state problem: LocationError? = none
+//!   mount { problem = await location.follow(.exact, new => place = new) }
+//!   if let problem = problem {
+//!     Text(problem.message)
+//!   } else if let place = place {
+//!     Text("Found, within ${place.accuracy.round()} m")
+//!   }
+//! }
+//! ```
+
+import core.services.{Instant, clock, system}
+import core.tasks.{first, until}
+
+/// How exactly a program needs to know where the device is. It says what is enough: the system can give more or less than that, and a person can allow only
+/// a rough place. [`Place.accuracy`] says how exact one is.
+export enum Precision {
+  /// A few kilometers, as for the weather or the shops of a town. It is found faster, and more people allow it.
+  case rough
+  /// As exact as the device can, as for a map that shows the way.
+  case exact
+}
+
+/// Where the device was at a moment.
+///
+/// This is about a person, so be careful with it. Ask for it when somebody presses something that needs it, take `.rough` if that is enough, keep no
+/// list of places, and send it to a server only if the person expects that. The tools of Mosaic show a place as `•••`.
+export struct Place {
+  /// How far north of the equator, in degrees from -90 to 90 (WGS 84, as on maps).
+  latitude: float
+  /// How far east of Greenwich, in degrees from -180 to 180.
+  longitude: float
+  /// The radius of a circle around it, in meters, in which the device most likely is.
+  accuracy: float
+  /// When it was measured.
+  at: Instant
+}
+
+/// Why a program can't find out where the device is.
+export enum LocationError {
+  /// The person has said no, or the system doesn't allow it. Asking again changes nothing until they allow it in the settings.
+  case refused
+  /// There is nothing here that knows it, such as in a terminal, and in a page without `https`.
+  case unsupported
+  /// It wasn't found, such as in a cellar, or because it is switched off for the whole device. It can work later.
+  case unavailable
+
+  /// For people.
+  computed message: Words = match self {
+    case refused => "This app isn't allowed to know where you are"
+    case unsupported => "This device can't tell where it is"
+    case unavailable => "Your location wasn't found"
+  }
+}
+
+/// Where the device is, while somebody uses the program.
+///
+/// The person is asked at the first call, and not before. While no window of the program can be seen, nothing is measured.
+///
+/// A program for iOS, macOS or Android says in its `app` why it wants to know: `location_reason = "To show the weather where you are."`.
+export service location {
+  consume clock, system, location_reason
+  /// Where the device is now. It takes a place that was measured in the last 10 seconds, or the newest one while something follows the device, and gives up with `.unavailable` when there is none 30 seconds
+  /// after the person has said yes.
+  /// ```
+  /// Button("Weather here", on click => {
+  ///   match await location.now() {
+  ///     case ok(place) => load(place)
+  ///     case error(e) => note = e.message
+  ///   }
+  /// })
+  /// ```
+  async func now(precision: Precision = .rough) -> Result<Place, LocationError> {
+    let is_exact = precision == .exact
+    if let problem = await ask(is_exact) { return .error(problem) }
+    let since = clock.now() - 10s
+    return await first(() => next(is_exact, since), async () => {
+      await clock.sleep(30s)
+      return .error(.unavailable)
+    })
+  }
+  /// Calls `moved` with the place, and again with each new one, as long as this waits. So it ends with the component whose `mount` calls it:
+  /// ```
+  /// mount { problem = await location.follow(.exact, new => place = new) }
+  /// ```
+  /// That it ends by itself means that nothing more comes, and it says why.
+  async func follow(precision: Precision = .rough, moved: (Place) -> void) -> LocationError {
+    let is_exact = precision == .exact
+    if let problem = await ask(is_exact) { return problem }
+    var since = clock.now() - 10s
+    var is_found = false
+    while true {
+      match await next(is_exact, since) {
+        case ok(place) {
+          since = place.at
+          is_found = true
+          moved(place)
+        }
+        // It was found before, so this can be a tunnel.
+        case error(.unavailable) if is_found => await later()
+        case error(problem) => return problem
+      }
+    }
+  }
+
+  private async func ask(is_exact: bool) -> LocationError? {
+    // Only there does the program show it itself. Elsewhere it isn't in the program at all.
+    let reason = if system.platform() == "android" { location_reason } else { "" }
+    return problem_of(await allowed(is_exact, reason))
+  }
+  private async func next(is_exact: bool, since: Instant) -> Result<Place, LocationError> {
+    let found = await measured(is_exact, since.ms)
+    if let problem = problem_of(found.what) { return .error(problem) }
+    return .ok(Place(found.latitude, found.longitude, found.accuracy, at: Instant(found.at)))
+  }
+  private async func later() { await clock.sleep(10s) }
+  /// Asks the person if nobody has yet. 0 is yes.
+  private async intrinsic func allowed(is_exact: bool, reason: string) -> int
+  /// The first place that was measured after `since`, in ms since 1970. The device measures as long as something waits here in a program that can be seen.
+  private async intrinsic func measured(is_exact: bool, since: float) -> Found
+}
+
+/// What the system has answered. (abi)
+struct Found {
+  /// 0 for a place, 1 refused, 2 unsupported, 3 unavailable.
+  what: int
+  latitude: float
+  longitude: float
+  accuracy: float
+  /// In ms since 1970.
+  at: float
+}
+
+func problem_of(what: int) -> LocationError? = match what {
+  case 0 => none
+  case 1 => .refused
+  case 2 => .unsupported
+  case _ => .unavailable
+}
+
+/// The `location_reason` of the `app`.
+context location_reason: Words = ""
+
+/// A `location` in a test: the test says where the device is.
+///
+/// ```mosaic
+/// import std.location.{location}
+/// import std.test.{TestLocation}
+///
+/// test "the weather where I am" {
+///   let device = TestLocation()
+///   let view = render Weather() with { location: device }
+///   view.find(.button, "Weather here").click()
+///   device.move(59.33, 18.07)
+///   expect view.text.contains("Stockholm")
+/// }
+/// ```
+export service TestLocation for location {
+  consume clock
+  /// Where the device is, once it has moved.
+  state place: Place? = none
+  /// Whether the program wants to know now where the device is.
+  computed is_followed: bool = waiting > 0
+  private state waiting = 0
+  private state problem: LocationError? = none
+
+  /// The device is found at a place, also after `fail`.
+  func move(latitude: float, longitude: float, accuracy: float = 10.0) {
+    is_new = problem != none
+    problem = none
+    place = Place(latitude, longitude, accuracy, at: clock.now())
+    moves += 1
+    settle()
+  }
+  /// From now on, the program gets this answer, until `move`.
+  func fail(why: LocationError) {
+    problem = why
+    settle()
+  }
+  /// The program goes on with that before the test does.
+  private intrinsic func settle()
+  /// How often it has moved, because a clock of a test can stand still.
+  private state moves = 0
+  /// Whether it was found again after a problem, and nobody has heard of it.
+  private state is_new = false
+
+  private async func later() {
+    waiting += 1
+    defer { waiting -= 1 }
+    await until(() => problem == none)
+  }
+  private async func allowed(is_exact: bool, reason: string) -> int = 0
+  private async func measured(is_exact: bool, since: float) -> Found {
+    // What was measured before counts if it is as new as the program wants it.
+    let is_known = if let place = place { place.at.ms > since || is_new } else { false }
+    is_new = false
+    let before = if is_known { moves - 1 } else { moves }
+    waiting += 1
+    defer { waiting -= 1 }
+    await until(() => problem != none || moves > before)
+    if let problem = problem {
+      let what = match problem {
+        case refused => 1
+        case unsupported => 2
+        case unavailable => 3
+      }
+      return Found(what, 0.0, 0.0, 0.0, 0.0)
+    }
+    let found = place else { return Found(3, 0.0, 0.0, 0.0, 0.0) }
+    return Found(0, found.latitude, found.longitude, found.accuracy, found.at.ms)
+  }
+}

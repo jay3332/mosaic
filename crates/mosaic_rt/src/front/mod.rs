@@ -76,6 +76,11 @@ pub(crate) fn has_own_window() -> bool {
     !has_cells() && FRONT.get() != Front::Library
 }
 
+/// Whether somebody here can say where the device is.
+pub(crate) fn knows_place() -> bool {
+    matches!(FRONT.get(), Front::Desktop | Front::Web)
+}
+
 /// Whether it is a program for the command line, which has no window.
 pub(crate) fn is_line() -> bool {
     FRONT.get() == Front::Line

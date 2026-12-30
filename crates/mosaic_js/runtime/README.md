@@ -602,6 +602,7 @@ n0._motion = settle;                               // animate
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
 | notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* planNotice(title, body, at, id)`, `withdrawNotice(id)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
 | `window` | `openUrl closeWindow`, `sayText(words, urgent)` for `announce`, `yield* fillScreen(on)` for `set_full_screen`, `yield* keepAwake()`, `yield* stayOpen()`: while a task waits there, `beforeunload` has the browser ask |
+| `location` | `yield* mayLocate()` asks the person: 0 is yes, 1 refused, 2 unsupported. `yield* locateDevice(isExact, since)` is the library's `Found`. All calls share one watch of the browser, which ends with the last one, and while the page can't be seen |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |

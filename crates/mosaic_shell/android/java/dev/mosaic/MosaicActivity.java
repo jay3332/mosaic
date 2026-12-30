@@ -45,6 +45,8 @@ public class MosaicActivity extends Activity
     private Files files;
     /** Only there when the program has shown a notification. */
     private Notes notes;
+    /** Null until the program asks where the device is. */
+    private Position position;
     private boolean framePosted;
     private boolean fullscreen;
     /** The keyboard is to be shown as soon as the window has the focus. */
@@ -86,6 +88,12 @@ public class MosaicActivity extends Activity
 
     /** What happened to a notification: see {@link Notes}. */
     native void notification(int number, int event);
+
+    /** Whether the program may know where the device is: 0, or why not, as in {@link Position}. */
+    native void locationAllowed(int why);
+
+    /** Where the device is, if {@code why} is 0. The accuracy is less than 0 if nobody knows it. */
+    native void located(int why, double latitude, double longitude, double accuracy, long time);
 
     /** Phases: 0 over the window, 1 gone, 2 dropped. */
     native void dragged(int phase, float x, float y, String[] paths, String text);
@@ -236,6 +244,9 @@ public class MosaicActivity extends Activity
         if (notes != null) {
             notes.end();
         }
+        if (position != null) {
+            position.stop();
+        }
         destroyed();
         super.onDestroy();
     }
@@ -291,7 +302,9 @@ public class MosaicActivity extends Activity
 
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
-        if (notes == null || !notes.onAnswer(request)) {
+        if (position != null && request == Position.QUESTION) {
+            position.onAnswer();
+        } else if (notes == null || !notes.onAnswer(request)) {
             super.onRequestPermissionsResult(request, permissions, results);
         }
     }
@@ -477,6 +490,22 @@ public class MosaicActivity extends Activity
     /** Keeps the screen on, as long as this can be seen. */
     void keepAwake(boolean on) {
         view.setKeepScreenOn(on);
+    }
+
+    void askLocation(boolean exact, String reason) {
+        if (position == null) {
+            position = new Position(this);
+        }
+        position.ask(exact, reason);
+    }
+
+    /** Measures, or doesn't any more. */
+    void locate(boolean on, boolean exact) {
+        if (position != null && on) {
+            position.start(exact);
+        } else if (position != null) {
+            position.stop();
+        }
     }
 
     void setTransparent() {

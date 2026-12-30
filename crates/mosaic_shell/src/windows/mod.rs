@@ -8,8 +8,10 @@ mod com;
 mod dialog;
 mod drop;
 mod forms;
+mod handler;
 mod input;
 mod keyboard;
+mod location;
 mod messages;
 mod notes;
 mod pacing;
@@ -430,6 +432,15 @@ pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
     if on && before == 0 {
         reactor::queue(Item::Notice(Notice::NotAwake(NotAwake::Refused)));
     }
+}
+
+/// The system has no place for the reason.
+pub(crate) fn ask_location(_: &mut dyn Backend, _exact: bool, _: &str) {
+    location::ask();
+}
+
+pub(crate) fn locate(_: &mut dyn Backend, exact: Option<bool>) {
+    location::locate(exact);
 }
 
 /// Shows it, or shows it instead of the one that has the number already.

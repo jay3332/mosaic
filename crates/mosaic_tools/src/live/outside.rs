@@ -7,7 +7,8 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Alteration, Answer, OperationId, PictureCall, Platform, Request, SocketCall, StorageProblem,
+    Alteration, Answer, LocationCall, OperationId, PictureCall, Platform, Request, SocketCall,
+    StorageProblem,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
@@ -49,6 +50,13 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::ChoosePlace(name) => (asked, format!("a place for {name:?}")),
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
         Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
+        Request::Location(LocationCall::Allowed { .. }) => (
+            asked,
+            "the permission to know where the device is".to_owned(),
+        ),
+        Request::Location(LocationCall::Measured { .. }) => {
+            ("waits for", "the place of the device".to_owned())
+        }
         Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
         Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
         Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),

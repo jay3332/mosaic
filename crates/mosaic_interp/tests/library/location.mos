@@ -1,0 +1,98 @@
+import std.location.{LocationError, Place, Precision, location}
+import std.test.{TestLocation}
+import std.ui.{Button}
+
+component Once {
+  consume location
+  property precision: Precision = .rough
+  state said = "nothing"
+  Column {
+    Text(said)
+    Button(
+      "Where",
+      on click {
+        said = "asked"
+        said = match await location.now(precision) {
+          case ok(place) => "${place.latitude} ${place.longitude} ${place.accuracy}"
+          case error(e) => e.message
+        }
+      },
+    )
+  }
+}
+
+component Always {
+  consume location
+  state places: List<Place> = []
+  state problem: LocationError? = none
+  mount {
+    problem = await location.follow(moved: new => places.push(new))
+  }
+  Column {
+    Text("${places.count}")
+    if let problem = problem { Text(problem.message) }
+  }
+}
+
+component Switch {
+  state is_on = true
+  Column {
+    Button("Switch", on click => is_on = !is_on)
+    if is_on { Always() }
+  }
+}
+
+test "a place is asked for when somebody wants it" {
+  let device = TestLocation()
+  let view = render Once() with { location: device }
+  expect !device.is_followed
+  view.find(.button, "Where").click()
+  expect view.text.contains("asked")
+  expect device.is_followed
+  device.move(59.33, 18.07)
+  expect view.text.contains("59.33 18.07 10")
+  expect !device.is_followed
+}
+
+test "a place that was just measured counts" {
+  let device = TestLocation()
+  let view = render Once() with { location: device }
+  device.move(1.5, -2.5, accuracy: 3.0)
+  view.find(.button, "Where").click()
+  expect view.text.contains("1.5 -2.5 3")
+}
+
+test "somebody says no" {
+  let device = TestLocation()
+  let view = render Once() with { location: device }
+  device.fail(.refused)
+  view.find(.button, "Where").click()
+  expect view.text.contains("isn't allowed")
+  device.fail(.unsupported)
+  view.find(.button, "Where").click()
+  expect view.text.contains("can't tell")
+}
+
+test "each new place is told while the component is there" {
+  let device = TestLocation()
+  let view = render Switch() with { location: device }
+  expect device.is_followed
+  device.move(1.0, 1.0)
+  device.move(2.0, 2.0)
+  expect view.text.contains("2")
+  // A tunnel.
+  device.fail(.unavailable)
+  expect !view.text.contains("wasn't")
+  device.move(3.0, 3.0)
+  expect view.text.contains("3")
+  view.find(.button, "Switch").click()
+  expect !device.is_followed
+}
+
+test "following ends when it isn't found at all" {
+  let device = TestLocation()
+  let view = render Always() with { location: device }
+  device.fail(.unavailable)
+  expect view.text.contains("wasn't found")
+  expect !device.is_followed
+}

@@ -127,6 +127,7 @@ impl Platform for Offstage {
                 return Ok(());
             }
             Request::Socket(SocketCall::Open { url, .. }) => format!("a connection to {url}"),
+            Request::Location(_) => "the place of the device".to_owned(),
             Request::Foreign { function, .. } => {
                 format!("`{}` of {}", function.name, function.source)
             }

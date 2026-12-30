@@ -5,11 +5,13 @@ mod common;
 use std::rc::Rc;
 use std::time::Duration;
 
-use mosaic_abi::Role;
+use mosaic_abi::{Place, Role};
 use mosaic_base::Span;
 use mosaic_base::json::Json;
 use mosaic_interp::data::Data;
-use mosaic_interp::platform::{HttpResponse, Memory, Nowhere, Platform};
+use mosaic_interp::platform::{
+    Answer, HttpResponse, Located, LocationCall, Memory, Nowhere, OperationId, Platform, Request,
+};
 use mosaic_interp::tools::{
     Action, Given, Recording, Session, Setup, Target, difference, show_items,
 };
@@ -953,4 +955,83 @@ fn time_passes_beside_work_that_never_ends() {
     session.advance(50.0).unwrap();
     assert_eq!(session.now(), 50.0);
     assert_eq!(session.stopped(), None);
+}
+
+/// A device that is somewhere.
+#[derive(Debug, Default)]
+struct Somewhere {
+    rest: Memory,
+    answers: Vec<(OperationId, Answer)>,
+}
+
+impl Platform for Somewhere {
+    fn random(&mut self) -> f64 {
+        self.rest.random()
+    }
+    fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
+        let located = match request {
+            Request::Location(LocationCall::Allowed { .. }) => Located::Allowed,
+            Request::Location(LocationCall::Measured { since, .. }) if since < 1000.0 => {
+                let place = Place::checked(59.3293, -18.0686, 30.0, 1000.0);
+                Located::At(place.expect("a place"))
+            }
+            // It doesn't move.
+            Request::Location(_) => return Ok(()),
+            other => return self.rest.start(id, other),
+        };
+        self.answers.push((id, Answer::Location(located)));
+        Ok(())
+    }
+    fn finished(&mut self) -> Option<(OperationId, Answer)> {
+        self.answers.pop().or_else(|| self.rest.finished())
+    }
+    fn stored(&mut self, key: &str) -> Option<Str> {
+        self.rest.stored(key)
+    }
+    fn store(&mut self, key: &str, value: Option<&Str>) {
+        self.rest.store(key, value);
+    }
+    fn copy_text(&mut self, text: &str) -> bool {
+        self.rest.copy_text(text)
+    }
+    fn name(&self) -> &str {
+        self.rest.name()
+    }
+    fn language(&self) -> &str {
+        self.rest.language()
+    }
+    fn print(&mut self, line: &str) {
+        self.rest.print(line);
+    }
+}
+
+#[test]
+fn nobody_hears_where_the_device_is() {
+    let source = r#"
+import std.location.{Place, location}
+component App {
+  consume location
+  state place: Place? = none
+  if let place = place { Text("${place.latitude} and ${place.longitude}, ${place.accuracy}") }
+  mount { let why = await location.follow(moved: new => place = new) }
+}
+"#;
+    let mut session = Session::record(
+        program(source),
+        Box::new(Somewhere::default()),
+        setup("App"),
+        common::options(),
+    )
+    .unwrap();
+    session.advance(16.0).unwrap();
+    // The person sees it, and whoever asks with a tool doesn't.
+    let shown = session.tree();
+    assert!(shown.contains("59.3293 and -18.0686, 30"), "{shown}");
+    assert_eq!(
+        session.secrets().hide("59.3293 and -18.0686, 30"),
+        "••• and -•••, 30"
+    );
+    let recording = session.recording().unwrap().to_text();
+    assert!(!recording.contains("59.3"), "{recording}");
+    assert!(!recording.contains("18.06"), "{recording}");
 }

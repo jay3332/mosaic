@@ -63,6 +63,35 @@ impl Activity {
         self.flag(jni_str!("keepAwake"), on);
     }
 
+    /// The answer comes as a call. False if there will be none.
+    pub(super) fn ask_location(&self, exact: bool, reason: &str) -> bool {
+        self.with(|env, this| {
+            let reason = env.new_string(reason)?;
+            env.call_method(
+                this,
+                jni_str!("askLocation"),
+                jni_sig!((exact: jboolean, reason: JString) -> void),
+                &[exact.into(), (&reason).into()],
+            )
+            .map(drop)
+        })
+        .is_some()
+    }
+
+    /// Places come as calls. False if there will be none.
+    pub(super) fn locate(&self, exact: Option<bool>) -> bool {
+        self.with(|env, this| {
+            env.call_method(
+                this,
+                jni_str!("locate"),
+                jni_sig!((on: jboolean, exact: jboolean) -> void),
+                &[exact.is_some().into(), (exact == Some(true)).into()],
+            )
+            .map(drop)
+        })
+        .is_some()
+    }
+
     /// Shows what was there before.
     pub(super) fn to_back(&self) {
         self.with(|env, this| {

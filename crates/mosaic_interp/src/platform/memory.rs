@@ -405,6 +405,13 @@ impl Platform for Memory {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,
             }),
+            Request::Location(_) => {
+                return Err(Trap::new(
+                    Code::TestOutside,
+                    "nobody knows where a test is. Give `location` a service that says it, for example with `with { location: TestLocation() }`"
+                        .to_owned(),
+                ));
+            }
             Request::Socket(call) => return no_network(&call),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
