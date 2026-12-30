@@ -82,8 +82,9 @@ pub(super) fn key(scene: &mut Scene, ix: u32, key: &Key, host: &mut dyn Host) ->
             }
         }
         Command::Paste => {
-            if rights(scene, ix).is_some() {
-                scene.asks.push(Ask::Paste);
+            let items = scene.hears_paste();
+            if items || rights(scene, ix).is_some() {
+                scene.asks.push(Ask::Paste { items });
             }
         }
         Command::Undo => change::undo(scene, ix, true, host),

@@ -647,6 +647,8 @@ named_enum! {
         Measure = "measure",
         /// The wheel wants to come closer to what a scene shows, or go away from it.
         WheelZoom = "wheel_zoom",
+        /// Files, a picture or a text were pasted.
+        Paste = "paste",
     }
 }
 

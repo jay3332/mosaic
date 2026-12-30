@@ -1227,6 +1227,13 @@ export service clipboard {
   /// Copies a text, so that it can be pasted here and in other apps, and says whether it is on the clipboard now. Browsers only allow it right
   /// after a press, so don't wait for something else before it.
   async intrinsic func write_text(text: string) -> bool
+  /// The picture that was copied last, such as a screenshot, as the bytes of a PNG file. `none` if there is none, if the person or the browser doesn't
+  /// allow it, or in a terminal. Browsers only allow it right after a press. The bytes come from another program and can be anything:
+  /// `image.decode(data)` says what is wrong with them. To hear of Ctrl+V or Command+V, use `on paste`, for which browsers don't ask.
+  async intrinsic func read_picture() -> Bytes?
+  /// Copies a picture, so that it can be pasted here and in other apps, and says whether it is on the clipboard now. `data` is a PNG file, as
+  /// `Pixels.png()` makes one: anything else isn't copied. Browsers only allow it right after a press, and a terminal doesn't.
+  async intrinsic func write_picture(data: Bytes) -> bool
 }
 
 /// What somebody has asked `router` for.

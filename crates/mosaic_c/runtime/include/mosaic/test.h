@@ -122,6 +122,7 @@ void mos_found_hover(mos_found of, mos_at at);
 void mos_found_focus(mos_found of, mos_at at);
 void mos_found_type(mos_found of, mos_str text, mos_at at);
 void mos_found_drag(mos_found of, double x, double y, double over, mos_opt_u32 to, mos_at at);
+void mos_test_paste(mos_test_view view, const mos_list *items, mos_at at); // of `mos_drop_item`
 void mos_found_drop(mos_found of, const mos_list *items, mos_at at); // of `mos_drop_item`
 void mos_found_scroll(mos_found of, double x, double y, mos_at at);
 void mos_found_pull(mos_found of, double by, mos_at at);

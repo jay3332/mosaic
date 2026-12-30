@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 44 // changes whenever something here changes
+#define MOS_INTERFACE 45 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -157,9 +157,9 @@ typedef struct MOS_ALIASES mos_file { mos_str path, name; int64_t size; mos_opt_
 typedef struct MOS_ALIASES mos_pull { double distance; bool let_go; } mos_pull;
 typedef struct MOS_ALIASES mos_drop_item {
   uint8_t tag; // MOS_DROP_…
-  union { mos_str text; mos_file file; } as;
+  union { mos_str text; mos_file file; mos_bytes picture; } as;
 } mos_drop_item;
-enum { MOS_DROP_TEXT, MOS_DROP_FILE };
+enum { MOS_DROP_TEXT, MOS_DROP_FILE, MOS_DROP_PICTURE };
 
 // Styles --------------------------------------------------------------------------------------------------------------
 // Data that needs no work at the start. `mosaic_ir::style` says how attributes are divided into these.
@@ -252,7 +252,7 @@ void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
 // `data` depends on the event: mos_pointer for clicks and pointers, bool for hover, mos_drag, mos_wheel, mos_key, mos_size for
-// resize, mos_scroll_position, mos_pull, mos_drop_items for drop, mos_str for change, and null for the rest. True means that a key was used.
+// resize, mos_scroll_position, mos_pull, mos_drop_items for drop and paste, mos_str for change, and null for the rest. True means that a key was used.
 typedef struct mos_handler {
   uint32_t event; // MOS_ON_…
   bool (*call)(void *cx, const void *data);
@@ -405,6 +405,8 @@ void mos_storage_remove(mos_str key);
 void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
+void mos_clipboard_read_picture(mos_op *op);   // mos_bytes, null is none
+void mos_clipboard_write_picture(mos_op *op, mos_bytes data); // bool
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 bool mos_window_announce(mos_node inside, mos_str text, bool urgent); // whether a screen reader can be told here

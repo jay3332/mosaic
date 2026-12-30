@@ -74,6 +74,11 @@ pub(crate) fn command(key: &Key, system: System, multiline: bool) -> Option<Comm
     Some(if cuts { Command::Cut } else { command })
 }
 
+/// Whether a key pastes.
+pub(crate) fn pastes(key: &Key, system: System) -> bool {
+    command(key, system, true) == Some(Command::Paste)
+}
+
 /// The letter of a key, whatever else is held.
 fn letter(key: &Key) -> &str {
     if key.base.is_empty() {
