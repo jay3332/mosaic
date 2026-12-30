@@ -1,7 +1,7 @@
 # What `mosaic audit` can find by itself
 
 Status: working
-Updated: 2026-12-30 06:31 UTC
+Updated: 2026-12-30 06:36 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, crates/mosaic_js/runtime/src/layer.js
 
 ## Done
@@ -19,24 +19,17 @@ Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, cra
 ## How it was tested
 
 - **The tests of the crates have not run yet**: `mosaic_scene`, `mosaic_tools`, `mosaic_mcp`, `mosaic_cli` and the page tests of `mosaic_js`. The runs 52691727903 (`653e22496`) and 52693585029 (`a9292e2b6`) only built the command. What is newer isn't built yet.
+- Repaired on the first page of the site: the headline may wrap, so nothing of it is cut off with more space between letters. As it is, it stays on one line at twelve widths from 320 to 2560 px.
 - The tests of the repaired examples pass, except for `mail`, which has none. The four repairs of false findings below are only seen in their old form so far: the built command still reports them.
 - All examples, the site and the previews were audited with the command from before and with that of `653e22496`, and I looked at every new finding, many of them in a picture. Left out are `ray_weekend`, which paints for a minute or more, `fluid`, and `uptime`, which didn't end within 100 s.
 - Four kinds were false and are repaired, each with a test: a text of nothing but spaces that is cut off, a background that is cut off while the letters are whole, letters without a color (the field of `CodeField`), and lists that got lower because the window kept its height.
-- Repaired in examples: `mail`, `pomodoro`, `sketch`, `chat`, `calendar` (the dialog), `player`, `conduit`, `puzzles`, `piano_roll` (the toolbar) and `sonner`. With text at 200 % on a phone, words or buttons were cut off, or lay on each other.
+- Repaired in examples: `mail`, `pomodoro`, `sketch`, `chat`, `calendar` (the dialog), `player`, `conduit`, `puzzles`, `piano_roll`, `sonner`, `compass` and `syncups`. With text at 200 % on a phone, words or buttons were cut off, or lay on each other.
 
 ## Right, and not repaired
 
-With text at 200 % in 320 px:
-
-- `calendar`: the seven days above the week need 54 px more than there are.
-- `compass`: a long title pushes the button "Home" out of the window. `syncups`: the same with "Edit".
-- `drawing_board`: the hint lies on the words of welcome.
-- `piano_roll`: a name in the list of tracks loses 1.3 px, because its rows have a height.
-
-With more space between letters:
-
-- `site`: "A language" on the first page is as wide as the window and doesn't wrap, so 222 px of it are cut off.
-- `glow`: it draws in cells of a terminal also in a browser, so texts end early there.
+- `calendar`, text at 200 % in 320 px: the seven days above the week need 54 px more than there are. A `Scroll` to the side around the week helps, but cuts off the focus ring of the days, so this needs more thought.
+- `drawing_board`, the same: the hint lies on the words of welcome. Both together with the buttons are higher than what is free, so one of them has to go or move.
+- `glow`, more space between letters: it draws in cells of a terminal also in a browser, so texts end early there. It keeps the look of its original.
 
 Advice only: `glow`, `jless`, and the previews `avatar`, `box`, `command_palette`, `number_field`, `rating` and `view`.
 
