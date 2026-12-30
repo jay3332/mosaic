@@ -853,3 +853,16 @@ func i(width: px) -> float = width
 >>   fix (likely): write `1.5`: 4:21 `1.5deg` -> `1.5`
 >> type.mismatch 5:30 `width`: this is a `px`, and a `float` is expected
 >>   fix (likely): divide by `1px`: 5:30 `width` -> `width / 1px`
+
+## two types with the same name
+// file: main.mos
+import days.{first}
+func a() -> int = first(Date(2026, 1, 1))
+func b(days: List<Date>) -> List<int> = days.map(first)
+// file: days.mos
+export struct Date { day: int }
+export func first(date: Date) -> int = date.day
+>> type.mismatch 2:25 `Date(2026, 1, 1)`: this is a `Date`, and a `Date` is expected
+>>   note: there are two types with the name `Date`: this one is from the library, and the other from the module `days`
+>> type.mismatch 3:50 `first`: this is a `(Date) -> int`, and a `(Date) -> int` is expected
+>>   note: there are two types with the name `Date`: this one is from the module `days`, and the other from the library

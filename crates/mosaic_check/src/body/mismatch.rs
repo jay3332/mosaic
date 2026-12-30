@@ -10,6 +10,7 @@ use super::call::unit_word;
 use super::infer::Arg;
 use super::keys::FITS;
 use super::meant::WEIGHT;
+use crate::checker::each_part;
 use crate::decl::{MemberKind, Sig};
 use crate::members::Candidate;
 use crate::suggest::font_weight;
@@ -52,6 +53,39 @@ impl<'a> Body<'_, 'a> {
             .iter()
             .filter(|d| d.code == "name.duplicate");
         twice.into_iter().any(|d| has_word(ty, self.c.text(d.span)))
+    }
+
+    /// Where two types are from that have the same name, if there are such in two that look the same.
+    fn two_homes(&self, one: TyId, other: TyId) -> Option<String> {
+        let home = |ty: TyId| match *self.c.kind(ty) {
+            Ty::Struct(id, _) => Some(self.c.structs[id].module),
+            Ty::Enum(id, _) => Some(self.c.enums[id].module),
+            Ty::Refined(id) => Some(self.c.refined[id].module),
+            _ => None,
+        };
+        if let (Some(a), Some(b)) = (home(one), home(other))
+            && a != b
+        {
+            let place = |module| match &self.c.modules[module] {
+                module if module.is_std => "the library".to_owned(),
+                module => format!("the module `{}`", module.path),
+            };
+            // A generic one is `Pair` here, and not `Pair<int>`.
+            let shown = self.show(one);
+            let name = shown.split('<').next().unwrap_or(&shown);
+            return Some(format!(
+                "there are two types with the name `{name}`: this one is from {}, and the other from {}",
+                place(a),
+                place(b)
+            ));
+        }
+        let parts = |ty| {
+            let mut parts = Vec::new();
+            each_part(self.c.kind(ty), &mut |part| parts.push(part));
+            parts
+        };
+        let mut pairs = parts(one).into_iter().zip(parts(other));
+        pairs.find_map(|(one, other)| self.two_homes(one, other))
     }
 
     /// Reports that a value doesn't fit its place, with the call that converts it if there is one.
@@ -98,6 +132,12 @@ impl<'a> Body<'_, 'a> {
             span,
             format!("this is a `{from}`, and a `{wanted}` is expected"),
         );
+        if from == wanted
+            && let Some(homes) = self.two_homes(value.ty, to)
+        {
+            self.report(diagnostic.note(homes));
+            return;
+        }
         if let Some(name) = self.type_name_called(span) {
             let diagnostic = self.with_member_of_type_name(diagnostic, name);
             self.report(diagnostic);
