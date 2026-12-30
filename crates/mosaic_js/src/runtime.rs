@@ -133,6 +133,10 @@ const WORDS: &[(&str, &str)] = &[
         "line.textContent = words",
         "line.textContent = words.textContent ?? words",
     ),
+    (
+        "document.body.append(copy)",
+        "el.getRootNode().querySelector('m-body').append(copy)",
+    ),
     ("document.body.append(wall)", "appendWall(el, wall)"),
     ("document.body.append(box)", "appendRuler(box)"),
     (
@@ -362,7 +366,7 @@ impl Runtime {
         let reads =
             |field: &str| self.parts.has(Part::AGAIN) || asked.fields.contains(&Symbol::new(field));
         for (name, text) in MODULES {
-            let text = with_parts(text, self.parts, &reads);
+            let text = with_parts(name, text, self.parts, &reads);
             let items = read::module(&text, &mut script.vars).unwrap_or_else(|(at, what)| {
                 let line = text[..at].matches('\n').count() + 1;
                 panic!("{name}.js, line {line} without the parts that aren't used: {what}")
@@ -522,7 +526,7 @@ impl Visit for Used<'_> {
 }
 
 /// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field.
-fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
+fn with_parts(name: &str, text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
     let mut kept = String::with_capacity(text.len());
     for line in text.lines() {
         let part = line.rsplit_once("//?").map(|(_, part)| part.trim());
@@ -542,7 +546,8 @@ fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String 
             kept.push('\n');
         }
     }
-    if parts.has(Part::GUEST) {
+    // What the words become is in `part.js`, which means the document itself.
+    if parts.has(Part::GUEST) && name != "part" {
         for (from, to) in WORDS {
             kept = kept.replace(from, to);
         }
@@ -675,6 +680,17 @@ mod tests {
             let mut modules = MODULES.iter().filter(|(name, _)| *name != "part");
             assert!(modules.any(|(_, text)| text.contains(from)), "`{from}`");
         }
+    }
+
+    /// `goesTo` in place of `e.relatedTarget` would find nothing of the page there.
+    #[test]
+    fn words_stay_where_others_are_explained() {
+        let mut parts = Parts::default();
+        parts.add(Part::GUEST);
+        let mut modules = MODULES.iter();
+        let (name, text) = modules.find(|(name, _)| *name == "part").expect("it");
+        let kept = with_parts(name, text, parts, &|_| true);
+        assert!(kept.lines().all(|line| text.contains(line)));
     }
 
     #[test]

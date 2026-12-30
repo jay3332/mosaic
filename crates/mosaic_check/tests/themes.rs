@@ -101,8 +101,8 @@ fn code_can_be_read_with_every_hue() {
 fn themes_can_be_read_with_more_contrast() {
     let told = |color: &str| -> Vec<(&'static str, String)> {
         let project = project(&format!(
-            "theme Tide {{ look {{ dark = true }}; color {{ on_accent = {color} }} }}\n\
-             component Page {{ Column(theme: Tide) {{ Text(\"a\") }} }}"
+            "theme Tide: Base {{ look {{ dark = true }}; color {{ on_accent = {color} }} }}\n\
+             component Page {{ Column(theme: Tide) {{ Text(\"a\") }} }}\nimport std.ui.{{Base}}"
         ));
         let found = check_all(&project).diagnostics;
         (found.into_iter())
