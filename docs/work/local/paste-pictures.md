@@ -1,7 +1,7 @@
 # Pictures on the clipboard
 
 Status: working
-Updated: 2026-12-30 03:58 UTC
+Updated: 2026-12-30 04:33 UTC
 Paths: std/core/{services,input,test}.mos, std/ui/views.mos (`on paste`), crates/mosaic_scene/src/input/keys.rs, crates/mosaic_rt/src/front/desktop.rs, crates/mosaic_js/runtime/src/{focus,service}.js, crates/mosaic_bundle/src/android/mod.rs
 
 The design is [Pictures first](../../design/asks-the-system.md#pictures-first). `MOS_INTERFACE` is 46, together with the other branches.
@@ -44,12 +44,18 @@ Read in the common branch, repaired here, and not run yet:
 - **`mosaic audit` said that only a pointer can use a view with `on drop`**, also if the same can be pasted there. Test: `what_is_dropped_can_be_pasted`.
 - **Random programs never pasted and never had a `selection`.** `pasted` in `mosaic_fuzz` makes them: texts, pictures, both and nothing, for a field and for the views around it, with `max_length` and with a program that refuses or changes the text.
 
+After the first run of the pages in Chromium (52674094446), where two tests of `pictures.mos` failed, repaired and not run in a browser yet:
+
+- **An SVG with a picture from outside** had the sign of the browser for a missing picture in its pixels. The browser gets the drawing as an image, where it loads nothing from elsewhere. Now `drawingIn` also takes out each `<image>` that isn't in the file itself, before the browser sees the drawing. Test: `a drawing without the pictures that are outside of it`.
+- **The test of a pasted picture** asked at once what the browser needs a moment for. It waits with `until` now. The program was right.
+
 ## Questions
 
 None.
 
 ## For others
 
+- In a test, `await until(() => view.by_id("a").text == "b")` went round forever, everywhere. `local/input-gaps` repairs it.
 - `EventId` has 32 events now, which are all bits of the masks in `mosaic_scene` and `mosaic_ir::style::Events`. The next event needs 64.
 - In a page that `mosaic_rt` paints, files can't be pasted: browsers give them only to an event, and the program has used the key by then. Text and pictures work.
 - **Pages refuse a gesture with `on wheel`.** The checker allows it and windows run it, but `gesture` in `mosaic_js/src/code/view/attached.rs` only takes events with `Kind::Property`, and `Wheel` is `Kind::Call("onWheel")`: "this event in a gesture" is missing, and nothing is built.

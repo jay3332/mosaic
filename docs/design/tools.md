@@ -149,7 +149,20 @@ Problems it reports by itself: content outside its container or the window, over
 
 `mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`, which takes a time, or [what to wait for](#a-program-that-is-running): `wait text "Saved"`, `wait gone "Loading"`, `wait idle`.
 
-Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `drag`, `scroll`, `paste`, `drop`, `select`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+
+Three of them stand for what other programs give, in the order of the others: the view, and then what happens to it.
+
+| | |
+|---|---|
+| `paste "Hello"` | As with the shortcut, while this text is on the clipboard: for the field or the view with the focus |
+| `paste text_field "Note" "Hello"` | The view gets the focus first |
+| `paste file notes.txt "my photo.jpg"` | Files, with their paths. In quotes alone, it would be a text |
+| `paste picture shot.png` | The picture without its file, as after a screenshot. It has to be a PNG file |
+| `drop #files file notes.txt`, `drop #files "Hello"` | From another program onto a view |
+| `select 0,5`, `select "Note" 0,5`, `select "Note" all` | In a text field, in characters. The caret is at the second place, so `5,0` selects backward |
+
+The files have to be there, because the program hears of their names and sizes. On a stage it can't read them, as it can't read any other. `select` doesn't choose something in a list: that is `click`, and the message for `select "Color" "Red"` says so. What is pasted into a field for a password is `•••` in every answer.
 
 | Option | Does |
 |---|---|

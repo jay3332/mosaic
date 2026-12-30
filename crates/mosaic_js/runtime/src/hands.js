@@ -664,9 +664,9 @@ export const dragBy = (el, by, ms, to) => {
   }
   releaseAt(at, from[2]);
 };
-/** Files and text come from another program, and are let go in the middle. */
+/** Files and text come from another program with the mouse, and are let go in the middle. */
 export const dropOnto = (el, items) => {
-  const target = reach(el)[2];
+  const target = hoverOver(el)[2];
   ['dragenter', 'dragover', 'drop'].forEach(type => {
     const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
     e._items = items;

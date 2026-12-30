@@ -292,10 +292,7 @@ impl<'p> Fun<'_, 'p> {
             }
             "decode" | "json.decode" => self.decode(&args[0], Some(&args[1]), e.ty),
             "panic" => {
-                let val = self.wanted(&args[0], Want::Lent);
-                if !self.is_dead {
-                    self.panic(&val, e);
-                }
+                self.panic(&args[0], e);
                 Val::constant("0", Own::Plain)
             }
             "print" => {

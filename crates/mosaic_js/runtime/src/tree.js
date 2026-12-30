@@ -6,6 +6,7 @@ import { placeNodes } from './block.js';
 import { measureShared, freshNodes, playNow } from './motion.js';
 import { layers } from './layer.js';
 import { checkFocus, checkKeys } from './focus.js';
+import { sayChosen } from './field.js';
 import { checkPresses } from './event.js';
 import { carrying, checkCarry } from './carry.js';
 import { cancel, letGo, ready, resume } from './task.js';
@@ -226,6 +227,7 @@ export const now = {
   _auto: undefined,     //?FOCUS
   _clock: undefined,    //?TASKS
   _freed: 0,            //?UNTIL
+  _isTest: false,       //?UNTIL
   _time: -Infinity,     //?TIME
   _timed: false,        //?TIME
 };

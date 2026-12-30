@@ -759,6 +759,16 @@ test('pixels of files, as native programs read them', async () => {
   same([all.$width < height, small.$data.length / 80, small.$width], [true, 20, Math.round(all.$width * 20 / height)]);
   same((await decode(file, 20, all.$width * height - 1)).$what, 3);
 });
+test('a drawing without the pictures that are outside of it', async () => {
+  const file = await result(() => m.encodePicture(new Uint8Array([0, 0, 255, 255]), 1)), own = `data:image/png;base64,${btoa(String.fromCharCode(...file.$data))}`;
+  const pixels = async inside => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink" width="2" height="1"><rect width="2" height="1" fill="#f00"/>${inside}</svg>`;
+    return [...(await decode(new TextEncoder().encode(svg))).$data];
+  };
+  const red = [255, 0, 0, 255, 255, 0, 0, 255], [all, other] = ['width="2" height="1"', 'https://example.org/a.png'];
+  for (const left of [`<image href="${other}" ${all}/>`, `<g><image x:href="${other}" ${all}/></g>`, `<image href="a.png" x:href="${own}" ${all}/>`, `<image ${all}/>`]) same(await pixels(left), red);
+  same(await pixels(`<image href="${own}" ${all} preserveAspectRatio="none"/>`), [0, 0, 255, 255, 0, 0, 255, 255]);
+});
 test('pixels become a file and come back, whatever their size', async () => {
   for (const [width, height, clear] of [[1500, 1100, false], [2, 2100, true], [40000, 2, true], [1, 1, false]]) {
     const pixels = new Uint8Array(width * height * 4);

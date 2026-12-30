@@ -1,6 +1,6 @@
 //! What somebody does with a program: as actions are written, and as they are sent, where views have numbers.
 
-use mosaic_interp::tools::{Action, Given, Keys, Session, Target};
+use mosaic_interp::tools::{Action, Given, Handed, Keys, Session, Target};
 use mosaic_live::{Act, Named, Refused};
 use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Size};
 
@@ -32,6 +32,10 @@ pub fn named(target: &Target) -> (Named, Option<usize>) {
 /// has none.
 pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
     let by = |by: &Point| [by.x, by.y];
+    let maybe = |target: &Option<Target>| match target {
+        Some(_) => view.map(Some),
+        None => Some(None),
+    };
     Some(match action {
         Action::Click(_) => Act::Click {
             view: view?,
@@ -45,10 +49,7 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
         Action::Hover(_) => Act::Hover(view?),
         Action::Focus(_) => Act::Focus(view?),
         Action::Type(target, text) => Act::Type {
-            view: match target {
-                Some(_) => Some(view?),
-                None => None,
-            },
+            view: maybe(target)?,
             text: text.clone(),
         },
         Action::Press(keys) => Act::Press(sent(keys)),
@@ -66,6 +67,18 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
             view: view?,
             by: by(far),
         },
+        Action::Paste(target, handed) => Act::Paste {
+            view: maybe(target)?,
+            what: handed_over(handed),
+        },
+        Action::Drop(_, handed) => Act::Drop {
+            view: view?,
+            what: handed_over(handed),
+        },
+        Action::Select(target, from, to) => Act::Select {
+            view: maybe(target)?,
+            part: [*from, *to],
+        },
         Action::Wait(_) | Action::WaitFor(..) => return None,
         Action::Resize(size) => Act::Resize([size.width, size.height]),
         Action::Back => Act::Back,
@@ -78,6 +91,19 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
             },
         },
     })
+}
+
+/// Whole paths, because the program can run in another folder.
+fn handed_over(handed: &Handed) -> mosaic_live::Handed {
+    let whole = |path: &String| match std::path::absolute(path) {
+        Ok(whole) => whole.to_string_lossy().into_owned(),
+        Err(_) => path.clone(),
+    };
+    match handed {
+        Handed::Text(text) => mosaic_live::Handed::Text(text.clone()),
+        Handed::Files(paths) => mosaic_live::Handed::Files(paths.iter().map(whole).collect()),
+        Handed::Picture(path) => mosaic_live::Handed::Picture(whole(path)),
+    }
 }
 
 fn sent(keys: &Keys) -> mosaic_live::Keys {
@@ -111,7 +137,13 @@ fn action_of(act: &Act) -> Result<Action, String> {
         Some(view) => Ok(Target::View(view)),
         None => Err(format!("no view has the number {view}")),
     };
+    let maybe = |view: &Option<u64>| view.as_ref().map(on).transpose();
     let far = |by: &[f32; 2]| Point::new(by[0], by[1]);
+    let handed = |what: &mosaic_live::Handed| match what {
+        mosaic_live::Handed::Text(text) => Handed::Text(text.clone()),
+        mosaic_live::Handed::Files(paths) => Handed::Files(paths.clone()),
+        mosaic_live::Handed::Picture(path) => Handed::Picture(path.clone()),
+    };
     Ok(match act {
         Act::Click { view, times: 1 } => Action::Click(on(view)?),
         Act::Click { view, times: 2 } => Action::DoubleClick(on(view)?),
@@ -119,7 +151,7 @@ fn action_of(act: &Act) -> Result<Action, String> {
         Act::ContextMenu(view) => Action::ContextMenu(on(view)?),
         Act::Hover(view) => Action::Hover(on(view)?),
         Act::Focus(view) => Action::Focus(on(view)?),
-        Act::Type { view, text } => Action::Type(view.as_ref().map(on).transpose()?, text.clone()),
+        Act::Type { view, text } => Action::Type(maybe(view)?, text.clone()),
         Act::Press(keys) if keys.command => Action::Shortcut(keys.key.clone(), keys.shift),
         Act::Press(keys) => {
             let plain = Keys::parse(&keys.key).map_err(|wrong| wrong.0)?;
@@ -135,6 +167,12 @@ fn action_of(act: &Act) -> Result<Action, String> {
         }
         Act::Drag { view, by } => Action::Drag(on(view)?, far(by)),
         Act::Scroll { view, by } => Action::Scroll(on(view)?, far(by)),
+        Act::Paste { view, what } => Action::Paste(maybe(view)?, handed(what)),
+        Act::Drop { view, what } => Action::Drop(on(view)?, handed(what)),
+        Act::Select {
+            view,
+            part: [from, to],
+        } => Action::Select(maybe(view)?, *from, *to),
         Act::Resize([width, height]) => Action::Resize(Size::new(*width, *height)),
         Act::Back => Action::Back,
         Act::Set { cell, value } => Action::Set(cell.clone(), Given::Json(value.clone())),
@@ -197,7 +235,14 @@ fn try_to(
         | Act::Focus(view)
         | Act::Drag { view, .. }
         | Act::Scroll { view, .. }
+        | Act::Drop { view, .. }
         | Act::Type {
+            view: Some(view), ..
+        }
+        | Act::Paste {
+            view: Some(view), ..
+        }
+        | Act::Select {
             view: Some(view), ..
         } => NodeId::from_u64(*view),
         _ => None,
@@ -227,7 +272,8 @@ mod tests {
     fn actions_come_back() {
         let text = "click \"Save\"; double_click #a; context_menu #a; hover button \"x\"; focus \"a\"; type \"b\"; \
                     type #a \"b\"; press enter; press shift+a; press control+alt+page_down; press \"+\"; \
-                    shortcut s; drag \"a\" 10,20; scroll \"a\" 30; resize 390x844; back; set count 5";
+                    shortcut s; drag \"a\" 10,20; scroll \"a\" 30; paste \"b\"; paste #a \"b\"; \
+                    drop #a \"b\"; select all; select #a 3,1; resize 390x844; back; set count 5";
         let number = 1 << 32 | 7;
         let view = Target::View(NodeId::from_u64(number).expect("a view can have it"));
         for action in Action::parse_all(text).expect("these are actions") {
@@ -243,9 +289,25 @@ mod tests {
                 Action::Drag(_, by) => Action::Drag(view.clone(), by),
                 Action::Scroll(_, by) => Action::Scroll(view.clone(), by),
                 Action::Type(Some(_), text) => Action::Type(Some(view.clone()), text),
+                Action::Paste(Some(_), handed) => Action::Paste(Some(view.clone()), handed),
+                Action::Drop(_, handed) => Action::Drop(view.clone(), handed),
+                Action::Select(Some(_), from, to) => Action::Select(Some(view.clone()), from, to),
                 other => other,
             };
             assert_eq!(back, same);
         }
+    }
+
+    #[test]
+    fn paths_are_whole() {
+        let action: Action = "drop #a file b.txt".parse().expect("it is one");
+        let Some(Act::Drop { what, .. }) = act_of(&action, Some(7)) else {
+            panic!("it drops something");
+        };
+        let whole = std::env::current_dir()
+            .expect("there is a folder")
+            .join("b.txt");
+        let whole = whole.to_str().expect("it is a text").to_owned();
+        assert_eq!(what, mosaic_live::Handed::Files(vec![whole]));
     }
 }
