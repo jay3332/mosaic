@@ -61,7 +61,7 @@ jobs:
           echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
       - run: node crates/mosaic_js/tests/trial/spaces.mjs
       - if: always()
-        run: MOSAIC_SHOW=400 cargo test -p mosaic_js --test css boxes
+        run: MOSAIC_SHOW=400 cargo test -p mosaic_js --lib --test css
       - if: always()
         run: cargo test -p mosaic_js --test looks marks
       - if: always()
