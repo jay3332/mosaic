@@ -10,8 +10,8 @@ import ruler.{Ruler, ruler_height}
 import scroll_bars.{ScaleBar, bar_width}
 import stage.{Stage}
 
-/// With a few keys, and with the values beside the lanes below each other.
-export func least_height() -> px = font.caption.line * 16
+/// With a few keys, and with room in the lanes for their tabs and three values.
+export func least_height() -> px = (font.caption.line * 4 + 24px) / 0.36
 
 export component RollView {
   consume desk
@@ -119,6 +119,9 @@ component PaneLine {
     focusable: true,
     cursor: .resize_vertical,
     background: color.surface,
+    // A ring around it would be cut off by the page that scrolls.
+    focus_ring: .clear,
+    when focus_visible { set background = color.accent },
     on drag(d) => match d.phase {
       case started => start()
       case moved => move(d.offset.y)

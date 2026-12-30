@@ -119,7 +119,7 @@ export component Main {
       case roll {
         // Large text in a low window leaves the roll no room, and then the page scrolls.
         Scroll(fill: true, width: .fill) {
-          Column(width: .fill, min_height: 100%) {
+          Column(width: .fill, fill: true) {
             Bar { Toolbar() }
             Box(fill: true, width: .fill, min_height: least_height()) {
               Row(width: .fill, height: .fill, disabled: covers, hidden: covers) {

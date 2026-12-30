@@ -3,7 +3,7 @@
 export component Preview {
   state playing = false
   Box(
-    min_height: 200px,
+    height: font.body.size * 12.5,
     pad: space.lg,
     radius: radius.lg,
     clip: true,
@@ -11,14 +11,7 @@ export component Preview {
     color: color.on_accent_soft,
   ) {
     Icon(.anchor, size: 200px, opacity: 20%, align_self: .bottom_end, offset_x: 48px, offset_y: 64px)
-    // The button is in the corner below, so the words leave room for it.
-    Row(
-      align_self: .top_start,
-      width: .fill,
-      align: .start,
-      gap: space.sm,
-      pad_bottom: control.height + space.md,
-    ) {
+    Row(align_self: .top_start, width: .fill, align: .start, gap: space.sm) {
       Column(fill: true) {
         Text("The old harbor", font: font.title)
         Text("Audio walk along the water", font: font.small)
