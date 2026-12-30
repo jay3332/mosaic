@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use windows_sys::Win32::Foundation::{E_NOINTERFACE, E_POINTER, S_OK};
@@ -24,7 +24,7 @@ use super::com::{
     IToastNotificationManagerStatics, IToastNotificationManagerStatics2, IToastNotifier,
     IVectorView, IXmlDocument, IXmlDocumentIO, Runtime, is_same,
 };
-use super::{Delivery, Wake, state, wide};
+use super::{Delivery, Wake, places, state, wide};
 use crate::event::{Notice, NotificationEvent, RequestId};
 use crate::options::{Notification, Options};
 
@@ -52,10 +52,12 @@ enum Order {
     /// One at a time, with its name.
     Plan(RequestId, String, SystemTime, Notification),
     WithdrawPlanned(String),
+    /// Has the system tell of clicks on those that aren't of this run.
+    Hear(GUID),
 }
 
 /// What the threads share.
-struct Shared {
+pub(super) struct Shared {
     wake: Arc<Wake>,
     /// The notifications that are open, or on their way, with the numbers of their contents.
     open: Mutex<Vec<(RequestId, u32)>>,
@@ -106,6 +108,46 @@ pub(super) fn plan(request: RequestId, name: &str, at: SystemTime, notification:
 
 pub(super) fn withdraw_planned(name: &str) {
     order(Order::WithdrawPlanned(planned(name)));
+}
+
+pub(super) fn hear_places() {
+    let Some(state) = state() else { return };
+    // Nobody hears of a class that isn't in the registry, and a program that isn't installed needs no thread for it.
+    let class = own_id(&state.options.id).and_then(|id| places::class(&id));
+    if let Some(class) = class {
+        order(Order::Hear(class));
+    }
+}
+
+/// Tells this run from others, whose notifications may still be there.
+fn run() -> &'static str {
+    static RUN: OnceLock<String> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let start = SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default();
+        format!("{:x}", start.as_millis())
+    })
+}
+
+/// The user has clicked something with these words: what it was, and for a notification with a place what [`about`] gives. The object of the
+/// notification may tell of it, too, so what is known already is left out.
+pub(super) fn clicked(shared: &Shared, words: &str) {
+    let mut parts = words.splitn(5, '|');
+    let mut next = || parts.next().unwrap_or_default();
+    let (what, of, request, content, place) = (next(), next(), next(), next(), next());
+    if of == run() {
+        if let (Ok(request), Ok(content)) = (request.parse(), content.parse()) {
+            shared.end((RequestId(request), content), event_of(what));
+        }
+    } else if !place.is_empty() {
+        let notice = Notice::Place(place.to_owned());
+        shared.wake.deliver(Delivery::Notice(notice));
+    }
+}
+
+/// What a click on this means.
+fn event_of(what: &str) -> NotificationEvent {
+    what.parse()
+        .map_or(NotificationEvent::Clicked, NotificationEvent::Action)
 }
 
 /// Also when nothing was shown before: it may be about something that another run has planned.
@@ -236,7 +278,7 @@ fn work(id: &str, name: &str, shared: &Arc<Shared>, orders: &Receiver<Order>) {
             }
             Order::Withdraw(request) => {
                 if let Some(service) = &service {
-                    service.withdraw(&request.0.to_string(), &service.run);
+                    service.withdraw(&request.0.to_string(), run());
                 }
             }
             Order::Plan(request, name, at, notification) => {
@@ -253,6 +295,8 @@ fn work(id: &str, name: &str, shared: &Arc<Shared>, orders: &Receiver<Order>) {
                     },
                 );
             }
+            // This thread waits here as long as the program runs.
+            Order::Hear(class) => places::hear(&class, shared.clone()),
             Order::WithdrawPlanned(name) => {
                 if let Some(service) = &service {
                     service.withdraw_planned(&name);
@@ -268,8 +312,6 @@ struct Service {
     notifier: Com<IToastNotifier>,
     /// How the system knows the program. None for one that is a package.
     id: Option<String>,
-    /// Tells the numbers of this run from those of others, whose notifications may still be there.
-    run: String,
 }
 
 impl Service {
@@ -282,15 +324,12 @@ impl Service {
             let result = (manager.CreateToastNotifier)(manager.this(), &raw mut object);
             Com::<IToastNotifier>::from(result, object)
         };
-        let start = SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default();
-        let run = format!("{:x}", start.as_millis());
         if let Some(notifier) = packaged {
             return Some(Self {
                 runtime,
                 manager,
                 notifier,
                 id: None,
-                run,
             });
         }
         let id = own_id(id)?;
@@ -307,7 +346,6 @@ impl Service {
             manager,
             notifier,
             id: Some(id),
-            run,
         })
     }
 
@@ -321,7 +359,7 @@ impl Service {
         // SAFETY: each method gets what it wants, and what it gives back is checked. Handlers are given back here, and live as long as the system
         // has them.
         unsafe {
-            let toast = self.toast(new, &it.0.0.to_string(), &self.run)?;
+            let toast = self.toast(new, &it.0.0.to_string(), run(), it.1)?;
             let handlers = [
                 (toast.Activated, What::Activated),
                 (toast.Dismissed, What::Dismissed),
@@ -337,7 +375,7 @@ impl Service {
     }
 
     /// What it says. None if the user wants nothing of this program.
-    fn document(&self, new: &Notification) -> Option<Com<IXmlDocument>> {
+    fn document(&self, new: &Notification, about: &str) -> Option<Com<IXmlDocument>> {
         let runtime = &self.runtime;
         // SAFETY: as in `show`.
         unsafe {
@@ -349,7 +387,7 @@ impl Service {
             }
             let document = runtime.create(DOCUMENT)?;
             let content = document.query::<IXmlDocumentIO>()?;
-            if (content.LoadXml)(content.this(), runtime.text(&xml(new))?.0) < 0 {
+            if (content.LoadXml)(content.this(), runtime.text(&xml(new, about))?.0) < 0 {
                 return None;
             }
             // As this interface, because methods want exactly the one that they name.
@@ -357,9 +395,15 @@ impl Service {
         }
     }
 
-    fn toast(&self, new: &Notification, tag: &str, group: &str) -> Option<Com<IToastNotification>> {
+    fn toast(
+        &self,
+        new: &Notification,
+        tag: &str,
+        group: &str,
+        content: u32,
+    ) -> Option<Com<IToastNotification>> {
         let runtime = &self.runtime;
-        let document = self.document(new)?;
+        let document = self.document(new, &about(new, group, tag, content))?;
         let factory = runtime.factory::<IToastNotificationFactory>(TOAST)?;
         let mut object = null_mut();
         // SAFETY: as in `show`.
@@ -380,12 +424,12 @@ impl Service {
         // It takes none for a time that has passed when it gets it.
         let soon = SystemTime::now() + Duration::from_secs(1);
         if at <= soon {
-            let toast = self.toast(new, name, PLANNED)?;
+            let toast = self.toast(new, name, PLANNED, 0)?;
             // SAFETY: as in `show`.
             let result = unsafe { (self.notifier.Show)(self.notifier.this(), toast.this()) };
             return (result >= 0).then_some(());
         }
-        let document = self.document(new)?;
+        let document = self.document(new, &about(new, PLANNED, name, 0))?;
         // From the year 1601 on, in steps of 100 ns.
         const UNIX_EPOCH: i64 = 116_444_736_000_000_000;
         let since = at.duration_since(SystemTime::UNIX_EPOCH).ok()?;
@@ -486,9 +530,19 @@ fn introduce(id: &str, name: &str) {
     };
 }
 
+/// What `clicked` has to know of a notification with a place.
+fn about(new: &Notification, run: &str, tag: &str, content: u32) -> String {
+    if new.place.is_empty() {
+        return String::new();
+    }
+    format!("|{run}|{tag}|{content}|{}", new.place)
+}
+
 /// What the system shows, in its language for it.
-fn xml(new: &Notification) -> String {
-    let mut out = format!(r#"<toast launch="{CLICK}"><visual><binding template="ToastGeneric">"#);
+fn xml(new: &Notification, about: &str) -> String {
+    let about = escaped(about);
+    let mut out =
+        format!(r#"<toast launch="{CLICK}{about}"><visual><binding template="ToastGeneric">"#);
     for text in [&new.title, &new.text] {
         let _ = write!(out, "<text>{}</text>", escaped(text));
     }
@@ -498,7 +552,7 @@ fn xml(new: &Notification) -> String {
         // It refuses all when there are more.
         for (i, label) in new.actions.iter().enumerate().take(5) {
             let label = escaped(label);
-            let _ = write!(out, r#"<action content="{label}" arguments="{i}"/>"#);
+            let _ = write!(out, r#"<action content="{label}" arguments="{i}{about}"/>"#);
         }
         out += "</actions>";
     }
@@ -530,9 +584,9 @@ enum What {
     Failed,
 }
 
-const UNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
+pub(super) const UNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
 /// Says that an object may be called on any thread.
-const AGILE: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
+pub(super) const AGILE: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
 
 impl What {
     /// `TypedEventHandler<ToastNotification, …>`, whose ids are made from those of its parts.
@@ -656,10 +710,8 @@ unsafe extern "system" fn invoke(
                     let result = (more.Arguments)(more.this(), &raw mut text);
                     (result >= 0).then(|| handler.runtime.take(text))
                 });
-                match words.as_deref().map(str::parse) {
-                    Some(Ok(place)) => NotificationEvent::Action(place),
-                    _ => NotificationEvent::Clicked,
-                }
+                let words = words.unwrap_or_default();
+                event_of(words.split('|').next().unwrap_or_default())
             }
             What::Dismissed => {
                 let mut reason = USER_CANCELED;
@@ -688,12 +740,29 @@ mod tests {
             title: "<b>\"1\" & 2</b>".into(),
             text: "a\u{1}b\nc".into(),
             actions: vec!["Yes \"&\"".into()],
+            ..Notification::default()
         };
         assert_eq!(
-            xml(&new),
+            xml(&new, ""),
             "<toast launch=\"default\"><visual><binding template=\"ToastGeneric\">\
              <text>&lt;b&gt;&quot;1&quot; &amp; 2&lt;/b&gt;</text><text>a b\nc</text></binding></visual>\
              <actions><action content=\"Yes &quot;&amp;&quot;\" arguments=\"0\"/></actions></toast>"
+        );
+        let new = Notification {
+            place: "/a?b=1&c=|".into(),
+            actions: vec!["Yes".into()],
+            ..Notification::default()
+        };
+        let about = about(&new, "f0", "7", 9);
+        assert_eq!(about, "|f0|7|9|/a?b=1&c=|");
+        let text = xml(&new, &about);
+        assert!(
+            text.contains(r#"launch="default|f0|7|9|/a?b=1&amp;c=|""#),
+            "{text}"
+        );
+        assert!(
+            text.contains(r#"arguments="0|f0|7|9|/a?b=1&amp;c=|""#),
+            "{text}"
         );
     }
 }

@@ -250,6 +250,9 @@ pub(crate) fn plan_notification(
 
 pub(crate) fn withdraw_planned(_: &mut dyn Backend, _: &str) {}
 
+/// The server tells whoever has shown a notification, and nobody when that program has ended.
+pub(crate) fn hear_places(_: &mut dyn Backend) {}
+
 impl Common {
     /// `settings` is where to put what the user has set.
     fn new(options: Options, settings: Settings) -> Result<Self, Error> {

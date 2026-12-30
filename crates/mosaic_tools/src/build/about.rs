@@ -43,6 +43,8 @@ pub fn about(
             .collect();
     }
     about.url_schemes.clone_from(&app.schemes);
+    about.has_places_in_notifications =
+        mosaic_ir::outside::has_messages_with_places(&checked.program);
     let kinds = app.file_types.iter().map(|kind| mosaic_bundle::FileType {
         name: kind.name.clone(),
         extensions: kind.endings.clone(),

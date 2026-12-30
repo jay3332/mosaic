@@ -170,7 +170,7 @@ service notifications {
 
 **Why no buttons in pages.** Browsers allow buttons only on messages that a service worker shows, and tell only that worker what was pressed. Mosaic writes no worker. A page may have one of its own, but unless that one passes it on, the program would never hear of the press, nor of a click any more. So nothing is given to a worker that Mosaic doesn't know. When Mosaic writes one, buttons and a `to` after the end (`clients.openWindow`) belong there.
 
-**What is written into the registry of Windows.** Only the installer writes the class, and only for a program that uses `to` or `ask`: `CLSID\{…}\LocalServer32` with the path of the program, and its name under `AppUserModelId\<id>`. These are entries of the package like those for `schemes`, so Windows takes them away when somebody removes the program. The program itself only reads them. One that isn't installed, as with `mosaic run`, writes nothing of this kind.
+**What is written into the registry of Windows.** Only the installer writes the class, and only for a program that uses `to`: `CLSID\{…}\LocalServer32` with the path of the program, and its name under `AppUserModelId\<id>`. These are entries of the package like those for `schemes`, so Windows takes them away when somebody removes the program. The program itself only reads them. One that isn't installed, as with `mosaic run`, writes nothing of this kind.
 
 **Who can send such a place.** On Windows and Android, other programs of the same device can start the program with a place that no message had. It is checked as every address from outside, and is a wish like one: it goes to a page and does nothing else.
 

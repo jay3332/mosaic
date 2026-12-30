@@ -21,6 +21,7 @@ impl Messages {
             title: message.title.clone(),
             text: message.text.clone(),
             actions: message.buttons.clone(),
+            place: message.to.clone(),
         });
         self.0.push((request, message));
     }

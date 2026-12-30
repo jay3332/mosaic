@@ -142,6 +142,7 @@ fn notification(text: &str) -> Notification {
         title: parts.next().unwrap_or_default(),
         text: parts.next().unwrap_or_default(),
         actions: parts.collect(),
+        ..Notification::default()
     }
 }
 

@@ -813,7 +813,7 @@ static void finish_one(waiting **p) {
     case CHANGED: finish(p, NULL); break;
     case CHOSEN: {
       int32_t opened = -1;
-      mos_finished(o.op, &opened);
+      finish(p, &opened);
       break;
     }
     case SHARED: {
