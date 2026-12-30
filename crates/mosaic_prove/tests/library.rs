@@ -155,6 +155,10 @@ const STICKS_OUT: &[&str] = &[
     "Steps",
     // The `Popover` around it leaves it 336px. By itself, it gets 320px, and with text of twice the size it needs 322px.
     "TimeCells",
+    // `Steps` shows them beside each other only if all titles have room.
+    "NumberedStep",
+    // By itself, it can be lower than its title. A `Dialog` and a `Sheet` are in a window, which is at least 256px high.
+    "Panel",
     // It has the `Steps` of a form, which begin a bit further left for the same reason.
     "Booking",
     // The icon beside what is wrong is 1px lower, which looks right beside letters. In a theme whose lines are no higher than it, that is outside.
