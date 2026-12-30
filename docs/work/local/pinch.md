@@ -1,7 +1,7 @@
 # Zooming with two fingers
 
 Status: working
-Updated: 2026-12-30 07:57 UTC
+Updated: 2026-12-30 08:29 UTC
 Paths: std/ui/zoom.mos, std/ui/scene3d.mos, std/ui/panes.mos, std/core/input.mos, std/core/test.mos, crates/mosaic_scene/src/input/wheel.rs, crates/mosaic_check/src/body/view/guard.rs, crates/mosaic_js/runtime/src/event.js, crates/mosaic_js/runtime/src/hands.js, docs/design/pinch.md
 
 What a program writes and why is in [pinch.md](../../design/pinch.md).
@@ -19,13 +19,23 @@ What a program writes and why is in [pinch.md](../../design/pinch.md).
 
 ## How it was tested
 
-Nothing here was compiled yet. With the finished command of `local/six` and a copy of `zoom.mos` in a program (its wheel handler without the condition, which that command doesn't know):
+Tool run 52709340268 has passed for `9bfe29f0e`: the command for Linux compiles, with the scene, the native library and the shell for Linux in it. With its command:
 
-- The two tests in `zoom.mos` and three of `zooming.mos` pass. A fourth fails only at the line that needs the condition, and the other tests need `pinch` or a wheel with Control, which that command can't do.
-- The programs of the guide and the preview have no problems, and `mosaic fmt` changes nothing in the new files.
+- All eight tests of `zooming.mos` pass, and the corpus file, the changed `.mos` files and the guide's chapters 9 and 14 have no problems.
+- It found a mistake: a default value in `scene3d.mos` named a property, so no page could be built. `16bd0da7e` repairs that and changes only this file. No run has built it yet. It was tried in a copy of that command with the new text of the file put in: five programs with things in space pass their tests (`reach`, `rain`, `landing`, `chart`, `tower`), `zooming.mos` too, and 29 tests of a copy of `panes.mos`. `product` and `preview` need a model file, and `model` was refused as a single file, so those weren't tried.
+
+Scripts of a page, in bytes, as they are and packed, against the command before this work:
+
+| Page | Before | Now |
+| --- | --- | --- |
+| A button that counts | 3216, 1706 | 3216, 1706 |
+| One `on wheel` | 2583, 1410 | 2962, 1595 |
+| One `Zoomable` | | 28009, 12486 |
 
 ## Not confirmed
 
+- The tests in Rust and in browsers (`event.page.js`) have never been compiled or run: the scene, the checker's case, the tap when something comes loose, `pinch` natively and on pages.
+- The shell for macOS, the part of `mosaic_fuzz` that makes programs with a wheel, and the native library as a file of its own: no run of this branch has compiled those.
 - Everything on a real screen or trackpad: two fingers on phones, `magnifyWithEvent:`, Safari, Windows.
 - In Safari on an iPhone, two taps may also enlarge the page. `touch-action: manipulation` on the view would keep it from that, and isn't set.
 - That the tap when something comes loose is felt, and is strong enough.
