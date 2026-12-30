@@ -122,8 +122,9 @@ tree";
     let (text, frames) = made.hear_and_say(script, Some(&folder.join("voice.wav")));
     assert!(text.contains("1000ms, 48044 bytes, 89.96"), "{text}");
     assert!(text.contains("250ms, 12044 bytes, 89.96"), "{text}");
+    // The device for sound opens when something plays, so that is the beginning.
     let frames = heard_at(&frames, &text);
-    assert_eq!(frames(50), [0.0, 0.0], "{text}");
+    assert_eq!(frames(50), [0.5, 0.5], "{text}");
     assert_eq!(frames(300), [0.5, 0.5], "{text}");
     // Who plays is quiet when somebody speaks.
     assert_eq!(frames(550), [0.0, 0.0], "{text}");

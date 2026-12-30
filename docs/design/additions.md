@@ -653,6 +653,8 @@ app Needle {
 
 **`PlayerBar { … }`** has the controls of the nearest `player`, as far as there is room; what is written inside comes at the end. The bar is a `Slider` whose words are "1:05 of 3:20". While it has the focus, its words change only after a key or a drag, or a screen reader would talk over the music.
 
+**Lock screens, the keys for media and headphones** belong to the player that is heard, if it doesn't have `mix`. They show `title`, `by`, `album` and `cover` of its `media`, and what they are pressed for goes through the functions above. A program does nothing for it. While somebody records they are empty. A native program shows a cover that is one of its files or data in memory, and none from the web. With `background`, a bundle for iOS gets the mode `audio`, and one for Android the service that keeps it alive.
+
 **Targets.** `mosaic_abi`: nothing. The rules above are Mosaic code in `std/core/media.mos`, the same everywhere. Below it is an internal service that plays one thing: load, run, move, set, and "the next news", which tests replace by one that goes by the clock. Web: a `<video>` element for each player, Web Audio for `sounds`, with a `GainNode` for each ear between a splitter and a merger, because a `StereoPannerNode` is 3 dB softer in the middle and adds one ear to the other; 1,020 and 410 bytes with brotli in a draft. Everywhere else [`mosaic_media`](../../crates/mosaic_media/README.md). A native program has it only if it plays something, and only the decoders for the endings of its files. If it plays an address that isn't a file of its own, it has all of them. A program that is painted into a canvas with WebAssembly has no sound: `player.problem` is `.unsupported`, with one line in the log.
 
 **Messages.** Errors: `asset.missing`, with files of similar names; `asset.kind`, for an ending that isn't in the table; `asset.constant`. Warnings: `media.long`, a sound of over 30 s in `sounds.play`: "This is 3:12 long. `player` plays long things." `media.format`, for a target that can't play the file. `access.unasked_sound`: `play`, `play_all` or `resume` without `set_muted(true)` in a `mount` that runs at the start of the program. `provide.outer` ([11](#11-contexts-without-a-default)) finds the usual mistake with a player of one's own.
@@ -1028,16 +1030,21 @@ component Memo {
   event recorded(memo: Media)
   consume microphone
   state problem: MicrophoneError? = none
-  Button(
-    on click {
-      if microphone.recording { return microphone.stop() }
-      match await microphone.record(at_most: 2min) {
-        case ok(memo) => recorded(memo)
-        case error(why) => problem = why
-      }
-    },
-  ) { if microphone.recording { "Stop" } else { "Record" } }
-  if microphone.recording { Progress(label: "Loudness", value: microphone.level) }
+  Column {
+    if microphone.recording {
+      Progress(label: "Loudness", value: microphone.level)
+      Button("Stop", on click => microphone.stop())
+    } else {
+      Button("Record", on click { await record() })
+    }
+    if let why = problem { Text(why.message) }
+  }
+  async func record() {
+    match await microphone.record(at_most: 2min) {
+      case ok(memo) => recorded(memo)
+      case error(why) => problem = why
+    }
+  }
 }
 ```
 

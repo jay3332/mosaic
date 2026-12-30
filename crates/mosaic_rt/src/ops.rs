@@ -331,6 +331,12 @@ impl Ops {
         self.listening.len() + crate::services::watch::waiting()
     }
 
+    /// Whether this is something that perhaps never comes.
+    #[cfg(feature = "test")]
+    pub fn is_listening(&self, ticket: Ticket) -> bool {
+        self.listening.contains(&ticket)
+    }
+
     /// Notes that the program waits for something that perhaps never comes.
     pub fn add_listening(&mut self, op: *mut Op) -> Ticket {
         let ticket = self.add(op);

@@ -342,7 +342,15 @@ fn needs_frame(window: usize) -> bool {
 fn give_answer() -> bool {
     loop {
         answer_wishes();
-        let first = state(|state| state.time.first_other());
+        let first = state(|state| {
+            state.arrived.extend(ops::arrivals());
+            let arrived = &state.arrived;
+            let has_come = |ticket| {
+                (arrived.iter())
+                    .any(|came| matches!(came, Arrival::Answer(other, _) if *other == ticket))
+            };
+            state.time.first_other(has_come)
+        });
         let came = state(|state| {
             state.arrived.extend(ops::arrivals());
             let is_next = |arrival: &Arrival| match arrival {
