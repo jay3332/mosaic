@@ -2,6 +2,7 @@
 # Builds this program with `mosaic`, or the command in $MOSAIC, and runs it as each version of itself.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
+sh "$here/../sqlite/get.sh"
 made=$(mktemp -d)
 trap 'rm -rf "$made"' EXIT
 "${MOSAIC:-mosaic}" build "$here" --out "$made/out"

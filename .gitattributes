@@ -9,4 +9,4 @@
 std/icons/*.mos linguist-generated
 editors/tree-sitter-mosaic/src/** linguist-generated
 # The source of SQLite, as it was published.
-packages/database/sqlite/** -text linguist-vendored
+packages/database/sqlite/sqlite3.* -text linguist-vendored

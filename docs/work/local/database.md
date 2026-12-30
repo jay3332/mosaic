@@ -1,7 +1,7 @@
 # The package `database`
 
 Status: working
-Updated: 2026-12-30 08:48 UTC
+Updated: 2026-12-30 08:52 UTC
 Paths: packages/database, docs/design/{database,reach}.md, `files.whole_path` in std, crates/mosaic_{c,interp,js,play,rt,tools} and spec, .gitattributes
 
 Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on top of `local/six-together` (`10e8bfedb`). The design is [database.md](../../design/database.md), and the chapter for programs the [README](../../../packages/database/README.md).
@@ -12,7 +12,7 @@ Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on to
 - **SQLite 3.55.0** lies in it as it was published (9.8 MB, public domain, checked against the SHA3-256 of its page) and is compiled along on every system. `c/database.c` sets its options, and answers a question in one foreign call, with JSON for the values and the rows.
 - **`files.whole_path(path)`**, new in std: the path of a file for code in C or Rust that opens files itself. `MOS_INTERFACE` is **64**. `..` isn't refused, because `files` doesn't refuse it either: `whole_path` gives what `files.read` would open. `paths.inside` is for names from others.
 - **`json.fields_of<T>()`**, new in std: the names of a struct's fields in JSON, also of those that `json.encode` leaves out because they are `none`. The compiler puts a constant in its place, so no backend knows of it.
-- **A slip in a name is an error**: a place without a field, or a field without a place. Before, `:titel` became `null`. A field that is `none` still is `null`. To write only a part of a struct, a program takes a tuple or a smaller struct.
+- **A slip in a name is an error**: a place without a field. The message also names the fields without a place, because that shows the slip. Before, `:titel` became `null`. A field that is `none` still is `null`. A struct may have more fields than the SQL has places; a tuple or a map may not.
 - **The window goes on.** Every question runs on another thread. A cancel ends one that reads. `run` and the end of `all_or_none` go through once they have begun.
 - `rows`, `first` and `column` refuse statements that write, outside of `all_or_none`: such a call could be cancelled after it has written, and then `changes` wouldn't say so.
 - **Programs**: `examples/notes`, a list with a search in the texts, and `native`, which tests the package with SQLite itself.

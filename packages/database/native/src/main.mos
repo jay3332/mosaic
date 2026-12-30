@@ -153,12 +153,12 @@ async func mistakes() -> Result<void, string> needs { database } {
   contains("two values", said(too_many), "wrong: there are 2 values for 1 place")?
   let slip = await database.run("update note set title = :titel, done = :done where id = :id", values(Slip()))
   contains("a slip in a name", said(slip), "wrong: there is no value for `:titel`, and no place for `title`")?
-  let unused = await database.run("insert into note (title) values (:title)", values(Slip(title: "x")))
-  contains(
-    "a field without a place",
-    said(unused),
-    "wrong: there is no place for `id`, and no place for `done`",
-  )?
+  let part =
+    await database.column<int64>("select id from note where title = :title", values(Slip(title: "Milk")))
+  same("a part of a struct", fine(part)?, [1])?
+  let by_hand: Map<string, int> = ["id": 1, "folder": 2]
+  let unused = await database.run("delete from note where id = :id", values(by_hand))
+  contains("a name of a map without a place", said(unused), "wrong: there is no place for `folder`")?
   let writes = await database.rows<Note>("delete from note returning *")
   contains("a question that writes", said(writes), "wrong: this writes")?
   let two = await database.run("delete from note; delete from folder")

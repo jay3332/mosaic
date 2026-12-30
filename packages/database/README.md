@@ -73,7 +73,7 @@ In `mosaic.toml` it is a folder for now: `database = { path = "…/packages/data
 - **`rows`, `first` and `column` only read**, because they end when nobody waits for them. For `insert … returning id` there is `work.column` in `all_or_none`.
 - **In `all_or_none`, use `work`** and not `database`: that would wait for its own end, and gives `.busy` after five seconds. Everybody else waits meanwhile, so don't wait for the network in it.
 - **Types.** A column that is declared as `boolean` is a `bool`, and one declared as `json` a list or a struct. `exists (…)` is 0 or 1. Dates and cases of enums are text as in JSON, so they are sorted as text.
-- **Names have to fit**: each place such as `:title` needs a field of the struct, and each field a place. Otherwise nothing is written, and `.wrong` says which one is left over. A field that is `none` is `null`. To write only a part of a struct, take a tuple: `values((note.title, note.id))`.
+- **Each place needs a value.** `:titel` with a struct that has `title` is `.wrong`, says so, and writes nothing. A field that is `none` is `null`. Fields that the SQL doesn't name are no mistake: `"update note set title = :title where id = :id"` takes a whole `note`. So a field that somebody forgets in an `insert` isn't noticed. With a tuple or a map, the number and the names have to be the same.
 - **Foreign keys count**, and `"text"` in double quotes is a column and never a text.
 - **Any of several values** are a list in a struct: `where id in (select value from json_each(:ids))`.
 - **Long lists.** The rows of a question come at once, so write `limit`.
@@ -84,4 +84,4 @@ In `mosaic.toml` it is a folder for now: `database = { path = "…/packages/data
 
 It says what is wrong, and ends with 1 then. `mosaic test packages/database` tests the rest.
 
-`sqlite/` has [SQLite 3.55.0](https://sqlite.org/download.html) as it was published. It is in the public domain.
+`sqlite/` has [SQLite 3.55.0](https://sqlite.org/download.html) as it was published. It is in the public domain. If it isn't there, `sh packages/database/sqlite/get.sh` fetches it.

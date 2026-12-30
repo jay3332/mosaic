@@ -14,7 +14,7 @@
 #define SQLITE_TEMP_STORE 3 // there is no folder for such files
 #endif
 #define SQLITE_THREADSAFE 2 // a connection is never used by two threads at once
-#include "../sqlite/sqlite3.c"
+#include "../sqlite/sqlite3.c" // `sqlite/get.sh` fetches it
 #else
 #include <sqlite3.h>
 #endif
@@ -523,7 +523,7 @@ static void add_unused(sqlite3_stmt *statement, const char *names, text *said) {
   }
   free(one.at);
 }
-// Each name needs a place, and each place a name. A value of `names` that isn't in the object is none.
+// Each place needs a name. A value of `names` that isn't in the object is none.
 static int bind_names(sqlite3_stmt *statement, const char *values, const char *names, text *said) {
   int places = sqlite3_bind_parameter_count(statement), code = SQLITE_OK;
   for (int i = 1; i <= places && code == SQLITE_OK; i++) {
@@ -534,8 +534,10 @@ static int bind_names(sqlite3_stmt *statement, const char *values, const char *n
     else add_text(said, said->count ? ", and no value for `" : "there is no value for `"), add_text(said, name), add_text(said, "`");
   }
   if (code != SQLITE_OK) return code;
-  // A struct has all of its names in the list. A map has none there.
-  add_unused(statement, after_space(names + 1)[0] == ']' ? values : names, said);
+  // A struct has all of its names in the list. That it has more than the statement needs is no mistake, but shows one in the name of a place. A map has
+  // no names there: each was written for this statement.
+  bool is_struct = after_space(names + 1)[0] != ']';
+  if (said->count || !is_struct) add_unused(statement, is_struct ? names : values, said);
   return said->count ? SQLITE_ERROR : SQLITE_OK;
 }
 

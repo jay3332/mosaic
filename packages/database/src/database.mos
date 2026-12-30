@@ -36,7 +36,7 @@ export struct Values {
 /// with the names of its fields, such as `:title`.
 ///
 /// A `bool` is 0 or 1, and `none` is `null`. A date, an `Instant` and a case of an enum are texts as in JSON, and lists and structs inside are JSON. Bytes
-/// are a [Blob]. Each place needs a field with its name, and each field a place.
+/// are a [Blob]. Each place needs a field with its name.
 export func values<V: Codable>(of: V) -> Values = Values(json: json.encode(of), names: json.fields_of<V>())
 
 /// Bytes in a value or a row, such as a small picture.
