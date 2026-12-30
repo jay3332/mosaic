@@ -1075,8 +1075,7 @@ export component PhotoViewer {
   }
 
   func pinched(p: Pinched) {
-    if p.let_go && p.fingers > 0 { return let_go(p.velocity) }
-    held = !p.let_go
+    held = p.fingers > 0
     if enlarged || p.times > 1 {
       zoom = zoom.after(p.with(at: on_stage(p.at))).inside(stage)
     } else if held {
@@ -1141,6 +1140,7 @@ export component PhotoViewer {
           pulls: .both,
           wheel_zooms: true,
           on change(p) => pinched(p),
+          on let_go(speed) => let_go(speed),
           on twice(point) => again(on_stage(point)),
         ),
       ) {
