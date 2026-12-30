@@ -341,9 +341,12 @@ component Mark {
   property children: View
   computed fill = if wrong { color.danger } else { color.accent }
   computed fill_strong = if wrong { color.danger_strong } else { color.accent_strong }
-  computed edge = if on { fill } else if wrong { color.text_danger } else { color.line_strong }
+  computed edge = if on { seen(fill) } else if wrong { color.text_danger } else { color.line_strong }
   /// The edge of a circle closes in to a dot.
   computed thickness = if on && round { control.icon * 5 / 16 } else { 1px }
+  /// The edge is seen in a chosen row, too, which has a ground of nearly the same color.
+  func seen(of: Color) -> Color = of.readable_on([color.accent_soft], least: 3.0)
+
   // Terminals draw a circle in one cell, and a square with something at both sides of its mark.
   computed height = if round { min(control.track - 6px, control.icon * 9 / 8) } else { control.icon * 9 / 8 }
   // As high as a line of the words beside it.
@@ -358,7 +361,7 @@ component Mark {
       color: if wrong { color.on_danger } else { color.on_accent },
       background: if !on { color.surface_raised } else if round { color.on_accent } else { fill },
       border: Border(edge, thickness),
-      when over && !disabled && on { set border = Border(fill_strong, thickness) },
+      when over && !disabled && on { set border = Border(seen(fill_strong), thickness) },
       when over && !disabled && on && !round { set background = fill_strong },
       when over && !disabled && !on { set background = color.surface_raised.covered(color.hover) },
       when over && !disabled && !on && !wrong {

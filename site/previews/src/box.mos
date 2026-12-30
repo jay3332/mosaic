@@ -3,7 +3,7 @@
 export component Preview {
   state playing = false
   Box(
-    height: 200px,
+    min_height: 200px,
     pad: space.lg,
     radius: radius.lg,
     clip: true,
@@ -11,11 +11,20 @@ export component Preview {
     color: color.on_accent_soft,
   ) {
     Icon(.anchor, size: 200px, opacity: 20%, align_self: .bottom_end, offset_x: 48px, offset_y: 64px)
-    Column(align_self: .top_start) {
-      Text("The old harbor", font: font.title)
-      Text("Audio walk along the water", font: font.small)
+    // The button is in the corner below, so the words leave room for it.
+    Row(
+      align_self: .top_start,
+      width: .fill,
+      align: .start,
+      gap: space.sm,
+      pad_bottom: control.height + space.md,
+    ) {
+      Column(fill: true) {
+        Text("The old harbor", font: font.title)
+        Text("Audio walk along the water", font: font.small)
+      }
+      Badge("38 min", icon: .headphones)
     }
-    Badge("38 min", icon: .headphones, align_self: .top_end)
     Button(
       use Primary,
       icon: if playing { .pause } else { .play },

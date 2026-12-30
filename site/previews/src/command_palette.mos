@@ -15,9 +15,10 @@ export component Preview {
 
   func add() { targets.push("Orion Nebula") }
 
-  Row(
+  Flow(
     pad: space.xl,
     gap: space.md,
+    align: .center,
     on key(k) {
       if k.shortcut("k") {
         searching = true

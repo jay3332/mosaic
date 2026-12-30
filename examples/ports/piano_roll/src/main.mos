@@ -6,7 +6,7 @@ import dialogs.{Dialogs}
 import editor.{editor}
 import messages.{FileQuestions}
 import playback.{playback}
-import roll_view.{RollView}
+import roll_view.{RollView, least_height}
 import shortcuts.{Action, Place, action_for}
 import song_files.{song_files}
 import tempo_view.{TempoView}
@@ -117,21 +117,26 @@ export component Main {
     Bar { TopBar() }
     match desk.page {
       case roll {
-        Bar { Toolbar() }
-        Box(fill: true, width: .fill) {
-          Row(width: .fill, height: .fill, disabled: covers, hidden: covers) {
-            if desk.shows_tracks && !desk.is_narrow { TrackPane(width: pane_width()) }
-            RollView(fill: true)
-          }
-          if covers {
-            Box(
-              width: .fill,
-              height: .fill,
-              background: color.scrim,
-              label: "Close the list of tracks",
-              on click => desk.toggle_tracks(),
-            )
-            TrackPane(width: min(pane_width(), self.width - space.xl), shadow: shadow.lg)
+        // Large text in a low window leaves the roll no room, and then the page scrolls.
+        Scroll(fill: true, width: .fill) {
+          Column(width: .fill, min_height: 100%) {
+            Bar { Toolbar() }
+            Box(fill: true, width: .fill, min_height: least_height()) {
+              Row(width: .fill, height: .fill, disabled: covers, hidden: covers) {
+                if desk.shows_tracks && !desk.is_narrow { TrackPane(width: pane_width()) }
+                RollView(fill: true)
+              }
+              if covers {
+                Box(
+                  width: .fill,
+                  height: .fill,
+                  background: color.scrim,
+                  label: "Close the list of tracks",
+                  on click => desk.toggle_tracks(),
+                )
+                TrackPane(width: min(pane_width(), self.width - space.xl), shadow: shadow.lg)
+              }
+            }
           }
         }
       }

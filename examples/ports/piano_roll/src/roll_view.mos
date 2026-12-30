@@ -10,6 +10,9 @@ import ruler.{Ruler, ruler_height}
 import scroll_bars.{ScaleBar, bar_width}
 import stage.{Stage}
 
+/// With a few keys, and with the values beside the lanes below each other.
+export func least_height() -> px = font.caption.line * 16
+
 export component RollView {
   consume desk
   consume editor
