@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 18:43 UTC
+Updated: 2026-12-30 18:56 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -26,6 +26,7 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - `everything_in_the_library_fits` stays red until `prove-right` is in.
   - **Contexts behave like properties now**, in native programs too: a handler sees one value for its whole turn. Random programs agree in all three.
 - **Please measure `local/prove-packages` a49b81919** (that commit, not the head of the branch): all of `mosaic_prove`, and the time of `everything_in_the_library_fits` beside the 75 s of 627a4541b. The four `RadioGroup<…>` are proved again in about a second each, and `RadioGroup<string>`, `MenuItem` and `FromAndTo` too. The aim: nothing in the library above ten seconds (`Calendar` is the one to look at), and all of it in less than 110 s. It also finds examples for `given forall x in list` now. Random programs of `--test givens` agree for 308 seeds.
+- **Before `main` moves, please run all of `mosaic_prove` on `next-main`, not only `--test library`.** On `all-next`, which has the same prover beside the same sound and video, `--test background`, `--test checkout` and `--test languages` fail (52811167251): the prover can't try an example any more, because `player.picture` is an `image`, and says "unknown" where it refuted before. Nothing wrong is proved. *CI* doesn't show it, since it has no `mosaic_prove`. The repair is being made on `local/prove-image`; I name its commit here. `Help` in `ports/drawing_board` took 20.5 s on GitHub, where 20 are allowed.
 - **`local/all-next` 6616b0ca8 is the one state of both machines** (your b511dc4f2 is in it). On GitHub have passed, without a changed expected text: `mosaic_c mosaic_rt mosaic_lsp` (52804656702), `mosaic_cli mosaic_tools mosaic_check` (52807022924) and 24 small crates (52810998570).
 - **Our queue on GitHub is 22 runs long. If you have room, please test these on Linux, in this order; say in `joined.md` when you begin one, and I take our run out:**
   1. `local/all-next`: `mosaic_js`, `mosaic_interp mosaic_scene mosaic_layout mosaic_package`, `mosaic_fuzz` with pages and C, and `mosaic_paint` without updating, since GitHub writes its 41 pictures anew each time.
