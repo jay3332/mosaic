@@ -33,3 +33,6 @@ test "script" {
   view.find_all(.checkbox)[1].click()
   print(view.text.words().join(" "))
 }
+
+// prints "true\nr5 to r2\nbefore name name 1 name 5 name 2 name 3 name 4"
+// ends

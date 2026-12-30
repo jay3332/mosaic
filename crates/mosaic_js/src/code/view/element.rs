@@ -34,6 +34,8 @@ pub(super) struct Facts {
     pub takes_focus: bool,
     /// It can have the focus without `focusable` too.
     is_control: bool,
+    /// It could have the focus without an `href`.
+    is_otherwise_focused: bool,
     pub has_exit: bool,
     takes_text: bool,
     can_be_empty: bool,
@@ -223,6 +225,7 @@ impl Facts {
             is_layer: node.kind == NodeKind::Layer && !is_set(PropId::HoverOnly),
             takes_focus: takes_text || is_focusable || has_href || events.contains(EventId::Click),
             is_control: takes_text || has_href || events.contains(EventId::Click),
+            is_otherwise_focused: takes_text || is_focusable || events.contains(EventId::Click),
             has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
             takes_text,
             can_be_empty: node.kind == NodeKind::Text && can_be_empty(program, node, layer, style),
@@ -259,6 +262,8 @@ pub(in crate::code) struct Element {
     pub level: Option<i64>,
     /// It has `tabindex=0`, because it wouldn't take the focus by itself.
     pub is_stop: bool,
+    /// It has that only for its `href`.
+    pub is_link_stop: bool,
     /// Something in the program lets it have the focus. Others don't get it, whatever their `tab_index` says.
     takes_focus: bool,
     /// It can have the focus without `focusable` too, so `false` only leaves it out for Tab.
@@ -381,6 +386,7 @@ impl Element {
         if facts.has_href {
             if inside.has_focus {
                 (out.role, out.is_stop) = (Some("link"), true);
+                out.is_link_stop = !facts.is_otherwise_focused;
             } else {
                 // Without an address it is none of the browser's links, but whatever else its role says.
                 out.is_stop = facts.role_changes && other_stop;

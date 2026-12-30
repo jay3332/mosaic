@@ -631,9 +631,16 @@ impl<'p> Gen<'p> {
                 let value = js::Expr::binary(Binary::Else, value, js::Expr::str(""));
                 let n = js::Expr::from(host.inner.var(&mut self.script.vars));
                 self.views.sets_links = true;
-                let set = self.of_runtime("setLink");
+                // Without an address, nothing else lets it have the focus or says that it is a link.
+                let is_all = host.element.is_link_stop && host.element.picks == 0;
+                let set = self.of_runtime(if is_all { "setOnlyLink" } else { "setLink" });
+                let has_role = element::has(style, PropId::Role) || host.role.is_some();
                 self.set_when_new(stmts, value, bits, None, |value| {
-                    js::Expr::call(set, vec![n, value], Span::default())
+                    let mut args = vec![n, value];
+                    if is_all && !has_role {
+                        args.push(js::Expr::int(1));
+                    }
+                    js::Expr::call(set, args, Span::default())
                 });
                 self.goes_inside(host);
             }

@@ -92,7 +92,7 @@ const USES: &[Use] = {
             name: "links",
             word: "`href`",
             parts: &[LINK, OPENS],
-            functions: &["setLink"],
+            functions: &["setLink", "setOnlyLink"],
             ..NO_USE
         },
         Use {

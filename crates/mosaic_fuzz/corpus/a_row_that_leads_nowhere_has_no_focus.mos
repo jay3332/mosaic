@@ -1,0 +1,32 @@
+component App {
+  state place = ""
+  state all = [1, 2]
+  Column {
+    Button(on click => print("before")) { "before" }
+    Row(id: "row", href: place) { Button(on click => print("in it")) { "in it" } }
+    for n in all key n {
+      Row(href: if n == 1 { "" } else { "/two" }, role: if n == 1 { .generic } else { .link }) { Text("$n"); Button(on click => print("$n")) { "in $n" } }
+    }
+    Button(on click => place = if place == "" { "/there" } else { "" }) { "turn" }
+  }
+}
+
+test "script" {
+  let view = render App()
+  let round = () => {
+    view.find(.button, "before").focus()
+    for _ in 0..<5 {
+      view.press(.tab)
+      for role in [Role.link, .button] { for found in view.find_all(role) { if found.focused { print("${role.name} ${found.label}") } } }
+    }
+    print(view.spoken.join(" | "))
+  }
+  round()
+  view.find(.button, "turn").click()
+  round()
+  view.find(.button, "turn").click()
+  round()
+}
+
+// prints "button in it\nbutton in 1\nlink 2 in 2\nlink 2 in 2\nbutton in 2\nbutton turn\nbefore, button | in it, button | 1 | in 1, button | 2 in 2, link | in 2, button | turn, button\nlink in it\nlink in it\nbutton in it\nbutton in 1\nlink 2 in 2\nlink 2 in 2\nbutton in 2\nbefore, button | in it, link | in it, button | 1 | in 1, button | 2 in 2, link | in 2, button | turn, button\nbutton in it\nbutton in 1\nlink 2 in 2\nlink 2 in 2\nbutton in 2\nbutton turn\nbefore, button | in it, button | 1 | in 1, button | 2 in 2, link | in 2, button | turn, button"
+// ends

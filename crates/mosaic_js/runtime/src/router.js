@@ -86,6 +86,13 @@ const isPart = href => /^ *#/.test(href);
 /** Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. */
 export const setLink = (n, href) => isInternal(href) ? n.setAttribute('href', isPart(href) ? href.trim() : site._path + href.trim())
   : isExternal(href) ? n.setAttribute('href', href) : n.removeAttribute('href');
+/** The same for an element that isn't one of the browser's links, and can have the focus only while it leads somewhere. `isNamed`: only then it is called a link, too. */
+export const setOnlyLink = (n, href, isNamed) => {
+  setLink(n, href);
+  const leads = n.hasAttribute('href');
+  leads ? n.tabIndex = 0 : n.removeAttribute('tabindex');
+  if (isNamed) n.role = leads ? 'link' : null;
+};
 /** The place in the program that a link leads to, if it stays there. */
 export const insideOf = link => {
   const href = link.getAttribute('href');
