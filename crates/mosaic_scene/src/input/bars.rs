@@ -63,6 +63,8 @@ pub(super) struct Shown {
     hover: Option<(Which, bool)>,
     held: Option<Held>,
     painted: Vec<Painted>,
+    /// Those of them that are where they were in the frame before, and look the same.
+    stayed: Vec<Painted>,
 }
 
 /// A bar that is dragged.
@@ -427,6 +429,9 @@ pub(crate) fn update_bars(scene: &mut Scene) {
     for new in painted.iter().filter(|new| !before.contains(new)) {
         scene.damage.add(new.area);
     }
+    let mut stayed = before;
+    stayed.retain(|old| painted.contains(old));
+    scene.input.bars.stayed = stayed;
     scene.input.bars.painted = painted;
 }
 
@@ -438,6 +443,13 @@ pub(crate) fn over_scroll(scene: &Scene, ix: u32, out: &mut Vec<IRect>) {
         let mut around = std::iter::successors(Some(ix), |&at| scene.nodes.parent(at));
         if around.any(|at| scene.nodes.id(at) == painted.bar.scroll) {
             out.push(painted.area);
+        }
+    }
+    // One in the scroll moves with everything else there, but its own scroll may have moved it back just as far.
+    for stayed in &scene.input.bars.stayed {
+        let inner = scene.nodes.find_any(stayed.bar.scroll);
+        if inner.is_some_and(|inner| inner != ix && scene.contains(ix, inner)) {
+            out.push(stayed.area);
         }
     }
 }

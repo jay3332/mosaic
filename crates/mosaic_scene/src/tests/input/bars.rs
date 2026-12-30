@@ -225,3 +225,21 @@ fn bars_in_scrolls_that_move() {
     stage.wait(2000.0);
     assert_eq!(stage.check().next, None);
 }
+
+/// The scroll around it goes on by a pixel, and its own by so little that only the bar gets to the next one. So the bar stays where it is on the
+/// screen, while everything around it moves.
+#[test]
+fn a_bar_that_stays_while_all_around_it_moves() {
+    let inner = scroll(Axis::Vertical, block(200.0, 130.0, 0x80ff_80ff));
+    let list = column().with([inner, block(200.0, 800.0, 0x8080_ffff)]);
+    let mut stage = Stage::new(scroll(Axis::Vertical, list).size(220.0, 250.0));
+    let outer = stage.node("a");
+    let inner = stage.scene.children(stage.scene.children(outer).next().unwrap());
+    let inner = inner.into_iter().next().unwrap();
+    for step in 1..100 {
+        let y = step as f32;
+        stage.scene.scroll_to(outer, Point::new(0.0, y));
+        stage.scene.scroll_to(inner, Point::new(0.0, y * 0.3));
+        stage.check();
+    }
+}
