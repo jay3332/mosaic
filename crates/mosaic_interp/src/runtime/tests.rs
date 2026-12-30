@@ -253,6 +253,11 @@ impl Runtime {
         self.stopped.clone().map_or(Ok(()), Err)
     }
 
+    /// Whether the code of a test has changed something that the program follows. What somebody waits for with `until` may be shown nowhere.
+    fn has_news(&mut self) -> Result<bool, Trap> {
+        Ok(self.is_unsettled() || self.may_let_one_go()?)
+    }
+
     /// The code of a test is about to do something with the program, which first follows what that code has changed.
     pub(super) fn leave_test(&mut self) -> Result<(), Trap> {
         if self.is_in_turn {
@@ -261,7 +266,7 @@ impl Runtime {
                 "this can only be called by the code of a test itself",
             ));
         }
-        if self.is_unsettled() {
+        if self.has_news()? {
             self.turn("the code of a test", |_| Ok(()));
         }
         self.stopped.clone().map_or(Ok(()), Err)
@@ -347,7 +352,7 @@ impl Runtime {
 
     /// A test looks at the program, which first follows what the test has changed itself, such as the state of a service.
     pub(crate) fn follow_test(&mut self) -> Result<(), Trap> {
-        if self.is_in_turn || !self.is_unsettled() {
+        if self.is_in_turn || !self.has_news()? {
             return Ok(());
         }
         self.run_until_idle()

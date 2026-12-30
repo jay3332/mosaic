@@ -4,9 +4,9 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, EnumId, ExprKind, Pattern, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
-use super::Body;
 use super::pattern::Names;
 use super::shortcuts::named_key;
+use super::{Body, dropped};
 use crate::patterns::{Pat, PatKind};
 use crate::text::{count_of, similar};
 
@@ -160,6 +160,13 @@ impl<'a> Body<'_, 'a> {
         let types: Vec<TyId> = payload.iter().map(|(_, ty)| *ty).collect();
         let types = self.c.subst_all(&types, &type_args, None);
         let count = types.iter().filter(|t| **t != TypeTable::VOID).count();
+        if count != args.len() && args.len() == 2 && self.is_dropped_file(id, case) {
+            self.report(
+                Diagnostic::error("match.payload", p.span, dropped::ONE_PART).note(dropped::READS),
+            );
+            self.bind_unknown(p, names);
+            return (Pattern::Any, PatKind::Any);
+        }
         if count != args.len() {
             let mut diagnostic = Diagnostic::error(
                 "match.payload",

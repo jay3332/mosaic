@@ -7,13 +7,17 @@ export component Preview {
 
   func add(items: List<DropItem>) {
     for item in items {
-      if let .file(name, _) = item { photos.push(name) }
+      if let .file(photo) = item { photos.push(photo.name) }
     }
   }
 
   Column(gap: space.sm) {
     DropZone(title: "Drop photos of the flat here", text: "PNG or JPEG", on files(items) => add(items)) {
-      Button(on click => add(await files.choose(types: ["png", "jpg"], many: true))) { "Choose photos" }
+      Button(
+        on click {
+          for photo in await files.choose(types: ["png", "jpg"], many: true) { photos.push(photo.name) }
+        },
+      ) { "Choose photos" }
     }
     for (i, photo) in photos.enumerated() key i {
       Row(gap: space.sm) {

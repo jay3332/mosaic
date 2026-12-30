@@ -52,7 +52,7 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 | `naga`, `tint` and `dxc` 1.10 for Vulkan | Make a comparison of `a != b` that is false for NaN | `x != x` never finds NaN | `!mo_same(a, b)`, and `mo_is_nan` looks at the bits |
 | NVIDIA for Vulkan, driver 580.159.04 | Crashes with SIGILL if a loop can end at the last 2 to 4 bits of something that the loop around it counts: `for j in 0..<(i & 3)`, or `if j == (i & 7) { break }` | The process that makes the pipeline ends. In Chrome that is the one for all graphics, so WebGPU is lost | A round of the loop around can go to the last number and skip the rest: `repeat` in `lower/stmt.rs` |
 | The same, also behind WebGPU | Mixes up old and new values in short branches where one comes from another that changes too: `if (d) { s = s + z; y = s + 5; }` | `y` is `s + z + z + 5` for one such function in 50, without a message | `mo_keep()` in WGSL, a store that never happens, so that the branch stays one: `branches.rs` |
-| The same, also behind WebGPU | Takes products of whole numbers for 0 if both factors are sums with a constant, mostly an even one: `x * x + x` with `x = b * 5 + 65536`. It makes such products itself: `y * c + y * 8` is `y * (c + 8)` for it | The product is missing, without a message. Of 1,200 random functions that multiply variables, 22 are wrong | `^ mo_zero()` in WGSL on every factor that isn't data as it was read. That is always 0, and compilers can't know it: `factors` in `lower/ops.rs` |
+| The same, also behind WebGPU | Takes products of whole numbers for 0 if both factors are sums with a constant, mostly an even one: `x * x + x` with `x = b * 5 + 65536`. It makes such products itself: `y * c + y * 8` is `y * (c + 8)` for it | The product is missing, without a message. Of 1,200 random functions that multiply variables, 22 are wrong | `^ mo_zero()` on every factor that isn't data as it was read, in WGSL and in GLSL for pictures, which can become SPIR-V. That is always 0, and compilers can't know it: `factors` in `lower/ops.rs` |
 | Apple for Metal, macOS 26.3 with an M1, also behind WebGL | Computes with 16 bits if it knows that both numbers have no more, and takes the wrong half | `(x >> 16) % 10` is wrong for most `x`, and `(x >> 16) / 10` can be | `mo_quotient` and `mo_left` in `library.txt` |
 | The same | Takes a constant that is almost 2^32 for 2^32 when it divides it | `4294967294 / 3` is one too large | The same |
 | Microsoft's `d3dcompiler_47.dll`, also called `fxc` | Can't change an item of an array in a structure if the position is computed, and unrolls every loop that does so | `error X3500: array reference cannot be used as an l-value`, or `X3511` for the loop | Such a variable is an array of one structure: `L0 x[1]; x[0].at[i] = v`. See `changed_at_positions` in `dialect.rs` |
@@ -83,8 +83,9 @@ the flag `fast`, SPIR-V gets `NoContraction` and `SignedZeroInfNanPreserve`, and
 it is right.
 
 **Numbers below 1.2e-38** count as 0 in Direct3D, before and after each operation and in comparisons: `1e-45 > 0.0` is false. From shader model 6.2 on,
-`-denorm preserve` asks a card to keep them. With Vulkan, a card of NVIDIA takes them for 0, and Mesa's software keeps them. The option isn't for them: a
-driver has to offer `shaderDenormPreserveFloat32`, and NVIDIA's 580.159.04 and Mesa 23.2 don't.
+`-denorm preserve` asks a card to keep them. With Vulkan, that option is only for drivers that offer `shaderDenormPreserveFloat32`. Those of NVIDIA and
+Mesa's software don't. The first takes these numbers for 0, and so does Mesa 26.2, while older versions keep them: see
+[what drivers do](../mosaic_vulkan/README.md#what-drivers-do).
 
 **Cards of NVIDIA with Vulkan** also compute wrong numbers around a short `if`, see above, and this text does nothing against it. Through `dxc`, 13 of 555 random
 functions with such branches and `float` were wrong, and 2 of 555 with whole numbers. A `DeviceMemoryBarrier()` in each branch makes all of them right. Products of

@@ -79,8 +79,9 @@ struct Fate {
     busy: Cell<f64>,
     /// How many items each piece had, and how long it took.
     pieces: RefCell<Vec<(usize, f64)>>,
-    /// How long it takes to find the card, and to prepare a kernel, in nanoseconds.
+    /// How long it takes to find the card, and to prepare a kernel, in nanoseconds. `opening` is how long another thread needs until it is ready.
     connecting: Cell<f64>,
+    opening: Cell<f64>,
     preparing: Cell<f64>,
     /// What the card calls itself, if that matters.
     name: Cell<&'static str>,
@@ -264,8 +265,13 @@ fn step(x: u32, stop: u32) -> Option<u32> {
 }
 
 fn kernel() -> Rc<Kernel> {
+    kernel_of("metal")
+}
+
+/// The same for the crate as another one only with the same text.
+fn kernel_of(text: &'static str) -> Rc<Kernel> {
     let shader = Shader {
-        metal: "metal".into(),
+        metal: text.into(),
         compute: "compute".into(),
         spirv: vec![1].into(),
         wgsl: "wgsl".into(),
@@ -287,11 +293,18 @@ fn kernel() -> Rc<Kernel> {
 
 fn compute(fate: &Rc<Fate>) -> Compute {
     let fate = fate.clone();
+    let mut ready = None;
     Compute::with(
         System::HERE,
         Box::new(move || {
             fate.connected.set(fate.connected.get() + 1);
             pass(fate.connecting.get());
+            if fate.opening.get() > 0.0 {
+                let ready = *ready.get_or_insert(crate::clock() + fate.opening.get());
+                if crate::clock() < ready {
+                    return Ok(None);
+                }
+            }
             Ok(Some(Box::new(Fake {
                 fate: fate.clone(),
                 lost: false,
@@ -622,6 +635,43 @@ fn a_card_has_its_price() {
     assert_eq!(connected_after(1e9, 20), 0);
     assert_eq!(connected_after(5e7, 3), 0);
     assert_eq!(connected_after(5e7, 10), 1);
+}
+
+/// Another thread opens the card. Lists are computed here meanwhile, without a pause, and the card gets the next one. Then nobody has to pay for opening it
+/// again, also if it couldn't do what it was opened for.
+#[test]
+fn nobody_waits_for_a_card_that_is_opened() {
+    // Each list takes 10 ms on the processor, and a tenth of a millisecond on the card.
+    SPEED.set((10_000.0, 1.0));
+    for is_refused in [false, true] {
+        NOW.set(Some(1e9));
+        let fate = Rc::new(Fate::default());
+        fate.each.set(100.0);
+        fate.opening.set(170e6);
+        // The first call prepares the kernel.
+        fate.refused_at.set(is_refused.then_some(1));
+        let mut compute = Compute {
+            preparing: 200e6,
+            ..compute(&fate)
+        };
+        compute.threads(1);
+        let all = lists(&fate, &mut compute, &kernel(), 50);
+        let began = all.iter().position(|(_, there)| *there);
+        if is_refused {
+            assert_eq!(began, None);
+            assert_eq!(compute.reports().len(), 1);
+        } else {
+            // It was worth it after 20 lists, and open after 17 more.
+            assert!((36..41).contains(&began.unwrap()), "{began:?}");
+        }
+        let here = began.unwrap_or(all.len());
+        let time = all[here - 1].0 / here as f64;
+        assert!(time < 10.1e6, "{time} ns for each list");
+        let all = lists(&fate, &mut compute, &kernel_of("another"), 10);
+        assert!(all[6..].iter().all(|(_, there)| *there), "{all:?}");
+    }
+    NOW.set(None);
+    SPEED.set((0.0, 1.0));
 }
 
 /// Kernels with floating-point numbers need permission.

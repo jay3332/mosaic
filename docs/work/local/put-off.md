@@ -1,7 +1,7 @@
 # What can't be worked out waits until the views are updated
 
 Status: working
-Updated: 2026-12-29 23:04 UTC
+Updated: 2026-12-30 00:58 UTC
 Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{text,stops}.rs`, `crates/mosaic_interp/src/runtime`, `crates/mosaic_js`, `crates/mosaic_c`, `crates/mosaic_fuzz/src/machine`, `crates/mosaic_prove/src/states/due.rs`
 
 `items[3]` with two items left, in the same turn in which the view that shows it goes away. This is question 7 of [`for-jay.md`](../for-jay.md), and `put-off.patch` taken up again after [`after-pass.md`](after-pass.md) and [`view-names.md`](view-names.md).
@@ -27,7 +27,7 @@ Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{t
 - Chapters 14 and 15, and the model with three new scenarios. Its random programs make components in lists whose `watch`, `async computed` and computed values name what can go away in the same turn.
 - The interpreter, the inputs in `mosaic_ir`, and the interpreter of the random programs (`mosaic_fuzz`).
 - Pages: the part `OFF` of the runtime, which only programs get that have such a value.
-- Native programs: `mos_has_value` and `mos_put_off` in the runtime (`MOS_INTERFACE` 36), and the C for watches, `async computed`, computed values and contexts that could stop the program.
+- Native programs: `mos_has_value` and `mos_put_off` in the runtime (`MOS_INTERFACE` 39), and the C for watches, `async computed`, computed values and contexts that could stop the program.
 - Random programs with an interface have a list in a service whose lines go away with their items (`mosaic_fuzz/src/make/going.rs`).
 - The prover says that it can't tell what happens after a value is put off. Before, it took for granted that the program had stopped.
 
@@ -35,8 +35,11 @@ Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{t
 
 - `python3 spec/model/check_turns.py`: 46 scenarios, 60 random programs. In 20 of these, watches were put off 1944 times and `async computed` 4056 times.
 - *Try* 52631649575 passed on 34ffae0a6: all tests of `mosaic_ir` and `mosaic_interp`, with the three new scenarios and the random programs of the model.
-- Pages, native programs, the random programs of `mosaic_fuzz` and the prover haven't been compiled or run yet. Two runs wait in the queue.
+- *Try* 52643312924 on 2dd518b57 (`mosaic_c`, `mosaic_js`) failed, and no expected text of the generated code changed. Repaired since, not run again yet: a name in the C for watches that collided with one in the generated code, the order of the parts in `names.js`, and "division by 0" in native programs where the interpreter says "division by zero". Before that, the C compiler refused six programs, so nothing is known about what these do.
+- After it, `local/four-together` came in. The state with both hasn't been compiled yet.
 
 ## For others
 
-- `MOS_INTERFACE` is 36 on this branch, and gets 39 when it is merged: `local/four-together` has 37, and 38 is promised. That waits until `local/four-together` compiles. Then its state comes in here, 39 goes into `mosaic.h` and `crates/mosaic_rt/src/abi.rs`, and `crates/mosaic_js/src/runtime.rs` has a conflict, because both sides add a part of the runtime.
+- `local/four-together` is in here at b4d833199, and `MOS_INTERFACE` is 39.
+- `computed_paths` of `mosaic_js` fails with `Maximum call stack size exceeded` in a function that calls itself 8226 times. It does so in the logs of other branches too.
+- Pages say "division by 0" where the interpreter and native programs say "division by zero".

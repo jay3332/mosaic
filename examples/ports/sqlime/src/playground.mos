@@ -124,8 +124,10 @@ export service playground {
   func ask_no_more() { is_asking = false }
 
   async func choose_file() {
-    for item in await files.choose() {
-      if let .file(name, data) = item { open(.of_file(name, data)) }
+    let file = (await files.choose()).first else { return }
+    match await files.read_bytes(file.path) {
+      case ok(data) => open(.of_file(file.name, data))
+      case error(problem) => status = .error("Failed to load ${file.name}: ${problem.message}")
     }
   }
 
@@ -202,13 +204,13 @@ export service playground {
   async func open_script(sql: string) -> Result<void, string> =
     if sql == "" { .error("") } else { await sqlite.open(.script(sql)) }
 
-  /// A script from the web. A file of SQLite isn't a text, and `http` only gives texts.
+  /// A script from the web. A file of SQLite isn't a text, and this only runs texts.
   async func fetched(url: string) -> Result<string, string> {
     if !url.split("?")[0].ends_with(".sql") {
       return .error("only scripts can be loaded from the web, and their names end with .sql")
     }
     return match await http.get(url) {
-      case ok(response) => .ok(response.body)
+      case ok(response) => .ok(response.text)
       case error(.status(code, _)) => .error("got $code status code")
       case error(e) => .error(e.message)
     }

@@ -133,7 +133,7 @@ test('maps with structured keys', () => {
 const readInt = (v, path) => j.readInt(v, path, -2147483648, 2147483647), readList = read => (v, path) => j.readList(v, path, read), I64 = 2n ** 63n;
 const suits = ['hearts', 'spades'], none = () => undefined;
 const track = [['title', j.readString], ['price', j.readNumber], ['rating', j.readOptional(readInt), none]], album = [['name', j.readString], ['items', readList((v, p) => types.Track[0](v, p))]];
-const rect = [['0', j.readNumber], ['1', j.readOptional(readInt), none]], named = [['size', j.readNumber], ['name', j.readString]], tagged = [['tag', j.readString]], tree = [['kids', readList((v, p) => types.Tree[0](v, p))]];
+const rect = [['0', j.readNumber], ['1', j.readOptional(readInt), none]], named = [['size', j.readNumber], ['name', j.readString]], tagged = [['tag', j.readString]], settings = [['title', j.readString], ['volume', j.readOptional(readInt), none]], tree = [['kids', readList((v, p) => types.Tree[0](v, p))]];
 /** For each type how it is read and written. */
 const types = {
   bool: [(v, p) => j.expect(v, p, false), String],
@@ -156,6 +156,8 @@ const types = {
   'Map<Suit, int>': [(v, p) => j.readMap(v, p, readInt, (k, p) => j.readCase(k, p, suits)), x => j.writeMap(x, String, k => suits[k])],
   Track: [(v, p) => { const [a, b, c] = j.readFields(v, p, track); return { $title: a, $price: b, $rating: c } }, t => j.writeFields('"title":' + j.writeText(t.$title), '"price":' + j.writeNumber(t.$price), t.$rating !== undefined && '"rating":' + t.$rating)],
   Album: [(v, p) => { const [a, b] = j.readFields(v, p, album); return { $name: a, $items: b } }, t => j.writeFields('"name":' + j.writeText(t.$name), '"items":' + j.writeList(t.$items, types.Track[1]))],
+  Settings: [(v, p) => { const [a, b, c] = j.readFieldsAndRest(v, p, settings); return { $title: a, $volume: b, $rest: { $values: c } } },
+    x => j.writeFields('"title":' + j.writeText(x.$title), x.$volume !== undefined && '"volume":' + x.$volume, j.writeRest(x.$rest.$values, ['title', 'volume']))],
   Suit: [(v, p) => j.readCase(v, p, suits), x => j.writeText(suits[x])],
   Shape: [(v, p) => j.readVariant(v, p, ['none', 'circle', 'rect', 'named', 'tagged'], [
     ,
@@ -199,6 +201,24 @@ test('JSON: other ways to write the same', () => {
   ]) same(read(type, text), { _tag: 0, _0: value }, text);
   const done = v => j.decode(v, (v, p) => j.readFields(v, p, [['done', types.bool[0], () => false]]));
   same([done('{}'), done('{"done":true}')], [{ _tag: 0, _0: [false] }, { _tag: 0, _0: [true] }]);
+});
+test('JSON: a rest', () => {
+  const settings = (title, volume, ...rest) => ({ $title: title, $volume: volume, $rest: { $values: new Map(rest) } }), any = (_tag, _0) => _0 === undefined ? { _tag } : { _tag, _0 };
+  for (const [text, value, again] of [
+    ['{"title":"a"}', settings('a')], ['{"title":"a","volume":2}', settings('a', 2)],
+    ['{"title":"a","b":null,"2":[true,1.5],"1":{"title":"x"},"rest":"r","__proto__":{"a":1}}', settings('a', undefined, ['b', any(0)], ['2', any(4, [any(1, true), any(2, 1.5)])], ['1', any(5, new Map([['title', any(3, 'x')]]))], ['rest', any(3, 'r')], ['__proto__', any(5, new Map([['a', any(2, 1)]]))])],
+    // The first says where a name is, and the last counts.
+    ['{"b":"\\ud83d","title":1,"c":2,"b":3,"":4,"title":"a"}', settings('a', undefined, ['b', any(2, 3)], ['c', any(2, 2)], ['', any(2, 4)]), '{"title":"a","b":3,"c":2,"":4}'],
+  ]) {
+    same(read('Settings', text), { _tag: 0, _0: value }, text), same([...read('Settings', text)._0.$rest.$values.keys()], [...value.$rest.$values.keys()], text);
+    same(types.Settings[1](value), again ?? text);
+  }
+  // A field counts, also when it is left out.
+  same(types.Settings[1](settings('a', undefined, ['volume', any(2, 1)], ['b', any(0)], ['title', any(0)])), '{"title":"a","b":null}');
+  for (const [text, path] of [
+    ['{}', 'title'], ['[]', ''], ['{"b":["\\ud83d"],"title":1}', 'b.0'], ['{"title":1,"b":"\\ud83d"}', 'title'], ['{"b":1,"volume":"x"}', 'volume'],
+  ]) { const r = read('Settings', text); same([r._tag, r._0.$path], [1, path], text) }
+  same(read('Settings', '{"title":"a","\\ud83d":1}')._tag, 1);
 });
 test('JSON: errors say where', () => {
   for (const [type, text, path] of [

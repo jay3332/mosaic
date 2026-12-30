@@ -1,5 +1,6 @@
 //! Boolean combinations of linear comparisons.
 
+use std::collections::HashSet;
 use std::ops::{BitAnd, BitOr, Not};
 use std::sync::Arc;
 
@@ -77,13 +78,23 @@ impl Formula {
     /// A conjunction or disjunction. `decisive` is the value that settles it: false for `and`, true for `or`.
     fn join(parts: impl IntoIterator<Item = Formula>, decisive: bool) -> Self {
         let mut kept = Vec::new();
-        // The same one again says nothing new, and a formula with two of it for each step would double each time.
-        let mut before: Option<Arc<[Self]>> = None;
+        // The same part again says nothing new, and a formula with two of it for each step would double each time.
+        // Parts that are kept stay on the heap, so no other one gets their address.
+        let mut known: HashSet<(bool, usize)> = HashSet::new();
+        // How many of those that are kept are known.
+        let mut count = 0;
         let mut join = |kept: &mut Vec<Self>, inner: Arc<[Self]>| {
-            if !before.as_ref().is_some_and(|b| Arc::ptr_eq(b, &inner)) {
+            if kept.is_empty() {
                 kept.extend(inner.iter().cloned());
-                before = Some(inner);
+                return;
             }
+            known.extend(kept[count..].iter().filter_map(Self::identity));
+            for part in &*inner {
+                if part.identity().is_none_or(|one| known.insert(one)) {
+                    kept.push(part.clone());
+                }
+            }
+            count = kept.len();
         };
         for part in parts {
             match part {
@@ -142,6 +153,14 @@ impl Formula {
             Self::Or(parts) => Some(Arc::as_ptr(parts).cast::<u8>() as usize + 1),
             Self::Iff(parts) => Some(Arc::as_ptr(parts) as usize),
             Self::Ite(parts) => Some(Arc::as_ptr(parts) as usize),
+        }
+    }
+
+    /// The same for two parts that are the same variable, or the same place on the heap.
+    fn identity(&self) -> Option<(bool, usize)> {
+        match self {
+            Self::Bool(var) => Some((true, var.index())),
+            _ => self.address().map(|address| (false, address)),
         }
     }
 

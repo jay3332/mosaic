@@ -305,6 +305,8 @@ fn notification(env: &mut Env, this: JObject, number: jint, event: jint) -> Resu
         1 => NotificationEvent::Refused,
         2 => NotificationEvent::Clicked,
         3 => NotificationEvent::Closed,
+        -1 => NotificationEvent::Planned,
+        -2 => NotificationEvent::Unplanned,
         button => NotificationEvent::Action(button as usize - 4),
     };
     if program(env, &this).is_some() {

@@ -181,6 +181,7 @@ void mos_test_end_services(mos_test_view view);
 // Opens another window with the same, which takes the place of the one that has closed.
 mos_frame *mos_test_open_again(mos_test_view view, mos_node root, const mos_surroundings *around);
 // The body, which is outside of turns.
+bool mos_test_may_go(void); // what a task waits for with `until` holds now, also if only the code of the test has seen the change
 bool mos_test_is_settled(void); // the code of the test has changed nothing that the program has to follow
 void mos_test_start(mos_task *(*run)(void));
 bool mos_test_is_over(void);

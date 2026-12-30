@@ -3,6 +3,7 @@
 mod bars;
 mod carrying;
 mod claims;
+mod command;
 mod focus;
 mod hits;
 mod hovering;

@@ -33,6 +33,8 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
+    ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
+    ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
     ("random.float", "mos_random_float", ACTS),
     ("storage.get", "mos_storage_get", SEES),
     ("storage.remove", "mos_storage_remove", ACTS),
@@ -53,11 +55,16 @@ const LATER: &[(&str, &str, &str)] = &[
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
     ("clipboard.write_text", "mos_clipboard_write_text", "bool"),
     ("clock.frame", "mos_clock_frame", "double"),
-    ("files.changed", "mos_files_changed", "uint8_t"),
-    ("files.choose", "mos_files_choose", "mos_drop_items"),
-    ("files.list", "mos_files_list", "mos_file_names"),
+    ("files.alter", "mos_files_change", "mos_file_done"),
+    ("files.append", "mos_files_append", "mos_file_done"),
+    ("files.choose", "mos_files_choose", "mos_file_list"),
+    ("files.differs", "mos_files_changed", "uint8_t"),
+    ("files.entries", "mos_files_entries", "mos_file_entries"),
+    ("files.entry", "mos_files_entry", "mos_file_entry"),
+    ("files.pick", "mos_files_pick", "mos_file_list"),
     ("files.read", "mos_files_read", "mos_file_text"),
     ("files.read_bytes", "mos_files_read_bytes", "mos_file_bytes"),
+    ("files.read_part", "mos_files_part", "mos_file_bytes"),
     ("files.remove", "mos_files_remove", "mos_file_done"),
     ("files.save_as", "mos_files_save_as", "bool"),
     ("files.write", "mos_files_write", "mos_file_done"),
@@ -66,13 +73,24 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_files_write_bytes",
         "mos_file_done",
     ),
-    ("http.send", "mos_http_send", "mos_http_result"),
+    ("http.exchange", "mos_http_send", "mos_http_result"),
     ("next_turn", "mos_next_turn", "uint8_t"),
     ("notifications.ask", "mos_notifications_ask", "bool"),
+    (
+        "notifications.schedule",
+        "mos_notifications_schedule",
+        "uint8_t",
+    ),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
     ("window.closing", "mos_window_closing", "uint8_t"),
+    ("window.keep_awake", "mos_window_keep_awake", "uint8_t"),
+    (
+        "window.set_full_screen",
+        "mos_window_set_full_screen",
+        "bool",
+    ),
     ("wire.online", "mos_socket_online", "uint8_t"),
     ("wire.open", "mos_socket_open", "mos_socket_news"),
     ("wire.receive", "mos_socket_receive", "mos_socket_news"),
@@ -357,6 +375,12 @@ impl<'p> Fun<'_, 'p> {
         if name == "focus.back" {
             return self.called("mos_focus_back(0)".to_owned(), e.ty, ACTS);
         }
+        if name == "window.announce" {
+            let vals = self.operands(&[(&args[0], Want::Lent), (&args[1], Want::Lent)]);
+            let fx = vals.iter().fold(ACTS, |fx, v| v.fx.and(fx));
+            let call = format!("mos_window_announce(0, {}, {})", vals[0].text, vals[1].text);
+            return self.called(call, e.ty, fx);
+        }
         if name == "window.close" {
             return self.called("mos_window_close(0)".into(), e.ty, ACTS);
         }
@@ -384,18 +408,22 @@ impl<'p> Fun<'_, 'p> {
             }
             // The number of the time zone only says when to ask again.
             "zone_offset" => {
-                let at = &vals[0];
-                let ms = if at.is_place {
-                    at.member("ms")
-                } else {
-                    format!("({}).ms", at.text)
-                };
+                let ms = self.ms_of(&vals[0]);
                 Val::one(format!("{function}({ms})"), fx)
             }
             _ => {
                 let texts: Vec<&str> = vals.iter().map(|v| v.text.as_str()).collect();
                 self.called(format!("{function}({})", texts.join(", ")), e.ty, fx)
             }
+        }
+    }
+
+    /// The number in an `Instant`.
+    fn ms_of(&self, at: &Val) -> String {
+        if at.is_place {
+            at.member("ms")
+        } else {
+            format!("({}).ms", at.text)
         }
     }
 
@@ -593,15 +621,20 @@ impl<'p> Fun<'_, 'p> {
             fx = val.fx.and(fx);
             let text = self.passed(val, arg.ty);
             texts.push(match self.cx.layouts.get(arg.ty).repr {
+                // A moment.
+                Repr::Struct(_) if name == "notifications.schedule" => self.ms_of(val),
                 Repr::Struct(_) => format!("(const mos_request *){text}"),
                 _ => text,
             });
         }
-        if name == "window.closing" {
+        if matches!(
+            name,
+            "window.closing" | "window.keep_awake" | "window.set_full_screen"
+        ) {
             // Without a component around it, this is about the first window, as `window.close`.
             let host = self.host;
             let of = host.task_owner(self, e);
-            texts.push(of.map_or("0".into(), |of| format!("mos_window_in({of})")));
+            texts.push(of.map_or("0".into(), |of| format!("mos_window_asked({of})")));
         }
         let ty = match self.cx.program.types.get(self.cx.layouts.base(e.ty)) {
             mosaic_ir::Ty::Task(of) => *of,

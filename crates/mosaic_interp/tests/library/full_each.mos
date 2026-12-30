@@ -1,0 +1,20 @@
+// `window.set_full_screen` that nobody waits for is about the window of the component that calls, too.
+
+component Video {
+  consume window
+  Button(on click => window.set_full_screen(!window.full_screen)) {
+    if window.full_screen { "Leave" } else { "Fill" }
+  }
+}
+
+test "each window for itself, without waiting" {
+  let one = render Video()
+  let other = render Video()
+  other.find(.button, "Fill").click()
+  expect other.text.contains("Leave")
+  expect one.text.contains("Fill")
+  one.find(.button, "Fill").click()
+  other.find(.button, "Leave").click()
+  expect one.text.contains("Leave")
+  expect other.text.contains("Fill")
+}

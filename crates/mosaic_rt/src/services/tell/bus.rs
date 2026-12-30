@@ -165,10 +165,30 @@ impl Drop for Bus {
     }
 }
 
+/// Whether the desktop has the service, or can start it.
+#[cfg(feature = "terminal")]
+pub(super) fn is_there() -> bool {
+    Bus::connect().is_some_and(|bus| {
+        let asked = bus.call(c"GetCapabilities", |_, _| {}, |_, _| ());
+        asked.is_some()
+    })
+}
+
+#[cfg(feature = "terminal")]
+pub(super) fn take_back(number: u32) {
+    if let Some(bus) = Bus::connect() {
+        let write = |bus: &Bus, iter: &mut Iter| bus.number(iter, UINT32, number);
+        bus.call(c"CloseNotification", write, |_, _| ());
+    }
+}
+
 pub(super) fn notify(app: &str, title: &str, text: &str) -> bool {
-    let Some(bus) = Bus::connect() else {
-        return false;
-    };
+    show(app, title, text).is_some()
+}
+
+/// Gives the number that the service has for it.
+pub(super) fn show(app: &str, title: &str, text: &str) -> Option<u32> {
+    let bus = Bus::connect()?;
     let text = if bus.has_markup() {
         text.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -186,6 +206,16 @@ pub(super) fn notify(app: &str, title: &str, text: &str) -> bool {
         bus.empty_array(iter, c"{sv}"); // hints
         bus.number(iter, INT32, -1i32); // goes away when the desktop wants
     };
+    let number = |bus: &Bus, answer| {
+        let (mut iter, mut number): (Iter, u32) = ([0; 16], 0);
+        // SAFETY: the type is checked before it is read.
+        unsafe {
+            if (bus.read)(answer, &raw mut iter) != 0 && (bus.kind)(&raw mut iter) == UINT32 {
+                (bus.get)(&raw mut iter, (&raw mut number).cast());
+            }
+        }
+        number
+    };
     // An error is an answer too, but one that `send` doesn't give.
-    bus.call(c"Notify", write, |_, _| ()).is_some()
+    bus.call(c"Notify", write, number)
 }

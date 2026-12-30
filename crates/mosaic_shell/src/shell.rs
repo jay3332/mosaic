@@ -372,6 +372,27 @@ impl Shell {
         platform::withdraw_notification(&mut *self.backend, request);
     }
 
+    /// Has the system show a message at a time, also when the program has ended by then, and in the place of what was planned with this name before. The
+    /// answer comes at once with the number that this returns: `Planned`, `Unplanned`, or `Refused`. A time that has passed is now.
+    ///
+    /// The name is the program's own, and the same in every run. Windows and macOS (for a program in a bundle), iOS and Android have something for it.
+    /// On Android the manifest needs a receiver, or else it is `Unplanned`.
+    pub fn plan_notification(
+        &mut self,
+        name: &str,
+        at: std::time::SystemTime,
+        notification: Notification,
+    ) -> RequestId {
+        let request = self.request();
+        platform::plan_notification(&mut *self.backend, request, name, at, notification);
+        request
+    }
+
+    /// Takes back what was planned with this name, in this run or an earlier one, and takes it away if it has been shown.
+    pub fn withdraw_planned(&mut self, name: &str) {
+        platform::withdraw_planned(&mut *self.backend, name);
+    }
+
     /// From now on, tells the program with [`Notice::Sleep`](crate::Notice::Sleep) and [`Notice::Wake`](crate::Notice::Wake) before the computer sleeps
     /// and when it is awake again, and with [`Notice::Ending`](crate::Notice::Ending) before the user's session ends. The system waits a moment for the
     /// program then. Without this, nothing listens and nobody waits.
@@ -379,6 +400,14 @@ impl Shell {
     /// It does nothing on phones, which say [`Notice::Suspended`](crate::Notice::Suspended).
     pub fn watch_session(&mut self) {
         platform::watch_session(&mut *self.backend);
+    }
+
+    /// Keeps the screen on, although nobody touches anything, or doesn't any more. [`Notice::NotAwake`](crate::Notice::NotAwake) tells when that isn't
+    /// possible. It ends with the program at the latest.
+    ///
+    /// It holds whether a window can be seen or not, so let go of it with the last one that shows something.
+    pub fn keep_awake(&mut self, on: bool) {
+        platform::keep_awake(&mut *self.backend, on);
     }
 
     /// What the user prefers. [`Notice::Appearance`](crate::Notice::Appearance) tells when it changes.

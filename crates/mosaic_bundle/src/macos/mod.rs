@@ -4,10 +4,12 @@ mod dmg;
 mod hfs;
 mod identity;
 mod ios;
+mod library;
 mod project;
 mod sign;
 
 pub(crate) use ios::ios_project;
+pub use library::{IosLibrary, ios_library};
 
 use crate::icon::Icon;
 use crate::tree::Tree;

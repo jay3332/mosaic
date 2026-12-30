@@ -66,7 +66,7 @@ static void themes(void) {
   static const mos_window windows[] = {{.name = "App", .open = App_open}};
   static const mos_theme all[] = {{"Day", false, NULL}, {"Night", true, NULL}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1, .themes = all, .theme_count = 2};
-  mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false};
+  mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false, false};
   mos_start(&app);
   App *main = (App *)mos_window_open(0, fake_window(), &around);
   mos_settle();
@@ -75,7 +75,7 @@ static void themes(void) {
   change(main, MOS_NO_THEME, 1);
   change(main, MOS_NO_THEME, MOS_NO_THEME);
   printf("the window is narrow and dark\n");
-  around = (mos_surroundings){400, 600, true, false, false, 1, true, 0, MOS_NO_CASE, true, true, false};
+  around = (mos_surroundings){400, 600, true, false, false, 1, true, 0, MOS_NO_CASE, true, true, false, false};
   mos_surroundings_set(&main->inst.frame, &around), mos_settle();
   change(main, 1, MOS_NO_THEME); // the same theme again
   change(main, 0, MOS_NO_THEME);
@@ -87,13 +87,13 @@ static void themes(void) {
 // Who looks at the program, for services --------------------------------------------------------------------------------
 
 static void look(App *app, bool visible, bool active, const char *what) {
-  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, visible, active, false};
+  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, visible, active, false, false};
   mos_surroundings_set(&app->inst.frame, &around), mos_settle();
   const mos_surroundings *any = &mos_around_everywhere()->now;
   printf("%s: %s, %s\n", what, any->visible ? "visible" : "hidden", any->active ? "active" : "not active");
 }
 static void types(App *app, bool active, bool typing, const char *what) {
-  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, active, typing};
+  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, active, typing, false};
   mos_surroundings_set(&app->inst.frame, &around), mos_settle();
   printf("%s: %s\n", what, mos_around_everywhere()->now.typing ? "typing" : "keys");
 }
@@ -101,7 +101,7 @@ static void windows(void) {
   static const mos_window all[] = {{.name = "App", .open = App_open}};
   static const mos_theme themes[] = {{"Day", false, NULL}, {"Night", true, NULL}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = all, .window_count = 1, .themes = themes, .theme_count = 2};
-  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false};
+  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false, false};
   mos_start(&app);
   App *one = (App *)mos_window_open(0, fake_window(), &around), *two = (App *)mos_window_open(0, fake_window(), &around);
   mos_settle();

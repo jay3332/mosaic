@@ -1,81 +1,16 @@
-//! Whole files, read and written on another thread, one after the other.
+//! Files, read and changed on another thread, one after the other.
 
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
+use super::disk::{self, Entry};
 use super::watch;
 use crate::abi::{List, Op, TextRef};
 use crate::core::{Aside, MOST, borrow};
-use crate::ops::{Answer, Content, FileProblem, start_in_order};
-
-impl From<io::Error> for FileProblem {
-    fn from(error: io::Error) -> Self {
-        match error.kind() {
-            io::ErrorKind::NotFound => Self::NotFound,
-            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => Self::Denied,
-            _ => Self::Failed(error.to_string()),
-        }
-    }
-}
-
-/// Writes a file in one step: whoever reads it finds the old content or the new one, also after a crash.
-pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<fs::Metadata> {
-    // A link stays one, and so do the permissions of the file that it leads to.
-    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let new = beside(path);
-    let write = || {
-        let mut file = fs::File::create(&new)?;
-        file.write_all(bytes)?;
-        if let Ok(old) = fs::metadata(path) {
-            // Where that isn't allowed, a file with the usual ones is better than none.
-            let _ = file.set_permissions(old.permissions());
-        }
-        file.sync_all()?;
-        file.metadata()
-    };
-    write()
-        .and_then(|about| fs::rename(&new, path).map(|()| about))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&new);
-        })
-}
-
-/// What the names of unfinished files begin and end with.
-const UNFINISHED: (&str, &str) = (".mosaic-", ".new");
-
-/// A name for a file that takes the place of another, in the same folder. It says nothing of the other, whose name may be as long as names can be.
-fn beside(path: &Path) -> PathBuf {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
-    let number = COUNT.fetch_add(1, Ordering::Relaxed);
-    let (start, end) = UNFINISHED;
-    path.with_file_name(format!("{start}{}-{number}{end}", std::process::id()))
-}
-
-/// Writes a file that isn't there yet, also in one step. Of several programs that try it at the same time, one succeeds.
-fn create(path: &Path, bytes: &[u8]) -> io::Result<fs::Metadata> {
-    let fill = |mut file: fs::File| {
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        file.metadata()
-    };
-    let new = beside(path);
-    let made = fs::File::create(&new).and_then(fill);
-    // A second name for the same file is only given when nobody has it.
-    let linked = made.and_then(|about| fs::hard_link(&new, path).map(|()| about));
-    let _ = fs::remove_file(&new);
-    match linked {
-        // Some disks have no second names. There, others can see the file while it is written.
-        Err(why) if why.kind() != io::ErrorKind::AlreadyExists => {
-            let file = fs::File::create_new(path)?;
-            fill(file).inspect_err(|_| {
-                let _ = fs::remove_file(path);
-            })
-        }
-        other => other,
-    }
-}
+use crate::ops::{Answer, Content, start_in_order};
+use crate::runtime::with;
+use crate::services::disk::Problem as FileProblem;
 
 /// Where a file is. A path without a start is one in the folder of the app, and for a program of the command line where somebody is.
 fn place(path: &str) -> Result<PathBuf, FileProblem> {
@@ -83,41 +18,63 @@ fn place(path: &str) -> Result<PathBuf, FileProblem> {
         return Err(FileProblem::NotFound);
     }
     let path = Path::new(path);
+    #[cfg(target_family = "wasm")]
+    if page::has(path) {
+        return Ok(path.to_owned());
+    }
     if path.is_absolute() || crate::front::is_line() {
         // Without a word it is that folder itself.
         let here = path.as_os_str().is_empty();
-        return Ok(if here { ".".into() } else { path.to_owned() });
+        return Ok(if here {
+            ".".into()
+        } else {
+            disk::real(path.to_owned())
+        });
     }
     let folder = super::folder::of_app().ok_or(FileProblem::NotFound)?;
-    Ok(folder.join("files").join(path))
+    Ok(disk::real(folder.join("files").join(path)))
 }
 
-fn write(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(), FileProblem> {
-    if let Some(folder) = path.parent() {
-        // Those in the folder of the app are for nobody else.
-        if crate::front::is_line() {
-            fs::create_dir_all(folder)?;
-        } else {
-            super::folder::make(folder)?;
-        }
+/// Those in the folder of the app are for nobody else.
+fn make_folder() -> disk::Make {
+    if crate::front::is_line() {
+        |folder| fs::create_dir_all(folder)
+    } else {
+        super::folder::make
     }
+}
+
+/// The time that files get which are changed in a test: that of its clock.
+fn time_of_test() -> Option<f64> {
+    let is_test = with(|rt| rt.fake.is_some());
+    is_test.then(|| super::clock::mos_clock_now())
+}
+
+/// How a file is that the program has just changed.
+fn changed(path: &Path, about: &fs::Metadata, time: Option<f64>) -> watch::State {
+    let Some(time) = time else {
+        return Some(watch::stamp(about));
+    };
+    disk::set_time(path, time);
+    watch::state(path)
+}
+
+fn write(path: &Path, bytes: &[u8], overwrite: bool, time: Option<f64>) -> Result<(), FileProblem> {
+    disk::make_above(path, make_folder())?;
     watch::write(path, || {
-        let written = if overwrite {
-            replace(path, bytes)?
-        } else {
-            create(path, bytes).map_err(|why| match why.kind() {
-                io::ErrorKind::AlreadyExists => FileProblem::AlreadyExists,
-                _ => why.into(),
-            })?
-        };
-        Ok(Some(watch::stamp(&written)))
+        let written = disk::write(path, bytes, overwrite)?;
+        Ok(changed(path, &written, time))
     })
 }
 
 /// Reads a whole file, and remembers how it was. A large one goes straight into a block that `aside` gives for as many bytes.
-fn read(path: &Path, aside: fn(usize) -> Option<Aside>) -> io::Result<Content<Vec<u8>>> {
+fn read(path: &Path, aside: fn(usize) -> Option<Aside>) -> Result<Content<Vec<u8>>, FileProblem> {
+    #[cfg(target_family = "wasm")]
+    if let Some(data) = page::data(path) {
+        return Ok(Content::Copied(data));
+    }
     let before = watch::state(path);
-    let bytes = fs::File::open(path).and_then(|file| read_open(file, aside));
+    let bytes = disk::open(path).and_then(|file| Ok(read_open(file, aside)?));
     watch::has_read(path, before);
     bytes
 }
@@ -140,7 +97,7 @@ fn read_open(
     mut file: fs::File,
     aside: fn(usize) -> Option<Aside>,
 ) -> io::Result<Content<Vec<u8>>> {
-    let too_large = || io::Error::other("The file is larger than 2 GB");
+    let too_large = || io::Error::other(disk::LARGER);
     // Some that aren't on a disk say 0, and any can change meanwhile.
     let expected = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
     if expected > MOST {
@@ -170,8 +127,12 @@ fn read_open(
 
 /// The same for one that is text.
 fn read_text(path: &Path) -> Result<Content<String>, FileProblem> {
+    text_in(read(path, Aside::text)?)
+}
+
+fn text_in(content: Content<Vec<u8>>) -> Result<Content<String>, FileProblem> {
     let no_text = || FileProblem::Failed("The file isn't text in UTF-8".to_owned());
-    match read(path, Aside::text)? {
+    match content {
         Content::Copied(bytes) => String::from_utf8(bytes)
             .map(Content::Copied)
             .map_err(|_| no_text()),
@@ -182,22 +143,6 @@ fn read_text(path: &Path) -> Result<Content<String>, FileProblem> {
         }
         Content::Text(..) => unreachable!("only this function makes one"),
     }
-}
-
-fn list(path: &Path, is_root: bool) -> Result<Vec<String>, FileProblem> {
-    let entries = match fs::read_dir(path) {
-        // The folder of the app is there from the start.
-        Err(error) if is_root && error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        other => other?,
-    };
-    let mut names = Vec::new();
-    for entry in entries {
-        names.push(entry?.file_name().to_string_lossy().into_owned());
-    }
-    // A program that was stopped in the middle leaves them behind.
-    names.retain(|name| !(name.starts_with(UNFINISHED.0) && name.ends_with(UNFINISHED.1)));
-    names.sort();
-    Ok(names)
 }
 
 /// A picture that comes with the program, or a file of the app.
@@ -218,29 +163,48 @@ pub(crate) fn read_asset(path: &str) -> Result<Vec<u8>, String> {
         .ok_or_else(|| "there is no such file".to_owned())
 }
 
-/// A whole file, of which nobody remembers how it was.
-fn read_copied(path: &Path) -> io::Result<Vec<u8>> {
-    match read_open(fs::File::open(path)?, |_| None)? {
-        Content::Copied(data) => Ok(data),
-        Content::Bytes(..) | Content::Text(..) => unreachable!("there is no block"),
-    }
-}
-
-/// Files that the user has chosen, with their names.
+/// Files, or a folder, that the user has chosen.
 #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
-pub(crate) fn read_all(paths: &[PathBuf]) -> Vec<(String, Vec<u8>)> {
-    let read = |path: &PathBuf| match read_copied(path) {
-        Ok(data) => {
-            let name = path.file_name().unwrap_or_default();
-            Some((name.to_string_lossy().into_owned(), data))
-        }
+pub(crate) fn chosen(paths: &[PathBuf]) -> Vec<Entry> {
+    let look = |path: &PathBuf| match disk::entry(path, &disk::shown(path)) {
+        Ok(file) => Some(file),
         Err(why) => {
-            let message = format!("{} can't be read: {why}", path.display());
+            let message = format!("{} can't be used: {why:?}", path.display());
             crate::stop::warn("files.failed", &message);
             None
         }
     };
-    paths.iter().filter_map(read).collect()
+    paths.iter().filter_map(look).collect()
+}
+
+/// Where the user wants a file to be. It may be there already.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+pub(crate) fn chosen_place(path: &Path) -> Entry {
+    let shown = disk::shown(path);
+    disk::entry(path, &shown).unwrap_or_else(|_| {
+        let name = Path::new(&shown).file_name().unwrap_or_default();
+        Entry {
+            name: name.to_string_lossy().into_owned(),
+            path: shown,
+            size: 0,
+            changed: None,
+            is_folder: false,
+        }
+    })
+}
+
+/// A pipe or a device that somebody has given to a program of the command line, as in `tool <(sort a.txt)` or `tool /dev/stdin`.
+fn given_pipe(path: &Result<PathBuf, FileProblem>) -> Option<PathBuf> {
+    let path = path.as_ref().ok()?;
+    (crate::front::is_line() && disk::is_stream(path)).then(|| path.clone())
+}
+
+/// Reads a pipe on a thread of its own. It can wait as long as nobody writes, and neither other files nor the end of the program wait with it.
+fn start_beside(op: *mut Op, job: impl FnOnce() -> Answer + Send + 'static) {
+    #[cfg(not(target_family = "wasm"))]
+    crate::ops::start(op, "pipe", move |_| job());
+    #[cfg(target_family = "wasm")]
+    start_in_order(op, job);
 }
 
 /// `files.read`
@@ -251,6 +215,10 @@ pub(crate) fn read_all(paths: &[PathBuf]) -> Vec<(String, Vec<u8>)> {
 pub unsafe extern "C" fn mos_files_read(op: *mut Op, path: TextRef) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
+    if let Some(pipe) = given_pipe(&path) {
+        let read = move || text_in(Content::Copied(disk::stream(&pipe)?));
+        return start_beside(op, move || Answer::FileText(read()));
+    }
     start_in_order(op, move || {
         Answer::FileText(path.and_then(|path| read_text(&path)))
     });
@@ -264,16 +232,19 @@ pub unsafe extern "C" fn mos_files_read(op: *mut Op, path: TextRef) {
 pub unsafe extern "C" fn mos_files_read_bytes(op: *mut Op, path: TextRef) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
+    if let Some(pipe) = given_pipe(&path) {
+        let read = move || Ok(Content::Copied(disk::stream(&pipe)?));
+        return start_beside(op, move || Answer::FileBytes(read()));
+    }
     start_in_order(op, move || {
-        let read = || Ok(read(&path?, Aside::bytes)?);
-        Answer::FileBytes(read())
+        Answer::FileBytes(path.and_then(|path| read(&path, Aside::bytes)))
     });
 }
 
 fn start_write(op: *mut Op, path: &str, bytes: Vec<u8>, overwrite: bool) {
-    let path = place(path);
+    let (path, time) = (place(path), time_of_test());
     start_in_order(op, move || {
-        Answer::FileDone(path.and_then(|path| write(&path, &bytes, overwrite)))
+        Answer::FileDone(path.and_then(|path| write(&path, &bytes, overwrite, time)))
     });
 }
 
@@ -320,27 +291,200 @@ pub unsafe extern "C" fn mos_files_remove(op: *mut Op, path: TextRef) {
     start_in_order(op, move || {
         let remove = || {
             let path = path?;
-            watch::write(&path, || Ok(fs::remove_file(&path).map(|()| None)?))
+            watch::write(&path, || disk::remove(&path).map(|()| None))
         };
         Answer::FileDone(remove())
     });
 }
 
-/// `files.list`
+/// Files that somebody has given to a page. They are in memory, under paths that are made up.
+#[cfg(target_family = "wasm")]
+pub(crate) mod page {
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    use super::Entry;
+
+    static GIVEN: Mutex<BTreeMap<PathBuf, (Entry, Vec<u8>)>> = Mutex::new(BTreeMap::new());
+
+    fn at<T>(path: &Path, get: impl FnOnce(&(Entry, Vec<u8>)) -> T) -> Option<T> {
+        GIVEN.lock().ok()?.get(path).map(get)
+    }
+
+    pub(crate) fn give(name: String, data: Vec<u8>) -> Entry {
+        let mut given = GIVEN.lock().expect("a page has one thread");
+        let file = Entry {
+            path: format!("chosen/{}/{name}", given.len() + 1),
+            name,
+            size: data.len() as u64,
+            changed: None,
+            is_folder: false,
+        };
+        given.insert(PathBuf::from(&file.path), (file.clone(), data));
+        file
+    }
+
+    pub(super) fn has(path: &Path) -> bool {
+        at(path, |_| ()).is_some()
+    }
+
+    pub(super) fn entry(path: &Path) -> Option<Entry> {
+        at(path, |given| given.0.clone())
+    }
+
+    pub(super) fn data(path: &Path) -> Option<Vec<u8>> {
+        at(path, |given| given.1.clone())
+    }
+}
+
+fn part(path: &Path, from: i64, to: i64, whole_lines: bool) -> Result<Vec<u8>, FileProblem> {
+    #[cfg(target_family = "wasm")]
+    if let Some(data) = page::data(path) {
+        let size = data.len() as u64;
+        return disk::part_of(&mut io::Cursor::new(data), size, from, to, whole_lines);
+    }
+    disk::part(path, from, to, whole_lines)
+}
+
+fn entry(at: &Path, path: &str) -> Result<Entry, FileProblem> {
+    #[cfg(target_family = "wasm")]
+    if let Some(file) = page::entry(at) {
+        return Ok(file);
+    }
+    disk::entry(at, path)
+}
+
+/// `files.read_part`
+///
+/// # Safety
+/// `path` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_files_part(
+    op: *mut Op,
+    path: TextRef,
+    from: i64,
+    to: i64,
+    whole_lines: bool,
+) {
+    // SAFETY: the caller promises it.
+    let path = place(unsafe { borrow(path) });
+    start_in_order(op, move || {
+        let read = || {
+            let bytes = part(&path?, from, to, whole_lines)?;
+            // A large part gets its block here, and not on the main thread.
+            Ok(match Aside::bytes(bytes.len()) {
+                Some(mut block) => {
+                    block.place(bytes.len()).copy_from_slice(&bytes);
+                    Content::Bytes(block, bytes.len())
+                }
+                None => Content::Copied(bytes),
+            })
+        };
+        Answer::FileBytes(read())
+    });
+}
+
+/// `files.append`
+///
+/// # Safety
+/// `path` is a string of the program, and `data` a list of its bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_files_append(op: *mut Op, path: TextRef, data: *const List<u8>) {
+    // SAFETY: the caller promises it.
+    let (path, data) = unsafe { (place(borrow(path)), List::items(data).to_vec()) };
+    let (make, time) = (make_folder(), time_of_test());
+    start_in_order(op, move || {
+        let append = || {
+            let path = path?;
+            watch::write(&path, || {
+                let written = disk::append(&path, &data, make)?;
+                Ok(changed(&path, &written, time))
+            })
+        };
+        Answer::FileDone(append())
+    });
+}
+
+/// `files.entry`
+///
+/// # Safety
+/// `path` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_files_entry(op: *mut Op, path: TextRef) {
+    // SAFETY: the caller promises it.
+    let path = unsafe { borrow(path) }.to_owned();
+    let (at, is_test) = (place(&path), time_of_test().is_some());
+    start_in_order(op, move || {
+        let entry = at.and_then(|at| entry(&at, &path));
+        Answer::FileEntry(entry.map(|file| as_in_test(file, is_test)))
+    });
+}
+
+/// `files.entries`
 ///
 /// # Safety
 /// `folder` is a string of the program.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_files_list(op: *mut Op, folder: TextRef) {
+pub unsafe extern "C" fn mos_files_entries(op: *mut Op, folder: TextRef) {
     // SAFETY: the caller promises it.
-    let folder = unsafe { borrow(folder) };
-    let is_root = Path::new(folder)
-        .components()
-        .all(|part| part == std::path::Component::CurDir);
-    let path = place(folder);
+    let folder = unsafe { borrow(folder) }.to_owned();
+    let (at, is_test) = (place(&folder), time_of_test().is_some());
     start_in_order(op, move || {
-        Answer::FileNames(path.and_then(|path| list(&path, is_root)))
+        let entries = at.and_then(|at| disk::entries(&at, &folder));
+        Answer::FileEntries(entries.map(|files| {
+            let files = files.into_iter();
+            files.map(|file| as_in_test(file, is_test)).collect()
+        }))
     });
+}
+
+/// In a test, a folder has no time, because the disk gives it that of the real clock.
+fn as_in_test(file: Entry, is_test: bool) -> Entry {
+    let changed = file.changed.filter(|_| !(is_test && file.is_folder));
+    Entry { changed, ..file }
+}
+
+/// `files.make_folder`, `files.move` and `files.copy`
+///
+/// # Safety
+/// Both are strings of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_files_change(op: *mut Op, what: i32, from: TextRef, to: TextRef) {
+    // SAFETY: the caller promises it.
+    let (from, to) = unsafe { (place(borrow(from)), place(borrow(to))) };
+    let (make, time) = (make_folder(), time_of_test());
+    start_in_order(op, move || {
+        let change = || {
+            let (from, to) = (from?, to?);
+            match what {
+                0 => disk::make_folder(&from, make),
+                1 => watch::change(&[from.clone(), to.clone()], || {
+                    disk::rename(&from, &to, make)
+                }),
+                _ => watch::change(std::slice::from_ref(&to), || {
+                    disk::copy(&from, &to, make)?;
+                    date(&to, time);
+                    Ok(())
+                }),
+            }
+        };
+        Answer::FileDone(change())
+    });
+}
+
+/// Gives everything at a path the time of a test.
+fn date(path: &Path, time: Option<f64>) {
+    let Some(time) = time else {
+        return;
+    };
+    let mut left = vec![path.to_owned()];
+    while let Some(path) = left.pop() {
+        if let Ok(inside) = fs::read_dir(&path) {
+            left.extend(inside.flatten().map(|entry| entry.path()));
+        }
+        disk::set_time(&path, time);
+    }
 }
 
 /// `files.changed`
@@ -348,31 +492,48 @@ pub unsafe extern "C" fn mos_files_list(op: *mut Op, folder: TextRef) {
 /// # Safety
 /// `path` is a string of the program.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_files_changed(op: *mut Op, path: TextRef) {
+pub unsafe extern "C" fn mos_files_changed(
+    op: *mut Op,
+    path: TextRef,
+    is_known: bool,
+    size: i64,
+    time: f64,
+) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
     // What can't be a file never changes.
-    watch::wait(op, watch::What::File(path.unwrap_or_default()));
+    let path = path.unwrap_or_default();
+    let what = if is_known {
+        let time = time.is_finite().then_some(time);
+        watch::What::Since(path, (size.max(0).cast_unsigned(), time))
+    } else {
+        watch::What::File(path)
+    };
+    watch::wait(op, what);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Names in a folder.
+    fn list(folder: &Path) -> Vec<String> {
+        let all = disk::entries(folder, "x").unwrap();
+        all.into_iter().map(|file| file.name).collect()
+    }
+
     #[test]
     fn a_file_is_replaced_in_one_step() {
         let folder = std::env::temp_dir().join(format!("mosaic-files-{}", std::process::id()));
         let path = folder.join("deep/er/note.txt");
-        assert_eq!(list(&folder, true), Ok(Vec::new()));
-        assert_eq!(list(&folder, false), Err(FileProblem::NotFound));
-        write(&path, b"one", true).unwrap();
+        write(&path, b"one", true, None).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
             let link = folder.join("link");
             std::os::unix::fs::symlink(&path, &link).unwrap();
-            write(&link, b"two", true).unwrap();
+            write(&link, b"two", true, None).unwrap();
             assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
             assert_eq!(
                 fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -380,23 +541,23 @@ mod tests {
             );
             assert_eq!(fs::read(&path).unwrap(), b"two");
         }
-        write(&path, b"three", true).unwrap();
+        write(&path, b"three", true, None).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"three");
-        assert_eq!(list(path.parent().unwrap(), false).unwrap(), ["note.txt"]);
+        assert_eq!(list(path.parent().unwrap()), ["note.txt"]);
         // It can't take the place of a folder, and leaves nothing behind.
-        assert!(write(&folder.join("deep"), b"x", true).is_err());
+        assert!(write(&folder.join("deep"), b"x", true, None).is_err());
         let count = || fs::read_dir(&folder).unwrap().count();
         let before = count();
         // The longest name that there is.
         let long = "я".repeat(127);
-        write(&folder.join(&long), b"x", true).unwrap();
+        write(&folder.join(&long), b"x", true, None).unwrap();
         fs::remove_file(folder.join(&long)).unwrap();
-        write(&folder.join(&long), b"x", false).unwrap();
+        write(&folder.join(&long), b"x", false, None).unwrap();
         fs::remove_file(folder.join(&long)).unwrap();
         assert_eq!(count(), before);
         // What a program has left behind that was stopped in the middle is no file of the app.
-        fs::write(beside(&folder.join("deep/er")), b"x").unwrap();
-        assert_eq!(list(&folder.join("deep"), false).unwrap(), ["er"]);
+        fs::write(disk::beside(&folder.join("deep/er")), b"x").unwrap();
+        assert_eq!(list(&folder.join("deep")), ["er"]);
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -423,9 +584,9 @@ mod tests {
         };
         const SOON: u64 = 20_000;
         const LONG: u64 = 700;
-        write(&path, b"mine", true).unwrap();
+        write(&path, b"mine", true, None).unwrap();
         wait();
-        write(&path, b"mine again", true).unwrap();
+        write(&path, b"mine again", true, None).unwrap();
         assert!(
             matches!(read(&path, Aside::bytes), Ok(Content::Copied(read)) if read == b"mine again")
         );
@@ -435,7 +596,7 @@ mod tests {
         // It is told once, and what comes before the next call isn't lost.
         wait();
         assert!(!told(LONG));
-        replace(&path, b"BY OTHERS").unwrap();
+        disk::replace(&path, b"BY OTHERS", false).unwrap();
         assert!(told(SOON));
         read(&path, Aside::bytes).unwrap();
         fs::write(&path, b"between two calls").unwrap();
@@ -452,7 +613,7 @@ mod tests {
         fs::write(&path, b"new").unwrap();
         read(&path, Aside::bytes).unwrap();
         assert!(told(SOON));
-        write(&path, b"mine", false).unwrap_err();
+        write(&path, b"mine", false, None).unwrap_err();
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -461,7 +622,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("mosaic-new-{}", std::process::id()));
         let path = folder.join("deep/note.txt");
         let all: Vec<_> = std::thread::scope(|scope| {
-            let write = |n: u8| write(&path, &[n; 1000], false);
+            let write = |n: u8| write(&path, &[n; 1000], false, None);
             let threads: Vec<_> = (0..16).map(|n| scope.spawn(move || write(n))).collect();
             threads.into_iter().map(|t| t.join().unwrap()).collect()
         });
@@ -469,10 +630,10 @@ mod tests {
         let there = Err(FileProblem::AlreadyExists);
         assert_eq!(all.iter().filter(|r| **r == there).count(), 15);
         assert_eq!(fs::read(&path).unwrap(), [first as u8; 1000]);
-        assert_eq!(list(&folder.join("deep"), false).unwrap(), ["note.txt"]);
-        assert_eq!(write(&folder.join("deep"), b"x", false), there);
+        assert_eq!(list(&folder.join("deep")), ["note.txt"]);
+        assert_eq!(write(&folder.join("deep"), b"x", false, None), there);
         // A file where a folder should be is something else.
-        let inside = write(&path.join("x"), b"x", false);
+        let inside = write(&path.join("x"), b"x", false, None);
         assert!(matches!(inside, Err(FileProblem::Failed(_))), "{inside:?}");
         fs::remove_dir_all(folder).unwrap();
     }
@@ -523,8 +684,11 @@ mod tests {
         let file = fs::File::create(&path).unwrap();
         if file.set_len(5 << 30).is_ok() {
             let why = read(&path, Aside::bytes).unwrap_err();
-            assert_eq!(why.to_string(), "The file is larger than 2 GB");
-            assert!(read_all(std::slice::from_ref(&path)).is_empty());
+            assert_eq!(
+                why,
+                FileProblem::Failed("The file is larger than 2 GB".to_owned())
+            );
+            assert_eq!(chosen(std::slice::from_ref(&path))[0].size, 5 << 30);
         }
         #[cfg(target_os = "linux")]
         {

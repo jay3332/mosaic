@@ -440,7 +440,11 @@ impl<'a> Body<'_, 'a> {
         match self.find(name.name) {
             None => {
                 self.unknown(name);
-                Target::Error
+                // Everything else is checked as if a missing import was there.
+                match self.unknown.get(&name.name).copied().flatten() {
+                    Some(entry) => self.entry(entry, name),
+                    None => Target::Error,
+                }
             }
             Some(Named::Var(var)) => {
                 self.c.index.refer(name.span, self.vars[var].def);
@@ -476,7 +480,7 @@ impl<'a> Body<'_, 'a> {
                 self.report(Diagnostic::error(
                     "name.not_a_value",
                     name.span,
-                    "`window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible` and `window.active`",
+                    "`window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible`, `window.active` and `window.full_screen`",
                 ));
                 Target::Error
             }

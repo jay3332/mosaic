@@ -159,6 +159,12 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
+            name: "commands",
+            word: "`command` or `commands`",
+            modules: &["command"],
+            ..NO_USE
+        },
+        Use {
             name: "text fields",
             word: "`TextInput`",
             parts: &[FIELD, LIMIT],
@@ -249,7 +255,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "contexts, services and themes",
-            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM, TYPING],
+            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM, TYPING, FULL],
             modules: &["env"],
             ..NO_USE
         },
@@ -269,7 +275,7 @@ const USES: &[Use] = {
         Use {
             name: "what browsers offer",
             parts: &[TITLE],
-            modules: &["service", "socket", "outside"],
+            modules: &["service", "files", "socket", "outside"],
             ..NO_USE
         },
         Use {

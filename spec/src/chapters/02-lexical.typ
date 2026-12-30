@@ -175,6 +175,7 @@ The number is first read as a `float`, also if it is written as an integer. Then
 )
 
 A number of bytes that isn't whole, such as `0.0001kb`, is the error `syntax.number`. One outside the range of `int64` is `number.range`.
+The value of a number with another unit must be finite, too. Otherwise it is the error `number.range`.
 
 *`0b`.* In front of a letter, a digit or `_` it begins a number in base 2. In front of anything else it is zero bytes.
 

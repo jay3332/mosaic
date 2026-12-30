@@ -206,12 +206,43 @@ impl State {
 /// The system tells nothing about it but what is `Suspended` here.
 pub(crate) fn watch_session(_: &mut dyn Backend) {}
 
+pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
+    if let Some(state) = state() {
+        state.activity.keep_awake(on);
+    }
+}
+
 /// Shows it, or shows it instead of the one that has the number already.
 pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: Notification) {
     let shown = state().is_some_and(|s| s.activity.show_notification(request.0 as i32, &new));
     if !shown {
         let notice = Notice::Notification(request, NotificationEvent::Refused);
         reactor::queue(Item::Notice(notice));
+    }
+}
+
+pub(crate) fn plan_notification(
+    _: &mut dyn Backend,
+    request: RequestId,
+    name: &str,
+    at: std::time::SystemTime,
+    new: Notification,
+) {
+    let since = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let (number, time) = (request.0 as i32, since.as_millis() as i64);
+    let is_asked = state().is_some_and(|state| {
+        let activity = &state.activity;
+        activity.plan_notification(number, name, time, &new)
+    });
+    if !is_asked {
+        let notice = Notice::Notification(request, NotificationEvent::Refused);
+        reactor::queue(Item::Notice(notice));
+    }
+}
+
+pub(crate) fn withdraw_planned(_: &mut dyn Backend, name: &str) {
+    if let Some(state) = state() {
+        state.activity.withdraw_planned(name);
     }
 }
 

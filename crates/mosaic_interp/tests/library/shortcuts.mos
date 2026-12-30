@@ -1,0 +1,600 @@
+//! `command` and `commands` of views: who hears the keys, in which order, and what a press does with the focus.
+
+component Editor {
+  state text = ""
+  state log: List<string> = []
+  state is_saved = false
+  state is_asking = false
+  computed save = Command(
+    "Save",
+    keys: Shortcut("s"),
+    more_keys: [Shortcut.key(.f5)],
+    disabled: is_saved,
+    run: () => log.push("save $text"),
+  )
+  computed find = Command("Find", keys: Shortcut.types("/"), run: () => log.push("find"))
+  computed close = Command("Close", keys: Shortcut.key(.escape), run: () => log.push("close"))
+  Column(commands: [find, close]) {
+    TextInput(text, label: "Text", on change(new) => text = new)
+    Button(command: save)
+    IconButton(
+      command: Command("Star", icon: .star, keys: Shortcut("d"), run: () => log.push("star")),
+      on click => log.push("and click"),
+    )
+    Button(command: save, disabled: is_asking) { "Save it" }
+    // The button comes before it.
+    Box(commands: [Command("Never", keys: Shortcut.key(.f5), run: () => log.push("never"))])
+    Button(on click => is_saved = !is_saved) { "Switch" }
+    Button(on click => is_asking = true) { "Ask" }
+    if is_asking {
+      Dialog(title: "Sure?", on close => is_asking = false) {
+        Button(command: Command("Yes", keys: Shortcut("s"), run: () => log.push("yes")))
+      }
+    }
+    Text(log.join(", "), id: "log")
+  }
+}
+
+test "a click and the keys do the same" {
+  let view = render Editor()
+  let log = view.by_id("log")
+  view.find(.button, "Save").click()
+  view.shortcut("s")
+  view.press(.f5)
+  expect log.text == "save , save , save "
+}
+
+test "a handler for the click comes after the command, and keys only do the command" {
+  let view = render Editor()
+  let log = view.by_id("log")
+  view.find(.button, "Star").click()
+  expect log.text == "star, and click"
+  view.shortcut("d")
+  expect log.text == "star, and click, star"
+}
+
+test "a letter that is typed is no command, and a shortcut in a field is one" {
+  let view = render Editor()
+  let log = view.by_id("log")
+  let field = view.find(.text_field, "Text")
+  field.focus()
+  view.press_text("a")
+  view.press_text("/")
+  expect field.value == "a/"
+  expect log.text == ""
+  view.shortcut("s")
+  expect log.text == "save a/"
+  view.find(.button, "Switch").focus()
+  view.press_text("/")
+  expect log.text == "save a/, find"
+}
+
+test "a press leaves the focus in the field" {
+  let view = render Editor()
+  let field = view.find(.text_field, "Text")
+  field.focus()
+  view.find(.button, "Save").click()
+  expect field.focused
+  view.type("x")
+  view.find(.button, "Save").click()
+  expect view.by_id("log").text == "save , save x"
+  // Without a field, it gets the focus as any other.
+  view.find(.button, "Star").focus()
+  view.find(.button, "Save").click()
+  expect view.find(.button, "Save").focused
+}
+
+test "a command that can't be done keeps its keys" {
+  let view = render Editor()
+  let log = view.by_id("log")
+  view.find(.button, "Switch").click()
+  expect view.find(.button, "Save").disabled
+  view.shortcut("s")
+  view.press(.f5)
+  expect log.text == ""
+}
+
+test "Escape closes what is in front, and then it is a key like others" {
+  let view = render Editor()
+  let log = view.by_id("log")
+  view.find(.button, "Ask").click()
+  view.press(.escape)
+  expect !view.has(.dialog)
+  expect log.text == ""
+  view.press(.escape)
+  expect log.text == "close"
+}
+
+test "only those in front of what is behind are heard" {
+  let view = render Editor()
+  let log = view.by_id("log")
+  view.find(.button, "Ask").click()
+  view.shortcut("s")
+  view.shortcut("d")
+  view.press(.f5)
+  expect log.text == "yes"
+}
+
+struct Mail {
+  id: int
+  subject: string
+}
+
+/// As in a program for mail: the command of a row is for the row with the focus.
+component Inbox {
+  state mails = [Mail(1, "One"), Mail(2, "Two"), Mail(3, "Three")]
+  state log: List<string> = []
+  Column {
+    Column(focus_group: .vertical) {
+      for mail in mails key mail.id {
+        Row(label: mail.subject, on click => log.push("open ${mail.subject}")) {
+          Text(mail.subject, fill: true)
+          IconButton(command: Command(
+            "Archive",
+            icon: .archive,
+            keys: Shortcut.types("e"),
+            run: () => archive(mail),
+          ))
+        }
+      }
+    }
+    Button(on click => log.push("other")) { "Beside" }
+    Text(log.join(", "), id: "log")
+  }
+
+  func archive(mail: Mail) {
+    log.push("archive ${mail.subject}")
+    mails = mails.filter(m => m.id != mail.id)
+  }
+}
+
+test "a command in a row is for the row with the focus" {
+  let view = render Inbox()
+  let log = view.by_id("log")
+  // Nothing has the focus.
+  view.press_text("e")
+  expect log.text == ""
+  view.find(.button, "Beside").focus()
+  view.press_text("e")
+  expect log.text == ""
+  view.find(.button, "Two").focus()
+  view.press_text("e")
+  expect log.text == "archive Two"
+  // The row is gone, and the focus with it.
+  view.press_text("e")
+  expect log.text == "archive Two"
+  view.find(.button, "Three").focus()
+  view.press_text("e")
+  expect log.text == "archive Two, archive Three"
+}
+
+component Places {
+  state log = ""
+  state is_there = true
+  state one: Command? = none
+  Column(commands: [named("outer")]) {
+    Column(commands: [named("left")]) {
+      Box(label: "left", role: .group, focusable: true, size: 20px)
+    }
+    Column(commands: [named("right"), named("second")]) {
+      Box(label: "right", role: .group, focusable: true, size: 20px)
+      if is_there {
+        Column(commands: [named("inner")]) { "inner" }
+      }
+    }
+    Button(on click => is_there = !is_there) { "Switch" }
+    Button(on click => one = if one == none { named("one") } else { none }) { "Give" }
+    Box(command: one, on click => log += "click ", label: "taker", size: 20px)
+    Box(command: one, label: "idle", size: 20px)
+    Text(log, id: "log")
+  }
+
+  func named(name: string) -> Command = Command(name, keys: Shortcut("k"), run: () => log += "$name ")
+}
+
+test "the nearest to the focus counts, then the first in the tree, then the first in the list" {
+  let view = render Places()
+  let log = view.by_id("log")
+  view.find(.group, "left").focus()
+  view.shortcut("k")
+  expect log.text == "left "
+  view.find(.group, "right").focus()
+  view.shortcut("k")
+  expect log.text == "left right "
+  // One step further out, the first one has all of them inside, and itself comes first.
+  view.find(.button, "Switch").focus()
+  view.shortcut("k")
+  expect log.text == "left right outer "
+}
+
+test "a view can have a command at times" {
+  let view = render Places()
+  let log = view.by_id("log")
+  expect view.find(.button, "idle").disabled
+  expect !view.find(.button, "taker").disabled
+  view.find(.button, "taker").click()
+  expect log.text == "click "
+  view.find(.button, "Give").click()
+  expect !view.find(.button, "idle").disabled
+  view.find(.button, "taker").click()
+  expect log.text == "click one click "
+  view.find(.button, "idle").click()
+  expect log.text == "click one click one "
+  view.find(.button, "Give").click()
+  expect view.find(.button, "idle").disabled
+}
+
+component Panel {
+  state is_open = false
+  state count = 0
+  computed add = Command("Add", icon: .plus, keys: Shortcut("j"), disabled: count > 2, run: () => count += 1)
+  Column(commands: [add]) {
+    Button(on click => is_open = true) {
+      "Edit"
+      if is_open {
+        Menu(on close => is_open = false) {
+          MenuItem(command: add)
+          MenuItem("Other", on click => count += 10)
+        }
+      }
+    }
+    Text("$count", id: "count")
+  }
+}
+
+test "an entry of a menu shows its command, does it and closes" {
+  let view = render Panel()
+  view.shortcut("j")
+  expect view.by_id("count").text == "1"
+  view.find(.button, "Edit").click()
+  view.find(.menu_item, "Add").click()
+  expect !view.has(.menu)
+  expect view.by_id("count").text == "2"
+  view.find(.button, "Edit").click()
+  view.shortcut("j")
+  expect view.by_id("count").text == "3"
+  expect view.find(.menu_item, "Add").disabled
+}
+
+component Locks {
+  state is_locked = false
+  state is_saved = false
+  state log = ""
+  computed save = Command("Save", keys: Shortcut("s"), disabled: is_saved, run: () => log += "save ")
+  let behind = Command("Behind", keys: Shortcut("s"), run: () => log += "behind ")
+  Column {
+    Row(command: save, id: "row", when is_locked { set disabled = true }) { "Row" }
+    Button(command: save, id: "button", when is_locked { set disabled = true })
+    Button(command: save, id: "said", commands: [other("i")], disabled: is_locked) { "Said" }
+    Row(command: save, commands: [other("j")], when is_locked { set disabled = true }) { "Two" }
+    Row(commands: [other("k")], when is_locked { set disabled = true }) { "List" }
+    Box(commands: [behind])
+    Button(on click => is_locked = !is_locked) { "Lock" }
+    Button(on click => is_saved = !is_saved) { "Done" }
+    Text(log, id: "log")
+  }
+
+  func other(letter: string) -> Command =
+    Command("Other", keys: Shortcut(letter), run: () => log += "$letter ")
+}
+
+test "what a style turns off hears no keys, as what `disabled` turns off" {
+  let view = render Locks()
+  let log = view.by_id("log")
+  for letter in ["s", "i", "j", "k"] { view.shortcut(letter) }
+  expect log.text == "save i j k "
+  view.find(.button, "Lock").click()
+  for id in ["row", "button", "said"] { expect view.by_id(id).disabled }
+  // None of them is asked, so the next one is.
+  for letter in ["s", "i", "j", "k"] { view.shortcut(letter) }
+  expect log.text == "save i j k behind "
+  view.find(.button, "Lock").click()
+  view.shortcut("s")
+  expect log.text == "save i j k behind save "
+}
+
+test "a command that can't be done keeps its keys, and the others of its view aren't heard" {
+  let view = render Locks()
+  let log = view.by_id("log")
+  view.find(.button, "Done").click()
+  expect view.by_id("row").disabled && view.by_id("button").disabled
+  for letter in ["s", "i", "j"] { view.shortcut(letter) }
+  expect log.text == ""
+  view.shortcut("k")
+  expect log.text == "k "
+}
+
+component Writing {
+  state text = ""
+  state page = ""
+  state chosen: string? = "apple"
+  state found: string? = none
+  state log = ""
+  state is_open = false
+  let new = Command("New", keys: Shortcut.types("n"), run: () => log += "new ")
+  computed ask = Command("Ask", keys: Shortcut("d"), run: () => is_open = true)
+  Column(commands: [new, ask]) {
+    TextInput(text, label: "Plain", on change(t) => text = t)
+    TextInput(page, label: "Page", multiline: true, on change(t) => page = t)
+    Select(
+      label: "Fruit",
+      options: ["apple", "melon", "nut"],
+      name: f => f,
+      value: chosen,
+      on change(f) => chosen = f,
+    )
+    Combobox(
+      label: "Found",
+      options: ["apple", "melon", "nut"],
+      name: f => f,
+      value: found,
+      on change(f) => found = f,
+    )
+    if is_open {
+      Dialog(title: "Really?", on close => is_open = false) {
+        Button(command: Command("Yes", keys: Shortcut.types("n"), run: () => log += "yes "))
+        TextInput(text, label: "Why", on change(t) => text = t)
+      }
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "no letter that is typed into a field is a command" {
+  let view = render Writing()
+  let log = view.by_id("log")
+  for label in ["Plain", "Page", "Found"] {
+    view.find(.text_field, label).focus()
+    view.press_text("n")
+    expect view.find(.text_field, label).value == "n"
+  }
+  expect log.text == ""
+}
+
+test "letters find an option of a Select, and shortcuts go through" {
+  let view = render Writing()
+  let log = view.by_id("log")
+  view.find(.combo_box, "Fruit").focus()
+  view.press_text("n")
+  // The list is open at what begins with it, and searches on.
+  view.press_text("n")
+  expect log.text == ""
+  view.press(.enter)
+  expect view.find(.combo_box, "Fruit").text.contains("nut")
+  view.shortcut("d")
+  expect view.has(.dialog)
+}
+
+test "the keys of a dialog that a command has opened belong to the dialog" {
+  let view = render Writing()
+  let log = view.by_id("log")
+  view.press_text("n")
+  view.shortcut("d")
+  expect view.has(.dialog)
+  view.find(.button, "Yes").focus()
+  view.press_text("n")
+  expect log.text == "new yes "
+  view.find(.text_field, "Why").focus()
+  view.press_text("n")
+  expect log.text == "new yes "
+  view.press(.escape)
+  expect !view.has(.dialog)
+  view.find(.combo_box, "Fruit").focus()
+  view.shortcut("d")
+  expect view.has(.dialog)
+}
+
+/// Fields that take over what was typed when they lose the focus.
+component Storing {
+  state at: Time? = Time(9, 0)
+  state fruit: string? = none
+  state tags: List<string> = []
+  state name = ""
+  state draft = ""
+  state log: List<string> = []
+  state is_asking = false
+  computed save = Command(
+    "Save",
+    keys: Shortcut("s"),
+    run: () => log.push("${at?.hour ?? 0}:${at?.minute ?? 0} ${fruit ?? "-"} ${tags.join("+")}"),
+  )
+  computed send = Command(
+    "Send",
+    keys: Shortcut("j"),
+    disabled: name == "",
+    run: () => log.push("send $name"),
+  )
+  computed ask = Command("Ask", keys: Shortcut("d"), run: () => is_asking = true)
+  Column(commands: [ask]) {
+    TimeField(label: "Time", value: at, on change(new) => at = new)
+    Combobox(
+      label: "Fruit",
+      options: ["apple", "melon"],
+      name: f => f,
+      value: fruit,
+      on change(new) => fruit = new,
+    )
+    ChipField(
+      label: "Tags",
+      value: tags,
+      options: ["new", "old"],
+      name: t => t,
+      on change(new) => tags = new,
+    )
+    TextInput(
+      draft,
+      label: "Name",
+      on change(new) => draft = new,
+      on blur => name = draft,
+      on focus => log.push("focus"),
+    )
+    Button(command: save)
+    Button(command: send)
+    if is_asking {
+      Dialog(title: "Sure?", on close => is_asking = false) {
+        Button("Yes", on click => is_asking = false)
+      }
+    }
+    Text(log.join(", "), id: "log")
+  }
+}
+
+test "a field stores what was typed before a command runs, by its keys" {
+  let view = render Storing()
+  let time = view.find(.text_field, "Time")
+  time.focus()
+  time.type("10:30")
+  view.shortcut("s")
+  expect view.by_id("log").text == "10:30 - "
+  expect time.focused
+  view.find(.text_field, "Fruit").focus()
+  view.type("melon")
+  view.shortcut("s")
+  expect view.by_id("log").text == "10:30 - , 10:30 melon "
+  expect view.find(.text_field, "Fruit").focused
+}
+
+test "a field stores what was typed before a command runs, by a press" {
+  let view = render Storing()
+  let time = view.find(.text_field, "Time")
+  time.focus()
+  time.type("10:30")
+  view.find(.button, "Save").click()
+  expect view.by_id("log").text == "10:30 - "
+  expect time.focused
+  view.find(.text_field, "Fruit").focus()
+  view.type("melon")
+  view.find(.button, "Save").click()
+  expect view.by_id("log").text == "10:30 - , 10:30 melon "
+  expect view.find(.text_field, "Fruit").focused
+}
+
+test "a list that was closed stays closed when a command runs" {
+  let clock = TestClock()
+  let view = render Storing() with { clock }
+  let field = view.find(.text_field, "Tags")
+  field.focus()
+  view.type("new")
+  expect view.has(.list_box)
+  view.press(.escape)
+  expect !view.has(.list_box)
+  view.shortcut("s")
+  expect view.by_id("log").text == "9:0 - new"
+  expect field.focused
+  expect !view.has(.list_box)
+  // The same for a press.
+  view.find(.button, "Save").click()
+  expect !view.has(.list_box)
+  // The next time, it opens as before, also straight from another field.
+  view.find(.text_field, "Time").focus()
+  clock.advance(0s)
+  field.focus()
+  expect view.has(.list_box)
+}
+
+test "what a field stores can make a command possible" {
+  for by_key in [true, false] {
+    let view = render Storing()
+    let field = view.find(.text_field, "Name")
+    field.focus()
+    view.type("Ana")
+    expect view.find(.button, "Send").disabled
+    if by_key { view.shortcut("j") } else { view.find(.button, "Send").click() }
+    // It hears that the focus is there again.
+    expect view.by_id("log").text == "focus, focus, send Ana"
+    expect field.focused
+  }
+}
+
+test "typing goes on in the field after a dialog that its command has opened" {
+  let view = render Storing()
+  let field = view.find(.text_field, "Name")
+  field.focus()
+  view.type("An")
+  view.shortcut("d")
+  expect view.has(.dialog)
+  expect !field.focused
+  view.find(.button, "Yes").click()
+  expect !view.has(.dialog)
+  expect field.focused
+  view.type("a")
+  expect field.value == "Ana"
+}
+
+/// Names are changed in place, and the field is only there for so long.
+component Renaming {
+  state name = "Old"
+  state draft = ""
+  state is_editing = false
+  state log: List<string> = []
+  computed save = Command("Save", keys: Shortcut("s"), run: () => log.push("save $name"))
+  /// It is only there while the name is changed.
+  computed undo = Command("Undo", keys: Shortcut("u"), run: () => log.push("undo"))
+  Column(commands: if is_editing { [save, undo] } else { [save] }) {
+    // As high as before when the field is gone.
+    Row(height: 60px) {
+      if is_editing {
+        TextInput(
+          draft,
+          label: "Name",
+          on change(new) => draft = new,
+          on blur {
+            name = draft
+            is_editing = false
+          },
+        )
+      } else {
+        Text(name)
+      }
+    }
+    Button(command: save)
+    Button("Rename", on click => is_editing = true)
+    Text(log.join(", "), id: "log")
+  }
+}
+
+test "a field that goes away when it stores" {
+  for by_key in [true, false] {
+    let view = render Renaming()
+    view.find(.button, "Rename").click()
+    view.find(.text_field, "Name").focus()
+    view.type("New")
+    if by_key { view.shortcut("s") } else { view.find(.button, "Save").click() }
+    expect !view.has(.text_field)
+    // Once, with the new name.
+    expect view.by_id("log").text == "save New"
+  }
+}
+
+test "a key that no command has any more does nothing" {
+  let view = render Renaming()
+  view.find(.button, "Rename").click()
+  view.find(.text_field, "Name").focus()
+  view.type("New")
+  view.shortcut("u")
+  expect !view.has(.text_field)
+  expect view.by_id("log").text == ""
+  expect view.text.contains("New")
+}
+
+component Maybe {
+  property command: Command? = none
+  state log = ""
+  Column {
+    Button("Bare", command: command)
+    Button("With", command: command, on click => log += "with")
+    Button("Link", command: command, href: "https://example.com")
+    IconButton(command: command, icon: .plus, label: "Icon")
+    Text(log, id: "log")
+  }
+}
+
+test "a button that has neither a command nor a handler is disabled" {
+  let view = render Maybe()
+  for name in ["Bare", "Icon"] { expect view.find(.button, name).disabled }
+  expect !view.find(.link, "Link").disabled
+  view.find(.button, "With").click()
+  expect view.by_id("log").text == "with"
+  let other = render Maybe(command: Command("Do", run: () => {}))
+  for name in ["Bare", "With", "Icon"] { expect !other.find(.button, name).disabled }
+}

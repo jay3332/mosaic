@@ -208,6 +208,7 @@ const TOTAL: &[&str] = &[
     "names",
     "number_text",
     "oklch",
+    "page_is_on_apple",
     "percent_text",
     "read_number",
     "router.view",

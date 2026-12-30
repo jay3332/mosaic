@@ -159,7 +159,7 @@ fn shows(program: &Program, ty: TyId) -> bool {
         }
         seen.push(ty);
         match program.types.get(ty) {
-            Ty::View => true,
+            Ty::View | Ty::ScenePart => true,
             Ty::Optional(of) | Ty::List(of) | Ty::Map(_, of) => any(program, *of, seen),
             Ty::Func { ret, .. } => any(program, *ret, seen),
             Ty::Tuple(parts) => parts.iter().any(|of| any(program, *of, seen)),

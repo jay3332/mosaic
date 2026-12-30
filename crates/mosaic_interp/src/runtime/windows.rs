@@ -72,6 +72,8 @@ pub(super) struct Sight {
     has_keyboard: bool,
     /// A field in it has the focus.
     pub is_typing: bool,
+    /// It fills the screen: `window.full_screen`.
+    pub is_full: bool,
 }
 
 impl Sight {
@@ -79,6 +81,7 @@ impl Sight {
         is_shown: true,
         has_keyboard: true,
         is_typing: false,
+        is_full: false,
     };
 
     /// `window.visible`
@@ -454,8 +457,23 @@ impl Runtime {
         });
     }
 
+    /// A window fills the screen now, or it doesn't any more.
+    pub(super) fn window_full(&mut self, window: u32, is_full: bool) {
+        self.change_sight(
+            "a window that fills the screen or ends that",
+            |at, sight| {
+                if at == window {
+                    sight.is_full = is_full;
+                }
+            },
+        );
+    }
+
     fn change_sight(&mut self, cause: &str, change: impl Fn(u32, &mut Sight)) {
-        let known = |sight: Sight| (sight.is_visible(), sight.is_active(), sight.is_typing);
+        let known = |sight: Sight| {
+            let looks = (sight.is_visible(), sight.is_active());
+            (looks, sight.is_typing, sight.is_full)
+        };
         let mut changed = Vec::new();
         for (at, window) in (0..).zip(&mut self.windows) {
             let before = window.around.sight;
@@ -476,7 +494,7 @@ impl Runtime {
         });
     }
 
-    /// Lets the services follow whether any window can be seen, whether any has the keyboard, and whether that one has the focus in a field. In a turn, after something about a window has
+    /// Lets the services follow whether any window can be seen, whether any has the keyboard, whether that one has the focus in a field, and whether any fills the screen. In a turn, after something about a window has
     /// changed. While no window is open, it stays as it was.
     fn look_everywhere(&mut self) {
         let mut open = self.windows.iter().filter(|window| !window.is_closed);
@@ -493,12 +511,14 @@ impl Runtime {
                     (false, true) => b.is_typing,
                     _ => a.is_typing || b.is_typing,
                 },
+                is_full: a.is_full || b.is_full,
             }
         };
         let nothing = Sight {
             is_shown: false,
             has_keyboard: false,
             is_typing: false,
+            is_full: false,
         };
         let anywhere = open.fold(either(nothing, first), either);
         if std::mem::replace(&mut self.nowhere.sight, anywhere) != anywhere {
@@ -778,6 +798,13 @@ impl Runtime {
         let Some(task) = self.operations.remove(&id.0) else {
             return;
         };
+        if let Some(at) = self.filling.iter().position(|(other, ..)| *other == id) {
+            // The cell is new before the program goes on, whatever the platform tells first.
+            let (_, window, on) = self.filling.remove(at);
+            if answer == Answer::Agreed(true) {
+                self.window_full(window, on);
+            }
+        }
         if task.is_outside.get() {
             if let Err(trap) = self.answer(&task, answer) {
                 self.stop(trap);

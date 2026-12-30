@@ -270,7 +270,7 @@ component MenuPanel {
             leave()
             return true
           }
-          if k.is(.character) {
+          if k.is(.character) && k.types(k.text) {
             seek(k.text.lower())
             return true
           }
@@ -298,10 +298,14 @@ component MenuPanel {
 /// A command in a `Menu`.
 export component MenuItem {
   /// What it does, beginning with a verb.
-  property text: Words
+  property text: Words = command?.title ?? ""
+  /// What it does. It has the title, the icon and the shortcut of the command if it says no others, and is `disabled` while the command is.
+  /// Then nobody has to handle `click`. The keys of the command are heard while the menu is open, and at any time with `commands` on a view
+  /// that is always there.
+  property command: Command? = none
   /// Before the words.
   property icon: IconData? = none
-  /// Its shortcut, such as `Shortcut("c")`. Handling the shortcut is up to the app.
+  /// Its shortcut, such as `Shortcut("c")`, which is only shown. A `command` hears its keys, too.
   property keys: Shortcut? = none
   /// A few more words at the end, such as how many there are. They stand in front of the shortcut.
   property detail: Words = ""
@@ -314,7 +318,9 @@ export component MenuItem {
   /// It was chosen. The menu gets `close` before.
   event click()
   consume menu, focus, system
+  computed mark = icon ?? command?.icon
   Row(
+    command: command,
     id: "entry",
     role: .menu_item,
     label: text,
@@ -337,8 +343,8 @@ export component MenuItem {
     when disabled { set opacity = 50%; set cursor = .not_allowed },
     on appear => menu.enter(MenuEntry(
       text: () => text,
-      is_disabled: () => disabled,
-      has_icon: icon != none,
+      is_disabled: () => disabled || (command?.disabled ?? false),
+      has_icon: mark != none,
       has_check: checked != none,
       mark: () => focus.to("entry"),
     )),
@@ -347,7 +353,7 @@ export component MenuItem {
     on blur => menu.marked(""),
     // The keyboard follows the pointer, so that only one entry is marked and the arrow keys go on from there.
     on pointer_move(p) {
-      if !disabled && !(p.kind is .touch) {
+      if !disabled && !(command?.disabled ?? false) && !(p.kind is .touch) {
         menu.pointed()
         focus.to("entry")
       }
@@ -357,8 +363,8 @@ export component MenuItem {
       click()
     },
   ) {
-    if let mark = icon {
-      Icon(mark, size: control.icon, color: if danger { color.text_danger } else { color.text_muted })
+    if let shown = mark {
+      Icon(shown, size: control.icon, color: if danger { color.text_danger } else { color.text_muted })
     } else if menu.has_icons {
       Box(size: control.icon)
     }
@@ -367,7 +373,7 @@ export component MenuItem {
     if detail != "" {
       Text(detail, overflow: .ellipsis, pad_start: space.sm, font: font.caption, color: color.text_muted)
     }
-    if let shown = keys {
+    if let shown = keys ?? command?.keys {
       Text(
         shown.label(),
         // As many as an entry is high.
@@ -663,7 +669,7 @@ export component MenuButton {
         label: label,
         size: high,
         // One that is alone is a little larger than one beside words.
-        icon_size: min(if height < control.height { icon_size } else { icon_size + 2px }, high),
+        icon_size: min(if height < control.height { icon_size } else { icon_size + control.icon / 8 }, high),
         expanded: open,
         when open { set background = color.hover; set color = color.text },
         on click => open = !open,

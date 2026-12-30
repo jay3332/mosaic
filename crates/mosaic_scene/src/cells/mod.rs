@@ -614,6 +614,7 @@ impl<'a> CellWalk<'a> {
             self.clip = self.clip.intersect(&inside);
         }
         self.settle(&text.block, node);
+        self.behind_spans(node, text, at);
         if text.selected.0 < text.selected.1 {
             let range = text.selected.0 as usize..text.selected.1 as usize;
             self.select(&text.block, range, at, edit::selected_color(node));
@@ -626,6 +627,34 @@ impl<'a> CellWalk<'a> {
             None => own,
         });
         self.clip = before;
+    }
+
+    /// Fills what is behind the letters of the spans of a text, for each line by itself.
+    fn behind_spans(&mut self, node: &'a Node, text: &TextNode, at: Place) {
+        let nodes = self.geometry.nodes;
+        let spans = node.children.for_layout().iter().map(|&ix| &nodes[ix]);
+        let spans: Vec<&Node> = spans.filter(|n| n.kind == NodeKind::Span).collect();
+        if spans.iter().all(|n| n.look.background.is_clear()) {
+            return;
+        }
+        let paragraph = text.block.paragraph.borrow();
+        for (n, line) in paragraph.lines().iter().enumerate() {
+            for (span, x, width, _) in paragraph.stretches(n) {
+                let Some(span) = spans.get(span).filter(|_| width > 0.0) else {
+                    continue;
+                };
+                let area = at.edges(x, line.top(), x + width, line.top() + line.height());
+                if overlap(&area, &self.clip) {
+                    let edges = self.cells(area);
+                    let area = CellsBox {
+                        edges,
+                        exact: [edges.left, edges.top, edges.right, edges.bottom].map(|v| v as f32),
+                        ..self.plain(area)
+                    };
+                    self.fill(&area, &span.look.background);
+                }
+            }
+        }
     }
 
     /// Where a text leads.

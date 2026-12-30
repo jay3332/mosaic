@@ -4,9 +4,13 @@ import { stopped } from '../src/stop.js';
 import { start } from '../src/task.js';
 import { child, now } from '../src/tree.js';
 import { provide, serve, service } from '../src/env.js';
+import * as f from '../src/files.js';
 import * as i from '../src/outside.js';
 import * as t from '../src/test.js';
 import { same, stops, test } from './check.js';
+
+// What a turn asks the browser for, which paints nothing here.
+globalThis.document = { documentElement: {} }, globalThis.ResizeObserver = class { observe() {} };
 
 const refuses = f => { let e; try { f() } catch (thrown) { e = thrown } same(e === x.refused, true, String(f)) };
 const later = async f => { const o = { _tasks: [] }; let value; const run = start(o, function* () { value = yield* f() }()); await new Promise(r => setTimeout(r, 5)); return [run, value] };
@@ -64,6 +68,11 @@ test('async calls', async () => {
   same((await later(() => x.foreignLater('f', 'int', () => { throw Error('at once') }, x.takeNumber, true)))[1], { _tag: 1, _0: 'at once' });
 });
 
+/** Names in a folder. */
+const listed = function* (path) {
+  const result = yield* f.testEntries(path);
+  return result._tag ? result : result._0.map(file => file.$name);
+};
 test('texts of expect', () => {
   same(t.showText('a "b"\\ \n\u2028é\ud83d\udc69 '), '"a \\"b\\"\\\\ \\n\\u{2028}é👩 "');
   same([t.showAll('[', [], String, ']'), t.showAll('[', [1, 2], String, ']')], ['[]', '[1, 2]']);
@@ -77,13 +86,27 @@ test('tests', async () => {
     going = start(o, t.testSleep({}, 0, 5));
     start(o, function* () { log.push(yield* i.testRefuse(), 'other') }());
     // Everything that is ready goes on before the test does, which is outside of turns.
-    log.push(yield* i.testList('')), log.push(now._busy);
+    log.push(yield* listed('')), log.push(now._busy);
     log.push(yield* i.counted(x.foreignLater('f', 'int', async () => 5, x.takeNumber)));
   });
-  same([log, going._over], [['plain', false, 'other', { _tag: 0, _0: [] }, 0, 5], 2]);
+  same([log, going._over], [['plain', false, 'other', [], 0, 5], 2]);
   let failed;
   await t.runTest(function* () { yield* t.testSleep({}, 0, 5) }).catch(e => { failed = e.message }), stopped._by = undefined;
   same(failed, 'test.waits: the test waits for something that never happens');
+});
+test('files in tests', async () => {
+  const seen = [], text = result => result._tag ? result._0._tag : result._0 && String.fromCharCode(...result._0), put = value => { seen.push(value) };
+  await t.runTest(function* (o) {
+    yield* i.testAppend('a/log', Uint8Array.of(97, 10, 98)), yield* i.testAppend('a/log', Uint8Array.of(98, 10, 99));
+    for (const part of [[0n, 3n], [0n, 3n, true], [2n, 3n, true], [5n, 6n, true], [9n, 12n], [-4n, 1n], [3n, 1n]]) put(text(yield* f.testReadPart('a/log', part[0], part[1], !!part[2])));
+    const file = (yield* f.testEntry('./a/log'))._0;
+    put([file.$path, file.$name, file.$size, file.$is_folder]), put((yield* f.testEntry('a/..'))._0.$name);
+    start(o, function* () { yield* f.testDiffers('a/log', true, file.$size, file.$changed.$ms), put('changed') }());
+    for (const [change, from, to] of [[0, 'b/c', ''], [0, 'a/log', ''], [1, 'a', 'b/c'], [1, 'a', 'a/b'], [2, 'x', 'y'], [2, 'a', 'b/a'], [1, 'b', 'd'], [2, 'd', 'a/log/d']]) put((yield* f.testAlter(change, from, to))._0?._tag);
+    put(yield* listed('d')), put(yield* listed('d/a')), yield* f.testAlter(1, 'a/log', 'log'), yield* listed('');
+    put(yield* listed('a'));
+  });
+  same(seen, ['a\nb', 'a\n', 'bb\n', 'c', '', 'a', '', ['./a/log', 'log', 6n, false], '', undefined, 3, 3, 2, 0, undefined, undefined, 2, ['a', 'c'], ['log'], 'changed', []]);
 });
 test('what a test gives to itself', async () => {
   const seen = [], make = name => up => {
@@ -117,14 +140,14 @@ test('services in tests', async () => {
   const seen = [], folder = path => ({ _tag: 1, _0: { _tag: 2, _0: `"${path}" is a folder` } }), none = { _tag: 1, _0: { _tag: 0 } };
   await t.runTest(function* () {
     seen.push(yield* i.testRead('a'), yield* i.testWrite('/a/./b/../c.txt', 'é', true), yield* i.testWrite('a/c.txt', '', false), yield* i.testWrite('a/d', Uint8Array.of(255), true), yield* i.testWrite('a', new Uint8Array, true), yield* i.testWrite('a/d/e', new Uint8Array, true));
-    seen.push(yield* i.testRead('a/c.txt'), yield* i.testReadBytes('a/c.txt'), yield* i.testRead('a/d'), yield* i.testRead('a'), yield* i.testList('a'), yield* i.testList(''), yield* i.testList('a/d'), yield* i.testList('b'));
+    seen.push(yield* i.testRead('a/c.txt'), yield* i.testReadBytes('a/c.txt'), yield* i.testRead('a/d'), yield* i.testRead('a'), yield* listed('a'), yield* listed(''), yield* listed('a/d'), yield* listed('b'));
     seen.push(yield* i.testRemoveFile('a'), yield* i.testRemoveFile('a/d'), yield* i.testRemoveFile('a/d'), yield* i.testPaste());
     seen.push(yield* i.testCopy('text')), i.testSet('k', 'v'), i.testSet('l', 'v'), i.testRemove('l');
     seen.push(yield* i.testPaste(), i.testGet('k'), i.testGet('l'), yield* i.testChoose(), yield* i.testRefuse());
   });
   const done = { _tag: 0, _0: undefined }, failed = text => ({ _tag: 1, _0: { _tag: 2, _0: text } });
   same(seen, [none, done, { _tag: 1, _0: { _tag: 3 } }, done, folder('a'), failed('"a/d" is a file, not a folder'), { _tag: 0, _0: 'é' }, { _tag: 0, _0: Uint8Array.of(195, 169) }, failed('the file is not text'), folder('a'),
-    { _tag: 0, _0: ['c.txt', 'd'] }, { _tag: 0, _0: ['a'] }, failed('"a/d" is a file'), none, folder('a'), done, none, undefined, true, 'text', 'v', undefined, [], false]);
+    ['c.txt', 'd'], ['a'], failed('"a/d" is a file'), none, folder('a'), done, none, undefined, true, 'text', 'v', undefined, [], false]);
   // The next test finds nothing of that.
   await t.runTest(() => same([i.testGet('k'), i.isFolder('a')], [undefined, false]));
   stopsWith(() => i.testSend({ $method: 1, $url: 'https://a.example' }), 'test.outside: POST https://a.example needs the network');

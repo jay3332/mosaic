@@ -301,9 +301,22 @@ impl<'a, 'p> State<'a, 'p> {
         })
     }
 
-    /// A length that can be missing.
-    pub fn limit(&self, prop: PropId) -> Option<Length> {
+    /// A length that can be missing. For a limit see also [`State::limit`].
+    pub fn limit_in_px(&self, prop: PropId) -> Option<Length> {
         (self.test(prop)? == Test::Some).then(|| self.length(prop))
+    }
+
+    /// `min_width`, `max_width`, `min_height` or `max_height`, whatever it is. What isn't a length is in a property of its own.
+    pub fn limit(&self, prop: PropId) -> Option<Limit> {
+        if let Some(length) = self.limit_in_px(prop) {
+            return Some(Limit::Length(length));
+        }
+        match self.size(other_limit(prop)?) {
+            Size::Part(percent, part) => Some(Limit::Part(percent, part)),
+            Size::Hug => Some(Limit::Hug),
+            Size::Px(length) => Some(Limit::Length(length)),
+            Size::Auto | Size::Fill(_) => None,
+        }
     }
 
     pub fn size(&self, prop: PropId) -> Size {
@@ -398,6 +411,45 @@ impl<'a, 'p> State<'a, 'p> {
             None => true,
         }
     }
+}
+
+/// A limit of the size of a view.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Limit {
+    Length(Length),
+    /// As a percentage, and as a number.
+    Part(Length, Length),
+    /// As large as the content where there is room for it.
+    Hug,
+}
+
+impl Limit {
+    /// The value of a property of CSS that limits a size.
+    pub fn text(&self) -> String {
+        match self {
+            Self::Length(length) | Self::Part(length, _) => length.text(),
+            Self::Hug => "fit-content".into(),
+        }
+    }
+
+    /// The same for a function that calculates, which can't take the size of the content.
+    pub fn in_function(self) -> Option<Length> {
+        match self {
+            Self::Length(length) | Self::Part(length, _) => Some(length),
+            Self::Hug => None,
+        }
+    }
+}
+
+/// The property for a limit that isn't a length.
+pub(crate) const fn other_limit(prop: PropId) -> Option<PropId> {
+    Some(match prop {
+        PropId::MinWidth => PropId::MinWidthSize,
+        PropId::MaxWidth => PropId::MaxWidthSize,
+        PropId::MinHeight => PropId::MinHeightSize,
+        PropId::MaxHeight => PropId::MaxHeightSize,
+        _ => return None,
+    })
 }
 
 /// What is known about the columns of a grid.

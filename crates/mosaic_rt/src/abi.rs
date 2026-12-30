@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 36;
+pub const INTERFACE: u32 = 39;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -509,6 +509,22 @@ pub struct ScrollPosition {
     pub align: u8,
 }
 
+/// `mos_file`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct File {
+    /// Where it is, for the functions of `files`.
+    pub path: TextRef,
+    /// The last part of the path.
+    pub name: TextRef,
+    /// In bytes.
+    pub size: i64,
+    /// In ms since 1970.
+    pub changed: OptF64,
+    /// Whether it is a folder.
+    pub is_folder: bool,
+}
+
 /// `mos_pull`
 #[repr(C)]
 #[allow(missing_docs)]
@@ -517,15 +533,23 @@ pub struct Pull {
     pub let_go: bool,
 }
 
-/// `mos_drop_item`: a text, or a file with name and data.
+/// `mos_drop_item`
 #[repr(C)]
 pub struct DropItem {
     /// 0 is text, 1 a file.
     pub tag: u8,
-    /// The text, or the name of the file.
+    /// What it is.
+    pub value: DropValue,
+}
+
+/// The payload of a [`DropItem`].
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union DropValue {
+    /// Tag 0.
     pub text: TextRef,
-    /// What is in the file.
-    pub data: *mut List<u8>,
+    /// Tag 1.
+    pub file: File,
 }
 
 /// `mos_prop`
@@ -817,32 +841,36 @@ pub struct Request {
     /// Names and values.
     pub headers: Dict,
     /// What is sent.
-    pub body: TextRef,
+    pub body: *mut List<u8>,
     /// In ms.
     pub timeout: f64,
-    /// Whether an answer that leads elsewhere is followed.
+    /// Whether an answer that leads elsewhere is followed. The library only wants it in browsers.
     pub redirects: bool,
+    /// How many bytes of the answer are wanted, at most 2^31 - 1.
+    pub most: i32,
 }
 
 /// `mos_response`
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Response {
-    /// 200 to 299, or that of a redirect which wasn't followed.
+    /// Any, or 0 for a redirect that a page isn't told more about.
     pub status: i32,
     /// Names in lower case, and values.
     pub headers: Dict,
     /// What came back.
-    pub body: TextRef,
+    pub body: *mut List<u8>,
     /// The address that answered.
     pub url: TextRef,
+    /// How long it was under way, in ms. In a browser it is 0.
+    pub took: f64,
 }
 
 /// `mos_http_error`
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HttpError {
-    /// Offline, timeout, status, failed.
+    /// Offline, timeout, status, failed. Only the program itself makes a `status`.
     pub tag: u8,
     /// The payload.
     pub value: HttpErrorValue,
@@ -896,7 +924,7 @@ pub struct FileError {
     pub failed: TextRef,
 }
 
-/// `mos_file_text`, `mos_file_bytes`, `mos_file_names`: a result whose `ok` is one pointer.
+/// `mos_file_text`, `mos_file_bytes`, `mos_file_entries`: a result whose `ok` is one pointer.
 #[repr(C)]
 pub struct FileResult<T> {
     /// 0 is ok.
@@ -910,6 +938,24 @@ pub struct FileResult<T> {
 pub union FileValue<T> {
     /// Tag 0.
     pub ok: *mut T,
+    /// Tag 1.
+    pub error: FileError,
+}
+
+/// `mos_file_entry`
+#[repr(C)]
+pub struct FileEntry {
+    /// 0 is ok.
+    pub tag: u8,
+    /// The payload.
+    pub value: FileEntryValue,
+}
+
+/// The payload of a [`FileEntry`].
+#[repr(C)]
+pub union FileEntryValue {
+    /// Tag 0.
+    pub ok: File,
     /// Tag 1.
     pub error: FileError,
 }
@@ -1008,6 +1054,7 @@ pub struct Surroundings {
     pub visible: bool,
     pub active: bool,
     pub typing: bool,
+    pub full_screen: bool,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.

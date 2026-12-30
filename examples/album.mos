@@ -19,7 +19,7 @@ enum AlbumError {
 
 async func fetch_tracks(album: int64) -> Result<List<Track>, AlbumError> needs { http } {
   let response = await http.get("https://api.example.com/albums/$album/tracks")?
-  return .ok(json.decode<List<Track>>(response.body)?)
+  return .ok(json.decode<List<Track>>(response.text)?)
 }
 
 export component TrackList {
@@ -74,8 +74,7 @@ service FakeHttp for http {
   async func send(request: Request) -> Result<Response, HttpError> = if request.url.ends_with("/1/tracks") {
     .ok(Response(
       status: 200,
-      headers: [:],
-      body: "[{\"id\": 1, \"title\": \"Intro\", \"seconds\": 95}, {\"id\": 2, \"title\": \"Harbor\", \"seconds\": 214}]",
+      body: .text("[{\"id\": 1, \"title\": \"Intro\", \"seconds\": 95}, {\"id\": 2, \"title\": \"Harbor\", \"seconds\": 214}]"),
     ))
   } else {
     .error(.offline)

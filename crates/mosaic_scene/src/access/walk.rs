@@ -78,7 +78,7 @@ impl Known {
             }
             let part = match node.kind {
                 NodeKind::Text | NodeKind::Span => paragraph(scene, node),
-                NodeKind::Image | NodeKind::Icon => {
+                NodeKind::Image | NodeKind::Icon | NodeKind::SceneView => {
                     let meaning = &self.fact(scene, at).meaning;
                     meaning.as_ref().map_or(Str::default(), |m| m.label.clone())
                 }
@@ -299,6 +299,7 @@ fn item(scene: &Scene, ix: u32, m: &Meaning, around: &Around, bounds: Rect) -> A
         label: m.label.clone(),
         value: m.value.clone(),
         hint: m.hint.clone(),
+        keys: m.keys.clone(),
         placeholder: m.placeholder.clone(),
         id: m.id.clone(),
         level: m.level,

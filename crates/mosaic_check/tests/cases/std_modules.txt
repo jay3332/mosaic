@@ -98,7 +98,7 @@ component Note {
 ## the library as a module
 import std
 >> import.unknown_module 1:8 `std`: `std` is all of the standard library, and has no names of its own
->>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.sockets`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.scene3d`, `std.sockets`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
 
 ## a module that doesn't exist
 import std.math.{clamp}
@@ -111,7 +111,7 @@ func within(x: float) -> float = clamp(x, 0.0, 1.0)
 ## a module with another name
 import std.math
 >> import.unknown_module 1:8 `std.math`: the standard library has no module `math`
->>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.sockets`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.scene3d`, `std.sockets`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
 >>   fix (likely): import `std.num`: 1:8 `std.math` -> `std.num`
 
 ## a name of another module
@@ -159,13 +159,24 @@ component Note {
   consume http
   state text: string = ""
   Text(text)
-  mount { text = (await http.get("https://example.com/a")).value?.body ?? "" }
+  mount { text = (await http.get("https://example.com/a")).value?.text ?? "" }
 }
 
 func said(error: HttpError) -> string = error.message
 >> import.unknown_item 1:18 `http`: the module `std.http` has no item `http`
 >>   note: `http` is a service, found behind `consume` and `needs`
 >>   fix (certain): remove `http` from the import: 1:18 `http, ` -> ``
+
+## a service that has the name of something else
+import std.files.{files}
+
+component Save {
+  consume files
+  Text("Save", on click { await files.save_as("a.txt", "a".to_bytes()) })
+}
+>> import.unknown_item 1:19 `files`: the module `std.files` has no item `files`
+>>   note: `files` is a service, found behind `consume` and `needs`; another one is in `std.markdown`
+>>   fix (likely): remove `files` from the import: 1:1 `import std.files.{files}…` -> ``
 
 ## an item as a module
 import std.ui.Button

@@ -39,7 +39,7 @@ export func shown(entries: List<Entry>, place: Place) -> List<Entry> {
     let by_kind = (if a.is_folder { 0 } else { 1 }).compare(if b.is_folder { 0 } else { 1 })
     let by_choice = match place.sorting {
       case name => Order.equal
-      case size => (b.size ?? 0).compare(a.size ?? 0)
+      case size => (b.size ?? 0b).compare(a.size ?? 0b)
       case ending => a.ending.compare(b.ending)
     }
     return by_kind.then(by_choice).then(a.name.lower().compare(b.name.lower()))
@@ -156,7 +156,7 @@ component Line {
 }
 
 test "folders come first, and the way up before them" {
-  let entries = [Entry("b.txt", .file, size: 2), Entry("a.md", .file, size: 9), Entry("zoo", .folder)]
+  let entries = [Entry("b.txt", .file, size: 2b), Entry("a.md", .file, size: 9b), Entry("zoo", .folder)]
   let here = Place(folder: "/x")
   expect shown(entries, here).map(e => e.name) == ["..", "zoo", "a.md", "b.txt"]
   expect shown(entries, here.with(sorting: .ending)).map(e => e.name) == ["..", "zoo", "a.md", "b.txt"]

@@ -23,6 +23,8 @@ pub(in crate::code) enum Listener {
     Focus,
     Key,
     MouseDown,
+    /// Keys and presses of commands. It hears them after [`Self::Key`] and [`Self::MouseDown`].
+    Commands,
     Input,
     Outside,
     Layers,
@@ -58,6 +60,7 @@ impl Listener {
             Self::Focus => &[("focusin", "onFocusIn"), ("focusout", "onFocusOut")],
             Self::Key => &[("keydown", "onKeyDown")],
             Self::MouseDown => &[("mousedown", "onMouseDown")],
+            Self::Commands => &[("keydown", "onCommandKey"), ("mousedown", "onCommandPress")],
             Self::Input => &[("input", "onInput"), ("compositionend", "onComposed")],
             Self::Hints => &[
                 ("pointerover", "onHint"),
@@ -127,6 +130,8 @@ pub(super) const fn kind(event: EventId) -> Kind {
         E::Decrement => Kind::Property("_less", Nothing),
         E::Wheel => Kind::Call("onWheel"),
         E::Drop => Kind::Call("onDrop"),
+        E::Shortcut => Kind::Call("hearKeys"),
+        E::HasShortcut => Kind::Call("askKeys"),
         _ => Kind::Other,
     }
 }
@@ -167,6 +172,7 @@ impl<'p> Gen<'p> {
             E::Key | E::Submit | E::Increment | E::Decrement | E::Dismiss => &[L::Key],
             // The runtime remembers it when a handler of `key` has used it.
             E::KeyUp => &[L::Key, L::Release],
+            E::Shortcut | E::HasShortcut => &[L::Commands],
             _ => &[],
         };
         for listener in found {

@@ -1385,6 +1385,18 @@ fn answers() {
     check("answers.mos", include_str!("library/answers.mos"), ANSWERS);
 }
 
+#[test]
+fn bodies_of_requests() {
+    check("bodies.mos", include_str!("library/bodies.mos"), "");
+}
+
+/// The C and JavaScript of the same tests print the same: `blocks.rs` of `mosaic_c`, `views.rs` of `mosaic_js`.
+#[test]
+fn disk() {
+    let printed = include_str!("library/disk.txt");
+    check("disk.mos", include_str!("library/disk.mos"), printed);
+}
+
 const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, checkbox, checked\nSave, button\nclicks: 0\npainted";
 
 #[test]
@@ -1613,8 +1625,45 @@ fn scrolls_that_are_pulled() {
 }
 
 #[test]
+fn texts_that_are_only_said() {
+    check("said.mos", include_str!("library/said.mos"), "");
+}
+
+const FULL: &str = "full screen: true
+answer: true, full screen: true
+full screen: false
+answer: true, full screen: false
+full screen: true
+full screen: true
+answer: true, full screen: true
+full screen: true
+answer: true, full screen: true
+answer: false, full screen: false";
+
+#[test]
+fn windows_that_fill_the_screen() {
+    check("full.mos", include_str!("library/full.mos"), FULL);
+    check("full_each.mos", include_str!("library/full_each.mos"), "");
+}
+
+#[test]
+fn screens_that_stay_on() {
+    check("awake.mos", include_str!("library/awake.mos"), "");
+}
+
+#[test]
+fn messages_at_a_time() {
+    check("later.mos", include_str!("library/later.mos"), "");
+}
+
+#[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
+}
+
+#[test]
+fn keys_of_commands() {
+    check("shortcuts.mos", include_str!("library/shortcuts.mos"), "");
 }
 
 #[test]

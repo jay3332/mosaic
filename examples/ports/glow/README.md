@@ -54,8 +54,7 @@ Counted the same way on both sides: no blank lines and no comments. So the progr
 
 **The files.** What a program in Mosaic can ask about files today shapes the list more than anything else.
 
-- `files.list` gives names. It doesn't say what is a folder, how large something is, or when it was written. The search finds folders by listing every name that isn't a document. What can't be listed is no folder.
-- So the second line of a document can't say "2 hours ago" as in the original. It shows the first heading, or the first words. Only a file that was saved in this program has a time there.
+- The second line of a document says "2 hours ago" as in the original. Where the system doesn't tell when a file was written, it shows the first heading, or the first words.
 - Folders are searched 20 levels deep, because a link to a folder further up would never end otherwise.
 - Only the `.gitignore` in the folder where the search begins is read, not those further down or up, nor `.git/info/exclude`.
 - In a browser, `files` is a storage of its own, and empty at first. There one opens a file with "Choose a file…", drops one onto the window, or opens an address.

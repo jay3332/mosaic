@@ -201,6 +201,30 @@ test "greets" {
 >> view.type 6:18 `five`: `render` shows a component, and `five` is none
 >> name.unknown 7:18 `Unknown`: there is no name `Unknown` here
 
+## an app after render
+app Shop {
+  route "/" => Text("Start")
+  window Main { Router() }
+}
+test "greets" { let a = render Shop() }
+>> view.type 5:32 `Shop`: `render` shows a component, and `Shop` is an app
+>>   note: `render Router()` shows what is in its window
+
+## an app with more in its window after render
+app Shop {
+  route "/" => Text("Start")
+  window Main {
+    Text("Shop")
+    Router()
+  }
+}
+test "greets" { let a = render Shop() }
+>> component.root 5:5 `Router()`: a component has one root view, and this is another one
+>>   4:5 `Text("Shop")`: the first one is here
+>>   fix (likely): put it all into a `Column`: 4:5 `Text("Shop")…` -> `Column {\n      Text("Shop")\n      Router()\n    }`
+>> view.type 8:32 `Shop`: `render` shows a component, and `Shop` is an app
+>>   note: make a component of what is in its `window`, and render that
+
 ## missing and wrong arguments
 component Hello { property name: string; "Hello $name" }
 test "greets" {

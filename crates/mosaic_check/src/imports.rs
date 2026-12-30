@@ -59,7 +59,7 @@ impl<'a> Checker<'a> {
             }
             None => {
                 // Of what others import, only what matters is there.
-                if self.is_looked_at(module) {
+                if self.is_looked_at(module) && !self.is_unreadable(module, &import.path) {
                     self.unknown_module(module, item, import, whole, tree);
                 }
                 None
@@ -152,6 +152,23 @@ impl<'a> Checker<'a> {
         let mut modules = self.modules.iter_enumerated();
         let (id, _) = modules.find(|(_, module)| module.is_std && module.path == file)?;
         Some(Inside::Module(id))
+    }
+
+    /// Whether an import is from a file that isn't text.
+    fn is_unreadable(&self, from: ModuleId, path: &[Ident]) -> bool {
+        let own = self.modules[from].package;
+        let parts: Vec<&str> = path.iter().map(|part| part.name.as_str()).collect();
+        let dependencies = &self.project.packages[own].dependencies;
+        let on = dependencies.iter().find(|(name, _)| name == parts[0]);
+        let inside = if parts.len() == 1 {
+            &parts[..]
+        } else {
+            &parts[1..]
+        };
+        self.project.unreadable().any(|(package, module)| {
+            package == own && module == parts.join(".")
+                || on.is_some_and(|(_, on)| package == *on && module == inside.join("."))
+        })
     }
 
     fn unknown_module(

@@ -4,8 +4,7 @@ use mosaic_abi::{NodeKind, PropId};
 
 use super::layout::{LIMITS, has_ratio};
 use super::length::Length;
-use super::slot::Test;
-use super::state::{Size, State};
+use super::state::{Limit, Size, State};
 
 /// Which elements a view consists of. The outermost one is the view itself, as what is around it sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -116,15 +115,22 @@ pub(crate) fn has_own_height(state: &State<'_, '_>) -> bool {
     !state.size(PropId::Height).is_own()
         || state.is_positive(PropId::Aspect)
         || state.is_positive(PropId::Fill)
-        || state.test(PropId::MinHeight) == Some(Test::Some)
-        || state.test(PropId::MaxHeight) == Some(Test::Some)
+        || state.limit(PropId::MinHeight).is_some()
+        || state.limit(PropId::MaxHeight).is_some()
+}
+
+/// Whether the limits of the width are lengths, as far as there are any.
+pub(crate) fn has_width_in_px(state: &State<'_, '_>) -> bool {
+    [PropId::MinWidth, PropId::MaxWidth]
+        .iter()
+        .all(|prop| matches!(state.limit(*prop), None | Some(Limit::Length(_))))
 }
 
 /// Whether the height of an icon is a length whatever is around it. A browser finds others only for an element with an icon in it.
 pub(crate) fn has_plain_height(state: &State<'_, '_>) -> bool {
     let height = state.size(PropId::Height);
     let width = state.size(PropId::Width);
-    let is_known = width.is_own() || matches!(width, Size::Px(_));
+    let is_known = (width.is_own() || matches!(width, Size::Px(_))) && has_width_in_px(state);
     !state.is_positive(PropId::Fill)
         && (matches!(height, Size::Px(_)) || height.is_own() && is_known)
 }

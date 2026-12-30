@@ -195,10 +195,11 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             let mut count = 0;
             let to = reply.body.as_mut_ptr().add(before).cast();
             check(WinHttpReadData(request.0, to, MOST as u32, &raw mut count))?;
-            if count == 0 {
+            reply.body.set_len(before + count as usize);
+            if count == 0 || reply.body.len() >= call.most {
+                reply.body.truncate(call.most);
                 return Ok(reply);
             }
-            reply.body.set_len(before + count as usize);
         }
     }
 }
