@@ -202,7 +202,7 @@ component Answer {
 
   Column(gap: space.sm) {
     Text(words)
-    if problem != "" { Text(problem, color: color.danger) }
+    if problem != "" { Text(problem, color: color.text_danger) }
   }
 }
 
@@ -246,7 +246,7 @@ component News {
   }
 
   Column(gap: space.sm) {
-    if let trouble = trouble { Text(trouble.message, color: color.danger) }
+    if let trouble = trouble { Text(trouble.message, color: color.text_danger) }
     for line in news { Text(line) }
   }
 }
