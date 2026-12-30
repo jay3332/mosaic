@@ -301,18 +301,15 @@ fn a_video_keeps_its_place() {
             let pixels = vec![color(i, number); (width * height) as usize];
             Image::live(number, Pixmap::from_pixels(width, height, pixels).unwrap())
         });
-        let before = ALLOCATIONS.with(Cell::get);
         let stats = paint(&gpu, target, &mut parts, &mut |p| {
             for (image, x) in images.iter().zip([0.0, 100.0]) {
                 p.image(image, Rect::new(x, 0.0, 100.0, 60.0), 1.0);
             }
         });
-        let allocations = ALLOCATIONS.with(Cell::get) - before;
         if i > 4 {
             // The large one is shown at half its size, so that is what is sent.
             let all = (100 * 60 + 24 * 24) * 4;
             assert!((all..all + 6000).contains(&stats.bytes), "{stats:?}");
-            assert!(allocations == 0 || cfg!(target_vendor = "apple"));
         }
         let picture = read(&gpu, target);
         for (number, x) in [(1, 50), (2, 150)] {

@@ -88,7 +88,7 @@ An `image` in Mosaic is a value that views, styles and shaders have. A live one 
 **Everywhere else:**
 
 1. A thread for each video decodes one or two frames ahead, waits until the sound is there, and puts a frame into a place that has room for one. If nobody has taken the one before, that is replaced, so a slow window leaves pictures out and never gets behind.
-2. Systems give pictures as brightness and color (NV12 or I420). One function of ours makes the pixels of our painters from them, in the thread of the video, and scales down by halves if the picture is shown much smaller. So all systems have the same colors, and tests can compare them. It is safe Rust, written so that compilers use vectors.
+2. Systems give pictures as brightness and color (NV12 or I420). One function of ours makes the pixels of our painters from them, in the thread of the video. If a picture is shown much smaller, the painters halve it, as every other picture; doing that in the thread of the video too is a later step. So all systems have the same colors, and tests can compare them. It is safe Rust, written so that compilers use vectors.
 3. The thread wakes the window once. `Scene::set_image` marks the views that show this number for painting, and nothing else.
 4. The **processor painter** reads the pixels where they are. The **card painter** keeps one texture for each live picture and writes the new pixels into it, in place of making a texture for each frame.
 5. The memory of a frame goes back to the thread and is used again. So there are three frames for each video, and nothing is asked for while it plays.
@@ -146,4 +146,4 @@ The sound of a video stays with [`mosaic_media`](../../crates/mosaic_media/READM
 5. Windows.
 6. Android.
 7. Specification, guide, examples.
-8. Later: the portal for cameras, photos in the full size of the sensor, recording videos, choosing one of several cameras, playing while loading, frames without a copy.
+8. Later: the portal for cameras, photos in the full size of the sensor, recording videos, choosing one of several cameras, playing while loading, halving large pictures in the thread of the video, frames without a copy.
