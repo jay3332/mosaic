@@ -32,11 +32,14 @@ def main():
     if not Path(sysroot, "lib/rustlib", TARGET, "lib").is_dir():
         sys.exit(f"Rust can't build for web pages yet: rustup target add {TARGET}")
     env = dict(os.environ, CARGO_INCREMENTAL="0")
-    settings = {"lto": '"fat"', "codegen-units": "1", "panic": '"abort"', "opt-level": '"z"', "strip": "true"}
-    command = ["cargo", "rustc", "-p", "mosaic_stage", "--release", "--lib", "--crate-type", "cdylib", "--target", TARGET, "--no-default-features"]
-    command += ["--features", options.features]
+    # In a folder for each choice of features. In a common one, two builds at the same time could take the module of each other.
+    features = sorted(filter(None, options.features.split(",")))
+    profile = "-".join(["scenes", *features])
+    settings = {"inherits": '"release"', "lto": '"fat"', "codegen-units": "1", "panic": '"abort"', "opt-level": '"z"', "strip": "true"}
+    command = ["cargo", "rustc", "-p", "mosaic_stage", "--profile", profile, "--lib", "--crate-type", "cdylib", "--target", TARGET, "--no-default-features"]
+    command += ["--features", ",".join(features)]
     for name, value in settings.items():
-        command += ["--config", f"profile.release.{name}={value}"]
+        command += ["--config", f"profile.{profile}.{name}={value}"]
     flags = []
     if Path(sysroot, "lib/rustlib/src/rust/library/Cargo.lock").exists():
         env["RUSTC_BOOTSTRAP"] = "1"
@@ -50,7 +53,7 @@ def main():
     out = options.out.absolute()
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(command, cwd=ROOT, env=env, check=True)
-    made = Path(env.get("CARGO_TARGET_DIR", ROOT / "target")) / TARGET / "release/mosaic_stage.wasm"
+    made = Path(env.get("CARGO_TARGET_DIR", ROOT / "target")) / TARGET / profile / "mosaic_stage.wasm"
     shutil.copyfile(ROOT / made, out)
 
 
