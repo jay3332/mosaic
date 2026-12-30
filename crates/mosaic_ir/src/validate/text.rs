@@ -76,7 +76,16 @@ impl Validator<'_> {
             known.union_with(&text.written);
             // Where the call has the code of a computed value in it by now, it names what that is made from.
             let known = text::with_sources(program, id, &known);
-            self.ensure(now.cells.iter().all(|cell| known.contains(cell)), || {
+            // A computed value may have named something that the call writes, and doesn't by now. Then only what it is made from is recorded.
+            let is_known = |cell: usize| {
+                let sources = text::with_sources(program, id, &BitSet::from_iter([cell]));
+                sources.iter().all(|cell| {
+                    let kind = comp.cells.get(CellId::new(cell)).map(|cell| &cell.kind);
+                    known.contains(cell)
+                        || matches!(kind, Some(CellKind::Computed(_) | CellKind::Let(_)))
+                })
+            };
+            self.ensure(now.cells.iter().all(is_known), || {
                 let now = cell_names(program, Some(id), &now.cells);
                 let known = cell_names(program, Some(id), &known);
                 format!("the call of `{name}` names {now} but only {known} are recorded")
