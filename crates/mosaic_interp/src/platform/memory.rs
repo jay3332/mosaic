@@ -457,7 +457,7 @@ impl Platform for Memory {
 
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
         self.ready.pop_front().or_else(|| {
-            let (id, news) = self.silence.next()?;
+            let (id, news) = self.silence.next_news()?;
             Some((id, Answer::Tape(news)))
         })
     }

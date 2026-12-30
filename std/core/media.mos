@@ -589,6 +589,7 @@ export enum MicrophoneError {
   case refused
   /// Nothing here can record, such as a page without HTTPS.
   case unsupported
+  /// This computer or phone has no microphone.
   case not_found
   /// `cancel` was called, or somebody else began to record.
   case cancelled

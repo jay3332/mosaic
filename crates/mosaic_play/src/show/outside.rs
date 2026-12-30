@@ -148,7 +148,7 @@ impl Platform for Outside {
         match &mut self.stage {
             Some(stage) => stage.finished(),
             None => self.answers.pop_front().or_else(|| {
-                let (id, news) = self.silence.next()?;
+                let (id, news) = self.silence.next_news()?;
                 Some((id, Answer::Tape(news)))
             }),
         }

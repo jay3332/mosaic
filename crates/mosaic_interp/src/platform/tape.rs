@@ -261,7 +261,7 @@ impl Silence {
     }
 
     /// The next answer to something that waits.
-    pub fn next(&mut self) -> Option<(OperationId, TapeNews)> {
+    pub fn next_news(&mut self) -> Option<(OperationId, TapeNews)> {
         let mut lines: Vec<i32> = self.waiting.keys().copied().collect();
         lines.sort_unstable();
         lines.into_iter().find_map(|line| {
