@@ -1,0 +1,12 @@
+event 日: a
+event 2: b
+lost: No internet connection
+live: 204, /live, ""
+gone: 404, "�no"
+page: the server has answered with `text/plain` and not with `text/event-stream`
+seen: 3000000 of 3000000, true, 200, /seen, "POST, application/octet-stream, 3000000 bytes"
+seen: 7 of 7, true, 200, /seen, "PUT, application/x-www-form-urlencoded, 7 bytes"
+seen: 0 of 0, true, 200, /seen, "POST, nothing, 0 bytes"
+lead/307: 3000000 of 3000000, true, 200, /seen, "POST, application/octet-stream, 3000000 bytes"
+missing: 1 of 1, true, 404, "�no"
+end

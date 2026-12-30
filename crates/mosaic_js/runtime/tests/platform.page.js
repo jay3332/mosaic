@@ -294,6 +294,8 @@ test('http', async () => {
   same((await result(() => m.send(request('slow', { $timeout: 50 }))))._0._tag, 1);
   same((await result(() => m.send(request('', { $url: 'http://127.0.0.1:1/' }))))._0._tag, 3);
   same((await result(() => m.send(request('200', { $method: 6 }))))._0.$headers.get('x-method'), 'OPTIONS');
+  // The server says each byte of the header as one character.
+  same((await result(() => m.send(request('200', { $headers: new Map([['x-test', '日']]) }))))._0.$body, bytes('\u00e6\u0097\u00a5:'));
 });
 test('http: answers that lead elsewhere', async () => {
   const { _0: there } = await result(() => m.send(request('moved#a')));
@@ -334,6 +336,21 @@ test('http: parts', async () => {
   same(await result(function* () { return (yield* m.openAnswer(m.newAnswer(), request('slow', { $timeout: 50 })))._0._tag }), 1);
   same(await result(function* () { return (yield* m.openAnswer(m.newAnswer(), request('', { $url: 'http://127.0.0.1:1/' })))._0._tag }), 3);
   same(m.hasAnswer(1000), false), m.closeAnswer(1000);
+});
+test('http: how much of a body has left', async () => {
+  const seen = [], sent = (path, more, timeout = 3000) => result(function* () {
+    const id = m.newAnswer(), body = new Uint8Array(2e6).fill(7);
+    seen.push(m.leftOf(id));
+    const head = yield* m.openAnswer(id, request(path, { $method: 1, $body: body, $timeout: timeout, $most: 1e7, ...more })), left = m.leftOf(id);
+    if (head._tag) return m.closeAnswer(id), [head._0._tag, m.counted.size];
+    let count = 0;
+    for (let part; (part = (yield* m.hearAnswer(id, 3000))._0).length;) count += part.length;
+    return m.closeAnswer(id), [head._0.$status, head._0.$url, head._0.$headers.get('x-method'), left, count, m.counted.size];
+  });
+  same(await sent('200'), [200, location.origin + '/echo/200', 'POST', 2e6, 2000002, 0]), same((await sent('404')).slice(0, 1), [404]), same(seen, [0, 0]);
+  // Followed as `fetch` does it, or not at all, and then nothing is known.
+  same((await sent('moved', { $method: 3 })).slice(0, 2), [200, location.origin + '/echo/200?moved']), same((await sent('moved', { $redirects: false })).slice(0, 4), [0, location.origin + '/echo/moved', undefined, 0]);
+  same(await sent('slow', {}, 300), [1, 0]), same(await sent('', { $url: 'http://127.0.0.1:1/' }), [3, 0]), same(await sent('200', { $most: 1000 }), [3, 0]);
 });
 test('http: closing an answer closes its connection', async () => {
   let o, id = m.newAnswer(), parts = 0;
