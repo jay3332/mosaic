@@ -646,6 +646,23 @@ fn contrast_as_painted() {
     assert_eq!(found, [faded, half]);
 }
 
+/// Letters of a span are on the background that it has itself.
+#[test]
+fn contrast_on_the_background_of_a_span() {
+    let on = |back: u32, front: u32| {
+        let part = view(NodeKind::Span).p(PropId::Text, string("Hello there"));
+        text("").with([part.color(front).fill(back)])
+    };
+    expect(
+        "light on dark",
+        &mut plain([on(0x2222_22ff, 0xffff_ffff)]),
+        &[],
+    );
+    let found = problems(&mut plain([on(0x2222_22ff, 0x3333_33ff)]));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].kind, Kind::Contrast);
+}
+
 #[test]
 fn touch_needs_more_space() {
     let mut world = plain([
