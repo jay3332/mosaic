@@ -12,10 +12,6 @@ export struct Pinched {
   fingers: int = 0
   /// Whether Shift, Control and so on were held down when it began.
   modifiers: Modifiers = Modifiers()
-  /// The last finger has just let go, or this is a wheel.
-  let_go: bool = true
-  /// Speed in px per second, if a single finger has let go while it moved.
-  velocity: Point = .zero
 }
 
 /// How large something is seen, and where its top start corner is. `Zoom()` is as it is without.
@@ -28,13 +24,14 @@ export struct Zoom {
 
   /// After [Pinch] has reported something: what was between the fingers still is. It never gets smaller than `least` or larger than `most`.
   func after(p: Pinched, least: float = 1, most: float = 8) -> Zoom {
-    let next = (times * p.times).clamp(least, most)
-    let before = p.at - p.by
-    return Zoom(next, p.at - (before - offset) * (next / times))
+    let moved = with(offset: offset + p.by)
+    return moved.by(p.times, at: p.at, least: least, most: most)
   }
   /// So many times as large as now, around a place that stays where it is.
-  func by(times: float, at: Point, least: float = 1, most: float = 8) -> Zoom =
-    after(Pinched(times: times, at: at), least: least, most: most)
+  func by(times: float, at: Point, least: float = 1, most: float = 8) -> Zoom {
+    let next = (self.times * times).clamp(least, most)
+    return Zoom(next, at - (at - offset) * (next / self.times))
+  }
   /// The nearest one that leaves no empty edge in a place of this size, if what is shown is as large as the place.
   func inside(size: Size) -> Zoom {
     let (x, y) = (size.width * (1 - times), size.height * (1 - times))
@@ -80,15 +77,19 @@ test "a zoom without an empty edge" {
 ///
 /// Not everybody has two fingers or a wheel, so there has to be a button or a key for the same.
 export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: bool = false) {
-  /// The fingers have moved, the last one has let go, or the wheel has turned.
+  /// The fingers have moved, or the wheel has turned.
   event change(p: Pinched)
+  /// The last finger has let go after that, at this speed in px per second. It is zero if there were several, or if somebody else has taken the press.
+  event let_go?(velocity: Point)
   /// A double click, or two taps, at this place.
   event twice?(at: Point)
   consume clock
   state places: Map<int, Point> = [:]
   state start: Point = .zero
   state modifiers = Modifiers()
-  /// Where the place between the fingers was in the last tenth of a second.
+  /// It has gone far enough, and something inside may still take it before the next movement.
+  state near = false
+  /// Where the place between the fingers was in the last tenth of a second, if somebody wants to know the speed.
   state track: List<(Instant, Point)> = []
   /// The last press that didn't become a pull.
   state tapped: (Instant, Point)? = none
@@ -102,7 +103,12 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
 
   func put(p: Pointer) {
     places[p.id] = p.position
-    track = []
+    forget()
+  }
+
+  /// The place between the fingers jumps when another one comes or goes.
+  func forget() {
+    if let_go != none { track = [] }
   }
 
   func move(p: Pointer) {
@@ -110,23 +116,18 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
     let (from, before) = measured()
     places[p.id] = p.position
     let (to, after) = measured()
-    let now = clock.now()
-    track.remove_where(it => now - it.0 > 100ms)
-    track.push((now, to))
+    if let_go != none {
+      let now = clock.now()
+      track.remove_where(it => now - it.0 > 100ms)
+      track.push((now, to))
+    }
     change(Pinched(
       times: if before > 0px { after / before } else { 1 },
       at: to,
       by: to - from,
       fingers: places.count,
       modifiers: modifiers,
-      let_go: false,
     ))
-  }
-
-  func end(velocity: Point) {
-    let (at, _) = measured()
-    places = [:]
-    change(Pinched(at: at, fingers: 1, modifiers: modifiers, velocity: velocity))
   }
 
   func speed() -> Point {
@@ -154,9 +155,15 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
   /// How many times larger a movement of the wheel makes it, if it does.
   func zoomed(w: Wheel) -> float? {
     // Two fingers on a trackpad are small steps with Control. A step of a mouse wheel is 100px.
-    if w.modifiers.control { return (-w.delta.y / 100px).clamp(-0.25, 0.25).exp() }
-    if !w.modifiers.meta && (!wheel_zooms || w.delta.x.abs() >= w.delta.y.abs()) { return none }
-    return (-w.delta.y / 400px).clamp(-1, 1).exp()
+    let by = if w.modifiers.control {
+      (-w.delta.y / 100px).clamp(-0.25, 0.25)
+    } else if w.modifiers.meta || wheel_zooms && w.delta.x.abs() < w.delta.y.abs() {
+      (-w.delta.y / 400px).clamp(-1, 1)
+    } else {
+      return none
+    }
+    // Nearly `by.exp()`, and the same way back leads to the same size as well.
+    return (2 + by) / (2 - by)
   }
 
   when idle {
@@ -166,6 +173,7 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
       put(p)
       start = p.position
       modifiers = p.modifiers
+      if yields { near = false }
       go pressed
     }
     on wheel(w) if let times = zoomed(w) =>
@@ -178,8 +186,11 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
       go moving
     }
     on pointer_move(p) {
-      if places[p.id] == none || !pulls_away(p) { return }
-      if yields { go near }
+      if places[p.id] == none || !near && !pulls_away(p) { return }
+      if yields && !near {
+        near = true
+        return
+      }
       claim()
       move(p)
       go moving
@@ -187,6 +198,7 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
     on pointer_up(p) {
       // Not `clicks`, which counts only what is less than 10px apart. Two taps of a finger rarely are.
       let now = clock.now()
+      if near { go idle }
       if let before = tapped, now - before.0 < 400ms && p.position.distance(before.1) < 24px {
         tapped = none
         twice(p.position)
@@ -196,20 +208,6 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
       go idle
     }
   }
-  // Something inside takes the press before the next movement, if it wants to.
-  when near {
-    on pointer_down(p) {
-      put(p)
-      claim()
-      go moving
-    }
-    on pointer_move(p) {
-      claim()
-      move(p)
-      go moving
-    }
-    on pointer_up => go idle
-  }
   when moving {
     on pointer_down(p) {
       put(p)
@@ -218,14 +216,14 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
     on pointer_move(p) => move(p)
     on pointer_up(p) {
       if places.count < 2 {
-        end(speed())
+        if let_go != none { let_go(speed()) }
         go idle
       }
       places.remove(p.id)
-      track = []
+      forget()
     }
     on pointer_cancel {
-      end(.zero)
+      let_go(.zero)
       go idle
     }
   }
@@ -308,7 +306,7 @@ export component Zoomable {
         pulls: if enlarged { .both } else { none },
         on change(p) {
           // The small steps of a trackpad follow the fingers, too.
-          follows = !p.let_go || p.fingers == 0 && (p.times - 1).abs() < 0.1
+          follows = p.fingers > 0 || (p.times - 1).abs() < 0.1
           show(zoom.after(p, most: most))
         },
         on twice(at) {
