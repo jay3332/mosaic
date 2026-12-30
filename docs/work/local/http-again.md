@@ -1,7 +1,7 @@
 # Event streams that connect again, and uploads
 
 Status: working
-Updated: 2026-12-30 02:33 UTC
+Updated: 2026-12-30 02:34 UTC
 Paths: std/core/services.mos (`subscribe`, `upload`, `Events`, `TestHttp`), `crates/mosaic_rt/src/services/http`, `crates/mosaic_rt/web/mosaic.js`, `crates/mosaic_js/runtime/src/{answers,service}.js`, `crates/mosaic_tools/src/run/system/{http,parts}.rs`, `crates/mosaic_check/src/{lang,body/options}.rs`
 
 The design, with the reasons, is in [cores](../../design/cores.md#10-http). `MOS_INTERFACE` is 46.
@@ -27,7 +27,12 @@ Not run: everything in Rust, JavaScript, C and Java. The tests for it are:
 - `what_has_left` in `crates/mosaic_rt/src/services/http/flow.rs` and `crates/mosaic_tools/src/run/system/parts.rs`: the numbers grow, and the time of a silence is shorter than the whole upload.
 - `crates/mosaic_js/runtime/tests/platform.page.js`: the same with the runtime of pages alone.
 
-Android has no test for it: the emulator in `shell.yml` runs a program that asks no server. The numbers on Windows and Apple's systems are only tested by `what_has_left`, when `mosaic_rt` is tested there.
+## Not confirmed
+
+- **Android.** There is no test for this part: the emulator in `shell.yml` runs a program that asks no server.
+- **Headers that aren't ASCII, on Windows and Android.** The code gives the system the text as it is. Nobody has looked at what is sent then. It matters for an `id` that comes back as `Last-Event-ID`.
+- **Windows with a proxy that asks for a login.** A body of more than 64 kB is written in pieces for `http.upload` and the other requests in parts, and WinHTTP can't send these again by itself. So such a request probably fails there. Plain `http.send` gives the body with the request, as before.
+- The numbers on Windows and Apple's systems are only tested by `what_has_left`, when `mosaic_rt` is tested there.
 
 ## Questions
 
@@ -36,5 +41,3 @@ None.
 ## For others
 
 - In a page, `Retry-After` of another server is only known if that sends `Access-Control-Expose-Headers`, and it has to allow `Last-Event-ID`. The documentation of `subscribe` says so.
-- It isn't known what Windows and Android make of a header with characters that aren't ASCII, such as an `id` that comes back as `Last-Event-ID`. The code gives them the text as it is.
-- On Windows, a proxy that asks who the user is after a body of more than 64 kB has begun makes an upload fail, because WinHTTP can't send the pieces again. Plain `send` isn't concerned.
