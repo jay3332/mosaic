@@ -127,7 +127,7 @@ tree";
     assert_eq!(frames(50), [0.5, 0.5], "{text}");
     assert_eq!(frames(300), [0.5, 0.5], "{text}");
     // Who plays is quiet when somebody speaks.
-    assert_eq!(frames(550), [0.0, 0.0], "{text}");
+    assert_eq!(frames(480), [0.0, 0.0], "{text}");
     // Without a microphone, the person hears why.
     let (text, _) = made.hear_and_say(
         "click Record\nfinish\nwait 100\ntree",
