@@ -905,7 +905,7 @@ const composeIn = (el, text) => {
 /** Replaces what is in the text field that a view is, or the only one in it. */
 export const typeInto = (el, text) => {
   const fields = isField(viewOf(el)) ? [el] : [...el.querySelectorAll('input,textarea')];
-  if (fields.length !== 1) stop('test.not_found', `typing needs a text field, but ${nameOf(el)} has ${fields.length}`);
+  if (fields.length !== 1) stop('test.not_found', `this needs one text field, but ${nameOf(el)} has ${fields.length}`);
   focusHere(fields[0]);
   strike(0, 'a', shortcutKey());
   if (text) typeText(hands._view, text);
