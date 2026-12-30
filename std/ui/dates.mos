@@ -38,6 +38,8 @@ const least_day = 28px
 const across = 4
 /// The least width of a day, for fingers and pointers.
 const narrowest_day = 24px
+/// Room for a day such as "Dec 24, 2026" in a field. What stands beside the field in a `Flow` goes to the next line before there is less.
+const least_words = 90px
 
 /// The month itself. `takes_focus` is for one that opens: the keyboard goes to its day.
 component MonthView {
@@ -591,6 +593,7 @@ export component DateField {
     error: error,
     named: true,
     width: if hide_label { .auto } else { .fill },
+    min_width: if hide_label { .auto } else { least_words + 2 * space.md },
     on label_click => focus.to("choice"),
   ) {
     Column(
@@ -703,6 +706,7 @@ export component DateRangeField {
     error: error,
     named: true,
     width: if hide_label { .auto } else { .fill },
+    min_width: if hide_label { .auto } else { least_words + 2 * space.md },
     on label_click => focus.to("choice"),
   ) {
     Column(
@@ -1340,4 +1344,14 @@ test "days of a range" {
   expect days.count == 3 && days.first == Date(2026, 2, 27)
   expect days.contains(Date(2026, 2, 28)) && !days.contains(Date(2026, 3, 2))
   expect DateRange.month(of: Date(2026, 2, 5)).count == 28
+}
+
+test "in a Flow, a day goes to the next line before nobody can read it" {
+  let view = render Flow(gap: space.md) {
+    TextField("Name", value: "", width: 200px, on change {})
+    DateField("Day", value: Date(year: 2026, month: 12, day: 24), on change {})
+  }
+  view.resize(width: 300px, height: 400px)
+  let name = view.find(.text_field, "Name")
+  expect view.find(.button, "Day").bounds.y > name.bounds.y + name.bounds.height
 }
