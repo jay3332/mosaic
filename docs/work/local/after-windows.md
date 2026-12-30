@@ -79,4 +79,4 @@ None.
 
 ## For others
 
-- An `.xcframework` has no privacy file. An app with a Mosaic library that plays something has to put `35F9.1` into its own. `mosaic build` could say so, as it does for usage texts.
+- What is under *Not confirmed*, and the missing privacy file of an `.xcframework`, went on in [the window in front](front-window.md).

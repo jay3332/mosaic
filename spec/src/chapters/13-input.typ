@@ -452,6 +452,10 @@ Go from the view with the focus outward, or if there is none, from the view that
 
 A command has a key if one of its `keys` and `more_keys` fits it (#sec("input-shortcuts")).
 
+*Keys in another window.* The window with the keyboard hears a key first. If it isn't the first window of the program, nothing in it has used the key, no `TextInput` there gets it as typed, and no view with `commands` in it has the role `.menu_bar`, the key goes on to the first window. There only the views with `commands` and this role are asked, by the rules above. `MenuBar` of `std/ui` has such a view on every target.
+
+#note[So the keys of the program's menus work while its settings are in front, unless the settings have a use for them. This is about windows that the system shows. A window that covers the first one is a modal layer (#sec("apps-more-windows")), and nothing behind it hears a key.]
+
 *What was typed is stored first.* Many fields give a value to the program only on `blur`. So if a `TextInput` has the focus, and it or a view around it has a handler for `blur`, this happens before a command runs, at a key that a command has, and at a press on a view with `command` as soon as the press begins:
 
 + The views of the chain of the field get `blur`, from the inside out, and then `focus` in the same order. Those that are strictly around the view with the command get neither, because the focus wouldn't leave them on its way there. The focus itself stays where it is, and `self.focused` stays `true` all the time.
