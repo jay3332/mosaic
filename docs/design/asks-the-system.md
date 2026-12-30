@@ -201,6 +201,60 @@ If two wait for the same path, the one that has waited longest gets it, and only
 | `app.setting` | A scheme with other signs than a-z, 0-9, `+`, `-` and `.`, one that belongs to others (`https`, `file`, `javascript` …), or `todo:` with the colon. A `FileType` without an ending |
 | `app.files_unasked` | A warning: `file_types`, and nothing mentions `arrivals.opened` |
 
+## Why the program asks
+
+**Being built** on `local/location`, for `location`, `microphone` and `camera` alike.
+
+Before a program gets one of these, the system asks the person. iOS and macOS show a sentence of the program with the question, and Android wants a permission in the manifest. The compiler sees that `location` is used and writes the entry. But only a person can write why, once, in the `app`:
+
+```mosaic
+app Weather {
+  id = "com.example.weather"
+  location_reason = "To show the weather where you are."
+  window Main { Forecast() }
+}
+```
+
+`location_reason`, `microphone_reason` and `camera_reason` are settings like `title`: constant texts, which translators get with the other texts of the program.
+
+**The ways compared**
+
+| | For | Against |
+| --- | --- | --- |
+| **A setting of the `app`** | Beside `title` and `icon`, which people read in the same dialog. A fix writes one line. Translated like `title`. Works in a program of a single file | Three more settings |
+| An argument, `location.now(reason: …)`, or a context without a default as in [additions 16](additions.md#16-later-steps) | Stands where it is used | It has to be known while building, so it can't depend on anything, though it looks as if it could. Two calls can say two things, and the systems take one sentence. A context would be missing in tests and pages too, where nobody needs it |
+| `[publish.permissions]` in `mosaic.toml`, as it is today | There already | Another file, which small programs don't have. Its texts aren't translated. The message would have to explain the file first |
+
+**Without a reason**, a build for iOS, macOS or Android is an error, before anything is compiled:
+
+```
+error[app.reason]: `Weather` uses `location`, and doesn't say why
+  --> src/main.mos:3:5
+ 3 | app Weather {
+   |     ^^^^^^^
+14 |     match await location.now() {
+   |                 ------------ used here
+note: iOS shows the reason when it asks the person
+fix: add `location_reason = ""`, and say in it what the person gets from it, such as "To show the weather where you are."
+```
+
+- The fix is never made by `mosaic fix` alone, because the sentence is still missing. An empty reason is the same error at its line, wherever the program is checked. So nothing invented gets into a store.
+- `mosaic run`, `check`, tests, pages, Windows, Linux and terminals need none.
+- Only what the program reaches on that system counts. Behind `if system.platform() == "web"` it asks for nothing.
+- Android shows no sentence of its own. There the program shows it before it asks a second time, as [Google recommends](https://developer.android.com/training/permissions/requesting#explain).
+- With `--lib` the other program has the `Info.plist`. The build says which entries it needs, and the manifest of the Android library has the permission.
+- A reason counts without the service as well, for a function in Swift or Java that takes pictures. So these three names leave `[publish.permissions]`, whose message then names the setting. What has no service yet, such as `contacts`, stays there.
+
+**One table**, `ASKS` in `mosaic_base`, which the checker, the build and the packages read:
+
+| Service | Setting | `Info.plist` | Entitlement on macOS | `android.permission.` |
+| --- | --- | --- | --- | --- |
+| `location` | `location_reason` | `NSLocationWhenInUseUsageDescription`, `NSLocationUsageDescription` | `personal-information.location` | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` |
+| `microphone` | `microphone_reason` | `NSMicrophoneUsageDescription` | `device.audio-input` | `RECORD_AUDIO` |
+| `camera` | `camera_reason` | `NSCameraUsageDescription` | `device.camera` | `CAMERA` |
+
+Each has the code `app.reason`. A service is used if something reaches an `intrinsic` function whose name begins with `location.`, so whoever builds `microphone` or `camera` calls them `microphone.…` and `camera.…`, and has nothing else to do for this.
+
 ## Several forms on the clipboard
 
 ```mosaic
@@ -242,6 +296,7 @@ A test keeps this so: `hello` has the same operations and calls none of these fu
 | --- | --- |
 | `app.setting` | `accent` or `text_scale` reads something else than `system`. There already, for other settings |
 | `event.unknown` | An `on` in an `app` for something else. The list has the three new ones now |
+| `app.reason` | A build for iOS, macOS or Android with `location`, `microphone` or `camera`, and without a sentence that says why. Everywhere, when the sentence is empty |
 | `app.leave_alone` | A warning: `on leave` without `on sleep`, for phones or pages. The fix writes `on sleep` with the same block |
 | `notification.buttons` | More than three buttons |
 
