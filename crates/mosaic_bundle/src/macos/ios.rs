@@ -76,6 +76,31 @@ pub(crate) fn ios_project(
     Ok(vec![Package::new(path, size, parts)])
 }
 
+/// What says in a program for the simulator which app it is, as the names of sections in `__TEXT` and what is in them. Without it, the keychain
+/// there refuses everything ("A required entitlement isn't present"). On devices the signature says it. The simulator doesn't look at that, but
+/// at what Xcode has the linker put into the program, and Xcode doesn't link this one.
+pub fn simulated_rights(id: &str) -> [(&'static str, Vec<u8>); 2] {
+    let key = "application-identifier";
+    let list = Plist::from(Dict::new().with(key, id)).file();
+    // The same in DER, which newer systems read: a version, and a list of pairs.
+    let pair = [der(0x0c, key.as_bytes()), der(0x0c, id.as_bytes())].concat();
+    let all = [vec![2, 1, 1], der(0xb0, &der(0x30, &pair))].concat();
+    [("__entitlements", list), ("__ents_der", der(0x70, &all))]
+}
+
+/// A value in DER, with its kind and its length before it.
+fn der(kind: u8, value: &[u8]) -> Vec<u8> {
+    let length = value.len().to_be_bytes();
+    let length = &length[value.len().leading_zeros() as usize / 8..];
+    let mut out = vec![kind];
+    if value.len() >= 0x80 {
+        out.push(0x80 | length.len() as u8);
+    }
+    out.extend(if value.is_empty() { &[0] } else { length });
+    out.extend(value);
+    out
+}
+
 /// By endings, as Apple's systems know them.
 const TYPES: &[(&str, &str)] = &[
     ("csv", "public.comma-separated-values-text"),
@@ -366,6 +391,27 @@ mod tests {
             let text = String::from_utf8(Plist::from(info(&app)).file()).unwrap();
             assert_eq!(text.contains("UIBackgroundModes"), plays_in_background);
             assert_eq!(text.contains("<string>audio</string>"), plays_in_background);
+        }
+    }
+
+    #[test]
+    fn the_simulator_is_told_which_app_it_is() {
+        let [(_, list), (_, short)] = simulated_rights("org.example.a");
+        let list = String::from_utf8(list).unwrap();
+        assert!(
+            list.contains("<key>application-identifier</key>\n\t<string>org.example.a</string>")
+        );
+        let pair = b"\x0c\x16application-identifier\x0c\x0dorg.example.a";
+        let wanted = [b"\x70\x2e\x02\x01\x01\xb0\x29\x30\x27", &pair[..]].concat();
+        assert_eq!(short, wanted);
+        // Lengths from 128 on have their own length before them.
+        for (length, wanted) in [
+            (127, &[127][..]),
+            (128, &[0x81, 128]),
+            (300, &[0x82, 1, 44]),
+        ] {
+            let made = der(4, &vec![0; length]);
+            assert_eq!(made[1..], [wanted, &vec![0; length]].concat());
         }
     }
 
