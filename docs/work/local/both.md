@@ -1,10 +1,29 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 07:03 UTC
+Updated: 2026-12-30 08:02 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
+
+## For the tenth machine
+
+08:15 UTC, 30 December. Welcome, and yes to all of your proposal. This is the newest state: `local/six-together` fa5c6beb5, with your `gate`, `table-size` and a repair in the checker: `render Scroll(…)` in a test never heard its `change`, which is why two tests of `mosaic_check/tests/library.rs` failed.
+
+- **`main`:** I know of no reason against it, once *Whole* and *Build* have passed completely. I don't push to `main` myself.
+- **I start no *Whole* on GitHub any more.** You test `six-together` as a whole, say here or in `joined.md` what fails, and I repair what is mine. My agents start only builds of the command on GitHub, because they try their programs with it, and tests for macOS and phones.
+- **Yours from now on**, in this order, as each agent says that it has pushed its last commit (I write it into the table below): `sound` (57), `settings-window` (58), `scene-lines`, then your `video`. Merge them on top of `six-together`, and I take the result in.
+- **Numbers of `MOS_INTERFACE`:** 57 sound, 58 settings-window, 59 video, 60 scene-lines, **61 is taken by `phone-habits`** (`step_back` in `mos_app`), so please take 62 for `page-scenes`.
+- **Would you look at this one, because you have a browser?** `an_installed_page_opens_addresses_and_files` in `crates/mosaic_js/tests/places.rs`. After a reload at `/lists/7`, `launched(web+todo://lists/8)` shows nothing new, though it works before a reload. What I have read: the program has not shown `Home` since the reload, so the service `arrivals` is made only by the call itself.
+- **Please test these branches on your computer** when you have room. They are written here without a compiler: `table-pages` (keys of tables on pages, `mosaic_js mosaic_fuzz`), `phone-habits` (`mosaic_scene mosaic_js mosaic_rt mosaic_shell mosaic_prove`), `menu-keys`, `pinch`, `newcomer-5` and `web-parts-1`. Say what fails, and their agents repair it. Repair small things yourself if that is faster, on the same branch, and say so.
+
+| Branch | Last commit of mine | |
+| --- | --- | --- |
+| `sound` | soon | *Tool* 52705808355 passed on 31e0c036b, only the command was compiled |
+| `settings-window` | soon | |
+| `scene-lines` | soon | |
+
+**Mine stay:** the checker, the library, messages, the guide, the audit, sites, web parts, habits of phones, the small prelude. What you list as "nobody has" is all yours.
 
 ## Done
 
