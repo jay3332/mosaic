@@ -16,7 +16,6 @@ export const SCENE = 15;
 export const PIN = 19;
 export const BACKDROP = 20;
 export const FIGURE = 21;
-export const EXIT = 58;
 export const ORIGIN = 136;
 export const PICTURE = 144;
 export const IN_FRONT = 146;
@@ -50,7 +49,7 @@ export const thing = (n, kind) => {
 export const watchScene = n => {
   n._isWatched = true;
   scenes._sight.observe(n);
-  scenes._sizes.observe(n, { box: 'border-box' });
+  scenes._sizes.forEach(observe => observe(n));
   scenes._changes.observe(n, { subtree: true, childList: true, attributeFilter: STATES });
   // A finger that takes a thing doesn't scroll the page, and any other does.
   n.addEventListener('touchmove', e => { if ([...press._of.values()].some(p => p._drag && n.contains(p._drag._el))) e.preventDefault() }, { passive: false });   //?DRAG
@@ -83,10 +82,14 @@ export const beginScenes = () => {
     });
     askScenes();
   });
-  scenes._sizes = new ResizeObserver(all => {
-    all.forEach(entry => measureBox(entry.target));
-    // What it paints here is seen together with the new size.
-    tendScenes();
+  // Border and padding can change without one of the two boxes.
+  scenes._sizes = ['border-box', 'content-box'].map(box => {
+    const sizes = new ResizeObserver(all => {
+      all.forEach(entry => measureBox(entry.target));
+      // What it paints here is seen together with the new size.
+      tendScenes();
+    });
+    return n => sizes.observe(n, { box });
   });
   scenes._changes = new MutationObserver(all => {
     all.forEach(({ type, target: n }) => {
@@ -285,7 +288,7 @@ export const sayTree = () => {
       scenes._stale.add(n);
       if (n._sees || scenes._test) said.push(6, n._name, 1);
     }
-    const inside = n._kind === PIN || n._kind === BACKDROP ? [] : [...n.children].filter(n => n._kind && !n._leaves);
+    const inside = n._kind === PIN || n._kind === BACKDROP ? [] : [...n.children].filter(n => n._kind);
     inside.forEach(inner => { inner._around = n, visit(inner) });
     lists.push([n, inside]);
   };
@@ -296,17 +299,7 @@ export const sayTree = () => {
   named.forEach((n, name) => {
     if (here.has(n)) return;
     // What is around it takes it along.
-    if (n._kind === SCENE || here.has(n._around)) {
-      said.push(1, name);
-      // While the module lets it go away, its pins stay for the eyes.
-      if (toldOf(n, EXIT)) [n, ...n.querySelectorAll('.pinned')].forEach(el => {
-        if (el._kind !== PIN || !el._name || el.closest('.scene')) return;
-        el._leaves = el._name, el.inert = true, el.ariaHidden = 'true', el.removeAttribute('id');
-        const scene = n._around.closest('.scene');
-        scene.append(el);
-        scene._things = undefined;
-      });
-    }
+    if (n._kind === SCENE || here.has(n._around)) said.push(1, name);
     named.delete(name);
     n._name = n._sent = n._shown = undefined;
   });
@@ -409,9 +402,8 @@ export const placeInScene = n => {
     // Where the box begins that it is in.
     const outer = el.parentNode.closest(BOX + ',.scene')._corner || [0, 0];
     if (el._kind === PIN) {
-      const isThere = m.spot(el._leaves || el._name), [, , , , , , x, y, far, isFree, fade] = answers(11), inFront = !!toldOf(el, IN_FRONT)?.[0];
+      const isThere = m.spot(el._name), [, , , , , , x, y, far, isFree, fade] = answers(11), inFront = !!toldOf(el, IN_FRONT)?.[0];
       const isShown = isThere && far >= 0 && (isFree || inFront || el.contains(document.activeElement));
-      if (el._leaves && !isThere) el.remove();
       set(el, 'clipPath', isShown ? 'none' : '');
       if (isShown) {
         const [right, down] = originOf(toldOf(el, ORIGIN)?.[0]);

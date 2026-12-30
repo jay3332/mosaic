@@ -53,6 +53,7 @@ for (const step of steps) {
   await page.evaluate(ms => goOn(ms), ms);
   await show();
 }
-console.log(JSON.stringify(problems));
+// A picture of the page reads what the card has painted, and some drivers say that this is slow.
+console.log(JSON.stringify(problems.filter(problem => !problem.includes('GL Driver Message'))));
 await browser.close();
 close();
