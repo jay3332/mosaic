@@ -601,6 +601,22 @@ named_enum! {
 }
 
 named_enum! {
+    /// What became of a text that was to be read aloud: `Spoken` in `std/core/speech.mos`.
+    pub enum Spoken {
+        /// It was read to its end.
+        Done = "done",
+        /// Nothing here can speak.
+        Unsupported = "unsupported",
+        /// The system doesn't want to.
+        Refused = "refused",
+        /// There is no voice for the language.
+        NoVoice = "no_voice",
+        /// Something else is wrong.
+        Failed = "failed",
+    }
+}
+
+named_enum! {
     /// Events the runtime sends to handlers.
     pub enum EventId {
         /// Pressed and released, Enter, Space if it is no link, or activated by assistive technology.

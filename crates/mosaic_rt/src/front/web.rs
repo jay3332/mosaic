@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 
-use mosaic_abi::Tap;
+use mosaic_abi::{Spoken, Tap};
 use mosaic_scene::{
     Ask, Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
     Str,
@@ -68,6 +68,15 @@ unsafe extern "C" {
     fn fill_screen(request: u32, on: bool);
     fn keep_awake(on: bool);
     fn tap(number: u32);
+    fn speak(
+        request: u32,
+        text: *const u8,
+        length: usize,
+        language: *const u8,
+        language_length: usize,
+    );
+    /// The text that is read aloud ends here.
+    fn hush(request: u32);
     fn notify_user(
         request: u32,
         title: *const u8,
@@ -128,6 +137,7 @@ enum Waiting {
     Done(Ticket),
     Shared(Ticket),
     Planned(Ticket),
+    Spoken(Ticket),
     Changed(Ticket),
     Http(Ticket),
     HttpPart(Ticket),
@@ -223,6 +233,32 @@ pub(crate) fn storage_changed(op: *mut crate::abi::Op, key: &str) {
         wait_for(Waiting::Changed(ticket)),
         key.as_ptr(),
         key.len()
+    ));
+}
+
+/// A text that the page reads aloud. When this is dropped, it is silent.
+struct Voice(u32);
+
+impl Drop for Voice {
+    fn drop(&mut self) {
+        // Otherwise it is over already.
+        if answered(self.0).is_some() {
+            page!(hush(self.0));
+        }
+    }
+}
+
+/// `speech.utter`
+pub(crate) fn speak(op: *mut Op, text: &str, tag: &str) {
+    let ticket = with(|rt| rt.ops.add(op));
+    let request = wait_for(Waiting::Spoken(ticket));
+    with(|rt| rt.ops.hold(ticket, Box::new(Voice(request))));
+    page!(speak(
+        request,
+        text.as_ptr(),
+        text.len(),
+        tag.as_ptr(),
+        tag.len()
     ));
 }
 
@@ -815,6 +851,18 @@ extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
             _ => {}
         }
         page!(ask_frame());
+        true
+    });
+}
+
+/// What became of a text that was to be read aloud.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_spoken(request: u32, how: u32) {
+    event(|| {
+        if let Some(Waiting::Spoken(ticket)) = answered(request) {
+            let how = Spoken::from_u8(how as u8).unwrap_or(Spoken::Failed);
+            finish(ticket, Answer::Spoken(how));
+        }
         true
     });
 }

@@ -330,6 +330,7 @@ fn intrinsic(name: &str) -> Effect {
         "print",
         "random.",
         "share.",
+        "speech.",
         "storage.",
         "system.",
         "testrandom.",

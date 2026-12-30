@@ -292,6 +292,7 @@ impl Reach<'_, '_> {
                     "random.",
                     "router.",
                     "share.",
+                    "speech.",
                     "storage.",
                     "system.",
                     "theme.",

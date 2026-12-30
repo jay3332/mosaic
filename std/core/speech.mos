@@ -116,10 +116,13 @@ export service TestSpeech for speech {
   /// How many were read to their end.
   private state ended = 0
 
-  /// Reads the text that is being read to its end.
+  /// The text that is being read comes to its end, and the next one begins.
   func finish() {
     if now != none { ended += 1 }
+    settle()
   }
+  /// The program goes on with that before the test does.
+  private intrinsic func settle()
 
   private async func utter(text: string, language: string) -> Spoken {
     said.push(text)

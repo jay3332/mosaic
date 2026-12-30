@@ -79,6 +79,11 @@ pub(crate) fn has_own_window() -> bool {
     !has_cells() && FRONT.get() != Front::Library
 }
 
+/// Whether nobody is there: a script plays the person, or a test.
+pub(crate) fn is_headless() -> bool {
+    FRONT.get() == Front::Headless
+}
+
 /// Whether it is a program for the command line, which has no window.
 pub(crate) fn is_line() -> bool {
     FRONT.get() == Front::Line

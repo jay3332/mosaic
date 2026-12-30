@@ -381,6 +381,8 @@ static bool Mount_run(mos_task *task) {
       printf("notification: %d\n", f->got.yes);
       AWAIT(14, WITH(how_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
       printf("share: %d\n", f->got.how);
+      AWAIT(61, WITH(how_op, mos_speech_utter(op, T("Hello"), T("en"))))
+      printf("read aloud: %d\n", f->got.how);
       AWAIT(15, WITH(files_op, mos_files_choose(op, (mos_strs)&mos_no_items, false)))
       printf("chosen: %u\n", f->got.files->head.count), drop_files(&f->got.files);
       AWAIT(60, WITH(files_op, mos_files_pick(op, T("a.txt"), false)))

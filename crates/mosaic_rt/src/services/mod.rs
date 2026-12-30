@@ -13,6 +13,7 @@ pub(crate) mod http;
 pub(crate) mod later;
 pub(crate) mod pictures;
 pub(crate) mod socket;
+mod speech;
 pub(crate) mod storage;
 pub(crate) mod tell;
 #[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.

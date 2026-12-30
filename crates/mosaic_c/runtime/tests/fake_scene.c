@@ -868,6 +868,9 @@ void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside) {
 }
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
 void mos_haptics_tap(uint8_t tap) { printf("  tap %d\n", tap); }
+void mos_speech_utter(mos_op *op, mos_str text, mos_str language) {
+  printf("  reads %.*s in %.*s\n", FAKE_TEXT(text), FAKE_TEXT(language)), later(op, SHARED, NULL, NULL);
+}
 void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
   MOS_UNUSED(instance);

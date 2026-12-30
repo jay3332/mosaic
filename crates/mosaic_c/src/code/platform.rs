@@ -91,6 +91,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
+    ("speech.utter", "mos_speech_utter", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
     ("window.closing", "mos_window_closing", "uint8_t"),
     ("window.keep_awake", "mos_window_keep_awake", "uint8_t"),

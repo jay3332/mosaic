@@ -441,7 +441,9 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
-            "testhttp.settle" | "testsocket.settle" => self.call("testSettle", Vec::new(), at),
+            "testhttp.settle" | "testsocket.settle" | "testspeech.settle" => {
+                self.call("testSettle", Vec::new(), at)
+            }
             // The last argument only says that the size depends on the fonts.
             "text_size" => {
                 let args = vec![next(), next(), next(), next()];
@@ -612,6 +614,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
         "share.send" | "notifications.schedule" => "testShare",
         "notifications.withdraw" => "idle",
+        "speech.utter" => "testSpeak",
         "storage.changed" | "window.keep_awake" => "testNever",
         "next_turn" => "testNextTurn",
         "window.announce" => "testSay",
@@ -741,6 +744,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "window.set_full_screen" => "fillScreen",
         "window.open_url" => "openUrl",
         "haptics.tap" => "tapDevice",
+        "speech.utter" => "readAloud",
         "focus.clear" => "clearFocus",
         "system.language" => "language",
         _ => return None,

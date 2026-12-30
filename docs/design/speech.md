@@ -47,7 +47,7 @@ export enum SpeechError {
 | Windows | SAPI's `ISpVoice`, with the voices of `Speech_OneCore` too | none of them has the language | `.unsupported` without voices |
 | Linux, BSD | speech-dispatcher, over its socket | its list has none | `.unsupported` when it isn't installed |
 | Pages | `speechSynthesis` | `getVoices` has some, but none for it | `.refused` before the first press, with a line in the log |
-| Chips | | | `.unsupported` |
+| Chips | | | an error when the program is built, as for `http` |
 
 - **Windows** has the newer `Windows.Media.SpeechSynthesis`, which only makes a recording: playing it takes a media player and four kinds of waiting. `ISpVoice` speaks by itself, and can use the same voices, whose list is in another place of the registry.
 - **Linux** needs no library. speech-dispatcher speaks a protocol of lines, SSIP, on a socket in `$XDG_RUNTIME_DIR`. If nobody listens there, it is started as its own library does it, with `speech-dispatcher --spawn`.

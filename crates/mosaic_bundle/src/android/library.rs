@@ -49,6 +49,8 @@ pub struct AndroidLibrary {
     pub files: Vec<File>,
     /// It sends requests, for which the app needs a permission.
     pub uses_network: bool,
+    /// It reads texts aloud, for which the app has to be able to find the voices.
+    pub reads_aloud: bool,
 }
 
 impl AndroidLibrary {
@@ -77,10 +79,18 @@ impl AndroidLibrary {
         } else {
             ""
         };
+        let voices = if self.reads_aloud {
+            format!(
+                "    <queries><intent><action android:name=\"{}\" /></intent></queries>\n",
+                super::VOICES
+            )
+        } else {
+            String::new()
+        };
         format!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
              <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"{}\">\n    \
-             <uses-sdk android:minSdkVersion=\"{OLDEST}\" />\n{permission}</manifest>\n",
+             <uses-sdk android:minSdkVersion=\"{OLDEST}\" />\n{permission}{voices}</manifest>\n",
             self.package
         )
     }
@@ -183,6 +193,7 @@ mod tests {
             )],
             files: Vec::new(),
             uses_network: true,
+            reads_aloud: true,
         }
     }
 
@@ -242,6 +253,7 @@ mod tests {
 <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"mosaic.books\">
     <uses-sdk android:minSdkVersion=\"23\" />
     <uses-permission android:name=\"android.permission.INTERNET\" />
+    <queries><intent><action android:name=\"android.intent.action.TTS_SERVICE\" /></intent></queries>
 </manifest>
 "
         );

@@ -103,6 +103,10 @@ pub(super) const TABLE: &Table = &[
         "testsocket.settle",
         Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
     ),
+    (
+        "testspeech.settle",
+        Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
+    ),
     ("testview.by_id", Now(by_id)),
     (
         "testview.close",

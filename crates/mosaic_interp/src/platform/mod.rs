@@ -19,6 +19,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 pub use mosaic_scene::FileEntry;
 
 pub use memory::{Files, Memory};
+pub use mosaic_abi::Spoken;
 pub(crate) use pictures::enlarged;
 pub use pictures::{
     Converted, PictureCall, PictureFailure, compare_picture, decode_picture, has_same_picture,
@@ -326,6 +327,13 @@ pub enum Request {
         /// Which one.
         window: u32,
     },
+    /// Reads a text aloud, until [`Platform::cancel`]. The answer is [`Answer::Spoken`]. There is one at a time.
+    Speak {
+        /// What is read.
+        text: Str,
+        /// The tag of its language: `de`, `en-GB`.
+        language: Str,
+    },
     /// Shows a message of the system. The answer is [`Answer::Agreed`].
     Notify {
         /// First line.
@@ -398,6 +406,8 @@ pub enum Answer {
     Shared(Sharing),
     /// The screen doesn't stay on, or not any longer.
     NotAwake(NotAwake),
+    /// What became of a text that was to be read aloud.
+    Spoken(Spoken),
     /// Who will show a message at its time.
     Scheduled(Scheduled),
     /// Text, if there is some.

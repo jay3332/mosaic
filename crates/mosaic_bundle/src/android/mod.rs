@@ -96,6 +96,9 @@ impl Contents {
     }
 }
 
+/// What programs with voices answer to.
+const VOICES: &str = "android.intent.action.TTS_SERVICE";
+
 fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> Element {
     let mut root = Element::new("manifest")
         .with("versionCode", app.build)
@@ -164,6 +167,13 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
             let name = format!("android.permission.{name}");
             root.push(Element::new("uses-permission").with("name", name));
         }
+    }
+    if app.reads_aloud {
+        let mut intent = Element::new("intent");
+        intent.push(Element::new("action").with("name", VOICES));
+        let mut queries = Element::new("queries");
+        queries.push(intent);
+        root.push(queries);
     }
 
     let mut all = Element::new("application")
@@ -547,6 +557,12 @@ mod tests {
         assert!(texts.iter().all(|text| has(text)));
         let has = in_manifest(|_| ());
         assert!(!texts.iter().any(|text| has(text)));
+    }
+
+    #[test]
+    fn only_what_reads_aloud_looks_for_voices() {
+        assert!(in_manifest(|app| app.reads_aloud = true)(VOICES));
+        assert!(!in_manifest(|_| ())(VOICES));
     }
 
     #[test]

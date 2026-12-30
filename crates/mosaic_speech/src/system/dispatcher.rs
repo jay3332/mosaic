@@ -1,7 +1,8 @@
 //! Linux and BSD: speech-dispatcher, which screen readers use too. It speaks lines of text over a socket, the protocol SSIP. If nobody listens there, it is
 //! started as its own library does it.
 
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -18,12 +19,6 @@ enum Problem {
     Stopped,
     /// The connection is over, or the other side doesn't speak this protocol.
     Broken,
-}
-
-impl From<std::io::Error> for Problem {
-    fn from(_: std::io::Error) -> Self {
-        Self::Broken
-    }
 }
 
 /// `230 OK RECEIVING DATA`, with the lines before it: `249-Anna\tde\tnone`.
@@ -91,9 +86,25 @@ impl Line<'_> {
         }
     }
 
+    /// Not with `write`: if the other side is gone, that ends a whole program that says nothing about `SIGPIPE`.
+    fn write(&mut self, mut bytes: &[u8]) -> Result<(), Problem> {
+        while !bytes.is_empty() {
+            let to = self.socket.as_raw_fd();
+            // SAFETY: the socket is open, and the bytes are there.
+            let sent =
+                unsafe { libc::send(to, bytes.as_ptr().cast(), bytes.len(), libc::MSG_NOSIGNAL) };
+            match usize::try_from(sent) {
+                Ok(sent) => bytes = &bytes[sent..],
+                Err(_) if std::io::Error::last_os_error().kind() == ErrorKind::Interrupted => {}
+                Err(_) => return Err(Problem::Broken),
+            }
+        }
+        Ok(())
+    }
+
     /// Says something, and gives the answer.
     fn ask(&mut self, what: &str) -> Result<Reply, Problem> {
-        self.socket.write_all(format!("{what}\r\n").as_bytes())?;
+        self.write(format!("{what}\r\n").as_bytes())?;
         loop {
             let reply = self.read(Some(PATIENCE))?;
             if !reply.is_news() {
@@ -218,7 +229,7 @@ fn speak_over(socket: UnixStream, text: &str, language: &str, stop: &Stop) -> Sp
         Err(Problem::Stopped) => b"CANCEL SELF\r\nQUIT\r\n",
         _ => b"QUIT\r\n",
     };
-    let _ = line.socket.write_all(last);
+    let _ = line.write(last);
     spoken.unwrap_or(Spoken::Failed)
 }
 
@@ -231,7 +242,7 @@ pub(crate) fn speak(text: &str, language: &str, stop: &Stop) -> Spoken {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufRead, BufReader};
+    use std::io::{BufRead, BufReader, Write};
     use std::thread::JoinHandle;
 
     use super::*;
@@ -313,7 +324,7 @@ mod tests {
         std::thread::scope(|scope| {
             let reads = scope.spawn(|| speak_over(socket, "A long story", "en", &stop));
             std::thread::sleep(Duration::from_millis(200));
-            stop.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            stop.set();
             reads.join().expect("it ends");
         });
         let heard = other.join().expect("it has listened");

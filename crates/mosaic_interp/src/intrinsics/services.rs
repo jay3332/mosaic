@@ -171,6 +171,19 @@ pub(super) const TABLE: &Table = &[
     ),
     ("share.send", Later(share)),
     (
+        "speech.utter",
+        Later(|_, a| {
+            let request = Request::Speak {
+                text: a[0].as_str().clone(),
+                language: a[1].as_str().clone(),
+            };
+            wait(request, |_, answer| match answer {
+                Answer::Spoken(how) => Ok(Value::case(how as u32, [])),
+                other => wrong(&other),
+            })
+        }),
+    ),
+    (
         "storage.changed",
         Later(|_, a| wait(Request::StoredChanged(path(a)), changed)),
     ),

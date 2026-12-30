@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 
-use mosaic_abi::Tap;
+use mosaic_abi::{Spoken, Tap};
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
@@ -405,6 +405,8 @@ impl Platform for Memory {
             }
             // Nobody says no.
             Request::KeepAwake { .. } => return Ok(()),
+            // Nobody hears it.
+            Request::Speak { .. } => Answer::Spoken(Spoken::Done),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,

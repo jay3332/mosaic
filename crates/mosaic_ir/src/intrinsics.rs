@@ -371,6 +371,7 @@ mod tests {
                     "TestRandom.",
                     "TestHttp.",
                     "TestSocket.",
+                    "TestSpeech.",
                     "cli.chunk",
                     "cli.finish",
                     "cli.leave",
@@ -390,6 +391,7 @@ mod tests {
                     "haptics.",
                     "notifications.",
                     "share.",
+                    "speech.",
                     "log.",
                     "router.",
                     // Runs a function that waits.

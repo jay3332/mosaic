@@ -92,10 +92,14 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
-    if target == "android" && uses_network(checked, false) {
-        about
-            .permissions
-            .push((mosaic_bundle::Permission::Internet, String::new()));
+    if target == "android" {
+        let uses = Uses::of(checked, false);
+        if uses.network {
+            about
+                .permissions
+                .push((mosaic_bundle::Permission::Internet, String::new()));
+        }
+        about.reads_aloud = uses.voices;
     }
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
@@ -314,19 +318,35 @@ fn shown_letters(
     Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
 }
 
-/// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
-pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
-    let only = MonoOptions {
-        target: Some(Symbol::new("android")),
-        exported: is_library,
-        ..MonoOptions::app()
-    };
-    let left = mono_with(checked.program.clone(), &only);
-    left.is_ok_and(|program| {
-        program.funcs.iter().any(
-            |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with("http.")),
-        )
-    })
+/// What a program for Android has to say about itself, because something in it that isn't left out uses it.
+#[derive(Clone, Copy, Default)]
+pub struct Uses {
+    /// It sends requests, for which it has to have the permission.
+    pub network: bool,
+    /// It reads texts aloud.
+    pub voices: bool,
+}
+
+impl Uses {
+    /// Looks at the whole program.
+    pub fn of(checked: &Checked, is_library: bool) -> Self {
+        let only = MonoOptions {
+            target: Some(Symbol::new("android")),
+            exported: is_library,
+            ..MonoOptions::app()
+        };
+        let mut uses = Self::default();
+        let Ok(program) = mono_with(checked.program.clone(), &only) else {
+            return uses;
+        };
+        for func in program.funcs.iter() {
+            if let FuncBody::Intrinsic(name) = func.body {
+                uses.network |= name.as_str().starts_with("http.");
+                uses.voices |= name.as_str() == "speech.utter";
+            }
+        }
+        uses
+    }
 }
 
 /// Packages for Linux, beside the program itself, which whoever makes one for a distribution wants to have.

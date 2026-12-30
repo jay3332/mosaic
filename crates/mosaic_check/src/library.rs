@@ -312,6 +312,12 @@ pub const MODULES: [Public; 31] = [
         main: "core.sockets",
     },
     Public {
+        name: "speech",
+        about: "Texts that are read aloud",
+        files: &["core.speech"],
+        main: "core.speech",
+    },
+    Public {
         name: "style",
         about: "Values for arguments and themes",
         files: &["core.style"],
@@ -407,6 +413,7 @@ const ELSEWHERE: [(&str, &str, &str); 36] = [
     ("core.services", "Problem", "app"),
     ("core.sockets", "TestSocket", "test"),
     ("core.haptics", "TestHaptics", "test"),
+    ("core.speech", "TestSpeech", "test"),
     ("ui.pickers", "search", "text"),
     ("ui.pickers", "match_score", "text"),
     ("", "Component", "test"),
@@ -428,7 +435,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 50] = [
+const OTHER_WORDS: [(&str, &str); 52] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -452,6 +459,8 @@ const OTHER_WORDS: [(&str, &str); 50] = [
     ("crypto", "hash"),
     ("haptic", "haptics"),
     ("vibration", "haptics"),
+    ("tts", "speech"),
+    ("voice", "speech"),
     ("args", "cli"),
     ("string", "text"),
     ("strings", "text"),

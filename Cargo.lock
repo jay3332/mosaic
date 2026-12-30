@@ -755,6 +755,7 @@ dependencies = [
  "mosaic_scene",
  "mosaic_shell",
  "mosaic_socket",
+ "mosaic_speech",
  "mosaic_text",
  "mosaic_tui",
  "objc2",
@@ -838,6 +839,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_speech"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_abi",
+ "objc2",
+ "objc2-foundation",
+ "windows-sys",
+]
+
+[[package]]
 name = "mosaic_spirv"
 version = "0.1.0"
 dependencies = [
@@ -893,6 +905,7 @@ dependencies = [
  "mosaic_rt",
  "mosaic_scene",
  "mosaic_socket",
+ "mosaic_speech",
  "mosaic_syntax",
  "mosaic_text",
  "mosaic_tui",

@@ -50,6 +50,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
         Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
         Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
+        Request::Speak { text, language } => ("reads", format!("{text:?} aloud, in {language}")),
         Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
         Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),
         Request::Schedule { title, .. } => ("planned", format!("the message {title:?}")),

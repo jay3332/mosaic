@@ -23,8 +23,8 @@ mod system {
     }
 }
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 pub use mosaic_abi::Spoken;
@@ -32,8 +32,12 @@ pub use mosaic_abi::Spoken;
 /// How often a voice that speaks looks whether it should stop.
 pub const PAUSE: Duration = Duration::from_millis(50);
 
-/// Threads whose voice can still be heard.
-static SPEAKING: AtomicUsize = AtomicUsize::new(0);
+/// The voices that can still be heard.
+static SPEAKING: Mutex<Vec<Arc<Stop>>> = Mutex::new(Vec::new());
+
+fn speaking() -> MutexGuard<'static, Vec<Arc<Stop>>> {
+    SPEAKING.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Says that nobody wants to hear the text any more.
 #[derive(Debug, Default)]
@@ -43,6 +47,10 @@ impl Stop {
     /// Whether that is so.
     pub fn is_set(&self) -> bool {
         self.0.load(Ordering::Relaxed)
+    }
+
+    fn set(&self) {
+        self.0.store(true, Ordering::Relaxed);
     }
 }
 
@@ -65,10 +73,10 @@ impl Voice {
     ) -> Self {
         let stop = Arc::new(Stop::default());
         let own = stop.clone();
-        SPEAKING.fetch_add(1, Ordering::SeqCst);
+        speaking().push(stop.clone());
         std::thread::spawn(move || {
             let spoken = speak(&text, &language, &own);
-            SPEAKING.fetch_sub(1, Ordering::SeqCst);
+            speaking().retain(|other| !Arc::ptr_eq(other, &own));
             if !own.is_set() {
                 done(spoken);
             }
@@ -79,14 +87,20 @@ impl Voice {
 
 impl Drop for Voice {
     fn drop(&mut self) {
-        self.0.0.store(true, Ordering::Relaxed);
+        self.0.set();
     }
 }
 
-/// Waits a moment until the voices that were dropped are silent. Some belong to another program, and would go on after the end of this one.
+/// Stops all voices, for the end of a program. Some belong to another program, and would go on after it.
+pub fn stop_all() {
+    speaking().iter().for_each(|stop| stop.set());
+    finish();
+}
+
+/// Waits a moment until those that were dropped are silent.
 pub fn finish() {
     for _ in 0..50 {
-        if SPEAKING.load(Ordering::SeqCst) == 0 {
+        if !speaking().iter().any(|stop| stop.is_set()) {
             return;
         }
         std::thread::sleep(Duration::from_millis(10));

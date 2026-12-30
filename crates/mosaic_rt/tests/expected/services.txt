@@ -53,6 +53,7 @@ clipboard: copied
 may notify: 1
 notification: 1
 share: 0
+read aloud: 0
 chosen: 0
 place: 0
 > wait 40
