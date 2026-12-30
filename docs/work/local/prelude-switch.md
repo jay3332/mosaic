@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: has `three-together` at `5958b8571` with all imports, not compiled; waits for `put-off`, `field-selection`, `http-again` and `paste-pictures`, then the last round of tests
-Updated: 2026-12-30 03:04 UTC
+Status: has `three-together` at `72ba486df` with all imports, not compiled; waits for `put-off`, `field-selection`, `http-again` and `paste-pictures`, then the last round of tests
+Updated: 2026-12-30 03:19 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -67,7 +67,7 @@ None of them joins the prelude or the services behind words. `arrivals` is a ser
 - Of the 1,750 cases of `mosaic_check`, 1,726 give what is expected. None of the 24 others lacks an import.
 - This command has the library and the messages from before the switch. What the switch changes in them needs a build of this branch.
 
-**With a command of `three-together`** (`a0a02e020`, before the switch, with `MOSAIC_PRELUDE=small`), after taking in `three-together` at `5958b8571`: the 34 packages, the 18 examples, the tutorials and the skills pass. So do the tests of the library but `private_user.mos` and `opened.mos`, and the guide but two programs in chapter 12. `opened.mos` and those two import `arrivals` and `FileType` from `std.app`, which only a build of this branch knows. The Rust code that changed with it hasn't been compiled.
+**With a command of `three-together`** (`a0a02e020`, before the switch, with `MOSAIC_PRELUDE=small`), after taking in `three-together` at `5958b8571`: the 34 packages, the 18 examples, the tutorials and the skills pass. So do the tests of the library but `private_user.mos` and `opened.mos`, and the guide but two programs in chapter 12. `opened.mos` and those two import `arrivals` and `FileType` from `std.app`, which only a build of this branch knows. The Rust code that changed with it hasn't been compiled. The cases of `mosaic_check` that differ there are three kinds: names and rules that this command doesn't have, a list of settings that was old in `three-together` and is repaired since, and notes that come in another order. The joined tests of sockets (`tests/library/sockets/rules.mos`) pass when they are put together as `joined.rs` does it.
 
 **Try 52463478368** (`5d907f4b5`): everything compiles, `clippy` and the format are fine, and all tests of `mosaic_bind` and `mosaic_package` pass. In `mosaic_check` and `mosaic_lsp` 33 tests failed. In the next run 31 of them pass, and `themes_extend_each_other` and `views_get_containers_and_lose_them` fail again.
 

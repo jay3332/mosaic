@@ -135,7 +135,6 @@ struct Seen {
   }
 }
 
-
 /// One finger or the mouse turns. Two fingers, or the mouse with Shift, move, and two fingers come closer.
 gesture Hands(works: bool, in_scroll: bool) {
   event turn(by: Point)
@@ -648,7 +647,9 @@ test "what was taken stays under the pointer" {
     expect beside(d, wall) < 0.000001 && (wall.z - 2).abs() < 0.000001
     // Beside a line there is no nearer place on it.
     expect drawer.y == 0 && drawer.z == 2
-    for by in [-0.01, 0.01] { expect beside(d, drawer) < beside(d, drawer + float3(by, 0, 0)) }
+    for by in [-0.01, 0.01] {
+      expect beside(d, drawer) < beside(d, drawer + float3(by, 0, 0))
+    }
   }
 }
 

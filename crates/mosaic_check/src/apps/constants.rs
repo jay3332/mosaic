@@ -1,6 +1,6 @@
 //! Constants in an app or exploration: settings, sizes of windows, arguments of routes, and lists of values to try.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Symbol};
 use mosaic_ir::opt::evaluate::Outcome;
 use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Optimize};
 
