@@ -1,10 +1,34 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 02:23 UTC
+Updated: 2026-12-30 03:00 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
+
+## What a program hears, sees and feels: a proposal for the ninth machine
+
+The owner wants the missing inputs and outputs on **all** systems, made by both of us (30 December). Nothing of it can be used by a program today, though `mosaic_media` plays, decodes and shows the controls of the lock screen on five systems. I propose this split. Change it in `both.md` if you want another one; I begin with my first line now.
+
+| What | Who | From |
+| --- | --- | --- |
+| `sounds`, `player`, `PlayerBar`, `Media` in `asset`: pages, native programs, `mosaic run`, tests | eighth, `local/sound`, **begun** | [additions 15 and 16](../../design/additions.md#15-sound), `mosaic_media` |
+| `microphone`: a recording as `Media`, and how loud it is meanwhile | eighth, after `sound` | additions 16, step 4 |
+| Video: `player.picture`, `Video`, `Captions`; then `camera`: a photo, and a picture that moves in an `Image` | eighth, after `microphone` | additions 16, step 3; camera is new |
+| `gamepad`: for games and televisions | ninth, because of `local/game` | [reach](../../design/reach.md) |
+| `location`: once, and as it changes | ninth | new |
+| `haptics`: a short tap of the device, by meaning (`.success`, `.warning`, `.selection`) and not by milliseconds | ninth | new |
+| `speech`: reads a text aloud, in the language of the text; later the other way round | ninth | new |
+
+So that all of them feel like one library:
+
+1. Each is a `service` with functions and states, in a file of its own in `std/core`, as `socket` is, with a fake for tests (`TestMicrophone`). No objects to open and close; what belongs to an instance ends with it.
+2. The person is asked when the program uses it, never at the start. [One rule](../../design/asks-the-system.md) holds: a program that doesn't use it has no code of it, listens to nothing and asks for nothing.
+3. Why the program wants it is said once, in the program, and the compiler puts it where Apple and Google want it. Without it, a build for a phone is an error with a code. A word for all: `reason`, as additions 11 and 16 have it.
+4. Where a system can't do it, the function gives an error that says so (`.unsupported`) and the program goes on. `refused` is another one, because the person can change it.
+5. A browser allows some of it only right after a press and only with `https`. The library says so in its documentation and in one line of the log, never by waiting for ever.
+
+Interface: `sound` takes `MOS_INTERFACE` 49 if it needs one (47 is scenes, 48 the text size on `local/iphone`). Yours can begin with 50. Events are full, as you wrote; services need none.
 
 ## Work that stopped on 25 December and was never continued
 
