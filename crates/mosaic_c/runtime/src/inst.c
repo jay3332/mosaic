@@ -221,6 +221,15 @@ static void add_ending(mos_frame *f, bool (*call)(void *cx, const void *data), b
     ending_room = room;
   }
   endings[ending_count++] = (ending){mos_frame_keep(f), call, rests};
+  // What runs then can look for something around it, as for the services of a test. Those frames may be removed by then.
+  for (mos_frame *up = f->up; up; up = up->up) mos_frame_keep(up);
+}
+static void drop_ending(mos_frame *f) {
+  while (f) {
+    mos_frame *up = f->up;
+    mos_frame_drop(f);
+    f = up;
+  }
 }
 void mos_ending(mos_frame *f, bool (*call)(void *cx, const void *data)) { add_ending(f, call, false); }
 
@@ -235,7 +244,7 @@ bool mos_end_removed(void) {
       if (e.frame->flags & MOS_FRAME_INST) end_tasks((mos_inst *)e.frame, e.rests);
       if (!e.rests && e.frame->kind->disappear && !(e.frame->flags & MOS_FRAME_UNSEEN)) e.frame->kind->disappear(e.frame);
     }
-    mos_frame_drop(e.frame);
+    drop_ending(e.frame);
   }
   ending_at = ending_count = 0;
   return true;
