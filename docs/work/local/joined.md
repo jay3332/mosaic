@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 03:27 UTC
+Updated: 2026-12-30 05:51 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -45,6 +45,14 @@ So that all of them feel like one library:
 New in here since e0055fb44: a graphics card paints scenes (`scenes`), `mosaic build --develop` builds the library in a third of the time (`quick-library`), and hovering is looked at again after boxes have changed, on built pages too (`known-mistakes`, which changes `event.js` and the stand-in for pages).
 
 **About `all-together`** (30 December): it merges with `joined` without a conflict, on `local/menus`. Please look at four things in it. The test `bodies` of `mosaic_interp` lacks `required-features = ["check"]`. `Rest` was missing in `mosaic_low`. Both are repaired on `local/menus`. And three tests of `mosaic_tools` fail there: `examples_mean_what_was_asked_for` (`examples/chat.mos`), `questions_find_what_they_mean` ("wait a second" finds `arrivals`), and `examples_of_the_language_are_right` ("image has 438"). I haven't touched those three. `MOS_INTERFACE` 56 is mine, for `window.menu_choice`: 54 and 55 are yours.
+
+**One state for both** (05:51 UTC, 30 December): `local/menus` has all of your `all-together` and `local/iphone` (the text size of the system). *Whole* 52684470138 on it found these, repaired there. **Please don't repair them again, and take `local/menus` in:**
+
+- Themes that the library names in its own tests (`Twice`, from `451b1dee1` and `ea1d092c0`) counted for every program: `check` judged contrasts in them, the prover tried every component with doubled text (`LongMenu` took 174 s), and each native program had them in its table. `Program.hidden_themes` says which they are now.
+- `LargeRow` in `lists.mos` was dark on dark, so it has a background now. `async` in `language.md` was too long.
+- A program without a theme forgot that it was dark, and `mosaic_rt` didn't compile with `embed` or for pages. Both came with the text size.
+
+Your repair of the freed frames is in place of mine. It is better.
 
 **Your finding about `--quick`** (04:16 UTC): repaired on `local/menus`. A service with `mount`, `watch`, `async computed`, or a `state` whose first value isn't a constant is refused with a message, and the program is built through C. C itself was right: it prints both lines. `local/menus` has your `all-together` of 8d851a7b6 and everything of mine but `iphone` and `sound`, compiles, and *Whole* 52676956809 is running on it. If it passes, `joined` is moved up to it.
 

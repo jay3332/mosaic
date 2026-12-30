@@ -54,7 +54,10 @@ impl WorkedOut {
         }) {
             return Vec::new();
         }
-        named.themes.iter().map(|id| ThemeId(*id)).collect()
+        let themes = named.themes.iter().map(|id| ThemeId(*id));
+        themes
+            .filter(|id| !program.hidden_themes.contains(id))
+            .collect()
     }
 
     fn token(

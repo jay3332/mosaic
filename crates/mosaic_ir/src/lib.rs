@@ -145,6 +145,8 @@ pub struct Program {
     pub themes: IndexVec<ThemeId, Theme>,
     /// Those of them that count without an [`App`].
     pub usual: Usual,
+    /// Those that the library has for itself, such as the ones of its tests. No program can name them, so nothing of a program is ever in one.
+    pub hidden_themes: Vec<ThemeId>,
     /// `Plain`, if [`mono`] may leave it out. The checker needs it for the tokens that every program has.
     pub plain_theme: Option<ThemeId>,
     /// Foreign libraries.

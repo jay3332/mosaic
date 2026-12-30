@@ -271,6 +271,7 @@ impl Machine<'_> {
                     let in_windows = |id: &ThemeId| {
                         [usual.light, usual.dark].contains(id)
                             || ![usual.terminal, usual.terminal_dark].contains(id)
+                                && !self.program.hidden_themes.contains(id)
                     };
                     let all = self.program.themes.indices().filter(in_windows);
                     let pile = |id| self.stacks.on(window(false), id, None);

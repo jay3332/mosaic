@@ -124,11 +124,13 @@ impl Options {
                 parts = parts.with(Native::new(way)?);
             }
         }
-        Ok(
-            (self.backends.iter()).fold(parts, |parts, (name, command)| {
-                parts.with(Outside::new(name, command.clone(), &std::env::temp_dir()))
-            }),
-        )
+        let parts = (self.backends.iter()).fold(parts, |parts, (name, command)| {
+            parts.with(Outside::new(name, command.clone(), &std::env::temp_dir()))
+        });
+        match parts.unknown() {
+            Some(name) => Err(format!("this build has no part {name}")),
+            None => Ok(parts),
+        }
     }
 }
 

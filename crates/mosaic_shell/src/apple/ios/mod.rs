@@ -7,6 +7,7 @@ mod dialog;
 mod drop;
 mod forms;
 pub(super) mod link;
+mod menu;
 #[cfg(not(feature = "accessibility"))]
 mod places;
 mod text;
@@ -19,20 +20,20 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, NSObjectProtocol};
+use objc2::runtime::{AnyObject, Bool, NSObjectProtocol, ProtocolObject};
 use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability, sel};
 use objc2_foundation::{
     CGRect, MainThreadMarker, NSBundle, NSDictionary, NSNotification, NSNotificationCenter,
-    NSObject, NSSet, NSString, NSURL, ns_string,
+    NSNumber, NSObject, NSSet, NSString, NSURL, ns_string,
 };
 use objc2_ui_kit::{
     UIApplication, UIApplicationDelegate, UIApplicationDidBecomeActiveNotification,
     UIApplicationDidEnterBackgroundNotification, UIApplicationDidReceiveMemoryWarningNotification,
     UIApplicationOpenURLOptionsKey, UIApplicationWillEnterForegroundNotification,
-    UIApplicationWillResignActiveNotification, UIFont, UIFontTextStyleBody, UIOpenURLContext,
-    UIPasteboard, UIResponder, UIScene, UISceneConfiguration, UISceneConnectionOptions,
-    UISceneDelegate, UISceneSession, UITraitEnvironment, UIUserInterfaceStyle, UIWindowScene,
-    UIWindowSceneDelegate,
+    UIApplicationWillResignActiveNotification, UICommand, UIFont, UIFontTextStyleBody,
+    UIMenuBuilder, UIOpenURLContext, UIPasteboard, UIResponder, UIScene, UISceneConfiguration,
+    UISceneConnectionOptions, UISceneDelegate, UISceneSession, UITraitEnvironment,
+    UIUserInterfaceStyle, UIWindowScene, UIWindowSceneDelegate,
 };
 
 use super::language;
@@ -144,6 +145,31 @@ declare_class!(
         fn notified(&self, notification: &NSNotification) {
             if let Some(state) = state() {
                 state.on_notification(notification);
+            }
+        }
+
+        #[method(buildMenuWithBuilder:)]
+        fn build_menu(&self, builder: &ProtocolObject<dyn UIMenuBuilder>) {
+            // SAFETY: the method that is replaced.
+            let () = unsafe { msg_send![super(self), buildMenuWithBuilder: builder] };
+            menu::build(MainThreadMarker::from(self), builder);
+        }
+
+        #[method(mosaicMenu:)]
+        fn chosen_in_menu(&self, command: &UICommand) {
+            // The program has heard the keys of it already, and done what they do.
+            let is_heard = |state: Rc<State>| {
+                let held = state.held.borrow();
+                held.as_ref().is_some_and(|(_, key)| key.shortcut)
+            };
+            if state().is_some_and(is_heard) {
+                return;
+            }
+            // SAFETY: `menu` puts a number there.
+            let number: Option<Retained<NSNumber>> =
+                unsafe { command.propertyList().map(|list| Retained::cast(list)) };
+            if let Some(number) = number {
+                reactor::post(Item::Notice(Notice::Menu(number.as_u32())));
             }
         }
     }
@@ -677,5 +703,11 @@ impl Backend for Native {
         if let Some(w) = self.0.window(window) {
             w.update_accessibility(update);
         }
+    }
+}
+
+pub(crate) fn set_menus(menus: &[crate::MenuEntry]) {
+    if let Some(state) = state() {
+        menu::set(state.mtm, menus);
     }
 }

@@ -96,6 +96,24 @@ impl Parts {
         self
     }
 
+    /// A name among those to use that nothing here has. It would compare nothing, without a word.
+    pub fn unknown(&self) -> Option<&str> {
+        let is_known = |name: &str| {
+            #[cfg(feature = "interp")]
+            if name == "interp"
+                || name == "window"
+                || (Level::ALL.iter()).any(|level| [level.name(), level.window()].contains(&name))
+            {
+                return true;
+            }
+            cfg!(feature = "syntax") && name == "syntax"
+                || cfg!(feature = "check") && name == "check"
+                || self.backends.iter().any(|b| b.name() == name)
+        };
+        let mut names = self.only.iter().map(String::as_str);
+        names.find(|name| !is_known(name))
+    }
+
     /// How many programs each backend that was added has run: it leaves out what it can't do yet.
     pub fn ran(&self) -> impl Iterator<Item = (&str, u64)> {
         (self.backends.iter().zip(&self.ran)).map(|(backend, count)| (backend.name(), *count))

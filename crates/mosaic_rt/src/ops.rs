@@ -377,7 +377,7 @@ impl Ops {
     }
 
     /// The program waits until something is chosen in these menus.
-    #[cfg(all(feature = "desktop", target_os = "macos"))]
+    #[cfg(all(feature = "desktop", any(target_os = "macos", target_os = "ios")))]
     pub fn add_menus(&mut self, op: *mut Op, window: usize, menus: String) {
         let ticket = self.add(op);
         self.menus.push((ticket, window, menus));

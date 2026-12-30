@@ -85,7 +85,7 @@ pub struct Stacks {
     dark: Option<TokenId>,
     /// `false` and `true`, for the forms of a theme.
     said: [Expr; 2],
-    /// How many themes the program has.
+    /// How many themes the program has. One without any has the forms of one.
     themes: u32,
 }
 
@@ -107,7 +107,7 @@ impl Stacks {
             windows: Window::ALL.map(|window| of_window(program, window, dark)),
             dark,
             said,
-            themes: program.themes.len() as u32,
+            themes: (program.themes.len() as u32).max(1),
         }
     }
 
@@ -126,12 +126,12 @@ impl Stacks {
     /// The same pile with this size of text, a step of [`TEXT_SIZES`]. Only a program whose app follows the size of text has others than 0.
     pub fn sized(&self, pile: PileId, step: u8) -> PileId {
         let whole = self.themes * FORMS;
-        PileId(pile.0 % whole.max(1) + u32::from(step) * whole)
+        PileId(pile.0 % whole + u32::from(step) * whole)
     }
 
     /// The size of text of a pile.
     pub fn step(&self, pile: PileId) -> u8 {
-        (pile.0 / (self.themes * FORMS).max(1)) as u8
+        (pile.0 / (self.themes * FORMS)) as u8
     }
 
     /// The pile of a layer that is written at a place with this one.
@@ -141,7 +141,7 @@ impl Stacks {
 
     /// The theme on top of a pile.
     pub fn top(&self, pile: PileId) -> ThemeId {
-        ThemeId(pile.0 / FORMS % self.themes.max(1))
+        ThemeId(pile.0 / FORMS % self.themes)
     }
 
     /// Whether the pile is the dark or the light form of [`Self::top`] that a running program made.

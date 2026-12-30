@@ -43,7 +43,7 @@ extern "system" fn Java_dev_mosaic_MosaicActivity_main(env: *mut c_void, class: 
     let mut own = unsafe { EnvUnowned::from_raw(env.cast()) };
     own.with_env(|env| -> Result<()> {
         let services = env.find_class(jni_str!("dev/mosaic/Services"))?;
-        begin(env, services)
+        introduce(env, services)
     })
     .resolve::<ThrowRuntimeExAndDefault>();
     // SAFETY: the activity declares it as a static native method without arguments.
@@ -59,14 +59,14 @@ extern "C" fn mos_library_java(env: *mut c_void, services: *mut c_void) {
     own.with_env(|env| -> Result<()> {
         // SAFETY: it is a reference to a class, which the caller keeps as long as this runs.
         let services = unsafe { JClass::from_raw(env, services.cast()) };
-        begin(env, services)
+        introduce(env, services)
     })
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
 /// Gets to know the class with the services, and lets it get to know the program.
 #[cfg(any(feature = "desktop", feature = "embed"))]
-fn begin(env: &mut Env, services: JClass) -> Result<()> {
+fn introduce(env: &mut Env, services: JClass) -> Result<()> {
     if CLASS.get().is_none() {
         env.call_static_method(&services, jni_str!("start"), jni_sig!(() -> void), &[])?;
         let _ = CLASS.set(env.new_global_ref(services)?);
