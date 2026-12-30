@@ -270,6 +270,9 @@ export const textLines = node => {
   lines.forEach(line => {
     line._text = data.slice(line._from, line._to).replace(/[\r\n]+$/, ''), line._to = line._from + line._text.length;
     line._box = box(line._from, line._to).getBoundingClientRect();
+    // Spaces at the end that the page gives no room aren't in the box either.
+    const end = line._text.trimEnd().length;
+    if (end && end < line._text.length && !box(line._from + end, line._to).getBoundingClientRect().width) line._text = line._text.slice(0, end);
   });
   return lines.filter(line => line._text);
 };
