@@ -1729,6 +1729,11 @@ fn controls_that_a_finger_feels() {
 }
 
 #[test]
+fn what_two_fingers_enlarge() {
+    check("zooming.mos", include_str!("library/zooming.mos"), "");
+}
+
+#[test]
 fn texts_that_are_read_aloud() {
     check("spoken.mos", include_str!("library/spoken.mos"), "");
 }

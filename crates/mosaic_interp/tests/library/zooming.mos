@@ -1,0 +1,150 @@
+// Two fingers, the wheel, keys and buttons make something larger: `Pinch`, `Zoom` and `Zoomable` in `std.ui`.
+
+import std.input.{Modifiers}
+import std.ui.{Pinch, Zoom, Zoomable}
+
+func whole(value: float) -> int = int(value.round())
+func said(zoom: Zoom) -> string =
+  "${whole(zoom.times * 100)}% ${whole(zoom.offset.x / 1px)} ${whole(zoom.offset.y / 1px)}"
+
+component Plan {
+  property buttons: bool = true
+  property most: float = 8
+  state zoom = Zoom()
+  Column(width: 300px) {
+    Zoomable(label: "Plan", height: 200px, buttons: buttons, most: most, on change(now) => zoom = now) {
+      Box(id: "inside", size: 100%)
+    }
+    Text(said(zoom), id: "says")
+  }
+}
+
+test "two fingers enlarge what is between them" {
+  let view = render Plan()
+  let says = view.by_id("says")
+  view.by_id("inside").pinch(2)
+  expect says.text == "200% -150 -100"
+  view.by_id("inside").pinch(0.5)
+  expect says.text == "100% 0 0"
+  // Not smaller than its place.
+  view.by_id("inside").pinch(0.5)
+  expect says.text == "100% 0 0"
+}
+
+test "one finger or the mouse moves it only while it is larger" {
+  let view = render Plan()
+  let says = view.by_id("says")
+  let plan = view.by_id("inside")
+  plan.drag(by: Point(30px, 20px))
+  expect says.text == "100% 0 0"
+  plan.pinch(2)
+  plan.drag(by: Point(30px, 20px))
+  expect says.text == "200% -120 -80"
+  plan.pull(-50px)
+  expect says.text == "200% -120 -130"
+  // It leaves no empty edge.
+  plan.drag(by: Point(0px, -500px))
+  expect says.text == "200% -120 -200"
+}
+
+test "the wheel enlarges only with a key" {
+  let view = render Plan(most: 1.5)
+  let says = view.by_id("says")
+  let plan = view.by_id("inside")
+  plan.scroll(Point(0px, -100px))
+  expect says.text == "100% 0 0"
+  plan.scroll(Point(0px, -10px), Modifiers(control: true))
+  expect says.text.starts_with("111% ")
+  plan.scroll(Point(0px, -100px), Modifiers(control: true))
+  plan.scroll(Point(0px, -100px), Modifiers(meta: true))
+  expect says.text == "150% -75 -50"
+}
+
+test "there is a button and a key for everything" {
+  let view = render Plan()
+  let says = view.by_id("says")
+  view.find(.button, "Zoom in").click()
+  expect says.text == "150% -75 -50"
+  view.press(.right)
+  view.press(.up)
+  expect says.text == "150% -135 -10"
+  view.press_text("0")
+  expect says.text == "100% 0 0"
+  view.press_text("+")
+  expect says.text == "150% -75 -50"
+  view.press_text("-")
+  expect says.text == "100% 0 0"
+  // The browser and the program have the others.
+  view.press_text("+", Modifiers(control: true))
+  expect says.text == "100% 0 0"
+}
+
+test "without buttons, it has the focus itself" {
+  let view = render Plan(buttons: false)
+  expect !view.has(.button, "Zoom in")
+  view.press(.tab)
+  expect view.find(.group, "Plan").focused
+  view.press_text("+")
+  expect view.by_id("says").text == "150% -75 -50"
+}
+
+test "two clicks enlarge it and make it small again, but not those on a button" {
+  let view = render Plan()
+  let says = view.by_id("says")
+  view.by_id("inside").double_click()
+  expect says.text == "250% -225 -150"
+  view.by_id("inside").double_click()
+  expect says.text == "100% 0 0"
+  view.find(.button, "Zoom in").double_click()
+  expect says.text.starts_with("225% ")
+}
+
+component Board {
+  property wheel_zooms: bool = false
+  state zoom = Zoom()
+  state heard = 0
+  state around = 0px
+  Column(on wheel(w) => around += w.delta.y) {
+    Box(
+      id: "board",
+      size: 200px,
+      use Pinch(
+        wheel_zooms: wheel_zooms,
+        on change(p) {
+          heard += 1
+          zoom = zoom.after(p, least: 0.5, most: 4)
+        },
+      ),
+    )
+    Text("$heard ${said(zoom)} $around", id: "says")
+  }
+}
+
+test "a gesture for a canvas of your own" {
+  let view = render Board()
+  let says = view.by_id("says")
+  let board = view.by_id("board")
+  // Without `pulls`, one finger is for somebody else.
+  board.drag(by: Point(50px, 0px))
+  board.pull(50px)
+  expect says.text == "0 100% 0 0 0px"
+  board.pinch(3)
+  expect says.text.ends_with(" 300% -200 -200 0px")
+  board.pinch(0.1)
+  expect says.text.ends_with(" 50% 50 50 0px")
+  // The wheel goes on to what is around it, unless a key is held.
+  board.scroll(Point(0px, 40px))
+  expect says.text.ends_with(" 40px")
+  board.scroll(Point(0px, -100px), Modifiers(control: true))
+  expect says.text.contains(" 64% ") && says.text.ends_with(" 40px")
+}
+
+test "a canvas that takes the wheel alone" {
+  let view = render Board(wheel_zooms: true)
+  let board = view.by_id("board")
+  board.scroll(Point(0px, -400px))
+  expect view.by_id("says").text == "1 272% -172 -172 0px"
+  // What goes to the side does not enlarge.
+  board.scroll(Point(40px, 10px))
+  expect view.by_id("says").text == "1 272% -172 -172 10px"
+}

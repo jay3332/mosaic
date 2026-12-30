@@ -166,7 +166,7 @@ A handler for `wheel` uses it. It can have a condition, as one for `key` (#sec("
 If a view in the chain is `disabled`, handlers for `wheel` don't count, and a `Scroll` still moves.
 `delta` is in `px`. A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window. `position` is where the pointer is, relative to the top start corner of the view.
 
-*Two fingers on a trackpad* that move apart or together are a wheel with Control, whether the key is held or not. `delta.y` is $-100 ln f$ px, where $f$ is how many times as far apart they are as before.
+*Two fingers on a trackpad* that move apart or together are a wheel with Control, whether the key is held or not. `delta.y` is $-100 ln f$ px, where $f$ is how many times as far apart they are as before. No `Scroll` moves while Control is held. If no handler uses such a wheel, nothing happens in a window, and a browser makes the page larger.
 
 #choice[A system that doesn't tell programs about two fingers on a trackpad sends nothing for them.]
 

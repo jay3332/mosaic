@@ -150,7 +150,7 @@ export gesture Pinch(pulls: Axis? = none, wheel_zooms: bool = false, yields: boo
 
   /// How many times larger a movement of the wheel makes it, if it does.
   func zoomed(w: Wheel) -> float? {
-    // On a trackpad, two fingers send small steps with Control. A step of a mouse wheel is 100px.
+    // Two fingers on a trackpad are small steps with Control. A step of a mouse wheel is 100px.
     if w.modifiers.control { return (-w.delta.y / 100px).clamp(-0.25, 0.25).exp() }
     if !w.modifiers.meta && (!wheel_zooms || w.delta.x.abs() >= w.delta.y.abs()) { return none }
     return (-w.delta.y / 400px).clamp(-1, 1).exp()

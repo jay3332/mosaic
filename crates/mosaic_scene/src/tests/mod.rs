@@ -80,6 +80,8 @@ pub(crate) struct Fake {
     pub uses: Vec<NodeId>,
     /// Views whose handlers let the wheel go on.
     pub passes: Vec<NodeId>,
+    /// How often a finger has picked something up by resting on it.
+    pub loose: usize,
     /// Targets whose conditions don't hold.
     pub refuses: Vec<NodeId>,
     /// What shows something that was let go.
@@ -103,6 +105,10 @@ impl Host for Fake {
             EventId::Wheel => !self.passes.contains(&node),
             _ => event.is_answered() && self.uses.contains(&node),
         }
+    }
+
+    fn came_loose(&mut self) {
+        self.loose += 1;
     }
 
     fn may_drop(&mut self, _: &mut Scene, target: NodeId, _: usize, _: Option<NodeId>) -> bool {

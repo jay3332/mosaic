@@ -37,6 +37,9 @@ pub trait Host {
     /// The focus has come to a `TextInput` or has left them all: see [`Scene::is_typing`]. It is called before the events that belong to it.
     fn typing_changed(&mut self, _scene: &mut Scene, _is_typing: bool) {}
 
+    /// A finger has rested on a view with `carry` for so long that it has come loose. The finger covers it, so it should feel that.
+    fn came_loose(&mut self) {}
+
     /// Makes exactly these items of a lazy container exist, each as one child, in order: keeps those that are there
     /// already, makes the others before, between or after them, and removes the rest.
     ///

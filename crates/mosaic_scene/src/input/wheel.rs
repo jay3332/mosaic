@@ -77,6 +77,10 @@ impl Scene {
                     return true;
                 }
             }
+            // With Control, it makes something larger or nothing: that is also what two fingers on a trackpad send.
+            if modifiers.control {
+                continue;
+            }
             // The program may have taken it away.
             let Some(ix) = self.there(id) else { continue };
             let by = match (sideways, self.nodes[ix].is_rtl()) {

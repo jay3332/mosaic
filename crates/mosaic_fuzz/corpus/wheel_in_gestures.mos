@@ -1,4 +1,5 @@
-// Chapter 13, "Gestures": `on wheel` in a phase, before the handler of the view itself. Pages refused such a gesture.
+// Chapter 13, "Gestures": `on wheel` in a phase, before the handler of the view itself. Pages refused such a gesture. The wheel is for the first that uses
+// it, and a phase without a handler, or a condition that is false, leaves it to the next one.
 gesture Turn {
   event turned(by: px)
   state sum = 0px
@@ -18,6 +19,18 @@ gesture Turn {
   }
 }
 
+gesture Once {
+  event turned(by: px)
+  when idle {
+    on wheel(w) if w.modifiers.control => turned(w.delta.y)
+    on wheel(w) if w.delta.x > 0px {
+      turned(w.delta.x)
+      go done
+    }
+  }
+  when done { on pointer_down => go idle }
+}
+
 component App {
   Column(on wheel(_) => print("around")) {
     Box(
@@ -28,6 +41,13 @@ component App {
     )
     Box(id: "alone", size: 40px, use Turn(on turned(by) => print("alone $by")))
     Box(id: "none", size: 40px)
+    Box(
+      id: "once",
+      size: 40px,
+      use Once(on turned(by) => print("once $by")),
+      on wheel(w) if w.delta.y > 0px => print("down ${w.delta.y}"),
+      on wheel(w) if w.delta.x > 5px => print("right ${w.delta.x}"),
+    )
   }
 }
 
@@ -36,6 +56,11 @@ test "script" {
   for by in [20px, 15px, 1px, 5px] { view.by_id("alone").scroll(Point(0px, by)) }
   view.by_id("both").scroll(Point(3px, 20px))
   view.by_id("none").scroll(Point(0px, 7px))
+  let once = view.by_id("once")
+  once.scroll(Point(0px, 1px), modifiers: Modifiers(control: true))
+  for by in [Point(0px, 2px), Point(0px, -3px), Point(4px, 0px), Point(5px, 0px), Point(6px, 0px), Point(7px, 7px)] {
+    once.scroll(by)
+  }
 }
 
 // prints "alone 20px"
@@ -43,6 +68,12 @@ test "script" {
 // prints "alone 10px"
 // prints "alone 5px"
 // prints "both 20px"
-// prints "own 3px 20px"
 // prints "around"
+// prints "once 1px"
+// prints "down 2px"
+// prints "around"
+// prints "once 4px"
+// prints "around"
+// prints "right 6px"
+// prints "down 7px"
 // ends
