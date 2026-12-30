@@ -3,8 +3,6 @@
 //!
 //! | Module | What it does |
 //! | --- | --- |
-//! | `curve` | How far a motion is at a time: Bézier curves and springs |
-//! | `flight` | One motion of some numbers, from its delay until it rests |
 //! | `mix` | Values between two others |
 //! | `values` | `animate`: changes of a view's own values |
 //! | `comings` | `enter` and `exit`, repeats, and layers that open and close |
@@ -22,8 +20,6 @@
 //! an [`Extra`] on top of the styles, and changes nothing but that.
 
 mod comings;
-mod curve;
-mod flight;
 mod mix;
 mod moments;
 mod places;
@@ -32,6 +28,7 @@ mod scrolls;
 mod values;
 
 use mosaic_abi::PropId;
+use mosaic_motion::going::{Going, Look};
 
 use crate::node::{Extra, Flags, Nodes};
 use crate::space::Step;
@@ -39,8 +36,8 @@ use crate::{Motion, NodeId, Point, Scene, Value};
 
 pub use moments::Shown;
 
-pub(crate) use flight::Leg;
 pub(crate) use mix::Numbers;
+pub(crate) use mosaic_motion::Leg;
 
 pub(crate) use comings::{layer_stays_open, leave, start_enters, start_exits};
 pub(crate) use places::{bring_back, is_on_its_way, stop_shift};
@@ -119,12 +116,12 @@ impl MotionState {
 pub(crate) struct Moving {
     tracks: Vec<values::Track>,
     /// On its way in or out.
-    going: Option<comings::Going>,
+    going: Option<Going>,
     /// It stays on the screen until something is over, although the program, or what it is attached to, is done with
     /// it.
     exit: Option<comings::Exit>,
     /// Where it goes on from, if it is made in place of one that was leaving.
-    resumes: Option<comings::Look>,
+    resumes: Option<Look>,
     /// On its way to another place among its siblings.
     shift: Option<places::Shift>,
     /// On its way from the place of another view.
@@ -309,7 +306,7 @@ fn apply(scene: &mut Scene, ix: u32) {
     let mut extra = Extra::default();
     if let Some(moving) = moving(scene, ix) {
         if let Some(going) = &moving.going {
-            going.add_to(&mut extra, now, rtl, still);
+            scene.add_going(&mut extra, going, rtl, still);
         }
         if let Some(shift) = &moving.shift {
             shift.add_to(&mut extra, now);

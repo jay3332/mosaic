@@ -144,12 +144,10 @@ After changing the text call `stale_text`, for the caret or the selection alone 
 
 ### `motion/`
 
-`animate`, `enter` and `exit`, `shared`, repeats, and scrolling that goes on by itself.
+`animate`, `enter` and `exit`, `shared`, repeats, and scrolling that goes on by itself. How far a Bézier curve or a spring is at a time says the crate `mosaic_motion`.
 
 | Module | What it does |
 | --- | --- |
-| `curve.rs` | How far a Bézier curve or a spring is at a time, and how long it takes |
-| `flight.rs` | One motion of some numbers, from its delay until it rests |
 | `mix.rs` | Values between two others |
 | `values.rs` | Changes of a view's own values |
 | `comings.rs` | `enter` and `exit`, what repeats, layers that open and close, `Scene::continue_from` |
@@ -176,8 +174,6 @@ What moves about a node is in `Moving`, in its `Own`, and only while it moves. `
 Only a moving value of a view goes through its styles again, and only the group that it belongs to: one that is painted and nothing else causes no layout. Everything else is an `Extra` on top of the style, set with `set_extra`: opacity, offset, scale, rotation, `stretch` for `shared`, and `room` for `collapse`. `room` is the part of its own size and of one gap that a node takes up. Its content is laid out as if it had all of it (`Node::full_rect`), and cut.
 
 A node that is leaving has the flag `LEAVING`, as has everything inside it. `Nodes::find` doesn't find it, so it is gone for the program, for input and for accessibility. `Nodes::find_any` does. `Scene::there(id)` says whether something can happen to a node: it is alive, in the tree and not leaving. A leaving node goes at once when what it is in goes out of the tree or moves to another parent, since nothing would remove it there. The program isn't asked to arrange or draw it again. It isn't a part of what a layer around it does when that opens or closes.
-
-`chromium.txt` has values of `cubic-bezier` as Chromium computes them. `chromium.js` makes it.
 
 ### `access/`
 

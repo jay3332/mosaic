@@ -1,46 +1,12 @@
 //! `enter` and `exit`: views that come and go, those that move forever, and layers that open and close.
 
-use mosaic_abi::{NodeKind, Part, PropId, Repeat};
+use mosaic_abi::{NodeKind, PropId, Repeat};
+use mosaic_motion::going::{Coming, Going, HOME, ROOM, Setting, normal, still};
 
-use super::flight::{Flight, Leg};
 use super::places;
 use crate::geometry::{When, reach};
 use crate::node::{Extra, Flags, NIL};
-use crate::{Motions, NodeId, Scene, Transition, Value, edit, input};
-
-/// How a view differs from its normal look: opacity, distance toward the end and down, size, turn, distance in parts of its
-/// own width and height, and the part of its room that it takes up.
-pub(super) type Look = [Number; 8];
-
-/// A number and how fast it changes, per second.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Number {
-    at: f32,
-    speed: f32,
-}
-
-/// The normal look.
-const HOME: [f32; 8] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-
-/// Which of them is the room.
-const ROOM: usize = 7;
-
-/// The parts of a view that these numbers belong to.
-const PARTS: [Part; 3] = [Part::Opacity, Part::Place, Part::Size];
-
-/// Which of [`PARTS`] each number belongs to. Those of one part stand together.
-const PART_OF: [usize; 8] = [0, 1, 1, 1, 1, 1, 1, 2];
-
-/// On its way from or to another look.
-#[derive(Debug)]
-pub(super) struct Going {
-    legs: [Leg; 8],
-    /// One for each of [`PARTS`]. Those with the same motion end together.
-    flights: [Flight; 3],
-    repeats: Repeat,
-    /// What it was made from, for one that comes in its place: `enter` may have no motion of its own.
-    motion: (Motions, f32),
-}
+use crate::{Motions, NodeId, Scene, Value, edit, input};
 
 /// A view that stays on the screen for a while.
 #[derive(Debug)]
@@ -51,91 +17,26 @@ pub(super) struct Exit {
     pub is_out: bool,
 }
 
-impl Going {
-    fn new(from: Look, to: [f32; 8], motion: (Motions, f32), repeats: Repeat, now: f64) -> Self {
-        let mut legs = [Leg::default(); 8];
-        for ((leg, from), to) in legs.iter_mut().zip(from).zip(to) {
-            *leg = Leg::new(from.at, to, from.speed);
-        }
-        let own = PARTS.map(|part| motion.0.of(part));
-        let mut flights = [0, 1, 2].map(|part| {
-            let first = PART_OF.iter().take_while(|of| **of < part).count();
-            let count = PART_OF.iter().filter(|of| **of == part).count();
-            Flight::new(&own[part], motion.1, now, &mut legs[first..first + count])
-        });
-        let ends = flights.map(|flight| flight.end());
-        for (flight, motion) in flights.iter_mut().zip(own) {
-            for (end, _) in ends.iter().zip(own).filter(|(_, other)| *other == motion) {
-                flight.lasts_until(*end);
-            }
-        }
-        Self {
-            legs,
-            flights,
-            repeats,
-            motion,
-        }
-    }
-
-    pub fn repeats(&self) -> bool {
-        self.repeats != Repeat::Once
-    }
-
-    /// Whether it is where it goes, and that is the normal look.
-    pub fn is_done(&self, now: f64) -> bool {
-        !self.repeats() && self.is_over(now) && self.legs.map(|leg| leg.to) == HOME
-    }
-
-    pub fn next(&self, now: f64) -> Option<f64> {
-        match self.repeats() {
-            true => Some(now.max(self.start())),
-            false => {
-                let next = self.flights.iter().filter_map(|flight| flight.next(now));
-                next.reduce(f64::min)
-            }
-        }
-    }
-
-    /// When the first part starts to move.
-    fn start(&self) -> f64 {
-        let starts = self.flights.iter().map(Flight::start);
-        starts.fold(f64::INFINITY, f64::min)
-    }
-
-    /// When the last part is at its end.
-    fn end(&self) -> f64 {
-        let ends = self.flights.iter().map(Flight::end);
-        ends.fold(f64::NEG_INFINITY, f64::max)
-    }
-
-    fn is_over(&self, now: f64) -> bool {
-        now >= self.end()
-    }
-
-    /// The look of the moment.
-    fn look(&self, now: f64) -> Look {
-        let moments = self.flights.map(|flight| match self.repeats {
-            Repeat::Once => flight.moment(now),
-            repeats => flight.repeated(now, repeats == Repeat::BackAndForth),
-        });
-        std::array::from_fn(|n| {
-            let (leg, moment) = (&self.legs[n], &moments[PART_OF[n]]);
-            Number {
-                at: leg.at(moment),
-                speed: leg.speed(moment),
-            }
-        })
-    }
-
-    pub fn add_to(&self, extra: &mut Extra, now: f64, rtl: bool, still: bool) {
-        let look = match still {
-            true => self.legs.map(|leg| Number {
-                at: leg.from,
-                speed: 0.0,
-            }),
-            false => self.look(now),
+impl Scene {
+    /// What `enter` or `exit` of a node do. `None` if there isn't any, or nothing would be seen of it.
+    fn way(&self, ix: u32, prop: PropId) -> Option<Coming> {
+        let Value::Transition(own) = self.transition_of(ix, prop) else {
+            return None;
         };
-        let [opacity, x, y, scale, rotate, x_part, y_part, room] = look.map(|part| part.at);
+        let setting = Setting {
+            still: self.motion.still,
+            reduced: self.reduced_motion,
+        };
+        own.coming(prop == PropId::Exit, setting, self.now)
+    }
+
+    /// Adds what a view that comes or goes looks like to what else changes how it looks.
+    pub(super) fn add_going(&self, extra: &mut Extra, going: &Going, rtl: bool, still: bool) {
+        let look = match still {
+            true => going.first(),
+            false => going.look(self.now).map(|number| number.at),
+        };
+        let [opacity, x, y, scale, rotate, x_part, y_part, room] = look;
         extra.opacity *= opacity.clamp(0.0, 1.0);
         let way = if rtl { -1.0 } else { 1.0 };
         extra.offset.x += x * way;
@@ -145,94 +46,6 @@ impl Going {
         extra.scale *= scale;
         extra.rotate += rotate;
         extra.room *= room.max(0.0);
-    }
-
-    /// Leaves only what moves with `reduced_motion` too. False if that is nothing.
-    pub fn reduce(&mut self) -> bool {
-        for (leg, home) in self.legs.iter_mut().zip(HOME).skip(1) {
-            *leg = Leg::new(home, home, 0.0);
-        }
-        self.flights = [self.flights[0]; 3];
-        !self.repeats() && self.legs[0].from != self.legs[0].to
-    }
-}
-
-/// A transition that has something to show.
-struct Way {
-    far: [f32; 8],
-    motion: (Motions, f32),
-    repeats: Repeat,
-    with_parent: bool,
-}
-
-impl Scene {
-    /// What `enter` or `exit` of a node do. `None` if there isn't any, or nothing would be seen of it.
-    fn way(&self, ix: u32, prop: PropId) -> Option<Way> {
-        let Value::Transition(own) = self.transition_of(ix, prop) else {
-            return None;
-        };
-        let Transition {
-            opacity,
-            offset_x,
-            offset_y,
-            offset_x_part,
-            offset_y_part,
-            scale,
-            rotate,
-            collapse,
-            motion,
-            delay,
-            repeats,
-            with_parent,
-        } = *own;
-        // Going out happens once.
-        let repeats = if prop == PropId::Exit {
-            Repeat::Once
-        } else {
-            repeats
-        };
-        let shows = match repeats {
-            Repeat::Once => !self.motion.still,
-            // With `still`, it stays at its start.
-            _ => !self.reduced_motion,
-        };
-        if !shows {
-            return None;
-        }
-        let room = if collapse { 0.0 } else { 1.0 };
-        let mut far = [
-            opacity.clamp(0.0, 1.0),
-            offset_x,
-            offset_y,
-            scale,
-            rotate,
-            offset_x_part,
-            offset_y_part,
-            room,
-        ];
-        for (n, (far, home)) in far.iter_mut().zip(HOME).enumerate() {
-            if !far.is_finite() || (self.reduced_motion && n > 0) {
-                *far = home;
-            }
-        }
-        if far == HOME {
-            return None;
-        }
-        let takes_time = PART_OF
-            .iter()
-            .zip(far)
-            .zip(HOME)
-            .any(|((part, far), home)| {
-                let whole = &mut [Leg::new(1.0, 0.0, 0.0)];
-                let flight = Flight::new(&motion.of(PARTS[*part]), delay, self.now, whole);
-                far != home && !flight.is_over(self.now)
-            });
-        takes_time.then_some(Way {
-            far,
-            motion: (motion, delay),
-            repeats,
-            with_parent,
-        })
     }
 
     /// Whether a view that moves forever may be seen now, or at another moment of its movement.
@@ -252,7 +65,7 @@ impl Scene {
         let node = &self.nodes[ix];
         let mut by = node.over.map(reach).into_iter().fold(0.0, f32::max);
         if let Some(going) = super::moving(self, ix).and_then(|moving| moving.going.as_ref()) {
-            let far = |n: usize| going.legs[n].from.abs().max(going.legs[n].to.abs());
+            let far = |n: usize| going.farthest(n);
             let rect = node.rect();
             let side = rect.width.max(rect.height);
             // Curves and springs may go a little too far. Twice as far is far.
@@ -312,9 +125,9 @@ impl Scene {
         }
         // One that is only inside of something that leaves has no exit of its own.
         let going = super::moving(self, old).and_then(|moving| moving.going.as_ref());
-        let look = going.map_or(rest(), |going| going.look(self.now));
+        let look = going.map_or(normal(), |going| going.look(self.now));
         let motion = match going {
-            Some(going) => Some(going.motion),
+            Some(going) => Some(going.motion()),
             None => self.way(old, PropId::Exit).map(|way| way.motion),
         };
         let outermost = match self.nodes.parent(old) {
@@ -345,10 +158,6 @@ impl Scene {
         super::start(self, ix).hidden = true;
         super::apply(self, ix);
     }
-}
-
-fn rest() -> Look {
-    HOME.map(|at| Number { at, speed: 0.0 })
 }
 
 /// Called when the program removes a node. True if it stays on the screen for now: then this function has set
@@ -417,8 +226,7 @@ pub(crate) fn start_exits(scene: &mut Scene) {
             let is_out = match super::moving(scene, ix).and_then(|moving| moving.going.as_ref()) {
                 // The program places these, and doesn't know of it anymore.
                 Some(going) => {
-                    going.legs[ROOM].to == HOME[ROOM]
-                        || scene.nodes[parent].kind == NodeKind::Custom
+                    going.goal()[ROOM] == HOME[ROOM] || scene.nodes[parent].kind == NodeKind::Custom
                 }
                 None => true,
             };
@@ -447,7 +255,7 @@ fn go_out(scene: &mut Scene, top: u32) -> Option<f64> {
         let from = moving
             .going
             .as_ref()
-            .map_or(rest(), |going| going.look(now));
+            .map_or(normal(), |going| going.look(now));
         let going = Going::new(from, way.far, way.motion, Repeat::Once, now);
         until = Some(going.end().max(until.unwrap_or(now)));
         moving.going = Some(going);
@@ -464,7 +272,7 @@ fn fade_out(scene: &mut Scene, ix: u32) -> Option<f64> {
     let mut far = HOME;
     far[0] = 0.0;
     let motion = (Motions::from(scene.motion.settle), 0.0);
-    let going = Going::new(rest(), far, motion, Repeat::Once, scene.now);
+    let going = Going::new(normal(), far, motion, Repeat::Once, scene.now);
     let until = going.end();
     super::start(scene, ix).going = Some(going);
     super::apply(scene, ix);
@@ -480,7 +288,7 @@ pub(super) fn repeat_again(scene: &mut Scene) {
         }
         let way = scene.way(ix, PropId::Enter);
         if let Some(way) = way.filter(|way| way.repeats != Repeat::Once) {
-            let from = way.far.map(|at| Number { at, speed: 0.0 });
+            let from = still(way.far);
             let going = Going::new(from, HOME, way.motion, way.repeats, scene.now);
             super::start(scene, ix).going = Some(going);
             super::apply(scene, ix);
@@ -530,14 +338,14 @@ fn come(scene: &mut Scene, ix: u32) {
     let going = match (resumes, way) {
         (Some(from), way) => {
             let before = super::moving(scene, ix).and_then(|moving| moving.going.as_ref());
-            let own = before.map(|going| going.motion);
+            let own = before.map(|going| going.motion());
             let Some(motion) = way.map(|way| way.motion).or(own) else {
                 return;
             };
             Going::new(from, HOME, motion, Repeat::Once, now)
         }
         (None, Some(way)) if scene.enters(ix, &way) => {
-            let from = way.far.map(|at| Number { at, speed: 0.0 });
+            let from = still(way.far);
             Going::new(from, HOME, way.motion, way.repeats, now)
         }
         _ => return,
@@ -552,7 +360,7 @@ fn come(scene: &mut Scene, ix: u32) {
 
 impl Scene {
     /// Whether a new view comes gradually, or moves forever.
-    fn enters(&self, ix: u32, way: &Way) -> bool {
+    fn enters(&self, ix: u32, way: &Coming) -> bool {
         if way.repeats != Repeat::Once {
             return true;
         }
@@ -657,14 +465,14 @@ fn come_back(scene: &mut Scene, ix: u32, is_layer: bool, was: bool) {
     }
     let before = going
         .filter(|_| was)
-        .map(|going| (going.look(now), going.motion));
+        .map(|going| (going.look(now), going.motion()));
     let new = match (before, way) {
         (Some((from, motion)), way) => {
             let motion = way.map_or(motion, |way| way.motion);
             Going::new(from, HOME, motion, Repeat::Once, now)
         }
         (None, Some(way)) => {
-            let from = way.far.map(|at| Number { at, speed: 0.0 });
+            let from = still(way.far);
             Going::new(from, HOME, way.motion, way.repeats, now)
         }
         (None, None) => return,

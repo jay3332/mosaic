@@ -24,6 +24,7 @@ space = []
 [dependencies]
 mosaic_abi.workspace = true
 mosaic_layout.workspace = true
+mosaic_motion.workspace = true
 mosaic_text = { path = "../mosaic_text", default-features = false }
 mosaic_paint.workspace = true
 accesskit = { version = "0.25", default-features = false, optional = true }

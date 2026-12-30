@@ -6,14 +6,13 @@
 use mosaic_abi::{Extent, Kept, NodeKind, Part, PropId};
 use mosaic_layout::LayoutStyle;
 
-use super::curve::Moment;
-use super::flight::{Flight, Leg};
 use super::mix::{Numbers, join, pair, place, rounding};
 use crate::look::{Fill, Look, color, set_layout};
 use crate::node::{Flags, Node, dirty};
 use crate::sheet::Group;
 use crate::space;
 use crate::{Motion, Scene, Value};
+use mosaic_motion::{Flight, Leg, Moment};
 
 /// A value that moves.
 #[derive(Debug)]

@@ -5,9 +5,9 @@
 //! end goes by the system: on Apple's, a scroll flies beyond it and springs back; elsewhere it stops there. What is
 //! inside a text field moves in the same way, and always stops at the end.
 
-use super::curve::Way;
 use super::offset;
 use crate::{Point, Scene, System, edit};
+use mosaic_motion::Way;
 
 /// Part of the speed that Apple's systems leave after each millisecond: `UIScrollView.DecelerationRate.normal`.
 const RATE: f64 = 0.998;

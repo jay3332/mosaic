@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use mosaic_abi::{Extent, Kept, PropId};
 
-use super::flight::Leg;
 use crate::{Paint, ShadowLayer, Stop, Value};
+use mosaic_motion::Leg;
 
 /// Finds the numbers on the way from one value to another. `None` if there is nothing between them.
 ///

@@ -143,7 +143,7 @@ impl Scene {
             }
             let mut extra = Extra::default();
             if let Some(going) = moving.going.as_ref().filter(|going| going.repeats()) {
-                going.add_to(&mut extra, self.now, node.is_rtl(), true);
+                self.add_going(&mut extra, going, node.is_rtl(), true);
             }
             let room = node.room();
             let extra = (extra != Extra::default()).then(|| Box::new(extra));

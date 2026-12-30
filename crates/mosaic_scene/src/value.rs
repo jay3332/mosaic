@@ -2,7 +2,8 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Blend, Extent, Part, PropId, Repeat, ValueKind};
+use mosaic_abi::{Blend, Extent, PropId, ValueKind};
+pub use mosaic_motion::{Motion, Motions, Transition};
 use mosaic_paint::FillRule;
 
 use crate::Str;
@@ -136,141 +137,6 @@ pub struct ShadowLayer {
     pub color: u32,
     /// Inside the edge instead of outside.
     pub inset: bool,
-}
-
-/// How a change moves.
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
-pub enum Motion {
-    /// At once.
-    #[default]
-    Instant,
-    /// Along a cubic Bézier curve, as `cubic-bezier` in CSS. Times in ms.
-    Curve {
-        /// How long.
-        duration: f32,
-        /// First control point, then second.
-        points: [f32; 4],
-        /// Wait before it starts.
-        delay: f32,
-    },
-    /// Like a weight on a spring. Interruptions keep the current speed.
-    Spring {
-        /// Force per distance.
-        stiffness: f32,
-        /// Force per speed.
-        damping: f32,
-        /// Weight.
-        mass: f32,
-        /// Wait before it starts, in ms.
-        delay: f32,
-    },
-    /// In steps of the same size and length, the last at the end. Times in ms.
-    Steps {
-        /// How many. Without one, it is at once.
-        count: u32,
-        /// How long all of them take.
-        duration: f32,
-        /// Wait before it starts.
-        delay: f32,
-    },
-}
-
-/// How each part of a view moves. The program fills in what counts for a part that the source leaves out.
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
-pub struct Motions {
-    /// Where it is painted.
-    pub place: Motion,
-    /// How large it is.
-    pub size: Motion,
-    /// What it is filled and drawn with.
-    pub color: Motion,
-    /// How much of it can be seen.
-    pub opacity: Motion,
-}
-
-impl Motions {
-    /// The motion of one part.
-    pub fn of(&self, part: Part) -> Motion {
-        match part {
-            Part::Place => self.place,
-            Part::Size => self.size,
-            Part::Color => self.color,
-            Part::Opacity => self.opacity,
-        }
-    }
-
-    /// The same, to give it another one.
-    pub const fn of_mut(&mut self, part: Part) -> &mut Motion {
-        match part {
-            Part::Place => &mut self.place,
-            Part::Size => &mut self.size,
-            Part::Color => &mut self.color,
-            Part::Opacity => &mut self.opacity,
-        }
-    }
-}
-
-impl From<Motion> for Motions {
-    /// The same for all parts.
-    fn from(motion: Motion) -> Self {
-        Self {
-            place: motion,
-            size: motion,
-            color: motion,
-            opacity: motion,
-        }
-    }
-}
-
-impl Motion {
-    /// The same along a curve in a part of its time. A spring takes the time that it needs.
-    pub(crate) fn shortened(&self, share: f64) -> Self {
-        match *self {
-            Self::Curve {
-                duration,
-                points,
-                delay,
-            } => Self::Curve {
-                duration: (f64::from(duration) * share) as f32,
-                points,
-                delay: if delay < 0.0 {
-                    (f64::from(delay) * share) as f32
-                } else {
-                    delay
-                },
-            },
-            _ => *self,
-        }
-    }
-}
-
-/// How a view comes or goes: how it differs from its normal look at the far end.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Transition {
-    /// Times its opacity.
-    pub opacity: f32,
-    /// Moved toward the end, in px.
-    pub offset_x: f32,
-    /// Moved down.
-    pub offset_y: f32,
-    /// Moved toward the end by a part of its own width as well: 1 is all of it.
-    pub offset_x_part: f32,
-    /// Moved down by a part of its own height as well.
-    pub offset_y_part: f32,
-    /// Times its size.
-    pub scale: f32,
-    /// Turned, in degrees.
-    pub rotate: f32,
-    /// Takes no room there, so its neighbors move gradually.
-    pub collapse: bool,
-    /// How it gets there. The program fills in the theme's choice when the source leaves it out.
-    pub motion: Motions,
-    /// Wait before it starts, in ms, added to the motion's own.
-    pub delay: f32,
-    /// Whether it runs again.
-    pub repeats: Repeat,
-    /// Also when it comes or goes together with its parent.
-    pub with_parent: bool,
 }
 
 /// Columns of a grid, or its first rows, which are always a list.
@@ -425,25 +291,6 @@ impl Default for Font {
             italic: false,
             tabular: false,
             ligatures: true,
-        }
-    }
-}
-
-impl Default for Transition {
-    fn default() -> Self {
-        Self {
-            opacity: 1.0,
-            offset_x: 0.0,
-            offset_y: 0.0,
-            offset_x_part: 0.0,
-            offset_y_part: 0.0,
-            scale: 1.0,
-            rotate: 0.0,
-            collapse: false,
-            motion: Motions::default(),
-            delay: 0.0,
-            repeats: Repeat::Once,
-            with_parent: false,
         }
     }
 }

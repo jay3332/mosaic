@@ -5,13 +5,17 @@ use crate::Motion;
 
 /// A number on its way: where it was, where it goes, and how fast it was at the start, per second.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub(crate) struct Leg {
+pub struct Leg {
+    /// Where it was.
     pub from: f32,
+    /// Where it goes.
     pub to: f32,
+    /// How fast it was at the start.
     pub speed: f32,
 }
 
 impl Leg {
+    /// From one number to another.
     pub fn new(from: f32, to: f32, speed: f32) -> Self {
         Self { from, to, speed }
     }
@@ -31,7 +35,7 @@ impl Leg {
 
 /// When a motion happens. Times are those of frames, in ms.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) struct Flight {
+pub struct Flight {
     way: Way,
     /// When it starts to move, after its delay.
     start: f64,
@@ -79,10 +83,12 @@ impl Flight {
         now >= self.end
     }
 
+    /// When it begins to move, in ms.
     pub fn start(&self) -> f64 {
         self.start
     }
 
+    /// When all of its numbers are where they go, in ms.
     pub fn end(&self) -> f64 {
         self.end
     }

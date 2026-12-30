@@ -4,10 +4,10 @@ use mosaic_abi::{Part, PropId};
 use mosaic_layout::Rect;
 use mosaic_paint::{Affine, Point as PxPoint, Rect as PxRect};
 
-use super::flight::{Flight, Leg};
 use crate::geometry::When;
 use crate::node::{Extra, Flags, NIL};
 use crate::{Motion, NodeId, Point, Scene, Str, Value};
+use mosaic_motion::{Flight, Leg};
 
 /// A movement by less than this isn't one, in px.
 const LEAST: f32 = 0.01;

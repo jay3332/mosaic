@@ -14,26 +14,42 @@ const LEAST: f64 = 0.01;
 
 /// How something gets from one value to another. Without waiting.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Way {
+pub enum Way {
     /// At once.
     Jump,
     /// Along `cubic-bezier` of CSS.
-    Curve { duration: f64, points: [f64; 4] },
+    Curve {
+        /// How long.
+        duration: f64,
+        /// Both control points.
+        points: [f64; 4],
+    },
     /// How fast it would swing without damping, in radians per second, and how fast that dies away.
-    Spring { swing: f64, damping: f64 },
+    Spring {
+        /// In radians per second.
+        swing: f64,
+        /// The part that is lost, per second.
+        damping: f64,
+    },
     /// This many, all of the same size and length.
-    Steps { count: f64, duration: f64 },
+    Steps {
+        /// How many.
+        count: f64,
+        /// How long all of them take.
+        duration: f64,
+    },
 }
 
 /// Where a motion is at a time.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) struct Moment {
+pub struct Moment {
     /// Part of the distance that is left.
     pub left: f64,
     /// How far each unit of the speed at the start has moved it by now.
     pub push: f64,
-    /// How fast these change, per second.
+    /// How fast `left` changes, per second.
     pub left_speed: f64,
+    /// The same for `push`.
     pub push_speed: f64,
 }
 
@@ -348,7 +364,24 @@ fn rest(swing: f64, damping: f64, distance: f64, speed: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::Random;
+
+    /// Numbers that look random and are the same every time.
+    struct Random(u64);
+
+    impl Random {
+        fn new(seed: u64) -> Self {
+            Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5DEE_CE66)
+        }
+
+        fn below(&mut self, n: u32) -> u32 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ z >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ z >> 27).wrapping_mul(0x94D0_49BB_1331_11EB);
+            let next = (z ^ z >> 31) as u32;
+            ((u64::from(next) * u64::from(n)) >> 32) as u32
+        }
+    }
 
     fn curve(points: [f32; 4]) -> Way {
         let motion = Motion::Curve {
