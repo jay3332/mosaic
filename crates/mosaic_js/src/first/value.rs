@@ -76,7 +76,7 @@ pub(super) struct Steps<'a> {
 }
 
 /// Properties, in the order in which they were set.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Props<'a> {
     list: Vec<(Symbol, Slot<'a>)>,
     /// Where they are, for objects with many.

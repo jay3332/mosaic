@@ -66,6 +66,8 @@ pub struct Options {
     pub fidelity: Fidelity,
     /// Puts what the program shows at first into the HTML, if that doesn't depend on the visitor. Then each route without parameters has a page of its own.
     pub prerender: bool,
+    /// The script fills in what the HTML leaves out. The generator turns this on by itself where a first screen needs the time.
+    pub leaves_out: bool,
     /// Components tell all that they say about their page where they usually tell its title. Such a script is only for the generator itself, which looks at it to
     /// write the heads of pages.
     pub tells_facts: bool,
@@ -88,6 +90,7 @@ impl Options {
             optimize: Optimize::Balanced,
             fidelity: Fidelity::Normal,
             prerender: false,
+            leaves_out: false,
             tells_facts: false,
             base_path: "/".to_owned(),
             maps: true,
@@ -135,6 +138,8 @@ pub struct Output {
     pub packages: Vec<Symbol>,
     /// Places whose first screen isn't in the HTML, although it was wanted, and what the program asks for before it: `/`, "`localStorage`".
     pub empty: Vec<(String, String)>,
+    /// Some first screens have empty places for what only the browser knows, and the script fills them in.
+    pub leaves_out: bool,
     /// Why there is a script, if there is one: the places in the program that need it, the nearest first. What the library does for the program comes after
     /// what the program does itself.
     pub needs: Vec<Need>,

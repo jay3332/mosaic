@@ -263,6 +263,11 @@ impl<'a> Browser<'a> {
 
     pub fn node_method(&self, id: Id, name: &str, args: &[V<'a>]) -> Result<'a> {
         let first = args.first().cloned().unwrap_or(V::Undefined);
+        if let ("setAttribute" | "toggleAttribute", V::Str(_)) = (name, &first)
+            && self.leaves(id, "data", name, &args[1..])
+        {
+            return Ok(V::Undefined);
+        }
         let text = |i: usize| self.text(args.get(i).unwrap_or(&V::Undefined));
         // Nodes, or texts that become some.
         let nodes = |args: &[V<'a>]| -> Result<'a, Vec<Id>> {
@@ -441,6 +446,11 @@ impl<'a> Browser<'a> {
     }
 
     pub fn part_method(&self, of: &Rc<Obj<'a>>, name: &str, args: &[V<'a>]) -> Result<'a> {
+        if let Kind::Style(id) | Kind::Classes(id) = of.kind
+            && self.leaves(id, "data", name, args)
+        {
+            return Ok(V::Undefined);
+        }
         let mut texts = Vec::with_capacity(args.len());
         for arg in args {
             texts.push(match arg {
@@ -761,7 +771,7 @@ impl<'a> Browser<'a> {
             "Uint8Array" => return self.make_bytes(&args),
             // It is told to stop only later.
             "AbortController" => return Ok(V::object(Kind::Promise)),
-            "Date" => return asks("what day it is"),
+            "Date" => return self.not_known(visitor::DAY),
             "Uint32Array" => return asks("random numbers"),
             kind @ ("Error" | "TypeError" | "RangeError") => {
                 let text = args.first().map(|text| self.text(text)).transpose()?;
@@ -771,9 +781,11 @@ impl<'a> Browser<'a> {
         };
         if let Some(items) = args.first().filter(|items| !items.is_nothing()) {
             for item in self.items(items)? {
+                self.all_known(std::slice::from_ref(&item))?;
                 match made.kind() {
                     Some(Kind::Map(table)) => {
                         let pair = self.items(&item)?;
+                        self.all_known(pair.get(..1).unwrap_or_default())?;
                         let mut pair = pair.into_iter();
                         let mut next = || pair.next().unwrap_or(V::Undefined);
                         table.borrow_mut().set(next(), next());

@@ -22,9 +22,12 @@ export const parse = (html, many) => {
 // number of the template in the order in which the program makes them, and for one with several nodes `+` and how many nodes further the last one is.
 export const adopting = { _nodes: null, _i: 0 };
 export const markOf = n => {
+  if (isGap(n)) return '';                                      //?GAPS
   if (n.nodeType === 8) return n.data[0] === '_' ? n.data.slice(1) : null;      //?SEVERAL
   return n.nodeType === 1 ? n.getAttribute('_') : null;
 };
+/** The comment before a place whose blocks aren't in the page, because they depend on the time. They are made anew. */
+export const isGap = n => n?.nodeType === 8 && n.data === '?';
 export const nodeAfter = (n, count) => {
   while (count--) n = n.nextSibling;
   return n;
@@ -72,6 +75,7 @@ export const withAdopted = (make, into) => {
   try {
     make();
     if (adopting._i < adopting._nodes.length) throw into;
+    into.querySelectorAll('[_w]').forEach(el => el.style.visibility = '');   //?GAPS
   } finally {
     adopting._nodes = null;
   }
@@ -149,6 +153,7 @@ export const spot = (up, at, parent, make, uses, key) => {
     _keyOf: undefined,    //?KEYS
     _leaving: undefined,  //?EXIT
     _looked: false,       //?STAGE
+    _gap: adopting._nodes && isGap(at ? at.previousSibling : parent.lastChild),   //?GAPS
   };
   if (up) adopt(up, r);
   return r;
@@ -166,6 +171,7 @@ export const insertBlock = (r, b, before) => {
 export const makeBlock = (r, i, id, v, make) => {
   const b = r._in[i] = owner(r, v);
   b._id = id;                                                  //?EXIT
+  if (r._gap) withoutAdopted(() => make(b, v, i)); else        //?GAPS
   make(b, v, i);
   return b;
 };

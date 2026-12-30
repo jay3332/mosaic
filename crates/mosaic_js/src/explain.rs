@@ -368,7 +368,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "the first screen in the page",
-            parts: &[ADOPT, SEVERAL],
+            parts: &[ADOPT, SEVERAL, GAPS],
             ..NO_USE
         },
         Use {
@@ -435,6 +435,7 @@ pub fn explain(
     // A program whose first screens can't be in its pages has nothing that finds them there.
     let mut options = options.clone();
     options.prerender &= !output.is_empty_at_first();
+    options.leaves_out = output.leaves_out;
     generated(program, Some(sources), &options, &HashSet::new(), |g| {
         shares(g, &options, compress)
     })

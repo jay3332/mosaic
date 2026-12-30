@@ -1,8 +1,8 @@
 //! What a program shows at first, as HTML: by section 16 of the runtime's README.
 //!
 //! The generated script itself is run here, with a page that has no layout, until it has made its views. So the HTML has the same nodes as the browser would
-//! make, and nothing is written down twice. What depends on the visitor isn't known here, see [`visitor`]: a program that has to know the time before its first
-//! screen has no HTML, and makes everything in the browser.
+//! make, and nothing is written down twice. What depends on the visitor isn't known here, see [`visitor`]. A program that has to know the time for its first
+//! screen has all but the places that depend on it in its HTML, see [`left_out`], or if nothing would be left, no HTML at all.
 //!
 //! The parts: [`value`] has the values of JavaScript, [`run`] calls, expressions and statements, [`ops`] operators, [`library`], [`text`] and [`regex`] what the language has for lists, numbers and texts, [`dom`] nodes,
 //! [`page`] what programs see of them, and [`html`] reads and writes them.
@@ -10,10 +10,12 @@
 mod dom;
 mod facts;
 mod html;
+mod left_out;
 mod library;
 mod ops;
 mod page;
 mod regex;
+mod room;
 mod run;
 mod stops;
 #[cfg(test)]
@@ -29,6 +31,7 @@ use self::html::Marks;
 pub use self::run::Wait;
 use self::run::{Browser, Result, Stop, asks};
 use self::value::{Kind, V};
+pub use self::visitor::can_be_left_out;
 use crate::js::tree::StmtKind;
 use crate::js::{Expr, Script};
 
@@ -72,12 +75,13 @@ const STACK: usize = 256 << 20;
 /// How many bytes of HTML a first screen can have. A larger one arrives later than the program that makes it.
 const LARGEST: usize = 1 << 20;
 
-/// Runs a script that ends with `runAdopted`, and wasn't made small yet, until its first screen is there. `place` is the path that the browser would be at.
+/// Runs a script that ends with `runAdopted`, and wasn't made small yet, until its first screen is there. `place` is the path that the browser would be at, and
+/// `css` the style sheet of the page.
 ///
 /// # Errors
 /// What it is that can't be known before the program runs in a browser, or isn't there yet, as in "the program asks for …".
-pub fn show(script: &Script, place: &str) -> std::result::Result<Screen, Wait> {
-    with_room(script, place, |first| screen(first, script, place))
+pub fn show(script: &Script, place: &str, css: &str) -> std::result::Result<Screen, Wait> {
+    with_room(script, place, |first| screen(first, script, place, css))
 }
 
 /// Gives a page at `place` to `look`, which may have many calls inside of each other.
@@ -95,6 +99,10 @@ fn with_room<'a, T: Send>(
             let first = Browser::new(script, place);
             look(&first).map_err(|stop| match stop {
                 Stop::Asks(what) => first.here(&what),
+                Stop::Unknown(what, at) => Wait {
+                    what: what.to_owned(),
+                    at,
+                },
                 Stop::Throws(error) => nowhere(format!("an exception ({})", run::message(&error))),
                 Stop::Waits(_) => first.here("something that happens later"),
             })
@@ -106,7 +114,12 @@ fn with_room<'a, T: Send>(
     })
 }
 
-fn screen<'a>(first: &Browser<'a>, script: &'a Script, place: &str) -> Result<'a, Screen> {
+fn screen<'a>(
+    first: &Browser<'a>,
+    script: &'a Script,
+    place: &str,
+    css: &str,
+) -> Result<'a, Screen> {
     let root = made(first)?;
     let body = first.node(first.body);
     let node = first.get(&root, Symbol::new("_n"))?;
@@ -114,6 +127,7 @@ fn screen<'a>(first: &Browser<'a>, script: &'a Script, place: &str) -> Result<'a
     if !matches!(node.kind(), Some(Kind::Node(id)) if first.dom.borrow().is_written(*id)) {
         return asks("a root that isn't made from HTML");
     }
+    hide(first, css)?;
     let html = marked(first)?;
     let conditions = first.assumed.borrow().clone();
 
@@ -201,6 +215,24 @@ fn made<'a>(browser: &Browser<'a>) -> Result<'a> {
     let root = browser.call(&make, vec![top.clone()])?;
     browser.set_at(&top, &V::str("_root"), root.clone())?;
     Ok(root)
+}
+
+/// Hides what could be seen of the places that are left out, or move because of them, until `withAdopted` shows it.
+fn hide<'a>(browser: &Browser<'a>, css: &str) -> Result<'a, ()> {
+    let holes = browser.holes.borrow();
+    let Some(first) = holes.first() else {
+        return Ok(());
+    };
+    let hidden = room::around(&browser.dom.borrow(), browser.body, &holes, css);
+    let Some(hidden) = hidden else {
+        return Err(Stop::Unknown(first.what, first.at.clone()));
+    };
+    let mut dom = browser.dom.borrow_mut();
+    for id in hidden {
+        dom.set_attribute(id, "_w", Some(""));
+        dom.set_style(id, "visibility", "hidden");
+    }
+    Ok(())
 }
 
 /// The page with marks for the nodes of each template.

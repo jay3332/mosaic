@@ -80,6 +80,7 @@ export const parts = {
   FILES: 'routes that are files, whose links the browser follows',
   ADOPT: 'a first screen that is in the HTML',
   SEVERAL: 'templates with several nodes, or that begin with the mark of a place',
+  GAPS: 'a first screen that leaves out what depends on the time',
   HOME: '`render … with` services, and with that a place of their own',
   LOOKED: 'tests, which look at a window before the browser has painted it',
   RESTART: '`view.restart()` in tests',

@@ -1,14 +1,15 @@
 //! What isn't known before somebody looks at the page.
 //!
 //! Most of it gets a likely value here, and a condition in the page: whoever it isn't right for gets an empty page, which the script fills. So the first visit
-//! of somebody with an English browser and a wide window has everything at once, and nobody sees something wrong. There are no likely values for the time.
+//! of somebody with an English browser and a wide window has everything at once, and nobody sees something wrong. There are no likely values for the time:
+//! see [`super::left_out`].
 
 use std::rc::Rc;
 
 use mosaic_base::Symbol;
 use mosaic_base::json::Json;
 
-use super::run::{Browser, Result, asks};
+use super::run::{Browser, Result, Stop, Wait, asks};
 use super::value::{Kind, V, number_text};
 use crate::js::tree::{Binary, Unary};
 
@@ -30,6 +31,8 @@ const WIDTH: f64 = 1280.0;
 const HEIGHT: f64 = 800.0;
 
 const TIME: &str = "the time";
+/// What dates ask for.
+pub(super) const DAY: &str = "what day it is";
 
 fn secret<'a>(what: &'static str, code: &str, likely: Option<V<'a>>) -> V<'a> {
     let code = code.to_owned();
@@ -50,7 +53,25 @@ pub(super) fn height<'a>() -> V<'a> {
 
 /// `performance.now()`, `Date.now()`
 pub(super) fn time<'a>() -> V<'a> {
-    secret(TIME, "", None)
+    unknown(TIME)
+}
+
+/// A value that only the browser knows.
+pub(super) fn unknown<'a>(what: &'static str) -> V<'a> {
+    secret(what, "", None)
+}
+
+/// What such a value is about.
+pub(super) fn unknown_about(v: &V<'_>) -> Option<&'static str> {
+    match v.kind() {
+        Some(Kind::Secret(secret)) if secret.likely.is_none() => Some(secret.what),
+        _ => None,
+    }
+}
+
+/// Whether a page that has nothing because of this could have all but the places that depend on it.
+pub fn can_be_left_out(wait: &Wait) -> bool {
+    [TIME, DAY].contains(&wait.what.as_str())
 }
 
 /// `matchMedia(query).matches`
@@ -101,6 +122,23 @@ fn sign_of(op: Binary) -> Option<&'static str> {
 }
 
 impl<'a> Browser<'a> {
+    /// Something that only the browser knows is needed.
+    pub fn not_known<T>(&self, what: &'static str) -> Result<'a, T> {
+        if self.leaves_out {
+            Err(Stop::Unknown(what, self.here(what).at))
+        } else {
+            asks(what)
+        }
+    }
+
+    /// For what would take a value that isn't known for an object.
+    pub fn all_known(&self, values: &[V<'a>]) -> Result<'a, ()> {
+        match values.iter().find_map(unknown_about) {
+            Some(what) if self.leaves_out => self.not_known(what),
+            _ => Ok(()),
+        }
+    }
+
     /// The page is only right where this JavaScript is true.
     pub fn assume(&self, condition: String, what: &'static str) -> Result<'a, ()> {
         let mut assumed = self.assumed.borrow_mut();
@@ -124,7 +162,7 @@ impl<'a> Browser<'a> {
             }
             Some(Kind::Secret(secret)) => {
                 let Some(likely) = &secret.likely else {
-                    return asks(secret.what);
+                    return self.not_known(secret.what);
                 };
                 // Numbers are only right for windows of exactly this size.
                 let condition = match likely {
@@ -166,7 +204,7 @@ impl<'a> Browser<'a> {
         for secret in secrets {
             what = secret.what;
             if secret.likely.is_none() {
-                return Ok(time());
+                return Ok(unknown(what));
             }
         }
         // It is never the same as a value of another kind, such as the one that a variable has at first.
@@ -200,7 +238,7 @@ impl<'a> Browser<'a> {
             }
             Some(Kind::Secret(of)) => {
                 let Some(likely) = &of.likely else {
-                    return Ok(time());
+                    return Ok(unknown(of.what));
                 };
                 let sign = match op {
                     Unary::Not => "!",
@@ -244,7 +282,7 @@ impl<'a> Browser<'a> {
                     what = of.what;
                     match &of.likely {
                         Some(likely) => likely.clone(),
-                        None => return Ok(time()),
+                        None => return Ok(unknown(what)),
                     }
                 }
                 _ => arg.clone(),

@@ -358,6 +358,55 @@ fn a_page_without_a_first_screen_says_what_it_is_about() {
     );
 }
 
+/// Only the place of a text that needs the day is empty, and nothing in the page is the day of the build.
+#[test]
+fn a_text_that_needs_the_day_leaves_out_only_its_place() {
+    let with = |views: &str| {
+        let main = "component Main {\n  consume clock\n  computed today = clock.today\n  Column(width: .fill, height: .fill)";
+        build(&format!("{main} {{ {views} }}\n}}\n{APP}"))
+    };
+    let year = |html: &str| (2020..2060).any(|year| html.contains(&year.to_string()));
+    let shows = |script: &str| script.contains("[_w]");
+
+    let output = with("Text(\"Above\")\nText(today.text(.full), max_lines: 1)\nText(\"Below\")");
+    let html = page(&output, "index.html");
+    assert!(output.empty.is_empty(), "{:?}", output.empty);
+    assert!(
+        html.contains("Above</p>") && html.contains("Below</p>"),
+        "{html}"
+    );
+    assert_eq!(html.matches("visibility:hidden").count(), 1, "{html}");
+    assert!(!year(&html), "{html}");
+    assert!(shows(&page(&output, "app.js")));
+
+    // Without a room of its own, what comes after it is left out too.
+    let output = with("Text(\"Above\")\nText(today.text(.full))\nText(\"Below\")");
+    let html = page(&output, "index.html");
+    assert_eq!(html.matches("visibility:hidden").count(), 2, "{html}");
+
+    // Nobody knows which one it will be, so neither is there.
+    let output = with(
+        "Text(\"Above\")\nif today.weekday == .sunday { Text(\"Closed\") } else { Text(\"Open\") }",
+    );
+    let html = page(&output, "index.html");
+    assert!(
+        html.contains("Above</p>") && html.contains("<!--?-->"),
+        "{html}"
+    );
+    assert!(!html.contains("Closed") && !html.contains("Open"), "{html}");
+
+    // Nothing would be left to be seen.
+    let output = with("Text(today.text(.full))\nText(\"Below\")");
+    assert!(!output.empty.is_empty());
+    assert!(!shows(&page(&output, "app.js")));
+
+    // Who asks for no time has nothing of this.
+    let output = build(&format!(
+        "component Main {{ state n = 0\n Column {{ Text(\"$n\"); Button(on click => n += 1) {{ \"More\" }} }} }}\n{APP}"
+    ));
+    assert!(output.empty.is_empty() && !shows(&page(&output, "app.js")));
+}
+
 /// An option can't have anything in it that is used by itself, and a row of a grid can.
 #[test]
 fn rows_that_can_be_pressed_are_those_of_a_grid() {

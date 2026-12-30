@@ -74,6 +74,9 @@ fn unescaped(text: &str) -> String {
     text.replace("&#13;", "\r").replace("&amp;", "&")
 }
 
+/// The comment before a place whose blocks aren't known.
+pub(super) const GAP: &str = "?";
+
 /// A mark for the first node of each template: which one it is, and how many nodes further the last one is.
 pub(super) type Marks = HashMap<Id, (usize, usize)>;
 
@@ -103,7 +106,8 @@ pub(super) fn write(dom: &Dom, inside: Id, marks: Option<&Marks>, out: &mut Stri
             What::Text(text) => out.push_str(&escaped(text, false)),
             What::Comment(text) => {
                 // One that was read has its mark already.
-                let old = if text.starts_with('_') { text } else { "" };
+                let is_mark = text.starts_with('_') || text == GAP;
+                let old = if is_mark { text } else { "" };
                 let mark = mark.map_or(old.to_owned(), |mark| format!("_{mark}"));
                 let _ = write!(out, "<!--{mark}-->");
             }

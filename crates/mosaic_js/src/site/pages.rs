@@ -123,6 +123,8 @@ impl Shown<'_> {
 struct Looks<'a, 'p> {
     program: &'p Program,
     script: &'a Script,
+    /// The style sheet of all pages.
+    css: &'a str,
     /// The same program, in which components tell more than their titles. Few say more.
     telling: Option<Script>,
     places: &'a Places<'p>,
@@ -131,7 +133,7 @@ struct Looks<'a, 'p> {
 impl<'a, 'p> Looks<'a, 'p> {
     fn new(
         program: &'p Program,
-        script: &'a Script,
+        made: &'a Made,
         places: &'a Places<'p>,
         options: &Options,
     ) -> Self {
@@ -144,7 +146,8 @@ impl<'a, 'p> Looks<'a, 'p> {
         let telling = has_facts.then(|| crate::output::script(program, None, &options));
         Self {
             program,
-            script,
+            script: &made.script,
+            css: made.page.as_ref().map_or("", |page| &page.css),
             telling: telling.and_then(Result::ok).map(|made| made.script),
             places,
         }
@@ -158,7 +161,7 @@ impl<'a, 'p> Looks<'a, 'p> {
             .flat_map(|app| &app.routes)
             .filter(|route| route.is_fixed());
         let route = routes.find(|route| route.places.iter().any(|of| of == place));
-        let screen = first::show(self.script, &self.places.path(place));
+        let screen = first::show(self.script, &self.places.path(place), self.css);
         let is_redirect = route.is_some_and(|route| files::only_redirects(self.program, route));
         let goes_to = screen
             .as_ref()
@@ -178,8 +181,8 @@ impl<'a, 'p> Looks<'a, 'p> {
     fn elsewhere(&self) -> Option<Shown<'p>> {
         let rest = self.places.rest?;
         let path = self.places.path("/-/2/3");
-        let screen = first::show(self.script, &path).ok()?;
-        let other = first::show(self.script, &self.places.path("/-/1")).ok()?;
+        let screen = first::show(self.script, &path, self.css).ok()?;
+        let other = first::show(self.script, &self.places.path("/-/1"), self.css).ok()?;
         (screen == other).then(|| Shown {
             place: ELSEWHERE,
             said: self.said(Some(rest), &path),
@@ -216,10 +219,29 @@ pub(crate) fn with_screens(
 ) -> Result<Output, Vec<Missing>> {
     let mut made = script(program, sources, options)?;
     let places = Places::of(program, options);
-    let looks = Looks::new(program, &made.script, &places, options);
-    let pages: Vec<Shown<'_>> = places.fixed.iter().map(|place| looks.at(place)).collect();
-    let has_screens = pages.iter().any(|page| page.screen.is_ok());
-    let elsewhere = looks.elsewhere().filter(|_| has_screens);
+    let look = |made: &Made| {
+        let looks = Looks::new(program, made, &places, options);
+        let pages: Vec<Shown<'_>> = places.fixed.iter().map(|place| looks.at(place)).collect();
+        (pages, looks.elsewhere())
+    };
+    let (mut pages, mut elsewhere) = look(&made);
+    let count = |pages: &[Shown<'_>]| pages.iter().filter(|page| page.screen.is_ok()).count();
+    let mut leaves_out = false;
+    if (pages.iter()).any(|page| page.screen.as_ref().is_err_and(first::can_be_left_out)) {
+        // Only such a program has what fills it in.
+        let options = Options {
+            leaves_out: true,
+            ..options.clone()
+        };
+        let other = script(program, sources, &options)?;
+        let (more, rest) = look(&other);
+        leaves_out = count(&more) > count(&pages);
+        if leaves_out {
+            (made, pages, elsewhere) = (other, more, rest);
+        }
+    }
+    let has_screens = count(&pages) > 0;
+    let elsewhere = elsewhere.filter(|_| has_screens);
     let mut open = places.named.clone();
     if elsewhere.is_none() {
         open.extend(places.rest);
@@ -249,6 +271,7 @@ pub(crate) fn with_screens(
     let mut page = made.page.take().expect("an app has pages");
     let mut output = Output {
         broken: links::broken(program, sources, &places, &pages, elsewhere.as_ref()),
+        leaves_out,
         ..Output::default()
     };
     for shown in &pages {

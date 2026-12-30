@@ -76,6 +76,7 @@ fn calculates_what_node_calculates() {
         .map(|i| match one(i) {
             Ok(text) => text.to_string(),
             Err(Stop::Asks(what)) => format!("asks for {what}"),
+            Err(Stop::Unknown(what, _)) => format!("asks for {what}"),
             Err(Stop::Throws(_) | Stop::Waits(_)) => "stops".to_owned(),
         })
         .collect();

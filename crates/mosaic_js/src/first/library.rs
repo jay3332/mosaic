@@ -49,7 +49,7 @@ impl<'a> Browser<'a> {
                     self.go_through(entries.len())?;
                     Ok(entries.into_iter().map(|(item, _)| item).collect())
                 }
-                Kind::Either(..) => self.items(&self.seen(of)?),
+                Kind::Either(..) | Kind::Secret(_) => self.items(&self.seen(of)?),
                 _ => asks("an object as a list"),
             },
             _ => type_error("this is no list"),
@@ -70,6 +70,7 @@ impl<'a> Browser<'a> {
                         names.extend((0..*count).map(|i| Symbol::new(&i.to_string())));
                     }
                     Kind::Plain | Kind::Error(_) | Kind::Func(..) => {}
+                    Kind::Secret(_) => return self.keys(&self.seen(of)?),
                     _ => return asks("the properties of something of the browser"),
                 }
                 names.extend(o.props.borrow().names());
@@ -172,6 +173,7 @@ impl<'a> Browser<'a> {
         let V::Obj(o) = of else {
             return type_error("this has no properties");
         };
+        self.all_known(std::slice::from_ref(of))?;
         let name = self.key(key)?;
         let text = name.as_str();
         match &o.kind {
@@ -188,6 +190,7 @@ impl<'a> Browser<'a> {
                     return Ok(());
                 }
                 if text == "length" {
+                    self.all_known(std::slice::from_ref(&value))?;
                     let count = value.number().unwrap_or(0.0) as usize;
                     list.resize(count, V::Undefined);
                     return Ok(());
@@ -202,8 +205,21 @@ impl<'a> Browser<'a> {
                     return Ok(());
                 }
             }
-            Kind::Node(id) => return self.node_set(*id, o, name, value),
-            Kind::Style(_) | Kind::Classes(_) | Kind::Data(_) => {
+            Kind::Node(id) => {
+                if self.leaves(*id, "", text, std::slice::from_ref(&value)) {
+                    return Ok(());
+                }
+                return self.node_set(*id, o, name, value);
+            }
+            Kind::Style(id) | Kind::Classes(id) | Kind::Data(id) => {
+                let part = if matches!(o.kind, Kind::Style(_)) {
+                    "style"
+                } else {
+                    "data"
+                };
+                if self.leaves(*id, part, text, std::slice::from_ref(&value)) {
+                    return Ok(());
+                }
                 return self.part_set(o, name, &value);
             }
             Kind::Global(global) if !text.starts_with(['_', '$']) => {
@@ -239,6 +255,9 @@ impl<'a> Browser<'a> {
     pub fn method(&self, of: &V<'a>, name: Symbol, args: Vec<V<'a>>) -> Result<'a> {
         let text = name.as_str();
         let of = &self.seen(of)?;
+        if !matches!(of, V::Obj(_)) || matches!(of.kind(), Some(Kind::Regex(_) | Kind::Bytes(..))) {
+            self.all_known(&args)?;
+        }
         match of {
             V::Undefined | V::Null => type_error(&format!("nothing has no `{text}`")),
             V::Big(n) => match (text, args.first()) {
@@ -397,8 +416,12 @@ impl<'a> Browser<'a> {
                     return Ok(None);
                 };
                 let result = self.call(&first, vec![item.clone(), V::int(i), of.clone()])?;
-                if !matches!(name, "forEach" | "map" | "flatMap") {
-                    self.is_true(&result)?;
+                match name {
+                    "forEach" | "map" => {}
+                    "flatMap" => self.all_known(std::slice::from_ref(&result))?,
+                    _ => {
+                        self.is_true(&result)?;
+                    }
                 }
                 if let Some(found) = f(i, &item, result) {
                     return Ok(Some(found));
@@ -434,6 +457,7 @@ impl<'a> Browser<'a> {
             "concat" => {
                 let mut out = list.borrow().clone();
                 for arg in args {
+                    self.all_known(std::slice::from_ref(&arg))?;
                     match arg.kind() {
                         Some(Kind::List(more)) => out.extend(more.borrow().iter().cloned()),
                         _ => out.push(arg),
@@ -508,6 +532,8 @@ impl<'a> Browser<'a> {
             }
             "indexOf" | "includes" | "lastIndexOf" => {
                 let list = list.borrow();
+                self.all_known(&list)?;
+                self.all_known(std::slice::from_ref(&first))?;
                 if list.iter().chain([&first]).any(V::is_secret) {
                     return asks("where something about the visitor is");
                 }
@@ -570,6 +596,7 @@ impl<'a> Browser<'a> {
                 of.clone()
             }
             "flat" => {
+                self.all_known(&list.borrow())?;
                 let mut out = Vec::new();
                 for item in list.borrow().iter() {
                     match item.kind() {
@@ -682,6 +709,12 @@ impl<'a> Browser<'a> {
     /// Methods and functions that the language has under a name.
     pub fn standard(&self, of: &str, name: &str, args: &[V<'a>]) -> Result<'a> {
         let first = args.first().cloned().unwrap_or(V::Undefined);
+        if !matches!(
+            (of, name),
+            ("Math", _) | ("Object", "is" | "freeze") | ("Array", "of")
+        ) {
+            self.all_known(args)?;
+        }
         Ok(match (of, name) {
             ("Math", _) if args.iter().any(V::is_secret) => return self.math_secret(name, args),
             ("Math", _) => {
@@ -809,6 +842,7 @@ impl<'a> Browser<'a> {
 
     /// `String(x)`, `Array(n)` and the like, without `new`.
     pub fn convert(&self, name: &str, args: &[V<'a>]) -> Result<'a> {
+        self.all_known(args)?;
         let first = args.first();
         let number = |default: f64| first.map_or(Ok(default), |v| self.number(v));
         Ok(match name {

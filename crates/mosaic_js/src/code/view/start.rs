@@ -124,6 +124,9 @@ impl<'p> Gen<'p> {
         start.extend(self.listeners());
         let make = self.first_window(comp, maker);
         let body = js::Expr::global("document").member("body");
+        if self.options.prerender && self.options.leaves_out {
+            self.uses(Of::GAPS);
+        }
         let run = if self.options.prerender {
             "runAdopted"
         } else if self.options.keeps_state {

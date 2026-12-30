@@ -661,9 +661,10 @@ The HTML has the nodes that the program would make. It finds them in one of two 
 - After a place or a component go on from what follows it: `r0._at.nextSibling`, and the result of `put`.
 - What isn't the same for all visitors has two ways. The page can have a condition: a small script at its end that empties the body if, for example, something is stored. Or that part is made in `withoutAdopted(() => …)`: its nodes are inserted.
 - Text that isn't the same has to be set: updates run with -1 as usual. If it is known that a text or attribute is the same as in the HTML, leave the first write out.
+- What depends on the time is left out, and the rest is there (`GAPS`). A place whose blocks aren't known has nothing but the comment `<!--?-->` before its marker, or at the end of its parent, and makes its blocks with `withoutAdopted`. Texts and attributes stay as they are in the template. Elements in which something is missing or would move have `_w` and `visibility:hidden`, which `withAdopted` takes away at its end, in the same turn.
 - `examples/todo` has both: the page by place, three options of a loop by order, and the list, which depends on `storage`, without.
 
-The generator uses only the second way, and `src/first/` of the crate makes the HTML: it runs the script itself, before it is made small.
+The generator uses only the second way, and `src/first/` of the crate makes the HTML: it runs the script itself, before it is made small. `left_out.rs` there says how it goes on where something isn't known, and `room.rs` what has to be hidden. A program is generated with `GAPS` only if it is needed for a page.
 
 ## 17. What it costs
 

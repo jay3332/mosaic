@@ -7,7 +7,9 @@ use std::rc::Rc;
 use mosaic_base::{Span, Symbol};
 
 use super::dom::Dom;
+use super::left_out::Hole;
 use super::value::{Kind, Obj, Slot, Steps, V, forget};
+use super::visitor::unknown_about;
 use crate::js::tree::{Binary, Binding, Call, ForOf, FuncKind, Prop, StmtKind, Try, Unary};
 use crate::js::{Expr, Func, Script, Stmt, Var};
 
@@ -17,6 +19,8 @@ pub(super) enum Stop<'a> {
     Throws(V<'a>),
     /// It can't be known here: it depends on the visitor or on something that happens later, or this has never been needed.
     Asks(String),
+    /// The same, in a script that can go on without it: see [`super::left_out`]. What it is, and where the calls are that led to it.
+    Unknown(&'static str, Vec<Span>),
     /// A generator function waits, with what it gives to who runs it. What it does after that isn't part of the first screen.
     Waits(V<'a>),
 }
@@ -69,7 +73,7 @@ impl<'a> Scope<'a> {
         std::iter::successors(Some(self), |scope| scope.up.as_deref())
     }
 
-    fn get(&self, var: Var) -> Option<V<'a>> {
+    pub fn get(&self, var: Var) -> Option<V<'a>> {
         self.around().find_map(|scope| {
             let vars = scope.vars.borrow();
             let found = vars.iter().find(|(own, _)| *own == var);
@@ -143,6 +147,10 @@ pub(super) struct Browser<'a> {
     pub assumed: RefCell<Vec<String>>,
     /// What that is about, for people.
     pub about: RefCell<Vec<Wait>>,
+    /// The script can fill in what isn't known here.
+    pub leaves_out: bool,
+    /// Where that is.
+    pub holes: RefCell<Vec<Hole>>,
     depth: Cell<u32>,
     steps: Cell<u64>,
 }
@@ -181,6 +189,17 @@ pub(super) fn message(error: &V<'_>) -> String {
     }
 }
 
+/// `v !== (v = …)`, by which views find out whether something has changed. Where `v` has nothing yet, everything has.
+fn is_news(test: &Expr, scope: &Scope<'_>) -> bool {
+    match test {
+        Expr::Binary(Binary::Ne, sides) => matches!(&**sides,
+            (Expr::Var(old), Expr::Assign(None, new)) if new.0 == Expr::Var(*old)
+                && matches!(scope.get(*old), Some(V::Undefined))),
+        Expr::Binary(Binary::BitOr, sides) => is_news(&sides.0, scope) && is_news(&sides.1, scope),
+        _ => false,
+    }
+}
+
 pub(super) fn type_error<'a, T>(what: &str) -> Result<'a, T> {
     Err(Stop::Throws(error("TypeError", what)))
 }
@@ -191,8 +210,12 @@ impl<'a> Browser<'a> {
         let root = dom.element("html", true);
         let body = dom.element("body", true);
         dom.insert(root, body, None);
+        let of_runtime = script.items[..script.of_runtime].iter();
+        let mut names = of_runtime.map(|item| script.vars.name(item.var));
         Self {
             script,
+            leaves_out: names.any(|name| name.as_str() == "isGap"),
+            holes: RefCell::default(),
             items: (script.items.iter())
                 .map(|item| (item.var, &item.value))
                 .collect(),
@@ -238,6 +261,17 @@ impl<'a> Browser<'a> {
         Ok(value)
     }
 
+    /// How a function or constant of the script is written.
+    pub fn item_of(&self, var: Var) -> Option<&'a Expr> {
+        self.items.get(&var).copied()
+    }
+
+    /// Whether it belongs to the runtime.
+    pub fn is_of_runtime(&self, var: Var) -> bool {
+        let mut items = self.script.items[..self.script.of_runtime].iter();
+        items.any(|item| item.var == var)
+    }
+
     /// What the runtime has under this name, if the script needs it.
     pub fn runtime(&self, name: &str) -> Option<Var> {
         let items = &self.script.items[..self.script.of_runtime];
@@ -272,7 +306,15 @@ impl<'a> Browser<'a> {
 
     /// Notes that something is asked for that calls back later.
     pub fn waits_for(&self, what: &str) {
-        let wait = self.here(what);
+        self.waits_because(what, self.here(what).at);
+    }
+
+    /// The same for something that was asked for at another place.
+    pub fn waits_because(&self, what: &str, at: Vec<Span>) {
+        let wait = Wait {
+            what: what.to_owned(),
+            at,
+        };
         let mut waits = self.waits.borrow_mut();
         if waits.len() < MOST_WAITS && !waits.contains(&wait) {
             waits.push(wait);
@@ -376,7 +418,7 @@ impl<'a> Browser<'a> {
         scope: &Rc<Scope<'a>>,
     ) -> Result<'a, ()> {
         let value = match (default, value) {
-            (Some(default), V::Undefined) => self.expr(default, scope)?,
+            (Some(default), V::Undefined) => self.settled(default, scope)?,
             (_, value) => value,
         };
         self.bind(to, value, scope)
@@ -436,19 +478,24 @@ impl<'a> Browser<'a> {
             StmtKind::Let(_, parts) => {
                 for (to, value) in parts {
                     let value = match value {
-                        Some(value) => self.expr(value, scope)?,
+                        Some(value) => self.settled(value, scope)?,
                         None => V::Undefined,
                     };
                     self.bind(to, value, scope)?;
                 }
             }
             StmtKind::Return(value) => {
-                let value = value.as_ref().map(|e| self.expr(e, scope));
+                let value = value.as_ref().map(|e| self.settled(e, scope));
                 return Ok(Flow::Return(value.transpose()?.unwrap_or(V::Undefined)));
             }
             StmtKind::Throw(e) => return Err(Stop::Throws(self.expr(e, scope)?)),
             StmtKind::If(test, then, or_else) => {
-                let is_true = self.is_true(&self.expr(test, scope)?)?;
+                let is_new = self.leaves_out && is_news(test, scope);
+                let value = self.expr(test, scope)?;
+                if is_new && unknown_about(&value).is_some() {
+                    return self.block(then, scope);
+                }
+                let is_true = self.is_true(&value)?;
                 return self.block(if is_true { then } else { or_else }, scope);
             }
             StmtKind::Block(stmts) => return self.block(stmts, scope),
@@ -608,7 +655,7 @@ impl<'a> Browser<'a> {
                     out.extend(self.items(&items)?);
                 }
                 Expr::Hole => out.push(V::Undefined),
-                _ => out.push(self.expr(e, scope)?),
+                _ => out.push(self.settled(e, scope)?),
             }
         }
         Ok(out)
@@ -628,7 +675,7 @@ impl<'a> Browser<'a> {
         self.work(count / 4)
     }
 
-    fn expr(&self, e: &'a Expr, scope: &Rc<Scope<'a>>) -> Result<'a> {
+    pub fn expr(&self, e: &'a Expr, scope: &Rc<Scope<'a>>) -> Result<'a> {
         self.work(1)?;
         Ok(match e {
             Expr::Undefined => V::Undefined,
@@ -678,7 +725,10 @@ impl<'a> Browser<'a> {
                 let is_done = match op {
                     Binary::And => !self.is_true(&left)?,
                     Binary::Or => self.is_true(&left)?,
-                    Binary::Else => !left.is_nothing(),
+                    Binary::Else => {
+                        self.all_known(std::slice::from_ref(&left))?;
+                        !left.is_nothing()
+                    }
                     _ => {
                         let right = self.expr(&sides.1, scope)?;
                         return self.binary(*op, &left, &right);
@@ -754,12 +804,12 @@ impl<'a> Browser<'a> {
                     }
                 }
                 Prop::Named(name, value) => {
-                    set(name.text, Slot::Value(self.expr(value, scope)?));
+                    set(name.text, Slot::Value(self.settled(value, scope)?));
                 }
-                Prop::Text(name, value) => set(*name, Slot::Value(self.expr(value, scope)?)),
+                Prop::Text(name, value) => set(*name, Slot::Value(self.settled(value, scope)?)),
                 Prop::Computed(name, value) => {
                     let name = self.key(&self.expr(name, scope)?)?;
-                    set(name, Slot::Value(self.expr(value, scope)?));
+                    set(name, Slot::Value(self.settled(value, scope)?));
                 }
                 Prop::Spread(of) => {
                     let of = self.expr(of, scope)?;
@@ -859,6 +909,9 @@ impl<'a> Browser<'a> {
             return Ok(None);
         }
         let args = self.exprs(&call.args, scope)?;
+        if let (true, Expr::Var(var)) = (self.leaves_out, &call.callee) {
+            return self.call_or_leave(*var, &f, args).map(Some);
+        }
         self.call_on(&f, of, args).map(Some)
     }
 
@@ -888,16 +941,16 @@ impl<'a> Browser<'a> {
     ) -> Result<'a> {
         let place = self.place(to, scope)?;
         let new = match op {
-            None => self.expr(value, scope)?,
+            None => self.settled(value, scope)?,
             Some(op) => {
                 let old = self.read(&place, scope)?;
                 match op {
                     Binary::And if !self.is_true(&old)? => return Ok(old),
                     Binary::Or if self.is_true(&old)? => return Ok(old),
                     Binary::Else if !old.is_nothing() => return Ok(old),
-                    Binary::And | Binary::Or | Binary::Else => self.expr(value, scope)?,
+                    Binary::And | Binary::Or | Binary::Else => self.settled(value, scope)?,
                     _ => {
-                        let value = self.expr(value, scope)?;
+                        let value = self.settled(value, scope)?;
                         self.binary(op, &old, &value)?
                     }
                 }

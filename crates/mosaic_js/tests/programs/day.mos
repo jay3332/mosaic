@@ -1,0 +1,64 @@
+//! Pages that need the day: what they have before the script runs, and that nothing moves after it.
+
+struct Letter { from: string, sent: Date }
+
+service Post {
+  consume clock
+  state letters = [Letter("Ana", clock.today), Letter("Bo", clock.today.plus_days(-9))]
+}
+
+/// One line has its room, and what is above a place that can take any room stays where it is.
+component Letters {
+  consume Post, clock
+  computed today = clock.today
+
+  Column(width: .fill, height: .fill) {
+    Text("Letters", font: font.title)
+    Text(today.text(.full), max_lines: 1)
+    Text("${Post.letters.count} letters")
+    Link("The week", href: "/week")
+    for letter in Post.letters {
+      Row(gap: 8px) {
+        Text(letter.from)
+        Text(letter.sent.text(.short))
+      }
+    }
+    if today.weekday == .sunday {
+      Text("No letters today")
+    } else {
+      Text("Letters come at noon")
+    }
+    Text("The end")
+  }
+}
+
+/// A part with a size of its own is left out alone, and what a button is called too.
+component Week {
+  consume clock
+  computed today = clock.today
+
+  Column(width: .fill, height: .fill) {
+    Text("The week", font: font.title)
+    Row(gap: 8px) {
+      Text("Shop")
+      Box(width: 120px, height: 40px) {
+        if today.weekday == .sunday { Text("Closed") } else { Text("Open") }
+      }
+      Text("at the canal")
+    }
+    Row(gap: 8px, height: 48px) {
+      for day in 0..<3 {
+        Column(width: 60px, height: 48px) { Text(today.plus_days(day).text(.short), max_lines: 1) }
+      }
+    }
+    Text("The end")
+  }
+}
+
+app Days {
+  title = "Days"
+  provide Post = Post()
+  route "/" => Letters()
+  route "/week" => Week()
+  window Main(width: 900px, height: 700px) { Router() }
+}

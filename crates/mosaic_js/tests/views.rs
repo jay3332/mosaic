@@ -1032,6 +1032,40 @@ fn first_screens() {
     assert_eq!(found, wanted, "{folder}");
 }
 
+/// What needs the day is left out alone. Nothing moves when it comes, and the script keeps everything else.
+#[test]
+fn first_screens_without_the_day() {
+    let path = "crates/mosaic_js/tests/programs/day.mos";
+    let app = build(path, &Entry::App, false);
+    if !common::has_browser() {
+        return;
+    }
+    let folder = app.folder.to_str().expect("a path that is text");
+    let found = browser("left_out.mjs", &[folder, "/", "/week"]);
+    let seen = [
+        "[\"Letters\",\"2 letters\",\"The week\"]",
+        "[\"The week\",\"Shop\",\"at the canal\",\"The end\"]",
+    ];
+    assert_eq!(found.len(), seen.len(), "{folder}: {found:?}");
+    for (page, seen) in found.iter().zip(seen) {
+        let Json::Arr(parts) = page else {
+            panic!("no list: {page}")
+        };
+        let [_, before, moved, kept, all, more, is_hidden, problems] = parts.as_slice() else {
+            panic!("something else: {page}")
+        };
+        assert_eq!(before.to_string(), seen, "{folder}: {page}");
+        assert_eq!(moved, &Json::Num(0.0), "{folder}: {page}");
+        assert_eq!(kept, all, "{folder}: {page}");
+        assert!(
+            !matches!(more, Json::Arr(texts) if texts.is_empty()),
+            "{folder}: {page}"
+        );
+        assert_eq!(is_hidden, &Json::Bool(false), "{folder}: {page}");
+        assert_eq!(problems.to_string(), "[]", "{folder}: {page}");
+    }
+}
+
 /// The runtime finds out what pressed, and tells of a full storage, only in programs that ask.
 #[test]
 fn a_page_has_only_what_it_asks_for() {
