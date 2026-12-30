@@ -95,8 +95,9 @@ impl Runtime {
         frame
     }
 
-    /// The time of the platform's clock has come this far. It never goes back.
-    pub(super) fn pass_time(&mut self, now: f64) {
+    /// The time of the platform's clock has come this far. It never goes back. [`finished`](Self::finished) is told no time, so what brings it
+    /// answers calls this before: a turn has the time of its cause.
+    pub fn pass_time(&mut self, now: f64) {
         if now > self.time {
             self.time = now;
         }
