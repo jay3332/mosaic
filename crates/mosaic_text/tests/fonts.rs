@@ -393,12 +393,23 @@ fn signs_that_something_else_paints() {
     };
     assert_eq!(widths(&mut db, "👋🏽")[0].0, GlyphFormat::Outline);
     db.set_painter(painter);
-    // One sign for a hand and its color, or for three people.
+    // One sign for a hand and its color, for three people, or for a flag, which is two letters.
     let family = "👨\u{200D}👩\u{200D}👧";
     let picture = |width: f32| vec![(GlyphFormat::Bitmap, width)];
     assert_eq!(widths(&mut db, "👋🏽"), picture(24.0));
     assert_eq!(widths(&mut db, family), picture(20.0));
     assert_eq!(widths(&mut db, "👋🏽👋🏽"), picture(48.0));
+    let mut signs = |text: &str| {
+        let mut p = Paragraph::plain(text, PLAIN);
+        p.layout(&mut db, 500.0);
+        p.runs(0).map(|run| run.glyphs().count()).sum::<usize>()
+    };
+    let flag = "🇩🇪";
+    let wales = "🏴\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}";
+    for sign in ["👋🏽", family, flag, wales, "1\u{FE0F}\u{20E3}", "❤\u{FE0F}"] {
+        assert_eq!(signs(sign), 1, "{sign}");
+        assert_eq!(signs(&sign.repeat(3)), 3, "{sign}");
+    }
     // Letters stay in their font, and so does a heart that is meant as one.
     let mixed = widths(&mut db, "Hi 👋🏽 you");
     let formats: Vec<_> = mixed.iter().map(|(format, _)| *format).collect();
