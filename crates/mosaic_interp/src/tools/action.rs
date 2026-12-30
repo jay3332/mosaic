@@ -5,7 +5,9 @@ use std::fmt;
 use mosaic_abi::{NodeKind, PropId, Role};
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
-use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Scene, Size, Value};
+use mosaic_scene::{
+    DropItem, FileEntry, Modifiers, NamedKey, NodeId, Point, Scene, Size, Str, Value,
+};
 
 use super::lookout::Awaited;
 use super::session::{Given, Session, Wrong};
@@ -35,6 +37,13 @@ pub enum Action {
     Drag(Target, Point),
     /// `scroll <view> 300` or `scroll <view> 0,300`: how far the content goes on, down or to the right.
     Scroll(Target, Point),
+    /// `paste "text"` as with the shortcut, while this is on the clipboard. In `paste <view> "text"`, the view gets the focus first.
+    Paste(Option<Target>, Handed),
+    /// `drop <view> file notes.txt`: from another program.
+    Drop(Target, Handed),
+    /// `select 0,5` in the text field with the focus, or `select <view> 0,5`: in characters, with the caret at the second place. In
+    /// `select all`, that is [`u32::MAX`].
+    Select(Option<Target>, u32, u32),
     /// `wait 1s`, in ms.
     Wait(f64),
     /// `wait text "Saved"`, `wait gone "Loading"` or `wait idle`. With a time, like `wait idle 30s`, it takes so many ms at most.
@@ -45,6 +54,17 @@ pub enum Action {
     Back,
     /// `set property value`: a property of the component that is shown, with a value in JSON.
     Set(String, Given),
+}
+
+/// What another program gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Handed {
+    /// `"text"`
+    Text(String),
+    /// `file notes.txt photo.jpg`: files or folders, by their paths.
+    Files(Vec<String>),
+    /// `picture shot.png`: the picture alone, as after a screenshot. The path is that of a PNG file which has it.
+    Picture(String),
 }
 
 /// A key with those that are held.
@@ -124,7 +144,7 @@ impl Action {
     }
 
     /// The words that actions begin with.
-    pub const VERBS: [&str; 14] = [
+    pub const VERBS: [&str; 17] = [
         "click",
         "double_click",
         "context_menu",
@@ -135,6 +155,9 @@ impl Action {
         "shortcut",
         "drag",
         "scroll",
+        "paste",
+        "drop",
+        "select",
         "wait",
         "resize",
         "back",
@@ -213,6 +236,48 @@ impl Action {
                     "drag" => Self::Drag(target, by),
                     _ => Self::Scroll(target, by),
                 }
+            }
+            "paste" => {
+                let (target, handed) = Handed::of(rest).ok_or_else(|| {
+                    needs(
+                        "what is on the clipboard: `paste \"Hello\"`, `paste file notes.txt` or `paste picture shot.png`. With a view, \
+                         that gets the focus first: `paste text_field \"Note\" \"Hello\"`",
+                    )
+                })?;
+                let target = match target {
+                    [] => None,
+                    target => Some(Target::of(target, verb)?),
+                };
+                Self::Paste(target, handed)
+            }
+            "drop" => {
+                let example = "a view and what is dropped on it: `drop #files file notes.txt`, or a text: `drop #files \"Hello\"`";
+                match Handed::of(rest) {
+                    None | Some(([], _)) => return Err(needs(example)),
+                    Some((_, Handed::Picture(path))) => {
+                        let path = shown_path(&path);
+                        return Err(Wrong(format!(
+                            "a picture is dropped as the file that it is in: `drop #files file {path}`"
+                        )));
+                    }
+                    Some((target, handed)) => Self::Drop(Target::of(target, verb)?, handed),
+                }
+            }
+            "select" => {
+                let part = rest.split_last().and_then(|(part, target)| {
+                    Some((target, characters(part.plain()?)?))
+                });
+                let (target, (from, to)) = part.ok_or_else(|| {
+                    needs(
+                        "a part of a text field, in characters: `select \"Note\" 0,5`, or `select \"Note\" all`. In a list, `click` chooses \
+                         something",
+                    )
+                })?;
+                let target = match target {
+                    [] => None,
+                    target => Some(Target::of(target, verb)?),
+                };
+                Self::Select(target, from, to)
             }
             "wait" => Self::wait(rest).ok_or_else(|| {
                 needs(
@@ -324,6 +389,28 @@ impl Action {
                 let node = find(session, target)?;
                 Hands::new(session).scroll(node, *by)
             }
+            Self::Paste(target, handed) => {
+                let items = handed.items()?;
+                if let Some(target) = target {
+                    let scene = session.scene();
+                    let field = target.find_field(scene);
+                    let node = field.or_else(|_| target.find(scene))?;
+                    Hands::new(session).focus(node)?;
+                }
+                Hands::new(session).paste(&items)
+            }
+            Self::Drop(target, handed) => {
+                let items = handed.items()?;
+                let node = find(session, target)?;
+                Hands::new(session).drop(node, &items)
+            }
+            Self::Select(target, from, to) => {
+                if let Some(target) = target {
+                    let field = target.find_field(session.scene())?;
+                    Hands::new(session).focus(field)?;
+                }
+                Hands::new(session).select(*from, *to)
+            }
             Self::Wait(ms) => session.pass(*ms),
             Self::WaitFor(what, within) => session.wait_until(what, *within),
             Self::Resize(size) => {
@@ -382,6 +469,19 @@ impl fmt::Display for Action {
             Self::Shortcut(key, false) => write!(f, "shortcut {}", quoted(key)),
             Self::Drag(target, by) => write!(f, "drag {target} {},{}", by.x, by.y),
             Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
+            Self::Paste(None, handed) => write!(f, "paste {handed}"),
+            Self::Paste(Some(target), handed) => write!(f, "paste {target} {handed}"),
+            Self::Drop(target, handed) => write!(f, "drop {target} {handed}"),
+            Self::Select(target, from, to) => {
+                f.write_str("select ")?;
+                if let Some(target) = target {
+                    write!(f, "{target} ")?;
+                }
+                match (from, to) {
+                    (0, &u32::MAX) => f.write_str("all"),
+                    _ => write!(f, "{from},{to}"),
+                }
+            }
             Self::Wait(ms) => write!(f, "wait {}", time(*ms)),
             Self::WaitFor(what, None) => write!(f, "wait {what}"),
             Self::WaitFor(what, Some(within)) => write!(f, "wait {what} {}", time(*within)),
@@ -404,6 +504,107 @@ pub(super) fn time(ms: f64) -> String {
 /// A text in quotes, as JSON has it.
 pub(super) fn quoted(text: &str) -> String {
     Json::from(text).to_string()
+}
+
+impl Handed {
+    /// What stands at the end, and the words before it.
+    fn of(words: &[Word]) -> Option<(&[Word], Self)> {
+        let is_kind = |word: &Word| matches!(word.plain(), Some("file" | "files" | "picture"));
+        let Some(at) = words.iter().position(is_kind) else {
+            return match words {
+                [target @ .., Word::Quoted(text)] => Some((target, Self::Text(text.clone()))),
+                _ => None,
+            };
+        };
+        let paths = words[at + 1..].iter().filter_map(|word| match word {
+            Word::Plain(path) | Word::Quoted(path) => Some(path.clone()),
+            Word::End => None,
+        });
+        let mut paths: Vec<String> = paths.filter(|path| !path.is_empty()).collect();
+        let is_picture = words[at].plain() == Some("picture");
+        let handed = match paths.len() {
+            0 => return None,
+            1 if is_picture => Self::Picture(paths.remove(0)),
+            _ if is_picture => return None,
+            _ => Self::Files(paths),
+        };
+        Some((&words[..at], handed))
+    }
+
+    fn items(&self) -> Result<Vec<DropItem>, Trap> {
+        let missing = |path: &str, why: std::io::Error| {
+            Trap::new(Code::TestNotFound, format!("`{path}` can't be read: {why}"))
+        };
+        Ok(match self {
+            Self::Text(text) => vec![DropItem::Text(Str::new(text))],
+            Self::Files(paths) => {
+                let files = paths.iter().map(|path| match file_entry(path) {
+                    Ok(file) => Ok(DropItem::File(file)),
+                    Err(why) => Err(missing(path, why)),
+                });
+                files.collect::<Result<_, _>>()?
+            }
+            Self::Picture(path) => {
+                let data = std::fs::read(path).map_err(|why| missing(path, why))?;
+                if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    let message = format!(
+                        "`{path}` is no PNG file, and pictures on the clipboard are. `paste file` gives any file"
+                    );
+                    return Err(Trap::new(Code::TestNotFound, message));
+                }
+                vec![DropItem::Picture(data.into())]
+            }
+        })
+    }
+}
+
+/// A file as a program hears of it, before it has read it.
+fn file_entry(path: &str) -> std::io::Result<FileEntry> {
+    let about = std::fs::metadata(path)?;
+    let name = std::path::Path::new(path).file_name();
+    let name = name.map(std::ffi::OsStr::to_string_lossy);
+    let since = |time: std::time::SystemTime| time.duration_since(std::time::UNIX_EPOCH).ok();
+    let changed = about.modified().ok().and_then(since);
+    Ok(FileEntry {
+        path: Str::new(path),
+        name: Str::new(name.as_deref().unwrap_or(path)),
+        size: if about.is_dir() { 0 } else { about.len() },
+        changed: changed.map(|time| time.as_millis() as f64),
+        is_folder: about.is_dir(),
+    })
+}
+
+/// A path as an action has it: in quotes if it would be several words.
+fn shown_path(path: &str) -> String {
+    let ends = |c: char| c.is_whitespace() || matches!(c, ';' | '"' | '[' | ']' | '{' | '}');
+    match path.contains(ends) {
+        true => quoted(path),
+        false => path.to_owned(),
+    }
+}
+
+impl fmt::Display for Handed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text(text) => f.write_str(&quoted(text)),
+            Self::Files(paths) => {
+                f.write_str("file")?;
+                paths
+                    .iter()
+                    .try_for_each(|path| write!(f, " {}", shown_path(path)))
+            }
+            Self::Picture(path) => write!(f, "picture {}", shown_path(path)),
+        }
+    }
+}
+
+/// `0,5` or `all`.
+fn characters(text: &str) -> Option<(u32, u32)> {
+    if text == "all" {
+        return Some((0, u32::MAX));
+    }
+    let (from, to) = text.split_once(',')?;
+    Some((from.trim().parse().ok()?, to.trim().parse().ok()?))
 }
 
 impl Keys {
@@ -779,6 +980,13 @@ mod tests {
             r#"press shift+tab; press control+page_up; press a; press +; shortcut "s"; shortcut "shift+z""#,
         );
         same(r#"set items [{"name":"a; b","n":[1,2]},3]; set title "x y"; set on true"#);
+        same(
+            r#"paste "a; b"; paste text_field "Note" "Hello"; paste file notes.txt; paste #note picture "a b.png""#,
+        );
+        same(
+            r##"drop #files file notes.txt "my photo.jpg" /tmp/x; drop button "Files" 2 "Hello""##,
+        );
+        same(r#"select 0,5; select all; select text_field "Note" 3,1; select "Note" 2 all"#);
         same(r#"wait text "Saved; \"all\""; wait gone "Loading" 45s; wait idle; wait idle 200ms"#);
     }
 
@@ -832,5 +1040,37 @@ mod tests {
         }
         assert!(wrong("type \"a").contains("quote is missing"));
         assert!(wrong("resize 390").contains("390x844"));
+        for text in [
+            "paste",
+            "paste notes.txt",
+            "paste file",
+            "paste picture a.png b.png",
+        ] {
+            assert!(wrong(text).contains("`paste file notes.txt`"), "{text}");
+        }
+        for text in [
+            "drop #files",
+            "drop file notes.txt",
+            "drop #files notes.txt",
+        ] {
+            assert!(
+                wrong(text).contains("`drop #files file notes.txt`"),
+                "{text}"
+            );
+        }
+        assert!(wrong("drop #a picture b.png").contains("`drop #files file b.png`"));
+        for text in [
+            "select",
+            "select \"Color\" \"Red\"",
+            "select \"Note\"",
+            "select 3",
+            "select -1,2",
+        ] {
+            let why = wrong(text);
+            assert!(
+                why.contains("0,5`") && why.contains("`click` chooses"),
+                "{text}"
+            );
+        }
     }
 }

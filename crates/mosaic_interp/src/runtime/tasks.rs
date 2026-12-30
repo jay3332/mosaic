@@ -213,9 +213,13 @@ impl Runtime {
         self.check_owner(task)
     }
 
-    /// The place in `held` of the task that has waited longest of those whose `until` holds.
-    fn next_to_go(&mut self) -> Result<Option<usize>, Trap> {
+    /// The place in `held` of the task that has waited longest of those whose `until` holds: of the program, or of the code of a test, which
+    /// isn't asked in a turn, because what it waits for can be about views.
+    fn next_to_go(&mut self, of_test: bool) -> Result<Option<usize>, Trap> {
         for at in 0..self.held.len() {
+            if self.held[at].is_outside.get() != of_test {
+                continue;
+            }
             let holds = match &*self.held[at].pending.borrow() {
                 Some(Pending::Until(holds)) => holds.clone(),
                 _ => continue,
@@ -232,12 +236,12 @@ impl Runtime {
 
     /// Whether [`Self::let_one_go`] would find one.
     pub(super) fn may_let_one_go(&mut self) -> Result<bool, Trap> {
-        Ok(self.next_to_go()?.is_some())
+        Ok(self.next_to_go(false)?.is_some())
     }
 
     /// Lets the task go on that has waited longest of those whose `until` holds. False if there is none.
     pub(super) fn let_one_go(&mut self) -> Result<bool, Trap> {
-        let Some(at) = self.next_to_go()? else {
+        let Some(at) = self.next_to_go(false)? else {
             return Ok(false);
         };
         if self.let_go == MOST_LET_GO {
@@ -247,10 +251,23 @@ impl Runtime {
         }
         self.let_go += 1;
         self.has_worked = true;
+        self.end_until(at)?;
+        Ok(true)
+    }
+
+    /// The same for the code of a test itself, once the program has nothing to do.
+    pub(super) fn let_test_go(&mut self) -> Result<bool, Trap> {
+        let Some(at) = self.next_to_go(true)? else {
+            return Ok(false);
+        };
+        self.end_until(at)?;
+        Ok(true)
+    }
+
+    fn end_until(&mut self, at: usize) -> Result<(), Trap> {
         let task = self.held.remove(at);
         task.pending.take();
-        self.resume(&task, Some(Value::Void))?;
-        Ok(true)
+        self.resume(&task, Some(Value::Void))
     }
 
     /// Notes what a task waits for outside of the program.

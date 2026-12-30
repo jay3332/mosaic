@@ -241,7 +241,7 @@ impl Runtime {
                     self.resume(&task, None)?;
                     true
                 }
-                None => self.do_what_is_left()?,
+                None => self.do_what_is_left()? || self.let_test_go()?,
             };
             if !went_on && !task.is_done() && self.ready_outside.is_empty() {
                 return Err(Trap::new(
@@ -255,7 +255,14 @@ impl Runtime {
 
     /// Whether the code of a test has changed something that the program follows. What somebody waits for with `until` may be shown nowhere.
     fn has_news(&mut self) -> Result<bool, Trap> {
-        Ok(self.is_unsettled() || self.may_let_one_go()?)
+        if self.is_unsettled() {
+            return Ok(true);
+        }
+        // As in the turn that would follow, where nobody can look at a view.
+        let before = std::mem::replace(&mut self.is_in_turn, true);
+        let may_go = self.may_let_one_go();
+        self.is_in_turn = before;
+        may_go
     }
 
     /// The code of a test is about to do something with the program, which first follows what that code has changed.

@@ -66,6 +66,17 @@ fn a_password_that_is_typed_at_once() {
 }
 
 #[test]
+fn a_password_that_is_pasted() {
+    let (text, _) = after("paste \"Password\" \"hunter2\"; focus \"Name\"; paste \"hunter2\"");
+    assert!(text.contains("> paste \"Password\" •••\n"), "{text}");
+    assert!(text.contains("> paste •••\n"), "{text}");
+    let (text, _) = after("focus \"Password\"; paste \"hunter2\"; select 0,4");
+    assert!(text.contains("> paste •••\n"), "{text}");
+    let (text, _) = after("paste \"Name\" \"Ada\"");
+    assert!(text.contains("> paste \"Name\" \"Ada\"\n"), "{text}");
+}
+
+#[test]
 fn a_password_that_is_typed_key_by_key() {
     let keys: Vec<String> = WORD.chars().map(|key| format!("press {key}")).collect();
     let (text, _) = after(&format!("focus \"Password\"; {}", keys.join("; ")));

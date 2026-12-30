@@ -10,7 +10,7 @@ use mosaic_tools::Failure;
 use crate::play::{Result, needed, optional};
 
 /// What `KeyboardEvent.key` is called for keys that type nothing.
-const KEYS: [(&str, NamedKey); 17] = [
+const KEYS: [(&str, NamedKey); 28] = [
     ("Enter", NamedKey::Enter),
     ("Tab", NamedKey::Tab),
     (" ", NamedKey::Space),
@@ -27,7 +27,18 @@ const KEYS: [(&str, NamedKey); 17] = [
     ("PageDown", NamedKey::PageDown),
     ("Insert", NamedKey::Insert),
     ("ContextMenu", NamedKey::Menu),
+    ("F1", NamedKey::F1),
     ("F2", NamedKey::F2),
+    ("F3", NamedKey::F3),
+    ("F4", NamedKey::F4),
+    ("F5", NamedKey::F5),
+    ("F6", NamedKey::F6),
+    ("F7", NamedKey::F7),
+    ("F8", NamedKey::F8),
+    ("F9", NamedKey::F9),
+    ("F10", NamedKey::F10),
+    ("F11", NamedKey::F11),
+    ("F12", NamedKey::F12),
 ];
 
 /// Reads one event. The documentation of the crate has their form. The program was started at `start`.

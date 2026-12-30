@@ -9,7 +9,10 @@ export const start = (o, steps) => {
   const t = task(o, steps);
   // Before it runs: what it starts is newer.
   (o._tasks ||= []).push(t);
+  const isTest = now._isTest;         //?UNTIL
+  now._isTest = false;                //?UNTIL
   resume(t);
+  now._isTest = isTest;               //?UNTIL
   // What a removed owner starts runs up to its first wait.
   if (o._path < 0) cancel(t);
   return t;
@@ -194,19 +197,22 @@ export const fire = () => {
     arm();
   }
 };
-/** Tasks that wait with `until`, those that have waited longest first, as `[task, holds]`. */
+/**
+ * Tasks that wait with `until`, those that have waited longest first, as `[task, holds, isTest]`. The code of a test runs outside of turns, and isn't asked in
+ * one: what it waits for can be about views. What it starts without waiting is as in the program.
+ */
 export const waitingFor = [];
 /** `until(holds)` of `std.tasks`, when it doesn't hold yet. */
 export function* untilHolds(holds) {
   yield t => {
-    const own = [t, holds];
+    const own = [t, holds, now._isTest && !now._busy];
     waitingFor.push(own);
     return () => { waitingFor.splice(waitingFor.indexOf(own), 1) };
   };
 }
-/** Lets the first task go on whose `until` holds. Only one, because it may change that for the others. */
-export const letGo = () => {
-  const i = waitingFor.findIndex(own => own[1]());
+/** Lets the first task go on whose `until` holds, of the program or of a test. Only one, because it may change that for the others. */
+export const letGo = (isTest = false) => {
+  const i = waitingFor.findIndex(own => own[2] === isTest && own[1]());
   if (i < 0) return;
   if (now._freed++ === 1e4) endless();
   resume(waitingFor.splice(i, 1)[0][0]);

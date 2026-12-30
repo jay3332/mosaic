@@ -4,7 +4,7 @@ import { emptyInside, finish, idle, inside, standIn, untilIdle } from './outside
 import { randomFrom } from './service.js';
 import { sight } from './env.js';
 import { focusing, typingNow } from './focus.js';
-import { resume, wait } from './task.js';
+import { letGo, resume, wait } from './task.js';
 import { child, endRemoved, kill, now, top, turn } from './tree.js';
 
 /**
@@ -14,6 +14,7 @@ import { child, endRemoved, kill, now, top, turn } from './tree.js';
  */
 export const runTest = async (test, given) => {
   emptyInside();
+  now._isTest = true;                                                        //?UNTIL
   // Only the test says what there is to see, and not the browser.
   Object.assign(sight, { _on: true, _visible: true, _active: true, _full: false, _all: [] });
   const scope = top._scope;                                                  //?SCOPE
@@ -25,6 +26,7 @@ export const runTest = async (test, given) => {
     for (;;) {
       untilIdle();
       if (got) break;
+      if (letGo(true)) continue;                                             //?UNTIL
       if (!inside._open) stop('test.waits', 'the test waits for something that never happens');
       await new Promise(done => setTimeout(done));
     }

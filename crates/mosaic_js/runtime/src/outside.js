@@ -4,7 +4,7 @@ import { methods } from './service.js';
 import { stop } from './stop.js';
 import { task, wait, wake } from './task.js';
 import { fromBytes, toBytes } from './text.js';
-import { turn } from './tree.js';
+import { now, turn } from './tree.js';
 import { share } from './value.js';
 
 /**
@@ -35,8 +35,9 @@ export const emptyInside = () => {
   inside._passed = 0;
   inside._waits = [];
 };
-/** Lets the program go on with what is ready, one turn after the other. */
+/** Lets the program go on with what is ready, one turn after the other. In a turn, whoever looks at a view sees it as it is. */
 export const untilIdle = () => {
+  if (now._busy) return;
   turn(idle);
   for (let n = 0; inside._done.length || inside._works.length;) {
     if (n++ === 10000) stop('turn.endless', 'the program starts one operation after the other, without an end');

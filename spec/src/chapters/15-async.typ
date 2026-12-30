@@ -166,6 +166,8 @@ component Weather {
 
 So after `await until(holds)`, `holds()` is still `true`. If the call of `until` is a part of something else that is awaited, as a work of `first`, the task around that goes on later, and other code can run before.
 
+The code of a test runs outside of turns (#sec("tests-running")). While it, or something that it awaits, waits with `until`, `holds` is called again each time when the program has nothing left to do. So there it can be about what a view shows. If nothing can happen any more and it doesn't hold, the test stops (#code-ref("test.waits")).
+
 #error-rule("async.until_constant")[Nothing that the condition of an `until` reads can change: it reads no state, property, context or token, and of services only the time.]
 
 #example[Of the clicks, one sends at a time, in the order of the clicks.
