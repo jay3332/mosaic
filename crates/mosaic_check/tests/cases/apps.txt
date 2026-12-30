@@ -62,13 +62,13 @@ app Small {
   window Main { Home() }
 }
 >> app.setting 3:3 `name`: an app has no setting `name`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`
 >>   fix (likely): use `title`: 3:3 `name` -> `title`
 >> app.setting 4:3 `verison`: an app has no setting `verison`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`
 >>   fix (likely): use `version`: 4:3 `verison` -> `version`
 >> app.setting 5:3 `colour`: an app has no setting `colour`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`
 
 ## the same setting twice
 component Home { "Home" }
@@ -103,6 +103,33 @@ app Small {
 >>   note: it has `.exact`, `.balanced` and `.native`
 >> app.setting 8:10 `"logo.gif"`: an icon is a PNG or SVG file
 >> name.not_a_value 9:11 `Home`: `Home` is a component, not a value
+
+## the size of text of the person
+component Home { "Home" }
+app Small {
+  text_scale = system.text_scale
+  window Main { Home() }
+}
+
+## another size of text
+component Home { "Home" }
+app Small {
+  text_scale = 1.5
+  window Main { Home() }
+}
+>> app.setting 3:16 `1.5`: `text_scale` can only be `system.text_scale`
+>>   note: texts and controls are as large then as the person wants them in all programs, and without this setting they have the size of the theme
+>>   fix (likely): use `system.text_scale`: 3:16 `1.5` -> `system.text_scale`
+
+## the size of text by another name
+component Home { "Home" }
+app Small {
+  text_size = system.text_scale
+  window Main { Home() }
+}
+>> app.setting 3:3 `text_size`: an app has no setting `text_size`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`
+>>   fix (likely): use `text_scale`: 3:3 `text_size` -> `text_scale`
 
 ## targets that don't exist
 component Home { "Home" }

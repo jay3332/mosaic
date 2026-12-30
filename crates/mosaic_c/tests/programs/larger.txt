@@ -1,0 +1,13 @@
+text_size 1.5
+click Dusk
+click More
+text_size 2
+dark on
+click Dusk
+text_size 1.15
+click More
+click More
+dark off
+text_size 1
+text_size 9
+click Dusk

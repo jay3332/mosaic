@@ -123,3 +123,42 @@ fn edges_go_by_the_direction_of_the_part() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     assert_eq!(count, 15);
 }
+
+/// Texts and controls have any of the sizes that a person can choose, if the app follows that.
+#[test]
+fn statements_hold_for_each_size_of_text() {
+    let source = |setting: &str| {
+        format!(
+            r#"
+component Bar {{
+  Column(width: 200px, height: 60px) {{ Box(width: 100px, height: control.height) }}
+  spec {{ assert self.children[0].height <= 50px }}
+  spec {{ assert self.children[0].height <= 80px }}
+}}
+app Small {{
+  {setting}
+  window Main {{ Bar() }}
+}}
+"#
+        )
+    };
+    for (setting, expected) in [
+        ("", ["proved", "proved"]),
+        ("text_scale = system.text_scale", ["refuted", "proved"]),
+    ] {
+        let project = Project::single("app.mos", source(setting));
+        let checked = mosaic_check::check(&project);
+        assert!(!checked.diagnostics.iter().any(|d| d.is_error()));
+        let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+        let prover = Prover::new(&program);
+        let mut comps = program.comps.iter_enumerated();
+        let (bar, _) = comps
+            .find(|(_, comp)| comp.name == "Bar")
+            .expect("it is there");
+        let found = [0, 1].map(|index| match prover.spec(bar, index) {
+            SpecAnswer::Answers(answers) => answers[0].verdict.name(),
+            _ => "nothing",
+        });
+        assert_eq!(found, expected, "{setting}");
+    }
+}

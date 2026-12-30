@@ -303,6 +303,11 @@ impl Person {
                 self.rt.set_look(self.look);
                 self.settle();
             }
+            "text_size" => {
+                self.look.text_size = mosaic_abi::text_step(rest.parse().expect("a number"));
+                self.rt.set_look(self.look);
+                self.settle();
+            }
             "close" => {
                 if let Some(window) = self.window()
                     && self.rt.may_close(window, false)

@@ -1,6 +1,6 @@
 # What a program asks the system for
 
-**This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes). What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
+**This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes) and the setting [`text_scale`](#the-color-and-the-text-size-of-the-user). What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
 
 **One rule.** A program asks by using something: a name, a handler or a setting. The compiler sees that, and only then is anything listened to, connected or asked. There is no permission to declare, and a program that uses none of this pays nothing.
 
@@ -44,6 +44,12 @@ Both are cells like `dark`, so all code may read them, and what depends on them 
 - `text_scale` multiplies `font.*` and the sizes of controls. It is kept between 1 and 2: a proof about texts that fit takes any value in this range, so what is proved holds for everybody.
 
 **Not by itself.** [`additions.md`](additions.md#what-is-still-missing) had `font.*` follow the text size in every program. Now a program says so in one line, and `mosaic new` writes that line. In a page nothing changes: there the text size of the browser counts already.
+
+**`text_scale` is built, in a smaller form:**
+
+- It takes exactly `system.text_scale`. A program can't read `system.text_scale` anywhere else yet, and can't calculate with it here, since nobody has asked for more.
+- There are six steps, 1, 1.15, 1.3, 1.5, 1.75 and 2, and a program takes the nearest one. A native program has the values of its themes worked out once for each, so that nothing is calculated while it runs and other tokens that are made from fonts follow. `mosaic prove` tries each step, which is all that there is.
+- iPhones and iPads, Android and the desktops give their size. macOS has none for all programs, terminals and chips neither.
 
 ## Sleep, and the end
 

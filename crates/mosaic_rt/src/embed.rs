@@ -217,7 +217,7 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
         (shown.size, shown.scale, state)
     });
     let around = with(|rt| {
-        let theme = rt.theme_for(appearance.dark);
+        let theme = rt.theme_for(appearance.dark, appearance.text_size);
         Surroundings {
             window_width: size.width.into(),
             window_height: size.height.into(),

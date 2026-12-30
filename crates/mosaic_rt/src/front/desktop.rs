@@ -80,6 +80,7 @@ fn appearance_of(cx: &Shell) -> Appearance {
         reduced_motion: now.reduced_motion,
         right_to_left: turns::is_rtl(),
         can_hover: now.can_hover,
+        text_size: mosaic_abi::text_step(now.text_scale),
     }
 }
 

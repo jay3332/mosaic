@@ -165,6 +165,17 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
     }
     let mut find = Find(program, vec![false; program.themes.len()]);
     read::walk_program(&mut find, program);
+    if let Some(app) = app {
+        for theme in program
+            .themes
+            .indices()
+            .filter(|id| find.1[id.index()])
+            .collect::<Vec<_>>()
+        {
+            app.in_each_size(theme)
+                .for_each(|theme| find.1[theme.index()] = true);
+        }
+    }
     if app.is_none() {
         base_themes(program)
             .into_iter()
@@ -257,6 +268,10 @@ impl<'c, 'p> Views<'c, 'p> {
             ("color_token", self.sheet.number_of(program, COLOR)),
             ("font_token", self.sheet.number_of(program, FONT)),
             ("focus_token", self.sheet.number_of(program, FOCUS)),
+            (
+                "size_themes",
+                app.map_or(0, |app| app.size_themes).to_string(),
+            ),
         ];
         let numbers: Vec<String> = (numbers.iter())
             .filter(|(_, value)| value != "0")
@@ -430,7 +445,12 @@ impl<'c, 'p> Views<'c, 'p> {
             .map(|(id, _)| id);
         let mut entries = Vec::new();
         for (id, theme) in program.themes.iter_enumerated() {
-            let name = format!("{}_tokens", crate::names::plain(theme.name.as_str()));
+            let mut name = format!("{}_tokens", crate::names::plain(theme.name.as_str()));
+            // The same themes come again for each size of text.
+            let count = app.map_or(0, |app| app.size_themes as usize);
+            if let Some(step @ 1..) = id.index().checked_div(count) {
+                _ = write!(name, "_{step}");
+            }
             let is_dark = dark.is_some_and(|dark| {
                 matches!(
                     super::style::bare(&theme.values[dark]).kind,

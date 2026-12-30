@@ -94,7 +94,7 @@ app Greeter { run = main }
     error(
         "app.setting",
         "The app has no such setting, or it takes another value",
-        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`. Each is given once, with a constant value, except for `run`, which names a function.",
+        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`. Each is given once, with a constant value, except for `run`, which names a function, and `text_scale`, which is always `system.text_scale`: texts and controls then have the size that the person has chosen for all programs. On pages the browser does that by itself.",
         r#"
 component Hello { Text("Hello") }
 

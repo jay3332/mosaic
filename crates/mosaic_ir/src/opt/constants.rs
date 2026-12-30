@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use mosaic_abi::{TEXT_SIZES, follows_text};
 use mosaic_base::{BitSet, Idx};
 
 use super::eval::{Eval, Tokens};
@@ -13,7 +14,7 @@ use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
 use super::{Budget, OptLevel, OptOptions};
 use crate::{
     Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
-    Program, Rule, Spec, Token, TokenId, TyId, guards, mono, print, stacks,
+    Program, Rule, Spec, Theme, Token, TokenId, TyId, guards, mono, print, stacks,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -43,7 +44,13 @@ impl Constants {
             is_first,
         };
         let globals = fold_globals(program, &work);
-        let themes = fold_themes(program, &globals, &work);
+        let written =
+            (is_first && options.sizes && has_sizes(program)).then(|| program.themes.raw.clone());
+        let mut themes = fold_themes(program, &globals, &work);
+        if let Some(written) = written {
+            add_sizes(program, written);
+            themes = fold_themes(program, &globals, &work);
+        }
         let count = program.tokens.len();
         // An exploration can change tokens.
         let fixed =
@@ -120,6 +127,7 @@ fn themes_in_use(program: &Program) -> BitSet {
     ]
     .into_iter()
     .chain(named)
+    .flat_map(|theme| app.in_each_size(theme))
     .map(Idx::index)
     .collect()
 }
@@ -391,6 +399,42 @@ fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>
         themes.push(values);
     }
     themes
+}
+
+/// Whether the program gets its themes for each size of text.
+fn has_sizes(program: &mut Program) -> bool {
+    // Compiled programs have a byte for the number of a theme.
+    let is_possible = program.themes.len() * TEXT_SIZES.len() < usize::from(u8::MAX);
+    let Some(app) = &mut program.app else {
+        return false;
+    };
+    app.follows_text_size &= is_possible;
+    app.follows_text_size
+}
+
+/// Puts all themes behind those that are there, once for each larger size of text. Fonts and controls have their larger values there, and what else is
+/// made from them is worked out again. `written` is what the themes were before their values were worked out.
+fn add_sizes(program: &mut Program, written: Vec<Theme>) {
+    let usual = program.themes.raw.clone();
+    let follows: Vec<TokenId> = (program.tokens.iter_enumerated())
+        .filter(|(_, token)| follows_text(token.name.as_str()))
+        .map(|(id, _)| id)
+        .collect();
+    for step in 1..TEXT_SIZES.len() as u8 {
+        for (theme, usual) in written.iter().zip(&usual) {
+            let mut theme = theme.clone();
+            for id in &follows {
+                // From the usual value: one that is made from another one is larger once, and not twice.
+                let mut value = usual.values[*id].clone();
+                stacks::make_larger(program, &mut value, step);
+                theme.values[*id] = value;
+            }
+            program.themes.push(theme);
+        }
+    }
+    if let Some(app) = &mut program.app {
+        app.size_themes = usual.len() as u32;
+    }
 }
 
 /// A new token: what it is made from, and its value in every theme.

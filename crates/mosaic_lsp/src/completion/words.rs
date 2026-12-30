@@ -294,6 +294,7 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("dark_theme", "Theme"),
     ("terminal_theme", "Theme"),
     ("terminal_dark_theme", "Theme"),
+    ("text_scale", "float"),
     ("fidelity", "Fidelity"),
     ("optimize", "Optimize"),
 ];
@@ -318,6 +319,9 @@ pub fn about_setting(name: &str, is_window: bool) -> Option<&'static str> {
         ("terminal_theme", _) => "How the app looks in a terminal.",
         ("terminal_dark_theme", _) => {
             "How the app looks in a terminal with a dark background. Without it, this is `terminal_theme`."
+        }
+        ("text_scale", _) => {
+            "With `system.text_scale`, texts and controls are as large as the person wants them in all programs."
         }
         ("fidelity", _) => {
             "How alike the app has to be everywhere: `.native` follows each platform, `.balanced` has the same theme and \

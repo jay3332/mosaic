@@ -652,7 +652,11 @@ void mos_around_free(mos_around *a) {
 }
 
 static void around_changed(mos_around *a, mos_surroundings new) {
-  if (a->theme != MOS_NO_THEME) new.theme = (uint8_t)a->theme, new.dark = mos_program->themes[a->theme].dark;
+  if (a->theme != MOS_NO_THEME) {
+    // Text has the size there that it has in the window.
+    uint32_t count = mos_program->size_themes, size = count ? new.theme / count * count : 0;
+    new.theme = (uint8_t)(a->theme + size), new.dark = mos_program->themes[a->theme].dark;
+  }
   mos_surroundings old = a->now;
   a->now = new;
   uint32_t cells = 0;

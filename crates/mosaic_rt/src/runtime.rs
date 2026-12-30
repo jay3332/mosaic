@@ -288,15 +288,16 @@ impl Runtime {
         Some((self.windows[window].scene()?, node))
     }
 
-    /// The theme that is right for a window.
-    pub fn theme_for(&self, dark: bool) -> u8 {
+    /// The theme that is right for a window, with text of this size.
+    pub fn theme_for(&self, dark: bool, text_size: u8) -> u8 {
         let app = self.app;
-        match (crate::front::has_cells(), dark) {
-            (true, true) => app.terminal_dark_theme,
-            (true, false) => app.terminal_theme,
+        let theme = match (crate::front::has_cells(), dark) {
+            (true, true) => return app.terminal_dark_theme,
+            (true, false) => return app.terminal_theme,
             (false, true) => app.dark_theme,
             (false, false) => app.light_theme,
-        }
+        };
+        theme + text_size * app.size_themes
     }
 
     /// The theme that a node uses, as a place in `mos_app.themes`.
@@ -314,7 +315,8 @@ impl Runtime {
                     .and_then(|n| self.nodes.get(n));
                 let own = |entry: &Entry| entry.more.as_ref()?.theme;
                 if let Some(theme) = entry.and_then(own) {
-                    return theme;
+                    let around = self.windows[place].known.theme;
+                    return self.sheet.in_size_of(theme, around);
                 }
                 node = self.windows[place].scene().and_then(|s| s.parent(id));
             }
