@@ -18,8 +18,8 @@ Written on 25 December 2026, last changed 22:55 UTC, when Jay had all machines s
 
 1. **Look at `Whole`.** `main` doesn't wait for it, and it isn't green: [what it says](#what-whole-says).
 2. **Join what is ready**: the ten branches of the Mac in [its table](local/mac-stopped.md#done), in that order. It says where each one collides. Nobody has compiled them together, so put them in one or two at a time and wait for GitHub. Then the next table here.
-3. **Finish the [unfinished work](#unfinished-work-of-the-cloud).** `hard.patch` makes builds of large sites forty times faster, and `watch.patch` lets `mosaic run` notice changes at once.
-4. **Bring the rule of `put-off.patch` to pages and native programs**, see [the table](#unfinished-work-of-the-cloud).
+3. **Finish the [unfinished work](#unfinished-work-of-the-cloud).** What `hard.patch` and `watch.patch` began is done, see [`large-builds`](local/large-builds.md) and [`file-watch`](local/file-watch.md).
+4. The rule of `put-off.patch` is in all three runtimes now: [`put-off.md`](local/put-off.md).
 5. The list [*By the end of 26 December*](board.md#by-the-end-of-26-december) says what a first good state is.
 
 ## Branches that wait
@@ -29,7 +29,7 @@ Written on 25 December 2026, last changed 22:55 UTC, when Jay had all machines s
 | `local/space` | Step 1 of scenes in the language: `Scene3D` in the interpreter | It is joined with the newest state in [`space.patch`](#unfinished-work-of-the-cloud). Use that and not the branch |
 | `local/space-3d` | Step 2, the renderer | After `space` |
 | `local/live-2` | Agents see and use a running program, second part | `wait` is written and was never compiled. Its report has the order of the rest |
-| `local/race-web`, `local/race-editor-2`, `local/foreign` | Faster builds, a faster editor server, foreign code | `hard.patch` has the first one joined: see [below](#unfinished-work-of-the-cloud) |
+| `local/race-web`, `local/race-editor-2`, `local/foreign` | Faster builds, a faster editor server, foreign code | The first one is in `local/joined`, as `local/large-builds` |
 | All others of the Mac | Corrections for chapters 2 to 13, constants, `in_background` for pages and native programs, `moments-2`, `multiply-add` | [Its table](local/mac-stopped.md#done). `MOS_INTERFACE` is 18 now. `background-3`, `moments-2` and `multiply-add` each want a number, and so does step 1 of `programs` in [`gpu.md`](../design/gpu.md): give them out in the order in which they go in |
 
 In the shared branch already, although they may look open: `library-4`, `pages-2`, `whole`, `site`, `attack-14-15-fixes-2`, `attack-16-17-fixes`, `attack-shader`, `attack-3d`, `fonts-2`, `browsers`, `look-syntax-3`. If one of them has newer commits, join those.
@@ -41,20 +41,17 @@ The machines wrote their last state in `docs/work/local/machine-3.md` to `machin
 Each patch belongs to a commit that is in the shared branch. Make a branch there, apply it, then take in the newest state:
 
 ```sh
-git switch -c local/watch 03b4a40ca && git apply --index docs/work/unfinished/watch.patch
+git switch -c local/<task> <the commit> && git apply --index docs/work/unfinished/<name>.patch
 ```
 
-(Take the patch from the newest state first: `git show origin/claude/affectionate-sagan-mp30xe:docs/work/unfinished/watch.patch > /tmp/watch.patch`.)
+(Take the patch from the newest state first: `git show origin/claude/affectionate-sagan-mp30xe:docs/work/unfinished/<name>.patch > /tmp/<name>.patch`.)
 
 | Patch | On | What it is, and what is missing |
 | --- | --- | --- |
-| `hard.patch` | `1f80cd5ba` | Joins `local/race-web`: 5,000 components with `--develop` in 4.4 s and not in 179 s. All collisions are resolved. Missing: whether it compiles, whether all examples give the same bytes as before (or each difference has a reason), `growth.rs`, and the times for 100, 1,000 and 5,000 components. After it come `local/race-editor` with `race-editor-2` (the editor server, which is behind that of Slint) and `local/foreign` |
-| `watch.patch` | `03b4a40ca` | `mosaic_watch`: the system tells when a file changes, on Linux, macOS and Windows. Three readers looked for mistakes, and the corrections were half done. Missing: compile it, also for macOS and Windows, its tests, the numbers for its report (`race-watch.md`), then use it in `mosaic run` |
-| `put-off.patch` | `bf016b058` | A value that can't be worked out is put off until the views are updated, and computed values are inputs of an `async computed` themselves. The specification, its model, the interpreter and the random programs do it. **It was in the shared branch and was taken back (`c57554a13`), because pages and native programs don't do it yet**, so the three scenarios that it brings can't pass there. The patch has them written for the runtime of pages (`scenarios.page.js`): one passes, two show what is missing (a `load` and a `watch` whose value stops the program must wait for the views). The report is [`attack-14-15-fixes.md`](local/attack-14-15-fixes.md). `27de445c3` on `local/whole` has the tests of the interpreter for it |
 | `space.patch` | `bf016b058` | `local/space`, with all its collisions resolved. Everything compiles, and 1,309 tests of `mosaic_abi`, `scene`, `ir`, `interp`, `layout` and `paint` pass. It isn't in the shared branch because only the interpreter shows scenes: a page or a native program would have an empty place. Missing: the tests of the checker, the editor server, the tools, pages and native programs, and then the two other targets (steps 9 and 10 in [`gpu.md`](../design/gpu.md)) |
 | `cards.patch` | `bc1b5a5b2` | `impl gpu` and `verify … within n` in the language: grammar, checker, typed IR, interpreter, prover, editors, documents. Steps 2 and 3 of *In finished programs* in [`gpu.md`](../design/gpu.md). Much of it, but not all, had compiled. Missing: tests, and kernels in a row as one loop |
 | `joins.patch` | `8312704eb` | Corrections for graphics cards: a card is opened only once, numbers below 2^-126 and signs of zero with Vulkan, default values that read a picture. It collides with nothing. Missing: a last run of the tests of `mosaic_shader`, `mosaic_spirv` and `mosaic_compute` |
-| `machine.patch` | `47f2c00dc` | Machine code without C: `docs/design/machine-code.md`, and the crates `mosaic_low` and `mosaic_cranelift`. 3,075 of the 3,082 functions of all examples run as in the interpreter. It compiles and its tests pass, but for the last three files. Missing: join it (one collision), then views, then objects and linking. The generator for C stays the main one until then |
+| `machine.patch` | `47f2c00dc` | Machine code without C. **Joined on 29 December**, see [`local/machine-code.md`](local/machine-code.md) for what is there now. The patch isn't needed any more |
 
 What the cloud's engineers did in the crates themselves is in the shared branch, as far as they got. What each was at, so that nobody begins from the start:
 

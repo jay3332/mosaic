@@ -91,10 +91,40 @@ func main(args: List<string>) -> int needs { cli } {
 app Greeter { run = main }
 "#,
     ),
+    warning(
+        "app.files_unasked",
+        "The system opens files with the app, and nothing asks for them",
+        "`file_types` in the `app` says which files the system opens with it. `await arrivals.opened()` gives them, in a loop, because more can come while the app runs. Without that, a file opens the app and nothing else happens.",
+        r#"
+component Editor { Text("Nothing is open") }
+
+app Todo {
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+  window Main { Editor() }
+}
+"#,
+        r#"
+component Editor {
+  consume arrivals
+  state name = "Nothing"
+  mount {
+    while true {
+      for file in await arrivals.opened() { name = file.name }
+    }
+  }
+  Text("$name is open")
+}
+
+app Todo {
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+  window Main { Editor() }
+}
+"#,
+    ),
     error(
         "app.setting",
         "The app has no such setting, or it takes another value",
-        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`. Each is given once, with a constant value, except for `run`, which names a function.",
+        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`. Each is given once, with a constant value, except for `run`, which names a function.",
         r#"
 component Hello { Text("Hello") }
 
@@ -198,7 +228,7 @@ export func count() -> int = dishes.count
     error(
         "asset.kind",
         "No kind of asset has this ending",
-        "The ending of a file says what it is. Pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`.",
+        "The ending of a file says what it is. Pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`, and models for `scene3d` with `.glb`.",
         r#"
 component Cover { Image(asset("cover.bmp"), label: "A desert under two moons") }
 "#,
@@ -215,6 +245,36 @@ component Cover { Image(asset("no_such_cover.png"), label: "A desert under two m
 "#,
         r#"
 component Cover { Image(image.url("https://example.com/cover.png"), label: "A desert under two moons") }
+"#,
+    ),
+    error(
+        "asset.model",
+        "This file is no model that can be shown",
+        "A model is a file in the format glTF 2.0 that is complete by itself, with the ending `.glb`: programs for modelling call it glTF Binary. It is read when the program is built, so that nothing is wrong with it later. It has at most 256 MB. Compressed meshes and pictures in formats for one kind of graphics card aren't supported everywhere, and the message says what the file needs.",
+        r#"
+// file: main.mos
+import scene3d.{Model, Scene3D}
+component Shop { Scene3D("A chair") { Model(asset("chair.glb")) } }
+// file: chair.glb
+a text
+"#,
+        r#"
+import scene3d.{Mesh, Scene3D}
+component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
+"#,
+    ),
+    error(
+        "space.name",
+        "The model has nothing with this name",
+        "The names in `clip`, `poses`, `colors` and `materials` of a `Model`, and that of a `ModelPart`, are those that the file has. `asset(\"chair.glb\")` has all of them in its `clips`, `materials` and `parts`. A name that is only known while the program runs, or a model that somebody brings, isn't compared: there, a name that the file doesn't have does nothing.",
+        r#"
+// file: main.mos
+import scene3d.{Model, Scene3D}
+component Shop { Scene3D("A chair") { Model(asset("chair.glb"), clip: "Walk") } }
+"#,
+        r#"
+import scene3d.{Mesh, Scene3D}
+component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
 "#,
     ),
     error(

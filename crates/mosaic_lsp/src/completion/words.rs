@@ -296,6 +296,9 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("terminal_dark_theme", "Theme"),
     ("fidelity", "Fidelity"),
     ("optimize", "Optimize"),
+    ("schemes", "List<string>"),
+    ("file_types", "List<FileType>"),
+    ("once", "bool"),
 ];
 
 /// What a setting of an app does, or an argument of one of its windows.
@@ -325,6 +328,15 @@ pub fn about_setting(name: &str, is_window: bool) -> Option<&'static str> {
         }
         ("optimize", _) => {
             "What a build for people is best at: `.balanced`, `.speed`, `.size` or `.memory`."
+        }
+        ("schemes", _) => {
+            "How the app's own addresses begin: with `[\"todo\"]`, the system opens `todo:/lists/7` with the app, at the route `/lists/7`."
+        }
+        ("file_types", _) => {
+            "The kinds of files that the system opens with the app. `await arrivals.opened()` gives them."
+        }
+        ("once", _) => {
+            "Whether starting the app again shows the one that runs. Without it, that is so if there are `schemes`."
         }
         _ => return None,
     };

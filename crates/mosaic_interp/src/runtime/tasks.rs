@@ -3,20 +3,21 @@
 use std::rc::Rc;
 
 use mosaic_base::Span;
-use mosaic_ir::{FuncId, OUTDATED_FOR};
+use mosaic_ir::{CellId, FuncId, OUTDATED_FOR};
 
 use super::Runtime;
+use super::open::Operation;
 use super::time::{Timer, Wakes};
-use super::turns::Begun;
+use super::turns::{Begun, PutOff};
 use crate::code::Chunk;
 use crate::context::{Cx, Outside};
 use crate::instance::{Flags, Outdated, Scope};
 use crate::intrinsics::Wait;
-use crate::platform::{Answer, OperationId};
+use crate::platform::{Answer, OperationId, Request};
 use crate::stack::Saved;
 use crate::task::{Body, First, Pending, State, Task, Told};
 use crate::value::{identical_in, unchanged};
-use crate::{Closure, Trap, Value};
+use crate::{Closure, Code, Trap, Value};
 
 /// How many tasks may go on in one turn because their `until` holds.
 const MOST_LET_GO: u32 = 10_000;
@@ -187,32 +188,44 @@ impl Runtime {
         self.check_owner(task)
     }
 
-    /// Lets the task go on that has waited longest of those whose `until` holds. False if there is none.
-    pub(super) fn let_one_go(&mut self) -> Result<bool, Trap> {
+    /// The place in `held` of the task that has waited longest of those whose `until` holds.
+    fn next_to_go(&mut self) -> Result<Option<usize>, Trap> {
         for at in 0..self.held.len() {
             let holds = match &*self.held[at].pending.borrow() {
                 Some(Pending::Until(holds)) => holds.clone(),
                 _ => continue,
             };
-            if !self
+            if self
                 .call_closure(&holds, &mut [], &mut Outside::Nothing)?
                 .as_bool()
             {
-                continue;
+                return Ok(Some(at));
             }
-            if self.let_go == MOST_LET_GO {
-                return Err(self.endless(
-                    "tasks that wait with `until` let each other go on, again and again",
-                ));
-            }
-            self.let_go += 1;
-            self.has_worked = true;
-            let task = self.held.remove(at);
-            task.pending.take();
-            self.resume(&task, Some(Value::Void))?;
-            return Ok(true);
         }
-        Ok(false)
+        Ok(None)
+    }
+
+    /// Whether [`Self::let_one_go`] would find one.
+    pub(super) fn may_let_one_go(&mut self) -> Result<bool, Trap> {
+        Ok(self.next_to_go()?.is_some())
+    }
+
+    /// Lets the task go on that has waited longest of those whose `until` holds. False if there is none.
+    pub(super) fn let_one_go(&mut self) -> Result<bool, Trap> {
+        let Some(at) = self.next_to_go()? else {
+            return Ok(false);
+        };
+        if self.let_go == MOST_LET_GO {
+            return Err(
+                self.endless("tasks that wait with `until` let each other go on, again and again")
+            );
+        }
+        self.let_go += 1;
+        self.has_worked = true;
+        let task = self.held.remove(at);
+        task.pending.take();
+        self.resume(&task, Some(Value::Void))?;
+        Ok(true)
     }
 
     /// Notes what a task waits for outside of the program.
@@ -233,10 +246,11 @@ impl Runtime {
             }
             Wait::Sleep(ms) => {
                 let clock = self.test_clock(scope);
-                let due =
-                    self.time_of(clock.as_ref()) + if ms.is_nan() { 0.0 } else { ms.max(0.0) };
+                let since = self.time_of(clock.as_ref());
+                let due = since + if ms.is_nan() { 0.0 } else { ms.max(0.0) };
                 self.timers.insert(Timer {
                     due,
+                    since,
                     number,
                     clock,
                     wakes: Wakes::Task(task.clone(), Value::Void),
@@ -245,8 +259,10 @@ impl Runtime {
             }
             Wait::Frame => match self.test_clock(scope) {
                 Some(clock) => {
+                    let since = self.time_of(Some(&clock));
                     self.timers.insert(Timer {
-                        due: self.time_of(Some(&clock)) + super::time::TEST_FRAME,
+                        due: since + super::time::TEST_FRAME,
+                        since,
                         number,
                         clock: Some(clock),
                         wakes: Wakes::Frame(task.clone()),
@@ -272,8 +288,16 @@ impl Runtime {
             }
             Wait::Operation(request, finish) => {
                 let id = OperationId(number);
+                if let Request::FullScreen { window, on } = &request {
+                    self.filling.push((id, *window, *on));
+                }
+                let listens = matches!(
+                    request,
+                    Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_)
+                );
                 self.platform.start(id, request)?;
-                self.operations.insert(id.0, task.clone());
+                let task = task.clone();
+                self.operations.insert(id.0, Operation { task, listens });
                 Pending::Operation(id, finish, func)
             }
         })
@@ -295,6 +319,7 @@ impl Runtime {
                 .retain(|task| task.state.get() != State::Cancelled),
             Pending::Operation(id, ..) => {
                 self.operations.remove(&id.0);
+                self.filling.retain(|(other, ..)| other != id);
                 self.platform.cancel(*id);
             }
         }
@@ -343,7 +368,14 @@ impl Runtime {
             if !self.has_changed(scope, &watch.value.deps, seen)? {
                 continue;
             }
-            let value = self.evaluate(&watch.value.code, scope)?;
+            let value = match self.evaluate(&watch.value.code, scope) {
+                Ok(value) => value,
+                Err(trap) if trap.code() == Code::Interrupted => return Err(trap),
+                Err(trap) => {
+                    self.put_off(scope, Flags::WATCHES, PutOff::Watch(trap));
+                    continue;
+                }
+            };
             let run = {
                 let mut watches = scope.inst().watches.borrow_mut();
                 let state = &mut watches[at];
@@ -401,19 +433,60 @@ impl Runtime {
         for at in 0..scope.plan.loads.len() {
             if !self.load_is_due(scope, at)? {
                 self.load_is_current(scope, at);
-            } else if !self.load_may_go_on(scope, at)? {
-                self.begun = Some(Begun {
-                    what: "this `async computed` starts again and again, because what it leads to changes what it uses",
-                    at: scope.plan.loads[at].span,
-                });
-                self.work()?;
+                continue;
+            }
+            if self.load_may_go_on(scope, at)? {
+                continue;
+            }
+            if self.load_has_all(scope, at)? {
+                self.begin_load(scope, at)?;
                 started = true;
-                self.now.begin_code();
-                self.start_load(scope, at)?;
-                self.now.end_code();
+            } else {
+                self.put_off(scope, Flags::LOADS, PutOff::Load(scope.clone(), at));
             }
         }
         Ok(started)
+    }
+
+    /// Starts an `async computed` that is due.
+    pub(super) fn begin_load(&mut self, scope: &Rc<Scope>, at: usize) -> Result<(), Trap> {
+        self.begun = Some(Begun {
+            what: "this `async computed` starts again and again, because what it leads to changes what it uses",
+            at: scope.plan.loads[at].span,
+        });
+        self.work()?;
+        self.now.begin_code();
+        self.start_load(scope, at)?;
+        self.now.end_code();
+        Ok(())
+    }
+
+    /// The value of an input of an `async computed`, or nothing if its code would stop the program. The call may be able to do without it.
+    pub(super) fn input_of_load(
+        &mut self,
+        scope: &Rc<Scope>,
+        cell: CellId,
+    ) -> Result<Option<Value>, Trap> {
+        match self.read_cell(scope, cell) {
+            Ok(value) => Ok(Some(value)),
+            Err(trap) if trap.code() == Code::Interrupted => Err(trap),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Whether the inputs of an `async computed` and the arguments of its call have a value now.
+    fn load_has_all(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
+        let plan = scope.plan.clone();
+        for cell in &plan.loads[at].inputs {
+            if self.input_of_load(scope, *cell)?.is_none() {
+                return Ok(false);
+            }
+        }
+        match (plan.loads[at].args.as_ref()).map(|args| self.evaluate(args, scope)) {
+            Some(Err(trap)) if trap.code() == Code::Interrupted => Err(trap),
+            Some(Err(_)) => Ok(false),
+            _ => Ok(true),
+        }
     }
 
     fn load_is_due(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
@@ -428,8 +501,11 @@ impl Runtime {
             None => return Ok(false),
         };
         for (cell, old) in plan.loads[at].inputs.iter().zip(&old) {
-            let new = self.read_cell(scope, *cell)?;
-            if !unchanged(old, &new) {
+            let is_same = match (old, self.input_of_load(scope, *cell)?) {
+                (Some(old), Some(new)) => unchanged(old, &new),
+                (old, new) => old.is_none() && new.is_none(),
+            };
+            if !is_same {
                 return Ok(true);
             }
         }
@@ -456,8 +532,10 @@ impl Runtime {
         let clock = self.clock_around(Some(scope))?;
         let number = self.numbers;
         self.numbers += 1;
+        let since = self.time_of(clock.as_ref());
         self.timers.insert(Timer {
-            due: self.time_of(clock.as_ref()) + OUTDATED_FOR,
+            due: since + OUTDATED_FOR,
+            since,
             number,
             clock,
             wakes: Wakes::Load(Rc::downgrade(scope), at),
@@ -507,7 +585,7 @@ impl Runtime {
         let inputs = load
             .inputs
             .iter()
-            .map(|cell| self.read_cell(scope, *cell))
+            .map(|cell| self.input_of_load(scope, *cell))
             .collect::<Result<Vec<_>, _>>()?;
         scope.inst().loads.borrow_mut()[at].inputs = Some(inputs);
         let Value::Task(task) = self

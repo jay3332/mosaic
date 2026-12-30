@@ -81,10 +81,7 @@ The study had 50 kB and 192 kB on a Cortex-M4F, with letters chosen by hand. The
 
 - An app can't name `device` in its `targets`, because the checker doesn't know it. `--target device` builds an app whatever its `targets` say.
 - `--lib` with `device` is refused: the target always gives files for another project.
-- Unsupported properties that only count while something is hovered or pressed are left out without a note.
-- Names in errors are those of the runtime in some cases: `number_text` for `.text()` of a number, `http.send` for `http.get`. `album.mos` gets
-  a second error at its component beside the right one.
-- `random`, `oklch`, `stick_to_end`, `axis` and texts of numbers and dates are what the examples miss most.
+- `stick_to_end`, `oklch`, `axis`, prices and other texts such as `.compact()` are what the examples miss most, beside `draw`.
 - The played board needs GCC or Clang. With MSVC, `mosaic render --target device` says that it can't.
-- A window (`mosaic run --target device`), the speed of a display, real boards, the count of memory and `float32`.
+- The speed of a display, real boards, `max_memory` and `float32`. The window, `mosaic run --target device`, and a first count of the memory are built: see [device-run.md](device-run.md), which goes on from here.
 - A run with the address and race sanitizers, in CI.

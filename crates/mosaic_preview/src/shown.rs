@@ -13,7 +13,7 @@ use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::{Look, tools::Wrong};
 use mosaic_paint::{IRect, Painter};
 use mosaic_scene::{Ask, Frame, Input, PointerAction, PointerKind, Scene, Size};
-use mosaic_shell::{Event, PointerPhase, WindowOptions};
+use mosaic_shell::{Event, Key, Modifiers, NamedKey, PointerPhase, WindowOptions};
 use mosaic_tools::live::Trace;
 use mosaic_tools::run::system::Wish;
 
@@ -21,6 +21,17 @@ use crate::live::Live;
 use crate::preview::{Around, Preview};
 use crate::source::{Loaded, News, Order, Orders};
 use crate::trouble::Trouble;
+
+/// The key with which a person closes the program to tools. It is only that while a tool is there.
+fn ends_tools(key: &Key) -> bool {
+    let Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    } = key.modifiers;
+    key.pressed && key.named == NamedKey::Escape && shift && !control && !alt && !meta
+}
 
 /// A program with everything over it. All times are those of the caller's clock, in ms.
 ///
@@ -69,6 +80,8 @@ struct Pane {
     is_away: bool,
     /// Nobody can see it: it is minimized, or the program is in the background.
     is_hidden: bool,
+    /// It fills the screen.
+    is_full: bool,
 }
 
 impl Shown {
@@ -100,6 +113,16 @@ impl Shown {
 
     fn pane(&self) -> &Pane {
         &self.panes[self.at]
+    }
+
+    /// Whether the window that everything is about now can be seen.
+    pub fn can_be_seen(&self) -> bool {
+        !self.pane().is_hidden
+    }
+
+    /// Whether the window that everything is about now fills the screen.
+    pub fn is_full(&self) -> bool {
+        self.pane().is_full
     }
 
     fn pane_mut(&mut self) -> &mut Pane {
@@ -163,7 +186,7 @@ impl Shown {
     }
 
     /// Gives a place here to each window of a program that is new or was changed. What is known about it stays.
-    fn arrange(&mut self) {
+    fn arrange(&mut self, now: f64) {
         let Some(program) = &self.program else {
             return;
         };
@@ -187,7 +210,8 @@ impl Shown {
         self.at = 0;
         self.each(|shown| {
             let pane = shown.pane();
-            let (resize, is_away, is_hidden) = (pane.resize.clone(), pane.is_away, pane.is_hidden);
+            let (resize, is_away) = (pane.resize.clone(), pane.is_away);
+            let (is_hidden, is_full) = (pane.is_hidden, pane.is_full);
             let Some(program) = &mut shown.program else {
                 return;
             };
@@ -200,9 +224,12 @@ impl Shown {
             if is_hidden {
                 program.input(Input::WindowShown(false));
             }
+            if is_full {
+                program.input(Input::WindowFull(true));
+            }
         });
         if let (Some(live), Some(program)) = (&mut self.live, &mut self.program) {
-            live.anew(program);
+            live.anew(program, now);
         }
     }
 
@@ -222,12 +249,18 @@ impl Shown {
                     Some(program) => program.load(*loaded, now)?,
                     None => self.begin(*loaded, now)?,
                 }
-                self.arrange();
+                self.arrange(now);
                 self.look_for_stop(now);
             }
             News::Trouble(trouble) => {
                 self.trouble = Some(trouble);
                 self.cover(now);
+            }
+            News::Looked => {
+                if let Some(live) = &mut self.live {
+                    live.looked();
+                }
+                self.serve(now);
             }
             News::Problems(loaded) => {
                 self.problems = Some(*loaded);
@@ -329,7 +362,9 @@ impl Shown {
         for said in said {
             match said.as_str() {
                 "hide" => self.uncover(),
-                "fix" => self.orders.give(Order::Fix),
+                "fix" => {
+                    self.orders.give(Order::Fix);
+                }
                 "again" => {
                     self.uncover();
                     self.trouble = None;
@@ -339,7 +374,7 @@ impl Shown {
                     if let Some(last) = self.last.clone() {
                         // It has started before with the same.
                         let _ = self.begin(last, now);
-                        self.arrange();
+                        self.arrange(now);
                     }
                 }
                 _ => {}
@@ -398,7 +433,14 @@ impl Shown {
             }
             Event::State(state) => {
                 self.input(Input::WindowShown(!state.hidden || state.covered), now);
+                self.input(Input::WindowFull(state.fullscreen), now);
                 false
+            }
+            Event::Key(key) if ends_tools(&key) && self.has_tool() => {
+                if let Some(live) = &mut self.live {
+                    live.end_by_person(self.program.as_mut());
+                }
+                true
             }
             event => {
                 let is_press = matches!(&event, Event::Pointer(pointer) if pointer.phase == PointerPhase::Down);
@@ -422,11 +464,14 @@ impl Shown {
                 self.cover_window(now);
             }
             true
-        } else if let Input::WindowShown(on) = input {
-            self.pane_mut().is_hidden = !on;
+        } else if let Input::WindowShown(on) | Input::WindowFull(on) = input {
+            let pane = self.pane_mut();
+            match input {
+                Input::WindowShown(_) => pane.is_hidden = !on,
+                _ => pane.is_full = on,
+            }
             // Also for the program below something that lies over it.
-            self.both()
-                .for_each(|one| _ = one.input(Input::WindowShown(on)));
+            self.both().for_each(|one| _ = one.input(input.clone()));
             true
         } else {
             let is_press = matches!(
@@ -478,7 +523,12 @@ impl Shown {
         };
         // As long as nothing has come of the files, tools wait for it like everybody.
         if self.program.is_some() || self.trouble.is_some() {
-            live.serve(self.program.as_mut(), self.trouble.as_ref(), now);
+            live.serve(
+                self.program.as_mut(),
+                self.trouble.as_ref(),
+                &self.orders,
+                now,
+            );
             // What they did can have closed a window, and they can have asked about another one.
             let open = self.program.as_ref().map(Preview::windows);
             if let Some(open) = open.filter(|open| open.len() < self.panes.len()) {
@@ -572,6 +622,16 @@ impl Shown {
         all.reduce(f64::min)
     }
 
+    /// Whether a tool uses the program, or has until a moment ago. The person has to see that, and can end it with Shift+Escape.
+    pub fn has_tool(&self) -> bool {
+        self.live.as_ref().is_some_and(Live::has_tool)
+    }
+
+    /// When a tool wants to know something, also if nothing is seen.
+    pub fn next_for_tools(&self) -> Option<f64> {
+        self.live.as_ref().and_then(Live::next_answer)
+    }
+
     /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it. Nothing if a tool has closed the
     /// window meanwhile. Then everything is about the first one.
     pub fn frame(&mut self, time: f64) -> Frame {
@@ -615,6 +675,13 @@ impl Shown {
     /// Paints a part of the last frame.
     pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect) {
         self.both().for_each(|one| one.paint(painter, area));
+    }
+
+    /// Says how many ms the last frame took: the code with the places of all views, and painting.
+    pub fn took(&mut self, code: f64, paint: f64, now: f64) {
+        if let Some(live) = &mut self.live {
+            live.frame_took(code, paint, now);
+        }
     }
 
     /// The scenes of the last frame, from the lowest to the highest, for a terminal.

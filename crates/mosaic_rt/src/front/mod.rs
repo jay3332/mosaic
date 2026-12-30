@@ -1,7 +1,7 @@
 //! Where a program runs: in windows, in a terminal, without a display, or in a browser.
 
 #[cfg(feature = "desktop")]
-mod desktop;
+pub(crate) mod desktop;
 #[cfg(feature = "headless")]
 mod headless;
 #[cfg(any(feature = "headless", feature = "embed"))]
@@ -69,6 +69,11 @@ pub(crate) fn is_terminal() -> bool {
 /// Whether windows are drawn in a terminal: also those of a program for the command line, which are only there now and then.
 pub(crate) fn has_cells() -> bool {
     is_terminal() || is_line()
+}
+
+/// Whether the window is the program's own, and not a terminal or a view of another program.
+pub(crate) fn has_own_window() -> bool {
+    !has_cells() && FRONT.get() != Front::Library
 }
 
 /// Whether it is a program for the command line, which has no window.
@@ -330,7 +335,7 @@ pub unsafe extern "C" fn mos_main(
     #[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
     // SAFETY: they come from `main`.
     unsafe {
-        places::started_with(argc, argv);
+        places::started_with(app, argc, argv);
     }
     #[cfg(not(any(feature = "desktop", feature = "headless", feature = "terminal")))]
     let _ = (argc, argv);

@@ -233,6 +233,7 @@ pub(super) fn text_input(state: &TextInputState) -> shell::TextInput {
             InputKind::CardCode => Purpose::CardCode,
         },
         multiline: state.multiline,
+        enter_submits: state.enter_submits,
         text: text.to_owned(),
         selection: (
             bytes(text, state.selection.0),

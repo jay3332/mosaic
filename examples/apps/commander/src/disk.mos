@@ -9,7 +9,7 @@ export struct Entry {
   name: string
   kind: Kind
   /// `none` when nobody has looked yet.
-  size: int? = none
+  size: ByteSize? = none
 
   computed is_folder: bool = kind is .folder
 
@@ -59,9 +59,9 @@ export func parent(path: string) -> string {
 export func name_of(path: string) -> string = path.split("/").last ?? path
 
 /// `734 B`, `12.4 KB`: three digits at most, so that columns stay narrow.
-export func size_text(bytes: int) -> string {
-  if bytes < 1000 { return "$bytes B" }
-  var value = float(bytes)
+export func size_text(size: ByteSize) -> string {
+  if size < 1000b { return "${(size / 1b).round()} B" }
+  var value = size / 1b
   for unit in ["KB", "MB"] {
     value = value / 1000.0
     if value < 1000.0 {
@@ -71,44 +71,43 @@ export func size_text(bytes: int) -> string {
   return "${(value / 1000.0).fixed(1)} GB"
 }
 
-/// The disk of the computer. The `files` service knows names only, so what can be listed is a
-/// folder, and a size is known after reading.
+/// The disk of the computer.
 export service RealDisk for disk {
   consume files
 
-  func problem(e: FileError, path: string) -> DiskError = match e {
+  /// `to` is where something was to be, if it isn't at `path` itself.
+  func problem(e: FileError, path: string, to: string? = none) -> DiskError = match e {
     case not_found => .missing(path)
     case denied => .denied(path)
     case failed(message) => .failed(message)
-    case already_exists => .failed(e.message)
+    case already_exists => .taken(to ?? path)
   }
 
   async func list(folder: string) -> Result<List<Entry>, DiskError> {
-    let names = (await files.list(folder)).map_error(e => problem(e, folder))?
-    let entries = await names.map_async(async name => {
-      let inside = await files.list(join(folder, name))
-      return Entry(name: name, kind: if inside is .ok { .folder } else { .file })
-    })
-    return .ok(entries)
+    let all = (await files.entries(folder)).map_error(e => problem(e, folder))?
+    return .ok(all.map(file => if file.is_folder {
+      Entry(name: file.name, kind: .folder)
+    } else {
+      Entry(name: file.name, kind: .file, size: file.size)
+    }))
   }
 
   async func read(path: string) -> Result<string, DiskError> =
     (await files.read(path)).map_error(e => problem(e, path))
 
-  async func copy(from: string, to: string) -> Result<void, DiskError> {
-    if let .ok(names) = await files.list(from) {
-      for name in names { await copy(join(from, name), join(to, name))? }
-      return .ok()
-    }
-    let data = (await files.read_bytes(from)).map_error(e => problem(e, from))?
-    return (await files.write_bytes(to, data)).map_error(e => problem(e, to))
-  }
+  async func copy(from: string, to: string) -> Result<void, DiskError> =
+    (await files.copy(from, to)).map_error(e => problem(e, from, to: to))
+
+  async func move(from: string, to: string) -> Result<void, DiskError> =
+    (await files.move(from, to)).map_error(e => problem(e, from, to: to))
 
   async func remove(path: string) -> Result<void, DiskError> =
     (await files.remove(path)).map_error(e => problem(e, path))
 
-  async func make_folder(path: string) -> Result<void, DiskError> =
-    .error(.failed("Folders can't be made here"))
+  async func make_folder(path: string) -> Result<void, DiskError> {
+    if (await files.entry(path)) is .ok { return .error(.taken(path)) }
+    return (await files.make_folder(path)).map_error(e => problem(e, path))
+  }
 }
 
 /// A disk that is only a map of paths to texts. A folder is a path that ends in `/`.
@@ -129,7 +128,7 @@ export service MemoryDisk for disk {
       out.push(if rest.ends_with("/") {
         Entry(name: name, kind: .folder)
       } else {
-        Entry(name: name, kind: .file, size: text.to_bytes().count)
+        Entry(name: name, kind: .file, size: 1b * text.to_bytes().count)
       })
     }
     return .ok(out)
@@ -192,8 +191,9 @@ test "paths" {
 }
 
 test "sizes take little room" {
-  expect size_text(734) == "734 B"
-  expect size_text(1_240) == "1.2 KB"
-  expect size_text(48_000_000) == "48 MB"
-  expect size_text(2_100_000_000) == "2.1 GB"
+  expect size_text(734b) == "734 B"
+  expect size_text(1_240b) == "1.2 KB"
+  expect size_text(48mb) == "48 MB"
+  expect size_text(2.1gb) == "2.1 GB"
+  expect size_text(30gb) == "30.0 GB"
 }

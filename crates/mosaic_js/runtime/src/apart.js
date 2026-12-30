@@ -1,4 +1,5 @@
 // Works in the background that run in workers, and what runs there. README.md, "Workers", says how the two scripts belong together.
+import { askCard, beginCard, gpu } from './card.js';
 import { stopped } from './stop.js';
 import { clock, wait } from './task.js';
 import { share } from './value.js';
@@ -300,6 +301,8 @@ export const mayCut = (f, count) => {
   if (!c._isOn) return false;
   const n = c._n++;
   if (n < c._told) return c._said[n] !== 0;
+  // Others wouldn't know what the card has made.
+  if (gpu._made.some(list => list)) return c._said.push(0), false;   //?CARD
   // Not for ever: all of them are sent.
   if (n > (CUT_ALL ? 6 : 999)) return c._isOn = false;
   const may = count > 1 && !(!CUT_ALL && c._each[f] * count < 10);
@@ -317,7 +320,8 @@ export const inPieces = (f, flags, first, end, args, work) => {
   const call = (from, to) => made.push(work(...args, from, to - 1));
   if (count > 0) {
     for (const [value, printed, paths, lists] of c._parts[n].slice(0, count)) {
-      paths.forEach((path, i) => putBack(value, path, lists[i].reduce((list, piece) => grown(list, piece), undefined)));
+      // Only once: the work can run again after a card has done something.
+      paths.splice(0).forEach((path, i) => putBack(value, path, lists[i].reduce((list, piece) => grown(list, piece), undefined)));
       made.push(value[0]);
       printed.forEach(line => c._lines.push(line));
     }
@@ -388,9 +392,16 @@ export const serveWorks = works => {
     if (args === undefined) lists.delete(n);
     else if (!long) lists.set(n, grown(lists.get(n), args));
     else if (!many) (c._parts[n] ||= [])[args] = long;   //?CUT
-    else try {
+    else {
+      beginCard(said);   //?CARD
+      run(n, args, long, nests, many, said);
+    }
+  };
+  const run = (n, args, long, nests, many, said) => {
+    try {
       const lines = [];
       c._lines = lines;
+      gpu._n = 0;   //?CARD
       Object.assign(c, { _isOn: many > 1, _n: 0, _said: said, _told: said.length, _many: many, _start: performance.now(), _cut: undefined });   //?CUT
       stopped._by = undefined;
       long.forEach(([path, id]) => putBack(args, path, lists.get(id)));
@@ -399,6 +410,7 @@ export const serveWorks = works => {
       try {
         value = works[n](...args);
       } catch (e) {
+        if (gpu._ask) return void askCard().then(() => run(n, args, long, nests, many, said));   //?CARD
         if (c._cut) return sendLoop(c._cut, lines, said, list => long.find(([, id]) => lists.get(id) === list)?.[1], send);   //?CUT
         throw e;
       }

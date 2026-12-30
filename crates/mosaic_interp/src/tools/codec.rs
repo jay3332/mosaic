@@ -1,23 +1,23 @@
 //! Recordings as JSON. Numbers are exact.
 
-use std::rc::Rc;
-
 use mosaic_abi::Role;
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
-    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction,
+    AssistAction, Button, DropItem, FileEntry, Input, Key, Modifiers, NodeId, Point, PointerAction,
     PointerKind, Size, Str,
 };
 
 use super::action::{Action, Keys, Target};
+use super::lookout::Awaited;
 use super::outside::{self, Outside};
 use super::recording::Step;
 use super::session::{Given, Setup};
 use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
 use crate::platform::{
-    Answer, FileFailure, HttpFailure, HttpResponse, Sharing, SocketNews, StorageProblem,
+    Answer, Converted, FileFailure, HttpFailure, HttpResponse, NotAwake, PictureFailure, Scheduled,
+    Sharing, SocketNews, StorageProblem,
 };
 use crate::runtime::{CellRole, CellState, InstanceState, Snapshot};
 use crate::{Code, Look, Trap, Value};
@@ -69,6 +69,29 @@ fn text(json: &Json) -> Option<Str> {
 
 fn string(json: &Json) -> Option<String> {
     json.as_str().map(str::to_owned)
+}
+
+fn file_entry(file: &FileEntry) -> Json {
+    list([
+        (&*file.path).into(),
+        (&*file.name).into(),
+        num(file.size as f64),
+        file.changed.map_or(Json::Null, num),
+        file.is_folder.into(),
+    ])
+}
+
+fn read_file_entry(json: &Json) -> Option<FileEntry> {
+    let [path, name, size, changed, is_folder] = json.as_arr()? else {
+        return None;
+    };
+    Some(FileEntry {
+        path: text(path)?,
+        name: text(name)?,
+        size: read_num(size)? as u64,
+        changed: read_num(changed),
+        is_folder: is_folder.as_bool()?,
+    })
 }
 
 fn point(at: Point) -> Json {
@@ -236,6 +259,19 @@ fn action(action: &Action) -> Json {
         Action::Drag(target, by) => list(["drag".into(), self::target(target), point(*by)]),
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Wait(ms) => list(["wait".into(), num(*ms)]),
+        Action::WaitFor(what, within) => {
+            let (kind, text) = match what {
+                Awaited::Idle => ("idle", None),
+                Awaited::Text(text) => ("text", Some(text)),
+                Awaited::Gone(text) => ("gone", Some(text)),
+            };
+            list([
+                "wait_for".into(),
+                kind.into(),
+                text.map(String::as_str).into(),
+                within.map(num).into(),
+            ])
+        }
         Action::Resize(size) => list(["resize".into(), self::size(*size)]),
         Action::Back => list(["back".into()]),
         Action::Set(name, value) => list(["set".into(), name.as_str().into(), given(value)]),
@@ -261,6 +297,19 @@ fn read_action(json: &Json) -> Option<Action> {
         ("drag", [target, by]) => Action::Drag(read_target(target)?, read_point(by)?),
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("wait", [ms]) => Action::Wait(read_num(ms)?),
+        ("wait_for", [kind, text, within]) => {
+            let what = match (kind.as_str()?, text) {
+                ("idle", Json::Null) => Awaited::Idle,
+                ("text", text) => Awaited::Text(string(text)?),
+                ("gone", text) => Awaited::Gone(string(text)?),
+                _ => return None,
+            };
+            let within = match within {
+                Json::Null => None,
+                ms => Some(read_num(ms)?),
+            };
+            Action::WaitFor(what, within)
+        }
         ("resize", [size]) => Action::Resize(read_size(size)?),
         ("back", []) => Action::Back,
         ("set", [name, value]) => Action::Set(string(name)?, read_given(value)?),

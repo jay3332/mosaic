@@ -204,7 +204,10 @@ fn wrong_actions() {
     );
     folder.write("steps.txt", "click \"Ask\"\nwait long\n");
     let error = folder.run(&["try", "App", "--from", "steps.txt"]).ended(2);
-    assert!(error.contains("in line 2: `wait` needs a time"), "{error}");
+    assert!(
+        error.contains("in line 2: `wait` needs something to wait for"),
+        "{error}"
+    );
     folder.write("steps.txt", "wait 1s\n".repeat(1 << 18));
     let error = folder.run(&["try", "App", "--from", "steps.txt"]).ended(2);
     assert!(error.contains("steps.txt is too long"), "{error}");

@@ -138,6 +138,27 @@ fn nothing_to_do() {
 }
 
 #[test]
+fn fixes_of_warnings_wait_for_errors() {
+    let text = "import std.csv\n\nconst wrong: int = \"a\"\n";
+    let (fixes, after) = fix_text(text, false);
+    assert_eq!((fixes.applied.len(), fixes.waiting), (0, 1));
+    assert_eq!(after, text);
+    let folder = TestFolder::package(text);
+    let workspace = Workspace::open(folder.path()).unwrap();
+    let report = FixReport {
+        fixes,
+        rest: workspace.report(View::default()),
+        limit: 50,
+    };
+    let said = report.text(Style::default());
+    assert!(said.contains("1 fix waits for the errors"), "{said}");
+    assert_eq!(report.json().get("waiting"), Some(&1usize.into()));
+
+    let (fixes, _) = fix_text("import std.csv\n\nconst right: int = 1\n", false);
+    assert_eq!((fixes.applied.len(), fixes.waiting), (1, 0));
+}
+
+#[test]
 fn likely_fixes_only_when_asked_for() {
     let text = "const answer = 1\nconst b = answr\n";
     let folder = TestFolder::package(text);
@@ -340,7 +361,7 @@ fn a_fix_that_brings_back_its_problem_is_made_once() {
 
 #[test]
 fn waiting_is_put_in_parentheses() {
-    let text = "async func load(id: int) -> Result<string, string> needs { http } {\n  let answer = await http.get(\"https://example.com/$id\").map_error(e => e.message)?\n  return .ok(answer.body)\n}\n";
+    let text = "async func load(id: int) -> Result<string, string> needs { http } {\n  let answer = await http.get(\"https://example.com/$id\").map_error(e => e.message)?\n  return .ok(answer.text)\n}\n";
     let (fixes, text) = fix_text(text, true);
     assert_eq!(fixes.applied.len(), 1);
     assert!(

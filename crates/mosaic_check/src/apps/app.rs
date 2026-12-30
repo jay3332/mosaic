@@ -12,7 +12,7 @@ use crate::members::Env;
 use crate::types::Wanted;
 
 /// The settings of an app.
-const SETTINGS: [&str; 12] = [
+const SETTINGS: [&str; 15] = [
     "id",
     "title",
     "version",
@@ -24,11 +24,14 @@ const SETTINGS: [&str; 12] = [
     "terminal_dark_theme",
     "fidelity",
     "optimize",
+    "schemes",
+    "file_types",
+    "once",
     "run",
 ];
 
 /// Names that are given to settings elsewhere.
-const OTHER_SETTINGS: [(&str, &str); 11] = [
+const OTHER_SETTINGS: [(&str, &str); 17] = [
     ("name", "title"),
     ("identifier", "id"),
     ("bundle_id", "id"),
@@ -40,6 +43,12 @@ const OTHER_SETTINGS: [(&str, &str); 11] = [
     ("base_url", "site"),
     ("light_theme", "theme"),
     ("main", "run"),
+    ("scheme", "schemes"),
+    ("url_schemes", "schemes"),
+    ("protocols", "schemes"),
+    ("files", "file_types"),
+    ("documents", "file_types"),
+    ("single_instance", "once"),
 ];
 
 /// The targets that have a command line.
@@ -108,6 +117,9 @@ impl<'a> Checker<'a> {
             files: Vec::new(),
             own_answer: None,
             site: None,
+            schemes: Vec::new(),
+            file_types: Vec::new(),
+            once: None,
             provides: Vec::new(),
             contexts: Vec::new(),
             on_stop: None,
@@ -244,7 +256,10 @@ impl<'a> Checker<'a> {
                 let message = format!("an app has the event `stop`, and no `{}`", event.name);
                 let diagnostic = Diagnostic::error("event.unknown", event.span, message);
                 let diagnostic = match event.name.as_str() {
-                    "start" | "open" | "launch" => diagnostic.note(
+                    "open" | "open_files" | "open_url" => diagnostic.note(
+                        "an address of the app goes to its route, and `await arrivals.opened()` gives the files that the system opens",
+                    ),
+                    "start" | "launch" => diagnostic.note(
                         "what is to happen at the start belongs into a `mount` of the component in the window, or of a service",
                     ),
                     "crash" | "error" | "panic" | "exception" | "fail" => {
@@ -277,6 +292,12 @@ impl<'a> Checker<'a> {
             "theme" | "dark_theme" | "terminal_theme" | "terminal_dark_theme" => self.theme_ty(),
             "fidelity" => self.enum_called("Fidelity"),
             "optimize" => self.enum_called("Optimize"),
+            "schemes" => Some(self.list(TypeTable::STR)),
+            "file_types" => {
+                let kind = self.struct_called("FileType")?;
+                Some(self.list(kind))
+            }
+            "once" => Some(TypeTable::BOOL),
             _ => None,
         }
     }
@@ -335,7 +356,6 @@ impl<'a> Checker<'a> {
             let is_known = SETTINGS.contains(&text);
             if !is_known {
                 let is_free = |name: &str| !ast.settings.iter().any(|(n, _)| n.name == name);
-                let free = SETTINGS.iter().copied().filter(|name| is_free(name));
                 let mut known = OTHER_SETTINGS.iter();
                 let known = known.find(|(other, better)| *other == text && is_free(better));
                 let diagnostic = Diagnostic::error(
@@ -366,7 +386,13 @@ impl<'a> Checker<'a> {
                         name.span,
                         *better,
                     ),
-                    None => or_similar(diagnostic, *name, free),
+                    // Not the next best one: `themes` beside a `theme` doesn't mean `schemes`.
+                    None => match crate::text::similar(text, SETTINGS) {
+                        Some(better) if is_free(better) => {
+                            or_similar(diagnostic, *name, [better])
+                        }
+                        _ => diagnostic,
+                    },
                 };
                 self.report(diagnostic.note(format!(
                     "the settings are {}",

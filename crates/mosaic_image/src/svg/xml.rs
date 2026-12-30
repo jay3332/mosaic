@@ -34,6 +34,8 @@ pub(super) struct Document<'a> {
     values: Vec<&'a str>,
     /// How many bytes entities can still add.
     growth: usize,
+    /// Whether there was a document type with declarations. Sorting what each of very many declares would take very long.
+    has_type: bool,
 }
 
 impl<'a> Document<'a> {
@@ -91,12 +93,14 @@ impl<'a> Document<'a> {
         Err(Error::Truncated)
     }
 
-    /// Reads a document type and returns what follows. Of the declarations in it, only those of entities matter.
+    /// Reads a document type and returns what follows. Of the declarations in it, only those of entities matter. A file has only one, so others
+    /// are skipped.
     fn read_type(&mut self, text: &'a str) -> Result<&'a str, Error> {
         let (_, end) = split_outside_quotes(text, ['[', '>'])?;
         let Some(mut rest) = end.strip_prefix('[') else {
             return Ok(&end[1..]);
         };
+        let is_first = !std::mem::replace(&mut self.has_type, true);
         loop {
             rest = &rest[rest.find(['<', ']']).ok_or(Error::Truncated)?..];
             if rest.starts_with(']') {
@@ -108,7 +112,8 @@ impl<'a> Document<'a> {
             }
             let (declaration, after) = split_outside_quotes(rest, ['>'; 2])?;
             rest = after;
-            if let Some(entity) = declaration.strip_prefix("<!ENTITY")
+            if is_first
+                && let Some(entity) = declaration.strip_prefix("<!ENTITY")
                 && let Some((name, value)) = entity
                     .trim_ascii()
                     .split_once(|c: char| c.is_ascii_whitespace())
@@ -121,9 +126,11 @@ impl<'a> Document<'a> {
                 self.values.push(value);
             }
         }
-        // The first one with a name counts.
-        self.entities.sort();
-        self.entities.dedup_by_key(|(name, _)| *name);
+        if is_first {
+            // The first one with a name counts.
+            self.entities.sort();
+            self.entities.dedup_by_key(|(name, _)| *name);
+        }
         Ok(after(rest, ">")?.1)
     }
 

@@ -1,0 +1,136 @@
+// Kernels with `impl gpu` in works. What this prints is the same wherever they are computed.
+enum Kind { case dark, case usual, case light }
+struct Pixel { red: uint8, green: uint8, blue: uint8, is_seen: bool }
+struct Tone { light: float32, kind: Kind, was: (int, uint16) }
+
+kernel mixed(n: int, seed: int) -> int {
+  reference {
+    var x = n ^ seed
+    for _ in 0..<200 {
+      x = x ^ (x << 13)
+      x = x ^ (x >> 17)
+      x = x ^ (x << 5)
+    }
+    return x
+  }
+  impl gpu
+}
+
+kernel light(pixel: Pixel) -> uint8 {
+  reference = if pixel.is_seen {
+    uint8.clamped((int(pixel.red) * 77 + int(pixel.green) * 151 + int(pixel.blue) * 28) >> 8)
+  } else {
+    7
+  }
+  impl gpu
+}
+
+kernel tone(value: uint8, by: float32) -> Tone {
+  reference {
+    let light = float32(value) * by / 255.0
+    return Tone(
+      light,
+      if light < 0.25 { .dark } else if light < 0.75 { .usual } else { .light },
+      (int(value) - 300, uint16(value)),
+    )
+  }
+  impl gpu
+  verify sampled(1000) within 2
+}
+
+kernel around(at: int, field: List<int16>) -> int {
+  reference = int(field[at]) + int(field[(at + 1) % field.count])
+  impl gpu
+}
+
+kernel share(a: int, b: int) -> int {
+  reference = a / b
+  impl gpu
+}
+
+func sum(xs: List<int>) -> int {
+  var all = 0
+  for x in xs { all = (all ^ x) % 1000003 * 31 % 1000003 }
+  return all
+}
+
+func work(rounds: int) -> string {
+  let places = (0..<50000).map(n => n)
+  var numbers = places
+  for round in 0..<rounds { numbers = mixed.over(numbers, round) }
+  let pixels = places.map(
+    n => Pixel(uint8.clamped(n % 256), uint8.clamped(n / 7 % 256), uint8.clamped(n / 3 % 256), n % 5 != 0),
+  )
+  let lights = light.over(pixels)
+  let tones = tone.over(lights, float32(0.9))
+  let dark = tones.filter(t => t.kind == .dark).count
+  let bright = tones.filter(t => t.kind == .light).count
+  let was = sum(tones.map(t => t.was.0 + int(t.was.1)))
+  let near = (float(tones[40001].light) * 1000.0).round()
+  let field = places.map(n => int16.from(n % 20000 - 10000) ?? 0)
+  let shares = share.over(places, places.map(n => n % 9 - 12))
+  return "${sum(numbers)} ${sum(lights.map(l => int(l)))} ${dark} ${bright} ${was} ${near} ${sum(around.over(places, field))} ${sum(shares)}"
+}
+
+kernel five(a: int, b: int, c: int, d: int, e: int) -> int {
+  reference = a ^ b << 1 ^ c << 2 ^ d << 3 ^ e << 4
+  impl gpu
+}
+
+/// The card keeps lists between calls. Whoever changes one has another list then.
+func kept(given: List<int>) -> string {
+  let before = sum(given)
+  var all = given
+  var results = 0
+  for round in 0..<6 {
+    all = mixed.over(all, round)
+    all[round] = round
+    let again = mixed.over(given, round)
+    results = results ^ sum(again) ^ sum(mixed.over(all, round))
+  }
+  var one = given
+  one[7] = 70
+  let first = sum(mixed.over(one, 1))
+  one[7] = 71
+  one.push(5)
+  let second = sum(mixed.over(one, 1))
+  let lists = (0..<9).map(n => given.map(x => x + n))
+  let many = five.over(lists[0], lists[1], lists[2], lists[3], lists[4])
+  let more = five.over(lists[5], many, lists[6], lists[7], lists[8])
+  let twice = five.over(many, lists[1], more, lists[0], many)
+  return "${sum(all)} ${results} ${first} ${second} ${sum(many)} ${sum(twice)} ${before == sum(given)}"
+}
+
+/// A kernel in a lambda, and one whose list is all that the work gives.
+func rows(count: int) -> List<int> = (0..<count).map(n => sum(mixed.over((0..<2000).map(i => i + n), n)))
+
+/// How often the loop goes on depends on what the card has made.
+func until(limit: int) -> string {
+  var all = (0..<20000).map(n => n)
+  var rounds = 0
+  while (all[7] % 5 != 0 || rounds < 2) && rounds < limit {
+    all = mixed.over(all, rounds)
+    rounds += 1
+  }
+  print("after ${rounds}")
+  return "${rounds} ${sum(all)}"
+}
+
+async func case0() needs {} { print(await in_background(() => work(4))) }
+async func case1() needs {} {
+  let given = (0..<40000).map(n => n * 31 % 10007)
+  print("kept ${await in_background(() => kept(given))} ${sum(given)}")
+}
+async func case2() needs {} { print((await in_background(() => rows(12))).map(x => "$x").join(" ")) }
+async func case3() needs {} { print(await in_background(() => until(9))) }
+async func case4() needs {} {
+  let given = (0..<30000).map(n => n)
+  let made = await in_background(() => mixed.over(given, 3))
+  print("${made.count} ${sum(made)}")
+}
+/// The item 20,000 divides by zero.
+async func case5() needs {} {
+  let given = (0..<30000).map(n => n - 20000)
+  print("${sum(await in_background(() => share.over((0..<30000).map(n => n), given)))}")
+}
+async func case6() needs {} { print((await in_background(() => share.over([7, 8, 9], [1, 5, 2]))).map(x => "$x").join(" ")) }

@@ -1,5 +1,7 @@
 //! `self.width` and `self.height`, which can only be used where the size doesn't depend on what the component shows.
 
+use std::collections::BTreeMap;
+
 use mosaic_abi::PropId;
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 use mosaic_ir::{
@@ -10,10 +12,10 @@ use mosaic_ir::{
 use super::paths::{Path, Said, paths, paths_of_call};
 use super::walk::parts;
 use crate::checker::Checker;
-use crate::hash::Set;
+use crate::hash::{Map, Set};
 
 /// The direction of a size.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub(super) enum Axis {
     X,
     Y,
@@ -296,16 +298,23 @@ impl<'p> Sizes<'p> {
     }
 }
 
-/// A component that uses one of its sizes, and where it does so first.
-pub(super) struct Asking {
-    pub of: CompId,
-    pub axis: Axis,
-    pub at: Span,
+/// The components that use one of their sizes, and where each does so first.
+pub(super) type Asking = BTreeMap<(CompId, Axis), Span>;
+
+/// The calls that say something about a size.
+#[derive(Default)]
+struct Calls<'p> {
+    /// The ways through them that lead to a component that uses its own.
+    ways: Vec<Path<'p>>,
+    /// Which of them lead to each component.
+    to: Map<CompId, Vec<usize>>,
+    /// All components that such a call says it for.
+    sized: Set<(CompId, Axis)>,
 }
 
 impl Checker<'_> {
     pub(super) fn sizes(&mut self) {
-        let mut asking = Vec::new();
+        let mut asking = Asking::new();
         for of in self.comps.indices() {
             let info = &self.comps[of];
             // A drawing or layout has no views that could decide its size.
@@ -315,28 +324,30 @@ impl Checker<'_> {
             for axis in [Axis::X, Axis::Y] {
                 let mut sizes = info.sizes.iter();
                 let used = sizes.find(|(name, _)| name.as_str().ends_with(axis.word()));
-                asking.extend(used.map(|(_, at)| Asking { of, axis, at: *at }));
+                asking.extend(used.map(|(_, at)| ((of, axis), *at)));
             }
         }
         if asking.is_empty() {
             return;
         }
-        let (calls, sized) = self.sized_calls(&asking);
+        let calls = self.sized_calls(&asking);
         let mut found = Vec::new();
-        for one in &asking {
-            self.size_of(one, &calls, &mut found);
+        for (&(of, axis), &at) in &asking {
+            self.size_of(of, axis, at, &calls, &mut found);
         }
-        self.without_size(&asking, &sized, &mut found);
+        self.without_size(&asking, &calls.sized, &mut found);
         for diagnostic in found {
             self.report(diagnostic);
         }
     }
 
-    /// The ways through calls that say something about a size, and lead to a component that uses its own. Also all components that such a call
-    /// says it for.
-    fn sized_calls(&self, asking: &[Asking]) -> (Vec<Path<'_>>, Set<(CompId, Axis)>) {
+    fn sized_calls(&self, asking: &Asking) -> Calls<'_> {
         let program = &self.program;
-        let (mut found, mut sized) = (Vec::new(), Set::default());
+        let mut calls = Calls::default();
+        let is_asking = |comp: &CompId| {
+            let mut axes = [Axis::X, Axis::Y].into_iter();
+            axes.any(|axis| asking.contains_key(&(*comp, axis)))
+        };
         for (user, comp) in program.comps.iter_enumerated() {
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
             for usage in parts(comp, &blocks).comps {
@@ -347,20 +358,31 @@ impl Checker<'_> {
                 if axes.is_empty() && !said.contains(&PropId::Aspect) {
                     continue;
                 }
-                let mut ways = paths_of_call(program, user, usage);
-                for axis in axes {
-                    let called = ways.iter().flat_map(|way| way.called());
-                    sized.extend(called.map(|comp| (comp, axis)));
+                for way in paths_of_call(program, user, usage) {
+                    let sized = |comp| axes.iter().map(move |axis| (comp, *axis));
+                    calls.sized.extend(way.called().flat_map(sized));
+                    let led: Vec<CompId> = way.called().filter(is_asking).collect();
+                    if led.is_empty() {
+                        continue;
+                    }
+                    for comp in led {
+                        calls.to.entry(comp).or_default().push(calls.ways.len());
+                    }
+                    calls.ways.push(way);
                 }
-                ways.retain(|way| asking.iter().any(|one| way.calls(one.of)));
-                found.append(&mut ways);
             }
         }
-        (found, sized)
+        calls
     }
 
-    fn size_of(&self, one: &Asking, calls: &[Path<'_>], found: &mut Vec<Diagnostic>) {
-        let Asking { of, axis, at } = *one;
+    fn size_of(
+        &self,
+        of: CompId,
+        axis: Axis,
+        at: Span,
+        calls: &Calls<'_>,
+        found: &mut Vec<Diagnostic>,
+    ) {
         let (name, word) = (self.comps[of].name, axis.word());
         let paths = paths(&self.program, of);
         let sizes = Sizes::new(&self.program, axis, &paths);
@@ -385,7 +407,8 @@ impl Checker<'_> {
         }
         // Calls can give it another size.
         let mut wrong: Vec<Why> = Vec::new();
-        for call in calls.iter().filter(|call| call.calls(of)) {
+        for way in calls.to.get(&of).into_iter().flatten() {
+            let call = &calls.ways[*way];
             let [least, most] = axis.limits();
             let props = [axis.props()[0], PropId::Fill, least, most];
             let is_said = |prop: PropId| call.said(prop).iter().any(|said| said.at == 0);

@@ -58,7 +58,7 @@ component TiltedCards {
     Photo(scene_of_continent("North America"), scale: 1.08)
     Column(align: .center, gap: space.xs, color: raw #ffffff, offset_y: 52px) {
       Icon(.compass, size: 36px)
-      Text("Fernweh", font: font.title.with(size: 26px, line: 32px))
+      Text("Fernweh", font: font.brand)
     }
   }
 }

@@ -463,7 +463,7 @@ test "saving" {
         "A test doesn't reach the outside",
         "Tests give the same result everywhere, so they have no network, no files and no other programs. Give the component a service that answers what the test needs: `render Weather() with { http }`.",
         r#"
-async func rain() -> string needs { http } = (await http.get("https://example.org/rain")).value?.body ?? "no answer"
+async func rain() -> string needs { http } = (await http.get("https://example.org/rain")).value?.text ?? "no answer"
 component Weather {
   consume http
   state text = "…"
@@ -477,9 +477,9 @@ test "the weather" {
 "#,
         r#"
 service Rain for http {
-  async func send(request: Request) -> Result<Response, HttpError> = .ok(Response(status: 200, headers: [:], body: "rain"))
+  async func send(request: Request) -> Result<Response, HttpError> = .ok(Response(status: 200, body: .text("rain")))
 }
-async func rain() -> string needs { http } = (await http.get("https://example.org/rain")).value?.body ?? "no answer"
+async func rain() -> string needs { http } = (await http.get("https://example.org/rain")).value?.text ?? "no answer"
 component Weather {
   consume http
   state text = "…"

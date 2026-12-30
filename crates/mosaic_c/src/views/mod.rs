@@ -17,6 +17,7 @@ mod frame;
 mod gesture;
 mod held;
 mod inst;
+mod java;
 mod leave;
 mod lists;
 mod loads;
@@ -53,6 +54,7 @@ use crate::types::layout::Repr;
 pub use app::Roots;
 pub(crate) use border::Border;
 use frame::Written;
+pub use java::java_package;
 use plan::{LinkTo, Plan};
 use site::Site;
 use style::Sheet;
@@ -334,7 +336,8 @@ impl Host for Views<'_, '_> {
             }
             ExprKind::CallService(service, method, args) => {
                 let pointer = self.whole(&mut fun.needs, *service)?;
-                let (text, fx) = self.service_call(fun, *service, *method, args, None, &pointer)?;
+                let (text, fx) =
+                    self.service_call(fun, *service, *method, args, None, &pointer, None)?;
                 Some(fun.called(text, e.ty, fx))
             }
             ExprKind::MakeView(usage) => self.make_view(fun, usage),
@@ -413,6 +416,7 @@ impl Host for Views<'_, '_> {
             args,
             Some(out.unwrap_or("")),
             &pointer,
+            None,
         )
     }
 

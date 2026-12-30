@@ -11,8 +11,9 @@ mosaic run examples/chat.mos:Bubble --dark      # one component
 mosaic run --hidden                             # only for tools, without a display
 ```
 
-While it runs, tools can look at it and use it: `mosaic apps`, `mosaic tree 1`, `mosaic try 1 'click button "Save"'`, `mosaic state 1`. How they find
-it, and who may, is in [`mosaic_live`](../mosaic_live).
+While it runs, tools can look at it and use it: `mosaic apps`, `mosaic tree 1`, `mosaic try 1 'click button "Save"'`, `mosaic state 1`,
+`mosaic log 1`. The title of the window says so then, and Shift+Escape ends it until the program is started again. Whoever comes hears of the files as they
+are then: `src/source.rs` looks once more before the first answer. How they find it, and who may, is in [`mosaic_live`](../mosaic_live).
 
 The command with its options is in `mosaic_cli`, and calls `run` here. Values for properties that need one are made up.
 

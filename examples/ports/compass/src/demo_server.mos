@@ -33,7 +33,7 @@ export struct DemoServer {
   mutating func answer(request: Request) -> Result<Response, HttpError> {
     let path = request.url.split("/").drop(3)
     let part = (i: int) => path.get(i) ?? ""
-    if path == ["login"] { return login(request.body) }
+    if path == ["login"] { return login(request.text) }
     if request.headers["authorization"] != "Bearer $token" { return refused(401, "Unauthorized") }
     return match (request.method, part(0), part(1), part(2)) {
       case (.get, "continent", "", _) => sent(json.encode(all_continents.map(c => ["name": c])))
@@ -41,7 +41,7 @@ export struct DemoServer {
       case (.get, "destination", ref, "activity") => sent(to_server(json.encode(activities_of(ref))))
       case (.get, "user", "", _) => sent("{\"id\":\"123\",\"name\":\"Sofie\",\"email\":\"$email\"}")
       case (.get, "booking", "", _) => sent(to_server(json.encode(bookings)))
-      case (.post, "booking", "", _) => add(request.body)
+      case (.post, "booking", "", _) => add(request.text)
       case (.get, "booking", id, "") => find(int.parse(id))
       case (.delete, "booking", id, "") => remove(int.parse(id))
       case _ => refused(404, "Route not found")
@@ -78,7 +78,7 @@ func login(body: string) -> Result<Response, HttpError> {
 }
 
 func sent(body: string, status: int = 200) -> Result<Response, HttpError> =
-  .ok(Response(status, headers: ["content-type": "application/json"], body: body))
+  .ok(Response(status, headers: ["content-type": "application/json"], body: .text(body)))
 
 func refused(status: int, body: string) -> Result<Response, HttpError> = .error(.status(status, body: body))
 

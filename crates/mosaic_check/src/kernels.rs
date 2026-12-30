@@ -29,6 +29,7 @@ use crate::types::TypeScope;
 const TARGETS: [&str; 6] = ["portable", "simd", "avx2", "sse4", "neon", "wasm_simd"];
 
 /// What the text of a program says about a kernel, next to [`Kernel`].
+#[derive(Clone)]
 pub(crate) struct KernelInfo<'a> {
     pub ast: &'a ast::Kernel,
     pub module: ModuleId,
@@ -40,7 +41,7 @@ pub(crate) struct KernelInfo<'a> {
 }
 
 /// The kernels of a program.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Kernels<'a> {
     pub all: IndexVec<KernelId, KernelInfo<'a>>,
     /// The functions behind `f.over(…)`: for a kernel, and which of its parameters get a list.
@@ -120,7 +121,7 @@ impl<'a> Checker<'a> {
 
     /// Resolves the heads of all kernels, and gives them to their versions.
     pub fn kernel_signatures(&mut self) {
-        for id in (0..self.kernels.all.len()).map(|i| KernelId(i as u32)) {
+        for id in self.kernels.all.indices_from(self.known.kernels) {
             self.kernel_signature(id);
         }
     }
@@ -212,7 +213,7 @@ impl<'a> Checker<'a> {
             return ty;
         };
         let why = match self.kind(bad) {
-            Ty::View | Ty::ViewRef => "a view",
+            Ty::View | Ty::ScenePart | Ty::ViewRef => "a view",
             Ty::Opaque(_) => "a handle",
             _ => "a function",
         };
@@ -235,10 +236,13 @@ impl<'a> Checker<'a> {
             return None;
         }
         seen.push(ty);
-        if matches!(
-            self.kind(ty),
-            Ty::Func { .. } | Ty::View | Ty::ViewRef | Ty::Task(_) | Ty::Opaque(_)
-        ) {
+        let kind = self.kind(ty);
+        if kind.is_view()
+            || matches!(
+                kind,
+                Ty::Func { .. } | Ty::ViewRef | Ty::Task(_) | Ty::Opaque(_)
+            )
+        {
             return Some(ty);
         }
         let parts = self.parts_of(ty);

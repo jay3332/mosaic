@@ -2,7 +2,7 @@
 
 use mosaic_abi::{EventId, Interaction};
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{CellKind, CompId, ServiceId, Ty, TyId, TypeTable};
+use mosaic_ir::{CellKind, CompId, ServiceId, Ty, TyId, TypeTable, ViewKind};
 
 use super::infer::Given;
 use super::instance::FACTS;
@@ -336,8 +336,9 @@ impl<'a> Body<'_, 'a> {
             )
         };
         out.retain(is_member);
-        if self.has_facts() {
-            if !self.is_without_size() {
+        let missing = self.without_facts();
+        if self.has_facts() && missing.is_none_or(|(_, kind)| kind == ViewKind::Thing) {
+            if missing.is_none() && !self.is_without_size() {
                 out.extend(["width", "height"].map(|name| fact(name, TypeTable::PX)));
             }
             // A `given` is about what comes from outside, which is only the size.

@@ -1,20 +1,27 @@
 //! Services of Android, which are written in Java: `android/java/dev/mosaic/Services.java`, which has to be in the program's package. That of
-//! the shell starts the program, and this connects both with the C program.
+//! the shell starts the program, and this connects both with the C program. A library for other programs has the class in a package of its own.
 
-use std::ffi::{CString, c_char, c_int, c_void};
+#[cfg(any(feature = "desktop", feature = "embed"))]
+use std::ffi::c_void;
+use std::ffi::{CString, c_char, c_int};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use jni::errors::{Result, ThrowRuntimeExAndDefault};
+#[cfg(any(feature = "desktop", feature = "embed"))]
+use jni::EnvUnowned;
+use jni::errors::Result;
+#[cfg(any(feature = "desktop", feature = "embed"))]
+use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JByteArray, JClass, JIntArray, JObject, JObjectArray, JString};
 use jni::refs::Global;
-use jni::{Env, EnvUnowned, JavaVM, jni_sig, jni_str};
+use jni::{Env, JavaVM, jni_sig, jni_str};
 
 use super::http::{Call, Reply};
 use crate::ops::HttpProblem;
 #[cfg(feature = "desktop")]
 use crate::ops::{Answer, Arrival, Sharing, Ticket, arrive};
 
+#[cfg(feature = "desktop")]
 unsafe extern "C" {
     /// The one of the program, which calls `mos_main`.
     fn main(argc: c_int, argv: *const *const c_char) -> c_int;
@@ -35,16 +42,36 @@ extern "system" fn Java_dev_mosaic_MosaicActivity_main(env: *mut c_void, class: 
     // SAFETY: the environment is the one of this call.
     let mut own = unsafe { EnvUnowned::from_raw(env.cast()) };
     own.with_env(|env| -> Result<()> {
-        if CLASS.get().is_none() {
-            let services = env.find_class(jni_str!("dev/mosaic/Services"))?;
-            env.call_static_method(&services, jni_str!("start"), jni_sig!(() -> void), &[])?;
-            let _ = CLASS.set(env.new_global_ref(services)?);
-        }
-        Ok(())
+        let services = env.find_class(jni_str!("dev/mosaic/Services"))?;
+        begin(env, services)
     })
     .resolve::<ThrowRuntimeExAndDefault>();
     // SAFETY: the activity declares it as a static native method without arguments.
     unsafe { mosaic_shell::android_start(env, class, start) }
+}
+
+/// Called when Java loads a library for other programs: see `java.h`.
+#[cfg(feature = "embed")]
+#[unsafe(no_mangle)]
+extern "C" fn mos_library_java(env: *mut c_void, services: *mut c_void) {
+    // SAFETY: the environment is the one of this call.
+    let mut own = unsafe { EnvUnowned::from_raw(env.cast()) };
+    own.with_env(|env| -> Result<()> {
+        // SAFETY: it is a reference to a class, which the caller keeps as long as this runs.
+        let services = unsafe { JClass::from_raw(env, services.cast()) };
+        begin(env, services)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Gets to know the class with the services, and lets it get to know the program.
+#[cfg(any(feature = "desktop", feature = "embed"))]
+fn begin(env: &mut Env, services: JClass) -> Result<()> {
+    if CLASS.get().is_none() {
+        env.call_static_method(&services, jni_str!("start"), jni_sig!(() -> void), &[])?;
+        let _ = CLASS.set(env.new_global_ref(services)?);
+    }
+    Ok(())
 }
 
 /// Calls something in Java. What it throws ends in the log.
@@ -168,7 +195,7 @@ fn problem(env: &mut Env, class: &JClass) -> Result<HttpProblem> {
     })
 }
 
-fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject<'a>> {
+fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call, number: i32) -> Result<JObject<'a>> {
     let url = env.new_string(&call.url)?;
     let method = env.new_string(call.method)?;
     let headers = env.new_object_array(
@@ -188,7 +215,7 @@ fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject
     env.call_static_method(
         class,
         jni_str!("send"),
-        jni_sig!((url: JString, method: JString, headers: [JString], body: [jbyte], timeout: jint, redirects: jboolean) -> [java.lang.Object]),
+        jni_sig!((url: JString, method: JString, headers: [JString], body: [jbyte], timeout: jint, redirects: jboolean, most: jint, number: jint) -> [java.lang.Object]),
         &[
             (&url).into(),
             (&method).into(),
@@ -196,6 +223,8 @@ fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject
             (&body).into(),
             timeout.into(),
             redirects.into(),
+            i32::try_from(call.most).unwrap_or(i32::MAX).into(),
+            number.into(),
         ],
     )?
     .l()
@@ -231,10 +260,55 @@ fn read(env: &mut Env, answer: JObject) -> Result<Reply> {
     })
 }
 
-pub(super) fn send(call: &Call) -> std::result::Result<Reply, HttpProblem> {
-    let result = java(|env, class| match request(env, class, call) {
+fn no_java<T>() -> std::result::Result<T, HttpProblem> {
+    Err(HttpProblem::Failed("Java isn't there".to_owned()))
+}
+
+/// With a number of [`begin`], the body isn't in the reply: [`next`] gives it. Otherwise 0.
+pub(super) fn send(call: &Call, number: i32) -> std::result::Result<Reply, HttpProblem> {
+    let result = java(|env, class| match request(env, class, call, number) {
         Ok(answer) => read(env, answer).map(Ok),
         Err(_) => problem(env, class).map(Err),
     });
-    result.unwrap_or_else(|| Err(HttpProblem::Failed("Java isn't there".to_owned())))
+    result.unwrap_or_else(no_java)
+}
+
+/// The number for an answer in parts.
+pub(super) fn begin() -> std::result::Result<i32, HttpProblem> {
+    let number = java(|env, class| {
+        env.call_static_method(class, jni_str!("begin"), jni_sig!(() -> jint), &[])?
+            .i()
+    });
+    number.map_or_else(no_java, Ok)
+}
+
+/// Waits for more of an answer. Nothing at its end.
+pub(super) fn next(number: i32) -> std::result::Result<Vec<u8>, HttpProblem> {
+    let result = java(|env, class| {
+        let part = env.call_static_method(
+            class,
+            jni_str!("next"),
+            jni_sig!((number: jint) -> [jbyte]),
+            &[number.into()],
+        );
+        let Ok(part) = part else {
+            return problem(env, class).map(Err);
+        };
+        let part = env.cast_local::<JByteArray>(part.l()?)?;
+        env.convert_byte_array(part).map(Ok)
+    });
+    result.unwrap_or_else(no_java)
+}
+
+/// Ends an answer in parts, also while another thread waits for something of it.
+pub(super) fn close(number: i32) {
+    java(|env, class| {
+        env.call_static_method(
+            class,
+            jni_str!("close"),
+            jni_sig!((number: jint) -> void),
+            &[number.into()],
+        )?;
+        Ok(())
+    });
 }

@@ -31,7 +31,7 @@ export component LineView {
   computed title = line.text.trim().trim_prefix("#".repeated(line.level)).trim()
 
   Row(
-    height: cell_height,
+    height: cell_height(),
     width: .fill,
     role: if line.level > 0 { .heading } else { .generic },
     level: line.level,
@@ -58,13 +58,13 @@ component PieceView {
 
   if piece.text == "✓" {
     // In a window this comes from another font, and is a bit wider than a cell.
-    Row(width: cell_width) {
-      Text(piece.text, width: cell_width * 2, color: palette.ink(style.ink))
+    Row(width: cell_width()) {
+      Text(piece.text, width: cell_width() * 2, color: palette.ink(style.ink))
     }
   } else if is_file {
     Text(
       kept(piece.text),
-      width: cell_width * cells(piece.text),
+      width: cell_width() * cells(piece.text),
       color: palette.ink(style.ink),
       font: font_of(style),
       underline: style.is_underlined,
@@ -79,7 +79,7 @@ component PieceView {
   } else {
     Text(
       kept(piece.text),
-      width: cell_width * cells(piece.text),
+      width: cell_width() * cells(piece.text),
       color: palette.ink(style.ink),
       background: palette.background(style.ink),
       font: font_of(style),

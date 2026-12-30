@@ -307,7 +307,7 @@ component Upload {
   "Sending…"
   mount {
     defer if !sent { print("stopped") }
-    let answer = await http.post("https://example.com/notes", text)
+    let answer = await http.post("https://example.com/notes", .text(text))
     sent = answer is .ok
   }
 }
@@ -343,9 +343,11 @@ Two more things can be written after the name. `x.value`, of the type `T?`, is t
 The #term[inputs] of an `async computed` are the cells that its call can read, as far as this can be seen in the program:
 
 + the cells that are named in the arguments;
-+ the cells that are named in the function, if it belongs to the same component or service, or in a function of a module or type that is called, and so on through all functions, lambdas and computed values that these name;
++ the cells that are named in the function, if it belongs to the same component or service, or in a function of a module or type that is called, and so on through all functions and lambdas that these name;
 + but not the cells that are named in functions of other services;
 + and not a cell that the call can write, in the same sense.
+
+A computed value is an input itself, and what it is made from isn't one. But if the call can write something that it is made from, the cells that the computed value names count in its place.
 
 As with #t("own size")[sizes], the text alone decides this, not what runs. A name in a branch that is never taken counts, both for reading and for writing.
 
@@ -355,13 +357,13 @@ A value of an input differs from another as in #sec("execution-cells"), except t
 
 === Runs <async-runs>
 
-An `async computed` is #t[due] if it hasn't been started yet, if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then.
+An `async computed` is #t[due] if it hasn't been started yet, if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then. But if the code of an input or of an argument would stop the program now, it is #t[put off] (#sec("execution-turns")).
 
-#algorithm("Start an async computed", takes: [an `async computed` $x$ that is due])[
+#algorithm("Start an async computed", takes: [an `async computed` $x$ that is due or put off])[
   + Forget that it was asked to reload.
   + If the last run hasn't ended, cancel it. Its `defer`s run now.
   + Set $x$ to `loading`. `x.value` stays.
-  + Remember the values of the inputs.
+  + Remember the values of the inputs. If the code of one would stop the program, remember that in place of a value. It differs from every value, and the program stops only if the call reads this input.
   + Evaluate the arguments, and start the call as a task of the instance, also if the function is one of a service.
   + When this task ends, set $x$ to `ready(v)` and `x.value` to $v$, or $x$ to `failed(e)`. This happens at once, before the task's end has any other effect.
 ]
@@ -408,7 +410,7 @@ component Pager {
 async func fetch(page: int) -> Result<List<string>, string> needs { http } {
   let answer = await http.get("https://example.com/items?page=$page")
   match answer {
-    case ok(r) => return .ok(r.body.lines())
+    case ok(r) => return .ok(r.text.lines())
     case error(e) => return .error(e.message)
   }
 }
@@ -427,8 +429,8 @@ service Bank for payments {
   property fee: int = 0
   consume http
   async func charge(cents: int) -> Result<string, string> {
-    let answer = await http.post("https://bank.example/charge", "${cents + fee}")
-    if let .ok(r) = answer { return .ok(r.body) }
+    let answer = await http.post("https://bank.example/charge", .text("${cents + fee}"))
+    if let .ok(r) = answer { return .ok(r.text) }
     return .error("The bank doesn't answer")
   }
 }
@@ -533,18 +535,27 @@ These services are part of every target. Their functions without a body are call
   table.header[Service][What it does][Results, and what can fail],
   [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `time()`: the time of day at that moment. `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. `today`: the date where the person is. The last two are values and not effects. When the person is in another time zone or its rules have changed, and when a new day begins, that is a cause, and everything that has read one of them is worked out again. If the program couldn't run at midnight, the new day begins when it runs again], [Never fail],
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict. `int(low, high)`: a whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`. `id()`: 12 letters and digits], [Never fail],
-  [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Redirects are followed, at most 20, unless the request has `redirects: false`. `get` finds the files of the program by itself (#sec("apps-files"))], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
+  [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. The `Body` says what is sent (see below). Redirects are followed, at most 20, unless the request has `redirects: false`. `get` finds the files of the program by itself (#sec("apps-files"))], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [], [`get(url)`, `post(url, body)`: `send` with this method. `query` is a map whose pairs are added to the query of the address, as `UrlQuery.from` writes them], [As `send`],
+  [], [`parts(request, part, start)`, `lines(request, line)`, `events(request, event)`: `send`, whose answer is given to a function while it comes (see below). `http.download(request, to: path, received)` writes it into a file], [As `send`. A connection that breaks in the middle is `offline`. A line or event that is longer than `max_size`, and a file that can't be written, are `failed`],
   [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. A change that can't be kept is no failure: see below],
   [], [`save(key, value)`: `set` with the text of `json.encode`. `load(key)`: the value of the text that `get` gives, as `json.decode` reads it (see below)], [`none` for a key without a value, or with a text that doesn't fit],
   [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step. With `overwrite: false` it only makes a file that isn't there, also if others try the same at that moment. `changed(path)` waits until somebody else has changed the file (see below)], [`not_found`, `denied`, `failed`, and `already_exists` with `overwrite: false`. `read` of bytes that aren't UTF-8 is `failed`],
-  [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
+  [], [`read_part(path, from, to, whole_lines)`: some of the bytes of a file (see below). `append(path, data)`: writes behind the last byte, and makes the file if there is none], [As `read` and `write`. More than 2147483647 bytes in one part are `failed`],
+  [], [`entry(path)`: the file or folder at a path, as a `File` without its data. `entries(folder)`: what is in a folder, by name], [`not_found`, `denied`, `failed`],
+  [], [`make_folder(path)`: also those above it. One that is there is no failure. `move(from, to, overwrite)` and `copy(from, to)`: a file, or a folder with all that is in it (see below)], [`already_exists` if something is at `to`, or a file at the path of `make_folder`],
+  [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `choose_folder()`: a folder. `choose_place(name)`: where a file is to be written. These give `File`s, and nothing is read. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, `none` or `false`, if the user doesn't choose or the target can't ask. `choose_place` is also `none` where a program can't write to a chosen place],
   [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission. `write_text` gives `false` if the text isn't in the clipboard afterwards],
   [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
+  [`arrivals`], [Addresses and files that the system opens with the program (#sec("apps-arrivals")). It has a default implementation in Mosaic], [],
   [`window`], [`close`: the window in which the instance is that calls, or the first one if a service calls it by itself. `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
+  [], [`announce(text, urgent)`: assistive technology says the text, which isn't on the screen (see below)], [`false` where it can't be told, such as in a terminal],
+  [], [`set_full_screen(on)`: the window fills the screen, or gets its place back (see below)], [Whether it is as asked now],
+  [], [`keep_awake()` keeps the screen on while it waits (see below)], [It only ends if that isn't possible, with `.unsupported` or `.refused`],
   [], [`closing()` waits until the user, or another part of the program, wants to close this window, and keeps it open (see below)], [No result],
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
   [`notifications`], [`ask()`: asks for permission, if that is needed. `show(title, text)`: a message of the system. Asks first, too], [`false` without permission, or where there are none],
+  [], [`schedule(title, text, at, id)`: a message at the moment `at`, or now if that has passed. Asks first, too. `withdraw(id)` takes it back (see below)], [`.by_system`, `.while_running` or `.refused`: who shows it],
   [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`.shared`, `.copied` or `.cancelled`. Where the system doesn't say what the user did, it is `.shared` as soon as the sheet is open],
   [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
@@ -553,16 +564,50 @@ These services are part of every target. Their functions without a body are call
 #error-rule("clock.old_date", severity: "warning")[The whole first value of a `state` is `Date.at(clock.now(), clock.utc_offset(…))`, and nothing gives the state another value.]
 
 - `url` in the answer of `http` is the address that has answered, without a fragment.
+- A `Body` is sent as these bytes. The header `Content-Type` has the type in the second column, unless the request has a header with this name, in capital or small letters. `.json(v)` is `.bytes` with the UTF-8 of `json.encode(v)` and the type `application/json`.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Case][Type][Bytes],
+  [`.empty`], [no header], [None],
+  [`.text(s)`], [`text/plain;charset=UTF-8`, or no header if `s` is empty], [`s` in UTF-8],
+  [`.bytes(b, type: t)`], [`t`, or `application/octet-stream` if `t` is empty], [`b`],
+  [`.form(fields)`, all of them `.text` or `.empty`], [`application/x-www-form-urlencoded`], [The names and values as an HTML form writes them: a space is `+`, and everything but letters, digits and `*-._` is escaped],
+  [`.form(fields)` with `.bytes`], [`multipart/form-data` with a `boundary` that isn't in the content], [One part for each field, in order. In a name, `"`, a carriage return and a line feed are `%22`, `%0D` and `%0A`. A part of `.bytes` has the name of its field as `filename`, and its own type],
+)
+
+- In a form, `.empty` is an empty text, and each line break in a name or a text becomes a carriage return and a line feed. The same form always gives the same bytes. A form inside of a form gives `.failed("a form can't be inside of a form")`, and nothing is sent.
+- The `body` of an answer is `.empty` if no bytes have come, `.text` if all of them are UTF-8 and they don't begin with the byte order mark, and otherwise `.bytes` with the header `Content-Type` as its type. The headers have no influence on the case. An answer never is a `.form`.
+- `text` of a `Request` or a `Response` is the text in the body. Bytes are read as UTF-8 without a byte order mark at the start, and every sequence that isn't UTF-8 is U+FFFD, as the Encoding Standard says it. `bytes` are the bytes that are sent or have come.
+- `.status(code, body)` has the text of the first 64000 bytes of the answer, less a character that is cut there.
 - With `redirects: false`, an answer with the status 301, 302, 303, 307 or 308 and a header `Location` is `.ok`. A browser tells pages nothing about it but that there is one: there, its status is 0, and it has no headers and no body.
+- A redirect is followed as the Fetch Standard says it. After 303, and after 301 and 302 if the method was `.post`, the next request is `.get` without a body and without the headers that begin with `Content-`. After all other redirects, method and body are the same again. `.head` stays `.head`. If scheme, host or port are others than before, the headers `Authorization` and `Cookie` are left out from there on. An address that isn't `http` or `https` gives `.failed`, and so does a 21st redirect. `timeout` counts for the whole way.
+- An answer that has more bytes than `max_size` after it was unpacked is `.failed`, and the rest isn't loaded. Without another value it is `100mb`. No answer can have more than $2^31 - 2$ bytes.
+- These requests are `.failed` before anything is sent: `.get` or `.head` with a body that has bytes; a header `Connection`, `Content-Length`, `Expect`, `Host`, `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer`, `Transfer-Encoding` or `Upgrade`, in capital or small letters; two headers whose names differ only in this.
+- Headers that a server sends behind the body of an answer aren't in it.
+- `http.parts` calls `start` with the answer, whose `body` is `.empty`, when its status and headers are there, and then `part` with its bytes in their order. No part is empty, and what is in which one means nothing. Each call is in a turn of its own, and the next one comes after it. Native programs keep at most 256 kB that `part` hasn't had yet. When there is more, they don't read from the network.
+- `http.lines` calls `line` with each line, without its end, which is a line feed, a carriage return, or both. The last one needs no end. `http.events` reads the answer as the HTML Standard says it for an event stream, and calls `event` with a `ServerEvent` for each event that has data. It sends the header `Accept: text/event-stream` if the request has none with this name. It doesn't connect again. Both read bytes as UTF-8, without a byte order mark at the start. What isn't UTF-8 is U+FFFD.
+- `http.download` writes into the file at `to` with `.part` behind its name, and gives it its own name when the answer is complete, in the place of a file that is there. If it fails or is cancelled, the file with `.part` is removed, and nothing is changed at `to`. `received` gets a `Transfer` at the start and after each part. `done` counts the bytes after unpacking. `total` is the `Content-Length` of an answer that isn't packed, and otherwise `none`.
+- For these four, `timeout` is the longest time in which nothing comes. If the status is outside of 200 to 299, none of their functions is called, and the result is `.error(.status(…))` as for `send`. When all has come, the result has an empty `body`. After a cancel no function is called any more, and the connection is closed. They ask the `http` that is provided: if that only has a `send` of its own, its whole answer is one part.
 - `storage.problem` is a cell. It says why the last change couldn't be kept: `.full` if there is no room, `.refused` if the program isn't allowed to keep anything, and `none` if it was kept. It gets its value in a turn after the one with `set` or `remove`. After `.full` the change is dropped, and `get` gives the value from before. After `.refused` changes last until the program ends. The program goes on in both cases, and writes a line for developers in every build.
 - `storage.load` with a text that doesn't fit its type prints a line that begins with `error: `, in every build. `storage.save` in the place of a text that doesn't fit the type of the new value sets the old text under the key with `.old` behind it first. `save` and `load` stand beside the service: they use the `get` and `set` of the implementation that is provided, and an implementation can't replace them.
-- Browsers allow `clipboard.write_text` and `notifications.ask` only for a short time after the user has pressed something. An implementation must ask the browser before the turn ends in which they are called, so that they work if nothing was awaited before them. If the browser says no because nobody has pressed anything, there is a line for developers in every build.
+- Browsers allow `clipboard.write_text`, `notifications.ask` and `window.set_full_screen(true)` only for a short time after the user has pressed something. An implementation must ask the browser before the turn ends in which they are called, so that they work if nothing was awaited before them. If the browser says no because nobody has pressed anything, there is a line for developers in every build.
 - `notifications.ask` gives `true` at once if permission was given before, and on systems where a program needs none.
+- `notifications.schedule` ends as soon as it is known who shows the message, and doesn't wait for `at`. With `.by_system` it is shown also if the program has ended by then, and with `.while_running` only if it still runs. The system may be late. There is at most one message for each `id`: a new one takes the place of the last, whether it is planned, shown, or still waits for permission, in which case the earlier call gives `.refused`.
+- `notifications.withdraw(id)` takes back what is planned with this `id`, also by an earlier run of the program if the system shows it, and takes a message away that is shown, where the platform can do that. Without such a message it does nothing.
 - `files.changed(path)` and `storage.changed(key)` end when the file or the value is another one than the program knows, or is gone, or is there again. The program knows what it has read or written last, or else what was there when it began to wait. So its own changes don't count, and none is lost between two calls. Several changes may end one call. A program that reads right afterwards may find a file that isn't written to its end, and is told again then.
 - `focus.to` acts when the turn is over, before the next frame, so that it can name a view that this turn makes. If it is called several times in a turn, the last call counts.
+- `window.announce(text)` belongs to the window of the instance that calls, like `close`. The text is said when the turn is over and after what is being said now, or with `urgent: true` at once. If there are several in a turn, all that aren't urgent are said, in order, and of the urgent ones only the last has to be. The same text is said each time. It is also said if the calling instance is removed in the same turn, or while a modal layer is open. `true` says that the platform has a way to tell assistive technology, and not that anybody listens.
+- `window.set_full_screen(on)` belongs to the window of the instance that calls, like `close`. If the window is so already, it gives `true` at once. If the platform doesn't do it within 3 seconds, or the window isn't the program's own, it gives `false`. When it gives `true`, `window.full_screen` (#sec("apps-windows")) has changed in a turn before.
+- `window.keep_awake()` belongs to the window of the instance that calls, like `close`. The screen stays on as long as at least one call waits in a window that is visible. When the instance is removed, its call is cancelled and holds nothing. `.unsupported` says that the platform has nothing for it, and `.refused` that it has said no, or that it doesn't do it any longer. Then all calls of the program end, and nothing tries again by itself.
 - `window.closing()` belongs to the window of the instance that calls, like `close`. When a window is to be closed and calls of its instances wait, it stays open, and these calls end. A window whose closing closes others, because the program ends with it, also stays open if a call in one of those waits. `window.close()` closes the window of its caller without asking what waits in this one. A call that has ended holds nothing any more, so a component that wants to be asked again calls `closing` again. When the instance is removed, its calls are cancelled, and hold nothing. After a failure has stopped the program, every window closes. The end of a session, and a system that ends the program, don't wait for it.
 - Values that come in from the platform are checked like those of foreign functions (#sec("interop-checks")).
 - `files.read_bytes(path)` and `files.write_bytes(path, data)` are `read` and `write` for what isn't text.
+- `files.read_part` gives the bytes from `from` up to but not including `to`. What is before the start or behind the end of the file isn't there, so a part can be shorter, or empty. With `whole_lines: true`, a part that isn't empty ends behind its last byte 10. If there is none in it, it goes on to the next one, or to the end of the file.
+- `files.move` and `files.copy` make the folders above `to`. Nothing is overwritten, and a folder can't go into itself, which is `failed`. Only with `overwrite: true`, `move` puts a file into the place of another one, in one step, and a folder at one of the two places is `already_exists`. If `copy` fails, `from` is as it was, and there is nothing at `to`. The same holds for `move` on one disk. Between two disks, and on the web, `move` copies, and removes the old one when all of it is there. If removing a folder fails in the middle, `move` is `failed`, the whole folder is at `to`, and a part of the old one can be gone. Nobody finds half of a copy at `to`, but on the web others see a folder there while it is copied. If the program is ended in the middle, what was copied stays: on the web at `to`, and elsewhere beside it, in a folder whose name begins with `.mosaic-` and ends with `.new`, and which `entries` leaves out.
+- Only files and folders can be used. Pipes, sockets and devices are `failed`, and so is a folder where a file is needed. Only `read` and `read_bytes` in a program of the command line take a pipe or a device, such as `/dev/stdin`. They end when nobody writes into it any more, and nothing else waits for them, neither the other functions of `files` nor the end of the program.
+- `files.changed(path, since: file)` ends when the size or the time of the file is another one than in `file`, or when it is gone. It ends at once if that is so already, and it doesn't matter who has changed it.
+- The path of a `File` that the user has chosen or dropped is for the functions of `files`, and is right until the program ends. On the web such a path is made up. Where a browser only lets pages read what was chosen, changing it is `denied`. If the file has changed on the disk since, reading it is `failed` there.
 - `print` isn't a service, and needs no declaration. It writes a line to the place for messages of developers.
 
 *What needs what.* Nothing outside of the program can be reached without a service or a foreign function:
@@ -582,7 +627,7 @@ These services are part of every target. Their functions without a body are call
 )
 
 The size of the window, `dark`, `reduced_motion`, `can_hover` and `direction` are cells, which all code of a component, template, layout, drawing or gesture may read without `consume`. A function gets them as arguments.
-So are `window.visible` and `window.active` (#sec("apps-windows")). Services may read these two as well.
+So are `window.visible`, `window.active` and `window.full_screen` (#sec("apps-windows")). Services may read these three as well.
 
 == Sockets <async-sockets>
 

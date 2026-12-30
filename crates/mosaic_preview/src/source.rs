@@ -4,9 +4,9 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_base::source::is_code_at;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
@@ -15,19 +15,20 @@ use mosaic_ir::Program;
 use mosaic_live::Hello;
 use mosaic_package::canonical;
 use mosaic_syntax::ast::ItemKind;
+use mosaic_tools::build::no_scene;
 use mosaic_tools::fix::fix;
 use mosaic_tools::report;
 use mosaic_tools::run::system::folder_for;
 use mosaic_tools::stage::{Play, Refusal, Subject, Surroundings};
-use mosaic_tools::watch::Watcher;
-use mosaic_tools::{Answer, Failure, Workspace};
+use mosaic_tools::watch::{Waker, Watcher};
+use mosaic_tools::{Answer, Failure, Report, View, Workspace};
 
 use crate::preview::PATIENCE;
 use crate::tell;
 use crate::trouble::Trouble;
 
 /// Room for programs that are nested as deeply as the parser allows, as in `mosaic_cli`.
-const STACK: usize = 128 << 20;
+pub const STACK: usize = 128 << 20;
 
 /// How many problems lie over the program. Whoever has more corrects these first.
 const SHOWN: usize = 20;
@@ -69,6 +70,8 @@ pub enum News {
     Trouble(Trouble),
     /// What shows trouble in the window: `problems.mos`. It comes once.
     Problems(Box<Loaded>),
+    /// Somebody has [asked](Order::Look) for it: what comes of the files as they were then has come before this.
+    Looked,
 }
 
 /// What somebody wants done with the files.
@@ -76,16 +79,27 @@ pub enum News {
 pub enum Order {
     /// Make all fixes that are certain.
     Fix,
+    /// Look now whether they have changed, and say so with [`News::Looked`].
+    Look,
 }
 
 /// The way to the thread that knows the files.
 #[derive(Clone)]
-pub struct Orders(Sender<Order>);
+pub struct Orders {
+    orders: Sender<Order>,
+    /// That thread sleeps while no file changes. This is there once it has files to wait for.
+    waker: Arc<Mutex<Option<Waker>>>,
+}
 
 impl Orders {
-    pub fn give(&self, order: Order) {
-        // It has ended if nobody watches.
-        let _ = self.0.send(order);
+    /// Gives whether somebody will do it. The thread has ended if nobody watches.
+    pub fn give(&self, order: Order) -> bool {
+        let is_taken = self.orders.send(order).is_ok();
+        let waker = self.waker.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(waker) = &*waker {
+            waker.wake();
+        }
+        is_taken
     }
 }
 
@@ -104,6 +118,8 @@ pub fn ring(bell: &Bell) {
 pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
     let (sender, receiver) = channel();
     let (orders, orders_here) = channel();
+    let waker = Arc::new(Mutex::new(None));
+    let wakes = waker.clone();
     let bell = Bell::default();
     let window = bell.clone();
     let send = move |news| {
@@ -119,7 +135,9 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
             around,
         } = source;
         let mut watcher = Watcher::for_workspace(&workspace);
+        *wakes.lock().unwrap_or_else(PoisonError::into_inner) = Some(watcher.waker());
         let mut is_first = true;
+        let mut is_asked = false;
         loop {
             let play = subject
                 .after_change(&workspace, what.as_deref())
@@ -128,11 +146,12 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
                     subject = now;
                     Play::new(&workspace, &subject, &around)
                 });
-            let news = match play {
-                Ok(play) => {
+            let news = match play.map(|play| (unshown(&workspace, &play), play)) {
+                Ok((None, play)) => {
                     let assets = places_of_assets(&workspace, &play);
                     News::Program(Box::new(loaded(&workspace, play, assets)))
                 }
+                Ok((Some(trouble), _)) => News::Trouble(trouble),
                 Err(refusal) => News::Trouble(trouble(&workspace, &refusal)),
             };
             // Pictures and fonts matter as much as the code that names them, also those that are missing.
@@ -147,12 +166,21 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
             {
                 return;
             }
-            while !has_changed(&mut workspace, &mut watcher, &orders_here) {}
+            loop {
+                if std::mem::take(&mut is_asked) && !send(News::Looked) {
+                    return;
+                }
+                let is_other =
+                    has_changed(&mut workspace, &mut watcher, &orders_here, &mut is_asked);
+                if is_other {
+                    break;
+                }
+            }
         }
     };
     let thread = thread::Builder::new().stack_size(STACK).spawn(work);
     thread.expect("the system gives a thread");
-    (receiver, Orders(orders), bell)
+    (receiver, Orders { orders, waker }, bell)
 }
 
 /// The files of the program that shows what is wrong.
@@ -181,30 +209,52 @@ fn trouble(workspace: &Workspace, refusal: &Refusal) -> Trouble {
             tell::failed(failure);
             Trouble::failure(failure)
         }
-        Refusal::Errors(view) => {
-            let report = workspace.report(*view);
-            tell::event("problems", report.json(), |style| report.text(style));
-            let errors = report.problems.iter().filter(|problem| problem.is_error());
-            let problems: Vec<Diagnostic> =
-                errors.take(SHOWN).map(|error| (*error).clone()).collect();
-            Trouble {
-                others: report.errors - problems.len(),
-                problems,
-                sources: workspace.sources().clone(),
-                fixable: report.fixable,
-                is_stop: false,
-            }
-        }
+        Refusal::Errors(view) => reported(&workspace.report(*view)),
     }
 }
 
-/// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders.
-fn has_changed(workspace: &mut Workspace, watcher: &mut Watcher, orders: &Receiver<Order>) -> bool {
+/// Tells mistakes, and gives what the window shows of them.
+fn reported(report: &Report<'_>) -> Trouble {
+    tell::event("problems", report.json(), |style| report.text(style));
+    let errors = report.problems.iter().filter(|problem| problem.is_error());
+    let problems: Vec<Diagnostic> = errors.take(SHOWN).map(|error| (*error).clone()).collect();
+    Trouble {
+        others: report.errors - problems.len(),
+        problems,
+        sources: report.sources.clone(),
+        fixable: report.fixable,
+        is_stop: false,
+    }
+}
+
+/// Tells what this program has that a terminal can't show, if it runs in one.
+fn unshown(workspace: &Workspace, play: &Play) -> Option<Trouble> {
+    if !play.around.terminal {
+        return None;
+    }
+    let found = no_scene(&play.program, "programs in a terminal")?;
+    let (sources, name) = (workspace.sources(), workspace.name());
+    let report = Report::new(sources, name, [&found], &|_| false, View::default());
+    Some(reported(&report))
+}
+
+/// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders. `is_asked` says whether
+/// somebody wanted to know it.
+pub fn has_changed(
+    workspace: &mut Workspace,
+    watcher: &mut Watcher,
+    orders: &Receiver<Order>,
+    is_asked: &mut bool,
+) -> bool {
     let order = Cell::new(None);
-    let changed = watcher.wait(None, &|| {
+    let mut changed = watcher.wait(None, &|| {
         order.set(orders.try_recv().ok());
         order.get().is_none()
     });
+    if let Some(Order::Look) = order.get() {
+        *is_asked = true;
+        changed = watcher.wait(Some(Duration::ZERO), &|| true);
+    }
     if let Some(Order::Fix) = order.get() {
         match fix(workspace, false) {
             Ok(fixes) => {

@@ -102,6 +102,7 @@ fn write_ty(program: &Program, id: TyId, out: &mut String) {
         Ty::Float => out.push_str("float"),
         Ty::Dim(dim) => out.push_str(dim.name()),
         Ty::View => out.push_str("View"),
+        Ty::ScenePart => out.push_str("ScenePart"),
         Ty::Optional(inner) => {
             let parens = matches!(program.types.get(*inner), Ty::Func { .. });
             if parens {
@@ -605,6 +606,27 @@ impl<'a> Printer<'a> {
         if let Some(site) = &app.site {
             self.line();
             put!(self, "site = {site:?}");
+        }
+        if !app.schemes.is_empty() {
+            self.line();
+            put!(self, "schemes = {:?}", app.schemes);
+        }
+        for kind in &app.file_types {
+            self.line();
+            put!(
+                self,
+                "file type {:?} {:?} {:?}",
+                kind.name,
+                kind.endings,
+                kind.mime
+            );
+            if kind.is_own {
+                self.out.push_str(" own");
+            }
+        }
+        if let Some(once) = app.once {
+            self.line();
+            put!(self, "once = {once}");
         }
         for route in &app.routes {
             self.line();

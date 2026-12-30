@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use mosaic_base::{SourceMap, Span};
 use mosaic_interp::tools::Spent;
 
+use crate::live::{aloud, types_secret};
 use crate::stage::{Notes, Play, Refusal, Stage, Steps, Subject, Surroundings};
 use crate::why::Update;
 use crate::workspace::Workspace;
@@ -76,6 +77,7 @@ impl Profile {
                 refused: stage.refusal(&told.action),
                 ..Update::default()
             };
+            let is_secret = types_secret(stage.session(), &told.action);
             // Whoever asks for the views can make code run.
             stage.session().runtime().take_spent();
             let begin = Instant::now();
@@ -88,6 +90,8 @@ impl Profile {
             let code = stage.session().runtime().take_spent();
             let turns = stage.session().take_turns();
             turns.iter().for_each(|turn| update.add(turn));
+            update.action = aloud(stage.session(), &told.action, is_secret);
+            update.hide(&stage.session().secrets());
             let is_refused = update.refused.is_some();
             actions.push(Cost { update, time, code });
             if is_refused {

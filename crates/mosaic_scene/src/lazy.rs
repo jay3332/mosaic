@@ -622,7 +622,7 @@ impl Scene {
             item: item.and_then(number),
             room: room.map(|(room, next)| {
                 let before = next.and_then(number).unwrap_or(lazy.count());
-                (before, self.nodes[room].layout.min_height)
+                (before, self.nodes[room].layout.min_height.length())
             }),
         })
     }

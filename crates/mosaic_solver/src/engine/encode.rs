@@ -3,9 +3,12 @@
 //! Conjunctions and disjunctions become clauses directly. A part that is nested deeper gets a proposition of its own,
 //! which implies the part (or, where the part is negated, is implied by it), so formulas never blow up.
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use super::log::Origin;
 use super::{Engine, Limit, NONE, Prop, PropKind, Reason, Sum, note_reliance};
-use crate::formula::{Formula, Relation};
+use crate::formula::{Formula, Relation, Scaled};
 use crate::index::hash_of;
 use crate::literal::Lit;
 use crate::proof::Fact;
@@ -13,13 +16,6 @@ use crate::rational::Rational;
 use crate::simplex::{Quantity, Side};
 use crate::term::{BoolVar, Term, Var};
 use crate::vars::{Definition, Vars};
-
-/// A literal that says the same as an inequality.
-pub(super) struct Scaled {
-    pub(super) literal: Lit,
-    /// What the inequality's left side was divided by to get the sum that the literal limits. Positive.
-    pub(super) shared: Rational,
-}
 
 impl Engine {
     /// Adds a formula that must hold.
@@ -63,28 +59,49 @@ impl Engine {
         guard: Option<Lit>,
         origin: Origin,
     ) {
+        self.emit_but(vars, formula, sign, guard, origin, &mut HashSet::new());
+    }
+
+    /// The same without the shared parts that have been here with their sign.
+    fn emit_but(
+        &mut self,
+        vars: &Vars,
+        formula: &Formula,
+        sign: bool,
+        guard: Option<Lit>,
+        origin: Origin,
+        done: &mut HashSet<(usize, bool)>,
+    ) {
+        if is_done(formula, sign, done) {
+            return;
+        }
         let clause = |parts: &[(&Formula, bool)], engine: &mut Self| {
-            let mut literals = Vec::with_capacity(4);
+            let mut literals = engine.spare.pop().unwrap_or_default();
             literals.extend(guard);
+            let mut done = HashSet::new();
             if parts
                 .iter()
-                .all(|(part, sign)| engine.disjuncts(vars, part, *sign, &mut literals))
+                .all(|(part, sign)| engine.disjuncts(vars, part, *sign, &mut literals, &mut done))
             {
-                engine.add_clause(literals, origin);
+                engine.add_clause(&mut literals, origin);
             }
+            literals.clear();
+            engine.spare.push(literals);
         };
         match formula {
-            Formula::Not(inner) => self.emit(vars, inner, !sign, guard, origin),
+            Formula::Not(inner) => self.emit_but(vars, inner, !sign, guard, origin, done),
             Formula::And(parts) if sign => parts
                 .iter()
-                .for_each(|part| self.emit(vars, part, sign, guard, origin)),
+                .for_each(|part| self.emit_but(vars, part, sign, guard, origin, done)),
             Formula::Or(parts) if !sign => parts
                 .iter()
-                .for_each(|part| self.emit(vars, part, sign, guard, origin)),
+                .for_each(|part| self.emit_but(vars, part, sign, guard, origin, done)),
             Formula::Linear(linear) if sign && linear.relation == Relation::Eq => {
-                for term in [linear.term.clone(), -&linear.term] {
-                    let literal = self.compare(vars, &term, false).literal;
-                    self.add_clause(guard.into_iter().chain([literal]).collect(), origin);
+                let scaled = linear.scaled();
+                for scaled in [scaled, &scaled.negated()] {
+                    let literal = self.compare(vars, scaled, false);
+                    let mut literals: Vec<_> = guard.into_iter().chain([literal]).collect();
+                    self.add_clause(&mut literals, origin);
                 }
             }
             Formula::Iff(parts) => {
@@ -102,40 +119,43 @@ impl Engine {
     }
 
     /// Adds literals of which one holds exactly if `formula` has the value `sign`. False if it always does.
+    /// `done` are the shared parts that have been here with their sign: their literals are there already.
     fn disjuncts(
         &mut self,
         vars: &Vars,
         formula: &Formula,
         sign: bool,
         out: &mut Vec<Lit>,
+        done: &mut HashSet<(usize, bool)>,
     ) -> bool {
+        if is_done(formula, sign, done) {
+            return true;
+        }
         match formula {
             Formula::Const(value) => return *value != sign,
-            Formula::Not(inner) => return self.disjuncts(vars, inner, !sign, out),
+            Formula::Not(inner) => return self.disjuncts(vars, inner, !sign, out, done),
             Formula::Bool(var) => out.push(self.bool_literal(*var, sign)),
             Formula::Or(parts) if sign => {
                 return parts
                     .iter()
-                    .all(|part| self.disjuncts(vars, part, sign, out));
+                    .all(|part| self.disjuncts(vars, part, sign, out, done));
             }
             Formula::And(parts) if !sign => {
                 return parts
                     .iter()
-                    .all(|part| self.disjuncts(vars, part, sign, out));
+                    .all(|part| self.disjuncts(vars, part, sign, out, done));
             }
             Formula::Linear(linear) => {
-                let term = &linear.term;
+                let scaled = linear.scaled();
                 match linear.relation {
                     Relation::Le | Relation::Lt => {
-                        let literal = self
-                            .compare(vars, term, linear.relation == Relation::Lt)
-                            .literal;
+                        let literal = self.compare(vars, scaled, linear.relation == Relation::Lt);
                         out.push(if sign { literal } else { !literal });
                     }
                     Relation::Eq if sign => out.push(self.part(vars, formula, sign)),
                     Relation::Eq => {
-                        out.push(self.compare(vars, term, true).literal);
-                        out.push(self.compare(vars, &-term, true).literal);
+                        out.push(self.compare(vars, scaled, true));
+                        out.push(self.compare(vars, &scaled.negated(), true));
                     }
                 }
             }
@@ -187,44 +207,28 @@ impl Engine {
     }
 
     /// The literal for `term <= 0`, or `term < 0`.
-    pub(super) fn compare(&mut self, vars: &Vars, term: &Term, strict: bool) -> Scaled {
-        let factors = term.parts().iter().map(|(_, factor)| factor);
-        let shared = factors.fold(Rational::ZERO, |shared, factor| shared.gcd(factor));
-        // Atoms limit sums from above, with coprime whole coefficients of which the first is positive. A lower limit
-        // is the negation of an upper one.
-        let flip = term.parts()[0].1.is_negative();
-        let (quantity, limit) = if shared.is_one() && !flip {
-            (self.sum(vars, term.parts()), -term.constant())
-        } else {
-            let scale = if flip { -&shared } else { shared.clone() };
-            let parts: Vec<_> = term
-                .parts()
-                .iter()
-                .map(|(var, factor)| (*var, factor / &scale))
-                .collect();
-            (self.sum(vars, &parts), -term.constant() / scale)
-        };
+    pub(super) fn compare(&mut self, vars: &Vars, term: &Scaled, strict: bool) -> Lit {
+        // Atoms limit sums from above. A lower limit is the negation of an upper one.
+        let flip = term.is_negated;
+        let quantity = self.sum(vars, &term.sum, term.hash);
+        let limit = term.limit.clone();
         let below = strict != flip;
         let (bound, below) = match (self.sums[quantity.index()].whole, below) {
             (true, true) => (limit.ceil() - Rational::ONE, false),
             (true, false) => (limit.floor(), false),
             (false, below) => (limit, below),
         };
-        let prop = self.limit(quantity, bound, below);
-        Scaled {
-            literal: Lit::new(prop, !flip),
-            shared,
-        }
+        Lit::new(self.limit(quantity, bound, below), !flip)
     }
 
     /// The quantity for a sum in canonical form.
-    fn sum(&mut self, vars: &Vars, parts: &[(Var, Rational)]) -> Quantity {
-        if let [(var, _)] = parts {
+    fn sum(&mut self, vars: &Vars, parts: &Arc<[(Var, Rational)]>, hash: u64) -> Quantity {
+        if let [(var, _)] = &**parts {
             return self.quantity(vars, *var);
         }
-        let hash = hash_of(parts);
         if let Some(found) = self.sum_index.find(hash, |quantity| {
-            *self.sums[quantity as usize].parts == *parts
+            let known = &self.sums[quantity as usize].parts;
+            Arc::ptr_eq(known, parts) || **known == **parts
         }) {
             return Quantity(found);
         }
@@ -233,7 +237,10 @@ impl Engine {
             .map(|(var, factor)| (self.quantity(vars, *var), factor.clone()))
             .collect();
         let quantity = self.simplex.add_sum(&tracked);
-        self.add_quantity(parts.into(), parts.iter().all(|(var, _)| vars.is_int(*var)));
+        self.add_quantity(
+            parts.clone(),
+            parts.iter().all(|(var, _)| vars.is_int(*var)),
+        );
         let sums = &self.sums;
         self.sum_index.insert(hash, quantity.0, |quantity| {
             hash_of(&*sums[quantity as usize].parts)
@@ -255,7 +262,7 @@ impl Engine {
         quantity
     }
 
-    fn add_quantity(&mut self, parts: std::sync::Arc<[(Var, Rational)]>, whole: bool) {
+    fn add_quantity(&mut self, parts: Arc<[(Var, Rational)]>, whole: bool) {
         self.sums.push(Sum {
             parts,
             whole,
@@ -272,11 +279,12 @@ impl Engine {
             lower: NONE,
             higher: self.sums[quantity.index()].lowest,
         };
-        let upper = limit.upper();
         while let Some(PropKind::Linear(next)) =
             self.props.get(limit.higher as usize).map(|prop| &prop.kind)
         {
-            match next.upper().cmp(&upper) {
+            // Just below is less than the same.
+            let order = next.bound.cmp(&limit.bound);
+            match order.then_with(|| limit.strict.cmp(&next.strict)) {
                 std::cmp::Ordering::Less => {
                     (limit.lower, limit.higher) = (limit.higher, next.higher)
                 }
@@ -285,6 +293,7 @@ impl Engine {
             }
         }
         let (lower, higher) = (limit.lower, limit.higher);
+        let upper = limit.upper();
         let beyond = limit.beyond(self.sums[quantity.index()].whole);
         let prop = self.add_prop(PropKind::Linear(limit), false);
         match self
@@ -351,7 +360,7 @@ impl Engine {
     }
 
     /// Adds a clause that is given rather than derived. Must be called before any decision.
-    fn add_clause(&mut self, mut literals: Vec<Lit>, origin: Origin) {
+    fn add_clause(&mut self, literals: &mut Vec<Lit>, origin: Origin) {
         debug_assert_eq!(self.level(), 0);
         literals.sort_unstable();
         literals.dedup();
@@ -364,20 +373,26 @@ impl Engine {
         {
             return;
         }
-        let step = self.log.given(&literals, origin);
+        let step = self.log.given(literals, origin);
         // Watch literals that can still hold.
-        literals.sort_by_key(|literal| self.value(*literal).is_some());
-        match literals
-            .iter()
-            .filter(|literal| self.value(**literal).is_none())
-            .count()
-        {
+        let is_open = |literal: &&Lit| self.value(**literal).is_none();
+        let open = literals.iter().filter(is_open).count();
+        if open < literals.len() {
+            literals.sort_by_key(|literal| self.value(*literal).is_some());
+        }
+        match open {
             0 => self.learn_from(step),
             1 => self.assign(literals[0], Reason::Step(step)),
             _ => {
-                note_reliance(&mut self.props, self.clauses.len(), &literals);
-                self.clauses.add(&literals, step, false, 0);
+                note_reliance(&mut self.props, self.clauses.len(), literals);
+                self.clauses.add(literals, step, false, 0);
             }
         }
     }
+}
+
+/// Whether a part that is in several places has been there with this sign. It is from now on.
+fn is_done(formula: &Formula, sign: bool, done: &mut HashSet<(usize, bool)>) -> bool {
+    let shared = formula.address().filter(|_| formula.is_shared());
+    shared.is_some_and(|address| !done.insert((address, sign)))
 }

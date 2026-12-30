@@ -3,7 +3,7 @@
 //! For each node: a blur of what is behind it, shadows, background, shadows inside, border, content, children by `z`.
 //! The focus ring comes after the siblings. Layers come after everything else, each with its scrim.
 
-use mosaic_abi::{Blend, NodeKind, Overflow};
+use mosaic_abi::{Blend, Fit, NodeKind, Overflow};
 use mosaic_paint::{Affine, Border, Color, IRect, Layer, LineStyle, Painter, PlacedGlyph, RRect};
 use mosaic_text::{FontDb, Paragraph};
 
@@ -17,7 +17,7 @@ use crate::picture::{IconNode, ImageNode};
 use crate::place::{Place, overlap, thickness, to_px};
 use crate::present::RING;
 use crate::text::{Block, Ink, TextNode, TextPainter};
-use crate::{Scene, edit, input};
+use crate::{Picture, Scene, edit, input};
 
 /// Something left to do. The last one is next.
 enum Step {
@@ -137,6 +137,7 @@ impl Scene {
         let geometry = Geometry {
             nodes: &self.nodes,
             old: &self.old,
+            spaces: self.spaces.as_ref(),
             scale: self.window.scale,
             grid: self.grid,
             still: NIL,
@@ -366,7 +367,8 @@ impl Walk<'_> {
     /// Paints what only some kinds of nodes have.
     fn content(&mut self, node: &Node, place: Place, shape: &RRect, edges: IRect) {
         match &node.content {
-            Content::Input(_) | Content::Image(_) if !overlap(&edges, &self.clip) => {}
+            Content::Input(_) | Content::Image(_) | Content::Space(_)
+                if !overlap(&edges, &self.clip) => {}
             Content::Text(text) => self.text(node, text, place),
             Content::Input(input) => edit::paint(self, node, input, place, edges),
             Content::Image(image) => self.image(node, *image, shape),
@@ -382,6 +384,11 @@ impl Walk<'_> {
                     letters: None,
                 };
                 replay.draw(drawing, at);
+            }
+            Content::Space(space) => {
+                if let Some(picture) = space.picture() {
+                    self.space(node, picture, shape);
+                }
             }
             _ => {}
         }
@@ -431,10 +438,60 @@ impl Walk<'_> {
             }
         };
         let cut = (text.overflow == Overflow::Clip).then_some(inside);
+        self.behind_spans(node, text, at, cut);
         if text.selected.0 < text.selected.1 {
             edit::paint_selected(self, node, text, at, cut);
         }
         self.block(&text.block, node, at, cut, ink);
+    }
+
+    /// Paints the backgrounds of spans, for each line by itself. They are as high as the letters of the font of the span, whatever the line is.
+    fn behind_spans(&mut self, node: &Node, text: &TextNode, at: Place, cut: Option<IRect>) {
+        let geometry = self.geometry;
+        let look = |ix: &u32| geometry.look(*ix, When::Now);
+        let spans = node.children.for_layout().iter();
+        let spans = spans.filter(|&&ix| geometry.nodes[ix].kind == NodeKind::Span);
+        let spans: Vec<u32> = spans.copied().collect();
+        let is_plain = spans.iter().all(|ix| look(ix).background.is_clear());
+        if is_plain || self.instead.is_some() {
+            return;
+        }
+        let s = geometry.scale;
+        let [_, right, _, left] = geometry.insets(node);
+        let width = node.full_rect().width;
+        text.block.settle(self.fonts, width - left - right);
+        let limits = cut.unwrap_or_else(|| {
+            let [left, top, right, bottom] = text.block.extent().map(|v| v * s);
+            at.edges(left, top, right, bottom)
+        });
+        let paragraph = text.block.paragraph.borrow();
+        for line in 0..paragraph.lines().len() {
+            for (span, x, width, baseline) in paragraph.stretches(line) {
+                let Some(ix) = spans.get(span) else {
+                    continue;
+                };
+                let (inner, look) = (&geometry.nodes[*ix], look(ix));
+                if look.background.is_clear() || width <= 0.0 {
+                    continue;
+                }
+                let style = &inner.inherited.text;
+                let font = self.fonts.find(style);
+                let letters = self.fonts.font(font).metrics(style.size);
+                let (top, bottom) = (baseline - letters.ascent, baseline + letters.descent);
+                let edges = at.edges(x * s, top * s, (x + width) * s, bottom * s);
+                let is_whole = edges.intersect(&limits) == edges;
+                if !is_whole {
+                    self.painter.save();
+                    self.painter.clip_rrect(&to_px(limits).into());
+                }
+                let shape = geometry.shape(look, inner.is_rtl(), edges);
+                let filler = self.filler;
+                filler.fill(self.painter, &look.background, &shape, &to_px(edges));
+                if !is_whole {
+                    self.painter.restore();
+                }
+            }
+        }
     }
 
     /// Paints a paragraph. `cut` is what cuts it, if something does.
@@ -491,6 +548,24 @@ impl Walk<'_> {
         }
     }
 
+    /// The picture of a scene in space covers the box inside of the border.
+    fn space(&mut self, node: &Node, picture: &Picture, shape: &RRect) {
+        let [top, right, bottom, left] = self.geometry.borders(node);
+        let inner = shape.inset(top, right, bottom, left);
+        let mut area = inner.rect;
+        // Where a view begins at a part of a pixel, its box can have one more or one less than the picture. That stays
+        // sharp then.
+        let (width, height) = (
+            area.left + picture.size.width,
+            area.top + picture.size.height,
+        );
+        if (area.right - width).abs() <= 1.0 && (area.bottom - height).abs() <= 1.0 {
+            (area.right, area.bottom) = (width, height);
+        }
+        self.filler
+            .picture(self.painter, picture, &inner, &area, Fit::Fill, (0.5, 0.5));
+    }
+
     fn icon(&mut self, node: &Node, icon: &IconNode, place: Place) {
         let (_, inside) = self.content_box(node, place);
         let side = inside.width().min(inside.height()) as u32;
@@ -543,6 +618,24 @@ impl Walk<'_> {
             return;
         }
         let inner = self.geometry.inner(ix, place, When::Now);
+        if node.kind == NodeKind::SceneView {
+            if let Some((thing, edges)) = crate::space::ring(node, place, self.geometry.scale) {
+                self.ring_of_thing(thing, edges);
+            }
+            let from = self.sorted.len();
+            self.sorted
+                .extend(crate::space::flat_in(self.geometry.nodes, node));
+            let to = self.sorted.len();
+            if from < to {
+                self.work.push(Step::Sorted {
+                    from: from as u32,
+                    to: to as u32,
+                    inner,
+                    more: false,
+                });
+            }
+            return;
+        }
         if node.has(Flags::HAS_Z) {
             let from = self.sorted.len();
             let (nodes, pictured) = (self.geometry.nodes, self.pictured);
@@ -638,6 +731,23 @@ impl Walk<'_> {
         }
     }
 
+    /// Paints the ring around the picture of a thing in space.
+    fn ring_of_thing(&mut self, thing: crate::NodeId, edges: IRect) {
+        let Some(ix) = self.geometry.nodes.find(thing) else {
+            return;
+        };
+        let s = self.geometry.scale;
+        let (width, gap) = (thickness(RING.0 * s), (RING.1 * s).round());
+        let border = Border {
+            widths: [width; 4],
+            style: LineStyle::Solid,
+        };
+        let color = self.geometry.nodes[ix].inherited.focus_ring;
+        let color = self.filler.color(color);
+        let shape = RRect::from(to_px(edges)).spread(width + gap);
+        self.painter.border(&shape, &border, &color.into());
+    }
+
     /// Paints the focus ring of a node, from around it, and those of the spans in it.
     fn ring(&mut self, ix: u32, edges: IRect, place: Place) {
         let node = &self.geometry.nodes[ix];
@@ -685,7 +795,7 @@ fn paints_once(node: &Node) -> bool {
     let border = look.has_border([b.top, b.end, b.bottom, b.start]);
     let content = match &node.content {
         Content::None | Content::Span(_) | Content::Lazy(_) => 0,
-        Content::Image(_) | Content::Icon(_) => 1,
+        Content::Image(_) | Content::Icon(_) | Content::Space(_) => 1,
         Content::Canvas(drawing) if drawing.is_only_pixels() => 1,
         Content::Text(text)
             if text.underline || text.strikethrough || text.selected.0 < text.selected.1 =>
@@ -695,7 +805,12 @@ fn paints_once(node: &Node) -> bool {
         Content::Text(_) if node.children.as_slice().is_empty() => 1,
         _ => 2,
     };
-    let children = !node.children.as_slice().is_empty() && node.kind != NodeKind::Text;
+    // Those of texts are parts of the text, and those of scenes in space are in the picture.
+    let children = match node.kind {
+        NodeKind::SceneView => node.has_more_than_picture(),
+        NodeKind::Text => false,
+        _ => !node.children.as_slice().is_empty(),
+    };
     let background = match &look.background {
         crate::Fill::Color(c) => u32::from(c & 0xff != 0),
         crate::Fill::Paint(paint) => match &**paint {

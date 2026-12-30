@@ -12,7 +12,7 @@ use super::ops::fround;
 use super::{Gen, Want};
 use crate::Entry;
 use crate::js::tree::{Binary, FuncKind, StmtKind as Js, Unary};
-use crate::js::{self, Stmt};
+use crate::js::{self, Stmt, Var};
 
 /// What is certain about a call.
 #[derive(Clone, Copy)]
@@ -73,6 +73,11 @@ impl<'p> Gen<'p> {
         if name == mosaic_ir::pieces::DO {
             return self.in_pieces(args, self.at);
         }
+        let card = if name == "kernel.over" {
+            self.on_card(args, e.ty)
+        } else {
+            None
+        };
         let types: Vec<TyId> = args.iter().map(|arg| arg.ty).collect();
         let parts: Vec<_> = (args.iter().enumerate())
             .map(|(i, arg)| {
@@ -84,6 +89,9 @@ impl<'p> Gen<'p> {
             })
             .collect();
         let values = self.values(&parts);
+        if card.is_some() {
+            return self.over(values, &types, e.ty, card, self.at);
+        }
         let range = |i: usize| args.get(i).and_then(|arg| self.facts.range(arg));
         let known = Known {
             is_safe: self.facts.is_safe(e),
@@ -139,6 +147,15 @@ impl<'p> Gen<'p> {
         let in_test = (self.options.entry == Entry::Tests).then(|| in_test(name));
         if let Some(same) = in_test.flatten().or_else(|| direct(name)) {
             return self.call(same, args, at);
+        }
+        // They need nothing but the browser. A test has to know that it waits for one.
+        if let Some(steps) = beside_the_page(name) {
+            let steps = self.call(steps, args, at);
+            return if self.options.entry == Entry::Tests {
+                self.call("counted", vec![steps], at)
+            } else {
+                steps
+            };
         }
         if let Some(text) = self.locale_intrinsic(name, &mut args, at) {
             return text;
@@ -395,6 +412,11 @@ impl<'p> Gen<'p> {
                 let args = vec![next(), next()];
                 self.call("zoneOffset", args, at)
             }
+            "notifications.schedule" => {
+                let (title, text, moment, id) = (next(), next(), next(), next());
+                let moment = self.part(moment, types[2], 0);
+                self.call("planNotice", vec![title, text, moment, id], at)
+            }
             "files.save_as" => {
                 let args = vec![next(), next()];
                 let saved = self.call("saveFile", args, at);
@@ -432,7 +454,7 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
-            "testsocket.settle" => self.call("testSettle", Vec::new(), at),
+            "testhttp.settle" | "testsocket.settle" => self.call("testSettle", Vec::new(), at),
             // The last argument only says that the size depends on the fonts.
             "text_size" => {
                 let args = vec![next(), next(), next(), next()];
@@ -447,7 +469,7 @@ impl<'p> Gen<'p> {
             "system.platform" => js::Expr::str("web"),
             "kernel.over" => {
                 let args: Vec<_> = rest.collect();
-                self.over(args, types, ret, at)
+                self.over(args, types, ret, None, at)
             }
             _ if name.starts_with("lanes.") => {
                 unreachable!("only versions of kernels have lanes, and their references run here")
@@ -466,9 +488,20 @@ impl<'p> Gen<'p> {
     }
 
     /// `kernel.over(…)`: the reference for each set of values, in a loop.
-    fn over(&mut self, args: Vec<js::Expr>, types: &[TyId], ret: TyId, at: Span) -> js::Expr {
+    /// `card` is what a graphics card needs to know of the kernel, if it can do this.
+    fn over(
+        &mut self,
+        args: Vec<js::Expr>,
+        types: &[TyId],
+        ret: TyId,
+        card: Option<Var>,
+        at: Span,
+    ) -> js::Expr {
         let mut args = args.into_iter();
-        let kernel = args.next().expect("the kernel");
+        let mut kernel = args.next().expect("the kernel");
+        if card.is_some() {
+            kernel = self.stable("kernel", kernel);
+        }
         let Ty::Func { params, .. } = self.types.get(types[0]) else {
             unreachable!("the first argument is the kernel");
         };
@@ -488,34 +521,58 @@ impl<'p> Gen<'p> {
             let check = self.call("sameCounts", lists, at);
             self.out.push(Stmt::expr(check));
         }
-        let result = self.save("result", js::Expr::Array(Vec::new()));
+        let count = first.member("length");
+        let call = |i: Var| {
+            let values = (columns.iter().zip(&is_list))
+                .map(|(column, is_list)| {
+                    let column = column.clone();
+                    if *is_list {
+                        column.index(i.into())
+                    } else {
+                        column
+                    }
+                })
+                .collect();
+            js::Expr::call(kernel.clone(), values, at)
+        };
+        let none = js::Expr::Array(Vec::new());
+        let result = if card.is_some() {
+            let var = self.changing_var("result");
+            self.out.push(Stmt::variable(var, Some(none)));
+            var.into()
+        } else {
+            self.save("result", none)
+        };
         let i = self.var("i");
-        let values = (columns.into_iter().zip(is_list))
-            .map(|(column, is_list)| {
-                if is_list {
-                    column.index(i.into())
-                } else {
-                    column
-                }
-            })
-            .collect();
-        let one = js::Expr::call(kernel, values, at);
+        let one = call(i);
         let body = vec![Stmt::expr(js::Expr::method(
             result.clone(),
             "push",
             vec![one],
         ))];
-        let count = first.member("length");
-        self.out.push(Stmt::new(Js::For(Box::new(js::tree::For {
+        let whole = Stmt::new(Js::For(Box::new(js::tree::For {
             first: Some(Stmt::variable(i, Some(js::Expr::int(0)))),
-            test: Some(js::Expr::binary(Binary::Lt, i.into(), count)),
+            test: Some(js::Expr::binary(Binary::Lt, i.into(), count.clone())),
             next: Some(js::Expr::Update {
                 up: true,
                 prefix: false,
                 of: Box::new(i.into()),
             }),
             body,
-        }))));
+        })));
+        if let Some(card) = card {
+            let i = self.var("i");
+            let one = js::Func::giving(vec![i], call(i)).into();
+            let args = vec![card.into(), js::Expr::Array(columns), count.clone(), one];
+            let list = self.call("onCard", args, at);
+            let list = js::Expr::Assign(None, Box::new((result.clone(), list)));
+            let may = self.call("mayCard", vec![count], at);
+            // The page only keeps the loop, see `apart::uncut`.
+            let on_card = Js::If(may, vec![Stmt::expr(list)], vec![whole]);
+            self.out.push(Stmt::new(on_card));
+        } else {
+            self.out.push(whole);
+        }
         self.list_of(result, ret)
     }
 
@@ -547,7 +604,10 @@ pub(super) fn big(value: i128) -> js::Expr {
 /// What the outside is in tests: nothing but memory.
 fn in_test(name: &str) -> Option<&'static str> {
     Some(match name {
-        "http.send" => "testSend",
+        "http.exchange" => "testSend",
+        "http.open" => "testOpen",
+        "http.hear" => "testNever",
+        "http.hang_up" => "idle",
         "storage.get" => "testGet",
         "storage.set" => "testSet",
         "storage.remove" => "testRemove",
@@ -555,13 +615,21 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.read_bytes" => "testReadBytes",
         "files.write" | "files.write_bytes" => "testWrite",
         "files.remove" => "testRemoveFile",
-        "files.list" => "testList",
-        "files.choose" => "testChoose",
+        "files.read_part" => "testReadPart",
+        "files.append" => "testAppend",
+        "files.entry" => "testEntry",
+        "files.entries" => "testEntries",
+        "files.alter" => "testAlter",
+        "files.differs" => "testDiffers",
+        "files.choose" | "files.pick" => "testChoose",
         "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
-        "share.send" => "testShare",
-        "files.changed" | "storage.changed" => "testNever",
+        "share.send" | "notifications.schedule" => "testShare",
+        "notifications.withdraw" => "idle",
+        "storage.changed" | "window.keep_awake" => "testNever",
         "next_turn" => "testNextTurn",
+        "window.announce" => "testSay",
         "window.closing" => "testClosing",
+        "window.set_full_screen" => "testFill",
         "clipboard.read_text" => "testPaste",
         "clipboard.write_text" => "testCopy",
         "window.close" | "window.open_url" => "idle",
@@ -569,6 +637,15 @@ fn in_test(name: &str) -> Option<&'static str> {
         "wire.open" => "testSocket",
         "wire.close" => "idle",
         "wire.receive" | "wire.send" | "wire.send_bytes" | "wire.online" => "testNever",
+        _ => return None,
+    })
+}
+
+/// Works that the browser does while the program goes on.
+fn beside_the_page(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "decode_picture" => "decodePicture",
+        "encode_picture" => "encodePicture",
         _ => return None,
     })
 }
@@ -590,6 +667,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "char.is_letter" => "isLetter",
         "char.is_space" => "isSpace",
         "instant_iso" => "isoInstant",
+        "page_is_on_apple" => "isApple",
         "instant_parse" => "parseInstant",
         "date_iso" => "isoDate",
         "date_parse" => "parseDay",
@@ -636,23 +714,35 @@ fn direct(name: &str) -> Option<&'static str> {
         "next_turn" => "nextTurn",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",
-        "http.send" => "send",
+        "http.exchange" => "send",
+        "http.new_line" => "newAnswer",
+        "http.open" => "openAnswer",
+        "http.is_there" => "hasAnswer",
+        "http.hear" => "hearAnswer",
+        "http.hang_up" => "closeAnswer",
         "storage.get" => "getKept",
         "storage.set" => "setKept",
         "storage.remove" => "removeKept",
         "storage.changed" => "keptChanged",
-        "files.changed" => "fileChanged",
         "files.read" => "readText",
         "files.read_bytes" => "readBytes",
         "files.write" | "files.write_bytes" => "writeFile",
         "files.remove" => "removeFile",
-        "files.list" => "listFiles",
+        "files.read_part" => "readPartOf",
+        "files.append" => "appendFile",
+        "files.entry" => "fileEntry",
+        "files.entries" => "fileEntries",
+        "files.alter" => "alterFiles",
+        "files.differs" => "fileDiffers",
         "files.choose" => "openFiles",
+        "files.pick" => "pickPlace",
         "notifications.ask" => "askToNotify",
         "notifications.show" => "showNotice",
+        "notifications.withdraw" => "withdrawNotice",
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
+        "window.announce" => "sayText",
         "wire.open" => "openLine",
         "wire.receive" => "receiveLine",
         "wire.send" | "wire.send_bytes" => "sendLine",
@@ -660,6 +750,8 @@ fn direct(name: &str) -> Option<&'static str> {
         "wire.online" => "online",
         "window.close" => "closeWindow",
         "window.closing" => "stayOpen",
+        "window.keep_awake" => "keepAwake",
+        "window.set_full_screen" => "fillScreen",
         "window.open_url" => "openUrl",
         "focus.clear" => "clearFocus",
         "system.language" => "language",

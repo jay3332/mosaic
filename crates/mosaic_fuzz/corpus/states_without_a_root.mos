@@ -1,0 +1,40 @@
+// Chapter 10, "Conditions in styles": while a component has no root view, `self.hovered` is false. It hears of that in a turn of its own.
+
+component Going {
+  property shown: bool
+  property name: string
+  watch self.hovered { print("$name: ${self.hovered}") }
+  if shown { Column(id: name, width: 60px, height: 60px) { Text(if self.hovered { "over" } else { "away" }, id: "in $name") } }
+}
+
+component App {
+  state shown = true
+  Column {
+    Going(shown: shown, name: "a")
+    Text("rest", id: "rest")
+    Button(id: "b", on click => shown = !shown) { "b" }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.by_id("a").hover()
+  print("before")
+  view.by_id("b").click()
+  print("gone")
+  view.settle()
+  view.by_id("rest").hover()
+  print("rest")
+  view.by_id("b").click()
+  print("back")
+  print(view.by_id("in a").text)
+}
+
+// prints "a: true"
+// prints "before"
+// prints "a: false"
+// prints "gone"
+// prints "rest"
+// prints "back"
+// prints "away"
+// ends

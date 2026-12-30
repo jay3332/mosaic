@@ -2,7 +2,7 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, Outcome, Why};
-use mosaic_ir::{Code, Expr, FuncBody, FuncId, GlobalId, TokenId, Ty, TyId, TypeTable};
+use mosaic_ir::{Code, Expr, FuncBody, FuncId, GlobalId, TokenId, Ty, TyId, TypeTable, ViewKind};
 
 use crate::checker::{Checker, GlobalState, Mention};
 use crate::decl::{Owner, Source};
@@ -24,6 +24,7 @@ pub(crate) const CONSTANT: &str = "a constant has its value before there is a th
 pub(crate) const SERVICE: &str = "a service belongs to no place on the screen, so it has no theme";
 
 /// A constant value for a refinement type, whose condition couldn't be proved.
+#[derive(Clone)]
 pub(crate) struct PendingProof {
     /// The conditions of the type and those that it is based on.
     pub conditions: Vec<FuncId>,
@@ -218,8 +219,9 @@ impl<'a> Checker<'a> {
                 let mut bad = None;
                 self.has_view_or_action(ty, &mut Vec::new(), &mut bad);
                 match bad {
-                    Some(TypeTable::VIEW) => {
-                        "holds a `View`, which only exists in a component".into()
+                    Some(view) if ViewKind::of(view).is_some() => {
+                        let shown = self.show(view);
+                        format!("holds a `{shown}`, which only exists in a component")
                     }
                     Some(action) => {
                         let shown = self.show(action);
@@ -247,7 +249,7 @@ impl<'a> Checker<'a> {
         }
         seen.push(ty);
         match *self.kind(ty) {
-            Ty::View => {
+            Ty::View | Ty::ScenePart => {
                 *bad = Some(ty);
                 return;
             }

@@ -4,11 +4,11 @@ use mosaic_abi::{Axis, Extent, NodeKind};
 
 use crate::{
     Layout, LayoutStyle, NodeCache, SLACK, TEXT_INPUT_WIDTH, Tree, UNLIMITED, Widths,
-    child::{Child, Rooms, inside, part_of_room},
+    child::{Child, Rooms, Within, inside, part_of_room},
     custom::DEEPEST,
     flex::{self, Item},
     heights::leaf_height,
-    tree::{Flags, at_least, at_most, if_so, length, positive},
+    tree::{Flags, SCENE_SIZE, at_least, at_most, if_so, length, positive},
     wants::{Main, Model, Place, align_of},
 };
 
@@ -60,7 +60,7 @@ impl<I: Copy + Eq> Layout<I> {
                     continue;
                 }
                 match tree.kind(child) {
-                    NodeKind::Layer => cache.set(Flags::LAYER),
+                    kind if kind.is_laid_out_alone() => cache.set(Flags::LAYER),
                     kind if is_leaf(kind) => leaf_content(tree, child, kind),
                     _ => self.order.push((child, false)),
                 }
@@ -189,10 +189,10 @@ impl<I: Copy + Eq> Layout<I> {
                         let natural = child.content_widths().natural;
                         let hugs = child.wants.x() == Extent::Hug
                             || (child.wants.x() == Extent::Auto && !stretch);
-                        if child.style().min_width.is_nan() {
+                        if !child.style().min_width.is_set() {
                             width = width.max(natural);
                         } else if hugs && child.is_picture() {
-                            width = child.limit_width(natural);
+                            width = child.limit_width(natural, Within::Space(space));
                         }
                     }
                     self.give_width(tree, &child, width);
@@ -259,6 +259,7 @@ fn leaf_content<T: Tree>(tree: &T, id: T::Id, kind: NodeKind) {
             content.natural = TEXT_INPUT_WIDTH;
             facts = facts.and(if_so(tree.one_line(id).is_some(), Flags::SHRINKS_Y));
         }
+        NodeKind::SceneView => content.natural = SCENE_SIZE.width,
         NodeKind::Image => {
             let size = tree.picture_size(id);
             let (width, height) = (length(size.width), length(size.height));
@@ -371,7 +372,7 @@ fn line_content<T: Tree>(
                 Model::ScrollBoth => !matches!(child.wants.x(), Extent::Px(_) | Extent::Ratio(_)),
                 _ => false,
             };
-            if whole && child.style().min_width.is_nan() {
+            if whole && !child.style().min_width.is_set() {
                 widths.natural = child.content_widths().natural;
             }
             if model == Model::Box {
@@ -465,7 +466,7 @@ fn or(set: f32, otherwise: f32) -> f32 {
 #[inline]
 fn line_item<T: Tree>(child: &Child<'_, T>, space: f32, scrolls: bool) -> Item {
     let inset = child.frame_x();
-    let (min_width, max_width) = child.limits_x();
+    let (min_width, max_width) = child.limits_x(Within::Space(space));
     match child.wants.x() {
         Extent::Px(v) => Item::new(v, inset, or(min_width, 0.0), max_width),
         Extent::Ratio(p) => Item::new(p.max(0.0) * space, inset, or(min_width, 0.0), max_width),

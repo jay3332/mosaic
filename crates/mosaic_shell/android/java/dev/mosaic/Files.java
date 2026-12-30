@@ -118,8 +118,8 @@ final class Files {
         return folder;
     }
 
-    /** A file that is copied to an address whenever the program has written it. */
-    private String[] saveTo(final Uri address, String name) {
+    /** A file that is copied to an address whenever the program has written it, or put another one in its place. */
+    private String[] saveTo(final Uri address, final String name) {
         final Context context = activity.getApplicationContext();
         final File file;
         try {
@@ -129,9 +129,12 @@ final class Files {
             return new String[0];
         }
         FileObserver observer =
-                new FileObserver(file.getPath(), FileObserver.CLOSE_WRITE) {
+                new FileObserver(file.getParent(), FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO) {
                     @Override
                     public void onEvent(int event, String path) {
+                        if (!name.equals(path)) {
+                            return;
+                        }
                         // "wt" also cuts off what was there before.
                         try (InputStream in = new FileInputStream(file);
                                 OutputStream out = context.getContentResolver().openOutputStream(address, "wt")) {

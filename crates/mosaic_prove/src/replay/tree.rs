@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use mosaic_abi::{Anchor, Extent, NodeKind};
 use mosaic_layout::{
-    Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Point, Rect, SLACK, Size, Tracks, Tree,
-    Widths, place_layer, sticky_shift,
+    Children, Edges, Layout, LayoutStyle, Limit as Bound, Lines, NodeCache, Point, Rect, SLACK,
+    Size, Tracks, Tree, Widths, place_layer, sticky_shift,
 };
 use mosaic_solver::{Formula, Rational, Term};
 
@@ -132,13 +132,19 @@ fn number(term: &Term, what: &str) -> Result<f32> {
     }
 }
 
-fn limit(limit: &Limit, what: &str) -> Result<f32> {
-    if is_true(&limit.set) {
-        number(&limit.value, what)
-    } else if is_false(&limit.set) {
-        Ok(f32::NAN)
-    } else {
+fn limit(limit: &Limit, what: &str) -> Result<Bound> {
+    if is_false(&limit.set) {
+        Ok(Bound::NONE)
+    } else if !is_true(&limit.set) {
         Err(format!("it isn't known whether there is {what}"))
+    } else if is_true(&limit.hug) {
+        Ok(Bound::HUG)
+    } else if is_true(&limit.part) {
+        Ok(Bound::part(number(&limit.value, what)?))
+    } else if limit.is_length() {
+        Ok(Bound::px(number(&limit.value, what)?))
+    } else {
+        Err(format!("{what} isn't known"))
     }
 }
 
@@ -190,7 +196,7 @@ fn layout_style(s: &boxes::Style) -> Result<LayoutStyle> {
         loose: 0.0,
         border: edges(&s.border)?,
         gap: number(&s.gap, "a gap")?,
-        line_gap: limit(&s.line_gap, "a gap between lines")?,
+        line_gap: limit(&s.line_gap, "a gap between lines")?.length(),
         columns: match only(&s.columns, "the number of columns")? {
             boxes::Tracks::Count(count) => Tracks::Count(*count),
             boxes::Tracks::Fit { least, most, fills } => Tracks::Fit {
@@ -265,7 +271,8 @@ impl<'p> Arena<'p> {
             return Err("it isn't known whether a view is there".into());
         }
         let shown = match &node.content {
-            Content::Nothing => Shown::Nothing,
+            // Layout knows by its kind how large a scene is.
+            Content::Nothing | Content::Scene => Shown::Nothing,
             Content::Text(text) | Content::Field(text, _) => Shown::Text(paragraph(text)?),
             Content::Image {
                 loaded,
@@ -441,12 +448,20 @@ impl<'p> Arena<'p> {
                 Extent::Ratio(part) => Extent::Px(part * whole),
                 own => own,
             };
+            let least =
+                |own: Bound, whole: f32| own.as_part().map_or(own, |part| Bound::px(part * whole));
+            let most = |own: Bound, whole: f32, room: f32| match least(own, whole) {
+                own if own.is_hug() => own,
+                own => Bound::px(own.length().min(room)),
+            };
             let style = LayoutStyle {
                 width: part(item.own.width, whole.width),
                 height: part(item.own.height, whole.height),
                 // The smaller one, or the only one.
-                max_width: item.own.max_width.min(room.width),
-                max_height: item.own.max_height.min(room.height),
+                max_width: most(item.own.max_width, whole.width, room.width),
+                max_height: most(item.own.max_height, whole.height, room.height),
+                min_width: least(item.own.min_width, whole.width),
+                min_height: least(item.own.min_height, whole.height),
                 ..item.own.clone()
             };
             // Unset lengths aren't equal to themselves.

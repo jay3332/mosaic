@@ -7,6 +7,7 @@
 
 mod events;
 mod gesture;
+mod kinds;
 mod members;
 mod platform;
 pub(crate) mod rules;
@@ -21,7 +22,7 @@ use mosaic_abi::{Interaction, NodeKind};
 use mosaic_base::{BitSet, Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, Component, Expr, ExprKind, FuncId,
-    ServiceId, TyId, TypeTable,
+    ServiceId, TyId, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -34,7 +35,7 @@ use crate::members::Env;
 use crate::templates::TemplateId;
 
 /// A component, service, layout, drawing or platform view as its callers see it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct ViewSig {
     /// Its type parameters and properties, as parameters of a call.
     pub sig: Arc<Sig>,
@@ -71,6 +72,21 @@ pub(crate) enum ViewTarget {
 }
 
 impl ViewSig {
+    /// Where it can stand.
+    pub fn shows(&self) -> ViewKind {
+        ViewKind::of(self.sig.ret).unwrap_or_default()
+    }
+    /// The same for something that can stand elsewhere.
+    fn with_kind(&self, kind: ViewKind) -> Self {
+        let sig = Sig {
+            ret: kind.ty(),
+            ..(*self.sig).clone()
+        };
+        Self {
+            sig: Arc::new(sig),
+            ..self.clone()
+        }
+    }
     /// The place of a property.
     pub fn prop(&self, name: Symbol) -> Option<usize> {
         self.sig.params.iter().position(|p| p.name == name)
@@ -157,7 +173,7 @@ pub(crate) struct Consumed {
 }
 
 /// Code of a component that isn't the body of a function, for the rules that are checked when all code is there.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Noted {
     pub role: CodeRole,
     pub span: Span,
@@ -186,6 +202,7 @@ pub(crate) enum CodeRole {
 }
 
 /// What is known of a component, next to [`mosaic_ir::Component`].
+#[derive(Clone)]
 pub(crate) struct CompInfo<'a> {
     pub sort: Sort,
     pub name: Symbol,
@@ -233,6 +250,12 @@ pub(crate) struct CompInfo<'a> {
     pub parts: Vec<CellId>,
     /// Problems were reported that make rules about the whole component pointless.
     pub is_broken: bool,
+    /// Where its root statement shows another kind of view than the component is, which was reported.
+    pub both_kinds: Vec<Span>,
+    /// The things among its root statements, if these are several and of both kinds.
+    pub things: Vec<Span>,
+    /// It shows something that nobody knows, so nobody knows what kind of view it is.
+    pub is_unclear: bool,
 }
 
 /// A `for` over views without a `key`, which is an error if something in it has a memory.
@@ -265,6 +288,7 @@ pub(crate) enum CellState {
 }
 
 /// What is known of a cell, next to [`mosaic_ir::Cell`].
+#[derive(Clone)]
 pub(crate) struct CellInfo<'a> {
     pub state: CellState,
     /// Its code.
@@ -318,6 +342,7 @@ impl<'a> Checker<'a> {
             name: name.name,
             path: Symbol::new(&path),
             kind,
+            shows: ViewKind::Flat,
             pixel: None,
             exported: false,
             generics: env.generics.to_vec(),
@@ -365,6 +390,9 @@ impl<'a> Checker<'a> {
             in_text: None,
             parts: Vec::new(),
             is_broken: false,
+            both_kinds: Vec::new(),
+            things: Vec::new(),
+            is_unclear: false,
         });
         debug_assert_eq!(id, same);
         id
@@ -389,9 +417,8 @@ impl<'a> Checker<'a> {
             "self.hovered" => (CellKind::SelfIs(Interaction::Hovered), TypeTable::BOOL),
             "self.pressed" => (CellKind::SelfIs(Interaction::Pressed), TypeTable::BOOL),
             "self.focused" => (CellKind::SelfIs(Interaction::Focused), TypeTable::BOOL),
-            "dark" | "reduced_motion" | "can_hover" | "window.visible" | "window.active" => {
-                (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL)
-            }
+            "dark" | "reduced_motion" | "can_hover" | "window.visible" | "window.active"
+            | "window.full_screen" => (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL),
             "direction" => {
                 let ty = self.enum_called("TextDirection");
                 let kind = CellKind::Environment(Symbol::new(name));

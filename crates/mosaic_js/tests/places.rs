@@ -224,6 +224,34 @@ fn a_page_can_ask_before_it_is_left() {
 }
 
 #[test]
+fn bodies_there_and_back() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/bodies.js");
+    let source = include_str!("../../mosaic_interp/tests/http/bodies.mos");
+    let expected = include_str!("../../mosaic_interp/tests/http/bodies.txt");
+    for is_dev in [true, false] {
+        let printed = common::node(&page(source, "bodies", "/", is_dev), script, &[]);
+        assert_eq!(printed, expected, "{is_dev}");
+    }
+}
+
+#[test]
+fn answers_in_parts() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/bodies.js");
+    let source = include_str!("../../mosaic_interp/tests/http/parts.mos");
+    let expected = include_str!("../../mosaic_interp/tests/http/parts.txt");
+    for is_dev in [true, false] {
+        let printed = common::node(&page(source, "parts", "/", is_dev), script, &[]);
+        assert_eq!(printed, expected, "{is_dev}");
+    }
+}
+
+#[test]
 fn a_site_works_without_a_script() {
     if !common::has_browser() {
         return;

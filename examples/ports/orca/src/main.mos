@@ -5,7 +5,7 @@ import io.{Message}
 import output.{input, output}
 import palette.{Palette}
 import screen.{Tile, scrolled}
-import source.{file_name, patches}
+import source.{file_name, patches, texts_of}
 import view.{Device, Guide, Program, Status, letters}
 
 /// For the frame that the system draws. All that is in the window has the colors of a `Palette`.
@@ -153,7 +153,7 @@ export component Main {
   }
 
   async func open() {
-    for (name, text) in patches(await files.choose(types: ["orca"])) {
+    for (name, text) in patches(await texts_of(await files.choose(types: ["orca"]))) {
       client.load(text)
       client.guide = false
       client.modules[name] = text
@@ -161,13 +161,14 @@ export component Main {
   }
 
   async func add_modules() {
-    for (name, text) in patches(await files.choose(types: ["orca"], many: true)) {
+    for (name, text) in patches(await texts_of(await files.choose(types: ["orca"], many: true))) {
       client.modules[name] = text
     }
   }
 
-  func dropped(items: List<DropItem>) {
-    client.take_files(items)
+  async func dropped(items: List<DropItem>) {
+    let all = items.compact_map(item => if let .file(file) = item { file } else { none })
+    client.take_files(await texts_of(all))
     deliver()
   }
 
@@ -196,7 +197,7 @@ export component Main {
     background: client.palette.background,
     enter: Transition(opacity: 0%, with_parent: true),
     on key(k) => pressed(k),
-    on drop(items: List<DropItem>) => dropped(items),
+    on drop(items: List<DropItem>) => await dropped(items),
   ) {
     Box(
       fill: true,

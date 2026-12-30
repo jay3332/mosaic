@@ -9,22 +9,22 @@ use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, obj};
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Answer, OperationId};
-use mosaic_interp::tools::{Given, Session, Setup, Wrong};
+use mosaic_interp::tools::{Beside, Given, Lookout, Session, Setup, Turn, Waited, Wrong};
 use mosaic_interp::{Look, Options, Value};
-use mosaic_live::{Act, Moment, Pixels, Question, Refused};
+use mosaic_live::{Act, Happened, Moment, Pixels, Question};
 use mosaic_paint::{IRect, Painter};
 use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str, TextInputState};
 use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
-use mosaic_tools::live::{self, Journal, Origin, Trace, Watched};
+use mosaic_tools::live::{self, Acted, Journal, Log, Origin, Trace, Watched};
 use mosaic_tools::report::count;
-use mosaic_tools::run::system::{Desk, Wish};
+use mosaic_tools::run::system::{Desk, Wish, chosen};
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::stage::OwnFonts;
 
 use crate::source::{self, Loaded};
 use crate::trouble::Trouble;
-use crate::world::{self, Place};
+use crate::world::Place;
 use crate::{keys, tell};
 
 /// What is around a program when it starts.
@@ -130,6 +130,7 @@ impl View {
 impl Preview {
     /// Starts a program at the time `now`.
     pub fn start(loaded: Loaded, around: Around, now: f64) -> Result<Self, Wrong> {
+        around.trace.anew();
         let fonts = Rc::new(RefCell::new(OwnFonts::among(&loaded.assets)));
         let (usual, own) = (around.fonts.clone(), fonts.clone());
         let all = Rc::new(move || {
@@ -253,6 +254,7 @@ impl Preview {
         }
         let fonts = OwnFonts::among(&loaded.assets);
         self.desk.go_on(loaded.assets);
+        self.around.trace.forget_pictures();
         let has_other_fonts = self.fonts.replace(fonts.clone()) != fonts;
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
         let usual = has_other_fonts.then(|| (self.around.fonts)());
@@ -383,13 +385,8 @@ impl Preview {
                 files,
                 text,
             }) => {
-                let files = world::read_all(&files).into_iter();
-                let mut items: Vec<_> = files
-                    .map(|(name, _, data)| DropItem::File {
-                        name,
-                        data: data.into(),
-                    })
-                    .collect();
+                let files = chosen(&files).into_iter();
+                let mut items: Vec<_> = files.map(DropItem::File).collect();
                 items.extend(text.map(|text| DropItem::Text(Str::new(&text))));
                 let position = point(position);
                 vec![Input::Drop { position, items }]
@@ -481,6 +478,7 @@ impl Preview {
             }
         });
         for (image, picture) in self.desk.pictures() {
+            self.around.trace.arrived(image);
             self.session.runtime().set_picture(image, picture);
         }
         if self.around.dog.is_none() {
@@ -549,11 +547,18 @@ impl Preview {
         self.wishes.extend(wishes);
     }
 
+    /// Writes down what has happened.
+    pub fn log(&self, log: &mut Log, turns: &[Turn], happened: &[Happened], by_tool: bool) {
+        let origin = origin(&self.session, &self.sources, self.is_touched());
+        log.add(turns, self.session.program(), origin, self.start, by_tool);
+        log.went_out(happened, self.start + self.session.now());
+    }
+
     /// Does something for a tool as a person would in this window, and says why if that can't be done.
-    pub fn act(&mut self, act: &Act) -> Option<Refused> {
+    pub fn act(&mut self, act: &Act) -> Acted {
         let origin = origin(&self.session, &self.sources, self.is_touched());
         let dog = self.around.dog.as_deref();
-        let refused = during(dog, || live::act(&mut self.session, origin, act));
+        let acted = during(dog, || live::act(&mut self.session, origin, act));
         self.paint_all();
         self.settle();
         self.hear_wishes();
@@ -564,7 +569,39 @@ impl Preview {
         // The tool may ask again before anybody could do what the program wants, and must not see them then.
         let closed: Vec<u32> = self.wishes.iter().filter_map(closed).collect();
         closed.into_iter().for_each(|number| self.close(number));
-        refused
+        acted
+    }
+
+    /// Gives everything its place as of now. The next picture has it too.
+    fn arrange(&mut self, now: f64) {
+        let frame = self.frame(now);
+        let moved = frame.moves.iter().map(|moved| moved.area);
+        self.view().unpainted.extend(moved.chain(frame.damage));
+    }
+
+    /// Looks whether something is there that a tool waits for.
+    pub fn look_out(&mut self, lookout: &mut Lookout, now: f64) -> Option<Waited> {
+        if lookout.is_due(now) {
+            // A window that nobody sees gets no frames, and what moves in it would never come to its end.
+            let shown = self.session.window();
+            for number in self.session.windows() {
+                self.use_window(number);
+                self.arrange(now);
+            }
+            self.use_window(shown);
+        }
+        let beside = Beside {
+            pictures: self.around.trace.pictures().len(),
+        };
+        lookout.look(&mut self.session, now, beside)
+    }
+
+    /// What came of waiting, in the words of the tools.
+    pub fn waited(&mut self, waited: Waited) -> mosaic_live::Waited {
+        let trace = &self.around.trace;
+        let origin = origin(&self.session, &self.sources, self.is_touched());
+        let asked = |number| trace.request(OperationId(number));
+        live::waited(&mut self.session, origin, waited, &asked, trace.pictures())
     }
 
     /// What a tool wants to know about the program as it is now.
@@ -572,9 +609,7 @@ impl Preview {
         self.hear_wishes();
         let is_open = self.use_window(asked_about(question));
         // Everything has its place then.
-        let frame = self.frame(now);
-        let moved = frame.moves.iter().map(|moved| moved.area);
-        self.view().unpainted.extend(moved.chain(frame.damage));
+        self.arrange(now);
         let origin = origin(&self.session, &self.sources, self.is_touched());
         // What has happened until a window was closed is told also then.
         let rest = Question {

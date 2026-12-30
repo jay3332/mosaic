@@ -1,0 +1,157 @@
+//! A chat in which one can name somebody: after `@`, a list of people opens at the caret.
+
+export struct Person { id: string, name: string }
+
+const everybody = [
+  Person(id: "ana", name: "Ana"),
+  Person(id: "anton", name: "Anton"),
+  Person(id: "bea", name: "Bea"),
+  Person(id: "carlos", name: "Carlos"),
+]
+
+export component App {
+  state sent: List<string> = []
+  Column(width: .fill, height: .fill, align: .center) {
+    Column(width: 100%, max_width: 480px, height: .fill, pad: space.xl, gap: space.md, justify: .end) {
+      for (i, message) in sent.enumerated() key i {
+        Text(
+          message,
+          align_self: .end,
+          pad_x: space.md,
+          pad_y: space.sm,
+          radius: radius.lg,
+          background: color.accent_soft,
+          color: color.on_accent_soft,
+        )
+      }
+      Compose(people: everybody, on send(text) => sent.push(text))
+    }
+  }
+}
+
+/// A field for a message, which sends it with Enter.
+export component Compose {
+  property people: List<Person>
+  event send(text: string)
+  state text = ""
+  state selection = TextRange()
+  /// Which of the people that fit is chosen with the arrow keys.
+  state at = 0
+  computed name = name_before(text, selection)
+  computed found =
+    if let range = name { people_like(text.slice(range.start + 1, range.end), people) } else { [] }
+
+  func finish(person: Person, over: TextRange) {
+    let more = "@${person.name} "
+    text = "${text.slice(0, over.start)}$more${text.slice(over.end)}"
+    selection = over.after(more)
+    at = 0
+  }
+
+  Box(width: 100%) {
+    TextArea(
+      label: "Message",
+      placeholder: "Write @ to name somebody",
+      value: text,
+      selection: bind selection,
+      rows: 1,
+      enter_submits: true,
+      autofocus: true,
+      on change(new) {
+        text = new
+        at = 0
+      },
+      on submit {
+        if text.trim() != "" { send(text.trim()) }
+        text = ""
+      },
+      // These come before the keys of the field, so Enter chooses a name while there is one.
+      on key(k) if k.is(.up) && !found.is_empty => at = max(at - 1, 0),
+      on key(k) if k.is(.down) && !found.is_empty => at = min(at + 1, found.count - 1),
+      on key(k) if k.is(.enter), let person = found.get(at), let range = name => finish(person, over: range),
+    )
+    if let range = name, !found.is_empty {
+      Layer(anchor: .caret, gap: space.xs) {
+        Column(
+          role: .list_box,
+          label: "People",
+          min_width: 160px,
+          pad: space.xs,
+          radius: radius.md,
+          background: color.surface_raised,
+          border: Border(color.line),
+          shadow: shadow.md,
+        ) {
+          for (i, person) in found.enumerated() key person.id {
+            Row(
+              role: .option,
+              label: person.name,
+              selected: i == at,
+              pad_x: space.sm,
+              pad_y: space.xs,
+              radius: radius.sm,
+              when hovered { set background = color.hover },
+              when selected {
+                set background = color.accent_soft
+                set color = color.on_accent_soft
+              },
+              on click => finish(person, over: range),
+            ) { Text(person.name) }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// The word with `@` that the caret stands behind.
+func name_before(text: string, selection: TextRange) -> TextRange? {
+  if !selection.is_empty { return none }
+  let word = text.slice(0, selection.start).replace("\n", " ").split(" ").last ?? ""
+  if !word.starts_with("@") { return none }
+  return TextRange(selection.start - word.count, selection.start)
+}
+
+func people_like(start: string, people: List<Person>) -> List<Person> =
+  people.filter(p => p.name.lower().starts_with(start.lower()))
+
+test "a name is chosen with the keys" {
+  let view = render App()
+  let field = view.find(.text_field, "Message")
+  field.focus()
+  view.type("Hi @an")
+  expect view.find_all(.option).map(o => o.label) == ["Ana", "Anton"]
+  view.press(.down)
+  expect view.find(.option, "Anton").selected
+  view.press(.enter)
+  expect field.value == "Hi @Anton "
+  expect !view.has(.list_box, "People")
+  view.press(.enter)
+  expect view.text.contains("Hi @Anton")
+  expect field.value == ""
+}
+
+test "a name can be pressed, in the middle of a text" {
+  let view = render App()
+  let field = view.find(.text_field, "Message")
+  field.focus()
+  view.type("Ask ?")
+  view.select(4, 4)
+  view.type("@b")
+  view.find(.option, "Bea").click()
+  expect field.focused
+  expect field.value == "Ask @Bea ?"
+  view.type("now")
+  expect field.value == "Ask @Bea now?"
+}
+
+test "Shift and Enter begin a line, and nobody is named in an address" {
+  let view = render App()
+  let field = view.find(.text_field, "Message")
+  field.focus()
+  view.type("mail bea@")
+  expect !view.has(.list_box, "People")
+  view.press(.enter, modifiers: Modifiers(shift: true))
+  view.type("@c")
+  expect view.has(.option, "Carlos")
+}

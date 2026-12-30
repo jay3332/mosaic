@@ -5,7 +5,7 @@ use std::sync::Arc;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, Iter, KernelId, Pattern,
-    PatternVar, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
+    PatternVar, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
@@ -23,7 +23,10 @@ use crate::text::{is_inside, similar};
 
 /// A fact that there is of all windows together, too: whether it is so for any of them. Services know that.
 fn of_every_window(fact: &str) -> bool {
-    matches!(fact, "window.visible" | "window.active")
+    matches!(
+        fact,
+        "window.visible" | "window.active" | "window.full_screen"
+    )
 }
 
 /// What can stand before the parentheses of a call, or be used without them.
@@ -95,6 +98,11 @@ pub(super) enum Object<'a> {
     SelfValue,
 }
 
+/// For whoever gives a name to what is saved.
+const SAVE_AS: &str = "`files.save_as(\"notes.txt\", text.to_bytes())` lets a person choose where it is saved, and `files.write(path, text)` writes into the folder of the app";
+/// What stands for opening a file, or going through its lines.
+const PARTS: &str = "nothing has to be opened: `await files.read_part(path, from: at, to: at + 4mb, whole_lines: true)?` gives whole lines, and the next part begins at `at + 1b * part.count`";
+const ENTRIES: &str = "`entries` gives a `File` for each, with its `name`, `path` and `is_folder`";
 /// For whoever looks for a function that sets it.
 const TITLE: &str =
     "a component says the title of its window with `page(title: …)`, and it follows the state";
@@ -203,12 +211,13 @@ impl<'a> Body<'_, 'a> {
                     "height" => "window.height",
                     "visible" => "window.visible",
                     "active" => "window.active",
+                    "full_screen" => "window.full_screen",
                     _ => {
                         self.report(Diagnostic::error(
                             "type.unknown_member",
                             name.span,
                             format!(
-                                "`window` has `width`, `height`, `visible` and `active`, and no `{}`",
+                                "`window` has `width`, `height`, `visible`, `active` and `full_screen`, and no `{}`",
                                 name.name
                             ),
                         ));
@@ -248,8 +257,12 @@ impl<'a> Body<'_, 'a> {
                         }
                         if let Some(fact) = fact.filter(|_| self.has_facts()) {
                             let whole = object.span.to(name.span);
-                            if is_size && let Some(of) = self.template_without_size() {
-                                self.no_own_size(of, fact, whole);
+                            // The pointer and the focus reach things too.
+                            let missing = self.without_facts();
+                            let missing =
+                                missing.filter(|(_, kind)| is_size || *kind == ViewKind::Flat);
+                            if let Some((of, kind)) = missing {
+                                self.no_own_fact(of, kind, fact, whole);
                                 return Target::Error;
                             }
                             return Target::Value(self.fact(fact, whole));
@@ -346,8 +359,11 @@ impl<'a> Body<'_, 'a> {
             format!("`{}` has no member `{}`", instance.name, name.name),
         );
         let mut names: Vec<&str> = instance.members.keys().map(|n| n.as_str()).collect();
-        if self.has_facts() {
-            names.extend(["width", "height", "hovered", "pressed", "focused"]);
+        match self.without_facts() {
+            _ if !self.has_facts() => {}
+            None => names.extend(["width", "height", "hovered", "pressed", "focused"]),
+            Some((_, ViewKind::Thing)) => names.extend(["hovered", "pressed", "focused"]),
+            Some((_, ViewKind::Flat)) => {}
         }
         names.sort_unstable();
         if let Some(better) = similar(name.name.as_str(), names) {
@@ -425,7 +441,7 @@ impl<'a> Body<'_, 'a> {
                     .keys()
                     .filter(|name| own || self.c.private_of_service(id, **name).is_none());
                 let mut names: Vec<&str> = names.map(|n| n.as_str()).collect();
-                let beside = ["load", "parse", "save", "show"];
+                let beside = ["download", "load", "parse", "save", "show"];
                 let is_there = |name: &&str| self.c.beside_service(id, Symbol::new(name)).is_some();
                 names.extend(beside.into_iter().filter(is_there));
                 names.sort_unstable();
@@ -443,15 +459,36 @@ impl<'a> Body<'_, 'a> {
                     ("router", "pop" | "go_back" | "goBack") => Some("back"),
                     ("focus", "set" | "request" | "focus") => Some("to"),
                     ("clock", "wait" | "delay") => Some("sleep"),
-                    ("files", "load" | "open") => Some("read"),
+                    ("files", "load") => Some("read"),
                     ("files", "save") => Some("write"),
+                    ("files", "lines" | "read_lines" | "open" | "stream") => Some("read_part"),
+                    ("files", "list" | "read_dir" | "list_dir" | "ls") => Some("entries"),
+                    ("files", "stat" | "info" | "exists" | "size") => Some("entry"),
+                    ("files", "rename") => Some("move"),
+                    ("files", "mkdir" | "create_folder") => Some("make_folder"),
+                    ("files", "delete") => Some("remove"),
+                    ("files", "watch") => Some("changed"),
                     ("random", "next" | "random") => Some("float"),
                     _ => None,
                 };
                 let better = elsewhere.filter(|better| names.contains(better));
+                if service == "files" {
+                    diagnostic = match better {
+                        Some("read_part") => diagnostic.note(PARTS),
+                        Some("entries") => diagnostic.note(ENTRIES),
+                        _ => diagnostic,
+                    };
+                }
                 let is_title = matches!(word, "set_title" | "setTitle" | "title" | "name");
                 if service == "window" && is_title {
                     diagnostic = diagnostic.note(TITLE);
+                } else if (service.as_str(), word) == ("files", "save")
+                    && self.is_given_a_name(name.span)
+                {
+                    // `files.save(text, name: "notes.txt")`: what is written into a path has no name.
+                    diagnostic = diagnostic.note(SAVE_AS);
+                } else if better == Some("read_part") {
+                    // It takes more than a path, and the note says what.
                 } else if let Some(better) = better.or_else(|| similar(word, names.iter().copied()))
                 {
                     diagnostic = diagnostic.fix(
@@ -472,7 +509,14 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// `window.width`, `window.height`, `window.visible` and `window.active`, where `window` has no other meaning than the service.
+    /// Whether the call behind the name of a function has an argument `name: …` on the same line.
+    fn is_given_a_name(&self, function: Span) -> bool {
+        let text = &self.c.project.sources.file(function.file).text;
+        let line = text[function.end as usize..].lines().next();
+        line.is_some_and(|line| line.starts_with('(') && line.contains("name: "))
+    }
+
+    /// `window.width`, `window.height`, `window.visible`, `window.active` and `window.full_screen`, where `window` has no other meaning than the service.
     fn window_fact(&mut self, object: &ast::Expr, name: Ident) -> Option<&'static str> {
         let ast::ExprKind::Name(window) = object.kind else {
             return None;
@@ -482,6 +526,7 @@ impl<'a> Body<'_, 'a> {
             "height" => "window.height",
             "visible" => "window.visible",
             "active" => "window.active",
+            "full_screen" => "window.full_screen",
             _ => return None,
         };
         (window == "window" && self.stands_for_service(window)).then_some(fact)

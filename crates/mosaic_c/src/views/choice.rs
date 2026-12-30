@@ -483,7 +483,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 if place.is_root && matches!(root_piece(&branch.views), Some(Piece::Node(_))) {
                     self.undress(t);
                     t.line(&format!("if (nodes) mos_node_remove({ROOT});"));
-                    t.line(&format!("{ROOT} = 0;"));
+                    self.lose_root(t);
                 }
             });
             cases.push((i + 1, text));
@@ -492,7 +492,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let text = t.aside(1, |t| {
                 self.undress(t);
                 t.line(&format!("if (nodes) mos_node_remove({ROOT});"));
-                t.line(&format!("{ROOT} = 0;"));
+                self.lose_root(t);
             });
             cases.push((choice.branches.len() + 1, text));
         }

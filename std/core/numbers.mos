@@ -108,7 +108,7 @@ export extend int64 {
   intrinsic func to_int() -> int?
   /// The nearest `float`.
   intrinsic func to_float() -> float
-  /// The value as an `int64`, or `none` when it has a fraction or is out of range.
+  /// The value as an `int64`, or `none` when it has a fraction or is out of range. `int64.from(x.rounded(to: 0))` rounds it first.
   static intrinsic func from(value: float) -> int64?
   /// Distance from zero.
   func abs() -> int64 = if self < 0 { -self } else { self }
@@ -227,7 +227,7 @@ export extend float {
   /// Parses a decimal number, with an optional sign and exponent. `5.` and `.5` are numbers, too, as people type them. For `1.234,5` and other
   /// numbers as people write them in their language, there is `Locale.current().number(text)`.
   static intrinsic func parse(text: string) -> float?
-  /// Nearest whole number; halves go away from zero. Stops when out of range for `int`.
+  /// Nearest whole number; halves go away from zero. Stops when out of range for `int`. `int64.from(x.rounded(to: 0))` is an `int64`.
   intrinsic func round() -> int
   /// Largest whole number not above it. Stops when out of range for `int`.
   intrinsic func floor() -> int

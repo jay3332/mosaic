@@ -18,6 +18,7 @@ const SHARE: &str = "Declare a `context` with a default, give it a value with `p
 const HEADING: &str =
     "`Heading(\"Title\", level: 1)` is the title of a page, and `level: 2` that of a section.";
 const CARRY: &str = "`carry: item` on a view lets people take it somewhere, and `on drop(item: Item, before: Item?) => …` on a list says where it was put.";
+const COMMAND: &str = "`Button(command: save)` hears the keys of the command and shows what it does, and `commands: [save, find]` on any view only hears them.";
 const LISTS: &str = "A list is a `Column` with a loop: `for item in items key item.id { … }`.";
 
 pub(super) const COMPONENTS: &[Foreign] = &[
@@ -724,6 +725,9 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
         "on drop(item: Item, before: Item?) => …",
         CARRY,
     ),
+    near("shortcut", "command: save", COMMAND),
+    near("hotkey", "command: save", COMMAND),
+    near("keyboardShortcut", "command: save", COMMAND),
     near("onPress", "on click => …", ""),
     near("onClick", "on click => …", ""),
     near("onTap", "on click => …", ""),
@@ -808,8 +812,14 @@ pub(super) const EVENTS: &[Foreign] = &[
     same("pull_to_refresh", "pull"),
     same("overscroll", "pull"),
     same("key_release", "key_up"),
+    near("shortcut", "", COMMAND),
+    near("hotkey", "", COMMAND),
     same("key_released", "key_up"),
     same("input", "change"),
+    same("selectionchange", "selection_change"),
+    same("selection_changed", "selection_change"),
+    same("caret_change", "selection_change"),
+    same("cursor_change", "selection_change"),
     same("changed", "change"),
     same("value_change", "change"),
     same("value_changed", "change"),

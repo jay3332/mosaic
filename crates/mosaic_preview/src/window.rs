@@ -1,13 +1,15 @@
 //! A program in windows: one for each `window` of its `app`, or one for a component.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
-use mosaic_interp::platform::{Answer, OperationId, Request};
+use mosaic_interp::platform::{Answer, NotAwake, OperationId, Request};
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Size};
@@ -19,7 +21,7 @@ use mosaic_shell::{
 
 use mosaic_text::FontDb;
 use mosaic_tools::live::Trace;
-use mosaic_tools::run::system::Wish;
+use mosaic_tools::run::system::{Wish, chosen, chosen_place, save};
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
 
@@ -38,6 +40,8 @@ enum Waiting {
     /// Somebody pastes into a text field in the window with this number.
     Paste(u32),
     Files(OperationId),
+    /// Where a file is to be.
+    Place(OperationId),
     Save(OperationId, Vec<u8>),
 }
 
@@ -73,6 +77,9 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         views: Vec::new(),
         shown: None,
         waiting: Vec::new(),
+        filling: Vec::new(),
+        awake: Vec::new(),
+        is_awake: false,
         renderer: Renderer::new(),
         is_first: true,
         has_begun: has_begun.clone(),
@@ -97,8 +104,23 @@ struct View {
     name: String,
     /// What the program says about its title and sizes. It can give it another title while it runs.
     title: String,
+    /// The title that it has now, and what stands above the window.
+    says: String,
+    written: String,
     size: Size,
     told: Told,
+}
+
+/// Longest wait for a window that is to fill the screen, or to end that, in ms.
+const FILLING: f64 = 3000.0;
+
+/// A window that is to fill the screen, or not any more, and hasn't said yet that it does.
+struct Filling {
+    asked: OperationId,
+    window: WindowId,
+    on: bool,
+    /// When it is too late.
+    until: f64,
 }
 
 /// Shows a program, and each one that comes afterwards in its place.
@@ -112,6 +134,10 @@ struct Windows {
     views: Vec<View>,
     shown: Option<Shown>,
     waiting: Vec<(RequestId, Waiting)>,
+    filling: Vec<Filling>,
+    /// What keeps the screen on, each with the number of its window.
+    awake: Vec<(OperationId, u32)>,
+    is_awake: bool,
     renderer: Renderer,
     /// Nobody has seen anything yet.
     is_first: bool,
@@ -176,6 +202,8 @@ impl Windows {
         if is_program {
             // What the system was asked for was for the scenes before.
             self.waiting.clear();
+            self.filling.clear();
+            self.awake.clear();
         }
         match result {
             Ok(()) => self.arrange(cx),
@@ -214,7 +242,7 @@ impl Windows {
             if let Some(view) = self.views.iter_mut().find(|view| view.name == name) {
                 view.number = number;
                 if view.title != options.title {
-                    cx.set_title(view.window, &options.title);
+                    view.says.clone_from(&options.title);
                     view.title = options.title;
                 }
                 cx.set_limits(view.window, options.min_size, options.max_size);
@@ -232,6 +260,8 @@ impl Windows {
                         window,
                         number,
                         name,
+                        says: title.clone(),
+                        written: title.clone(),
                         title,
                         size,
                         told: Told::default(),
@@ -267,6 +297,8 @@ impl Windows {
 
     /// Does what the program and its scenes want from the system, and plans what comes next.
     fn after(&mut self, cx: &mut Shell) {
+        let now = cx.now();
+        self.filled(now, |wish| (wish.until <= now).then_some(false));
         loop {
             self.arrange(cx);
             let Some(shown) = &mut self.shown else {
@@ -299,17 +331,83 @@ impl Windows {
         let Some(shown) = &mut self.shown else {
             return;
         };
+        let wanted = self
+            .awake
+            .iter()
+            .any(|(_, number)| shown.use_window(*number) && shown.can_be_seen());
+        if std::mem::replace(&mut self.is_awake, wanted) != wanted {
+            cx.keep_awake(wanted);
+        }
+        let has_tool = shown.has_tool();
+        for view in &mut self.views {
+            let title = title_of(&view.says, has_tool);
+            if title != view.written {
+                cx.set_title(view.window, &title);
+                view.written = title.into_owned();
+            }
+        }
         let now = cx.now();
         let mut later: Option<f64> = None;
+        let mut is_due = false;
         for view in &self.views {
             shown.use_window(view.number);
             match shown.next() {
-                Some(next) if next <= now => cx.request_frame(view.window),
+                Some(next) if next <= now => {
+                    cx.request_frame(view.window);
+                    is_due = true;
+                }
                 Some(next) => later = Some(later.map_or(next, |at| at.min(next))),
                 None => {}
             }
         }
+        for wish in &self.filling {
+            later = Some(later.map_or(wish.until, |at| at.min(wish.until)));
+        }
+        if is_due {
+            // A window that nobody sees gets no frame, but a tool can wait for what it would show.
+            later = later
+                .into_iter()
+                .chain(shown.next_for_tools())
+                .reduce(f64::min);
+        }
         cx.wake_at(later);
+    }
+
+    /// Answers the wishes for a full screen for which `answer` knows something.
+    fn filled(&mut self, now: f64, answer: impl Fn(&Filling) -> Option<bool>) {
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        self.filling.retain(|wish| {
+            let known = answer(wish);
+            if let Some(yes) = known {
+                shown.answer(wish.asked, Answer::Agreed(yes), now);
+            }
+            known.is_none()
+        });
+    }
+
+    fn fill_screen(&mut self, cx: &mut Shell, asked: OperationId, number: u32, on: bool) {
+        let now = cx.now();
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        let mut views = self.views.iter();
+        let window = views.find(|view| view.number == number);
+        let Some(window) = window.map(|view| view.window) else {
+            return shown.answer(asked, Answer::Agreed(false), now);
+        };
+        let is_so = shown.use_window(number) && shown.is_full() == on;
+        if is_so && self.filling.iter().all(|wish| wish.window != window) {
+            return shown.answer(asked, Answer::Agreed(true), now);
+        }
+        self.filling.push(Filling {
+            asked,
+            window,
+            on,
+            until: now + FILLING,
+        });
+        cx.set_fullscreen(window, on);
     }
 
     fn do_ask(&mut self, cx: &mut Shell, window: WindowId, number: u32, ask: Ask) {
@@ -332,9 +430,9 @@ impl Windows {
         let first = self.views.first().map(|view| view.window);
         match wish {
             Wish::Title(number, title) => {
-                let mut views = self.views.iter();
+                let mut views = self.views.iter_mut();
                 if let Some(view) = views.find(|view| view.number == number) {
-                    cx.set_title(view.window, &title);
+                    view.says = title.to_string();
                 }
             }
             Wish::Close(number) => self.ask_to_close(cx, number, true),
@@ -363,6 +461,28 @@ impl Windows {
                 let request = cx.open_dialog(first, dialog);
                 self.waiting.push((request, Waiting::Files(id)));
             }
+            Wish::Ask(id, Request::ChooseFolder) => {
+                let dialog = Dialog {
+                    kind: DialogKind::Folder,
+                    ..Dialog::default()
+                };
+                let request = cx.open_dialog(first, dialog);
+                self.waiting.push((request, Waiting::Files(id)));
+            }
+            Wish::Ask(id, Request::ChoosePlace(name)) => {
+                let dialog = Dialog {
+                    kind: DialogKind::Save,
+                    name: name.to_string(),
+                    ..Dialog::default()
+                };
+                let request = cx.open_dialog(first, dialog);
+                self.waiting.push((request, Waiting::Place(id)));
+            }
+            Wish::Ask(id, Request::FullScreen { window, on }) => {
+                self.fill_screen(cx, id, window, on);
+            }
+            Wish::Ask(id, Request::KeepAwake { window }) => self.awake.push((id, window)),
+            Wish::Sleep(id) => self.awake.retain(|(other, _)| *other != id),
             Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
                     kind: DialogKind::Save,
@@ -401,11 +521,15 @@ impl Windows {
                 }
             }
             Waiting::Files(id) => {
-                shown.answer(id, Answer::Files(world::read_all(paths)), now);
+                shown.answer(id, Answer::Files(chosen(paths)), now);
+            }
+            Waiting::Place(id) => {
+                let place = paths.first().map(|path| chosen_place(path));
+                shown.answer(id, Answer::Files(place.into_iter().collect()), now);
             }
             Waiting::Save(id, data) => {
                 let is_saved = paths.first().is_some_and(|path| {
-                    let done = world::write(path, &data);
+                    let done = save(path, &data);
                     done.inspect_err(|why| tell::note(&format!("{}: {why}", path.display())))
                         .is_ok()
                 });
@@ -534,12 +658,21 @@ impl App for Windows {
             return self.after(cx);
         }
         shown.pass(now);
+        let full = match &event {
+            Event::State(state) => Some(state.fullscreen),
+            _ => None,
+        };
         // A tool can have closed it just now.
         let Some(shown) = self.shown_in(window) else {
             return self.after(cx);
         };
         if shown.event(event, now) {
             cx.request_frame(window);
+        }
+        if let Some(full) = full {
+            self.filled(now, |wish| {
+                (wish.window == window && wish.on == full).then_some(true)
+            });
         }
         self.after(cx);
     }
@@ -548,12 +681,18 @@ impl App for Windows {
         let Some(shown) = self.shown_in(window) else {
             return Damage::NONE;
         };
+        let start = Instant::now();
         let frame = shown.frame(target.time);
+        let code = start.elapsed();
         if self.shown_in(window).is_none() {
             self.after(cx);
             return Damage::NONE;
         }
         let changed = self.paint(&mut target, &frame);
+        if let Some(shown) = &mut self.shown {
+            let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+            shown.took(ms(code), ms(start.elapsed() - code), cx.now());
+        }
         self.tell_changes(cx, window);
         if std::mem::take(&mut self.is_first) {
             let number = self.shown.as_ref().and_then(Shown::number);
@@ -595,10 +734,30 @@ impl App for Windows {
             }
             Notice::Clipboard(request, text) => self.answered(request, text, &[], now),
             Notice::Dialog(request, paths) => self.answered(request, None, &paths, now),
+            Notice::NotAwake(why) => {
+                self.is_awake = false;
+                let why = match why {
+                    mosaic_shell::NotAwake::Unsupported => NotAwake::Unsupported,
+                    mosaic_shell::NotAwake::Refused => NotAwake::Refused,
+                };
+                for (asked, _) in std::mem::take(&mut self.awake) {
+                    if let Some(shown) = &mut self.shown {
+                        shown.answer(asked, Answer::NotAwake(why), now);
+                    }
+                }
+            }
             _ => {}
         }
         self.request_frames(cx);
         self.after(cx);
+    }
+}
+
+/// What stands above a window. While a tool uses the program, the person sees that there.
+fn title_of(title: &str, has_tool: bool) -> Cow<'_, str> {
+    match has_tool {
+        true => format!("{title} (used by a tool, Shift+Escape ends that)").into(),
+        false => title.into(),
     }
 }
 

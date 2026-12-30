@@ -195,7 +195,8 @@ A _part_ is a call of a component whose outermost view (#sec("components-instanc
 A property of a component can have the type `TextPart`. In the braces for it stands what can stand in the children block of a `Text`, and it is shown there by its name. It has no default: if none is given, nothing is there. `TextPart` is no type for anything else, and the name can only be shown in a `Text` or be given to another `TextPart`.
 All of them are joined to a single text, in order and with nothing in between. So a line can only break between two spans where it could in the joined text.
 
-A `Span` can set `color`, `font`, `underline`, `strikethrough`, `wrap`, `raise`, `href`, and `on click`. What it leaves out is that of the `Text`. A larger `line` of its font makes the lines higher that it is on (#sec("text-measuring")).
+A `Span` can set `color`, `font`, `background`, `radius`, `underline`, `strikethrough`, `wrap`, `raise`, `href`, and `on click`. What it leaves out is that of the `Text`. A larger `line` of its font makes the lines higher that it is on (#sec("text-measuring")).
+Its `background` is behind its glyphs, and before everything that is behind the text. On each line it goes from the first glyph of the `Span` to the last one, without spaces that hang past the end of the line, and from the "ascent" to the "descent" of its font. Each such piece is painted for itself, as the background of a box of this size with this `radius` is. It changes neither lines nor widths. In a terminal it fills the cells of the glyphs.
 Other universal arguments have no effect on a `Span` and are the error below. A `Span` has no box: it is hit where its glyphs are, from the top to the bottom of the line. A `Span` with `href` or `on click` is a control (#sec("input-controls")).
 
 #error-rule("text.children")[Something other than what is named above is in the children block of a `Text` or in the braces for a `TextPart`, or a `Text` has both `text` and children, or a `Span` is outside a `Text` and not the outermost view of a component, or it or a part has an argument that has no effect, or a component that is a part has `semantics` or asks for `self.width` or `self.height`, or a `TextPart` has a default, or `TextPart` or a property with this type is used in another way than above.]
@@ -206,6 +207,15 @@ Text(font: font.small) {
   "By going on you accept the "
   Span(text: "terms", href: "/terms", underline: true)
   "."
+}
+```]
+
+#example[A word that somebody has searched for.
+```mosaic
+Text {
+  "The "
+  Span("lighthouse", background: color.selection, radius: 2px)
+  " is open from May on."
 }
 ```]
 
@@ -221,10 +231,10 @@ A `TextInput` shows its `value`, and tells the program what the user wants it to
   + Show `value` as it is after the turn. If the handler didn't take $t$, that is the old text.
 ]
 
-The caret is then as far from the end of the text as it was in $t$, but not before the start. So a handler that writes `value = v.upper()` or puts spaces into a number leaves it where the user expects it.
+The caret is then as far from the end of the text as it was in $t$, but not before the start. So a handler that writes `value = v.upper()` or puts spaces into a number leaves it where the user expects it. With a `selection`, the caret is where that says (#sec("text-field-selection")).
 `value` can be changed at any time, also to more than `max_length`. This runs no `change`.
 
-*Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends.
+*Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends. It ends too when the focus leaves the field, and when a view with a `command` is pressed, which leaves the focus there (#sec("input-commands")).
 An input method can also compose a word again that is in the text already. The word stays until something else is composed in its place, and if nothing is, nothing has changed. Undo brings back the word as it was.
 Keys that the input method uses reach no handler.
 
@@ -250,11 +260,48 @@ At the end of a line, Left and Right go on with the line after it or before it, 
 Up on the first line goes to the start of the text, and Down on the last line to the end. If there is a selection, Left and Right without Shift go to its ends, and typing replaces it.
 Moving by a word goes to its end, or back to its start. On Windows it goes to the start of the next word or punctuation mark, or to the end of the hard line.
 
-*Submit.* Enter calls `submit` if the view has a handler for it. With `multiline`, Enter inserts a line feed, and Enter with the shortcut key calls `submit`.
+*Nothing to do.* Undo and redo without a step, and copy without a selection, aren't used by the field. They go on in the table of #sec("input-key-defaults"), for example to a command with the same keys. Cut stays in the field.
+
+*Submit.* Enter calls `submit` if the view has a handler for it. With `multiline`, Enter inserts a line feed, and Enter with Command or Control calls `submit`. With `multiline` and `enter_submits`, plain Enter calls `submit` too, and Shift Enter inserts a line feed. Without `multiline`, `enter_submits` has no effect. A keyboard on the screen may say on the key what it does.
 
 *Secure.* `input: .password` and `.new_password` set `secure`, unless it is given. With `secure`, "•" is shown for each grapheme cluster, the text can't be copied or cut, moving and deleting by a word go to the start or the end, and assistive technology isn't told the text.
 
 `input` says what kind of text is expected. It chooses the keyboard of a phone and what the system offers to fill in. It never rejects a character.
 A field with one line scrolls sideways to keep the caret in sight, and so does the nearest `Scroll` around any field.
+
+=== The selection of a field <text-field-selection>
+
+A `TextInput` has the property `selection` with the type `TextRange?`. With `none`, the default, the field keeps the selection itself, and `selection_change` never runs.
+
+Otherwise the field shows what `selection` says. It counts characters in `value`, as `slice` does, or the dots with `secure`. A place behind the end counts as the end. A place inside of a grapheme cluster counts as its start, or as its end if it is the `end` of a range that isn't empty. The caret is at `start` if `caret_first` is `true`, and otherwise at `end`.
+
+#algorithm("Select", takes: [the range $r$ that the user's action would give])[
+  + If $r$ is what is shown, stop. Otherwise run `selection_change(r)` as a turn.
+  + Show `selection` as it is after the turn.
+]
+
+- *One turn.* If an edit gives the text $t$, the handlers for `selection_change` run with the selection in $t$, and right after them those for `change` with $t$, in the same turn. So a handler for `change` that wants the caret elsewhere sets `selection`, and that counts.
+- *A text that isn't taken.* If `value` is the old text after such a turn, and `selection` is the new range, `selection_change` runs once more, with the range before the edit, and before anything is shown.
+- *Composing.* While an input method shows a text that isn't final, the range that is told is the end of that text. What `selection` says then is shown when composing ends.
+- *The program.* When the program changes `selection` or `value`, `selection_change` doesn't run. It doesn't move the focus either.
+
+#example[A button that writes stars around what is selected. The focus stays in the field, and the caret is behind the stars.
+```mosaic
+component Bold {
+  state text = "Hello"
+  state selection = TextRange()
+
+  func bold() {
+    let more = "**${text.slice(selection.start, selection.end)}**"
+    text = "${text.slice(0, selection.start)}$more${text.slice(selection.end)}"
+    selection = selection.after(more)
+  }
+
+  Column {
+    TextInput(label: "Text", value: bind text, selection: bind selection)
+    Button(command: Command("Bold", keys: Shortcut("b"), run: bold))
+  }
+}
+```]
 
 #choice[An implementation may use the platform's own shortcuts, menus and handles for editing in addition to those in the table. How many steps can be undone, and what a step is, isn't defined, except that undoing calls `change` like any other edit.]

@@ -5,7 +5,7 @@ use mosaic_base::{BitSet, Span, Symbol, index::IndexVec};
 
 use crate::{
     BlockId, CellId, Code, ContextId, Expr, Func, FuncId, GenericParam, Implements, Pattern,
-    Provided, ServiceId, TyId,
+    Provided, ServiceId, TyId, TypeTable,
 };
 
 /// Anything with instances.
@@ -17,6 +17,8 @@ pub struct Component {
     pub path: Symbol,
     /// Which kind of thing it is.
     pub kind: CompKind,
+    /// Where it can stand: the kind of its root view.
+    pub shows: ViewKind,
     /// How a drawing gives the color at each position, if it is written so.
     pub pixel: Option<Pixel>,
     /// `export`
@@ -53,6 +55,60 @@ pub struct Component {
     pub kept: BitSet,
     /// Where it is declared.
     pub span: Span,
+}
+
+/// Kinds of views, by where they can stand. Nothing makes one kind out of another. After `mono` all have the type of flat ones.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum ViewKind {
+    /// Among flat views, with the type `View`.
+    #[default]
+    Flat,
+    /// Among things in space, with the type `ScenePart`.
+    Thing,
+}
+
+impl ViewKind {
+    /// Every kind.
+    pub const ALL: [Self; 2] = [Self::Flat, Self::Thing];
+
+    /// The name of the type of such views. The library also has what all of them take under it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Flat => "View",
+            Self::Thing => "ScenePart",
+        }
+    }
+
+    /// The type that views of this kind have.
+    pub const fn ty(self) -> TyId {
+        match self {
+            Self::Flat => TypeTable::VIEW,
+            Self::Thing => TypeTable::SCENE_PART,
+        }
+    }
+
+    /// The kind of views with this type, if it is one of views.
+    pub fn of(ty: TyId) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.ty() == ty)
+    }
+
+    /// The kind of a node.
+    pub const fn of_node(node: NodeKind) -> Self {
+        if node.is_thing() {
+            Self::Thing
+        } else {
+            Self::Flat
+        }
+    }
+
+    /// The kind of what stands in a node.
+    pub const fn in_node(node: NodeKind) -> Self {
+        if node.is_thing() && !node.is_laid_out_alone() || matches!(node, NodeKind::SceneView) {
+            Self::Thing
+        } else {
+            Self::Flat
+        }
+    }
 }
 
 /// Something that a page says about itself. Of all components that are shown, the last one that says it counts, in the order of the tree.
@@ -205,8 +261,8 @@ pub enum CellKind {
     /// Whether the pointer, a press or the focus is somewhere in the component: what this is for its root view. `self.hovered`,
     /// `self.pressed` and `self.focused`, and none of the others.
     SelfIs(Interaction),
-    /// A fact about the surroundings: `window.width`, `window.height`, `window.visible`, `window.active`, `dark`, `reduced_motion`, `can_hover`,
-    /// `direction`. A component that implements a service can have `window.visible` and `window.active` too: there they are true if they are for
+    /// A fact about the surroundings: `window.width`, `window.height`, `window.visible`, `window.active`, `window.full_screen`, `dark`, `reduced_motion`, `can_hover`,
+    /// `direction`. A component that implements a service can have `window.visible`, `window.active` and `window.full_screen` too: there they are true if they are for
     /// any window.
     Environment(Symbol),
 }

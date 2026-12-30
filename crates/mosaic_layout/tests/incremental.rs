@@ -5,10 +5,20 @@ mod common;
 use std::ops::Range;
 
 use common::{
-    Arena, CURIOUS, Choices, Rng, random_node, random_style, random_tree_by_size, random_words,
+    Arena, CURIOUS, Choices, Rng, add_parts, random_node, random_part, random_style,
+    random_tree_by_size, random_words,
 };
 use mosaic_abi::{Extent, NodeKind};
-use mosaic_layout::{Layout, LayoutStyle, Rect, Size, Tree};
+use mosaic_layout::{Layout, LayoutStyle, Limit, Rect, Size, Tree};
+
+/// None, a length, or something else.
+fn random_limit(rng: &mut Rng, low: i32) -> Limit {
+    match rng.below(4) {
+        0 => Limit::NONE,
+        1 => random_part(rng),
+        _ => Limit::px(rng.from(low, 200)),
+    }
+}
 
 const CHOICES: Choices = Choices {
     depth: 6,
@@ -61,10 +71,10 @@ fn edit(
             match which {
                 0 => style.width = other.width,
                 1 => style.height = other.height,
-                2 => style.min_width = rng.from(0, 200),
-                3 => style.max_width = other.max_width,
-                4 => style.min_height = rng.from(0, 200),
-                5 => style.max_height = other.max_height,
+                2 => style.min_width = random_limit(rng, 0),
+                3 => style.max_width = random_limit(rng, 10),
+                4 => style.min_height = random_limit(rng, 0),
+                5 => style.max_height = random_limit(rng, 10),
                 6 => style.fill = if style.fill > 0.0 { 0.0 } else { 1.0 },
                 7 => style.aspect = other.aspect,
                 8 => style.pad = other.pad,
@@ -201,6 +211,9 @@ fn compare_edits(seeds: Range<u64>, turns: bool, prepare: impl Fn(&mut Arena)) {
     let (mut reported, mut changed) = (0usize, 0usize);
     for seed in seeds {
         let mut arena = random_tree_by_size(seed, CHOICES);
+        if seed % 2 == 1 {
+            add_parts(&mut arena, seed);
+        }
         prepare(&mut arena);
         let mut rng = Rng(seed ^ 0xED17);
         let mut layout = Layout::new();

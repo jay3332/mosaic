@@ -4,9 +4,10 @@
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::rc::Rc;
+use std::time::UNIX_EPOCH;
 
 use mosaic_interp::platform::{
-    Answer, FileFailure, HttpFailure, Memory, OperationId, Platform, Request, Sharing,
+    Answer, FileEntry, FileFailure, HttpFailure, Memory, OperationId, Platform, Request, Sharing,
 };
 use mosaic_interp::{Look, Options, Runtime, Str, Trap};
 use mosaic_ir::Program;
@@ -48,16 +49,33 @@ impl World {
             Request::ReadFile(path) if path.starts_with('/') => {
                 Some(Answer::Bytes(std::fs::read(path.as_str()).map_err(failed)))
             }
-            Request::ListFolder(path) if path.starts_with('/') => {
-                let names = std::fs::read_dir(path.as_str()).map(|all| {
-                    let names = all.flatten().map(|entry| entry.file_name());
-                    let mut names: Vec<_> = names
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .collect();
-                    names.sort();
-                    names.iter().map(|name| Str::new(name)).collect()
+            Request::Entries(path) if path.starts_with('/') => {
+                let entries = std::fs::read_dir(path.as_str()).map(|all| {
+                    let entry = |file: std::fs::DirEntry| {
+                        // As in a program: a link that leads nowhere is there too.
+                        let place = file.path();
+                        let about = (std::fs::metadata(&place))
+                            .or_else(|_| std::fs::symlink_metadata(&place))
+                            .ok()?;
+                        let name = file.file_name().to_string_lossy().into_owned();
+                        let since = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+                        let (is_folder, size) = (about.is_dir(), about.len());
+                        // Folders have no time under a script.
+                        let ms =
+                            since.as_secs() as f64 * 1e3 + f64::from(since.subsec_nanos()) / 1e6;
+                        Some(FileEntry {
+                            path: Str::new(&format!("{}/{name}", path.trim_end_matches('/'))),
+                            name: Str::new(&name),
+                            size: if is_folder { 0 } else { size },
+                            changed: (!is_folder).then_some(ms),
+                            is_folder,
+                        })
+                    };
+                    let mut all: Vec<_> = all.flatten().filter_map(entry).collect();
+                    all.sort_by(|a, b| a.name.cmp(&b.name));
+                    all
                 });
-                Some(Answer::Names(names.map_err(failed)))
+                Some(Answer::Entries(entries.map_err(failed)))
             }
             _ => None,
         }

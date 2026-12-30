@@ -277,6 +277,11 @@ impl Reader<'_, '_, '_, '_> {
             Ty::Map(key, item) => self.map(data, key, item, ty, subject, depth),
             Ty::Struct(id, args) => match self.form(ty) {
                 JsonForm::Parts => self.structure(data, id, &args, ty, subject, depth),
+                JsonForm::Rest => {
+                    let values = self.body.c.parts_of(ty)[0];
+                    let values = self.value(data, values, subject, depth)?;
+                    Ok(self.make(ExprKind::Struct(vec![values]), ty))
+                }
                 form => self.moment(data, form, ty, subject),
             },
             Ty::Enum(id, _) if self.form(ty) == JsonForm::Any => self.any(data, id, ty, depth),
@@ -488,7 +493,19 @@ impl Reader<'_, '_, '_, '_> {
             return self.expected("an object", data, subject);
         };
         self.look_for_twice(entries, |_| true);
-        let entries = entries.iter().map(|entry| {
+        self.entries(entries.iter(), key, item, ty, depth)
+    }
+
+    /// These entries as a map of the type `ty`.
+    fn entries<'d>(
+        &mut self,
+        entries: impl Iterator<Item = &'d Entry<'d>>,
+        key: TyId,
+        item: TyId,
+        ty: TyId,
+        depth: usize,
+    ) -> Read {
+        let entries = entries.map(|entry| {
             let key = self.key(entry, &entry.name, key);
             let subject = Subject::Named(&entry.name);
             let value = self.value(&entry.value, item, subject, depth + 1);
@@ -569,28 +586,47 @@ impl Reader<'_, '_, '_, '_> {
         let types = self.body.c.parts_of(ty);
         let fields: Vec<_> = names.into_iter().zip(types).collect();
         let owner = shown.as_str();
-        let values = self.parts(data, entries, &fields, owner, depth, |reader, field, ty| {
+        let rest = fields
+            .iter()
+            .position(|(_, ty)| self.form(*ty) == JsonForm::Rest);
+        let default = |reader: &mut Self, field: usize, ty| {
             let of = reader.body.c.structs[id].ast;
             of.fields[field].default.is_some().then(|| {
                 let of = DefaultOf::Field(id, field as u32);
                 reader.body.use_default(of, args, ty, reader.call)
             })
-        })?;
+        };
+        let values = self.parts(data, entries, &fields, rest, owner, depth, default)?;
         Ok(self.make(ExprKind::Struct(values), ty))
     }
 
-    /// The values for names, of a struct or a case. `default` gives what a missing one is.
+    /// A `Rest` with these entries.
+    fn rest(&mut self, entries: &[&Entry<'_>], ty: TyId, depth: usize) -> Read {
+        let values = self.body.c.parts_of(ty)[0];
+        let Ty::Map(key, item) = self.kind(values) else {
+            return Err(Wrong);
+        };
+        let values = self.entries(entries.iter().copied(), key, item, values, depth)?;
+        Ok(self.make(ExprKind::Struct(vec![values]), ty))
+    }
+
+    /// The values for names, of a struct or a case. The field `rest` gets what no other one has. `default` gives what a missing one is.
+    #[allow(clippy::too_many_arguments)]
     fn parts(
         &mut self,
         data: &Data<'_>,
         entries: &[Entry<'_>],
         fields: &[(Cow<'static, str>, TyId)],
+        rest: Option<usize>,
         owner: &str,
         depth: usize,
         default: impl Fn(&mut Self, usize, TyId) -> Option<Expr>,
     ) -> Read<Vec<Expr>> {
-        let place = |name: &str| fields.iter().position(|(field, _)| field == name);
-        self.look_for_twice(entries, |name| place(name).is_some());
+        let place = |name: &str| {
+            let mut fields = fields.iter().enumerate();
+            fields.position(|(at, (field, _))| Some(at) != rest && field == name)
+        };
+        self.look_for_twice(entries, |name| rest.is_some() || place(name).is_some());
         let mut found: Vec<Option<&Data<'_>>> = vec![None; fields.len()];
         let mut unknown = Vec::new();
         for entry in entries {
@@ -603,6 +639,12 @@ impl Reader<'_, '_, '_, '_> {
         let mut values = Vec::with_capacity(fields.len());
         let mut missing: Vec<&str> = Vec::new();
         for (at, (name, ty)) in fields.iter().enumerate() {
+            if Some(at) == rest {
+                let value = self.rest(&std::mem::take(&mut unknown), *ty, depth).ok();
+                is_right &= value.is_some();
+                values.extend(value);
+                continue;
+            }
             // Nothing behind a name in the head of a text is as good as no name.
             let is_empty = |data: &Data<'_>| self.format == Format::Head && data.kind == Kind::Null;
             let read = |reader: &mut Self, data| {
@@ -774,7 +816,7 @@ impl Reader<'_, '_, '_, '_> {
                     let of = DefaultOf::Part(id, case, part as u32);
                     Some(reader.body.use_default(of, args, ty, reader.call))
                 };
-                self.parts(value, entries, &fields, name, depth + 1, default)?
+                self.parts(value, entries, &fields, None, name, depth + 1, default)?
             }
         };
         Ok(self.make(ExprKind::Variant(case, parts), ty))

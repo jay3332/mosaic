@@ -7,6 +7,7 @@ use mosaic_abi::{EventId, InputKind, Live, NodeKind, PropId, Role, Tristate};
 
 use super::text::shown_text;
 use super::{AccessActions, AccessField, AccessRange, AccessRun, text};
+use crate::input::keys_on;
 use crate::look::{case, whole, yes};
 use crate::node::{Content, Node};
 use crate::sheet::Group;
@@ -21,6 +22,7 @@ pub(super) struct Meaning {
     pub label: Str,
     pub value: Str,
     pub hint: Str,
+    pub keys: Str,
     pub placeholder: Str,
     pub id: Str,
     pub level: i32,
@@ -44,6 +46,7 @@ impl Default for Meaning {
             label: Str::default(),
             value: Str::default(),
             hint: Str::default(),
+            keys: Str::default(),
             placeholder: Str::default(),
             id: Str::default(),
             level: 0,
@@ -150,6 +153,7 @@ pub(super) fn fact(scene: &Scene, ix: u32) -> Fact {
             PropId::Role => role = case(value, Role::from_u8, Role::None),
             PropId::Label => m.label = string(value),
             PropId::Hint => m.hint = string(value),
+            PropId::CommandKeys => m.keys = keys_on(scene.system, &string(value)).into(),
             PropId::ValueText => value_text = string(value),
             PropId::ValueNow => range.now = number(),
             PropId::ValueMin => range.min = number(),
@@ -182,8 +186,10 @@ pub(super) fn fact(scene: &Scene, ix: u32) -> Fact {
         _ if is_pressed => Role::Button,
         NodeKind::Text if m.level != 0 => Role::Heading,
         NodeKind::Text if !paragraph(scene, node).is_empty() => Role::Text,
-        NodeKind::Image | NodeKind::Icon if is_labelled => Role::Image,
+        NodeKind::Image | NodeKind::Icon | NodeKind::SceneView if is_labelled => Role::Image,
         NodeKind::Text | NodeKind::Span | NodeKind::Image | NodeKind::Icon => Role::None,
+        // With an item in it, it becomes a group.
+        _ if node.is_boxless() && is_labelled => Role::Image,
         _ if is_labelled => Role::Group,
         _ => Role::None,
     };

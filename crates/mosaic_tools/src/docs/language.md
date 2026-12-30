@@ -114,7 +114,7 @@ An `async func` can wait, and so can handlers, `watch` and `mount`. `await f()?`
 ```mosaic
 async func title(id: int) -> Result<string, HttpError> needs { http } {
   let answer = await http.get("https://example.com/$id")?
-  return .ok(answer.body.lines()[0])
+  return .ok(answer.text.lines()[0])
 }
 ```
 
@@ -829,6 +829,8 @@ const most: ByteSize = 10mb
 
 A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)` for red, green, blue and alpha of each pixel. An `Image` shows it. `asset.text("notes.md")` is the text of a file of the package.
 
+`await image.decode(data)` gives the size and the pixels of a file, or says why there are none, and `await pixels.png()` makes a file again.
+
 ```mosaic
 component Portrait {
   property address: string
@@ -902,7 +904,7 @@ func same<T: Equatable>(a: List<T>, b: List<T>) -> bool = a.all(x => b.contains(
 
 ## Codable
 
-Values that `json.encode` writes and `json.decode` reads. Every type is one when all of its parts are, so nothing has to be written. Functions and views aren't.
+Values that `json.encode` writes and `json.decode` reads. Every type is one when all of its parts are, so nothing has to be written. Functions and views aren't. The keys of a map have to be strings, integers or enums without payloads. A map with other keys is kept as a list of pairs: `json.encode(map.entries)`, and `Map.from(pairs)` makes a map of it again.
 
 ```mosaic
 struct Note { id: int, text: string, tags: List<string> = [] }

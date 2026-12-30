@@ -19,6 +19,7 @@ use crate::hash::Set;
 use crate::index::{DefinitionId, DefinitionKind};
 use crate::look::{Choice, ChoiceKind};
 use crate::members::Env;
+use crate::shared::added;
 use crate::text::{is_inside, list_of_names};
 use crate::types::{Obligation, TypeScope};
 
@@ -49,6 +50,7 @@ pub(crate) enum Parent {
 }
 
 /// What is known of the types of a trait.
+#[derive(Clone)]
 pub(crate) enum TraitTypes {
     /// They are being looked for. A trait that asks for itself comes back here.
     Open,
@@ -56,6 +58,7 @@ pub(crate) enum TraitTypes {
 }
 
 /// An `extend` with a trait that has types.
+#[derive(Clone)]
 pub(crate) struct Giver<'a> {
     pub module: ModuleId,
     pub ast: &'a ast::Extend,
@@ -67,6 +70,7 @@ pub(crate) struct Giver<'a> {
     pub duties: Vec<Obligation>,
 }
 
+#[derive(Clone)]
 enum GiverArgs {
     New,
     Open,
@@ -82,7 +86,7 @@ pub(crate) struct ExtendHead {
 }
 
 /// Everything about the types of traits that is found on the way.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct TypesOfTraits<'a> {
     known: crate::hash::Map<TraitId, TraitTypes>,
     /// What a bound says about a type, `S: Source<Item = int>`: by the definition of the type parameter or trait, and the path behind it.
@@ -717,7 +721,7 @@ impl<'a> Checker<'a> {
 
     /// Finds every `extend` that gives types for a trait, before anything needs them.
     pub fn find_givers(&mut self) {
-        for module in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
+        for module in added!(self.modules) {
             let ast = self.modules[module].ast;
             for item in &ast.items {
                 let ItemKind::Extend(extend) = &item.kind else {

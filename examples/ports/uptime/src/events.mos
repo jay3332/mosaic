@@ -35,7 +35,7 @@ export component EventTable {
   Column(width: .fill, gap: space.md) {
     if events.is_empty {
       EmptyState(title: texts.no_events, text: texts.no_events_text, icon: .calendar_check)
-    } else if self.width >= 600px {
+    } else if self.width >= font.body.size * 75 / 2 {
       Table(
         label: texts.events,
         rows: shown,
@@ -59,11 +59,11 @@ export component EventTable {
     let others: List<TableColumn<Event>> = [
       TableColumn(
         title: texts.column_status,
-        width: 104px,
+        width: font.pill.size * 26 / 3,
         text: e => texts.status_name(e.beat.status),
         view: e => StatusPill(e.beat.status),
       ),
-      TableColumn(title: texts.column_time, width: 144px, text: e => wall.text(e.beat.at)),
+      TableColumn(title: texts.column_time, width: font.small.size * 72 / 7, text: e => wall.text(e.beat.at)),
       TableColumn(title: texts.column_message, width: 3fr, text: e => e.beat.message),
     ]
     return if shows_names { [name].concat(others) } else { others }
@@ -93,6 +93,9 @@ component SmallEvent {
     align: .start,
     width: .fill,
     when hovered && open != none { set background = color.hover },
+    // The list cuts off what is outside of it
+    focus_ring: color.focus_edge,
+    when focus_visible { set shadow = shadow.focus },
     on click => open(),
   ) {
     StatusPill(event_of.beat.status)

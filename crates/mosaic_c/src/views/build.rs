@@ -32,7 +32,7 @@ pub(crate) fn plan<'p>(
     let mut fields = Names::default();
     for name in [
         "inst", "block", "shown", "shows", "on", "cx", "given", "dress", "dress_cx", "source",
-        "calls", "has_size", "size", "heard", "is_old",
+        "calls", "asked", "has_size", "size", "heard", "is_old",
     ] {
         fields.reserve(name);
     }
@@ -73,6 +73,7 @@ pub(crate) fn plan<'p>(
                 }
                 CellKind::SelfWidth => "size.width".into(),
                 CellKind::SelfHeight => "size.height".into(),
+                CellKind::SelfIs(what) => builder.field(&format!("is_{}", what.name())),
                 _ => builder.field(cell.name.as_str()),
             },
             how: How::Stored,
@@ -122,7 +123,7 @@ pub(crate) fn plan<'p>(
         names,
         frames,
         frame_of,
-        mut problems,
+        problems,
         spots,
         spot_of,
         ..
@@ -167,11 +168,12 @@ pub(crate) fn plan<'p>(
             cells[cell].set = names.unique(format!("{name}_set_{field}"));
         }
     }
-    let asks = |cell: &&mosaic_ir::Cell| matches!(cell.kind, CellKind::SelfIs(_));
-    problems.extend(comp.cells.iter().find(asks).map(|cell| Problem {
-        span: cell.span,
-        text: "`self.hovered`, `self.pressed` and `self.focused` don't work in native programs yet".into(),
-    }));
+    let states = (comp.cells.iter_enumerated())
+        .filter_map(|(cell, of)| match of.kind {
+            CellKind::SelfIs(what) => Some((cell, what)),
+            _ => None,
+        })
+        .collect();
     let mut plan = Plan {
         id,
         comp,
@@ -197,6 +199,7 @@ pub(crate) fn plan<'p>(
         events: crate::types::layout::members(comp.events.iter().map(|e| e.name.as_str())),
         uses_size,
         sides,
+        states,
         problems,
     };
     number(cx, &mut plan);
@@ -247,6 +250,7 @@ const PARTS: &[&str] = &[
     "rules",
     "run",
     "same",
+    "seek",
     "seen",
     "set",
     "shader",
@@ -254,6 +258,7 @@ const PARTS: &[&str] = &[
     "spread",
     "start",
     "started",
+    "states",
     "tell",
     "title",
     "told",
@@ -275,7 +280,7 @@ const PARTS: &[&str] = &[
 ];
 
 /// How many facts about what is around a view the library tells of: those of [`around`], and [`THEME`].
-pub(super) const FACTS: usize = 12;
+pub(super) const FACTS: usize = 13;
 
 /// The number of the theme among them.
 pub(super) const THEME: usize = 5;
@@ -293,6 +298,7 @@ fn around(name: &str) -> How {
         "window.visible" => How::Around("visible", 9),
         "window.active" => How::Around("active", 10),
         "typing" => How::Around("typing", 11),
+        "window.full_screen" => How::Around("full_screen", 12),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }
@@ -372,7 +378,9 @@ fn number(cx: &Cx, plan: &mut Plan) {
         {
             continue;
         }
-        if next >= BITS as usize && plan.cells[cell].how == How::Computed {
+        // An `async computed` compares its inputs, so somebody has to own them.
+        let is_input = plan.loads.iter().any(|load| load.inputs.contains(&cell));
+        if next >= BITS as usize && plan.cells[cell].how == How::Computed && !is_input {
             plan.cells[cell].how = How::Fresh;
             continue;
         }

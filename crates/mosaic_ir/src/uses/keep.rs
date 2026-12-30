@@ -51,9 +51,12 @@ pub(super) fn holding(program: &Program) -> Vec<bool> {
         for (id, ty) in program.types.iter() {
             let holding = |ty: &TyId| holds[ty.index()];
             let now = match ty {
-                Ty::Func { .. } | Ty::View | Ty::Opaque(_) | Ty::Service(..) | Ty::Rendered(_) => {
-                    true
-                }
+                Ty::Func { .. }
+                | Ty::View
+                | Ty::ScenePart
+                | Ty::Opaque(_)
+                | Ty::Service(..)
+                | Ty::Rendered(_) => true,
                 Ty::Optional(t) | Ty::List(t) | Ty::Set(t) | Ty::Task(t) => holding(t),
                 Ty::Map(k, t) => holding(k) || holding(t),
                 Ty::Tuple(ts) => ts.iter().any(holding),
@@ -290,9 +293,9 @@ impl<'a, 'p> Flow<'a, 'p> {
                 args.iter().for_each(|arg| self.give(arg, Some(AWAY)));
             }
             ExprKind::CallService(service, method, args) => {
-                let program = self.table.program;
-                let funcs: Vec<FuncId> = implementations(program, *service, *method).collect();
-                self.args(&funcs, 0, args, to, None);
+                let table = self.table;
+                let funcs = implementations(table.program, &table.made_by, *service, *method);
+                self.args(&funcs.collect::<Vec<FuncId>>(), 0, args, to, None);
             }
             // A work runs when this is long over.
             ExprKind::Emit(_, args)

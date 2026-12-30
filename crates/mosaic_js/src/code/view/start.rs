@@ -231,6 +231,15 @@ impl<'p> Gen<'p> {
         if views.listeners.contains(&Listener::Pointer) && (views.has_disabled || views.has_inert) {
             self.uses(Of::LOST);
         }
+        if self.runtime.parts.has(Of::FIELD) {
+            if self.views.listeners.contains(&Listener::Commands) {
+                self.uses(Of::HISTORY);
+            }
+            if self.views.has_choices {
+                self.uses(Of::CHOSEN);
+                self.hears(Listener::Chosen);
+            }
+        }
         let mut out = Vec::new();
         let found: Vec<Listener> = self.views.listeners.iter().copied().collect();
         for listener in &found {

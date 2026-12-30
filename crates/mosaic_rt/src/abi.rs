@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 35;
+pub const INTERFACE: u32 = 44;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -509,6 +509,31 @@ pub struct ScrollPosition {
     pub align: u8,
 }
 
+/// `mos_text_range`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct TextRange {
+    pub start: i32,
+    pub end: i32,
+    pub caret_first: bool,
+}
+
+/// `mos_file`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct File {
+    /// Where it is, for the functions of `files`.
+    pub path: TextRef,
+    /// The last part of the path.
+    pub name: TextRef,
+    /// In bytes.
+    pub size: i64,
+    /// In ms since 1970.
+    pub changed: OptF64,
+    /// Whether it is a folder.
+    pub is_folder: bool,
+}
+
 /// `mos_pull`
 #[repr(C)]
 #[allow(missing_docs)]
@@ -517,15 +542,23 @@ pub struct Pull {
     pub let_go: bool,
 }
 
-/// `mos_drop_item`: a text, or a file with name and data.
+/// `mos_drop_item`
 #[repr(C)]
 pub struct DropItem {
     /// 0 is text, 1 a file.
     pub tag: u8,
-    /// The text, or the name of the file.
+    /// What it is.
+    pub value: DropValue,
+}
+
+/// The payload of a [`DropItem`].
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union DropValue {
+    /// Tag 0.
     pub text: TextRef,
-    /// What is in the file.
-    pub data: *mut List<u8>,
+    /// Tag 1.
+    pub file: File,
 }
 
 /// `mos_prop`
@@ -807,6 +840,19 @@ pub struct SocketNews {
     pub data: *mut List<u8>,
 }
 
+/// `mos_converted`
+#[repr(C)]
+pub struct Converted {
+    /// Done, unknown, broken, too large.
+    pub what: u8,
+    /// How many pixels are in a row.
+    pub width: i32,
+    /// What is broken.
+    pub why: TextRef,
+    /// The pixels, or a file.
+    pub data: *mut List<u8>,
+}
+
 /// `mos_request`
 #[repr(C)]
 pub struct Request {
@@ -817,32 +863,36 @@ pub struct Request {
     /// Names and values.
     pub headers: Dict,
     /// What is sent.
-    pub body: TextRef,
+    pub body: *mut List<u8>,
     /// In ms.
     pub timeout: f64,
-    /// Whether an answer that leads elsewhere is followed.
+    /// Whether an answer that leads elsewhere is followed. The library only wants it in browsers.
     pub redirects: bool,
+    /// How many bytes of the answer are wanted, at most 2^31 - 1.
+    pub most: i32,
 }
 
 /// `mos_response`
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Response {
-    /// 200 to 299, or that of a redirect which wasn't followed.
+    /// Any, or 0 for a redirect that a page isn't told more about.
     pub status: i32,
     /// Names in lower case, and values.
     pub headers: Dict,
     /// What came back.
-    pub body: TextRef,
+    pub body: *mut List<u8>,
     /// The address that answered.
     pub url: TextRef,
+    /// How long it was under way, in ms. In a browser it is 0.
+    pub took: f64,
 }
 
 /// `mos_http_error`
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HttpError {
-    /// Offline, timeout, status, failed.
+    /// Offline, timeout, status, failed. Only the program itself makes a `status`.
     pub tag: u8,
     /// The payload.
     pub value: HttpErrorValue,
@@ -886,6 +936,24 @@ pub union HttpValue {
     pub error: HttpError,
 }
 
+/// `mos_http_part`
+#[repr(C)]
+pub struct HttpPart {
+    /// 0 is ok.
+    pub tag: u8,
+    /// The payload.
+    pub value: HttpPartValue,
+}
+
+/// The payload of an [`HttpPart`].
+#[repr(C)]
+pub union HttpPartValue {
+    /// Tag 0.
+    pub ok: *mut List<u8>,
+    /// Tag 1.
+    pub error: HttpError,
+}
+
 /// `mos_file_error`
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -896,7 +964,7 @@ pub struct FileError {
     pub failed: TextRef,
 }
 
-/// `mos_file_text`, `mos_file_bytes`, `mos_file_names`: a result whose `ok` is one pointer.
+/// `mos_file_text`, `mos_file_bytes`, `mos_file_entries`: a result whose `ok` is one pointer.
 #[repr(C)]
 pub struct FileResult<T> {
     /// 0 is ok.
@@ -910,6 +978,24 @@ pub struct FileResult<T> {
 pub union FileValue<T> {
     /// Tag 0.
     pub ok: *mut T,
+    /// Tag 1.
+    pub error: FileError,
+}
+
+/// `mos_file_entry`
+#[repr(C)]
+pub struct FileEntry {
+    /// 0 is ok.
+    pub tag: u8,
+    /// The payload.
+    pub value: FileEntryValue,
+}
+
+/// The payload of a [`FileEntry`].
+#[repr(C)]
+pub union FileEntryValue {
+    /// Tag 0.
+    pub ok: File,
     /// Tag 1.
     pub error: FileError,
 }
@@ -989,6 +1075,37 @@ pub struct App {
     pub push: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
     pub travelled: Option<unsafe extern "C" fn()>,
     pub right_to_left: Option<unsafe extern "C" fn() -> bool>,
+    pub arrive: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
+    pub arrive_files: Option<unsafe extern "C" fn(window: *mut Frame, paths: *mut List<TextRef>)>,
+    pub schemes: *const *const c_char,
+    pub once: bool,
+}
+
+impl App {
+    /// How the addresses of the program begin.
+    fn all_schemes(&self) -> impl Iterator<Item = &'static str> {
+        let count = if self.schemes.is_null() {
+            0
+        } else {
+            usize::MAX
+        };
+        (0..count).map_while(|at| {
+            // SAFETY: a null ends the list, which nobody changes.
+            let scheme = unsafe { *self.schemes.add(at) };
+            // SAFETY: the others are texts of the program.
+            (!scheme.is_null()).then(|| unsafe { c_text(scheme) })
+        })
+    }
+
+    /// The first of them.
+    pub fn scheme(&self) -> Option<&'static str> {
+        self.all_schemes().next()
+    }
+
+    /// The place that an address with one of the schemes of the program leads to, without the `/` that it begins with.
+    pub fn place_of<'a>(&self, address: &'a str) -> Option<&'a str> {
+        mosaic_abi::Address::of_program(address, self.all_schemes())
+    }
 }
 
 /// `mos_surroundings`
@@ -1008,6 +1125,7 @@ pub struct Surroundings {
     pub visible: bool,
     pub active: bool,
     pub typing: bool,
+    pub full_screen: bool,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.

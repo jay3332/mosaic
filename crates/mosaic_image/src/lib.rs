@@ -1,7 +1,8 @@
 //! Turns image files into pixels.
 //!
 //! [`probe`] reads the header, [`decode`] makes [`Pixels`], [`Animation`] plays the frames of animated files, and
-//! [`resample`] and [`mipmaps`] make other sizes. [`encode_png`] writes a file again.
+//! [`resample`] and [`mipmaps`] make other sizes. [`encode_png`] writes a file again. [`decode_straight`] and
+//! [`encode_png_straight`] are for programs that change pixels.
 //!
 //! The crate ends up inside people's apps, where files come from the network. So it is safe Rust without dependencies,
 //! no input makes it panic, and what it allocates is bounded by [`Options::max_pixels`] and the size of the file.
@@ -24,6 +25,7 @@ mod exif;
 mod icc;
 mod scale;
 mod sink;
+mod straight;
 
 mod anim;
 #[cfg(feature = "gif")]
@@ -43,8 +45,9 @@ mod test_util;
 pub use anim::{Animation, Frame};
 pub use exif::Orientation;
 #[cfg(feature = "png")]
-pub use png::encode_png;
+pub use png::{encode_png, encode_png_straight};
 pub use scale::{mipmaps, resample};
+pub use straight::decode_straight;
 
 use std::fmt;
 

@@ -342,10 +342,10 @@ impl<'p> Finder<'p> {
         }
     }
 
-    /// Whether this is the type `View`, that of a function that gives one, or an optional one.
+    /// Whether this is the type of a view, flat or in space, that of a function that gives one, or an optional one.
     fn is_view(&self, ty: TyId) -> bool {
         match self.program.types.get(ty) {
-            Ty::View => true,
+            Ty::View | Ty::ScenePart => true,
             Ty::Optional(inner) => self.is_view(*inner),
             Ty::Func { ret, .. } => self.is_view(*ret),
             _ => false,

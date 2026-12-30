@@ -384,7 +384,15 @@ impl Runtime {
             NodeKind::Span if place.is_all_of_a_window() => NodeKind::Text,
             kind => kind,
         };
-        let id = self.scene_of(window).create(kind, style);
+        let is_live = self.is_live;
+        let scene = self.scene_of(window);
+        if kind == NodeKind::SceneView || kind.is_thing() {
+            scene.use_space(match is_live {
+                true => || Box::new(mosaic_space::Space::beside()),
+                false => || Box::new(mosaic_space::Space::new()),
+            });
+        }
+        let id = scene.create(kind, style);
         let level = self.level_of(plan, scope, place)?;
         if let Some(level) = &level {
             self.use_theme(window, id, level);

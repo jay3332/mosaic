@@ -20,6 +20,8 @@ pub(crate) struct TestTime {
 /// Something that waits for a time.
 pub(super) struct Timer {
     pub due: f64,
+    /// When the wait began, by the same clock.
+    pub since: f64,
     /// Those that are due at the same time go on in this order.
     pub number: u64,
     /// The `TestClock` that has to come to this time, or the clock of the platform.
@@ -98,6 +100,11 @@ impl Timers {
             .collect()
     }
 
+    /// Those of the clock of the platform, in order.
+    pub(super) fn of_platform(&self) -> impl Iterator<Item = &Timer> {
+        self.list.values().filter(|timer| timer.clock.is_none())
+    }
+
     pub(super) fn clear(&mut self) {
         self.list.clear();
         self.due.clear();
@@ -168,6 +175,7 @@ mod tests {
         for (number, due) in [(1, 5.0), (2, -1.0), (3, 5.0), (4, 0.0), (5, f64::INFINITY)] {
             timers.insert(Timer {
                 due,
+                since: due,
                 number,
                 clock: None,
                 wakes: Wakes::Task(Task::new(None), Value::Void),

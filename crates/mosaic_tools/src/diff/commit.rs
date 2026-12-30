@@ -16,7 +16,7 @@ use mosaic_base::source::is_code;
 
 use crate::answer::Failure;
 use crate::files::{describe, shown};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, one_path};
 
 /// Larger files that aren't code are left out: 64 MB.
 const LARGEST: u64 = 64 << 20;
@@ -62,7 +62,7 @@ impl Folder {
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
             // One that is there already belongs to somebody else.
             match builder.create(&place) {
-                Ok(()) => return Ok(Self(fs::canonicalize(&place).unwrap_or(place))),
+                Ok(()) => return Ok(Self(one_path(&place))),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(unwritable(&place, &error)),
             }
@@ -95,7 +95,7 @@ impl Before {
             why => Failure::usage(format!("{} isn't in a Git repository", now.name()))
                 .hint(why.to_owned()),
         })?;
-        let top = fs::canonicalize(&top).unwrap_or_else(|_| PathBuf::from(&top));
+        let top = one_path(Path::new(&top));
         let commit = format!("{name}^{{commit}}");
         let id = git(&top)
             .args([
@@ -184,9 +184,10 @@ impl Before {
         let folders = packages.iter().map(|package| package.folder.as_path());
         let files = self.workspace.sources().iter();
         let files = files.filter_map(|(file, _)| self.workspace.place(file));
+        let allowed: Vec<PathBuf> = allowed.into_iter().map(one_path).collect();
         folders.chain(files).all(|place| {
-            let real = fs::canonicalize(place).unwrap_or_else(|_| place.to_owned());
-            allowed.iter().any(|folder| real.starts_with(folder))
+            let place = one_path(place);
+            allowed.iter().any(|folder| place.starts_with(folder))
         })
     }
 

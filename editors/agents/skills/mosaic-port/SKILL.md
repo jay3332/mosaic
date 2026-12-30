@@ -59,6 +59,7 @@ Go through the original once more at the end, file by file: each behavior is in 
 | render props | `property row: (T) -> View` |
 | `<path d="…">` | `Path.parse("…")` in a `draw`; an `IconData` for an icon |
 | `putImageData` | `image.pixels(bytes, width: …)`, in an `Image` or a `draw` |
+| `getImageData`, `createImageBitmap` of a file | `await image.decode(bytes)`, and `await pixels.png()` for `toBlob` |
 | portals, z-index | `Layer`, `Dialog`, `Popover` |
 | react-router | `route` in `app`, `Router()`, `router.push` |
 

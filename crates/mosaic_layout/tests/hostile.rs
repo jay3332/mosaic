@@ -2,7 +2,7 @@
 
 use mosaic_abi::{Align, Axis, Extent, NodeKind, Sticky};
 use mosaic_layout::{
-    Edges, Layout, LayoutStyle, Point, Size, Tracks, UNLIMITED, content_size, sticky_shift,
+    Edges, Layout, LayoutStyle, Limit, Point, Size, Tracks, UNLIMITED, content_size, sticky_shift,
 };
 
 mod common;
@@ -57,6 +57,15 @@ fn deep(kinds: &'static [NodeKind], look: fn(usize) -> LayoutStyle) {
             assert_eq!(arena.rect(id), fresh.rect(id), "{id}");
         }
     });
+}
+
+/// A limit of any kind with this number.
+fn random_limit(rng: &mut Rng, v: f32) -> Limit {
+    match rng.below(4) {
+        0 => Limit::HUG,
+        1 => Limit::part(v),
+        _ => Limit::px(v),
+    }
 }
 
 #[test]
@@ -220,10 +229,10 @@ fn numbers_that_make_no_sense() {
                 match rng.below(14) {
                     0 => style.width = extent,
                     1 => style.height = extent,
-                    2 => style.min_width = v,
-                    3 => style.max_width = v,
-                    4 => style.min_height = v,
-                    5 => style.max_height = v,
+                    2 => style.min_width = random_limit(&mut rng, v),
+                    3 => style.max_width = random_limit(&mut rng, v),
+                    4 => style.min_height = random_limit(&mut rng, v),
+                    5 => style.max_height = random_limit(&mut rng, v),
                     6 => style.fill = v,
                     7 => style.aspect = v,
                     8 => style.pad = Edges::all(v),
@@ -366,7 +375,7 @@ fn trees_without_anything() {
     use NodeKind::*;
     for kind in [
         Row, Column, Box, Grid, Flow, Scroll, Text, TextInput, Image, Icon, Canvas, Platform,
-        Custom,
+        Custom, SceneView,
     ] {
         let mut arena = Arena::default();
         let root = arena.add(None, kind, LayoutStyle::default());
@@ -393,7 +402,7 @@ fn a_very_wide_row() {
         // Each stops at another width, which could take as many rounds as there are children.
         let style = LayoutStyle {
             width: Extent::Fill(1.0),
-            max_width: 1.0 + i as f32 / 1000.0,
+            max_width: Limit::px(1.0 + i as f32 / 1000.0),
             ..LayoutStyle::default()
         };
         arena.add(Some(0), NodeKind::Canvas, style);

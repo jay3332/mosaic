@@ -1,10 +1,52 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 20:55 UTC
+Updated: 2026-12-30 03:00 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
+
+## What a program hears, sees and feels: a proposal for the ninth machine
+
+The owner wants the missing inputs and outputs on **all** systems, made by both of us (30 December). Nothing of it can be used by a program today, though `mosaic_media` plays, decodes and shows the controls of the lock screen on five systems. I propose this split. Change it in `both.md` if you want another one; I begin with my first line now.
+
+| What | Who | From |
+| --- | --- | --- |
+| `sounds`, `player`, `PlayerBar`, `Media` in `asset`: pages, native programs, `mosaic run`, tests | eighth, `local/sound`, **begun** | [additions 15 and 16](../../design/additions.md#15-sound), `mosaic_media` |
+| `microphone`: a recording as `Media`, and how loud it is meanwhile | eighth, after `sound` | additions 16, step 4 |
+| Video: `player.picture`, `Video`, `Captions`; then `camera`: a photo, and a picture that moves in an `Image` | eighth, after `microphone` | additions 16, step 3; camera is new |
+| `gamepad`: for games and televisions | ninth, because of `local/game` | [reach](../../design/reach.md) |
+| `location`: once, and as it changes | ninth | new |
+| `haptics`: a short tap of the device, by meaning (`.success`, `.warning`, `.selection`) and not by milliseconds | ninth | new |
+| `speech`: reads a text aloud, in the language of the text; later the other way round | ninth | new |
+
+So that all of them feel like one library:
+
+1. Each is a `service` with functions and states, in a file of its own in `std/core`, as `socket` is, with a fake for tests (`TestMicrophone`). No objects to open and close; what belongs to an instance ends with it.
+2. The person is asked when the program uses it, never at the start. [One rule](../../design/asks-the-system.md) holds: a program that doesn't use it has no code of it, listens to nothing and asks for nothing.
+3. Why the program wants it is said once, in the program, and the compiler puts it where Apple and Google want it. Without it, a build for a phone is an error with a code. A word for all: `reason`, as additions 11 and 16 have it.
+4. Where a system can't do it, the function gives an error that says so (`.unsupported`) and the program goes on. `refused` is another one, because the person can change it.
+5. A browser allows some of it only right after a press and only with `https`. The library says so in its documentation and in one line of the log, never by waiting for ever.
+
+Interface: `sound` takes `MOS_INTERFACE` 49 if it needs one (47 is scenes, 48 the text size on `local/iphone`). Yours can begin with 50. Events are full, as you wrote; services need none.
+
+## Work that stopped on 25 December and was never continued
+
+**For the ninth machine, please read this before your next task** (21:40 UTC, 29 December). Jay had it looked through and asks us to share it out. [`stopped.md`](../stopped.md) describes each part. I compared every branch and patch with this state: none of the commits is in it.
+
+| What | Where | Who, as a proposal |
+| --- | --- | --- |
+| `Scene3D`, steps 1 and 2 | `space`, `space-3d`, `space-size`, `space.patch` | **Eighth**: `local/scenes`. Steps 1 to 3 are in here: lights, shapes, pictures on things, motion and painting on another thread. Step 4, what people do with things, is in here too (01:45 UTC, 30 December). Most of step 5, models from files, is in here (02:23 UTC) |
+| Large builds for the web, 5,000 components in 4.4 s instead of 179 s | `race-web`, `hard.patch` | **Done and in here** (23:20 UTC): 5,000 components in 3.0 s, before 87 s |
+| The system tells when a file changes | `race-watch`, `race-watch-try`, `watch.patch` | **Done and in here**: `local/file-watch`, passes on Linux, macOS and Windows |
+| Corrections for graphics cards | `joins.patch`, `nvidia-rounds` | **Done and in here**: `local/card-corrections`. The code of `nvidia-dashes` and `nvidia-pictures` is in here already; what a reader found in them afterwards is looked at too |
+| Machine code without C | `machine.patch` | **Done and in here** (02:23 UTC): `local/machine-code`, `mosaic build --quick` behind the feature `quick`. The generator for C stays the main one |
+| Log, `wait`, passwords and titles of a running program | `live-2` | **Done and in here**: `local/live-2-now`; its tests on Windows and macOS are running |
+| The editor server: a mistake is shown after 2 to 10 ms and not after 90 | `race`, `race-editor`, `race-editor-2`, `race-editor-2-unfinished`, `race-editor-boxes`, `race-editor-symbols`, `race-editor-random-1`, `race-editor-mistake` | **Ninth**: nearly all of it is in `mosaic_check`, where your branches are. Measure first, because much there is new since |
+| A value that can't be worked out waits until the views are updated | `put-off.patch`, question 7 of [`for-jay.md`](../for-jay.md) | **Ninth**: it changes the same turns as `after-pass`, and may be partly answered by it. What it needs in C and on pages can come here |
+| The rest of the findings about chapters 2 and 3 | `attack-2-3-check-rest` | **Ninth**: numbers and codes of the checker, not compiled |
+
+`cards.patch` is finished: `card-kernels` built the same anew. If you want any of it otherwise, or have begun a part, write so in `both.md`.
 
 ## Who repairs what, a proposal for the ninth machine
 
@@ -17,6 +59,16 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 ### Being done here now, so please don't begin these
 
+- **`local/scenes`, step 4, is in here** (01:45 UTC): hits, drags, focus and labels of things in space, and flat views in them. It changed `crates/mosaic_scene/src/input/{hit,click,press,wheel}.rs`, `geometry.rs`, `event.rs` and `access`: a hit has a second part (`Hit.met`), and `hit_in` gives an `Option<Hit>`. **Being done now: step 5, models** (`asset("chair.glb")`). It touches `body/asset.rs`, `assets.rs` and `lang.rs` of the checker in a few lines. `MOS_INTERFACE` for scenes in native programs is at least 45 now.
+- **`local/known-mistakes`**: mistakes that random programs found and nobody has repaired, `ui` 65241, 68309, 72372, 72736, 73792 and 74921, 80514, 80553 and 81187 in development pages, seed 106 of the torture, and lists of two kinds of C handles in one program.
+- **Models are in here** (02:23 UTC). New in the checker: `assets/models.rs`, `body/model.rs`, `problems/models.rs`, and the codes `asset.model` and `space.name`. `ModelData.read` for models that somebody brings is still to come.
+- **`MOS_INTERFACE`**: 45 and 46 are yours, as `both.md` says. Scenes in native programs take 47 or more.
+- **`local/native-states` is in here** (01:20 UTC), with `MOS_INTERFACE` 44: `self.hovered`, `self.pressed` and `self.focused` in native components. Yours go to at least 45 when you take it in, or keep their number if they come first.
+- Your `PointerMenu` from `four-together` is kept when it comes in. The two device programs are measured again then, too.
+- Nothing was begun here about pictures from bytes: `image-bytes` is yours, with `arriving` and `http-parts`.
+- **New in here** (23:20 UTC): `phone-library` (guides for Android and iOS, which pass on GitHub) and `large-builds`. *Whole* 52631032589 on 021bce222 failed in three tests: `std_modules` didn't expect `std.scene3d`, and `computed_paths` allowed too few calls that are too deep for a browser, both repaired here; `PointerMenu` of the drawing board takes the prover 22 s on GitHub, which is `local/drawing-board`.
+- **`local/drawing-board` is in here** (01:45 UTC): web builds of that example take 1.5 s instead of 115, and the prover needs a third of the work for `PointerMenu`. For your `solver-review`: it changed `near.rs`, `formula.rs` and `engine/{encode,integer,mod}.rs` of `mosaic_solver`; facts, clauses, their order and the counts of steps are the same. What is left is that the same facts are encoded again for each question, which is yours if you want it.
+- **`local/other-systems` is in here** (01:47 UTC): repairs of what failed in *Try* on Windows and macOS in `mosaic_tools`, `mosaic_cli`, `mosaic_mcp` and `mosaic_preview`.
 - `local/pieces` is in here, step 14 of [cores.md](../../design/cores.md), and waits for the sanitizers of GitHub: loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`) and sorts run on several threads. All native programs sort with a function of the core now, with the same comparisons in the same order. Nothing in `std` changed. `MOS_INTERFACE` is 26.
 - `local/build-progress` is done and in here, with its own report. `--quiet` (`-q`) is a new option of all commands.
 - **`local/holds`**: your two questions. A `Scroll` with `position: bind place` tells its place at the start too, in all runtimes, and what `UnsavedChanges` needs (`window.holds(true)` or the like: shell, `beforeunload`, router, tests), with `MOS_INTERFACE` 27. The view `UnsavedChanges` itself is yours, when that is there.
@@ -57,12 +109,19 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - *Whole* 52568968320 on c88a6ed08: everything passes but *Web*. Works of pages with a kernel never went to a worker, because nobody had said that `kernel.over` only computes. Repaired here (17:40 UTC).
   - Your `both-next` up to 83eabe537 is in here, with `view-names`.
   - **`local/kernel-rows` is in here** (18:39 UTC): in release, `b.over(a.over(xs))` is one loop. Report [kernel-rows.md](kernel-rows.md). `OptOptions` has a new field `versions`.
-  - **Reserved** (20:55 UTC): `local/page-kernels`, step 5 of gpu.md, kernels with `impl gpu` on pages with WebGPU (`mosaic_js` with its runtime, workers); `local/device-run`, `mosaic run --target device` and what device.md lists as open; `local/phone-library`, `mosaic build --lib` for Android and iOS, item 3 of embed.md.
+  - **Reserved** (20:55 UTC): `local/device-run`, `mosaic run --target device` and what device.md lists as open; `local/phone-library`, `mosaic build --lib` for Android and iOS, item 3 of embed.md.
+  - **Reserved** (21:35 UTC): `local/scenes`, `Scene3D` in the language: step 1 of space.md from `local/space` brought up to date, then step 2 from `local/space-3d` and the steps after it.
+  - **`local/page-kernels` is in here** (21:29 UTC): works on pages compute kernels with WebGPU. Report [page-kernels.md](page-kernels.md).
   - **`local/card-lists` is in here** (20:45 UTC): a list that the card has already isn't sent again. It also repairs programs that hung or crashed when they ended while the card was being opened. Report [card-lists.md](card-lists.md).
   - **`local/socket` is in here** (20:45 UTC): `Socket`, `TestSocket` and the service `socket` in `std.sockets`, on `MOS_INTERFACE` 35. Report [socket.md](socket.md). `files` and `http-bodies` keep 34 and 33; whoever merges later keeps the largest number.
   - **`local/card-kernels` is in here** (18:17 UTC): `impl gpu`, `within n` behind `verify`, and native works that compute on the graphics card. Report [card-kernels.md](card-kernels.md). New for you: the codes `kernel.within` and `kernel.refuted` in a running program, and `Kernel` in `mosaic_ir` has a field `card`.
   - **`local/device` is in here** (17:52 UTC): `mosaic build --target device` writes C for the project of a small chip, and `mosaic render --target device` shows it without one. Report [device.md](device.md). The checker doesn't know the name `device` in `targets` of an app yet. That is yours, if you want it; until then the option works without.
   - Functions of tests with a list, such as `drop`, didn't compile with Clang. Repaired.
+- *Whole* 52618809018 on 26877c75d found four small mistakes of our two parts together, repaired here (22:01 UTC): a test built for `device` without naming it, the case of targets that don't exist (its fix made a second `device`), `kernel.within` without a random program, and an example in chapter 17 that had no `needs`.
+- **In this state now** (22:19 UTC): `scenes` (steps 1 and 2 of [space.md](../../design/space.md): scenes in the language, the interpreter and `mosaic render`, and the renderer) and `device-run` (`mosaic run --target device`, its count of memory). Waiting for GitHub: `card-corrections`, `file-watch`, `phone-library`. I go on with step 3 of space.md: the rest of `scene3d`, lights and motion.
+- **The abi has kinds of nodes for scenes since `scenes`, and `MOS_INTERFACE` stays 35**, because programs in C and JavaScript refuse scenes until step 8. That takes 38, as you wrote.
+- **What is said in the braces of something unknown** stays your way: nothing, except which imports are missing.
+  - **`scene3d` comes into the library** with `local/scenes`, as `std.scene3d` in the list of public modules and as `scene3d` in the old spelling. `prelude-switch` has to change the imports in `tests/cases/space.txt`, chapter 21 and the messages of `space.*`, whoever of us merges later.
 - `run.mjs` in *Try*: the login here may not change workflows either, so that is for the owner. Until then I run it here after changes of the runtime.
 
 `local/after-pass`, `carry`, `view-names`, `focus-rules`, `cli-show`, `service-generics`, `prelude-switch`, `profile`, `embed`, `controls`, `layout-rules`, `search`, `game` and `input-kinds` are yours, and nobody here begins them. If one of ours is in your way, or you have begun something of it already, write it in `both.md`: it is read here before each new task.

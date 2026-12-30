@@ -14,10 +14,10 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use mosaic_base::Idx;
-use mosaic_ir::visit::{Visitor, VisitorMut, read, write};
+use mosaic_ir::visit::{Visitor, VisitorMut, each_expr, read, write};
 use mosaic_ir::{
-    Arm, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Expr, ExprKind, Local, Pattern,
-    PatternVar, Program, Prop, Ty, TyId,
+    Arm, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Conversion, Expr, ExprKind,
+    Local, Pattern, PatternVar, Program, Prop, Ty, TyId,
 };
 
 use super::calls::Calls;
@@ -31,7 +31,7 @@ pub(crate) fn follow_defaults<'p>(program: &'p Program, open: &[CompId]) -> Cow<
     if !program
         .comps
         .iter()
-        .any(|comp| comp.props.iter().any(may_follow))
+        .any(|comp| comp.props.iter().any(is_code))
     {
         return out;
     }
@@ -41,9 +41,18 @@ pub(crate) fn follow_defaults<'p>(program: &'p Program, open: &[CompId]) -> Cow<
         let id = CompId::new(at);
         if matches!(comp.kind, CompKind::View) {
             for prop in &mut comp.props {
-                if may_follow(prop) && !left_out.contains(&(id, prop.cell)) {
-                    prop.default = None;
+                if !is_code(prop) || left_out.contains(&(id, prop.cell)) {
+                    continue;
                 }
+                let Some(code) = prop.default.take() else {
+                    continue;
+                };
+                // Views that nobody shows need no styles.
+                each_expr(&code.expr, &mut |e| {
+                    if let ExprKind::ViewBlock(block) = e.kind {
+                        comp.blocks[block].views.clear();
+                    }
+                });
             }
         }
     }
@@ -66,6 +75,16 @@ pub(crate) fn follow_defaults<'p>(program: &'p Program, open: &[CompId]) -> Cow<
 fn may_follow(prop: &Prop) -> bool {
     let default = prop.default.as_ref();
     default.is_some_and(|code| reads_cells(code) && !has_views(code))
+}
+
+/// Whether a default is more than a value that is always the same, or something to show, which has a style.
+fn is_code(prop: &Prop) -> bool {
+    let default = prop.default.as_ref();
+    may_follow(prop) || default.is_some_and(|code| has_views(code) || is_text_view(code))
+}
+
+fn is_text_view(code: &Code) -> bool {
+    matches!(code.expr.kind, ExprKind::Convert(Conversion::TextView, _))
 }
 
 /// Which properties of which components have such a default, and are left out somewhere.
@@ -139,7 +158,7 @@ fn split(program: &mut Program, comp: CompId, at: usize) -> (CellId, CellId, TyI
     (old, new, given_ty)
 }
 
-/// The properties with such a default that some use doesn't give a value.
+/// The properties whose default is code that some use doesn't give a value.
 struct LeftOut<'p> {
     program: &'p Program,
     found: HashSet<(CompId, CellId)>,
@@ -164,7 +183,7 @@ impl<'p> LeftOut<'p> {
 
     fn used(&mut self, comp: CompId, given: &[CellId]) {
         let props = self.program.comps[comp].props.iter();
-        let props = props.filter(|prop| may_follow(prop) && !given.contains(&prop.cell));
+        let props = props.filter(|prop| is_code(prop) && !given.contains(&prop.cell));
         self.found.extend(props.map(|prop| (comp, prop.cell)));
     }
 }

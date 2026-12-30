@@ -1,4 +1,5 @@
 use std::slice::from_ref;
+use std::time::Duration;
 
 use mosaic_scene::Str;
 
@@ -44,6 +45,18 @@ fn case(n: u32, payload: Vec<Value>) -> Value {
     Value::Enum(n, payload.into())
 }
 
+/// A file as programs see it, from the time 0.
+fn file(path: &str, size: i64) -> Value {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    Value::structure([
+        path.into(),
+        name.into(),
+        Value::Int(size),
+        Value::structure([Value::Float(0.0)]),
+        false.into(),
+    ])
+}
+
 #[test]
 fn files() {
     let mut world = library(|_| {});
@@ -66,9 +79,34 @@ fn files() {
         Ok(Value::ok(Value::bytes(vec![b'h', 0xc3, 0xa9])))
     );
     assert_eq!(
-        call("files.list", &["notes".into()]),
-        Ok(Value::ok(strs(&["a.txt"])))
+        call("files.entries", &["notes/".into()]),
+        Ok(Value::ok(vec![file("notes/a.txt", 3)].into()))
     );
+    assert_eq!(
+        call("files.entry", from_ref(&path)),
+        Ok(Value::ok(file("notes/a.txt", 3)))
+    );
+    let part = [path.clone(), Value::Int(1), Value::Int(9), false.into()];
+    assert_eq!(
+        call("files.read_part", &part),
+        Ok(Value::ok(Value::bytes(vec![0xc3, 0xa9])))
+    );
+    assert_eq!(
+        call("files.append", &["b".into(), Value::bytes(vec![7])]),
+        Ok(Value::ok(Value::Void))
+    );
+    for (how, from, to, result) in [
+        (0, "x/y", "", Value::ok(Value::Void)),
+        (1, "b", "x/y/c", Value::ok(Value::Void)),
+        (2, "x/y/c", "b", Value::ok(Value::Void)),
+        (2, "b", "x/y/c", Value::error(case(3, vec![]))),
+    ] {
+        let args = [Value::Int(how), from.into(), to.into()];
+        assert_eq!(call("files.alter", &args), Ok(result));
+    }
+    let differs = ["b".into(), true.into(), Value::Int(3), Value::Float(0.0)];
+    assert_eq!(call("files.differs", &differs), Ok(Value::Void));
+    assert_eq!(call("files.pick", &["".into(), true.into()]), Ok(strs(&[])));
     assert_eq!(
         call(
             "files.write_bytes",
@@ -106,31 +144,37 @@ fn files() {
 
 #[test]
 fn chosen_files() {
-    let file = |name: &str| (Str::new(name), Str::new("image/png"), vec![1, 2]);
+    let given = |name: &str| (Str::new(name), Str::new("image/png"), vec![1, 2]);
     let mut world = library(|memory| {
-        memory.choose_files(vec![file("a.png"), file("b.png")]);
-        memory.choose_files(vec![file("a.png"), file("b.png")]);
+        memory.choose_files(vec![given("a.png"), given("b.png")]);
+        memory.choose_files(vec![given("a.png"), given("b.png")]);
+        memory.choose_place("some/folder");
         memory.decide(true);
     });
-    let item = |name: &str| case(1, vec![name.into(), Value::bytes(vec![1, 2])]);
     let mut args = [strs(&[]), Value::Bool(true)];
     assert_eq!(
         wait_for(&mut world, "files.choose", &mut args),
-        Ok(vec![item("a.png"), item("b.png")].into())
+        Ok(vec![file("chosen/1/a.png", 2), file("chosen/2/b.png", 2)].into())
     );
     let mut args = [strs(&[]), Value::Bool(false)];
     assert_eq!(
         wait_for(&mut world, "files.choose", &mut args),
-        Ok(vec![item("a.png")].into())
+        Ok(vec![file("chosen/3/a.png", 2)].into())
     );
+    let place = wait_for(&mut world, "files.pick", &mut ["a".into(), false.into()]);
+    let place = place.unwrap().as_list().iter().next().unwrap();
+    assert_eq!(place.as_struct()[0], Value::str("some/folder"));
+    assert_eq!(place.as_struct()[1], Value::str("folder"));
     memory(&mut world)
         .change_file("a.txt", Some(b"by others".to_vec()))
         .unwrap();
     memory(&mut world).change_stored("key", Some("by others"));
-    for (function, name) in [("files.changed", "a.txt"), ("storage.changed", "key")] {
-        let changed = wait_for(&mut world, function, &mut [name.into()]);
-        assert_eq!(changed, Ok(Value::Void));
-    }
+    let unknown = Value::Float(f64::NEG_INFINITY);
+    let mut args = ["a.txt".into(), false.into(), Value::Int(0), unknown];
+    let changed = wait_for(&mut world, "files.differs", &mut args);
+    assert_eq!(changed, Ok(Value::Void));
+    let changed = wait_for(&mut world, "storage.changed", &mut ["key".into()]);
+    assert_eq!(changed, Ok(Value::Void));
     let mut message = ["Done".into(), "".into()];
     assert_eq!(
         wait_for(&mut world, "notifications.show", &mut message),
@@ -140,6 +184,16 @@ fn chosen_files() {
         wait_for(&mut world, "notifications.show", &mut message),
         Ok(false.into())
     );
+    memory(&mut world).decide(true);
+    let at = Value::structure([Value::Float(5000.0)]);
+    let mut message = ["Tea".into(), "".into(), at, "tea".into()];
+    for who in [1, 2] {
+        assert_eq!(
+            wait_for(&mut world, "notifications.schedule", &mut message),
+            Ok(case(who, vec![]))
+        );
+    }
+    at_once(&mut world, "notifications.withdraw", &["tea".into()]);
 }
 
 fn request(method: u32, url: &str, redirects: bool) -> [Value; 1] {
@@ -150,30 +204,31 @@ fn request(method: u32, url: &str, redirects: bool) -> [Value; 1] {
         url.into(),
         case(method, vec![]),
         headers.into(),
-        "body".into(),
+        Value::bytes(vec![0, 255]),
         timeout.into(),
         redirects.into(),
+        Value::Int(1000),
     ])]
 }
 
 #[test]
 fn http() {
     let url = "https://a.example/";
-    let answer = |status, body: &str| {
+    let answer = |status, body: &[u8]| {
         let headers = [("X-A", "1"), ("x-a", "2"), ("B", "3")]
             .map(|(name, value)| (Str::new(name), Str::new(value)));
         Ok(HttpResponse {
             status,
             headers: headers.to_vec(),
-            body: Str::new(body),
+            body: body.to_vec(),
             url: Str::default(),
+            took: Duration::from_millis(5),
         })
     };
     let mut world = library(|memory| {
         let answers = [
-            answer(204, "ok"),
-            answer(300, "moved"),
-            answer(404, "no"),
+            answer(204, &[0, 255]),
+            answer(404, b"no"),
             Err(HttpFailure::Offline),
             Err(HttpFailure::Timeout),
             Err(HttpFailure::Other("why".to_owned())),
@@ -182,84 +237,41 @@ fn http() {
             .into_iter()
             .for_each(|answer| memory.answer_http("PATCH", url, answer));
     });
-    let mut send = || wait_for(&mut world, "http.send", &mut request(3, url, true));
+    let mut send = || wait_for(&mut world, "http.exchange", &mut request(3, url, true));
     let mut headers = Map::default();
     headers.insert("x-a".into(), "1, 2".into());
     headers.insert("b".into(), "3".into());
-    assert_eq!(
-        send(),
-        Ok(Value::ok(Value::structure([
-            Value::Int(204),
-            headers.into(),
-            "ok".into(),
-            url.into()
-        ])))
-    );
-    assert_eq!(
-        send(),
-        Ok(Value::error(case(2, vec![Value::Int(300), "moved".into()])))
-    );
-    assert_eq!(
-        send(),
-        Ok(Value::error(case(2, vec![Value::Int(404), "no".into()])))
-    );
+    // The library decides what a status means.
+    for (status, body) in [(204, vec![0, 255]), (404, b"no".to_vec())] {
+        assert_eq!(
+            send(),
+            Ok(Value::ok(Value::structure([
+                Value::Int(status),
+                headers.clone().into(),
+                Value::bytes(body),
+                url.into(),
+                5.0.into(),
+            ])))
+        );
+    }
     assert_eq!(send(), Ok(Value::error(case(0, vec![]))));
     assert_eq!(send(), Ok(Value::error(case(1, vec![]))));
     assert_eq!(send(), Ok(Value::error(case(3, vec!["why".into()]))));
-    let other = wait_for(&mut world, "http.send", &mut request(0, url, true));
+    let other = wait_for(&mut world, "http.exchange", &mut request(0, url, false));
     assert_eq!(stop(other), Code::TestOutside, "GET has no answer");
-    // The program gave the text no type.
-    let Request::Http { headers, .. } = &memory(&mut world).requests[0] else {
-        panic!("another request")
+    let sent = |method, redirects| Request::Http {
+        method,
+        url: Str::new(url),
+        headers: vec![(Str::new("accept"), Str::new("text/plain"))],
+        body: vec![0, 255],
+        timeout: 30_000.0,
+        redirects,
+        most: 1000,
+        line: 0,
     };
-    let sent = [
-        ("accept", "text/plain"),
-        ("content-type", "text/plain;charset=UTF-8"),
-    ];
-    assert_eq!(headers[..], sent.map(|(n, v)| (Str::new(n), Str::new(v))));
-}
-
-#[test]
-fn redirects() {
-    let url = "https://a.example/";
-    let answer = |status, name| {
-        Ok(HttpResponse {
-            status,
-            headers: vec![(Str::new(name), Str::new("/b"))],
-            body: Str::new("moved"),
-            url: Str::new("https://a.example/a"),
-        })
-    };
-    let mut world = library(|memory| {
-        for status in [302, 304, 404] {
-            memory.answer_http("OPTIONS", url, answer(status, "Location"));
-        }
-        memory.answer_http("OPTIONS", url, answer(301, "a"));
-        memory.answer_http("OPTIONS", url, answer(301, "location"));
-    });
-    let mut headers = Map::default();
-    headers.insert("location".into(), "/b".into());
-    let found = Value::structure([
-        Value::Int(302),
-        headers.into(),
-        "moved".into(),
-        "https://a.example/a".into(),
-    ]);
-    let refused = |status| Value::error(case(2, vec![Value::Int(status), "moved".into()]));
-    let mut send = |redirects| {
-        let mut request = request(6, url, redirects);
-        wait_for(&mut world, "http.send", &mut request)
-    };
-    assert_eq!(send(false), Ok(Value::ok(found)));
-    assert_eq!(send(false), Ok(refused(304)));
-    assert_eq!(send(false), Ok(refused(404)));
-    assert_eq!(send(false), Ok(refused(301)), "it doesn't say where");
-    // The platform has followed all that it could follow.
-    assert_eq!(send(true), Ok(refused(301)));
-    let Request::Http { redirects, .. } = &memory(&mut world).requests[0] else {
-        panic!("another request")
-    };
-    assert!(!redirects);
+    let requests = &memory(&mut world).requests;
+    assert_eq!(requests.first(), Some(&sent("PATCH", true)));
+    assert_eq!(requests.last(), Some(&sent("GET", false)));
 }
 
 /// Calls a function that gives its result at once.

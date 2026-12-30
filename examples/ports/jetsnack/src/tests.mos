@@ -87,7 +87,7 @@ test "the title of a snack goes up and stays below the top" {
   expect title_top(2000px) == 56px
   // Where one can pull a page down further than its start, it follows
   expect title_top(-20px) == 371px
-  expect header_height == 479px
+  expect header_height() == 479px
 }
 
 test "the picture of a snack shrinks on its way to the corner" {

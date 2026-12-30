@@ -11,6 +11,7 @@ use super::unnamed::{Matched, Unnamed, names_of};
 use crate::checker::Checker;
 
 /// What a call gives to some of its parameters.
+#[derive(Clone)]
 pub(crate) struct Order<'a> {
     /// The place of the call.
     pub span: Span,

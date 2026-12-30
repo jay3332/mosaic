@@ -74,6 +74,13 @@ pub(super) struct Work {
     printed: Vec<String>,
 }
 
+impl Work {
+    /// Who waits for it.
+    pub(super) fn task(&self) -> &Rc<Task> {
+        &self.task
+    }
+}
+
 impl Runtime {
     /// Notes a work that a task waits for. Nothing of it runs yet.
     pub(crate) fn begin_work(
@@ -91,8 +98,10 @@ impl Runtime {
         self.numbers += 1;
         let is_timed = takes > 0.0;
         if is_timed {
+            let since = self.time_of(clock.as_ref());
             self.timers.insert(Timer {
-                due: self.time_of(clock.as_ref()) + takes,
+                due: since + takes,
+                since,
                 number,
                 clock,
                 wakes: Wakes::Work,

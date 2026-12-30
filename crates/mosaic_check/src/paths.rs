@@ -60,7 +60,7 @@ pub(crate) struct Opener<'a> {
     state: Mutex<State>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct State {
     /// What each path gives. `None` if it is wrong.
     known: Map<Key, Option<Expr>>,
@@ -85,6 +85,19 @@ struct Wish {
     place: Span,
 }
 
+impl Clone for Opener<'_> {
+    fn clone(&self) -> Self {
+        Self {
+            project: self.project,
+            funcs: self.funcs.clone(),
+            calls: self.calls.clone(),
+            has_addresses: self.has_addresses,
+            read: self.read.clone(),
+            state: Mutex::new(self.state().clone()),
+        }
+    }
+}
+
 impl<'a> Opener<'a> {
     pub fn new(project: &'a Project) -> Self {
         Self {
@@ -95,6 +108,11 @@ impl<'a> Opener<'a> {
             read: Map::default(),
             state: Mutex::default(),
         }
+    }
+
+    /// Goes on with a project that has the same library.
+    pub fn turn_to(&mut self, project: &'a Project) {
+        self.project = project;
     }
 
     /// Adds a call.
@@ -229,7 +247,7 @@ pub(crate) fn called(wanted: Wanted) -> String {
         return "markdown.files".to_owned();
     }
     let member = match wanted {
-        Wanted::Picture | Wanted::Icon | Wanted::Texts => "",
+        Wanted::Picture | Wanted::Model | Wanted::Icon | Wanted::Texts => "",
         Wanted::Text => ".text",
         Wanted::Bytes => ".bytes",
         Wanted::Names => ".names",
@@ -252,7 +270,7 @@ pub(crate) fn read(
         Wanted::Text => Ok(ExprKind::Const(Const::Str(place.read_text()?))),
         Wanted::Bytes => Ok(ExprKind::Const(Const::Bytes(place.read_bytes()?.into()))),
         // These need the checker, which says itself what is wrong in them.
-        Wanted::Value | Wanted::Texts => match place.problem() {
+        Wanted::Value | Wanted::Texts | Wanted::Model => match place.problem() {
             Some(problem) => Err(Box::new(problem)),
             None => Ok(ExprKind::Error),
         },

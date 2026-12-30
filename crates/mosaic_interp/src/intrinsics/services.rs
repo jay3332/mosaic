@@ -2,7 +2,7 @@
 
 use super::Intrinsic::{Later, Now};
 use super::{Finish, Table, Wait};
-use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse, Request};
+use crate::platform::{Alteration, Answer, FileEntry, FileFailure, HttpFailure, Request};
 use crate::runtime::FocusWish;
 use crate::{Cx, Map, Str, Trap, Value};
 
@@ -52,15 +52,19 @@ pub(super) const TABLE: &Table = &[
         "clipboard.write_text",
         Later(|cx, a| Ok(Wait::Done(cx.platform().copy_text(a[0].as_str()).into()))),
     ),
-    (
-        "files.changed",
-        Later(|_, a| wait(Request::FileChanged(path(a)), changed)),
-    ),
+    ("files.alter", Later(alter)),
+    ("files.append", Later(append)),
     ("files.choose", Later(choose)),
+    ("files.differs", Later(differs)),
     (
-        "files.list",
-        Later(|_, a| wait(Request::ListFolder(path(a)), names)),
+        "files.entries",
+        Later(|_, a| wait(Request::Entries(path(a)), entries)),
     ),
+    (
+        "files.entry",
+        Later(|_, a| wait(Request::Entry(path(a)), entry)),
+    ),
+    ("files.pick", Later(pick)),
     (
         "files.read",
         Later(|_, a| wait(Request::ReadFile(path(a)), text_of_file)),
@@ -69,6 +73,7 @@ pub(super) const TABLE: &Table = &[
         "files.read_bytes",
         Later(|_, a| wait(Request::ReadFile(path(a)), bytes_of_file)),
     ),
+    ("files.read_part", Later(read_part)),
     (
         "files.remove",
         Later(|_, a| wait(Request::RemoveFile(path(a)), nothing)),
@@ -79,22 +84,77 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "files.write",
-        Later(|_, a| write(a, a[1].as_str().as_bytes().to_vec())),
+        Later(|cx, a| write(cx, a, a[1].as_str().as_bytes().to_vec())),
     ),
-    ("files.write_bytes", Later(|_, a| write(a, bytes(&a[1])))),
+    (
+        "files.write_bytes",
+        Later(|cx, a| write(cx, a, bytes(&a[1]))),
+    ),
     ("focus.back", act!(|cx, _a| cx.focus(FocusWish::Back))),
     ("focus.clear", act!(|cx, _a| cx.focus(FocusWish::Clear))),
     (
         "focus.to",
         act!(|cx, a| cx.focus(FocusWish::To(a[0].as_str().clone()))),
     ),
-    ("http.send", Later(send)),
+    ("http.exchange", Later(|_, a| send(&a[0], 0))),
+    (
+        "http.hang_up",
+        Now(|cx, a| {
+            let line = a[0].as_int() as i32;
+            let open = &mut cx.runtime.http_lines.open;
+            if let Some(at) = open.iter().position(|other| *other == line) {
+                open.swap_remove(at);
+                cx.platform().close_http(line);
+            }
+            Ok(Value::Void)
+        }),
+    ),
+    (
+        "http.hear",
+        Later(|_, a| {
+            let line = a[0].as_int() as i32;
+            let timeout = a[1].as_float();
+            wait(Request::HttpPart { line, timeout }, http_part)
+        }),
+    ),
+    (
+        "http.is_there",
+        Now(|cx, a| {
+            let line = a[0].as_int() as i32;
+            Ok(cx.runtime.http_lines.open.contains(&line).into())
+        }),
+    ),
+    (
+        "http.new_line",
+        Now(|cx, _| {
+            let lines = &mut cx.runtime.http_lines;
+            lines.last += 1;
+            Ok(Value::Int(lines.last.into()))
+        }),
+    ),
+    (
+        "http.open",
+        Later(|cx, a| {
+            let line = a[0].as_int() as i32;
+            let open = &mut cx.runtime.http_lines.open;
+            if !open.contains(&line) {
+                open.push(line);
+            }
+            send(&a[1], line)
+        }),
+    ),
     (
         "notifications.ask",
         Later(|_, _| wait(Request::AskToNotify, agreed)),
     ),
+    ("notifications.schedule", Later(schedule)),
     ("notifications.show", Later(notify)),
+    (
+        "notifications.withdraw",
+        act!(|cx, a| cx.platform().withdraw(a[0].as_str())),
+    ),
     ("next_turn", Later(|_, _| Ok(Wait::Done(Value::Void)))),
+    ("page_is_on_apple", Now(|_, _| Ok(false.into()))),
     (
         "random.float",
         Now(|cx, _| Ok(cx.platform().random().into())),
@@ -125,6 +185,16 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, _| Ok(cx.platform().name().into())),
     ),
     (
+        "window.announce",
+        Now(|cx, a| {
+            let window = cx.window();
+            let can_be_heard = cx.platform().name() != "terminal";
+            cx.runtime
+                .say(window, a[0].as_str().clone(), a[1].as_bool());
+            Ok(can_be_heard.into())
+        }),
+    ),
+    (
         "window.close",
         act!(|cx, _a| {
             let window = cx.window();
@@ -132,18 +202,36 @@ pub(super) const TABLE: &Table = &[
         }),
     ),
     ("window.closing", Later(|_, _| Ok(Wait::Closing))),
+    (
+        "window.keep_awake",
+        Later(|cx, _| {
+            let window = cx.window();
+            wait(Request::KeepAwake { window }, |_, answer| match answer {
+                Answer::NotAwake(why) => Ok(Value::case(why as u32, [])),
+                other => wrong(&other),
+            })
+        }),
+    ),
     ("window.open_url", Now(open_url)),
+    (
+        "window.set_full_screen",
+        Later(|cx, a| {
+            let (window, on) = (cx.window(), a[0].as_bool());
+            wait(Request::FullScreen { window, on }, agreed)
+        }),
+    ),
 ];
 
 fn wait(request: Request, finish: Finish) -> Result<Wait> {
     Ok(Wait::Operation(request, finish))
 }
 
-fn write(args: &[Value], data: Vec<u8>) -> Result<Wait> {
+fn write(cx: &mut Cx<'_>, args: &[Value], data: Vec<u8>) -> Result<Wait> {
     let request = Request::WriteFile {
         path: path(args),
         data,
         overwrite: args[2].as_bool(),
+        time: super::core::system_time(cx),
     };
     wait(request, nothing)
 }
@@ -174,61 +262,35 @@ fn open_url(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
     Ok(Value::Void)
 }
 
-/// `Request` is `url`, `method`, `headers`, `body`, `timeout` and `redirects`.
-fn send(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+/// `Sent` is `url`, `method`, `headers`, `body`, `timeout`, `redirects` and `most`. With a `line`, the answer comes in parts.
+fn send(request: &Value, line: i32) -> Result<Wait> {
     const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
-    let request = args[0].as_struct();
+    let request = request.as_struct();
     let headers = request[2].as_map().iter();
-    let mut headers: Vec<(Str, Str)> = headers
-        .map(|(name, value)| (name.as_str().clone(), value.as_str().clone()))
-        .collect();
-    let body = request[3].as_str().clone();
-    let has_type = |h: &(Str, Str)| h.0.eq_ignore_ascii_case("content-type");
-    if !body.is_empty() && !headers.iter().any(has_type) {
-        let text = "text/plain;charset=UTF-8";
-        headers.push((Str::new("content-type"), Str::new(text)));
-    }
-    let redirects = request[5].as_bool();
     let request = Request::Http {
         method: METHODS[request[1].as_case() as usize],
         url: request[0].as_str().clone(),
-        headers,
-        body,
+        headers: headers
+            .map(|(name, value)| (name.as_str().clone(), value.as_str().clone()))
+            .collect(),
+        body: bytes(&request[3]),
         timeout: request[4].as_float(),
-        redirects,
+        redirects: request[5].as_bool(),
+        most: request[6].as_int() as usize,
+        line,
     };
-    // Somebody who doesn't follow redirects wants to see them.
-    let finish: Finish = if redirects {
-        |_, answer| Ok(response(answer, |_| false))
-    } else {
-        |_, answer| Ok(response(answer, leads_on))
-    };
-    wait(request, finish)
+    wait(request, received)
 }
 
-/// Whether an answer names another address, where the program should ask.
-fn leads_on(answer: &HttpResponse) -> bool {
-    let has_place = |(name, _): &(Str, Str)| name.eq_ignore_ascii_case("location");
-    matches!(answer.status, 301 | 302 | 303 | 307 | 308) && answer.headers.iter().any(has_place)
-}
-
-/// The result of `http.send`: an error for all statuses outside 200 to 299, but for answers that are `wanted` too.
-fn response(answer: Answer, wanted: fn(&HttpResponse) -> bool) -> Value {
-    let answer = match answer {
-        Answer::Http(answer) => answer,
-        other => wrong(&other),
+/// `Received` is `status`, `headers`, `body`, `url` and `took`.
+fn received(_: &mut Cx<'_>, answer: Answer) -> Result {
+    let Answer::Http(answer) = answer else {
+        wrong(&answer)
     };
-    // The cases of `HttpError`.
-    match answer {
-        Ok(answer) if (200..300).contains(&answer.status) || wanted(&answer) => {
-            let HttpResponse {
-                status,
-                headers,
-                body,
-                url,
-            } = answer;
+    Ok(match answer {
+        Ok(answer) => {
             let mut map = Map::default();
-            for (name, value) in headers {
+            for (name, value) in answer.headers {
                 // Upper and lower case mean the same in HTTP, and browsers give lower case.
                 let name = Value::str(&name.to_ascii_lowercase());
                 let value = match map.get(&name) {
@@ -239,19 +301,33 @@ fn response(answer: Answer, wanted: fn(&HttpResponse) -> bool) -> Value {
                 map.insert(name, value);
             }
             Value::ok(Value::structure([
-                Value::Int(status.into()),
+                Value::Int(answer.status.into()),
                 map.into(),
-                body.into(),
-                url.into(),
+                Value::bytes(answer.body),
+                answer.url.into(),
+                (answer.took.as_secs_f64() * 1000.0).into(),
             ]))
         }
-        Ok(HttpResponse { status, body, .. }) => {
-            Value::error(Value::case(2, [Value::Int(status.into()), body.into()]))
-        }
-        Err(HttpFailure::Offline) => Value::error(Value::case(0, [])),
-        Err(HttpFailure::Timeout) => Value::error(Value::case(1, [])),
-        Err(HttpFailure::Other(message)) => Value::error(Value::case(3, [message.into()])),
+        Err(failure) => http_error(failure),
+    })
+}
+
+/// The next bytes of an answer.
+fn http_part(_: &mut Cx<'_>, answer: Answer) -> Result {
+    match answer {
+        Answer::HttpPart(Ok(bytes)) => Ok(Value::ok(Value::bytes(bytes))),
+        Answer::HttpPart(Err(failure)) => Ok(http_error(failure)),
+        other => wrong(&other),
     }
+}
+
+/// The cases of `HttpError`.
+fn http_error(failure: HttpFailure) -> Value {
+    Value::error(match failure {
+        HttpFailure::Offline => Value::case(0, []),
+        HttpFailure::Timeout => Value::case(1, []),
+        HttpFailure::Other(message) => Value::case(3, [message.into()]),
+    })
 }
 
 /// The `Result` of something with a file. The cases of `FileError` are `not_found`, `denied`, `failed` and `already_exists`.
@@ -300,15 +376,41 @@ fn changed(_: &mut Cx<'_>, answer: Answer) -> Result {
     }
 }
 
-fn names(_: &mut Cx<'_>, answer: Answer) -> Result {
-    let Answer::Names(answer) = answer else {
+/// A `File` of the library.
+pub(crate) fn file_value(file: FileEntry) -> Value {
+    let changed = file.changed.map(|ms| Value::structure([Value::Float(ms)]));
+    Value::structure([
+        file.path.into(),
+        file.name.into(),
+        Value::Int(file.size.try_into().unwrap_or(i64::MAX)),
+        Value::option(changed),
+        file.is_folder.into(),
+    ])
+}
+
+fn file_list(files: Vec<FileEntry>) -> Value {
+    Value::list(files.into_iter().map(file_value).collect())
+}
+
+fn entry(_: &mut Cx<'_>, answer: Answer) -> Result {
+    let Answer::Entry(answer) = answer else {
         wrong(&answer)
     };
-    file(answer, |names| {
-        Ok(Value::ok(Value::list(
-            names.into_iter().map(Value::Str).collect(),
-        )))
-    })
+    file(answer, |entry| Ok(Value::ok(file_value(entry))))
+}
+
+fn entries(_: &mut Cx<'_>, answer: Answer) -> Result {
+    let Answer::Entries(answer) = answer else {
+        wrong(&answer)
+    };
+    file(answer, |entries| Ok(Value::ok(file_list(entries))))
+}
+
+fn chosen(_: &mut Cx<'_>, answer: Answer) -> Result {
+    match answer {
+        Answer::Files(files) => Ok(file_list(files)),
+        other => wrong(&other),
+    }
 }
 
 fn agreed(_: &mut Cx<'_>, answer: Answer) -> Result {
@@ -332,21 +434,84 @@ fn choose(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
         .map(|ending| ending.as_str().clone())
         .collect();
     let many = args[1].as_bool();
-    wait(Request::ChooseFiles { types, many }, |_, answer| {
-        let Answer::Files(files) = answer else {
-            wrong(&answer)
-        };
-        // The case `file(name, data)` of `DropItem`.
-        let files = files
-            .into_iter()
-            .map(|(name, _, data)| Value::case(1, [name.into(), Value::bytes(data)]));
-        Ok(Value::list(files.collect()))
-    })
+    wait(Request::ChooseFiles { types, many }, chosen)
+}
+
+/// `files.choose_folder` and `files.choose_place`
+fn pick(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = if args[1].as_bool() {
+        Request::ChooseFolder
+    } else {
+        Request::ChoosePlace(path(args))
+    };
+    wait(request, chosen)
+}
+
+fn read_part(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = Request::ReadPart {
+        path: path(args),
+        from: args[1].as_int(),
+        to: args[2].as_int(),
+        whole_lines: args[3].as_bool(),
+    };
+    wait(request, bytes_of_file)
+}
+
+fn append(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = Request::AppendFile {
+        path: path(args),
+        data: bytes(&args[1]),
+        time: super::core::system_time(cx),
+    };
+    wait(request, nothing)
+}
+
+/// `files.make_folder`, `move` and `copy`, by the number that the library has for each
+fn alter(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = Request::AlterFiles {
+        how: match args[0].as_int() {
+            0 => Alteration::MakeFolder,
+            1 => Alteration::Move,
+            2 => Alteration::Copy,
+            _ => Alteration::Replace,
+        },
+        from: args[1].as_str().clone(),
+        to: args[2].as_str().clone(),
+        time: super::core::system_time(cx),
+    };
+    wait(request, nothing)
+}
+
+/// `files.changed`
+fn differs(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = if args[1].as_bool() {
+        let (size, time) = (args[2].as_int(), args[3].as_float());
+        let time = time.is_finite().then_some(time);
+        Request::FileDiffers(path(args), size.max(0).cast_unsigned(), time)
+    } else {
+        Request::FileChanged(path(args))
+    };
+    wait(request, changed)
 }
 
 fn notify(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     let [title, text] = [0, 1].map(|i| args[i].as_str().clone());
     wait(Request::Notify { title, text }, agreed)
+}
+
+fn schedule(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let [title, text, id] = [0, 1, 3].map(|i| args[i].as_str().clone());
+    let at = args[2].as_struct()[0].as_float();
+    let request = Request::Schedule {
+        title,
+        text,
+        at,
+        id,
+    };
+    wait(request, |_, answer| match answer {
+        Answer::Scheduled(who) => Ok(Value::case(who as u32, [])),
+        other => wrong(&other),
+    })
 }
 
 fn share(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {

@@ -530,6 +530,30 @@ fn values_that_are_missing_are_those_of_mosaic() {
     assert!(own(&sheet).contains(&rule), "{}", own(&sheet));
 }
 
+/// Firefox knows no height of the content as a limit, so the height and the limit change places.
+#[test]
+fn a_height_is_the_limit_of_the_content() {
+    let program = Program::default();
+    for (prop, size, part) in [
+        (PropId::MaxHeight, PropId::MaxHeightSize, "max-height:300px"),
+        (PropId::MinHeight, PropId::MinHeightSize, "min-height:300px"),
+    ] {
+        let base = vec![
+            (PropId::Height, value(&extent(Extent::Px(300.0)))),
+            (prop, value(&float(f64::NAN))),
+            (size, value(&extent(Extent::Hug))),
+        ];
+        let rules = Vec::new();
+        let views = [(NodeKind::Column, Style { base, rules })];
+        let sheet = sheet(&program, Options::default(), &views);
+        let own = own(&sheet);
+        assert!(own.contains(part), "{part} in {own}");
+        for wrong in ["-height:fit-content", ";height:300px", "{height:300px"] {
+            assert!(!own.contains(wrong), "{wrong} in {own}");
+        }
+    }
+}
+
 /// The height of an icon that is as wide as what it is in comes from `::before`, and that has to know the size too when a condition brings it.
 #[test]
 fn an_icon_that_begins_to_fill_has_its_size() {

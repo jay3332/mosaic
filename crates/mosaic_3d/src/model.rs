@@ -1,12 +1,14 @@
 //! Models: meshes in a hierarchy, with skeletons and movements.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::Error;
+use crate::hit::Tree;
 use crate::light::Light;
 use crate::material::Material;
 use crate::math::{Bounds, Matrix, Place, Turn, Vec3, vec3};
 use crate::mesh::{Mesh, Vertex, new_id};
+use crate::scene::Id;
 use crate::view::{Camera, Lens};
 
 /// A part of a model that can move by itself.
@@ -128,12 +130,47 @@ pub struct Model {
     nodes: Vec<Node>,
     skins: Vec<Skin>,
     clips: Vec<Clip>,
+    materials: Vec<(String, Arc<Material>)>,
+}
+
+/// How an object shows a model.
+#[derive(Clone, Debug, Default)]
+pub struct Stand {
+    /// Which of its clips play.
+    pub playing: Vec<Playing>,
+    /// Others in the place of its own materials: each time the one that is replaced, and the new one.
+    pub materials: Vec<(Arc<Material>, Arc<Material>)>,
+    /// What belongs to other objects.
+    pub parts: Vec<Part>,
+}
+
+impl From<Vec<Playing>> for Stand {
+    fn from(playing: Vec<Playing>) -> Self {
+        Self {
+            playing,
+            ..Self::default()
+        }
+    }
+}
+
+/// A node that an object in the model stands for, with everything in it that no other one stands for. Rays meet that object
+/// then, it can have an opacity, and what is added to it goes where the node goes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Part {
+    /// The number of the node. If two have the same one, the first counts.
+    pub node: u32,
+    /// The object: a [`Thing::Group`](crate::Thing::Group) that is somewhere in the model. Its own place doesn't count.
+    pub object: Id,
+    /// How the node is moved, turned and scaled in addition to what the file and the clips say, around its own origin.
+    pub place: Place,
 }
 
 /// How a model is at some time.
 pub(crate) struct Stance {
     /// The matrices of all nodes, seen from the model.
     pub nodes: Vec<Matrix>,
+    /// The same, seen from the node that each is in.
+    pub own: Vec<Matrix>,
     /// How much each has of its other forms.
     pub forms: Vec<Vec<f32>>,
 }
@@ -144,6 +181,20 @@ pub(crate) struct Pose {
     pub id: u64,
     pub vertices: Vec<Vertex>,
     pub bounds: Bounds,
+    tree: OnceLock<Tree>,
+}
+
+impl Pose {
+    /// For finding triangles of the mesh that was bent, made when it is needed for the first time.
+    pub fn tree(&self, mesh: &Mesh) -> &Tree {
+        self.tree.get_or_init(|| {
+            let (triangles, _) = mesh.indices().as_chunks::<3>();
+            mesh.tree().moved(|t| {
+                let corners = triangles[t as usize];
+                Bounds::of(corners.map(|i| self.vertices[i as usize].at))
+            })
+        })
+    }
 }
 
 impl Clip {
@@ -250,7 +301,26 @@ impl Model {
             nodes,
             skins,
             clips,
+            materials: Vec::new(),
         })
+    }
+
+    /// The same, with names for some of the materials that its nodes have.
+    #[must_use]
+    pub fn with_materials(mut self, materials: Vec<(String, Arc<Material>)>) -> Self {
+        self.materials = materials;
+        self
+    }
+
+    /// Those of its materials that have a name.
+    pub fn materials(&self) -> &[(String, Arc<Material>)] {
+        &self.materials
+    }
+
+    /// The number of the first node with this name.
+    pub fn node(&self, name: &str) -> Option<u32> {
+        let found = self.nodes.iter().position(|node| node.name == name)?;
+        Some(found as u32)
     }
 
     /// Its parts. The number of one is what [`Hit::part`](crate::Hit::part) gives.
@@ -270,7 +340,7 @@ impl Model {
 
     /// Where all its nodes are, seen from the model. Something that is in its hand belongs where the hand is.
     pub fn places(&self, playing: &[Playing]) -> Vec<Matrix> {
-        self.stance(playing).nodes
+        self.stance(playing, &[]).nodes
     }
 
     /// Its cameras: the number of the node, and what it sees, seen from the model.
@@ -290,7 +360,7 @@ impl Model {
     }
 
     /// How it is while it plays these.
-    pub(crate) fn stance(&self, playing: &[Playing]) -> Stance {
+    pub(crate) fn stance(&self, playing: &[Playing], moved: &[(u32, Place)]) -> Stance {
         let mut sums = vec![Sum::default(); self.nodes.len()];
         let mut forms: Vec<Vec<f32>> = self
             .nodes
@@ -338,6 +408,7 @@ impl Model {
             }
         }
         let mut nodes: Vec<Matrix> = Vec::with_capacity(self.nodes.len());
+        let mut all = Vec::with_capacity(self.nodes.len());
         for ((node, mut sum), forms) in self.nodes.iter().zip(sums).zip(&mut forms) {
             // What clips leave is how it is by itself.
             let [at, turn, scale, form] = sum.shares.map(|s| (1.0 - s).max(0.0));
@@ -355,10 +426,18 @@ impl Model {
             for (sum, own) in forms.iter_mut().zip(&node.forms) {
                 *sum = (*sum + own * form) * whole(3);
             }
-            let own = place.matrix();
+            let mut own = place.matrix();
+            for (_, more) in moved.iter().filter(|(n, _)| *n as usize == nodes.len()) {
+                own = own * more.matrix();
+            }
+            all.push(own);
             nodes.push(node.parent.map_or(own, |p| nodes[p as usize] * own));
         }
-        Stance { nodes, forms }
+        Stance {
+            nodes,
+            own: all,
+            forms,
+        }
     }
 
     /// Whether the skeleton of a node is mirrored.
@@ -461,6 +540,7 @@ impl Mesh {
             id: new_id(),
             bounds: Bounds::of(vertices.iter().map(|v| v.at)),
             vertices,
+            tree: OnceLock::new(),
         })
     }
 }

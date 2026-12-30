@@ -1,0 +1,112 @@
+//! The chair of `mosaic_3d/tests/chair.py`: 1 wide, 2 high and 1 deep.
+
+import scene3d.{Camera, Group, Material, Mesh, Model, ModelData, ModelPart, Pin, Scene3D}
+
+const chair: ModelData = asset("chair.glb")
+
+/// Seen from straight ahead: 94px for each length of 1, and the ground is 244px from the top.
+const front = Camera(tilt: 0deg, look_at: float3(0, 1, 0), shows: 1.5, parallel: true)
+
+func is_near(a: Rect, x: px, y: px, width: px, height: px) -> bool =
+  (a.x - x).abs() <= 2px && (a.y - y).abs() <= 2px && (a.width - width).abs() <= 2px
+    && (a.height - height).abs() <= 2px
+
+component Room {
+  property lean: float = 0
+  property lift: float = 0
+  state pressed = "nothing"
+
+  Column(align: .start) {
+    Scene3D("A room", camera: front, size: 300px, background: #ffffff) {
+      Model(chair, poses: ["Lean": lean]) {
+        ModelPart("Back", at: float3(0, lift, 0), label: "Back", on click => pressed = "back") {
+          Pin(at: float3(0, 1, 0), origin: .bottom) { Text("Top") }
+        }
+      }
+    }
+    Text(pressed)
+  }
+}
+
+component Alone {
+  property origin: Align? = none
+  state presses = 0
+
+  Column(align: .start) {
+    Scene3D("One chair", camera: front, size: 300px) {
+      Model(chair, label: "Chair", origin: origin, on click => presses += 1)
+    }
+    Text("$presses")
+  }
+}
+
+test "a file says what is in it" {
+  expect chair.parts == ["Chair", "Seat", "Leg", "Back"]
+  expect chair.materials == ["Fabric", "Wood"]
+  expect chair.clips.entries == [("Lean", 1s), ("Hop", 2s), ("Slide", 1s)]
+  expect chair.size == float3(1, 2, 1)
+  expect chair.triangles == 36
+}
+
+test "a model stands where its file has it" {
+  let view = render Alone() at (300px, 360px)
+  expect is_near(view.find(.button, "Chair").bounds, 103px, 56px, 94px, 188px)
+  view.find(.button, "Chair").click()
+  expect view.has(.text, "1")
+  // Its lower part is cut off with the picture.
+  let middle = render Alone(origin: .center) at (300px, 360px)
+  expect is_near(middle.find(.button, "Chair").bounds, 103px, 150px, 94px, 150px)
+}
+
+test "a part can be pressed, and what is in it goes along" {
+  let view = render Room() at (300px, 360px)
+  expect is_near(view.find(.button, "Back").bounds, 103px, 56px, 94px, 94px)
+  view.find(.button, "Back").click()
+  expect view.has(.text, "back")
+  let top = view.find(.text, "Top").bounds
+  expect (top.y + top.height - 56px).abs() <= 1px
+  let higher = render Room(lift: 0.5) at (300px, 360px)
+  expect is_near(higher.find(.button, "Back").bounds, 103px, 9px, 94px, 94px)
+  let high = higher.find(.text, "Top").bounds
+  expect (high.y + high.height - 9px).abs() <= 1px
+}
+
+test "a pose holds a movement" {
+  // The back lies behind the seat.
+  let view = render Room(lean: 1) at (300px, 360px)
+  expect is_near(view.find(.button, "Back").bounds, 103px, 141px, 94px, 19px)
+}
+
+component Named {
+  property name: string
+
+  Scene3D("A room", camera: front, size: 300px) {
+    Model(chair) {
+      ModelPart(name, label: "Part", on click => {}) {
+        Pin(at: .zero) { Button(on click => {}) { "Here" } }
+      }
+    }
+  }
+}
+
+test "a part that isn't in the file isn't seen" {
+  let view = render Named("Leg") at (300px, 300px)
+  expect view.find(.button, "Part").bounds.width < 30px
+  view.find(.button, "Here").click()
+  let lost = render Named("Wheel") at (300px, 300px)
+  // What isn't seen has the box of the scene.
+  expect lost.find(.button, "Part").bounds.width == 300px
+}
+
+test "a file that somebody brings says the same" {
+  let file = asset.bytes("chair.glb")
+  let brought = (await ModelData.read(file)).value
+  expect brought.map(model => model.clips) == chair.clips
+  expect brought.map(model => model.materials) == chair.materials
+  expect brought.map(model => model.parts) == chair.parts
+  expect brought.map(model => (model.low, model.high, model.triangles)) == (chair.low, chair.high, 36)
+  match await ModelData.read([1, 2, 3]) {
+    case ok(_) => expect false
+    case error(e) => expect e.message.contains("damaged")
+  }
+}

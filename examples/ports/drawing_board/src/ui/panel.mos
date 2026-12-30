@@ -341,8 +341,8 @@ component WordParts {
             if family == .code { "</>" } else { "Aa" },
             font: Font(
               family: family.face,
-              size: if family == .code { 12px } else { 15px },
-              line: 20px,
+              size: font.label.size * if family == .code { 6 } else { 7.5 } / 7,
+              line: font.label.line,
               weight: if family == .rounded { 600 } else { 400 },
             ),
           )

@@ -1,7 +1,7 @@
-//! Commands about programs that are running: `apps` and `state`. `tree`, `render` and `try` take one where they take a component.
+//! Commands about programs that are running: `apps`, `state` and `log`. `tree`, `render` and `try` take one where they take a component.
 
 use mosaic_tools::live::{self, Meant, Running};
-use mosaic_tools::stage::{Attempt, Play, Stage, States, Steps};
+use mosaic_tools::stage::{Attempt, Lines, Play, Stage, States, Steps};
 use mosaic_tools::{Exit, Failure};
 
 use super::seeing;
@@ -54,6 +54,22 @@ pub fn state(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
                 steps.all.extend(States::set(&mut stage, name, set)?.all);
             }
             set(Attempt::on(stage), &steps, output)
+        }
+    }
+}
+
+pub fn log(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    let since = call.value("since").map(|text| Lines::since(&text));
+    let since = since.transpose()?;
+    let names = call.names();
+    let what = names.first().map(String::as_str);
+    match live::open(what, call.has("live"))? {
+        Meant::Running(mut program) => output.answer(&Lines::of(&mut program, since)?),
+        Meant::Stage(..) => {
+            let failure = Failure::usage("only a program that is running has a log");
+            Err(failure.hint(
+                "`mosaic apps` lists those, and `mosaic try` says what each action changes in one that isn't running.",
+            ))
         }
     }
 }

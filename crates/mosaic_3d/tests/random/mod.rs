@@ -1,10 +1,12 @@
 //! Scenes that nobody would make, each from a number: all covers, lights, lenses and qualities, textures of any size, normals
-//! that don't fit, and things that are flat, mirrored, tiny or huge.
+//! that don't fit, things that are flat, mirrored, tiny or huge, cloth that moves, and groups in groups that are only partly
+//! there.
 
 use std::sync::Arc;
 
 use mosaic_3d::math::sin_cos;
 use mosaic_3d::*;
+use mosaic_paint::Rect;
 
 /// SplitMix64 by Steele and others, "Fast splittable pseudorandom number generators", 2014.
 struct Random(u64);
@@ -154,7 +156,7 @@ impl Random {
             // A ring is behind itself.
             6 if material.cover == Cover::Glass => Mesh::sphere(a),
             6 => Mesh::torus(a * 0.7, 0.2),
-            7 => Mesh::disc(a),
+            7 => Mesh::disc(a, if c < 0.6 { 0.0 } else { a * b * 0.9 }),
             8 => Mesh::plane(a * 2.0, b * 2.0),
             9 => Mesh::panel(a * 2.0, b * 2.0),
             _ => self.crumbs(),
@@ -191,6 +193,93 @@ impl Random {
             parts.smooth();
         }
         Mesh::new(parts).unwrap()
+    }
+
+    /// A piece of cloth on two bones, which wave and change its form, and a ball that one of them holds.
+    fn cloth(&mut self) -> Model {
+        const SIDE: u32 = 10;
+        let mut parts = Parts::default();
+        for i in 0..(SIDE + 1) * (SIDE + 1) {
+            let [x, y] = [i % (SIDE + 1), i / (SIDE + 1)].map(|v| v as f32 / SIDE as f32);
+            parts.positions.push(vec3(x * 2.0 - 1.0, y - 0.5, 0.0));
+            parts.uvs.push([x, y]);
+            parts.bones.push(Bones {
+                bones: [0, 1, 0, 0],
+                shares: [1.0 - x, x, 0.0, 0.0],
+            });
+        }
+        for i in 0..SIDE * SIDE {
+            let a = i / SIDE * (SIDE + 1) + i % SIDE;
+            let b = a + SIDE + 1;
+            parts.indices.extend([a, a + 1, b + 1, a, b + 1, b]);
+        }
+        parts.smooth();
+        let bulge = |p: &Vec3| vec3(0.0, 0.0, p.x * p.x * 0.6);
+        parts.forms = vec![Form {
+            positions: parts.positions.iter().map(bulge).collect(),
+            ..Form::default()
+        }];
+        let mut material = self.material();
+        if material.cover == Cover::Glass {
+            // Parts of it can be behind each other, see `mesh`.
+            material.cover = Cover::Whole;
+        }
+        let ball = (Arc::new(Mesh::sphere(0.25)), Arc::new(self.material()));
+        let bone = |x: f32, parent| Node {
+            parent,
+            place: Place::at(x, 0.0, 0.0),
+            ..Node::default()
+        };
+        let nodes = vec![
+            Node {
+                place: Place {
+                    turn: self.turn(),
+                    scale: vec3(self.of(&[1.0, 1.0, -1.0]), 1.0, self.between(0.5, 1.5)),
+                    ..Place::ORIGIN
+                },
+                ..Node::default()
+            },
+            bone(-1.0, Some(0)),
+            bone(2.0, Some(1)),
+            Node {
+                parts: vec![(Arc::new(Mesh::new(parts).unwrap()), Arc::new(material))],
+                skin: Some(0),
+                forms: vec![0.0],
+                ..Node::default()
+            },
+            Node {
+                parts: vec![ball],
+                ..bone(0.2, Some(2))
+            },
+        ];
+        let skin = Skin {
+            bones: vec![1, 2],
+            back: [1.0, -1.0]
+                .map(|x| Place::at(x, 0.0, 0.0).matrix())
+                .to_vec(),
+            root: Some(0),
+        };
+        let waves = [0.0, 100.0, -70.0].map(|v| Turn::y(v).0);
+        let channel = |node, change, times: &[f32], values| Channel {
+            node,
+            change,
+            between: Between::Straight,
+            times: times.to_vec(),
+            values,
+        };
+        let clip = Clip {
+            name: "Wave".into(),
+            channels: vec![
+                channel(2, Change::Turn, &[0.0, 1.0, 2.0], waves.concat()),
+                channel(3, Change::Forms, &[0.0, 2.0], vec![0.0, 1.0]),
+            ],
+        };
+        Model::new(nodes, vec![skin], vec![clip]).unwrap()
+    }
+
+    /// How much of something is there.
+    fn opacity(&mut self) -> f32 {
+        self.of(&[0.0, 0.2, 0.5, 0.5, 0.8, 0.97])
     }
 
     fn light(&mut self, size: f32) -> (Light, Place) {
@@ -238,9 +327,23 @@ impl Random {
     }
 }
 
+/// A model that moves for two seconds.
+pub fn cloth(seed: u64) -> Arc<Model> {
+    Arc::new(Random(seed).cloth())
+}
+
+/// Which scenes a test looks at: as many as `SCENES` says, beginning with that of `SEED`.
+pub fn numbers(usually: u64) -> std::ops::Range<u64> {
+    let number = |name, other| std::env::var(name).map_or(other, |v| v.parse().unwrap());
+    let first = number("SEED", 0);
+    first..first + number("SCENES", usually)
+}
+
 /// The scene with this number.
 pub fn scene(seed: u64) -> (Scene, View) {
     let r = &mut Random(seed);
+    // What came later has numbers of its own, so that it doesn't change what those of the others say.
+    let q = &mut Random(!seed);
     let mut scene = Scene::new();
     // Everything is as large as this, and there.
     let size = r.of(&[1.0, 1.0, 1.0, 1e-3, 1e3, 1e-9, 1e9]);
@@ -258,8 +361,29 @@ pub fn scene(seed: u64) -> (Scene, View) {
     };
     scene.set_environment(around, r.between(0.1, 1.5), r.between(0.0, 360.0));
     if r.is(0.6) {
-        let floor = (Arc::new(Mesh::plane(8.0, 8.0)), Arc::new(r.material()));
+        let mut floor = r.material();
+        if q.is(0.3) {
+            floor.cover = Cover::Shadow;
+            floor.color[3] = 1.0;
+        }
+        let floor = (Arc::new(Mesh::plane(8.0, 8.0)), Arc::new(floor));
         scene.add(floor, place(vec3(0.0, -1.1, 0.0), Turn::NONE, Vec3::ONE));
+    }
+    let mut groups: Vec<Id> = Vec::new();
+    for _ in 0..q.of(&[0, 1, 2, 4]) {
+        // They turn around the middle of everything.
+        let turn = q.turn();
+        let at = middle - turn.apply(middle) + q.vector(0.2) * size;
+        let at = Place { turn, ..at.into() };
+        let around = groups.iter().copied().find(|_| q.is(0.5));
+        let group = match around {
+            Some(id) => scene.add_to(id, Thing::Group, at).unwrap(),
+            None => scene.add(Thing::Group, at),
+        };
+        if q.is(0.7) {
+            scene.set_opacity(group, q.opacity());
+        }
+        groups.push(group);
     }
     for _ in 0..r.of(&[1, 2, 4, 7]) {
         let one = r.between(0.5, 1.5);
@@ -270,8 +394,12 @@ pub fn scene(seed: u64) -> (Scene, View) {
             2 => vec3(one, 0.0, one),
             _ => Vec3::splat(one),
         };
-        let material = Arc::new(r.material());
+        let mut material = r.material();
         let mesh = Arc::new(r.mesh(&material));
+        if q.is(0.05) {
+            material.cover = Cover::Shadow;
+        }
+        let material = Arc::new(material);
         let thing = if r.is(0.1) {
             let count = r.of(&[3, 40]);
             let color = |r: &mut Random| r.color().with(r.share());
@@ -289,10 +417,29 @@ pub fn scene(seed: u64) -> (Scene, View) {
         } else {
             Thing::Mesh(mesh, material)
         };
-        scene.add(thing, place(r.vector(1.0), r.turn(), scale));
+        let at = place(r.vector(1.0), r.turn(), scale);
+        let around = groups.iter().copied().find(|_| q.is(0.4));
+        let id = match around {
+            Some(group) => scene.add_to(group, thing, at).unwrap(),
+            None => scene.add(thing, at),
+        };
+        if q.is(0.15) {
+            scene.set_opacity(id, q.opacity());
+        }
+        if q.is(0.2) {
+            let own = Place {
+                scale: vec3(q.between(0.3, 1.3), q.between(0.3, 1.3), 1.0),
+                ..Place::from(q.vector(0.3)).turned(q.turn())
+            };
+            scene.set_own_place(id, own);
+        }
     }
     for _ in 0..r.of(&[0, 1, 1, 2, 5]) {
-        let (light, at) = r.light(size);
+        let (mut light, at) = r.light(size);
+        if matches!(light.shape, Shape::Point { .. } | Shape::Spot { .. }) && q.is(0.3) {
+            light.fades = false;
+            light.strength /= size * size * 4.0;
+        }
         scene.add(
             light,
             Place {
@@ -319,6 +466,21 @@ pub fn scene(seed: u64) -> (Scene, View) {
     view.quality = r.of(&[Quality::LOW, Quality::MEDIUM, Quality::HIGH]);
     if r.is(0.1) {
         view.quality.samples = 1;
+    }
+    if q.is(0.3) {
+        let (w, h) = (view.width as f32, view.height as f32);
+        let (left, top) = (q.between(-0.2, 0.5) * w, q.between(-0.2, 0.5) * h);
+        let (wide, high) = (q.between(0.3, 0.9) * w, q.between(0.3, 0.9) * h);
+        view.content = Some(Rect::new(left, top, wide, high));
+    }
+    if q.is(0.4) {
+        let playing = vec![Playing::new(0, q.between(0.0, 2.0))];
+        let thing = Thing::Model(cloth(q.next()), playing.into());
+        let at = place(q.vector(1.0), q.turn(), Vec3::ONE);
+        match groups.last() {
+            Some(&group) => _ = scene.add_to(group, thing, at),
+            None => _ = scene.add(thing, at),
+        }
     }
     (scene, view)
 }

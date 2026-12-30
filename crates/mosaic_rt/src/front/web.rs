@@ -14,8 +14,12 @@ use mosaic_scene::{
 
 use super::surface::Surface;
 use crate::abi::{self, Op};
-use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Sharing, Ticket, arrive, finish};
+use crate::ops::{
+    self, Answer, Answered, Arrival, HttpProblem, NotAwake, Scheduled, Sharing, Ticket, arrive,
+    finish,
+};
 use crate::runtime::{Main, at_work, with};
+use crate::services::disk::Entry;
 use crate::services::http::{Call, Reply};
 use crate::services::storage::Problem;
 use crate::services::{self, Wish};
@@ -60,6 +64,8 @@ unsafe extern "C" {
     fn copy(request: u32, text: *const u8, length: usize);
     fn paste(request: u32);
     fn ask_to_notify(request: u32);
+    fn fill_screen(request: u32, on: bool);
+    fn keep_awake(on: bool);
     fn notify_user(
         request: u32,
         title: *const u8,
@@ -67,20 +73,27 @@ unsafe extern "C" {
         text: *const u8,
         length: usize,
     );
+    /// Name, title and text, with a 0 behind each.
+    fn plan_message(request: u32, at: f64, parts: *const u8, length: usize);
+    fn withdraw_message(id: *const u8, length: usize);
     /// All parts with a 0 behind each.
     fn share(request: u32, parts: *const u8, length: usize);
     fn choose(request: u32, types: *const u8, length: usize, many: bool);
     fn save(name: *const u8, name_length: usize, data: *const u8, length: usize);
-    /// Method, address, and names and values of headers, with a 0 behind each.
+    /// Method, address, and names and values of headers, with a 0 behind each. With a `line`, the body comes with `next_part`. Otherwise it is 0.
     fn send(
         request: u32,
+        line: i32,
         words: *const u8,
         words_length: usize,
         body: *const u8,
         length: usize,
         timeout: f64,
         redirects: bool,
+        most: usize,
     );
+    fn next_part(request: u32, line: i32, timeout: f64);
+    fn close_answer(line: i32);
     fn fetch_picture(number: u32, url: *const u8, length: usize);
     /// Shows or hides the keyboard, and tells it about the field.
     fn set_field(
@@ -89,6 +102,7 @@ unsafe extern "C" {
         kind: *const u8,
         kind_length: usize,
         multiline: bool,
+        enter_submits: bool,
         text: *const u8,
         length: usize,
         from: u32,
@@ -112,21 +126,27 @@ enum Waiting {
     Files(Ticket),
     Done(Ticket),
     Shared(Ticket),
+    Planned(Ticket),
     Changed(Ticket),
     Http(Ticket),
+    HttpPart(Ticket),
 }
 
 #[derive(Default)]
 struct Page {
     is_open: Cell<bool>,
+    /// The screen stays on.
+    is_awake: Cell<bool>,
     surface: RefCell<Option<Surface>>,
     turns: RefCell<Option<turns::Turns>>,
     waiting: RefCell<Vec<(u32, Waiting)>>,
     requests: Cell<u32>,
     /// When the scene wants its next frame.
     next: Cell<Option<f64>>,
+    /// The numbers of answers that come in parts.
+    lines: RefCell<Vec<i32>>,
     /// Files that are on their way, for the call that comes after them.
-    files: RefCell<Vec<(String, Vec<u8>)>>,
+    files: RefCell<Vec<Entry>>,
 }
 
 static PAGE: Main<std::cell::LazyCell<Page>> = Main::new(std::cell::LazyCell::new(Page::default));
@@ -215,7 +235,8 @@ fn words<'a>(words: impl IntoIterator<Item = &'a str>) -> Vec<u8> {
     all
 }
 
-pub(crate) fn http_send(op: *mut Op, call: &Call) {
+/// With a `line`, the answer comes in parts. Otherwise it is 0.
+pub(crate) fn http_send(op: *mut Op, line: i32, call: &Call) {
     let ticket = with(|rt| rt.ops.add(op));
     let request = wait_for(Waiting::Http(ticket));
     let headers = call.headers.iter().flat_map(|(name, value)| [name, value]);
@@ -224,13 +245,45 @@ pub(crate) fn http_send(op: *mut Op, call: &Call) {
     let body = &call.body;
     page!(send(
         request,
+        line,
         words.as_ptr(),
         words.len(),
         body.as_ptr(),
         body.len(),
         call.timeout,
-        call.redirects
+        call.redirects,
+        call.most
     ));
+}
+
+/// Answers that come in parts.
+pub(crate) mod flow {
+    use super::{Call, Op, PAGE, Waiting, close_answer, http_send, next_part, wait_for, with};
+
+    pub(crate) fn open(op: *mut Op, line: i32, call: Call) {
+        close(line);
+        PAGE.lines.borrow_mut().push(line);
+        http_send(op, line, &call);
+    }
+
+    pub(crate) fn is_there(line: i32) -> bool {
+        PAGE.lines.borrow().contains(&line)
+    }
+
+    pub(crate) fn hear(op: *mut Op, line: i32, timeout: f64) {
+        let request = wait_for(Waiting::HttpPart(with(|rt| rt.ops.add(op))));
+        // Without the connection, nobody waits for the answer.
+        if is_there(line) {
+            page!(next_part(request, line, timeout));
+        }
+    }
+
+    pub(crate) fn close(line: i32) {
+        if is_there(line) {
+            PAGE.lines.borrow_mut().retain(|other| *other != line);
+            page!(close_answer(line));
+        }
+    }
 }
 
 /// Loads a picture. It comes back through [`mos_page_picture`].
@@ -287,6 +340,10 @@ fn after() {
             break;
         }
     }
+    let wanted = services::wants_awake();
+    if PAGE.is_awake.replace(wanted) != wanted {
+        page!(keep_awake(wanted));
+    }
     let now = page!(now());
     let is_due = PAGE.next.get().is_some_and(|next| next <= now);
     let mut turns = PAGE.turns.borrow_mut();
@@ -316,6 +373,7 @@ fn answer(ask: Ask) {
                     nothing,
                     0,
                     false,
+                    false,
                     nothing,
                     0,
                     0,
@@ -332,6 +390,7 @@ fn answer(ask: Ask) {
                 kind.as_ptr(),
                 kind.len(),
                 state.multiline,
+                state.enter_submits,
                 text.as_ptr(),
                 text.len(),
                 from,
@@ -351,6 +410,9 @@ fn fulfill(wish: Wish) {
             let request = wait_for(Waiting::Done(ticket));
             page!(copy(request, text.as_ptr(), text.len()));
         }
+        Wish::FullScreen { ticket, on, .. } => {
+            page!(fill_screen(wait_for(Waiting::Done(ticket)), on));
+        }
         Wish::Paste(ticket) => page!(paste(wait_for(Waiting::Text(ticket)))),
         Wish::Choose {
             ticket,
@@ -361,6 +423,8 @@ fn fulfill(wish: Wish) {
             let request = wait_for(Waiting::Files(ticket));
             page!(choose(request, types.as_ptr(), types.len(), many));
         }
+        // A page can't show folders of the computer, or write to it.
+        Wish::Pick { ticket, .. } => finish(ticket, Answer::Files(Vec::new())),
         Wish::SaveAs { ticket, name, data } => {
             page!(save(name.as_ptr(), name.len(), data.as_ptr(), data.len()));
             finish(ticket, Answer::Done(true));
@@ -379,6 +443,21 @@ fn fulfill(wish: Wish) {
                 text.as_ptr(),
                 text.len()
             ));
+        }
+        Wish::Plan(ticket, planned) => {
+            let parts = [&planned.id, &planned.title, &planned.text];
+            let parts = words(parts.map(String::as_str));
+            let request = wait_for(Waiting::Planned(ticket));
+            page!(plan_message(
+                request,
+                planned.at,
+                parts.as_ptr(),
+                parts.len()
+            ));
+        }
+        Wish::Withdraw(id) => {
+            let id = words([&*id]);
+            page!(withdraw_message(id.as_ptr(), id.len()));
         }
         Wish::Share {
             ticket,
@@ -691,6 +770,26 @@ extern "C" fn mos_page_shown(on: bool) {
     input(Input::WindowShown(on));
 }
 
+/// The browser doesn't keep the screen on, or not any longer: because it can't, or because it has said no.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_not_awake(is_refused: bool) {
+    PAGE.is_awake.set(false);
+    event(|| {
+        services::not_awake(if is_refused {
+            NotAwake::Refused
+        } else {
+            NotAwake::Unsupported
+        });
+        true
+    });
+}
+
+/// The page fills the screen, or it doesn't any more.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_full(on: bool) {
+    input(Input::WindowFull(on));
+}
+
 /// Whether something in the program waits with `window.closing()`. It isn't told: the browser asks the person.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_stays() -> bool {
@@ -739,6 +838,14 @@ extern "C" fn mos_page_done(request: u32, yes: bool) {
         match answered(request) {
             Some(Waiting::Done(ticket)) => finish(ticket, Answer::Done(yes)),
             Some(Waiting::Changed(ticket)) => finish(ticket, Answer::Changed),
+            Some(Waiting::Planned(ticket)) => {
+                let who = if yes {
+                    Scheduled::WhileRunning
+                } else {
+                    Scheduled::Refused
+                };
+                finish(ticket, Answer::Scheduled(who));
+            }
             _ => {}
         }
         true
@@ -748,7 +855,8 @@ extern "C" fn mos_page_done(request: u32, yes: bool) {
 /// One of the files for the call that comes next.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_file(name: *mut u8, name_length: usize, data: *mut u8, length: usize) {
-    let file = (taken_text(name, name_length), taken(data, length));
+    let (name, data) = (taken_text(name, name_length), taken(data, length));
+    let file = crate::services::files::page::give(name, data);
     PAGE.files.borrow_mut().push(file);
 }
 
@@ -806,11 +914,7 @@ extern "C" fn mos_page_reply(
     };
     event(|| {
         if let Some(Waiting::Http(ticket)) = answered(request) {
-            let answer = Answered {
-                takes_redirects: status == 0,
-                ..Answered::from(reply)
-            };
-            finish(ticket, Answer::Http(Ok(answer)));
+            finish(ticket, Answer::Http(Ok(Answered::from(reply))));
         }
         true
     });
@@ -821,13 +925,27 @@ extern "C" fn mos_page_reply(
 extern "C" fn mos_page_no_reply(request: u32, kind: u32, text: *mut u8, length: usize) {
     let text = taken_text(text, length);
     event(|| {
-        if let Some(Waiting::Http(ticket)) = answered(request) {
-            let problem = match kind {
-                0 => HttpProblem::Offline,
-                1 => HttpProblem::Timeout,
-                _ => HttpProblem::Failed(text),
-            };
-            finish(ticket, Answer::Http(Err(problem)));
+        let problem = match kind {
+            0 => HttpProblem::Offline,
+            1 => HttpProblem::Timeout,
+            _ => HttpProblem::Failed(text),
+        };
+        match answered(request) {
+            Some(Waiting::Http(ticket)) => finish(ticket, Answer::Http(Err(problem))),
+            Some(Waiting::HttpPart(ticket)) => finish(ticket, Answer::HttpPart(Err(problem))),
+            _ => {}
+        }
+        true
+    });
+}
+
+/// Some of an answer that comes in parts, or nothing at its end.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_part(request: u32, bytes: *mut u8, length: usize) {
+    let bytes = taken(bytes, length);
+    event(|| {
+        if let Some(Waiting::HttpPart(ticket)) = answered(request) {
+            finish(ticket, Answer::HttpPart(Ok(bytes)));
         }
         true
     });

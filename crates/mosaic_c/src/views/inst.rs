@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 
+use mosaic_abi::Interaction;
 use mosaic_ir::{CellId, CellKind, CompKind};
 
 use super::build::{BITS, FACTS, THEME};
@@ -273,7 +274,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 // A service asks whether these are so for any window.
                 let is_everywhere = plan.comp.implements.is_some()
                     && (plan.cells.iter()).any(|of| {
-                        matches!(of.how, How::Around("visible" | "active" | "typing", _))
+                        matches!(
+                            of.how,
+                            How::Around("visible" | "active" | "typing" | "full_screen", _)
+                        )
                     });
                 let start = if is_everywhere {
                     "mos_around_everywhere()"
@@ -412,6 +416,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let (params, others): (&str, &[&str]) = match part {
                 "tell" => (", uint32_t cells", &["cells"]),
                 "resized" => (", mos_size size", &["size"]),
+                "states" => (", uint32_t holds", &["holds"]),
+                "seek" => (", mos_node root", &["root"]),
                 _ => ("", &[]),
             };
             for name in others {
@@ -439,6 +445,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         add(self, "tell", "void", t);
         let t = self.resized();
         add(self, "resized", "void", t);
+        let t = self.states();
+        add(self, "states", "void", t);
+        let t = self.seek();
+        add(self, "seek", "bool", t);
         let t = self.title();
         add(self, "title", "mos_str", t);
         if !plan.comp.mounts.is_empty() {
@@ -529,7 +539,17 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 None => format!("f->stale & {bit}"),
                 Some(mark) => format!("(f->stale & {bit} || {mark})"),
             });
-            t.line(&format!("if ({}) {get}(i);", test.join(" && ")));
+            let can_stop = matches!(piece.what, Provides::Context(_, code) if self.views.value_can_stop(plan.id, &code.expr));
+            if can_stop {
+                let now = self.named(&format!("{}_now", piece.name));
+                test.push(format!("!mos_has_value(i, {now}, NULL)"));
+                t.line(&format!(
+                    "if ({}) mos_put_off(i, {now});",
+                    test.join(" && ")
+                ));
+            } else {
+                t.line(&format!("if ({}) {get}(i);", test.join(" && ")));
+            }
             t.line(&format!(
                 "if (f->dirty & {bit}) news |= mos_source_changed(&self->{}.source, 1);",
                 piece.name
@@ -619,6 +639,46 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         t
     }
 
+    /// The pointer, a press or the focus came to the root view or left it.
+    fn states(&self) -> Text<'v, 'c, 'p> {
+        let plan = self.plan;
+        let mut t = Text::new(self.views);
+        for (cell, what) in &plan.states {
+            let source = Source::Cell(*cell);
+            let place = format!("self->{}", plan.cells[*cell].field);
+            t.line(&format!(
+                "if ({place} != (holds >> {} & 1)) {place} = !{place}, mos_changed(i, {}, {});",
+                interaction(*what),
+                plan.bit_names(plan.dirty_of(source)),
+                plan.bit_names(plan.stales(source))
+            ));
+        }
+        t
+    }
+
+    /// The root view is what a function or a slot gives, and can be another one now.
+    fn seek(&self) -> Text<'v, 'c, 'p> {
+        let mut t = Text::new(self.views);
+        if !self.plan.seeks_root() {
+            return t;
+        }
+        t.line("if (root == self->asked) return false;");
+        t.line("self->asked = root;");
+        let watch = t.aside(1, |t| {
+            self.watch_states(t, "root", false);
+            t.line("return false;");
+        });
+        t.braces("if (root)", &watch);
+        let cells = self.plan.states.iter();
+        let holds: Vec<String> = cells
+            .map(|(cell, _)| format!("self->{}", self.plan.cells[*cell].field))
+            .collect();
+        t.line(&format!("if (!({})) return false;", holds.join(" || ")));
+        t.line(&format!("{}(i, 0);", self.named("states")));
+        t.line("return true;");
+        t
+    }
+
     /// What views in this frame get for contexts and services that it provides.
     pub(super) fn provided(&mut self) -> Vec<(String, String)> {
         let (views, plan) = (self.views, self.plan);
@@ -689,6 +749,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         );
         vec![("provided".into(), name)]
     }
+}
+
+/// `MOS_IS_HOVERED`
+pub(super) fn interaction(what: Interaction) -> String {
+    format!("MOS_IS_{}", what.name().to_uppercase())
 }
 
 /// The links that some sources come through, as far as they are followed.

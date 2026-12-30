@@ -5,7 +5,8 @@
 use std::time::{Duration, Instant};
 
 use mosaic_image::{
-    Animation, Error, Options, Orientation, Pixels, decode, encode_png, probe, resample,
+    Animation, Error, Options, Orientation, Pixels, decode, decode_straight, encode_png, probe,
+    resample,
 };
 
 fn file(name: &str) -> Vec<u8> {
@@ -116,6 +117,57 @@ fn a_stream_without_an_end_is_enough() {
     assert_eq!(pixel(&shown(&parts(2)), 1, 1), [40, 40, 40, 255]);
     assert!(decode(&parts(3), Options::default()).is_err());
 }
+
+#[test]
+fn a_frame_is_not_larger_than_the_picture() {
+    let header = ihdr(1, 1, 8, 0);
+    let frame = |size| {
+        let control = fctl(0, [0, 0, size, size]);
+        let data = zlib(&[0; 20]);
+        let file = png(&[
+            (b"IHDR", &header),
+            ANIMATED,
+            (b"fcTL", &control),
+            (b"IDAT", &data),
+            (b"IEND", &[]),
+        ]);
+        decode(&file, Options::default())
+    };
+    assert!(frame(1).is_ok());
+    assert_eq!(frame(4), Err(OUTSIDE));
+
+    // WebP, where the frame says its size, and the picture in it, too.
+    let still = file("webp-lossless-0-39x34.webp");
+    let frame = |[width, height]: [u8; 2], [w, h]: [u8; 2]| {
+        let head = [2, 0, 0, 0, width - 1, 0, 0, height - 1, 0, 0];
+        let mut data = [0; 16];
+        (data[6], data[9]) = (w - 1, h - 1);
+        let data = [data.as_slice(), &chunks(&still).concat()].concat();
+        let chunk = |name: &[u8; 4], data: &[u8]| {
+            let len = (data.len() as u32).to_le_bytes();
+            [name.as_slice(), &len, data].concat()
+        };
+        let file = webp(&[chunk(b"VP8X", &head), chunk(b"ANMF", &data)]);
+        assert_eq!(probe(&file).unwrap().width, u32::from(width));
+        decode(&file, Options::default())
+    };
+    assert_eq!(frame([39, 34], [39, 34]).unwrap(), shown(&still));
+    for (canvas, part) in [([38, 34], [39, 34]), ([9, 9], [9, 9])] {
+        assert_eq!(frame(canvas, part), Err(OUTSIDE));
+    }
+
+    // The canvas of a GIF grows with its first picture, and the limit is for that size.
+    let data = codes(&[0]);
+    let file = gif((1, 1), &[part(0, [0, 0, 60_000, 60_000], &data)]);
+    assert_eq!(probe(&file).unwrap().width, 60_000);
+    assert_eq!(decode(&file, Options::default()), Err(Error::TooLarge));
+    assert_eq!(
+        decode_straight(&file, Some(9), 1 << 26),
+        Err(Error::TooLarge)
+    );
+}
+
+const OUTSIDE: Error = Error::Corrupt("a frame lies outside the picture");
 
 #[test]
 fn a_palette_may_follow_the_first_frame_header() {

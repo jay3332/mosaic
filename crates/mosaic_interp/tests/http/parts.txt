@@ -1,0 +1,28 @@
+event message 1: "Grüße"
+event b 1: "1\n2"
+events: 200, /events, 0 bytes
+line: {"a": 1}
+line: {"a": 2}
+lines: 200, /lines, 0 bytes
+led
+led
+led: 200, /lines, 0 bytes
+packed: begun 1, 1000000 bytes, true, 200, /packed, 0 bytes
+cut: begun 1, 5 bytes, true, No internet connection
+silent: begun 1, 1 bytes, true, The server took too long to answer
+missing: begun 0, 0 bytes, true, 404, "�no"
+none: begun 1, 0 bytes, true, 204, /none, 0 bytes
+film: 3000000 of 3000000, whole: true
+film: true, 200, /film, 0 bytes
+there: film 3000000
+cut-film: true, No internet connection
+there: film 3000000
+missing: -1 of -1, whole: false
+missing: true, 404, "�no"
+there: film 3000000
+packed: 1000000 of -1, whole: false
+packed: true, 200, /packed, 0 bytes
+there: film 1000000
+closed: true
+nothing more: true
+end

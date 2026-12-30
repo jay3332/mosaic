@@ -352,7 +352,7 @@ impl<'p> Prover<'p> {
             return Err(None);
         }
         let more = self.options.more.clone();
-        let mut replay = Replay::new(self.program, comp, example, more, &self.names)?;
+        let mut replay = self.replay(comp, example, more)?;
         if self.assumed.used_well && !is_true(&replay.machine.is_used_well()) {
             return Err(None);
         }

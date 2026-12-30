@@ -105,7 +105,7 @@ export component CodesField {
       Flow(gap: space.xs) {
         for code in codes key code {
           Row(
-            height: 28px,
+            min_height: font.small.line + 8px,
             pad_start: space.md,
             pad_end: space.xxs,
             gap: space.xxs,

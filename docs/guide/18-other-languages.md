@@ -121,7 +121,7 @@ int main(void) {
 }
 ```
 
-Instead of opening a window, a program can send input itself and take the picture as pixels. `mosaic/view.h` says how, and what else such a program needs: the tree for screen readers, the form of the pointer, the caret for input methods, the size that the content would like, and Tab, which goes on in the program behind the last view. For Qt, [a class that does all of this](into-qt.md) is ready to copy. An app for phones shows a component as a small page of its own.
+Instead of opening a window, a program can send input itself and take the picture as pixels. `mosaic/view.h` says how, and what else such a program needs: the tree for screen readers, the form of the pointer, the caret for input methods, the size that the content would like, and Tab, which goes on in the program behind the last view. For Qt, [a class that does all of this](into-qt.md) is ready to copy. For **Android**, `mosaic build --lib --target android` makes an `.aar` with a finished `View` for each component: see [into Android](into-android.md). For **iOS**, `--target ios` makes a library for Xcode with a `UIView`: see [into SwiftUI](into-swiftui.md#without-a-page).
 
 ### Into a page of somebody else
 

@@ -1,9 +1,10 @@
 //! Bringing the views of a frame up to date: components in it, `if`, `match`, `for`, slots, and what it provides.
 
-use mosaic_ir::{BlockId, CellKind, Code, CompKind, HandlerEvent};
+use mosaic_ir::{BlockId, CellId, CellKind, Code, CompKind, HandlerEvent};
 
 use super::facts::needs_dress;
 use super::frame::Writer;
+use super::inst::interaction;
 use super::nodes::{ROOT, When, node_ref};
 use super::plan::{
     FrameKind, How, NodePiece, Piece, ProvidePiece, Provides, SlotPiece, UsePiece, Yield, yield_of,
@@ -21,9 +22,6 @@ const SHOWS: Fx = Fx {
     changes: true,
     ..Fx::NONE
 };
-
-/// What an instance whose root is made or replaced knows of its own size, for `mos_node_watch_size`.
-const KNOWN_SIZE: &str = "self->has_size ? &self->size : NULL";
 
 /// Where the views in a list go.
 #[derive(Clone, Debug)]
@@ -402,18 +400,15 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         });
         if !end.is_empty() || self.root_changes() && is_root {
             if self.root_changes() && is_root {
-                end.push_str(&format!("    {ROOT} = 0;\n"));
+                end.push_str(&body.aside(1, |t| self.lose_root(t)));
             }
             end.push_str("    return;\n");
             body.braces("if (!root)", &end);
         }
         if is_root {
             body.line(&format!("{ROOT} = root;"));
-            if self.plan.uses_size && self.is_instance() {
-                let (width, height) = self.plan.sides;
-                body.line(&format!(
-                    "mos_node_watch_size(root, self, {width}, {height}, {KNOWN_SIZE});"
-                ));
+            if self.is_instance() {
+                self.watch_root(&mut body, "root", false);
             }
         }
         if self.views.named.usage(usage.usage, self.root_of(is_root)) {
@@ -460,10 +455,59 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
 
     /// After `f->root` got another node.
     pub(super) fn new_root(&mut self, t: &mut Text<'v, 'c, 'p>) {
-        if self.plan.uses_size && self.is_instance() {
-            let (width, height) = self.plan.sides;
+        if self.is_instance() {
+            self.watch_root(t, ROOT, false);
+        }
+    }
+
+    /// `f->root` is gone, and maybe there is no other one. Then nothing is done in it.
+    pub(super) fn lose_root(&self, t: &mut Text<'v, 'c, 'p>) {
+        t.line(&format!("{ROOT} = 0;"));
+        if self.is_instance() && !self.plan.states.is_empty() {
+            let cells = self.plan.states.iter();
+            let holds: Vec<String> = cells
+                .map(|(cell, _)| format!("self->{}", self.plan.cells[*cell].field))
+                .collect();
+            t.line(&format!("if ({}) mos_root_gone(f);", holds.join(" || ")));
+        }
+    }
+
+    /// Asks for what the component wants to know of its root view: the size, and whether the pointer, a press or the focus is in it. If the
+    /// instance `is_new`, it knows nothing yet. Otherwise it can know that from another root.
+    pub(super) fn watch_root(&self, t: &mut Text<'v, 'c, 'p>, root: &str, is_new: bool) {
+        let plan = self.plan;
+        if plan.uses_size {
+            let (width, height) = plan.sides;
+            let knows = if is_new {
+                "NULL"
+            } else {
+                "self->has_size ? &self->size : NULL"
+            };
             t.line(&format!(
-                "mos_node_watch_size({ROOT}, self, {width}, {height}, {KNOWN_SIZE});"
+                "mos_node_watch_size({root}, self, {width}, {height}, {knows});"
+            ));
+        }
+        self.watch_states(t, root, is_new);
+    }
+
+    /// The same for the pointer, a press and the focus alone.
+    pub(super) fn watch_states(&self, t: &mut Text<'v, 'c, 'p>, root: &str, is_new: bool) {
+        let plan = self.plan;
+        if !plan.states.is_empty() {
+            let all = |one: &dyn Fn(CellId, &str) -> String| {
+                let all = plan.states.iter();
+                all.map(|(cell, what)| one(*cell, &interaction(*what)))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            };
+            let wants = all(&|_, what| format!("1 << {what}"));
+            let holds = if is_new {
+                "0".to_owned()
+            } else {
+                all(&|cell, what| format!("(uint32_t)self->{} << {what}", plan.cells[cell].field))
+            };
+            t.line(&format!(
+                "mos_node_watch_state({root}, self, {wants}, {holds});"
             ));
         }
     }
@@ -596,7 +640,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         t.line(&format!("{field}.in = &self->inst;"));
                         t.line(&format!("{field}.get = {get};"));
                         // It is a piece of the views like any other, also if nobody reads it.
-                        t.line(&format!("{get}(&self->inst);"));
+                        t.line(&if self.views.value_can_stop(self.plan.id, &code.expr) {
+                            let now = self.named(&format!("{}_now", provide.name));
+                            format!("{now}(&self->inst, NULL);")
+                        } else {
+                            format!("{get}(&self->inst);")
+                        });
                     }
                 });
                 if !is_lazy {

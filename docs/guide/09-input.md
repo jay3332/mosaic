@@ -211,6 +211,39 @@ export component Game {
 
 On a phone, `window.visible` becomes false before the system stops your app. So a `watch` is the place to put into `storage` what shouldn't be lost. In a test, `view.hide()` and `view.show()` do what a person does who goes to another app and comes back.
 
+A game or a film also wants the whole screen, and a film that the screen doesn't go dark while nobody touches anything:
+
+```mosaic
+export component Film {
+  consume window
+  state is_playing = false
+  Column(gap: space.md) {
+    Button(on click => is_playing = !is_playing) {
+      if is_playing { "Pause" } else { "Play" }
+    }
+    Button(on click => window.set_full_screen(!window.full_screen)) {
+      if window.full_screen { "Leave full screen" } else { "Full screen" }
+    }
+    if is_playing { Awake() }
+  }
+}
+
+component Awake {
+  consume window
+  state note = ""
+  mount {
+    note = match await window.keep_awake() {
+      case unsupported => "This device turns the screen off by itself."
+      case refused => "The screen may go dark: the system saves power."
+    }
+  }
+  if note != "" { Text(note) }
+}
+```
+
+- A person can leave full screen without your program, so ask `window.full_screen` for what is so. `await window.set_full_screen(true)` is `false` where it doesn't work: in a terminal, in browsers on iPhones, and in any browser when nobody has just pressed something.
+- `window.keep_awake()` waits, and as long as it waits, the screen stays on. It ends with its component, so `if is_playing { Awake() }` is all that it needs. If it gives something, the screen may go dark, and the answer says why.
+
 If nothing has the focus, the outermost view of the program gets the keys. So that is the place for shortcuts of the whole program:
 
 ```mosaic
@@ -254,6 +287,53 @@ export component App {
 
 ![Three titles below each other, the first one on a blue ground, and a small gray line about keys](book-keys.png)
 
+Something that has a name, a button and a shortcut is a **command**. Write it once, and give it to the button. The button then has its text, runs it, hears its keys, and can't be pressed while the command is `disabled`:
+
+```mosaic
+export component Note {
+  state text = ""
+  state saved = ""
+  computed save = Command("Save", keys: Shortcut("s"), disabled: text == saved, run: () => saved = text)
+  computed clear = Command("Clear", keys: Shortcut.key(.f8), run: () => text = "")
+
+  Column(gap: space.md, commands: [clear]) {
+    TextField(label: "Note", value: text, on change(new) => text = new)
+    Button(command: save)
+    Text("Saved: $saved")
+  }
+}
+```
+
+Ctrl+S now works wherever the focus is, also while somebody types in the field. A click on the button leaves the focus there, so one can go on typing. A field that stores its text `on blur`, such as a `TimeField`, does that before the command runs: it gets a `blur` and a `focus`, though the focus never leaves it. `clear` has no button. `commands: [clear]` lets its keys be heard as long as the view is there.
+
+A button in a list has the same shortcut in each row. So if the row itself can have the focus, for example because it has an `on click`, only the row with the focus hears the keys. That is how `Shortcut.types("e")` archives the mail that somebody has gone to with the arrows.
+
+`IconButton` and `MenuItem` take a `command` too, and `CommandPalette` a list of them. The entries of a menu are only there while it is open. So give their commands to `commands` as well.
+
+A letter alone, such as `Shortcut.types("e")`, belongs in a row or a list that can have the focus. In `commands` around everything it runs wherever the focus is, and somebody who talks to the computer, or hits a key by mistake, does something without knowing it. For the whole window take `Shortcut("e")`, or let people turn the letters off.
+
+A text field keeps to itself what is selected in it. A program that works on that, as with a button for bold text, asks for it with `selection`:
+
+```mosaic
+export component Letter {
+  state text = "Dear Ana"
+  state selection = TextRange()
+
+  func bold() {
+    let more = "**${text.slice(selection.start, selection.end)}**"
+    text = "${text.slice(0, selection.start)}$more${text.slice(selection.end)}"
+    selection = selection.after(more)
+  }
+
+  Column(gap: space.md) {
+    TextArea(label: "Letter", value: bind text, selection: bind selection)
+    Button(command: Command("Bold", keys: Shortcut("b"), run: bold))
+  }
+}
+```
+
+The caret is then always where `selection` says, so a function that changes the text says where it goes: `selection.after(more)` is behind what was written. `Layer(anchor: .caret)` opens a list right there, and the focus stays in the field. [`mentions.mos`](../../examples/mentions.mos) names people that way, after an `@`.
+
 - `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 - A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
 - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that. For tiles in rows and columns, take `.both`: then each arrow goes where it points.
@@ -267,7 +347,7 @@ About one person in six has a disability, and everybody has one sometimes: a bro
 - **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A `Box`, a `Row` or an `IconButton` that has none is a mistake, and the program isn't built. `mosaic tree` finds a `Button` that has none.
 - **Pictures have a `label`,** or say `label: .decorative`.
 - **`role` says what something is,** when it isn't a button: `role: .slider`, `role: .tab`, `role: .list`. Library components have the right ones.
-- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud.
+- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud. What isn't on the screen is said with `window.announce("Moved to Done")`, after `consume window`.
 - **Color is never the only sign.** Beside the red there is a word or an icon.
 - **What works with the pointer works with the keyboard.** `mosaic tree` lists what doesn't.
 

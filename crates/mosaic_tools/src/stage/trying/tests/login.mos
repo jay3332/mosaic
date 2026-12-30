@@ -1,0 +1,42 @@
+struct Form { name: string, word: string = "" }
+
+service session {
+  state token = ""
+  func start(word: string) { token = word }
+}
+
+component Secret {
+  property value: string
+  event change(value: string)
+  event done(word: string)
+  TextField(label: "Password", value: value, input: .password, on change, on submit => done(value))
+}
+
+component App {
+  consume session
+  consume storage
+  consume http
+  state form = Form(name: "")
+  state copy = ""
+  state notes: List<string> = []
+  state said = ""
+  async func log_in(word: string) {
+    print("logs in with $word")
+    storage.save("word", word)
+    said = "Welcome, $word!"
+    notes.push("tried $word")
+    session.start(word)
+    form.word = ""
+    let _ = await http.get("https://example.com/login?word=$word")
+  }
+  Column {
+    TextField(label: "Name", value: bind form.name)
+    Secret(value: bind form.word, on done(word) { log_in(word) })
+    TextField(label: "Copy", value: bind copy)
+    Button("Log in", on click => log_in(form.word))
+    Button("Tell", on click => said = "It is ${form.word}")
+    Button("Break", on click => panic("no user has ${form.word}"))
+    Text(said)
+    for note in notes key note { Text(note, id: note) }
+  }
+}

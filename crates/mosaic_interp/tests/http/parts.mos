@@ -1,0 +1,115 @@
+//! Takes answers while they come, from a server that waits in between. `parts.txt` is what it prints on every target.
+
+import std.http.{HttpError, Request, Response, Transfer}
+import std.tasks.{until}
+
+const server = "http://server.example"
+const film = "parts/film"
+
+func said(result: Result<Response, HttpError>) -> string = match result {
+  case ok(answer) => "${answer.status}, ${answer.url.trim_prefix(server)}, ${answer.bytes.count} bytes"
+  case error(.status(code, text)) => "$code, ${json.encode(text)}"
+  case error(e) => "${e.message}"
+}
+
+component Endless {
+  event heard()
+  consume http
+  mount {
+    let _ = await http.parts(Request("$server/on"), part: _ => heard())
+  }
+}
+
+component Main {
+  consume http, files
+  state is_open = false
+  state parts = 0
+  state begun = 0
+  state count = 0
+  /// Each part has something in it, and it is what was sent.
+  state is_right = true
+  state last = Transfer(-1b)
+
+  /// Counts bytes, however they are cut.
+  async func ask(path: string, timeout: Duration = 20s) {
+    begun = 0
+    count = 0
+    is_right = true
+    let result = await http.parts(
+      Request("$server/$path", timeout: timeout),
+      part: data => {
+        count += data.count
+        is_right = is_right && data.first == 120
+      },
+      start: _ => begun += 1,
+    )
+    print("$path: begun $begun, $count bytes, $is_right, ${said(result)}")
+  }
+
+  /// `is_whole` is false for one that breaks: how much of it comes is a matter of luck.
+  async func load(path: string, is_whole: bool = true) {
+    last = Transfer(-1b)
+    is_right = true
+    let result = await http.download(Request("$server/$path"), to: film, received: next => {
+      is_right = is_right && next.done > last.done
+      last = next
+    })
+    let share = last.share.map(share => share == 100%)
+    if is_whole {
+      print("$path: ${last.done / 1b} of ${(last.total ?? -1b) / 1b}, whole: ${share ?? false}")
+    }
+    print("$path: $is_right, ${said(result)}")
+    // What is left of one that failed goes a moment later.
+    for _ in 0..500 {
+      if (await files.entry("$film.part")).value == none { break }
+      let _ = await http.get("$server/lines")
+    }
+    let there = (await files.entries("parts")).value ?? []
+    print("there: ${there.map(file => "${file.name} ${file.size / 1b}").join(", ")}")
+  }
+
+  mount {
+    let events = await http.events(
+      Request("$server/events"),
+      event: e => print("event ${e.name} ${e.id}: ${json.encode(e.data)}"),
+    )
+    print("events: ${said(events)}")
+    let lines = await http.lines(Request("$server/lines"), line: line => print("line: $line"))
+    print("lines: ${said(lines)}")
+    let led = await http.lines(Request("$server/led"), line: _ => print("led"))
+    print("led: ${said(led)}")
+    await ask("packed")
+    await ask("cut")
+    await ask("silent", timeout: 2s)
+    await ask("missing")
+    await ask("none")
+    await load("film")
+    await load("cut-film", is_whole: false)
+    await load("missing")
+    await load("packed")
+    let _ = await files.remove(film)
+    is_open = true
+    await until(() => parts > 3)
+    is_open = false
+    var is_closed = false
+    for _ in 0..500 {
+      if is_closed { break }
+      is_closed = (await http.get("$server/closed")).value?.text == "true"
+    }
+    print("closed: $is_closed")
+    let before = parts
+    let _ = await http.get("$server/lines")
+    print("nothing more: ${parts == before}")
+    print("end")
+  }
+  Column {
+    if is_open {
+      Endless(on heard { parts += 1 })
+    }
+    Text("Parts")
+  }
+}
+
+app Parts {
+  window First { Main() }
+}

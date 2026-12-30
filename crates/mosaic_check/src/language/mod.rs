@@ -37,7 +37,7 @@ use titles::Title;
 pub(crate) const NAME: &str = "Words";
 
 /// What is kept about a program while it is checked.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Notes<'a> {
     /// Otherwise nothing is kept, and nothing costs time.
     pub is_on: bool,
@@ -52,12 +52,9 @@ pub(crate) struct Notes<'a> {
 }
 
 impl<'a> Notes<'a> {
-    pub fn new(project: &Project) -> Self {
+    pub fn are_needed(project: &Project) -> bool {
         let root = project.root().map(|root| &project.packages[root]);
-        Notes {
-            is_on: root.is_some_and(|p| p.language.is_some() || !p.languages.is_empty()),
-            ..Notes::default()
-        }
+        root.is_some_and(|p| p.language.is_some() || !p.languages.is_empty())
     }
 
     pub fn string(&mut self, span: Span, parts: &'a [StrPart]) {

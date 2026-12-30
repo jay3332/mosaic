@@ -32,10 +32,20 @@ A limit is written like an extent (below), but it can't be a share of the free s
 
 - a length is the limit itself;
 - a percentage is that part of the space that a width or height in percent would be a part of, and unset where such a size counts as `.auto`;
-- `.hug` is as large as the view would be with `.hug` as its width or height, and without this limit;
+- `.hug` is as large as the content where there is room for it: $min(N(v), max(L(v), S))$ for a width in the space $S$, and $H(v)$ for a height (#sec("layout-intrinsic"));
 - `.auto` is unset.
 
-In a rule, any of them replaces any other.
+In a rule, any of them replaces any other. A minimum beats a maximum here too.
+For the natural width of a view, $S$ is unlimited, and for its least width it is 0. A ratio (#sec("layout-pictures")) only goes by limits that are lengths.
+Where a rule below asks whether a limit is set, it is, whatever it is, unless the rule asks for a length. What it asks for then is the length that the limit stands for, or 0 for a percentage that is unset.
+
+#example[The button never breaks because the sentence beside it is long. Only if it is wider than the whole row, its words go to several lines.
+```mosaic
+Row(gap: space.md) {
+  Text(sentence)
+  Button("Write to us", min_width: .hug, on click => write())
+}
+```]
 
 #error-rule("style.limit")[A limit is `.fill` or a weight.]
 
@@ -104,6 +114,7 @@ $N(v)$ and $L(v)$ are those of the content. $n(v)$ and $l(v)$ are what $v$ count
   [`Scroll` both ways], [largest $n(c)$], [$L(v)$ is the border alone],
   [`Grid`], [see #sec("layout-grid")], [see #sec("layout-grid")],
   [`layout`, `draw`, `platform`], [see #sec("layout-custom")], [see #sec("layout-custom")],
+  [`Scene3D`], [320], [0],
   [`Image`, `Icon`], [see #sec("layout-pictures")], [see #sec("layout-pictures")],
 )
 
@@ -120,7 +131,7 @@ If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise 
 - In a `Box`, if $X$ isn't a length and `min_width` is set, $l(c) = max("min_width", "frame"_x (c))$.
 - In a horizontal `Scroll`, if $X$ is a weight, and in a `Scroll` both ways, if $X$ is neither a length nor a percentage: $n(c) = N(c)$, unless `min_width` is set. Where space is unlimited, nothing is narrower than its content.
 
-*Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, and for a `draw` it is $"inset"_y$.
+*Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, for a `draw` it is $"inset"_y$, and for a `Scene3D` it is 240 and $"inset"_y$.
 If $v$ is contained upright, $H(v) = "frame"_y (v)$, unless $Y$ is "by width".
 The #term[own height] of a view is what it has when nothing around it decides: $h(v) = "limit"_y (v, y)$ if $Y$ is the length $y$, and $h(v) = "limit"_y (v, H(v))$ otherwise.
 
@@ -405,7 +416,7 @@ A `Flow` is a row that goes on in the next line.
 ]
 
 A line has at least one child, even if that is too wide. Each line shares its width as a row does (#sec("layout-row-widths")), and places its children by `justify`.
-A line is as high as in #sec("layout-row-heights"). When the height of the flow is given, a percentage $p$ counts as $p S$ there, where $S$ is the height of the content box.
+A line is as high as in #sec("layout-row-heights"). When the height of the flow is given, a percentage $p$ counts as $p S$ there, also as a limit, where $S$ is the height of the content box.
 Children are placed up and down in their line. `line_gap`, or `gap` if that is unset, is between the lines, and what is left over stays below the last one. $H$ is the sum of the lines and the gaps, and $"inset"_y$.
 
 A flow fills sideways if a child does, but never upright, and it can't be cut short.
@@ -473,10 +484,11 @@ A layer _belongs to a view_ if its anchor doesn't refer to the window, so also w
   [`.below_end`], [below the parent, `gap` away, with the same end],
   [`.below_center`, `.above_center`], [below or above the parent, `gap` away, with the same middle],
   [`.after`, `.before`], [after the end or before the start of the parent, `gap` away, with the same top],
+  [`.caret`], [as `.below`, for the line with the caret instead of the parent, `gap` away, and its start at the caret. That is the `TextInput` with the focus, if it is in the parent. If there is none, it is `.below`],
   [`.pointer`], [its top start corner `gap` after the pointer sideways, and at the height of the pointer. The pointer counts where it was when the layer was made],
 )
 
-*Flipping.* For the anchors that refer to the parent, and sideways for `.pointer`, let $r$ be the space on the side that is asked for, from the parent to the edge of the window, less `gap`, and $r'$ the space on the opposite side, also less `gap`. If the layer is larger than $r$ and $r' > r$, it goes to the opposite side.
+*Flipping.* For the anchors that refer to the parent or the caret, and sideways for `.pointer`, let $r$ be the space on the side that is asked for, from there to the edge of the window, less `gap`, and $r'$ the space on the opposite side, also less `gap`. If the layer is larger than $r$ and $r' > r$, it goes to the opposite side.
 
 *Staying inside.* At last $x$ becomes $max(0, min(x, W - w))$ for the width $W$ of the window, and $y$ likewise. If the layer is larger than the window, its top start corner is in sight.
 
@@ -509,7 +521,7 @@ A picture that covers takes the space that it is given and doesn't ask for any: 
 $N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the picture and 0, for an `Icon` its own size and 0, and for every other view what #sec("layout-intrinsic") says. If the view isn't contained sideways, the following then changes them:
 
 + For an `Image` with a ratio, if $Y$ is a length, $N = "wide"(h(v))$.
-+ An `Image` or `Icon` _gives way_ if $X$ is a percentage, or $X$ is a weight and the parent's main axis isn't horizontal, or `max_width` is unset. If it doesn't, $L = N$.
++ An `Image` or `Icon` _gives way_ if $X$ is a percentage, or $X$ is a weight and the parent's main axis isn't horizontal, or `max_width` isn't a length. If it doesn't, $L = N$.
 + If $Y$ is "by width", the limits of the height become limits of the width, so that the ratio stays. $N$ becomes $max(min(N, "wide"("max_height")), "wide"(max("min_height", "frame"_y)))$, where unset limits are left out. $L$ likewise, unless the picture gives way.
 
 *In a line.* For an `Image` or `Icon`, $m$ in the table of #sec("layout-row-widths") is 0 unless `min_width` is set. For an `Image` without `max_width` whose $X$ is neither a length nor a percentage, except in a `Scroll`, $M$ is the content width of the parent. In a `Box`, and for `.fit` and `.fill`, $l(c)$ is $max("min_width", "frame"_x)$ if $X$ isn't a length.

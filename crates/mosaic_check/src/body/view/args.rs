@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
-use mosaic_ir::{Code, TyId, TypeTable};
+use mosaic_ir::{Code, TyId, TypeTable, ViewKind};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::super::Body;
@@ -13,6 +13,7 @@ use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
 use super::carry::is_drop;
+use super::command::Commanded;
 use crate::checker::Checker;
 use crate::comps::{Change, EventSig, InstanceKind, ViewSig, ViewTarget};
 use crate::decl::{Def, OtherId, ParamSig};
@@ -40,6 +41,8 @@ pub(super) struct Use<'a> {
     pub handlers: Vec<Handled<'a>>,
     /// Handlers for `key` with a condition. If there is no other one, the first of them stands in `handlers`, too.
     pub guarded: Vec<&'a ast::Handler>,
+    /// What it says with `command` and `commands`.
+    pub commands: Commanded,
     pub templates: Vec<&'a ast::Use>,
     pub rules: Vec<(&'a ast::Expr, &'a [ast::Style])>,
     /// An argument was reported, which can be the one that is missing.
@@ -124,6 +127,7 @@ impl<'a> Body<'_, 'a> {
             universal: Vec::new(),
             handlers: Vec::new(),
             guarded: Vec::new(),
+            commands: Commanded::default(),
             templates: Vec::new(),
             rules: Vec::new(),
             is_wrong: false,
@@ -555,6 +559,10 @@ impl<'a> Body<'_, 'a> {
             self.unknown_parameter(sig, name, args);
             return;
         }
+        if sig.shows() == ViewKind::Thing {
+            self.not_on_thing(sig, name, args);
+            return;
+        }
         let of = sig.sig.name;
         let text = name.name.as_str();
         let every = self.c.every_of(sig);
@@ -780,6 +788,10 @@ impl<'a> Body<'_, 'a> {
         }
         if let ViewTarget::Gesture(_) = call.sig.target {
             self.unknown_event_of_gesture(call, name);
+            return;
+        }
+        if call.sig.shows() == ViewKind::Thing {
+            self.no_event_of_thing(&call.sig, name);
             return;
         }
         let text = name.name.as_str();

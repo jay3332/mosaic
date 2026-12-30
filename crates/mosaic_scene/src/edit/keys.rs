@@ -26,11 +26,26 @@ pub(crate) enum Command {
     Show(Move),
 }
 
-/// What a key asks for in a field with one or many lines, if it is a key for editing.
-pub(crate) fn command(key: &Key, system: System, multiline: bool) -> Option<Command> {
+/// How many lines a field has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Lines {
+    One,
+    /// Enter begins a new one.
+    Many,
+    /// Only Shift with Enter does.
+    WithShift,
+}
+
+/// What a key asks for in a field, if it is a key for editing.
+pub(crate) fn command(key: &Key, system: System, lines: Lines) -> Option<Command> {
     let m = key.modifiers;
     if key.named == NamedKey::Enter {
-        let submits = !multiline || key.command;
+        let submits = match lines {
+            Lines::One => true,
+            _ if key.command || m.control => true,
+            Lines::Many => false,
+            Lines::WithShift => !(m.shift || m.alt || m.meta),
+        };
         return Some(if submits {
             Command::Submit
         } else {

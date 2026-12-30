@@ -1,10 +1,10 @@
 //! What some kinds of views have besides what all have: fields, pictures, icons, scrolls and layers; and the argument `theme`.
 
-use mosaic_abi::{EventId, NodeKind, PropId};
+use mosaic_abi::{Anchor, EventId, NodeKind, PropId};
 use mosaic_base::Span;
-use mosaic_ir::outside::FromOutside;
 use mosaic_ir::style::{Layer, Style};
-use mosaic_ir::{Attr, Conversion, Expr, ExprKind, Node};
+use mosaic_ir::visit::{Visitor, read as walk};
+use mosaic_ir::{Attr, Conversion, Expr, ExprKind, Node, Program, Ty};
 
 use super::attrs::{Found, Host};
 use super::component::Bound;
@@ -13,7 +13,7 @@ use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
 use super::plan::UseIx;
 use crate::code::{Gen, Want};
-use crate::js::tree::{Prop, StmtKind as Js};
+use crate::js::tree::{Binary, Prop, StmtKind as Js};
 use crate::js::{self, Name, Stmt, Var};
 use crate::runtime::Part as Of;
 
@@ -171,6 +171,7 @@ impl<'p> Gen<'p> {
             P::Input,
             P::ReadOnly,
             P::MaxLength,
+            P::EnterSubmits,
         ] {
             let Some(found) = self.found(style, layer, prop) else {
                 continue;
@@ -214,11 +215,21 @@ impl<'p> Gen<'p> {
                     }
                 }
                 (P::MaxLength, Found::Constant(js::Expr::Num(0.0))) => {}
+                // With one line, Enter submits anyway.
+                (P::EnterSubmits, _) if !host.element.is_multiline => {}
+                (P::EnterSubmits, Found::Constant(js::Expr::Bool(submits))) => {
+                    if submits {
+                        self.uses(Of::SENDS);
+                        input.set("enterkeyhint", "send");
+                    }
+                }
                 (prop, found) => {
                     let (stmts, value, bits) = found.parts();
                     let n = self.node_var(&input.node);
-                    if prop == P::MaxLength {
-                        self.uses(Of::LIMIT);
+                    match prop {
+                        P::MaxLength => self.uses(Of::LIMIT),
+                        P::EnterSubmits => self.uses(Of::SENDS),
+                        _ => {}
                     }
                     let set_kind = self.of_runtime("setInputKind");
                     self.set_when_new(stmts, value, bits, None, |value| match prop {
@@ -233,6 +244,11 @@ impl<'p> Gen<'p> {
                         }
                         P::Input => js::Expr::call(set_kind, vec![n, value], Span::default()),
                         P::ReadOnly => js::Expr::assign(n.member("readOnly"), value),
+                        P::EnterSubmits => {
+                            let hint =
+                                js::Expr::cond(value, js::Expr::str("send"), js::Expr::str(""));
+                            js::Expr::assign(n.member("enterKeyHint"), hint)
+                        }
                         _ => js::Expr::assign(Self::member(n, "_limit"), value),
                     });
                 }
@@ -250,6 +266,33 @@ impl<'p> Gen<'p> {
             let grow = self.call("growField", vec![n], Span::default());
             stmts.push(Stmt::expr(grow));
         }
+        self.piece(bits, stmts);
+        self.selection(style, layer, host);
+    }
+
+    /// `selection` of a field: its parts are one value.
+    fn selection(&mut self, style: &Style, layer: &Layer<'p>, host: &Host) {
+        if !has(style, PropId::SelectionStart) {
+            return;
+        }
+        self.uses(Of::SELECTION);
+        self.hears(Listener::Selection);
+        let (mut stmts, mut bits) = (Vec::new(), 0);
+        let mut args = vec![self.node_var(&host.inner)];
+        for prop in [
+            PropId::SelectionStart,
+            PropId::SelectionEnd,
+            PropId::CaretFirst,
+        ] {
+            let found = self.found(style, layer, prop);
+            let (before, value, more) =
+                found.map_or((Vec::new(), js::Expr::Undefined, 0), Found::parts);
+            stmts.extend(before);
+            args.push(value);
+            bits |= more;
+        }
+        let set = self.call("setSelection", args, Span::default());
+        stmts.push(Stmt::expr(set));
         self.piece(bits, stmts);
     }
 
@@ -326,7 +369,19 @@ impl<'p> Gen<'p> {
                 None if prop == PropId::Z => continue,
                 None => (Vec::new(), js::Expr::int(0), 0),
             };
-            if bits == 0 {
+            let value = if prop == PropId::Anchor {
+                self.caret_apart(value, &mut props)
+            } else {
+                value
+            };
+            let may_be_caret = prop == PropId::Anchor
+                && !matches!(value, js::Expr::Num(_))
+                && mentions_caret(self.program);
+            if may_be_caret {
+                self.uses(Of::CARET);
+                self.hears(Listener::AtCaret);
+            }
+            if bits == 0 && !may_be_caret {
                 self.once(std::mem::take(&mut stmts));
                 props.push(Prop::Named(Name::new(name), value));
             } else {
@@ -357,6 +412,15 @@ impl<'p> Gen<'p> {
             for (mut stmts, name, value, bits) in later {
                 let set = js::Expr::assign(Self::member(at, name), value);
                 stmts.push(Stmt::expr(set));
+                if name == "_anchor" && self.runtime.parts.has(Of::CARET) {
+                    let anchor = || Self::member(at, "_anchor");
+                    let caret = js::Expr::int(Anchor::Caret as i64);
+                    let is = js::Expr::binary(Binary::Eq, anchor(), caret);
+                    let note = js::Expr::assign(Self::member(at, "_caret"), is);
+                    let below = js::Expr::int(Anchor::Below as i64);
+                    let place = Stmt::expr(js::Expr::assign(anchor(), below));
+                    stmts.push(Stmt::new(Js::If(note, vec![place], Vec::new())));
+                }
                 if name == "_z" {
                     let order = self.call("orderLayers", Vec::new(), node.span);
                     stmts.push(Stmt::expr(order));
@@ -380,6 +444,22 @@ impl<'p> Gen<'p> {
         let open = self.call(open, vec![owner.into(), n, at], node.span);
         // The values that are set later have to be there when the layer opens, which is after the layout.
         self.once_owned(vec![Stmt::expr(open)]);
+    }
+
+    /// To the runtime, a layer at the caret is one below its parent that knows of the caret.
+    fn caret_apart(&mut self, anchor: js::Expr, props: &mut Vec<Prop>) -> js::Expr {
+        let caret = f64::from(Anchor::Caret as u8);
+        let below = js::Expr::int(Anchor::Below as i64);
+        let name = Prop::Named(Name::new("_caret"), js::Expr::Bool(true));
+        match anchor {
+            js::Expr::Num(n) if n == caret => {
+                self.uses(Of::CARET);
+                self.hears(Listener::AtCaret);
+                props.push(name);
+                below
+            }
+            other => other,
+        }
     }
 
     /// A layer that is only there while the pointer rests on what is around it, which is `parent`, or not known if it is the outermost view of a block.
@@ -423,7 +503,7 @@ impl<'p> Gen<'p> {
     /// Whether the root of a component is always such a layer.
     pub(super) fn is_hint_comp(&mut self, comp: mosaic_ir::CompId) -> bool {
         let plan = self.plan();
-        let roots = plan.roots(comp);
+        let roots = &plan.roots(comp).all;
         !roots.is_empty() && (roots.iter()).all(|(id, _)| Self::is_hint(&plan.nodes[*id].style))
     }
 
@@ -574,7 +654,7 @@ impl<'p> Gen<'p> {
     /// Whether the program has places of its own: routes, or anything that asks the router.
     pub(super) fn has_places(&self) -> bool {
         (self.program.app.as_ref()).is_some_and(|app| !app.routes.is_empty())
-            || FromOutside::Push.find(self.program).is_some()
+            || self.members.push.is_some()
     }
 
     /// A link that stays in the program goes through its router, if it has one.
@@ -618,9 +698,9 @@ impl<'p> Gen<'p> {
             let outer = plan.uses[*use_id].outer.as_ref();
             outer.is_some_and(|(_, style)| has(style, PropId::Id))
         };
-        let mut roots = plan.roots(plan.uses[id].usage.comp).into_iter();
-        roots.any(|(node, calls)| {
-            has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id)
+        let roots = plan.roots(plan.uses[id].usage.comp);
+        roots.all.iter().any(|(node, calls)| {
+            has(&plan.nodes[*node].style, PropId::Id) || calls.iter().any(has_id)
         })
     }
 
@@ -655,4 +735,27 @@ fn constant_theme(e: &Expr) -> Option<u32> {
         ExprKind::Const(mosaic_ir::Const::Int(id)) => u32::try_from(*id).ok(),
         _ => None,
     }
+}
+
+/// Whether a layer of the program can be at the caret, if its anchor isn't always the same.
+fn mentions_caret(program: &Program) -> bool {
+    struct Search<'p>(&'p Program, bool);
+    impl Visitor for Search<'_> {
+        fn expr(&mut self, e: &Expr) {
+            let is_anchor = |ty| match self.0.types.get(ty) {
+                Ty::Enum(id, _) => self.0.enums[*id].name.as_str() == "Anchor",
+                _ => false,
+            };
+            self.1 |= case(e) == Some(Anchor::Caret as u32) && is_anchor(e.ty);
+            walk::walk_expr(self, e);
+        }
+    }
+    let mut search = Search(program, false);
+    for comp in &program.comps {
+        search.component(comp);
+    }
+    for func in &program.funcs {
+        walk::walk_func(&mut search, func);
+    }
+    search.1
 }

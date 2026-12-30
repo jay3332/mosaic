@@ -23,6 +23,7 @@ const FIX_NOT_YET: &[&str] = &[];
 const ELSEWHERE: &[(&str, &str)] = &[
     ("app.missing", "running or building"),
     ("asset.outside", "the loader"),
+    ("space.name", "`asset`, as it needs a model"),
     ("export.name", "building a library"),
     ("export.service", "building a library"),
     ("export.type", "building a library"),
@@ -55,7 +56,8 @@ fn found(name: &str, example: &str) -> Vec<(String, String)> {
 }
 
 fn said(project: &Project) -> Vec<(String, String)> {
-    let diagnostics = crate::check(project).diagnostics;
+    // It says the same as `check` in much less time: the test `golden` compares them.
+    let diagnostics = crate::diagnose(project).diagnostics;
     // The library has tests of its own.
     let own = diagnostics
         .iter()

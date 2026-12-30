@@ -51,7 +51,7 @@ impl Model {
                 Axis::Horizontal => Self::ScrollX,
                 Axis::Both => Self::ScrollBoth,
             },
-            NodeKind::Layer => Self::Layer,
+            NodeKind::Layer | NodeKind::Pin | NodeKind::Backdrop => Self::Layer,
             NodeKind::Custom => Self::Custom,
             _ => Self::Leaf,
         }

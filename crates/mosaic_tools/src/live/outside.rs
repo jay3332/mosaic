@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
-use mosaic_interp::platform::{Answer, OperationId, Platform, Request, SocketCall, StorageProblem};
+use mosaic_interp::platform::{
+    Alteration, Answer, OperationId, PictureCall, Platform, Request, SocketCall, StorageProblem,
+};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
 use mosaic_live::Happened;
@@ -18,17 +20,39 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
     let asked = "asked for";
     match request {
         Request::Http { method, url, .. } => (asked, format!("{method} {url}")),
+        Request::HttpPart { .. } => ("waits for", "a part of an answer".to_owned()),
         Request::ReadFile(path) => ("read", format!("the file {path:?}")),
+        Request::ReadPart { path, from, to, .. } => {
+            ("read", format!("the file {path:?} from {from} to {to}"))
+        }
         Request::WriteFile { path, data, .. } => {
             ("wrote", format!("the file {path:?}, {} bytes", data.len()))
         }
-        Request::FileChanged(path) => ("waits for", format!("changes of the file {path:?}")),
+        Request::AppendFile { path, data, .. } => (
+            "wrote",
+            format!("{} bytes at the end of the file {path:?}", data.len()),
+        ),
+        Request::AlterFiles { how, from, to, .. } => match how {
+            Alteration::MakeFolder => ("made", format!("the folder {from:?}")),
+            Alteration::Move | Alteration::Replace => ("moved", format!("{from:?} to {to:?}")),
+            Alteration::Copy => ("copied", format!("{from:?} to {to:?}")),
+        },
+        Request::FileChanged(path) | Request::FileDiffers(path, ..) => {
+            ("waits for", format!("changes of the file {path:?}"))
+        }
         Request::StoredChanged(key) => ("waits for", format!("changes of {key:?}")),
         Request::RemoveFile(path) => ("removed", format!("the file {path:?}")),
-        Request::ListFolder(path) => (asked, format!("the files in {path:?}")),
+        Request::Entry(path) => (asked, format!("what is at {path:?}")),
+        Request::Entries(path) => (asked, format!("the files in {path:?}")),
         Request::ChooseFiles { .. } => (asked, "files to open".to_owned()),
+        Request::ChooseFolder => (asked, "a folder to open".to_owned()),
+        Request::ChoosePlace(name) => (asked, format!("a place for {name:?}")),
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
         Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
+        Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
+        Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
+        Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),
+        Request::Schedule { title, .. } => ("planned", format!("the message {title:?}")),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
         Request::Socket(call) => match call {
@@ -38,6 +62,10 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
             SocketCall::Online => ("waits for", "the network".to_owned()),
         },
+        Request::Picture(PictureCall::Decode { data, .. }) => {
+            ("read", format!("a picture of {} bytes", data.len()))
+        }
+        Request::Picture(PictureCall::Encode { .. }) => ("made", "a PNG file".to_owned()),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
         Request::ReadInput => ("read", "the input".to_owned()),
         Request::ShowAtPrompt => (asked, "an answer below the prompt".to_owned()),
@@ -48,50 +76,82 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
     }
 }
 
-/// Notes what a program does to the world outside, while somebody listens.
+/// Notes what a program does to the world outside, while somebody listens. What it waits for is known also from before that, because
+/// somebody who comes later waits for it too.
 #[derive(Clone, Default)]
-pub struct Trace(Rc<RefCell<Option<Noted>>>);
+pub struct Trace(Rc<RefCell<Noted>>);
 
 #[derive(Default)]
 struct Noted {
-    news: Vec<Happened>,
+    /// What went out, if somebody listens.
+    news: Option<Vec<Happened>>,
     /// Requests without an answer yet.
     waiting: Vec<(OperationId, String)>,
+    /// Pictures that are on their way.
+    pictures: Vec<(ImageRef, String)>,
 }
 
 impl Trace {
     /// Begins to note, or ends that and forgets everything.
     pub fn listen(&self, on: bool) {
-        let mut noted = self.0.borrow_mut();
-        if noted.is_some() != on {
-            *noted = on.then(Noted::default);
+        let news = &mut self.0.borrow_mut().news;
+        if news.is_some() != on {
+            *news = on.then(Vec::new);
         }
     }
 
     /// What is new since the last time.
     pub fn take(&self) -> Vec<Happened> {
-        let mut noted = self.0.borrow_mut();
-        let noted = noted.as_mut();
-        noted.map_or(Vec::new(), |noted| std::mem::take(&mut noted.news))
+        let news = &mut self.0.borrow_mut().news;
+        news.as_mut().map_or(Vec::new(), std::mem::take)
     }
 
-    /// Requests that the program has made since somebody listens, and that have no answer yet: `GET https://example.com/people`.
+    /// Requests that have no answer yet: `GET https://example.com/people`.
     pub fn waiting(&self) -> Vec<String> {
         let noted = self.0.borrow();
-        let waiting = noted.iter().flat_map(|noted| &noted.waiting);
-        waiting.map(|(_, what)| what.clone()).collect()
+        noted.waiting.iter().map(|(_, what)| what.clone()).collect()
+    }
+
+    /// What a request without an answer is for.
+    pub fn request(&self, id: OperationId) -> Option<String> {
+        let noted = self.0.borrow();
+        let request = noted.waiting.iter().find(|(other, _)| *other == id);
+        request.map(|(_, what)| what.clone())
+    }
+
+    /// Pictures from the network that aren't there yet, by their addresses.
+    pub fn pictures(&self) -> Vec<String> {
+        let noted = self.0.borrow();
+        let pictures = noted.pictures.iter();
+        pictures.map(|(_, address)| address.clone()).collect()
     }
 
     /// The program has got the answer to a request in another way than through [`Platform::finished`].
     pub fn answered(&self, id: OperationId) {
-        if let Some(noted) = &mut *self.0.borrow_mut() {
-            noted.waiting.retain(|(other, _)| *other != id);
-        }
+        let waiting = &mut self.0.borrow_mut().waiting;
+        waiting.retain(|(other, _)| *other != id);
+    }
+
+    /// A picture is there, or can't be had.
+    pub fn arrived(&self, image: ImageRef) {
+        let pictures = &mut self.0.borrow_mut().pictures;
+        pictures.retain(|(other, _)| *other != image);
+    }
+
+    /// Another program begins. It waits for nothing yet.
+    pub fn anew(&self) {
+        self.0.borrow_mut().waiting.clear();
+        self.forget_pictures();
+    }
+
+    /// Pictures that are on their way won't come any more. The program asks for them again.
+    pub fn forget_pictures(&self) {
+        self.0.borrow_mut().pictures.clear();
     }
 
     fn note(&self, kind: &str, what: impl FnOnce() -> String) {
-        if let Some(noted) = &mut *self.0.borrow_mut() {
-            noted.news.push(Happened {
+        if let Some(news) = &mut self.0.borrow_mut().news {
+            news.push(Happened {
                 kind: kind.to_owned(),
                 what: what(),
             });
@@ -126,16 +186,14 @@ impl<P: Platform> Platform for Watched<P> {
     }
 
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
-        if let Some(noted) = &mut *self.trace.0.borrow_mut() {
-            let (kind, what) = request_of(&request);
-            // Whoever waits for a change waits for ever, and nobody has to wait for that.
-            if !matches!(request, Request::FileChanged(_) | Request::StoredChanged(_)) {
-                noted.waiting.push((id, what.clone()));
-            }
-            noted.news.push(Happened {
-                kind: kind.to_owned(),
-                what,
-            });
+        let (kind, what) = request_of(&request);
+        self.trace.note(kind, || what.clone());
+        // Whoever waits for a change waits for ever, and nobody has to wait for that.
+        if !matches!(
+            request,
+            Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_)
+        ) {
+            self.trace.0.borrow_mut().waiting.push((id, what));
         }
         self.inner.start(id, request)
     }
@@ -183,6 +241,10 @@ impl<P: Platform> Platform for Watched<P> {
         self.inner.close_socket(line);
     }
 
+    fn close_http(&mut self, line: i32) {
+        self.inner.close_http(line);
+    }
+
     fn close_window(&mut self, window: u32) {
         self.trace.note("closed", || "the window".to_owned());
         self.inner.close_window(window);
@@ -191,6 +253,12 @@ impl<P: Platform> Platform for Watched<P> {
     fn open_url(&mut self, url: &str) {
         self.trace.note("opened", || url.to_owned());
         self.inner.open_url(url);
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        self.trace
+            .note("took back", || format!("the message {id:?}"));
+        self.inner.withdraw(id);
     }
 
     fn name(&self) -> &str {
@@ -238,7 +306,12 @@ impl<P: Platform> Platform for Watched<P> {
     }
 
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
-        self.inner.picture(image, source)
+        let picture = self.inner.picture(image, source);
+        if let (None, Image::Url(address)) = (&picture, source) {
+            let address = address.to_string();
+            self.trace.0.borrow_mut().pictures.push((image, address));
+        }
+        picture
     }
 
     fn foreign(&mut self, function: &Name, arguments: &[Value]) -> Result<Value, Trap> {
@@ -285,14 +358,37 @@ mod tests {
         );
         assert_eq!(trace.take(), []);
         assert_eq!(trace.waiting(), ["the file \"a.txt\""]);
+        assert_eq!(trace.request(OperationId(7)), trace.waiting().pop());
+        assert_eq!(trace.request(OperationId(8)), None);
         // Listening twice loses nothing.
+        platform.copy_text("a");
         trace.listen(true);
-        assert_eq!(trace.waiting().len(), 1);
+        assert_eq!(trace.take().len(), 1);
         platform.cancel(OperationId(7));
         assert_eq!(trace.waiting().len(), 0);
         trace.listen(false);
         platform.copy_text("after");
         trace.listen(true);
         assert_eq!(trace.take(), []);
+    }
+
+    /// Whoever comes later has to know what the program waits for.
+    #[test]
+    fn what_a_program_waits_for_is_always_known() {
+        let trace = Trace::default();
+        let mut platform = Watched::new(Memory::default(), trace.clone());
+        let request = Request::ReadFile(Str::new("a.txt"));
+        platform.start(OperationId(7), request).expect("it starts");
+        let image = ImageRef(3);
+        let address = Image::Url(Str::new("https://example.com/a.png"));
+        assert!(platform.picture(image, &address).is_none());
+        trace.listen(true);
+        assert_eq!(trace.waiting(), ["the file \"a.txt\""]);
+        assert_eq!(trace.pictures(), ["https://example.com/a.png"]);
+        trace.arrived(image);
+        assert!(trace.pictures().is_empty());
+        platform.picture(image, &address);
+        trace.anew();
+        assert!(trace.waiting().is_empty() && trace.pictures().is_empty());
     }
 }

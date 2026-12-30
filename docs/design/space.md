@@ -355,7 +355,12 @@ test "the words can be read, and the shapes say nothing" {
 import scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
 
 export component App {
+  consume files
   state file: (string, Bytes)? = none
+
+  async func open(chosen: File) {
+    if let .ok(data) = await files.read_bytes(chosen.path) { file = (chosen.name, data) }
+  }
 
   if let (name, data) = file {
     Preview(name: name, data: data, on close => file = none)
@@ -363,7 +368,7 @@ export component App {
     DropZone(
       title: "Drop a model here",
       text: "A file that ends in .glb",
-      on files(items) => if let .file(name, data) = items.first { file = (name, data) },
+      on files(items) => if let .file(chosen) = items.first { await open(chosen) },
     )
   }
 }
@@ -412,7 +417,7 @@ A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that ho
 | `Scene3D` | `label: Label`, `camera: Camera = Camera()`, `environment: Environment = .studio`, `wheel_zooms: bool = false`, `event camera_change?(camera: Camera)` |
 | `Mesh` | `shape: Shape`, `material: Material = Material()`, `picture: image?` (multiplied with the color), `surface: ((Surface) -> Material)?`, `origin: Align?` |
 | `Model` | `data: ModelData`, `colors: Map<string, Color>`, `materials: Map<string, Material>`, `clip: string?`, `poses: Map<string, float>`, `surface`, `origin` |
-| `Part` | `name: string`. In a `Model`, it is what the file calls so, with all that is in it there |
+| `ModelPart` | `name: string`. In a `Model`, it is what the file calls so, with all that is in it there |
 | `Line` | `points: List<float3>`, `color: Color`, `width: px = 2px` |
 | `Light` | `kind: LightKind = .sun`, `look_at: float3 = .zero`, `color: Color = .white`, `shadows: bool = true` |
 | `Pin` | `origin: Align = .center`, `in_front: bool = false` |
@@ -421,11 +426,11 @@ A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that ho
 - What is in a thing moves, turns, grows and fades with it. Its places count from the `origin` of that thing.
 - **`origin`** is the point of a thing that lies at its `at`, and stays there when it turns or grows. `.bottom` stands there. `none` is the middle, for land its ground, for `.rod` and `.triangles` the 0 of their places, and for a model that of the file. `.start` is the left side, also where one writes from right to left.
 - A `Pin` keeps its own size and faces the viewer. What hides its place hides it too, unless `in_front` is set or it has the focus. Glass doesn't hide it, and neither does the ball in whose middle it is. What hears nothing in it lets presses through.
-- A `Part` adds its place, angles, `scale` and `opacity` to what the file says. So a door can have a name, be pressed or hold a pin. With `opacity: 0%, inert: true` it isn't there.
+- A `ModelPart` adds its place, angles, `scale` and `opacity` to what the file says. So a door can have a name, be pressed or hold a pin. With `opacity: 0%, inert: true` it isn't there.
 
 ```mosaic
 Model(asset("car.glb"), poses: ["Open": if open { 1 } else { 0 }], animate: motion.settle) {
-  Part("Left door", label: "Left door", expanded: open, on click => open = !open)
+  ModelPart("Left door", label: "Left door", expanded: open, on click => open = !open)
 }
 ```
 
@@ -528,14 +533,14 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 - `Scene3D` is written in Mosaic around a built-in view, as `TextField` is around `TextInput`. So hands, their numbers, "Turn" and the distance of the camera are the same on every target. The built-in view gets angles, a middle and a distance, and tells how large the picture is and what is in it: an upright cylinder around everything. The distance is the smallest one that shows it from all sides (compared in 1,000 cases), so turning doesn't change it.
 - `label`, `role`, `animate`, `background` and `on click` of a scene belong to the built-in view. "Turn" lies behind all things and is as large as the scene, so a press beside them gives it the keyboard.
 - The gesture claims a press one `pointer_move` after its threshold, so things with `on drag`, controls in a `Pin` and the page come first.
-- `mosaic_space`, a new crate, keeps the tree of things, moves them, and gives pictures, hits, pins and boxes. It needs only `mosaic_3d` and `mosaic_abi`. `mosaic_scene` keeps handlers, focus and roles, and knows it by a trait. The interpreter and `mosaic_rt` use both, and the web `mosaic_space` as WebAssembly.
+- `mosaic_space`, a new crate, keeps the tree of things, says which of their numbers move, and gives pictures, hits, pins and boxes. The motion itself is that of `mosaic_scene`, as for flat views: one clock, one order, and `enter`, `exit` and `reduced_motion` without a second version of each. It needs only `mosaic_3d` and `mosaic_abi`. `mosaic_scene` keeps handlers, focus and roles, and knows it by a trait. The interpreter and `mosaic_rt` use both, and the web `mosaic_space` as WebAssembly.
 
 ## A picture
 
 - **A picture belongs together with its pins, boxes and hits.** All of them change when a new picture is shown, and not before. Tests, `tree` and `render` wait for it.
 - In this order: each part gets the value of its motion, then the camera its place, from its middle and its distance, then pins their points. A distance moves by its logarithm. When `follow` changes, only the way from one thing to the other is animated, so the camera doesn't run after them. Its turn is made from its two angles, so looking straight down is no special case.
 - A picture covers the scene inside of its border, also under `pad`.
-- On the processor, `LOW` with about 300,000 pixels while something moves, then `MEDIUM`, with at most half of the threads. What never ends gets 10 pictures a second. 960 by 600 px take 71 to 166 ms with four threads (README). In tests always `MEDIUM`.
+- On the processor, `LOW` with about 300,000 pixels while something moves, then `MEDIUM`, with at most half of the threads. What never ends gets 10 pictures a second. 960 by 600 px take 71 to 166 ms with four threads (README). In tests always `MEDIUM`. As built: every change is painted `LOW` first, and `MEDIUM` once nothing was asked for in 120 ms. So nobody has to know whether something moves. A picture that was begun `LOW` is always finished, or something that changes in every frame would never be seen.
 - On a card, all scenes of a device share one canvas, which grows in steps of 256 px. Today there is one for each size, for 120 frames: 8 GB while somebody resizes a scene of 1920 by 1080 px (computed). A picture is freed a second after it went out of sight, and equal environments are kept once.
 - A mesh is kept once for each shape. Boxes without round edges, balls, cylinders and rods are one mesh with three scales, and small ones have fewer corners. 1,728 atoms of a crystal with a mesh for each length of a rod are 9,506 calls and 147 MB, and with one mesh 2 calls and 3.3 MB (tried).
 
@@ -549,14 +554,14 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 
 ## Changes of the language
 
-The sentences are proposed as [a patch](../work/local/space-spec.patch): a new chapter 21 about things in space, and what the others need to say.
+The specification has the sentences for what is built: chapter 21 about things in space, and what the others need to say. Those for the rest are proposed as [a patch](../work/local/space-spec.patch).
 
 | | Change | Chapter |
 | --- | --- | --- |
 | 1 | `ScenePart`: a second kind of view, with its own list of arguments. A component is what its outermost view is, and all branches must agree. This is known before any body is checked | 8, 9, appendix B |
 | 2 | Events of the pointer on things bring one value of their own, a `Hit` or a `Drag3D` | 13 |
 | 3 | Hit testing asks the pins of a scene, then the thing that a ray meets first, and then the scene | 13 |
-| 4 | `asset("….glb")` is a `ModelData`, and names in `clip`, `poses`, `colors`, `materials` and `Part` are compared with it | `language.md` |
+| 4 | `asset("….glb")` is a `ModelData`, and names in `clip`, `poses`, `colors`, `materials` and `ModelPart` are compared with it | `language.md` |
 | 5 | The function for `surface` is written there or has a name, and has the limits of `pixel` | 11 |
 | 6 | What `animate`, `enter`, `exit` and `loop` do with things | 9 |
 | 7 | A scene without a size is 320 by 240 px. `self.width`, `self.height` and `on resize` of a thing are errors | 11, 14 |

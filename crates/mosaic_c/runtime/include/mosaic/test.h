@@ -104,10 +104,15 @@ void mos_test_hold(mos_test_view view, uint32_t key, bool shift, bool control, b
 void mos_test_release(mos_test_view view, uint32_t key, mos_at at);
 void mos_test_hide(mos_test_view view, mos_at at);
 bool mos_test_close(mos_test_view view, mos_at at);
+bool mos_test_open(mos_test_view view, mos_str address, mos_at at);
+void mos_test_open_files(mos_test_view view, const mos_list *paths, mos_at at);
 void mos_test_show(mos_test_view view, mos_at at);
 void mos_test_shortcut(mos_test_view view, mos_str text, bool shift, mos_at at);
 void mos_test_press_text(mos_test_view view, mos_str text, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_type(mos_test_view view, mos_str text, mos_at at);
+void mos_test_select(mos_test_view view, int32_t from, int32_t to, mos_at at);
+void mos_test_compose(mos_test_view view, mos_str text, mos_at at);
+void mos_test_finish(mos_test_view view, mos_str text, mos_at at);
 void mos_test_settle(mos_test_view view, mos_at at);
 void mos_test_resize(mos_test_view view, double width, double height, mos_at at);
 void mos_test_restart(mos_test_view view, mos_at at);
@@ -181,6 +186,7 @@ void mos_test_end_services(mos_test_view view);
 // Opens another window with the same, which takes the place of the one that has closed.
 mos_frame *mos_test_open_again(mos_test_view view, mos_node root, const mos_surroundings *around);
 // The body, which is outside of turns.
+bool mos_test_may_go(void); // what a task waits for with `until` holds now, also if only the code of the test has seen the change
 bool mos_test_is_settled(void); // the code of the test has changed nothing that the program has to follow
 void mos_test_start(mos_task *(*run)(void));
 bool mos_test_is_over(void);

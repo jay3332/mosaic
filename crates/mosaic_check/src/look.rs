@@ -12,6 +12,7 @@ use crate::library::EVERYTHING;
 use crate::project::Project;
 use crate::syms::sym;
 use crate::types::{TypeScope, Wanted};
+use crate::used::Used;
 
 /// What [`look`] looks at.
 #[derive(Clone, Copy, Debug, Default)]
@@ -27,6 +28,14 @@ pub struct Look<'a> {
     pub at: Option<Span>,
     /// The work ends early, without a result, when this becomes true.
     pub stop: Option<&'a AtomicBool>,
+    /// If [`Look::files`] says nothing, only the code of the library that the program uses is checked, as by [`crate::diagnose`].
+    pub only_used: bool,
+    /// What programs see of the library is taken from an earlier look in this process, if that wasn't changed. The result is the same, sooner,
+    /// for some memory. This is for somebody who looks again and again.
+    pub is_kept: bool,
+    /// What is said about [`Look::files`] is the same as when everything is looked at, as far as [`crate::first_look`] tells it. This takes more
+    /// time.
+    pub is_first: bool,
 }
 
 /// What [`look`] gives.
@@ -210,7 +219,8 @@ pub const LOOK_STACK: usize = 256 << 20;
 /// this, because the allocator keeps its memory ready.
 pub fn look_on_this_thread(project: &Project, look: &Look) -> Option<Looked> {
     project.parse_all();
-    Checker::new(project, *look).run()
+    let used = Used::new(look.only_used && look.files.is_none());
+    Checker::new(project, *look, used).run()
 }
 
 impl Checker<'_> {
@@ -389,7 +399,8 @@ impl Checker<'_> {
                 | ItemKind::Layout(_)
                 | ItemKind::Draw(_)
                 | ItemKind::Platform(_) => {
-                    ty = Some(TypeTable::VIEW);
+                    let sig = self.view_sig(id);
+                    ty = Some(sig.map_or(TypeTable::VIEW, |sig| sig.shows().ty()));
                     ChoiceKind::Component
                 }
                 _ => ChoiceKind::Other,

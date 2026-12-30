@@ -52,6 +52,8 @@ pub(super) struct Notes {
     /// Our question what it can do, and until when we wait.
     asked: Option<(u32, f64)>,
     notes: Vec<Note>,
+    /// Who wants to know whether there is a service.
+    curious: Vec<RequestId>,
     token: Option<String>,
     /// Tells the numbers of this run from those of others, for the portal, which keeps notifications after the program has ended.
     run: u64,
@@ -68,6 +70,7 @@ impl Notes {
             server: None,
             asked: None,
             notes: Vec::new(),
+            curious: Vec::new(),
             token: None,
             run: start.as_millis() as u64,
         }
@@ -96,7 +99,8 @@ impl Notes {
     fn send(&mut self) {
         let Some(bus) = &mut self.bus else { return };
         if self.server.is_none() && !self.portal {
-            if self.asked.is_none() && self.notes.iter().any(|n| n.next.is_some()) {
+            let is_wanted = !self.curious.is_empty() || self.notes.iter().any(|n| n.next.is_some());
+            if self.asked.is_none() && is_wanted {
                 let call = bus.call(SERVER, SERVER_PATH, SERVER, "GetCapabilities", "", |_| {});
                 self.asked = Some((call, now() + LATE));
             }
@@ -149,8 +153,10 @@ impl Notes {
                     markup,
                     actions,
                 });
+                self.found(queue, NotificationEvent::Unplanned);
             } else {
                 self.refused(queue, |_| true);
+                self.found(queue, NotificationEvent::Refused);
             }
             return;
         }
@@ -182,6 +188,13 @@ impl Notes {
             self.close(id, request);
         } else {
             tell(queue, note.request, NotificationEvent::Shown);
+        }
+    }
+
+    /// Now it is known whether there is a service.
+    fn found(&mut self, queue: &mut VecDeque<Item>, event: NotificationEvent) {
+        for request in self.curious.drain(..) {
+            tell(queue, request, event);
         }
     }
 
@@ -320,9 +333,11 @@ impl Service for Notes {
             self.asked = None;
             self.owner_changed("", queue);
             self.refused(queue, |_| true);
+            self.found(queue, NotificationEvent::Refused);
         } else if self.asked.is_some_and(|a| a.1 <= now) {
             self.asked = None;
             self.refused(queue, |_| true);
+            self.found(queue, NotificationEvent::Refused);
         } else {
             self.refused(queue, |n| n.call.is_some_and(|c| c.1 <= now));
         }
@@ -368,6 +383,18 @@ impl Showing for Notes {
         self.notes.swap_remove(i);
         if id != 0 {
             self.close(id, request);
+        }
+    }
+
+    fn look_for(&mut self, request: RequestId, queue: &mut VecDeque<Item>) {
+        self.connect();
+        if self.bus.is_none() {
+            tell(queue, request, NotificationEvent::Refused);
+        } else if self.portal || self.server.is_some() {
+            tell(queue, request, NotificationEvent::Unplanned);
+        } else {
+            self.curious.push(request);
+            self.send();
         }
     }
 

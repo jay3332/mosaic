@@ -65,6 +65,7 @@ fn questions_find_what_they_mean() {
         ("tag input", "ChipField"),
         ("date range", "DateRangeField"),
         ("submenu", "Submenu"),
+        ("passthrough", "Rest"),
         ("color picker", "ColorField"),
         ("slideshow", "Carousel"),
         ("dismissible", "SwipeRow"),
@@ -143,6 +144,9 @@ fn questions_find_what_they_mean() {
         ("window size", "self.width"),
         ("css variables", "theme"),
         ("rtl", "TextDirection"),
+        ("3d", "Scene3D"),
+        ("rotating cube", "Mesh"),
+        ("shiny material", "Material"),
         // What people see and do
         ("toast", "toasts"),
         ("tooltip", "Tooltip"),
@@ -200,6 +204,13 @@ fn questions_find_what_they_mean() {
         ("go back", "router.back"),
         ("redirect", "router.replace"),
         ("open a link in a new tab", "window.open_url"),
+        ("aria-live", "window.announce"),
+        ("fullscreen", "window.set_full_screen"),
+        ("wake lock", "window.keep_awake"),
+        ("plan a message", "notifications.schedule"),
+        ("show later", "notifications.schedule"),
+        ("reminder", "notifications.schedule"),
+        ("alarm", "notifications.schedule"),
         ("unit test", "test"),
         ("mock fetch", "test"),
         ("snapshot test", "TestView.matches_picture"),
@@ -438,6 +449,14 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("visibility", &["if", "window"]),
     ("outline", &["Tree", "View.focus_ring"]),
     ("rem", &["px"]),
+    // Things in space
+    ("three.js", &["Scene3D"]),
+    ("WebGL", &["Scene3D"]),
+    ("RealityKit", &["Scene3D"]),
+    ("Object3D", &["Group"]),
+    ("BoxGeometry", &["Mesh"]),
+    ("MeshStandardMaterial", &["Material"]),
+    ("OrbitControls", &["Camera"]),
 ];
 
 #[test]
@@ -650,6 +669,54 @@ fn a_component_has_everything_about_it() {
     // However the name is written.
     assert_eq!(text(&library, "button"), page);
     assert_eq!(text(&library, "text field"), text(&library, "TextField"));
+}
+
+/// Nobody finds them without an import, and they don't take what flat views do.
+#[test]
+fn things_in_space_say_what_to_import_and_what_all_of_them_take() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let page = text(&library, "Mesh");
+    assert!(page.starts_with("component Mesh in scene3d\n"), "{page}");
+    assert!(page.contains("mosaic docs ScenePart"), "{page}");
+    assert!(!page.contains("mosaic docs View"), "{page}");
+    let all = text(&library, "ScenePart");
+    assert!(
+        all.contains("at: float3 = .zero") && !all.contains("mosaic docs"),
+        "{all}"
+    );
+    // The scene itself has a box in the window.
+    let scene = text(&library, "Scene3D");
+    assert!(
+        scene.starts_with("component Scene3D in scene3d\n"),
+        "{scene}"
+    );
+    assert!(scene.contains("mosaic docs View"), "{scene}");
+}
+
+/// What a component of a package is, only its root view says. So both are named, but only where there can be things.
+#[test]
+fn components_of_a_package_can_be_things() {
+    for (import, can_be) in [("import scene3d.{Mesh}\n\n", true), ("", false)] {
+        let folder = TestFolder::new(&[
+            ("mosaic.toml", "name = \"small\"\nversion = \"1.0.0\"\n"),
+            (
+                "src/pillars.mos",
+                &format!("{import}export component Pillar {{ Mesh(.sphere(1)) }}\n"),
+            ),
+            (
+                "src/main.mos",
+                "import pillars.{Pillar}\n\ncomponent Colonnade { Pillar() }\n",
+            ),
+        ]);
+        let workspace = Workspace::open(folder.path()).unwrap();
+        let library = Library::of(&workspace);
+        for name in ["Pillar", "Colonnade"] {
+            let page = text(&library, name);
+            assert!(page.contains("mosaic docs View\n"), "{page}");
+            assert_eq!(page.contains("mosaic docs ScenePart\n"), can_be, "{page}");
+        }
+    }
 }
 
 #[test]
@@ -889,7 +956,7 @@ fn every_component_can_be_shown() {
             "{text}"
         );
         // Tests show what `cli.show` shows, and programs never do.
-        let is_shown = !["View", "CliView"].contains(&&*page.name);
+        let is_shown = !["View", "ScenePart", "CliView"].contains(&&*page.name);
         if page.declarations[0].kind == Kind::Component && is_shown {
             match library.example(topic) {
                 Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
@@ -911,7 +978,10 @@ fn every_component_can_be_shown() {
 fn the_gallery_is_right() {
     let text = examples::GALLERY;
     assert_eq!(crate::format::format_text(text).as_deref(), Ok(text));
-    let project = Project::single("gallery.mos", text);
+    let mut project = Project::single("gallery.mos", text);
+    let chair = include_bytes!("../../../mosaic_3d/tests/chair.glb");
+    let package = project.root().unwrap();
+    project.add_asset(package, "chair.glb", &chair[..]);
     let problems = mosaic_check::check(&project).diagnostics;
     assert!(problems.is_empty(), "{problems:#?}");
     let library = Library::new(&project);
@@ -1016,6 +1086,20 @@ fn nothing_is_an_answer_that_helps() {
     let failure = library.answer("qqqqqqqq").unwrap_err();
     assert_eq!(failure.exit, Exit::Usage);
     assert_eq!(failure.hints.len(), 1);
+}
+
+#[test]
+fn sounds_are_not_there_yet() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    for question in ["play a sound", "audio", "Music"] {
+        let failure = library.answer(question).unwrap_err();
+        assert!(
+            failure.message.contains("sounds"),
+            "{question}: {failure:?}"
+        );
+        assert!(failure.hints[0].contains("mosaic docs extern"));
+    }
 }
 
 /// An example with the same name that means something else is worse than none.

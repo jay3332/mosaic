@@ -189,11 +189,6 @@ impl<'p> Path<'p> {
         self.comps[1..].iter().copied()
     }
 
-    /// Whether a component is one of them.
-    pub fn calls(&self, comp: CompId) -> bool {
-        self.called().any(|called| called == comp)
-    }
-
     /// What is said about a property of the view: the strongest first, up to the value that always holds.
     pub fn said(&self, prop: PropId) -> Vec<Said<'p>> {
         let mut found = Vec::new();

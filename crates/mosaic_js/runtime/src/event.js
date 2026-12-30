@@ -7,7 +7,7 @@ import { FOCUSABLE, focusing } from './focus.js';
 import { isBehind } from './layer.js';
 import { insideOf } from './router.js';
 import { sizeOf } from './scroll.js';
-import { readFiles } from './service.js';
+import { droppedItems } from './files.js';
 import { asking, lookForStates } from './state.js';
 
 export const on = (type, f) => document.addEventListener(type, f);
@@ -355,8 +355,7 @@ export const onDrop = (el, f, asks) => {
     e.stopPropagation();
     if (type !== 'drop') return;
     if (e._items) return turn(f, e._items);                     //?WINDOWS
-    const text = e.dataTransfer.getData('text/plain');
-    readFiles(e.dataTransfer.files).then(files => { if (isHere(el)) turn(f, text ? [{ _tag: 0, _0: text }, ...files] : files) });
+    droppedItems(e.dataTransfer).then(items => { if (isHere(el)) turn(f, items) });
   }));
 };
 
@@ -377,7 +376,8 @@ export const baseOf = e => {
     keyNumber._keys = null;
     navigator.keyboard?.getLayoutMap?.().then(keys => keyNumber._keys = keys, () => {});
   }
-  const own = e.key.toLowerCase(), isKnown = !e.altKey && (!e.shiftKey || own !== e.key), isLatin = key => key && /^[\0-\u024f\u1e00-\u1eff]*$/.test(key);
+  // A browser that fills in a field sends an event without a key.
+  const own = (e.key || '').toLowerCase(), isKnown = !e.altKey && (!e.shiftKey || own !== e.key), isLatin = key => key && /^[\0-\u024f\u1e00-\u1eff]*$/.test(key);
   return [isKnown ? own : keyNumber._keys?.get(e.code), SIGNS[e.code] || /^(?:Key|Digit)(.)$/.exec(e.code)?.[1].toLowerCase()].find(isLatin) || own;
 };
 /** The std's `Key` */
@@ -385,7 +385,7 @@ export const keyData = e => {
   const named = keyNumber(e.key), types = !named || named === 3;
   return {
     $named: named,
-    $text: types ? e.key : '',
+    $text: types && e.key || '',
     $modifiers: modifiers(e),
     $repeated: e.repeat,
     $command: isApple() ? e.metaKey : e.ctrlKey,

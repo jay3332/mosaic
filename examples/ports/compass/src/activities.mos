@@ -112,7 +112,8 @@ component CheckMark {
     align: .center,
     hidden: true,
     border: if on_it { color.accent } else { color.line_strong },
-    background: if on_it { color.accent } else { .clear },
+    // Not that of the entry under the pointer, on which its edge is hard to see
+    background: if on_it { color.accent } else { color.surface },
     color: color.on_accent,
     animate: motion.quick,
   ) {

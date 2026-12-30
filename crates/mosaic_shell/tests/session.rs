@@ -19,7 +19,8 @@ fn with_services(name: &str, who: &[&str]) -> Option<(x11::Desktop, Probe, Runni
     let mut command = x.command(python);
     command.arg(script).args(who);
     let mut services = Probe::run(command);
-    who.iter().for_each(|_| drop(services.wait_for(&["ready"])));
+    let names = who.iter().filter(|word| **word != "refuse");
+    names.for_each(|_| drop(services.wait_for(&["ready"])));
     Some((x, services, bus))
 }
 
@@ -131,6 +132,59 @@ fn a_sandbox_hears_of_the_end_from_the_portal() {
     assert_eq!(probe.wait(&["notice"], SOON), None);
     services.tell("state 3");
     probe.wait_for(&["notice Ending"]);
+}
+
+#[test]
+fn the_screen_stays_on() {
+    let _alone = alone();
+    let Some((x, mut services, _bus)) = with_services("saver", &["saver", "portal"]) else {
+        return;
+    };
+    let mut probe = x.probe(&[("PROBE_TOLD", "1")]);
+    probe.tell("awake off");
+    probe.tell("awake on");
+    probe.tell("awake on");
+    services.wait_for(&["Inhibit ('Probe', "]);
+    assert_eq!(services.wait(&["Inhibit"], SOON), None);
+    probe.tell("awake off");
+    services.wait_for(&["UnInhibit (7,)"]);
+    // It is let go again although nobody has said yet that it stays on.
+    probe.tell("awake on");
+    probe.tell("awake off");
+    services.wait_for(&["Inhibit ('Probe', "]);
+    services.wait_for(&["UnInhibit (7,)"]);
+    assert_eq!(probe.wait(&["notice"], SOON), None);
+}
+
+#[test]
+fn the_portal_keeps_the_screen_on_in_a_sandbox() {
+    let _alone = alone();
+    let Some((x, mut services, _bus)) = with_services("portal-saver", &["portal"]) else {
+        return;
+    };
+    let mut probe = x.probe(&[("PROBE_TOLD", "1"), ("FLATPAK_ID", "org.mosaic.Probe")]);
+    probe.tell("awake on");
+    services.wait_for(&["Inhibit ('', 8, "]);
+    probe.tell("awake off");
+    services.wait_for(&["Close"]);
+}
+
+#[test]
+fn nobody_keeps_the_screen_on() {
+    let _alone = alone();
+    for (services, sandbox, why) in [
+        (&["logind"][..], None, "Unsupported"),
+        (&["portal", "refuse"], Some("org.mosaic.Probe"), "Refused"),
+    ] {
+        let Some((x, _services, _bus)) = with_services("no-saver", services) else {
+            return;
+        };
+        let told = [("PROBE_TOLD", "1")].into_iter();
+        let all: Vec<_> = told.chain(sandbox.map(|id| ("FLATPAK_ID", id))).collect();
+        let mut probe = x.probe(&all);
+        probe.tell("awake on");
+        probe.wait_for(&[&format!("notice NotAwake({why})")]);
+    }
 }
 
 /// As at the end of a login: the first asks, and the second comes right after it.

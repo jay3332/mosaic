@@ -1,7 +1,7 @@
 //! What the generator of views has to know about the whole program: which properties can change after an instance was made, and whether anybody can
 //! notice the order in which views are made.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use mosaic_abi::{EventId, PropId};
 use mosaic_base::{BitSet, Idx};
@@ -9,7 +9,7 @@ use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func,
-    FuncBody, FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty, View,
+    FuncBody, FuncId, HandlerEvent, Pattern, PatternVar, Program, ServiceId, ThemeId, Ty, View,
 };
 
 use super::super::calls::{Calls, cells_of, cells_of_expr, does_something};
@@ -44,72 +44,78 @@ pub(in crate::code) struct AsksFocus {
 
 impl AsksFocus {
     fn of(program: &Program) -> Self {
-        /// What was found: whether it uses it, and the components that are used, among them the gestures.
-        struct Look<'p>(&'p Program, bool, Vec<CompId>);
-        impl Look<'_> {
-            fn called(&mut self, id: FuncId) {
-                if let FuncBody::Intrinsic(name) = &self.0.funcs[id].body {
-                    let name = mosaic_ir::intrinsics::normalized(name.as_str());
-                    self.1 |= matches!(name.as_str(), "focus.back" | "focus.to");
-                }
-            }
+        struct Look<'a> {
+            asks: &'a dyn Fn(FuncId) -> bool,
+            /// Functions of services that do.
+            services: &'a HashSet<(ServiceId, u32)>,
+            found: bool,
+            /// The components that are used, among them the gestures.
+            used: Vec<CompId>,
         }
         impl Visitor for Look<'_> {
             fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
-                self.called(*id);
+                self.found |= (self.asks)(*id);
             }
             fn comp_use(&mut self, usage: &CompUse) {
-                self.2.push(usage.comp);
+                self.used.push(usage.comp);
                 walk::walk_comp_use(self, usage);
             }
             fn expr(&mut self, e: &Expr) {
                 if let ExprKind::CallService(service, method, ..) = &e.kind {
-                    let all = self
-                        .0
-                        .comps
-                        .iter()
-                        .filter_map(|comp| comp.implements.as_ref());
-                    for of in all.filter(|of| of.service == *service) {
-                        self.called(of.methods[*method as usize]);
-                    }
+                    self.found |= self.services.contains(&(*service, *method));
                 }
                 walk::walk_expr(self, e);
             }
         }
+        let asks = |id: FuncId| {
+            matches!(&program.funcs[id].body, FuncBody::Intrinsic(name)
+                if matches!(mosaic_ir::intrinsics::normalized(name.as_str()).as_str(), "focus.back" | "focus.to"))
+        };
+        let made = (program.comps.iter()).filter_map(|comp| comp.implements.as_ref());
+        let methods = made.flat_map(|of| (0..).zip(&of.methods).map(|(i, id)| (of.service, i, id)));
+        let methods = methods.filter(|(_, _, id)| asks(**id));
+        let services = methods.map(|(service, i, _)| (service, i)).collect();
+        let look = || Look {
+            asks: &asks,
+            services: &services,
+            found: false,
+            used: Vec::new(),
+        };
         let mut out = Self::default();
-        let mut used = Vec::new();
+        // Who uses a component. Functions that belong to no component are `None`.
+        let mut users: HashMap<CompId, Vec<Option<CompId>>> = HashMap::new();
         for (id, comp) in program.comps.iter_enumerated() {
-            let mut look = Look(program, false, Vec::new());
+            let mut look = look();
             look.component(comp);
-            used.extend(look.2.iter().map(|other| (Some(id), *other)));
-            if look.1 {
+            for other in look.used {
+                users.entry(other).or_default().push(Some(id));
+            }
+            if look.found {
                 out.by.insert(id);
             }
         }
         for func in program.funcs.iter() {
-            let mut look = Look(program, false, Vec::new());
+            let mut look = look();
             look.func(func);
             let owner = func.owner.map(|(comp, _)| comp);
-            used.extend(look.2.iter().map(|other| (owner, *other)));
-            if look.1 {
+            for other in look.used {
+                users.entry(other).or_default().push(owner);
+            }
+            if look.found {
                 match func.owner {
                     Some((comp, _)) => drop(out.by.insert(comp)),
                     None => out.anywhere = true,
                 }
             }
         }
-        loop {
-            let before = out.by.len();
-            for (comp, other) in &used {
-                if out.by.contains(other) {
-                    match comp {
-                        Some(comp) => drop(out.by.insert(*comp)),
-                        None => out.anywhere = true,
-                    }
+        let mut next: Vec<CompId> = out.by.iter().copied().collect();
+        while let Some(comp) = next.pop() {
+            for user in users.remove(&comp).into_iter().flatten() {
+                match user {
+                    Some(user) if out.by.insert(user) => next.push(user),
+                    Some(_) => {}
+                    None => out.anywhere = true,
                 }
-            }
-            if out.by.len() == before {
-                break;
             }
         }
         out
@@ -158,32 +164,36 @@ impl Facts {
             found: Vec::new(),
         };
         walk::walk_program(&mut uses, program);
-        let mut moving = Moving::new();
-        // Properties of a call in a function have the values that the function has then.
-        for (_, usage) in uses.found.iter().filter(|(comp, _)| comp.is_none()) {
-            moving.extend(usage.iter().map(|(_, _, comp, cell)| (*comp, *cell)));
-        }
+        let mut next: Vec<(CompId, CellId)> = Vec::new();
         for comp in open {
             let props = program.comps[*comp].props.iter();
-            moving.extend(props.map(|prop| (*comp, prop.cell)));
+            next.extend(props.map(|prop| (*comp, prop.cell)));
         }
-        let mut goes_on = true;
-        while goes_on {
-            goes_on = false;
-            for (from, usage) in &uses.found {
-                let Some(from) = from else { continue };
-                for (reads, asks, comp, cell) in usage {
-                    if !moving.contains(&(*comp, *cell))
-                        && (*asks
-                            || reads.iter().any(|id| {
-                                let seen = &mut BitSet::new();
-                                about.changes(&moving, *from, CellId::new(id), seen)
-                            }))
-                    {
-                        moving.insert((*comp, *cell));
-                        goes_on = true;
-                    }
+        // The properties that others are made of.
+        let mut follow: HashMap<(CompId, CellId), Vec<(CompId, CellId)>> = HashMap::new();
+        for (from, usage) in &uses.found {
+            for (reads, asks, comp, cell) in usage {
+                let given = (*comp, *cell);
+                // Properties of a call in a function have the values that the function has then.
+                let Some(from) = *from else {
+                    next.push(given);
+                    continue;
+                };
+                let (mut seen, mut props) = (BitSet::new(), Vec::new());
+                let mut read = reads.iter().map(CellId::new);
+                if *asks || read.any(|id| about.changes(from, id, &mut seen, &mut props)) {
+                    next.push(given);
+                    continue;
                 }
+                for prop in props {
+                    follow.entry((from, prop)).or_default().push(given);
+                }
+            }
+        }
+        let mut moving = Moving::new();
+        while let Some(prop) = next.pop() {
+            if moving.insert(prop) {
+                next.extend(follow.get(&prop).into_iter().flatten());
             }
         }
         // Routes are shown with new parameters as long as they are the same.
@@ -235,8 +245,13 @@ impl Facts {
         // Names that a pattern in it gives to something aren't read from elsewhere.
         let mut named = Named(BitSet::new());
         named.expr(e);
-        let changes = |id| about.changes(&self.moving, comp, CellId::new(id), &mut BitSet::new());
-        about.asks(e) || (read.iter()).any(|id| !named.0.contains(id) && changes(id))
+        let (mut seen, mut props) = (BitSet::new(), Vec::new());
+        let mut read = read.iter().filter(|id| !named.0.contains(*id));
+        about.asks(e)
+            || read.any(|id| about.changes(comp, CellId::new(id), &mut seen, &mut props))
+            || props
+                .iter()
+                .any(|prop| self.moving.contains(&(comp, *prop)))
     }
 }
 
@@ -305,18 +320,26 @@ impl About<'_> {
             || reads_tokens(self.program, self.varying, e, &|_| false)
     }
 
-    /// Whether a cell can have another value later.
-    fn changes(&self, moving: &Moving, comp: CompId, id: CellId, seen: &mut BitSet) -> bool {
-        if seen.contains(id.index()) {
+    /// Whether a cell can have another value later, whatever the properties do that it depends on. Those go into `props`.
+    fn changes(
+        &self,
+        comp: CompId,
+        id: CellId,
+        seen: &mut BitSet,
+        props: &mut Vec<CellId>,
+    ) -> bool {
+        if !seen.insert(id.index()) {
             return false;
         }
-        seen.insert(id.index());
         match &self.program.comps[comp].cells[id].kind {
-            CellKind::Prop => moving.contains(&(comp, id)),
+            CellKind::Prop => {
+                props.push(id);
+                false
+            }
             CellKind::Computed(code) | CellKind::Let(code) => {
                 let read = cells_of(self.program, code);
-                self.asks(&code.expr)
-                    || (read.iter()).any(|id| self.changes(moving, comp, CellId::new(id), seen))
+                let mut read = read.iter().map(CellId::new);
+                self.asks(&code.expr) || read.any(|id| self.changes(comp, id, seen, props))
             }
             _ => true,
         }

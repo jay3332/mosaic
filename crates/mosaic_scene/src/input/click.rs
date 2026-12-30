@@ -46,7 +46,8 @@ impl Scene {
             let start = start.map(|_| press.start);
             let picked = picked.map(|from| self.nodes.id(from));
             if self.can_click(ix) {
-                self.click(ix, &EventData::Pointer(data), host);
+                let data = self.heard(ix, data, end.met);
+                self.click(ix, &data, host);
             }
             if let Some(from) = picked {
                 self.want_kept(from, start, None);
@@ -64,7 +65,8 @@ impl Scene {
             let pointer = (press.kind, press.id);
             let data = self.pointer_for(ix, pointer, press.button, &press.now, press.clicks);
             let id = self.nodes.id(ix);
-            self.tell_with(id, EventId::DoubleClick, &EventData::Pointer(data), host);
+            let data = self.heard(ix, data, end.met);
+            self.tell_with(id, EventId::DoubleClick, &data, host);
         }
     }
 
@@ -113,11 +115,19 @@ impl Scene {
         button: Button,
         modifiers: Modifiers,
     ) -> EventData {
+        let on_thing = match self.nodes[ix].is_boxless() {
+            true => self.press_point(ix),
+            false => None,
+        };
         let now = Moment {
-            position: self.middle_of(ix),
+            position: on_thing.map_or_else(|| self.middle_of(ix), |(point, _)| point),
             modifiers,
             ..Moment::default()
         };
+        if self.nodes[ix].is_boxless() {
+            let data = self.pointer_for(ix, (kind, 0), button, &now, 1);
+            return self.heard(ix, data, on_thing.map(|(_, met)| met));
+        }
         let mut data = self.pointer_for(ix, (kind, 0), button, &now, 1);
         // Also if it is turned.
         let size = data.view_size;
@@ -168,6 +178,9 @@ impl Scene {
     fn focus_innermost(&mut self, path: &super::hit::Path) {
         if self.is_carrying() {
             // Another focus would end that.
+            return;
+        }
+        if self.keeps_writing(path.chain()) || self.is_at_caret(path.chain()) {
             return;
         }
         let views = path.chain().iter();

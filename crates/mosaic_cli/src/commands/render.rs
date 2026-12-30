@@ -112,9 +112,6 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     output.answer(&Rendered::new(&shots, made))
 }
 
-/// How large displays of small devices often are.
-const DISPLAY: (u32, u32) = (320, 240);
-
 /// A picture of a program on a small device: it runs on a board that is only played.
 fn of_device(call: &Call, out: Option<Out>, output: &mut Output) -> Result<Exit, Failure> {
     let known = ["target", "size", "out"];
@@ -126,25 +123,11 @@ fn of_device(call: &Call, out: Option<Out>, output: &mut Output) -> Result<Exit,
         let failure = Failure::usage(format!("`--{name}` doesn't work with `--target device`"));
         return Err(failure.hint("Only `--size` and `--out` do."));
     }
-    let (width, height) = match call.has("size") {
-        false => DISPLAY,
-        true => {
-            let around = seeing::one_window(call, "a device shows a program")?;
-            let size = around.size.map(|size| (size.width, size.height));
-            // As much as the runtime can paint in one line, and count in 16 bits.
-            let fits = |x: f32| x.fract() == 0.0 && (1.0..=5000.0).contains(&x);
-            match size {
-                Some((width, Some(height))) if fits(width) && fits(height) => {
-                    (width as u32, height as u32)
-                }
-                _ => {
-                    let failure =
-                        Failure::usage("a display has whole pixels, 5000 at most on each side");
-                    return Err(failure.hint("Give both sides, such as `--size 320x240`."));
-                }
-            }
-        }
+    let size = match call.has("size") {
+        false => None,
+        true => seeing::one_window(call, "a device shows a program")?.size,
     };
+    let (width, height) = device::display(size)?;
     let path = call.path();
     let played = match device::play(&path)? {
         Ok(played) => played,

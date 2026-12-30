@@ -12,6 +12,10 @@ pub enum FromOutside {
     Push,
     /// `router.visit(places)`: a person goes back or forward with the buttons of a browser.
     Visit,
+    /// `arrivals.arrive(path)`: the system has opened an address of the program. Without the service it is [`Self::Push`].
+    Arrive,
+    /// `arrivals.arrive_files(paths)`: the system has opened files with the program.
+    ArriveFiles,
     /// `time_zone.travelled()`: this place has other clocks now, as in another time zone.
     Travelled,
 }
@@ -22,6 +26,8 @@ impl FromOutside {
         match self {
             Self::Push => ("router", "router.push"),
             Self::Visit => ("router", "router.visit"),
+            Self::Arrive => ("arrivals", "arrivals.arrive"),
+            Self::ArriveFiles => ("arrivals", "arrivals.arrive_files"),
             Self::Travelled => ("time_zone", "time_zone.travelled"),
         }
     }

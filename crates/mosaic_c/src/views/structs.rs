@@ -135,6 +135,9 @@ impl<'c, 'p> Views<'c, 'p> {
         if plan.has_given() {
             lines.push("uint32_t given".into());
         }
+        if plan.seeks_root() {
+            lines.push("mos_node asked".into());
+        }
         if plan.uses_size {
             lines.push("mos_size size".into());
             lines.push("bool has_size".into());
@@ -207,6 +210,9 @@ impl<'c, 'p> Views<'c, 'p> {
                 lines.push(declared(&c_type, &format!("{}_for_{i}", load.name)));
                 if self.needs_flag(ty) {
                     lines.push(format!("bool has_{}_for_{i}", load.name));
+                }
+                if self.cell_can_stop(plan.id, *input) {
+                    lines.push(format!("bool lacks_{}_for_{i}", load.name));
                 }
             }
         }

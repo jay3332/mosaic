@@ -4,11 +4,12 @@ use std::collections::{HashMap, HashSet};
 
 use mosaic_abi::NodeKind;
 use mosaic_base::Span;
-use mosaic_interp::tools::Session;
+use mosaic_interp::tools::{HIDDEN, Session};
 use mosaic_live::{Item, Look, Place, Scrolled, Spot, View};
 use mosaic_scene::{self as scene, Called, Line, NodeId, Str};
 
 use super::Origin;
+use super::secrets::SECRET;
 
 /// Everything on a window, as the scene writes it.
 pub(super) struct Views<'a> {
@@ -72,7 +73,7 @@ impl<'a> Views<'a> {
             self.keep(look.most as usize, session, &needed);
         }
         let left_out = (all - self.lines.len()) as u32;
-        (self.views(session), left_out)
+        (self.views(session, look.named), left_out)
     }
 
     /// Leaves out all but so many: those that can be seen stay, and then those that are nearest to them.
@@ -115,8 +116,13 @@ impl<'a> Views<'a> {
         self.lines.retain(|_| stays.next().unwrap_or_default());
     }
 
-    fn views(self, session: &mut Session) -> Vec<View> {
-        let items = session.items().into_iter();
+    /// `named` is whether each also has what names find.
+    fn views(self, session: &mut Session, named: bool) -> Vec<View> {
+        let items = match named {
+            true => session.items(),
+            false => Vec::new(),
+        };
+        let items = items.into_iter();
         let mut items: HashMap<NodeId, Item> = items
             .map(|item| {
                 let about = Item {
@@ -136,6 +142,11 @@ impl<'a> Views<'a> {
                 let place = places.entry(span).or_insert_with(|| origin.place(span));
                 place.clone()
             });
+            let mut states = line.states;
+            let is_secret = session.is_secret(line.node);
+            if is_secret {
+                states.push(SECRET);
+            }
             View {
                 number: line.node.to_u64(),
                 depth: line.depth as u32,
@@ -148,7 +159,10 @@ impl<'a> Views<'a> {
                 label: line.label,
                 label_is_inside: line.label_is_inside,
                 text: line.text,
-                value: line.value,
+                value: match is_secret && !line.value.is_empty() {
+                    true => HIDDEN.to_owned(),
+                    false => line.value,
+                },
                 placeholder: line.placeholder,
                 hint: line.hint,
                 spot: match line.place {
@@ -157,10 +171,11 @@ impl<'a> Views<'a> {
                     scene::Place::Away => Spot::Away,
                     scene::Place::Closed => Spot::Closed,
                     scene::Place::None => Spot::None,
+                    scene::Place::Space => Spot::Space,
                 },
                 pad: line.pad,
                 gap: line.gap,
-                states: line.states,
+                states,
                 opacity: line.opacity,
                 scroll: line.scroll.map(|scroll| Scrolled {
                     at: [scroll.at.x, scroll.at.y],

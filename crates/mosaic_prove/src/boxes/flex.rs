@@ -22,7 +22,7 @@ use mosaic_abi::NodeKind;
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::{
-    Child, Ext, Geometry, NodeId, RestId,
+    Child, Ext, Geometry, Limit, NodeId, RestId, Within,
     rest::What,
     wants::{Model, Tall},
 };
@@ -143,17 +143,20 @@ impl Geometry<'_> {
         let style = self.style(id);
         let inset = self.frame_x(id);
         let picture = self.is_image(id) || self.is_icon(id);
-        let mut max = style.max_width.clone();
+        let around = if style.max_width.is_length() && style.min_width.is_length() {
+            Term::zero()
+        } else {
+            self.room_x(parent)
+        };
+        let mut max = self.limit_x(id, &style.max_width, Within::Space(&around));
+        let min = self.limit_x(id, &style.min_width, Within::Space(&around));
         let is_text = self.node(id).kind == NodeKind::Text;
         if (self.is_image(id) || is_text) && !scrolls {
             // It matters where a flow breaks its lines, and a `Text` breaks a word that is longer than its line.
             let space = self.room_x(parent);
             let flexible = wants.x.is(|x| !matches!(x, Ext::Px(_) | Ext::Part(_)));
             let set = max.set.clone() | &flexible;
-            max = super::Limit {
-                value: max.or(&mut self.cx, space),
-                set,
-            };
+            max = Limit::length(set, max.or(&mut self.cx, space));
         }
         let base = self.pick(&wants.x, |g, x| match x {
             Ext::Px(v) => v.clone(),
@@ -177,7 +180,7 @@ impl Geometry<'_> {
                 }
             })
         };
-        let least = style.min_width.or(&mut self.cx, otherwise);
+        let least = min.or(&mut self.cx, otherwise);
         let grow = self.pick(&wants.x, |_, x| match x {
             Ext::Fill(weight) => weight.clone(),
             _ => Term::zero(),

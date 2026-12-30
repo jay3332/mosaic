@@ -3,6 +3,7 @@
 //! Each function here is called by the generator of code when it meets something of theirs.
 
 use mosaic_base::{BitSet, Span};
+use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     BlockId, Code, CompKind, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId, Ty, TyId,
@@ -13,7 +14,8 @@ use super::component::{Bound, Maker, Shape};
 use super::facts::reads_locals;
 use super::html::{self, Element, NodeRef, Part};
 use super::plan::{What, address};
-use crate::code::{Gen, Missing, Order, Want};
+use crate::code::members::opened_by;
+use crate::code::{Gen, Missing, Order, Want, short_name};
 use crate::css::{Reading, Test};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
 use crate::js::{self, Item, Name, Stmt, Var};
@@ -504,6 +506,15 @@ impl<'p> Gen<'p> {
             if name == "testview.restart" {
                 args.push(self.names_of_stand_ins());
             }
+            if let Some(whats) = opened_by(name) {
+                if name == "testview.open" {
+                    let app = self.program.app.iter();
+                    let schemes = app.flat_map(|app| &app.schemes);
+                    let schemes = schemes.map(|s| js::Expr::str(s));
+                    args.push(js::Expr::Array(schemes.collect()));
+                }
+                args.push(self.told_from_outside(whats));
+            }
             return self.call(function, args, at);
         }
         let mut args = args.into_iter();
@@ -581,6 +592,26 @@ impl<'p> Gen<'p> {
                 .map(|id| js::Expr::Str(self.service_name(id).text))
                 .collect(),
         )
+    }
+
+    /// `(o, value) => service(o, 'arrivals', …).arrive(value)`: tells the program that is shown what comes from outside, with the first of these functions
+    /// that it has. Without one it is `undefined`.
+    fn told_from_outside(&mut self, whats: &[FromOutside]) -> js::Expr {
+        let program = self.program;
+        let mut whats = whats.iter().filter_map(|what| what.find(program));
+        let Some((service, method)) = whats.next() else {
+            return js::Expr::Undefined;
+        };
+        let (o, value) = (self.var("o"), self.var("value"));
+        let mut args = vec![o.into(), js::Expr::Str(self.service_name(service).text)];
+        if let Some(default) = self.defaults[service] {
+            args.push(self.default_maker(default));
+        }
+        let instance = self.call("service", args, self.at);
+        let func = program.services[service].methods[method as usize];
+        let name = Name::field(short_name(program.funcs[func].name.as_str()));
+        let call = js::Expr::call(instance.named(name), vec![value.into()], self.at);
+        js::Func::arrow(vec![o, value], vec![Stmt::expr(call)]).into()
     }
 
     /// `render Panel(open: true) with { … } at (300px, 200px)`
@@ -826,8 +857,13 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.shortcut" => "pressShortcut",
         "testview.press_text" => "pressText",
         "testview.type" => "typeText",
+        "testview.select" => "selectText",
+        "testview.compose" => "composeText",
+        "testview.finish" => "finishText",
         "testview.resize" => "resizeTo",
         "testview.close" => "wantsToClose",
+        "testview.open" => "openAddress",
+        "testview.open_files" => "openFiles",
         "testview.hide" => "hideWindow",
         "testview.show" => "showWindow",
         "testview.spoken" => "spokenBy",

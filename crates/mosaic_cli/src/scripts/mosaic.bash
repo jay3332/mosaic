@@ -1,5 +1,6 @@
 # Completes `mosaic` in bash. Add this to ~/.bashrc:
-#   source <(mosaic completions bash)
+#   eval "$(mosaic completions bash)"
+# The bash of macOS is 3.2, where `source <(…)` reads nothing.
 
 _mosaic() {
   local -a words=()
@@ -34,4 +35,9 @@ _mosaic() {
   done < <("${COMP_WORDS[0]}" __complete "${words[@]}" 2> /dev/null)
 }
 
-complete -F _mosaic mosaic
+if type compopt > /dev/null 2>&1; then
+  complete -F _mosaic mosaic
+else
+  # Bash 3.2 can't say it for some words only. Without it, a space in the name of a file would end the word.
+  complete -o filenames -F _mosaic mosaic
+fi

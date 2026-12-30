@@ -30,7 +30,7 @@ export component App {
         Text("Both on a page that goes on", underline: true, strikethrough: true, width: 110px)
         Text(width: 190px) {
           "Some "
-          Span("jumpy part", underline: true, color: raw #2060c0)
+          Span("jumpy part that goes on", underline: true, color: raw #2060c0, background: raw #ffe9a0, radius: 5px)
           " of a text"
         }
         Text("Words that can be selected, over two lines", selectable: true, width: 170px)

@@ -1,6 +1,6 @@
 //! A world that only exists in memory, for tests of programs and for tools that show a program without running it for real.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 
 use mosaic_base::FileId;
@@ -8,8 +8,8 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
-    Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, Sharing,
-    SocketCall, StorageProblem, decode_picture, made_picture,
+    Alteration, Answer, FileEntry, FileFailure, HttpFailure, HttpResponse, OperationId, Platform,
+    Request, Scheduled, Sharing, SocketCall, StorageProblem, decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -58,7 +58,12 @@ pub struct Memory {
     pub changed_pictures: Vec<PathBuf>,
     pictures: Vec<(FileId, String, Pixmap)>,
     http: Vec<Script>,
+    /// What is left of answers that are given in parts.
+    parts: HashMap<i32, Vec<u8>>,
     choices: VecDeque<Vec<(Str, Str, Vec<u8>)>>,
+    /// How often files were chosen.
+    chosen: usize,
+    places: VecDeque<String>,
     decisions: VecDeque<bool>,
     random: Random,
     ready: VecDeque<(OperationId, Answer)>,
@@ -80,6 +85,8 @@ struct Script {
 #[derive(Clone, PartialEq, Debug)]
 enum Watched {
     File(Vec<String>),
+    /// Until a file is different from this.
+    Since(Str, u64, Option<f64>),
     Text(String),
 }
 
@@ -105,7 +112,10 @@ impl Default for Memory {
             changed_pictures: Vec::new(),
             pictures: Vec::new(),
             http: Vec::new(),
+            parts: HashMap::new(),
             choices: VecDeque::new(),
+            chosen: 0,
+            places: VecDeque::new(),
             decisions: VecDeque::new(),
             // The same as `TestRandom()`.
             random: Random::new(1),
@@ -144,6 +154,40 @@ impl Memory {
         self.choices.push_back(files);
     }
 
+    /// Prepares the path that is chosen the next time the program asks for a folder, or for the place of a file.
+    pub fn choose_place(&mut self, path: &str) {
+        self.places.push_back(path.to_owned());
+    }
+
+    /// Files that somebody has chosen are in folders of their own.
+    fn chosen(&mut self, many: bool) -> Vec<FileEntry> {
+        let mut files = self.choices.pop_front().unwrap_or_default();
+        if !many {
+            files.truncate(1);
+        }
+        let mut entries = Vec::new();
+        for (name, _, content) in files {
+            self.chosen += 1;
+            let path = format!("chosen/{}/{name}", self.chosen);
+            let written = self.files.write(&path, content);
+            entries.extend(written.and_then(|()| self.files.entry(&path)));
+        }
+        entries
+    }
+
+    /// The path that was chosen, which can be one where nothing is.
+    fn chosen_place(&mut self) -> Option<FileEntry> {
+        let path = self.places.pop_front()?;
+        let new = |_| FileEntry {
+            path: Str::new(&path),
+            name: Str::new(path.rsplit('/').next().unwrap_or_default()),
+            size: 0,
+            changed: None,
+            is_folder: false,
+        };
+        Some(self.files.entry(&path).unwrap_or_else(new))
+    }
+
     /// Prepares the result of the next `save_as`, message of the system, question whether there may be some, or sharing.
     pub fn decide(&mut self, agreed: bool) {
         self.decisions.push_back(agreed);
@@ -156,6 +200,7 @@ impl Memory {
             None => self.files.remove(path)?,
         }
         self.changed(Watched::File(Files::path(path)));
+        self.tell_since();
         Ok(())
     }
 
@@ -179,6 +224,28 @@ impl Memory {
         }
     }
 
+    /// Whether a file isn't like this any more.
+    fn differs(files: &Files, path: &str, size: u64, changed: Option<f64>) -> bool {
+        !files
+            .entry(path)
+            .is_ok_and(|now| (now.size, now.changed) == (size, changed))
+    }
+
+    /// Tells those who wait for a file to be different.
+    fn tell_since(&mut self) {
+        let files = &self.files;
+        self.watching.retain(|(id, waited)| {
+            let Watched::Since(path, size, changed) = waited else {
+                return true;
+            };
+            let is_told = Self::differs(files, path, *size, *changed);
+            if is_told {
+                self.ready.push_back((*id, Answer::Changed));
+            }
+            !is_told
+        });
+    }
+
     fn watch(&mut self, id: OperationId, what: Watched) -> Result<(), Trap> {
         match self.unseen.iter().position(|unseen| *unseen == what) {
             Some(at) => {
@@ -195,7 +262,7 @@ impl Memory {
         self.unseen.retain(|unseen| unseen != what);
     }
 
-    fn http(&mut self, method: &str, url: &str) -> Result<Answer, Trap> {
+    fn http(&mut self, method: &str, url: &str, line: i32) -> Result<Answer, Trap> {
         let script = self
             .http
             .iter_mut()
@@ -221,6 +288,12 @@ impl Memory {
             // As a server's answer has it: what stands behind `#` isn't sent.
             response.url = Str::new(url.split('#').next().unwrap_or_default());
         }
+        if line != 0
+            && let Ok(response) = &mut answer
+        {
+            let body = std::mem::take(&mut response.body);
+            self.parts.insert(line, body);
+        }
         Ok(Answer::Http(answer))
     }
 }
@@ -245,7 +318,14 @@ impl Platform for Memory {
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         self.requests.push(request.clone());
         let answer = match request {
-            Request::Http { method, url, .. } => self.http(method, &url)?,
+            Request::Http {
+                method, url, line, ..
+            } => self.http(method, &url, line)?,
+            // All of it is the first part.
+            Request::HttpPart { line, .. } => {
+                let rest = self.parts.get_mut(&line);
+                Answer::HttpPart(Ok(rest.map(std::mem::take).unwrap_or_default()))
+            }
             Request::ReadFile(path) => {
                 self.saw(&Watched::File(Files::path(&path)));
                 Answer::Bytes(self.files.read(&path).map(<[u8]>::to_vec))
@@ -254,11 +334,47 @@ impl Platform for Memory {
                 path,
                 data,
                 overwrite,
+                time,
             } => Answer::Done(if !overwrite && self.files.exists(&path) {
                 Err(FileFailure::AlreadyExists)
             } else {
+                self.saw(&Watched::File(Files::path(&path)));
+                self.files.time = time;
                 self.files.write(&path, data)
             }),
+            Request::AppendFile { path, data, time } => {
+                self.saw(&Watched::File(Files::path(&path)));
+                self.files.time = time;
+                Answer::Done(self.files.append(&path, &data))
+            }
+            Request::AlterFiles {
+                how,
+                from,
+                to,
+                time,
+            } => {
+                self.files.time = time;
+                Answer::Done(match how {
+                    Alteration::MakeFolder => self.files.make_folder(&from),
+                    Alteration::Move => self.files.move_to(&from, &to, false),
+                    Alteration::Copy => self.files.move_to(&from, &to, true),
+                    Alteration::Replace => self.files.replace(&from, &to),
+                })
+            }
+            Request::ReadPart {
+                path,
+                from,
+                to,
+                whole_lines,
+            } => Answer::Bytes(self.files.read_part(&path, from, to, whole_lines)),
+            Request::FileDiffers(path, size, changed) => {
+                if !Self::differs(&self.files, &path, size, changed) {
+                    let what = Watched::Since(path, size, changed);
+                    self.watching.push((id, what));
+                    return Ok(());
+                }
+                Answer::Changed
+            }
             Request::FileChanged(path) => {
                 let what = Watched::File(Files::path(&path));
                 return self.watch(id, what);
@@ -267,25 +383,30 @@ impl Platform for Memory {
                 return self.watch(id, Watched::Text(key.to_string()));
             }
             Request::RemoveFile(path) => Answer::Done(self.files.remove(&path)),
-            Request::ListFolder(path) => {
-                let names = self.files.list(&path);
-                Answer::Names(names.map(|names| names.iter().map(|name| Str::new(name)).collect()))
-            }
-            Request::ChooseFiles { many, .. } => {
-                let mut files = self.choices.pop_front().unwrap_or_default();
-                if !many {
-                    files.truncate(1);
-                }
-                Answer::Files(files)
+            Request::Entry(path) => Answer::Entry(self.files.entry(&path)),
+            Request::Entries(path) => Answer::Entries(self.files.entries(&path)),
+            Request::ChooseFiles { many, .. } => Answer::Files(self.chosen(many)),
+            Request::ChooseFolder | Request::ChoosePlace(_) => {
+                Answer::Files(self.chosen_place().into_iter().collect())
             }
             Request::SaveAs(..) | Request::AskToNotify | Request::Notify { .. } => {
                 Answer::Agreed(self.decisions.pop_front().unwrap_or(false))
             }
+            Request::FullScreen { .. } => Answer::Agreed(true),
+            Request::Schedule { .. } => {
+                Answer::Scheduled(match self.decisions.pop_front().unwrap_or(false) {
+                    true => Scheduled::WhileRunning,
+                    false => Scheduled::Refused,
+                })
+            }
+            // Nobody says no.
+            Request::KeepAwake { .. } => return Ok(()),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,
             }),
             Request::Socket(call) => return no_network(&call),
+            Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::ReadInput => Answer::Text(None),
             Request::ShowAtPrompt => Answer::Agreed(false),
@@ -304,6 +425,7 @@ impl Platform for Memory {
             }
         };
         self.ready.push_back((id, answer));
+        self.tell_since();
         Ok(())
     }
 
@@ -314,6 +436,10 @@ impl Platform for Memory {
     fn cancel(&mut self, id: OperationId) {
         self.ready.retain(|(other, _)| *other != id);
         self.watching.retain(|(other, _)| *other != id);
+    }
+
+    fn close_http(&mut self, line: i32) {
+        self.parts.remove(&line);
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -417,9 +543,25 @@ impl Platform for Memory {
 }
 
 /// Files in memory. A path is a list of names with `/` in between; `.` and `..` mean what they mean elsewhere, and there is no difference
-/// between a path with `/` at the start and without. Folders come and go with what is in them.
+/// between a path with `/` at the start and without.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Files(BTreeMap<Vec<String>, Vec<u8>>);
+pub struct Files {
+    all: BTreeMap<Vec<String>, Kept>,
+    /// When it is, in ms since 1970, for what changes from now on.
+    pub time: f64,
+}
+
+/// What is under a path.
+#[derive(Clone, Debug, PartialEq)]
+struct Kept {
+    /// None of a folder.
+    content: Option<Vec<u8>>,
+    changed: f64,
+}
+
+fn is_a_folder(path: &str) -> FileFailure {
+    FileFailure::Other(format!("{path:?} is a folder"))
+}
 
 impl Files {
     fn path(path: &str) -> Vec<String> {
@@ -436,86 +578,248 @@ impl Files {
         names
     }
 
-    fn is_folder(&self, path: &[String]) -> bool {
-        // Everything in a folder comes directly after it.
-        path.is_empty()
-            || self
-                .0
-                .range(path.to_vec()..)
-                .find(|(file, _)| *file != path)
-                .is_some_and(|(file, _)| file.starts_with(path))
+    /// Whether nothing was ever here.
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
     }
 
     /// The content of a file.
     pub fn read(&self, path: &str) -> Result<&[u8], FileFailure> {
         let names = Self::path(path);
-        match self.0.get(&names) {
-            Some(content) => Ok(content),
-            None if self.is_folder(&names) => {
-                Err(FileFailure::Other(format!("{path:?} is a folder")))
-            }
+        match self.all.get(&names) {
+            Some(Kept {
+                content: Some(content),
+                ..
+            }) => Ok(content),
+            Some(_) => Err(is_a_folder(path)),
+            None if names.is_empty() => Err(is_a_folder(path)),
             None => Err(FileFailure::NotFound),
         }
     }
 
-    /// Writes a file, and the folders around it.
+    /// The bytes of a file from a place up to another. With `whole_lines` they end behind the last line break in them, or behind the next one when
+    /// there is none.
+    pub fn read_part(
+        &self,
+        path: &str,
+        from: i64,
+        to: i64,
+        whole_lines: bool,
+    ) -> Result<Vec<u8>, FileFailure> {
+        let content = self.read(path)?;
+        let (from, to) = (from.max(0), to.max(0));
+        if to.saturating_sub(from) > i32::MAX.into() {
+            let why = "a part of a file can have 2 GB at most";
+            return Err(FileFailure::Other(why.to_owned()));
+        }
+        let place = |at: i64| usize::try_from(at).map_or(content.len(), |at| at.min(content.len()));
+        let (start, mut end) = (place(from), place(to));
+        if start >= end {
+            return Ok(Vec::new());
+        }
+        if whole_lines {
+            let is_break = |byte: &u8| *byte == b'\n';
+            end = match content[start..end].iter().rposition(is_break) {
+                Some(last) => start + last + 1,
+                None => {
+                    let next = content[end..].iter().position(is_break);
+                    next.map_or(content.len(), |next| end + next + 1)
+                }
+            };
+        }
+        Ok(content[start..end].to_vec())
+    }
+
+    /// Makes the folders above something.
+    fn make_above(&mut self, names: &[String]) -> Result<(), FileFailure> {
+        for count in 1..names.len() {
+            let folder = Kept {
+                content: None,
+                changed: self.time,
+            };
+            let above = &names[..count];
+            let there = self.all.entry(above.to_vec()).or_insert(folder);
+            if there.content.is_some() {
+                return Err(FileFailure::Other(format!(
+                    "{:?} is a file, not a folder",
+                    above.join("/")
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes a file, and makes the folders above it.
     pub fn write(&mut self, path: &str, content: Vec<u8>) -> Result<(), FileFailure> {
         let names = Self::path(path);
         if self.is_folder(&names) {
-            return Err(FileFailure::Other(format!("{path:?} is a folder")));
+            return Err(is_a_folder(path));
         }
-        if let Some(around) = (1..names.len()).find(|n| self.0.contains_key(&names[..*n])) {
-            return Err(FileFailure::Other(format!(
-                "{:?} is a file, not a folder",
-                names[..around].join("/")
-            )));
-        }
-        self.0.insert(names, content);
+        self.make_above(&names)?;
+        let file = Kept {
+            content: Some(content),
+            changed: self.time,
+        };
+        self.all.insert(names, file);
         Ok(())
+    }
+
+    /// Writes at the end of a file, or makes it.
+    pub fn append(&mut self, path: &str, data: &[u8]) -> Result<(), FileFailure> {
+        let before: &[u8] = match self.read(path) {
+            Err(FileFailure::NotFound) => &[],
+            before => before?,
+        };
+        let all = [before, data].concat();
+        self.write(path, all)
+    }
+
+    fn is_folder(&self, names: &[String]) -> bool {
+        names.is_empty() || matches!(self.all.get(names), Some(Kept { content: None, .. }))
     }
 
     /// Whether a file or a folder is there.
     pub fn exists(&self, path: &str) -> bool {
-        let names = Self::path(path);
-        self.0.contains_key(&names) || self.is_folder(&names)
+        self.has(&Self::path(path))
+    }
+
+    fn has(&self, names: &[String]) -> bool {
+        names.is_empty() || self.all.contains_key(names)
     }
 
     /// Removes a file.
     pub fn remove(&mut self, path: &str) -> Result<(), FileFailure> {
+        self.read(path)?;
+        self.all.remove(&Self::path(path));
+        Ok(())
+    }
+
+    /// What is at a path. As in every test, only files have a time.
+    pub fn entry(&self, path: &str) -> Result<FileEntry, FileFailure> {
         let names = Self::path(path);
-        match self.0.remove(&names) {
-            Some(_) => Ok(()),
-            None if self.is_folder(&names) => {
-                Err(FileFailure::Other(format!("{path:?} is a folder")))
-            }
-            None => Err(FileFailure::NotFound),
+        if !self.has(&names) {
+            return Err(FileFailure::NotFound);
+        }
+        let mut parts = path.rsplit('/');
+        let name = parts.find(|part| !part.is_empty() && *part != ".");
+        Ok(self.entry_of(
+            path,
+            name.filter(|name| *name != "..").unwrap_or(""),
+            &names,
+        ))
+    }
+
+    fn entry_of(&self, path: &str, name: &str, names: &[String]) -> FileEntry {
+        let file = self.all.get(names).filter(|kept| kept.content.is_some());
+        let content = file.and_then(|file| file.content.as_ref());
+        FileEntry {
+            path: Str::new(path),
+            name: Str::new(name),
+            size: content.map_or(0, |content| content.len() as u64),
+            changed: file.map(|file| file.changed),
+            is_folder: file.is_none(),
         }
     }
 
-    /// Names of the files and folders directly in a folder, in alphabetical order.
-    pub fn list(&self, path: &str) -> Result<Vec<&str>, FileFailure> {
-        let names = Self::path(path);
-        if !self.is_folder(&names) {
-            return Err(match self.0.contains_key(&names) {
+    /// The files and folders directly in a folder, by name.
+    pub fn entries(&self, path: &str) -> Result<Vec<FileEntry>, FileFailure> {
+        let folder = Self::path(path);
+        if !self.is_folder(&folder) {
+            return Err(match self.has(&folder) {
                 true => FileFailure::Other(format!("{path:?} is a file")),
                 false => FileFailure::NotFound,
             });
         }
-        let inside = self
-            .0
-            .range(names.clone()..)
-            .map(|(file, _)| file)
-            .take_while(|file| file.starts_with(&names));
-        let found: BTreeSet<&str> = inside
-            .filter_map(|file| file.get(names.len()))
-            .map(String::as_str)
-            .collect();
-        Ok(found.into_iter().collect())
+        let is_top = !path.starts_with('/') && path.split('/').all(|part| matches!(part, "" | "."));
+        let start = match path {
+            _ if is_top => String::new(),
+            path if path.ends_with('/') => path.to_owned(),
+            path => format!("{path}/"),
+        };
+        let inside = self.inside(&folder);
+        let inside = inside.filter(|names| names.len() == folder.len() + 1);
+        let entries = inside.map(|names| {
+            let name = &names[folder.len()];
+            self.entry_of(&format!("{start}{name}"), name, names)
+        });
+        Ok(entries.collect())
+    }
+
+    /// The paths of something and of all that is in it.
+    fn inside<'a>(&'a self, names: &'a [String]) -> impl Iterator<Item = &'a Vec<String>> {
+        // It comes directly after it.
+        let from = self.all.range(names.to_vec()..).map(|(path, _)| path);
+        from.take_while(move |path| path.starts_with(names))
+    }
+
+    /// Makes a folder, and those above it.
+    pub fn make_folder(&mut self, path: &str) -> Result<(), FileFailure> {
+        let mut names = Self::path(path);
+        if self.is_folder(&names) {
+            return Ok(());
+        }
+        if self.has(&names) {
+            return Err(FileFailure::AlreadyExists);
+        }
+        names.push(String::new());
+        self.make_above(&names)
+    }
+
+    /// Gives something another path, where nothing is yet. With `keeps`, it has the old one too.
+    pub fn move_to(&mut self, from: &str, to: &str, keeps: bool) -> Result<(), FileFailure> {
+        let (old, new) = (Self::path(from), Self::path(to));
+        if !self.has(&old) {
+            return Err(FileFailure::NotFound);
+        }
+        if self.has(&new) {
+            return Err(FileFailure::AlreadyExists);
+        }
+        if self.is_folder(&old) && new.starts_with(&old) {
+            let done = if keeps { "copied" } else { "moved" };
+            return Err(FileFailure::Other(format!(
+                "a folder can't be {done} into itself"
+            )));
+        }
+        self.make_above(&new)?;
+        let all: Vec<_> = self.inside(&old).cloned().collect();
+        for path in all {
+            let place = [&new[..], &path[old.len()..]].concat();
+            let kept = if keeps {
+                self.all.get(&path).map(|kept| Kept {
+                    changed: self.time,
+                    ..kept.clone()
+                })
+            } else {
+                self.all.remove(&path)
+            };
+            self.all.extend(kept.map(|kept| (place, kept)));
+        }
+        Ok(())
+    }
+
+    /// Moves a file, also over another one.
+    pub fn replace(&mut self, from: &str, to: &str) -> Result<(), FileFailure> {
+        let (old, new) = (Self::path(from), Self::path(to));
+        if !self.has(&old) {
+            return Err(FileFailure::NotFound);
+        }
+        if self.has(&new) {
+            if self.is_folder(&old) || self.is_folder(&new) {
+                return Err(FileFailure::AlreadyExists);
+            }
+            if old == new {
+                return Ok(());
+            }
+            self.all.remove(&new);
+        }
+        self.move_to(from, to, false)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -532,6 +836,7 @@ mod tests {
             path: path.clone(),
             data: vec![1],
             overwrite: true,
+            time: 0.0,
         };
         assert_eq!(ask(&mut memory, 2, mine), Some((2, Answer::Done(Ok(())))));
         assert_eq!(memory.finished(), None, "what the program writes itself");
@@ -560,16 +865,26 @@ mod tests {
     #[test]
     fn files() {
         let mut files = Files::default();
-        assert_eq!(files.list(""), Ok(vec![]));
-        assert_eq!(files.list("notes"), Err(FileFailure::NotFound));
+        let list = |files: &Files, path: &str| {
+            let entries = files.entries(path)?;
+            let paths = entries.iter().map(|file| file.path.to_string());
+            Ok(paths.collect::<Vec<_>>().join(" "))
+        };
+        let is = |text: &str| Ok(text.to_owned());
+        assert_eq!(list(&files, ""), is(""));
+        assert_eq!(list(&files, "notes"), Err(FileFailure::NotFound));
         files.write("notes/b.txt", b"b".to_vec()).unwrap();
         files.write("/notes/./a.txt", b"a".to_vec()).unwrap();
         files
             .write("notes/old/../old/c.txt", b"c".to_vec())
             .unwrap();
         files.write("notes.txt", b"n".to_vec()).unwrap();
-        assert_eq!(files.list("notes/"), Ok(vec!["a.txt", "b.txt", "old"]));
-        assert_eq!(files.list("."), Ok(vec!["notes", "notes.txt"]));
+        assert_eq!(
+            list(&files, "notes/"),
+            is("notes/a.txt notes/b.txt notes/old")
+        );
+        assert_eq!(list(&files, "."), is("notes notes.txt"));
+        assert_eq!(list(&files, "/"), is("/notes /notes.txt"));
         assert_eq!(files.read("notes/a.txt"), Ok(&b"a"[..]));
         assert_eq!(files.read("notes/x.txt"), Err(FileFailure::NotFound));
         assert!(matches!(files.read("notes"), Err(FileFailure::Other(_))));
@@ -582,13 +897,128 @@ mod tests {
             Err(FileFailure::Other(_))
         ));
         assert!(matches!(
-            files.list("notes/a.txt"),
+            files.entries("notes/a.txt"),
             Err(FileFailure::Other(_))
         ));
         assert_eq!(files.remove("notes/old/c.txt"), Ok(()));
         assert_eq!(files.remove("notes/old/c.txt"), Err(FileFailure::NotFound));
-        assert_eq!(files.list("notes/old"), Err(FileFailure::NotFound));
-        assert_eq!(files.list("notes"), Ok(vec!["a.txt", "b.txt"]));
+        assert_eq!(
+            list(&files, "notes/old"),
+            is(""),
+            "a folder stays without files"
+        );
+    }
+
+    #[test]
+    fn parts_of_files() {
+        let mut files = Files::default();
+        files.write("log", "a\nbé\nlast".into()).unwrap();
+        let part = |from, to, whole_lines| {
+            let bytes = files.read_part("log", from, to, whole_lines).unwrap();
+            String::from_utf8(bytes).unwrap()
+        };
+        assert_eq!(part(-5, 3, false), "a\nb");
+        assert_eq!(part(2, i64::from(i32::MAX), false), "bé\nlast");
+        assert_eq!(part(3, 3, true), "");
+        assert_eq!(part(5, 2, true), "");
+        assert_eq!(part(1 << 40, (1 << 40) + 5, true), "");
+        assert_eq!(part(0, 4, true), "a\n", "the last line isn't whole");
+        assert_eq!(part(2, 4, true), "bé\n", "it goes on to the end of it");
+        assert_eq!(part(6, 8, true), "last");
+        assert!(files.read_part("log", 0, i64::MAX, false).is_err());
+        assert_eq!(
+            files.read_part("other", 0, 1, false),
+            Err(FileFailure::NotFound)
+        );
+    }
+
+    #[test]
+    fn files_move_and_are_copied() {
+        let mut files = Files {
+            time: 5.0,
+            ..Files::default()
+        };
+        files.append("a/b/c.txt", b"one").unwrap();
+        files.append("a/b/c.txt", b" two").unwrap();
+        files.time = 7.0;
+        assert_eq!(files.make_folder("a/b"), Ok(()));
+        assert_eq!(files.make_folder("x/y"), Ok(()));
+        assert_eq!(
+            files.make_folder("a/b/c.txt"),
+            Err(FileFailure::AlreadyExists)
+        );
+        for keeps in [false, true] {
+            let to = |files: &mut Files, from, to| files.move_to(from, to, keeps);
+            assert_eq!(to(&mut files, "none", "x/z"), Err(FileFailure::NotFound));
+            for there in ["a", "x/y", "a/b/c.txt", "."] {
+                let same = to(&mut files, "a", there);
+                assert_eq!(same, Err(FileFailure::AlreadyExists), "{there}");
+            }
+            for inside in ["a/new", "a/b/../b/d", "x/../a/q"] {
+                let into_itself = to(&mut files, "a", inside);
+                assert!(matches!(into_itself, Err(FileFailure::Other(_))));
+            }
+            assert!(to(&mut files, "x", "a/b/c.txt/x").is_err());
+        }
+        assert_eq!(files.move_to("a/b", "x/new/b", true), Ok(()));
+        assert_eq!(files.move_to("a", "x/moved", false), Ok(()));
+        assert!(!files.exists("a"));
+        let about = |path: &str| {
+            let file = files.entry(path).unwrap();
+            (file.name.to_string(), file.size, file.changed)
+        };
+        let name = || "c.txt".to_owned();
+        assert_eq!(about("x/new/b/c.txt"), (name(), 7, Some(7.0)));
+        assert_eq!(about("x/moved/b/c.txt"), (name(), 7, Some(5.0)));
+        assert_eq!(about("x/moved/b/"), ("b".to_owned(), 0, None));
+        assert_eq!(about("x/.."), (String::new(), 0, None));
+    }
+
+    #[test]
+    fn a_file_is_different() {
+        let mut memory = Memory::default();
+        memory.change_file("a", Some(vec![1])).unwrap();
+        let mut ask = |request: Request| {
+            memory.start(OperationId(1), request).unwrap();
+            memory.finished().map(|(_, answer)| answer)
+        };
+        let path = Str::new("a");
+        let differs = |size, time| Request::FileDiffers(Str::new("a"), size, time);
+        assert_eq!(ask(differs(2, Some(0.0))), Some(Answer::Changed));
+        assert_eq!(ask(differs(1, None)), Some(Answer::Changed));
+        assert_eq!(ask(differs(1, Some(0.0))), None);
+        let append = Request::AppendFile {
+            path,
+            data: vec![2],
+            time: 0.0,
+        };
+        assert_eq!(ask(append), Some(Answer::Done(Ok(()))));
+        assert_eq!(ask(Request::ReadClipboard), Some(Answer::Changed));
+    }
+
+    #[test]
+    fn chosen_files_are_there() {
+        let mut memory = Memory::default();
+        memory.choose_files(vec![(Str::new("a.txt"), Str::new("text/plain"), vec![1])]);
+        memory.choose_place("new/b.txt");
+        let requests = vec![
+            Request::ChooseFiles {
+                types: vec![],
+                many: true,
+            },
+            Request::ReadFile(Str::new("chosen/1/a.txt")),
+            Request::ChoosePlace(Str::new("b.txt")),
+            Request::ChooseFolder,
+        ];
+        let answers = answers(&mut memory, requests);
+        assert_eq!(answers[1], Answer::Bytes(Ok(vec![1])));
+        let paths = |answer: &Answer| match answer {
+            Answer::Files(files) => files.iter().map(|file| file.path.to_string()).collect(),
+            _ => Vec::new(),
+        };
+        assert_eq!(paths(&answers[0]), ["chosen/1/a.txt"]);
+        assert_eq!(paths(&answers[2]), ["new/b.txt"]);
+        assert_eq!(answers[3], Answer::Files(vec![]));
     }
 
     fn answers(memory: &mut Memory, requests: Vec<Request>) -> Vec<Answer> {
@@ -604,15 +1034,23 @@ mod tests {
     fn operations() {
         let mut memory = Memory::default();
         let path = Str::new("a.txt");
+        let file = FileEntry {
+            path: path.clone(),
+            name: path.clone(),
+            size: 2,
+            changed: Some(3.0),
+            is_folder: false,
+        };
         let requests = vec![
             Request::ReadFile(path.clone()),
             Request::WriteFile {
                 path: path.clone(),
                 data: vec![1, 2],
                 overwrite: true,
+                time: 3.0,
             },
             Request::ReadFile(path.clone()),
-            Request::ListFolder(Str::new("")),
+            Request::Entries(Str::new("")),
             Request::ChooseFiles {
                 types: vec![],
                 many: true,
@@ -626,7 +1064,7 @@ mod tests {
                 Answer::Bytes(Err(FileFailure::NotFound)),
                 Answer::Done(Ok(())),
                 Answer::Bytes(Ok(vec![1, 2])),
-                Answer::Names(Ok(vec![path])),
+                Answer::Entries(Ok(vec![file])),
                 Answer::Files(vec![]),
                 Answer::Agreed(false),
                 Answer::Text(None),
@@ -656,9 +1094,11 @@ mod tests {
             method: "GET",
             url: Str::new(url),
             headers: vec![],
-            body: Str::default(),
+            body: Vec::new(),
             timeout: 30_000.0,
             redirects: true,
+            most: 1000,
+            line: 0,
         }
     }
 
@@ -683,8 +1123,9 @@ mod tests {
             Ok(HttpResponse {
                 status: 200,
                 headers: vec![],
-                body: Str::new(body),
+                body: body.into(),
                 url: Str::new("https://a.example/"),
+                took: Duration::ZERO,
             })
         };
         memory.answer_http("GET", "https://a.example/", page("one"));
@@ -707,8 +1148,9 @@ mod tests {
             Ok(HttpResponse {
                 status: 200,
                 headers: vec![],
-                body: Str::default(),
+                body: Vec::new(),
                 url: Str::new(url),
+                took: Duration::ZERO,
             })
         };
         memory.answer_http("GET", "https://a.example/?b=1#c", answer(""));

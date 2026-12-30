@@ -177,7 +177,10 @@ impl<'p> Turns<'p> {
         let is_free = match cause {
             Cause::Start | Cause::Mount => true,
             Cause::Event(_, event) => {
-                matches!(event, EventId::Click | EventId::Change | EventId::Submit)
+                matches!(
+                    event,
+                    EventId::Click | EventId::Change | EventId::SelectionChange | EventId::Submit
+                )
             }
             Cause::GoOn(point) => {
                 let log = self.log();
@@ -271,6 +274,19 @@ impl<'p> Turns<'p> {
             args.push(self.m().outside_value(&path, ty));
         }
         self.run(RootCode::Func(func), scope, args);
+    }
+
+    /// What a field tells is selected in it begins at a place in the text, and doesn't end before that.
+    fn in_order(&mut self, inputs: &[Given]) {
+        for given in inputs {
+            let m = self.m();
+            let range = m.outside_value(&given.path, given.ty);
+            if let Value::Parts(parts) = m.settle(&range)
+                && let [Value::Num(start), Value::Num(end), ..] = &parts[..]
+            {
+                self.given = self.given.clone() & start.ge(0) & start.le(end.clone());
+            }
+        }
     }
 
     /// Something that may or may not happen.
@@ -394,7 +410,11 @@ impl<'p> Turns<'p> {
                 }
             }
             for (event, span) in events {
-                if !matches!(event, EventId::Appear | EventId::Disappear) {
+                // The last one asks something, and nobody hears of it.
+                if !matches!(
+                    event,
+                    EventId::Appear | EventId::Disappear | EventId::HasShortcut
+                ) {
                     self.event(NodeId(index as u32), event, span, &gestures);
                 }
             }
@@ -422,13 +442,40 @@ impl<'p> Turns<'p> {
             }
             let own = t.case.machine.scene.nodes[node.0 as usize].handlers.clone();
             for (_, func, scope) in own.iter().filter(|h| h.0 == event) {
+                // Typing in a field with a selection is one turn with both.
+                if event == EventId::Change {
+                    let mut ranges = Vec::new();
+                    for (_, func, scope) in own.iter().filter(|h| h.0 == EventId::SelectionChange) {
+                        t.handle(*func, scope.as_ref(), &mut ranges);
+                        t.in_order(&ranges);
+                    }
+                }
                 t.handle(*func, scope.as_ref(), &mut inputs);
             }
+            if event == EventId::SelectionChange {
+                t.in_order(&inputs);
+            }
         });
+        if event == EventId::Shortcut && self.did_nothing() {
+            // A component that can have a command, and has none here.
+            self.all.pop();
+            return;
+        }
         let usable = self.usable(node);
         let turn = self.all.last_mut().expect("just made");
         turn.inputs = inputs;
         turn.usable = usable;
+    }
+
+    /// Whether the last turn changes nothing and asks for nothing.
+    fn did_nothing(&self) -> bool {
+        let program = self.case.machine.program;
+        self.all.last().is_some_and(|turn| {
+            turn.acts.is_empty()
+                && turn.outside.is_empty()
+                && is_false(&turn.stops)
+                && turn.after.is_untouched(program)
+        })
     }
 
     /// When a person surely gets to a node, with the pointer, the keyboard or assistive technology.
@@ -450,7 +497,10 @@ impl<'p> Turns<'p> {
     pub fn can_get(&mut self, node: NodeId, event: EventId) -> Formula {
         use EventId::*;
         let there = self.case.machine.g.there(node);
-        let is_for_one = matches!(event, Click | Change | Submit | Increment | Decrement);
+        let is_for_one = matches!(
+            event,
+            Click | Change | SelectionChange | Submit | Increment | Decrement | Shortcut
+        );
         if !is_for_one || self.has_companions() {
             // Who gets it was decided before others got something, which may have changed that.
             return there;

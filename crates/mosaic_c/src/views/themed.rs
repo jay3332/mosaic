@@ -109,8 +109,9 @@ impl Host for Placed<'_, '_, '_> {
             }
             ExprKind::CallService(service, method, args) => {
                 let pointer = self.service(&mut fun.needs, *service)?;
+                let user = Some("user");
                 let (text, fx) =
-                    (self.0).service_call(fun, *service, *method, args, None, &pointer)?;
+                    (self.0).service_call(fun, *service, *method, args, None, &pointer, user)?;
                 Some(fun.called(text, e.ty, fx))
             }
             _ => self.0.expr(fun, e),
@@ -162,6 +163,7 @@ impl Host for Placed<'_, '_, '_> {
             args,
             Some(out.unwrap_or("")),
             &pointer,
+            Some("user"),
         )
     }
 

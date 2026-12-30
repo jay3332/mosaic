@@ -84,6 +84,7 @@ pub struct IntrinsicInfo {
 
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
+    "about_model",
     "ago_text",
     "asset",
     "asset_address",
@@ -208,6 +209,7 @@ const TOTAL: &[&str] = &[
     "names",
     "number_text",
     "oklch",
+    "page_is_on_apple",
     "percent_text",
     "read_number",
     "router.view",
@@ -368,6 +370,7 @@ mod tests {
                     "Found.",
                     "TestClock.",
                     "TestRandom.",
+                    "TestHttp.",
                     "TestSocket.",
                     "cli.chunk",
                     "cli.finish",
@@ -394,6 +397,8 @@ mod tests {
                     "first_of",
                     "until_holds",
                     "next_turn",
+                    "decode_picture",
+                    "encode_picture",
                     "in_background",
                     "claim",
                 ]

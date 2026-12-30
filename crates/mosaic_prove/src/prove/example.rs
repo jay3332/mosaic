@@ -438,8 +438,7 @@ impl<'p> Prover<'p> {
     ) -> Option<Replay<'p>> {
         loop {
             let more = self.options.more.clone();
-            let replay =
-                Replay::new(self.program, comp, example.clone(), more, &self.names).ok()?;
+            let replay = self.replay(comp, example.clone(), more).ok()?;
             let mut is_new = false;
             for id in replay.measured() {
                 if !example.widths.contains_key(&id)

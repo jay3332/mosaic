@@ -2,7 +2,7 @@
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{CompId, CompKind, TyId};
+use mosaic_ir::{CompId, CompKind, TyId, ViewKind};
 use mosaic_syntax::ast::{self, ItemKind, MemberKind};
 
 use super::signature::view_sig;
@@ -15,6 +15,7 @@ use crate::externs::border::At;
 use crate::hash::Map;
 use crate::index::DefinitionId;
 use crate::members::Env;
+use crate::shared::added;
 use crate::text::{list_of_names, similar};
 
 impl<'a> Checker<'a> {
@@ -41,7 +42,7 @@ impl<'a> Checker<'a> {
         self.comps[comp].written = written.collect();
         let declared = self.declare_members(comp, def);
         ViewSig {
-            sig: view_sig(ast.name.name, Vec::new(), declared.params),
+            sig: view_sig(ViewKind::Flat, ast.name.name, Vec::new(), declared.params),
             prop_defs: declared.prop_defs,
             cells: declared.cells,
             events: declared.events,
@@ -52,7 +53,7 @@ impl<'a> Checker<'a> {
 
     /// Checks what platform views have besides their members, when all signatures are there.
     pub fn platform_views(&mut self) {
-        for id in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+        for id in added!(self.others) {
             let ItemKind::Platform(ast) = &self.others[id].item.kind else {
                 continue;
             };
@@ -142,9 +143,7 @@ impl<'a> Checker<'a> {
 
     /// Reports properties that would hide what every view has.
     fn names_of_platform(&mut self, ast: &ast::Platform) {
-        let Some(every) = self.lang.every_view.and_then(|id| self.view_sig(id)) else {
-            return;
-        };
+        let every = self.every(ViewKind::Flat);
         for member in &ast.members {
             let MemberKind::Property(param) = &member.kind else {
                 continue;

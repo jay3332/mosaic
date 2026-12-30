@@ -1,6 +1,6 @@
 //! Views and texts that don't fit where they are, and texts on top of each other.
 
-use mosaic_abi::{Axis, NodeKind, Overflow};
+use mosaic_abi::{Axis, Extent, NodeKind, Overflow, Sticky};
 use mosaic_layout::Rect;
 use mosaic_paint::IRect;
 
@@ -185,7 +185,8 @@ pub(super) fn outside(sight: &Sight<'_>, out: &mut Vec<Found>) {
             x = node.layout.axis == Axis::Vertical;
             y = node.layout.axis == Axis::Horizontal;
         }
-        let mut worst: Option<(f32, usize, Side)> = None;
+        let stands_out = is_flat(sight, n);
+        let mut worst: Option<(f32, usize, Side, usize)> = None;
         for child in sight.children(n) {
             let inner = &sight.all[child];
             let r = sight.node(child).rect();
@@ -237,19 +238,143 @@ pub(super) fn outside(sight: &Sight<'_>, out: &mut Vec<Found>) {
             if node.clips() && is_away {
                 continue;
             }
+            // The one inside says the same.
+            let is_meant = stands_out && !is_flat(sight, child);
+            let room = is_meant.then(|| room_for(sight, n, child, &ink)).flatten();
             for (counts, by, seen_by, side) in sides {
-                let beyond = by.min(seen_by);
+                let (beyond, of) = match (&room, side) {
+                    (Some(room), Side::Top) => (room.above, room.of),
+                    (Some(room), Side::Bottom) => (room.below, room.of),
+                    _ => (by.min(seen_by), n),
+                };
                 if counts && beyond > SLACK && worst.is_none_or(|(most, ..)| beyond > most) {
-                    worst = Some((beyond, child, side));
+                    worst = Some((beyond, child, side, of));
                 }
             }
         }
-        if let Some((by, child, side)) = worst {
-            let mut found = Found::new(ProblemKind::Outside, child, by, 0.0).with(n);
+        if let Some((by, child, side, of)) = worst {
+            let mut found = Found::new(ProblemKind::Outside, child, by, 0.0).with(of);
             found.side = Some(side);
             out.push(found);
         }
     }
+}
+
+/// Whether a view has no height because the program says so, for itself or for all that is in it or around it. Whatever is in it stands
+/// out of it on purpose, so that it moves nothing. One that has only lost its height to others isn't meant.
+pub(super) fn is_flat(sight: &Sight<'_>, n: usize) -> bool {
+    let height = |at: usize| sight.node(at).base_layout().height;
+    let is_low = |at: usize| sight.own_box(at).height <= 0.0;
+    let is_told = |at: usize| matches!(height(at), Extent::Px(height) if height <= 0.0);
+    if !is_low(n) {
+        return false;
+    }
+    let mut around = std::iter::once(n).chain(sight.around(n));
+    let first = around.find(|&at| !is_low(at) || matches!(height(at), Extent::Px(_)));
+    if first.is_some_and(is_told) {
+        return true;
+    }
+    // Or it has the height of what is in it.
+    let follows = |at: usize| matches!(height(at), Extent::Auto | Extent::Hug);
+    let mut work = vec![n];
+    while let Some(at) = work.pop() {
+        if !is_low(at) || !(is_told(at) || follows(at)) {
+            return false;
+        }
+        if !is_told(at) {
+            let before = work.len();
+            work.extend(sight.children(at));
+            if work.len() == before {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The space for what stands out of a view without a height.
+struct Room {
+    /// The view that has this space, or the window.
+    of: usize,
+    /// How far it isn't enough, in px.
+    above: f32,
+    below: f32,
+}
+
+/// Where something stands that stands out of a view without a height: up to what cuts it off, scrolls it or has an edge that can be
+/// seen, or up to the window. `ink` is where it paints something. Nothing if something else is there already.
+fn room_for(sight: &Sight<'_>, n: usize, child: usize, ink: &Rect) -> Option<Room> {
+    let has_edge = |at: usize| sight.node(at).clips() || sight.is_painted(at);
+    let of = sight.around(n).find(|&at| has_edge(at));
+    let of = of.unwrap_or_else(|| sight.outermost(n));
+    let area = sight.whole_box(child, ink);
+    if is_taken(sight, n, of, &area) {
+        return None;
+    }
+    let s = sight.scene.window.scale;
+    let node = sight.node(of);
+    // A layer without an edge is only a place in the window.
+    let mut limits = match has_edge(of) {
+        true => sight.whole_box(of, &inside(sight, of)),
+        false => sight.scene.window.pixels(),
+    };
+    let scroll = node
+        .scroll()
+        .filter(|_| node.layout.axis != Axis::Horizontal);
+    if let Some(scroll) = scroll {
+        // Only what counts as its content can be scrolled to.
+        limits.top = limits.top.saturating_sub((scroll.offset.y * s) as i32);
+        let height = scroll.content.height.max(inside(sight, of).height);
+        limits.bottom = limits.top.saturating_add((height * s) as i32);
+    }
+    let mut room = Room {
+        of,
+        above: limits.top.saturating_sub(area.top) as f32 / s,
+        below: area.bottom.saturating_sub(limits.bottom) as f32 / s,
+    };
+    let is_cut = |at: usize| {
+        let r = sight.whole_box(at, &sight.own_box(at));
+        let is_there = r.top < limits.bottom && r.bottom > limits.top;
+        is_there && (r.top < limits.top || r.bottom > limits.bottom)
+    };
+    // What isn't there at all waits there on purpose, and `cut_texts` knows about texts of which only a part is there.
+    let mut all = child..sight.all[child].end;
+    if node.clips() && scroll.is_none() && !all.any(|at| sight.all[at].is_used() && is_cut(at)) {
+        (room.above, room.below) = (0.0, 0.0);
+    }
+    Some(room)
+}
+
+/// Whether something else in a view is where something stands that stands out of another one, so that both are on top of each other. With
+/// `z` or `sticky` that is meant.
+fn is_taken(sight: &Sight<'_>, n: usize, around: usize, area: &IRect) -> bool {
+    let is_raised = |at: usize| {
+        let node = sight.node(at);
+        node.look.z > 0 || node.layout.sticky != Sticky::Off
+    };
+    let between = std::iter::once(n).chain(sight.around(n));
+    if between.take_while(|&at| at != around).any(is_raised) {
+        return false;
+    }
+    let touch = (TOUCH * sight.scene.window.scale).ceil() as i32;
+    let meets = |at: usize, r: &Rect| {
+        let both = sight.visible_box(at, r).intersect(area);
+        !both.is_empty() && both.width() as i32 > touch && both.height() as i32 > touch
+    };
+    let end = sight.all[n].end;
+    (around..sight.all[around].end).any(|at| {
+        let seen = &sight.all[at];
+        let is_part = (n..end).contains(&at) || (at < n && seen.end >= end);
+        if is_part || seen.is_moving {
+            return false;
+        }
+        // A color behind it is a picture for it, and one in front hides it.
+        let is_in_the_way = seen.is_used() || (at >= end && sight.is_painted(at));
+        (is_in_the_way && meets(at, &sight.own_box(at)))
+            || sight.lines[seen.lines.clone()]
+                .iter()
+                .any(|line| meets(at, line))
+    })
 }
 
 /// An edge of a box.

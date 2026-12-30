@@ -1,6 +1,6 @@
 # What a program asks the system for
 
-**This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes). What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
+**This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes). [Addresses and files](#addresses-and-files-that-the-system-opens) are being built. What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
 
 **One rule.** A program asks by using something: a name, a handler or a setting. The compiler sees that, and only then is anything listened to, connected or asked. There is no permission to declare, and a program that uses none of this pays nothing.
 
@@ -126,6 +126,81 @@ service notifications {
 - At most three buttons: more are never shown anywhere. With a list of known length that is an error, `notification.buttons`.
 - Where a system has no buttons (a program in a terminal, macOS outside of a bundle), the message is shown without them.
 
+## Addresses and files that the system opens
+
+**Being built** on `local/arriving`.
+
+```mosaic
+app Todo {
+  id = "com.example.todo"
+  schemes = ["todo"]
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+  route "/" => Lists()
+  route "/lists/:id" => OneList(id: route.id)
+}
+```
+
+| | |
+| --- | --- |
+| `schemes: List<string>` | Setting of an `app`: how its own addresses begin. Packages register them. `todo:/lists/7` shows `/lists/7`, and no code is needed |
+| `file_types: List<FileType>` | Setting: kinds of files that the program opens. Packages register them |
+| `once: bool` | Setting: starting the program again shows the one that runs. Without it, `true` if there are `schemes`, and otherwise `false`, also with `file_types` |
+| `await arrivals.opened() -> List<File>` | Waits for files, and gives all that were opened together. They wait too, until somebody asks |
+| `await arrivals.place("/signed-in") -> string` | Waits for an address of the program with this path and gives the whole place, with what is behind the `?`. The router stays where it is |
+| `view.open("todo:/lists/7") -> bool` | In tests: the system opens this address. `false` if it leads nowhere |
+| `view.open_files(["/a.todo"])` | In tests: the same for files, by their paths. `files` of the test has them |
+
+**One service for both**, `arrivals`, written in Mosaic with a default implementation like `router`. The first design had `on open(files)` in the `app` and `router.arrival`. But a handler in the `app` has no state to put the files into, native programs have no such handlers yet, and it would have been the only event of the system there: closing and leaving are calls that wait, too. `router` stays as it was, and a program that uses only routes has nothing of all this in it. The runtime calls `arrivals.arrive(path)` or, without the service, `router.push(path)`, and `arrivals.arrive_files(paths)`.
+
+**What an address means.** One of `schemes`, in upper or lower case, then `:`, then slashes, however many: `todo:/lists/7`, `todo:///lists/7` and `todo://lists/7` are all `/lists/7`. The result must be a place as in [the rule for links](additions.md#18-what-eight-more-programs-asked-for): with a control character, or a `\` where a second slash would be, it leads nowhere. Everything else is dropped without a word. An address never becomes a file, and a file never becomes a place.
+
+**Signing in** waits where it began. If the program has ended meanwhile, as phones do, nobody waits, and the route is shown:
+
+```mosaic
+window.open_url(server.sign_in_page(state, challenge))
+let answer = await arrivals.place("/signed-in")
+```
+
+If two wait for the same path, the one that has waited longest gets it, and only that one. The next address goes to the next one, or to its route. It ends with its component. The example in the guide compares `state` and goes on waiting when it is another one, and uses PKCE: `sha256`, `base64` and `random.id` are enough for it. With `once = false`, the answer may start a second program, where nobody waits: the documentation of `place` says so. A scheme like the `id` is best for it: [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-7.1) demands a domain in reverse, and since another program can register the same scheme, also PKCE and a `state` that the program compares. `mosaic` never makes a scheme out of the `id` by itself: what is registered stands in the program.
+
+**Anybody can send an address**, a page in the browser too. So it is a wish like `router.push`: it goes to a place and does nothing else. A page mustn't delete, send or buy something just because it was opened: it asks first. Nothing in the language can check this, so the guide says it.
+
+**Several, and when**
+
+- Addresses are opened in their order, each as a `push`. Files that come together are one group of `opened`.
+- What the program is started with comes right after its first turn, before the first frame. The history is then `/` and the place, so there is a way back. A `place` that begins to wait in a `mount` of that turn gets it.
+- While `router.leaving()` waits, the address waits with it, as any other wish. `arrivals.place` leaves no page, so nobody is asked.
+- The first window comes to the front.
+
+**What each system does**
+
+| | How it comes | Program that runs already |
+| --- | --- | --- |
+| macOS | [`application(_:open:)`](https://developer.apple.com/documentation/appkit/nsapplicationdelegate/application(_:open:)), for files too, all together | The system gives it to that one |
+| iOS | [The scene](https://developer.apple.com/documentation/xcode/defining-a-custom-url-scheme-for-your-app) gets it when it is made, or later. Which program gets a scheme that two have is "undefined" | The same |
+| Android | [An intent](https://developer.android.com/training/app-links/deep-linking). If two have the scheme, the user chooses | `singleTask`, so it gets `onNewIntent` |
+| Linux | [Arguments, `%U`](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html): each address or file is one. Files are paths or `file:` addresses | With `once`: [`org.freedesktop.Application.Open`](https://specifications.freedesktop.org/desktop-entry/latest/dbus.html) on the session bus, with the token that lets a window come to the front. Without a bus, a second program starts |
+| Windows | [One argument, `"%1"`](https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/platform-apis/aa767914(v=vs.85)). A quotation mark in an address can break it into several, so whatever follows an address is ignored. Each file starts the program once | With `once`: a mutex and `WM_COPYDATA`. The second one [allows the first](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow) to come to the front |
+| Terminal | Arguments | A second program starts |
+| Pages | The address of the page | See below |
+
+**Pages** need nothing for places. For schemes and files, a page has to be installed, and Mosaic writes no manifest yet. With one: [`protocol_handlers`](https://wicg.github.io/manifest-incubations/) (only `web+todo` and a list of known schemes are allowed), `file_handlers` with `launchQueue`, and `launch_handler` for `once`. All three are experimental and not in all browsers.
+
+**From one program to another** (Linux, Windows) only between programs of the same user, at most 1000 addresses and 1 MB together, and the one that gets them checks each as if it came from outside. On Linux both sides ask the bus who the other is. On Windows the second one looks whose window it is, and the mutex is closed to other users, but the first one can't be sure who has sent a message. If there is no answer within two seconds, the second one starts normally.
+
+**Files that nobody asks for** wait in at most 100 groups. When another one comes, the oldest is forgotten. A program that never mentions `arrivals` keeps none.
+
+**If the program that runs is closing.** While it is ending, it takes nothing any more, so the second one starts. While `window.closing()` keeps the window, probably with a question, an address is taken and shown as always, and whoever ends the program after that has seen it. `UnsavedChanges` then asks about leaving the page instead, so "Discard" leads to the address.
+
+**Left out.** `https:` addresses that open a program (universal links, App Links): they need a file on the server and a signature, so they come with `site`. Starting a program that isn't installed, such as with `mosaic run`, registers nothing.
+
+**Messages of the compiler**
+
+| Code | When |
+| --- | --- |
+| `app.setting` | A scheme with other signs than a-z, 0-9, `+`, `-` and `.`, one that belongs to others (`https`, `file`, `javascript` …), or `todo:` with the colon. A `FileType` without an ending |
+| `app.files_unasked` | A warning: `file_types`, and nothing mentions `arrivals.opened` |
+
 ## Several forms on the clipboard
 
 ```mosaic
@@ -174,7 +249,7 @@ A test keeps this so: `hello` has the same operations and calls none of these fu
 
 1. **`system.accent`, `system.text_scale` and the two settings** (medium): `mosaic_check`, the themes in `mosaic_ir`, the interpreter; then pages, where `accent` is `none` and `text_scale` is 1; then native programs. First, because every program of the library gains from it.
 2. **`on sleep`, `on wake`, `on leave`** (small): beside `on stop` everywhere. Pages have `visibilitychange` and `pagehide`.
-3. **`notifications.ask` and `withdraw`** (medium): pages can do it only with a service worker, so there it is `refused` until one is there.
+3. **`notifications.ask`** with buttons (medium; `withdraw(id)` is built, with `schedule`): pages can do it only with a service worker, so there it is `refused` until one is there.
 4. **`clipboard.write`, `forms`, `read`** (small): pages have `ClipboardItem`.
 5. **`middle_button`** (small): the shell and the fields.
 

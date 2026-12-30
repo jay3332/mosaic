@@ -383,6 +383,8 @@ fn take(
     let mut program = program.clone();
     use_theme(&mut program, around);
     let mut options = MonoOptions {
+        // So that nothing is there that only other places can show.
+        target: around.terminal.then(|| Symbol::new("terminal")),
         tests: matches!(subject, Subject::Test { .. }),
         // The state of the program before may lack what is new.
         defaults: true,
@@ -543,6 +545,9 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         files: Vec::new(),
         own_answer: None,
         site: None,
+        schemes: Vec::new(),
+        file_types: Vec::new(),
+        once: None,
         on_stop: None,
         is_command: false,
         span: Default::default(),

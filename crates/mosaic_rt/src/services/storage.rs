@@ -199,7 +199,7 @@ impl Storage {
         for (key, text) in &self.all {
             record(&mut out, key, Some(text));
         }
-        super::files::replace(path, &out).map(drop)
+        super::disk::replace(path, &out, true).map(drop)
     }
 
     /// Those of these keys whose texts somebody else has changed. They are the new ones here then. A change that still waits isn't in the file, so

@@ -1,10 +1,10 @@
 //! Bringing a tree up to date with as little work as possible.
 
-use mosaic_abi::{Align, Extent, NodeKind};
+use mosaic_abi::{Align, Extent};
 
 use crate::{
     Rect, Size, Tree, Widths,
-    child::Child,
+    child::{Child, Within},
     custom::Answer,
     flex::{self, Item},
     grid::{Spanning, Track},
@@ -92,10 +92,14 @@ struct Seen {
 
 fn seen<T: Tree>(tree: &T, id: T::Id, main: Main) -> Seen {
     let child = Child::new(tree, id, main);
+    let goes_by_content = || {
+        let style = tree.style(id);
+        style.min_width.is_hug() || style.max_width.is_hug()
+    };
     Seen {
         wants: child.wants,
         widths: match child.wants.x() {
-            Extent::Px(_) => Widths::default(),
+            Extent::Px(_) if !goes_by_content() => Widths::default(),
             _ => child.content_widths(),
         },
         facts: child.cache.flags.get().only(Flags::CONTENT),
@@ -131,7 +135,7 @@ impl<I: Copy + Eq> Layout<I> {
 
     /// Brings the boxes of all nodes up to date and returns the nodes whose box changed, including new nodes.
     ///
-    /// `roots` holds the root view and every [`NodeKind::Layer`] in the tree. The root view is laid out as the only child of a column as large as the
+    /// `roots` holds the root view and all in the tree that are [laid out alone](mosaic_abi::NodeKind::is_laid_out_alone). The root view is laid out as the only child of a column as large as the
     /// window. A layer hugs its content within the size of the window; [`crate::place_layer`] says where it goes.
     pub fn update<T: Tree<Id = I>>(
         &mut self,
@@ -255,7 +259,7 @@ impl<I: Copy + Eq> Layout<I> {
                 self.order.extend(
                     tree.children(id)
                         .iter()
-                        .filter(|&&child| tree.kind(child) != NodeKind::Layer)
+                        .filter(|&&child| !tree.kind(child).is_laid_out_alone())
                         .map(|&child| (child, false)),
                 );
             }
@@ -268,7 +272,7 @@ impl<I: Copy + Eq> Layout<I> {
         for &root in roots {
             let cache = tree.cache(root);
             cache.set(Flags::ROOT);
-            if tree.kind(root) == NodeKind::Layer {
+            if tree.kind(root).is_laid_out_alone() {
                 cache.set(Flags::LAYER);
             }
             if cache.around.replace(0) != 0 {
@@ -299,7 +303,7 @@ impl<I: Copy + Eq> Layout<I> {
                     break;
                 }
                 match tree.parent(at) {
-                    Some(parent) if tree.kind(at) != NodeKind::Layer => at = parent,
+                    Some(parent) if !tree.kind(at).is_laid_out_alone() => at = parent,
                     _ => {
                         attached = false;
                         break;
@@ -396,7 +400,12 @@ impl<I: Copy + Eq> Layout<I> {
             return;
         };
         let cache = tree.cache(id);
-        let fixed = matches!(cache.wants().y(), Tall::Px(_)) || tree.uses_height(id);
+        let goes_by_content = || {
+            let style = tree.style(id);
+            style.min_height.is_hug() || style.max_height.is_hug()
+        };
+        let fixed =
+            matches!(cache.wants().y(), Tall::Px(_)) && !goes_by_content() || tree.uses_height(id);
         let same = fixed || cache.natural_height.get() == before;
         if !same || cache.has(Flags::BASELINE_USED) || main == Main::Free {
             tree.cache(parent).clear(Flags::HEIGHT);
@@ -413,10 +422,11 @@ impl<I: Copy + Eq> Layout<I> {
             {
                 // The window limits its height too, and so the width that goes with that.
                 let window = self.window.height.max(root.frame_y());
-                let most = window.max(root.limits_y().0);
+                let most = window.max(root.lengths_y().0);
                 width = width.min(root.width_for(most));
             }
-            width.min(space).max(root.limits_x().0).max(root.frame_x())
+            let (least, _) = root.limits_x(Within::Space(space));
+            width.min(space).max(least).max(root.frame_x())
         } else {
             let stretch = root.place_x(Align::Stretch) == Place::Stretch;
             root.cross_width(space, stretch)
@@ -439,11 +449,8 @@ impl<I: Copy + Eq> Layout<I> {
                 Tall::Fill(_) => space,
                 _ => root.content_height(),
             };
-            rect.height = height
-                .min(root.limits_y().1)
-                .min(space)
-                .max(root.limits_y().0)
-                .max(root.frame_y());
+            let (least, most) = root.limits_y(space);
+            rect.height = height.min(most).min(space).max(least).max(root.frame_y());
             full = rect.height;
             rect.height *= root.room();
             root.wants.gives_height() || matches!(root.wants.y(), Tall::Part(_) | Tall::Fill(_))

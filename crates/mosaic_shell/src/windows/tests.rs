@@ -24,9 +24,9 @@ use windows_sys::Win32::UI::Input::Ime::{
 use windows_sys::Win32::UI::Shell::DROPFILES;
 
 use super::com::{Com, IDataObject};
-use super::{drop, state, wide};
+use super::{drop, single, state, wide};
 use crate::app::{App, Target};
-use crate::event::{Drop, Event, Ime};
+use crate::event::{Drop, Event, Ime, Notice};
 use crate::geometry::{Damage, Point, Rect};
 use crate::options::{Options, TextInput, WindowId, WindowOptions};
 use crate::shell::Shell;
@@ -81,6 +81,48 @@ fn events(step: impl FnMut(&mut Shell, WindowId, HWND) + 'static) -> Vec<Event> 
     };
     crate::run(Options::default(), test).unwrap();
     events.take()
+}
+
+/// A program that is there only once, and is started again as soon as it runs.
+#[test]
+fn a_second_start_hands_over() {
+    fn options(addresses: &[&str]) -> Options {
+        Options {
+            id: "org.mosaic.Once".into(),
+            once: Some(addresses.iter().map(|a| (*a).to_owned()).collect()),
+            ..Options::default()
+        }
+    }
+    struct Once(
+        Rc<RefCell<Vec<Notice>>>,
+        Rc<RefCell<Option<std::thread::JoinHandle<bool>>>>,
+    );
+    impl App for Once {
+        fn start(&mut self, cx: &mut Shell) {
+            cx.open_window(WindowOptions::default()).unwrap();
+            cx.wake_at(Some(cx.now() + 10_000.0));
+            let again = || single::is_elsewhere(&options(&["todo:/lists/7", r"C:\a ü.todo"]));
+            *self.1.borrow_mut() = Some(std::thread::spawn(again));
+        }
+        fn event(&mut self, _: &mut Shell, _: WindowId, _: Event) {}
+        fn frame(&mut self, _: &mut Shell, _: WindowId, _: Target<'_>) -> Damage {
+            Damage::ALL
+        }
+        fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+            if matches!(notice, Notice::Open(_)) {
+                self.0.borrow_mut().push(notice);
+                cx.quit();
+            }
+        }
+        fn wake(&mut self, cx: &mut Shell) {
+            cx.quit();
+        }
+    }
+    let (notices, again) = (Rc::default(), Rc::default());
+    crate::run(options(&[]), Once(Rc::clone(&notices), Rc::clone(&again))).unwrap();
+    assert!(again.take().expect("it was started").join().unwrap());
+    let addresses = ["todo:/lists/7", r"C:\a ü.todo"].map(str::to_owned);
+    assert_eq!(notices.take(), [Notice::Open(addresses.to_vec())]);
 }
 
 fn in_wine() -> bool {

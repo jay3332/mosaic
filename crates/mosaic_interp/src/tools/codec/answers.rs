@@ -214,6 +214,36 @@ fn read_http_failure(json: &Json) -> Option<HttpFailure> {
     })
 }
 
+fn converted(made: &Converted) -> Json {
+    list([made.width.into(), hex(&made.data).into()])
+}
+
+fn read_converted(json: &Json) -> Option<Converted> {
+    let [width, data] = json.as_arr()? else {
+        return None;
+    };
+    Some(Converted {
+        width: width.as_i64()?.try_into().ok()?,
+        data: from_hex(data.as_str()?)?,
+    })
+}
+
+fn picture_failure(failure: &PictureFailure) -> Json {
+    match failure {
+        PictureFailure::Unknown => "unknown".into(),
+        PictureFailure::TooLarge => "too large".into(),
+        PictureFailure::Broken(why) => list([why.as_str().into()]),
+    }
+}
+
+fn read_picture_failure(json: &Json) -> Option<PictureFailure> {
+    Some(match json.as_str() {
+        Some("unknown") => PictureFailure::Unknown,
+        Some("too large") => PictureFailure::TooLarge,
+        _ => PictureFailure::Broken(string(json.as_arr()?.first()?)?),
+    })
+}
+
 fn socket(news: &SocketNews) -> Json {
     match news {
         SocketNews::Open => list(["open".into()]),
@@ -254,30 +284,35 @@ fn answer(answer: &Answer) -> Json {
     match answer {
         Answer::Http(done) => {
             let response = |response: &HttpResponse| {
+                // Text stays one that people can read.
+                let (name, body): (&str, Json) = match std::str::from_utf8(&response.body) {
+                    Ok(text) => ("body", text.into()),
+                    Err(_) => ("bytes", hex(&response.body).into()),
+                };
                 obj! {
                     "status" => u32::from(response.status),
                     "headers" => pairs(&response.headers),
-                    "body" => &*response.body,
+                    name => body,
                     "url" => &*response.url,
                 }
             };
             one("http", result(done, response, http_failure))
+        }
+        Answer::HttpPart(done) => {
+            let bytes = |bytes: &Vec<u8>| hex(bytes).into();
+            one("http part", result(done, bytes, http_failure))
         }
         Answer::Bytes(done) => {
             let bytes = |bytes: &Vec<u8>| hex(bytes).into();
             one("bytes", result(done, bytes, file_failure))
         }
         Answer::Done(done) => one("done", result(done, |()| Json::Null, file_failure)),
-        Answer::Names(done) => {
-            let names = |names: &Vec<Str>| list(names.iter().map(|name| (&**name).into()));
-            one("names", result(done, names, file_failure))
+        Answer::Entry(done) => one("entry", result(done, file_entry, file_failure)),
+        Answer::Entries(done) => {
+            let entries = |files: &Vec<FileEntry>| list(files.iter().map(file_entry));
+            one("entries", result(done, entries, file_failure))
         }
-        Answer::Files(files) => one(
-            "files",
-            list(files.iter().map(|(name, kind, content)| {
-                list([(&**name).into(), (&**kind).into(), hex(content).into()])
-            })),
-        ),
+        Answer::Files(files) => one("files", list(files.iter().map(file_entry))),
         Answer::Agreed(agreed) => one("agreed", (*agreed).into()),
         Answer::Changed => one("changed", Json::Null),
         Answer::Shared(how) => one(
@@ -289,8 +324,26 @@ fn answer(answer: &Answer) -> Json {
             }
             .into(),
         ),
+        Answer::NotAwake(why) => one(
+            "not awake",
+            match why {
+                NotAwake::Unsupported => "unsupported",
+                NotAwake::Refused => "refused",
+            }
+            .into(),
+        ),
+        Answer::Scheduled(who) => one(
+            "scheduled",
+            match who {
+                Scheduled::BySystem => "by system",
+                Scheduled::WhileRunning => "while running",
+                Scheduled::Refused => "refused",
+            }
+            .into(),
+        ),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Socket(news) => one("socket", socket(news)),
+        Answer::Converted(made) => one("converted", result(made, converted, picture_failure)),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
 }
@@ -305,27 +358,33 @@ fn read_answer(json: &Json) -> Option<Answer> {
                 Some(HttpResponse {
                     status: json.get("status")?.as_i64()?.try_into().ok()?,
                     headers: read_pairs(json.get("headers")?)?,
-                    body: text(json.get("body")?)?,
+                    body: match json.get("bytes") {
+                        Some(bytes) => from_hex(bytes.as_str()?)?,
+                        None => json.get("body")?.as_str()?.into(),
+                    },
                     // What was recorded before answers had one.
                     url: json.get("url").and_then(text).unwrap_or_default(),
+                    took: std::time::Duration::ZERO,
                 })
             };
             Answer::Http(read_result(value, response, read_http_failure)?)
+        }
+        "http part" => {
+            let bytes = |json: &Json| from_hex(json.as_str()?);
+            Answer::HttpPart(read_result(value, bytes, read_http_failure)?)
         }
         "bytes" => {
             let bytes = |json: &Json| from_hex(json.as_str()?);
             Answer::Bytes(read_result(value, bytes, read_file_failure)?)
         }
         "done" => Answer::Done(read_result(value, |_| Some(()), read_file_failure)?),
-        "names" => Answer::Names(read_result(
+        "entry" => Answer::Entry(read_result(value, read_file_entry, read_file_failure)?),
+        "entries" => Answer::Entries(read_result(
             value,
-            |names| all(names, text),
+            |files| all(files, read_file_entry),
             read_file_failure,
         )?),
-        "files" => Answer::Files(all(value, |file| match file.as_arr()? {
-            [name, kind, content] => Some((text(name)?, text(kind)?, from_hex(content.as_str()?)?)),
-            _ => None,
-        })?),
+        "files" => Answer::Files(all(value, read_file_entry)?),
         "agreed" => Answer::Agreed(value.as_bool()?),
         "changed" => Answer::Changed,
         "shared" => Answer::Shared(match value.as_str()? {
@@ -334,8 +393,20 @@ fn read_answer(json: &Json) -> Option<Answer> {
             "cancelled" => Sharing::Cancelled,
             _ => return None,
         }),
+        "not awake" => Answer::NotAwake(match value.as_str()? {
+            "unsupported" => NotAwake::Unsupported,
+            "refused" => NotAwake::Refused,
+            _ => return None,
+        }),
+        "scheduled" => Answer::Scheduled(match value.as_str()? {
+            "by system" => Scheduled::BySystem,
+            "while running" => Scheduled::WhileRunning,
+            "refused" => Scheduled::Refused,
+            _ => return None,
+        }),
         "text" => Answer::Text(text(value)),
         "socket" => Answer::Socket(read_socket(value)?),
+        "converted" => Answer::Converted(read_result(value, read_converted, read_picture_failure)?),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,
     })
