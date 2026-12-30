@@ -101,6 +101,77 @@ fn roles_and_states() {
     assert!(off.is_disabled());
 }
 
+/// UIKit has few words. What it has none for is a button, a text or selected there, so that people hear what they can do.
+#[test]
+fn iphones_hear_what_they_have_words_for() {
+    let entry = |role: Role, name: &str, checked: Tristate| {
+        view(NodeKind::Row)
+            .role(role)
+            .label(name)
+            .p(PropId::Checked, Value::Enum(checked as u8))
+    };
+    let spec = column().with([
+        entry(Role::Radio, "Daily", Tristate::On),
+        entry(Role::Radio, "Weekly", Tristate::Off),
+        entry(Role::Checkbox, "Sounds", Tristate::On),
+        view(NodeKind::Row)
+            .role(Role::ComboBox)
+            .label("Language")
+            .p(PropId::ValueText, string("English")),
+        view(NodeKind::Row).role(Role::Status).label("25:00 left"),
+    ]);
+    let mut world = shown(&spec);
+    world.scene.access.uikit = true;
+    let tree = Tree::new(world.scene.accesskit_tree(), true);
+    let daily = find(&tree, KitRole::Button, "Daily");
+    assert_eq!((daily.toggled(), daily.is_selected()), (None, Some(true)));
+    let weekly = find(&tree, KitRole::Button, "Weekly");
+    assert_eq!(
+        (weekly.toggled(), weekly.is_selected()),
+        (None, Some(false))
+    );
+    let sounds = find(&tree, KitRole::CheckBox, "Sounds");
+    assert_eq!(sounds.toggled(), Some(Toggled::True));
+    let language = find(&tree, KitRole::Button, "Language");
+    assert_eq!(language.value().as_deref(), Some("English"));
+    let left = find(&tree, KitRole::Label, "25:00 left");
+    assert_eq!(left.live(), accesskit::Live::Polite);
+}
+
+/// There, a field is as large as the box around it that takes presses for it, and what was scrolled out of sight is where it is.
+#[test]
+fn iphones_hear_where_things_are() {
+    let field = view(NodeKind::TextInput)
+        .label("Name")
+        .p(PropId::Height, Value::F32(20.0));
+    let mut outline = row().with([field]);
+    outline = outline
+        .p(PropId::Width, Value::F32(200.0))
+        .p(PropId::PadTop, Value::F32(8.0))
+        .p(PropId::PadBottom, Value::F32(8.0))
+        .on(EventId::PointerDown);
+    let far = text("Far below").p(PropId::Height, Value::F32(20.0));
+    let gap = column().p(PropId::Height, Value::F32(500.0));
+    let list = column().with([outline, gap, far]);
+    let scroll = view(NodeKind::Scroll)
+        .p(PropId::Height, Value::F32(100.0))
+        .with([list]);
+    let spec = column().with([scroll]);
+    for (uikit, field, far) in [(false, 20.0, 0.0), (true, 36.0, 20.0)] {
+        let mut world = shown(&spec);
+        world.scene.access.uikit = uikit;
+        let tree = Tree::new(world.scene.accesskit_tree(), true);
+        let height = |role: KitRole, name: &str| {
+            let place = find(&tree, role, name).bounding_box().expect("a place");
+            (place.y0, place.height())
+        };
+        assert_eq!(height(KitRole::TextInput, "Name").1, field);
+        let (top, tall) = height(KitRole::Label, "Far below");
+        assert_eq!(tall, far);
+        assert_eq!(top, if uikit { 536.0 } else { 100.0 });
+    }
+}
+
 /// An entry of a menu has a role of its own if it can be checked, also while it isn't.
 #[test]
 fn checked_entries() {

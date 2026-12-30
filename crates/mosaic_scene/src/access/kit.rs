@@ -7,7 +7,7 @@ use accesskit::{
 };
 use mosaic_abi::{InputKind, Live, NodeKind, PropId, Role, Tristate};
 
-use super::{AccessActions, AccessNode, AccessRun, AccessText, AccessUpdate};
+use super::{AccessActions, AccessNode, AccessRun, AccessText, AccessUpdate, uikit};
 use crate::{AssistAction, Input, NodeId, Rect, Scene, Value};
 
 /// Numbers of runs of text have this bit. Those of nodes don't: they would have to be used two billion times.
@@ -25,7 +25,7 @@ fn run_id(node: NodeId, run: usize) -> KitId {
     KitId(RUN | (run as u64 & 0x7fff_ffff) << 32 | u64::from(node.index()))
 }
 
-fn rect(r: &Rect) -> KitRect {
+pub(super) fn rect(r: &Rect) -> KitRect {
     let (x, y) = (f64::from(r.origin.x), f64::from(r.origin.y));
     KitRect::new(
         x,
@@ -219,6 +219,9 @@ fn add(scene: &Scene, item: &AccessNode, out: &mut Vec<(KitId, Node)>) {
         node.set_clips_children();
     }
     actions(item, &mut node);
+    if scene.access.uikit {
+        uikit::fit(scene, item, &mut node);
+    }
     if item.parent.is_none() {
         // Everything is in px.
         node.set_transform(Affine::scale(f64::from(scene.scale())));
@@ -377,6 +380,7 @@ impl Scene {
     }
 
     fn kit(&mut self, update: &AccessUpdate, is_first: bool) -> TreeUpdate {
+        self.access.uikit |= cfg!(target_os = "ios");
         self.access.scale = self.scale();
         let mut nodes = Vec::with_capacity(update.changed.len());
         let is_new = self.access.voice.is_none();
