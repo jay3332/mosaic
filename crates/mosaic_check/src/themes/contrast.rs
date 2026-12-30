@@ -7,7 +7,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use mosaic_abi::MORE_CONTRAST;
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Idx, IndexVec, Span, Symbol};
 use mosaic_ir::const_intrinsics::{chroma, color_hex, contrast, covered, hue, lightness, oklch};
@@ -231,11 +230,13 @@ impl<'a> Checker<'a> {
         colors
     }
 
-    /// Reports pairs of colors without enough contrast. Gives the colors that can't be read, each with the theme.
+    /// Reports pairs of colors without enough contrast. Gives the colors that can't be read, each with the theme. `is_more` says that these are the
+    /// themes for people who want more contrast.
     pub(super) fn contrasts(
         &mut self,
         stacks: &Stacks,
         all: &[Colors],
+        is_more: bool,
     ) -> BTreeSet<(ThemeId, TokenId)> {
         let Some(surface) = self.color_called("surface") else {
             return BTreeSet::new();
@@ -272,6 +273,7 @@ impl<'a> Checker<'a> {
             c: self,
             stacks,
             all,
+            is_more,
             pairs,
             surface,
             made_from: Map::default(),
@@ -311,6 +313,8 @@ struct Contrasts<'c, 'a, 's> {
     c: &'c Checker<'a>,
     stacks: &'s Stacks,
     all: &'s [Colors],
+    /// See [`Checker::contrasts`].
+    is_more: bool,
     pairs: Vec<Pair>,
     surface: TokenId,
     /// Tokens that each value of a theme is made from, directly or through others.
@@ -554,8 +558,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
             true => String::new(),
             false => format!(" in {}", c.theme_shown(theme)),
         };
-        let has_more = self.stacks.step(self.all[worst.of].pile) >= MORE_CONTRAST;
-        let where_ = match has_more {
+        let where_ = match self.is_more {
             true => format!("{where_} where people want more contrast"),
             false => where_,
         };
@@ -564,20 +567,17 @@ impl<'a> Contrasts<'_, 'a, '_> {
             c.token_name(worst.pair.behind),
         );
         let verb = if worst.pair.is_line { "seen" } else { "read" };
-        let mut diagnostic = Diagnostic::error(
-            "theme.contrast",
-            at,
-            format!(
-                "`{front}` can't be {verb} well on `{behind}`{where_}: the contrast is {}, and it needs {}",
-                shown_contrast(worst.contrast),
-                worst.pair.least()
-            ),
+        let message = format!(
+            "`{front}` can't be {verb} well on `{behind}`{where_}: the contrast is {}, and it needs {}",
+            shown_contrast(worst.contrast),
+            worst.pair.least()
         );
-        if has_more {
-            diagnostic = diagnostic.note(
-                "`if look.high_contrast { … } else { … }` gives another color for these people",
-            );
-        }
+        // Whoever has never heard of this form has nothing to repair, but can.
+        let mut diagnostic = if self.is_more {
+            Diagnostic::warning("theme.high_contrast", at, message)
+        } else {
+            Diagnostic::error("theme.contrast", at, message)
+        };
         if c.is_light_in_the_dark(theme) {
             diagnostic = diagnostic.note(format!(
                 "nothing in {} says that it is dark, so the other colors are those of a light theme",
@@ -633,13 +633,20 @@ impl<'a> Contrasts<'_, 'a, '_> {
             };
             diagnostic = diagnostic.note(format!("the same goes for {list}"));
         }
+        let name = c.token_name(say.token);
+        let line = || {
+            let own = name.as_str().rsplit('.').next().unwrap_or_default();
+            format!("`{own} = if look.high_contrast {{ … }} else {{ … }}` gives them another color")
+        };
         let Some(better) = self.right(say) else {
+            if self.is_more {
+                diagnostic = diagnostic.note(line());
+            }
             return diagnostic.note(match others.is_empty() {
                 true => "no color with this hue has enough contrast",
                 false => "no color with this hue has enough contrast to all of them",
             });
         };
-        let name = c.token_name(say.token);
         diagnostic = diagnostic.note(match (better.light, better.dark) {
             (Some(light), Some(dark)) if light != dark => format!(
                 "the nearest colors for `{name}` with the same hue and enough contrast are `{}` in light themes and `{}` in dark ones",
@@ -657,6 +664,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
             .flatten()
         {
             Some((title, edits)) => diagnostic.fix_edits(FixStatus::Likely, title, edits),
+            None if self.is_more => diagnostic.note(line()),
             None => diagnostic,
         }
     }
@@ -677,6 +685,9 @@ impl<'a> Contrasts<'_, 'a, '_> {
             (Some(a), Some(b)) if a != b => None,
             (a, b) => a.or(b),
         };
+        if self.is_more && say.instead_of.is_some() {
+            return None;
+        }
         if say.instead_of.is_some() {
             let light = better.light.or(better.now_light);
             let dark = better.dark.or(better.now_dark);
@@ -690,7 +701,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
         }
         let value = &c.themes.infos[say.theme].tokens.get(&say.token)?.value;
         // The branches of `if look.dark { … } else { … }` are values for one mode each.
-        if let Some((dark, light)) = branches(value) {
+        if let Some((dark, light)) = branches(value).filter(|_| !self.is_more) {
             let mut edits = Vec::new();
             for (place, color) in [(dark, better.dark), (light, better.light)] {
                 if let Some(color) = color {
@@ -709,6 +720,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
         let text = c.text(value.span);
         let there = |now: Option<u32>, better: Option<u32>| match (now, better) {
             (_, Some(better)) => Some(color_hex(better)),
+            (Some(now), None) if self.is_more => Some(color_hex(now)),
             (Some(_), None) => Some(text.to_string()),
             (None, None) => None,
         };
@@ -718,6 +730,13 @@ impl<'a> Contrasts<'_, 'a, '_> {
         ) {
             (Some(light), Some(dark)) if light != dark => two(&light, &dark),
             _ => one(better.light.or(better.dark)?),
+        };
+        let (title, new) = match self.is_more {
+            true => (
+                "use another color where people want more contrast".to_string(),
+                format!("if look.high_contrast {{ {new} }} else {{ {text} }}"),
+            ),
+            false => (title, new),
         };
         let edit = Edit {
             span: value.span,

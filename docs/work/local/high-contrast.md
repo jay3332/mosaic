@@ -2,7 +2,7 @@
 
 Status: working
 Updated: 2026-12-30 15:11 UTC
-Paths: std/ui/theme.mos, std/ui/buttons.mos, std/ui/basics.mos, crates/mosaic_abi/src/text_size.rs, crates/mosaic_ir/src/stacks.rs, crates/mosaic_ir/src/opt/constants.rs, crates/mosaic_check/src/themes, crates/mosaic_interp/src/runtime, crates/mosaic_preview, crates/mosaic_c, crates/mosaic_rt, crates/mosaic_js/src/css, crates/mosaic_shell/src/windows/settings.rs
+Paths: std/ui/theme.mos, std/ui/buttons.mos, std/ui/basics.mos, crates/mosaic_abi/src/text_size.rs, crates/mosaic_ir/src/stacks.rs, crates/mosaic_ir/src/opt/constants.rs, crates/mosaic_check/src/themes, crates/mosaic_check/src/codes/style.rs, crates/mosaic_interp/src/runtime, crates/mosaic_preview, crates/mosaic_c, crates/mosaic_rt, crates/mosaic_js/src/css, crates/mosaic_shell/src/windows/settings.rs
 
 People can ask their system for more contrast: Increase Contrast on macOS and iOS, the contrast themes of Windows, high contrast text on Android, the settings of GNOME and KDE, `prefers-contrast` on pages. `mosaic_shell` knew that on every system, and nothing passed it on: no theme and no program heard of it.
 
@@ -11,14 +11,14 @@ People can ask their system for more contrast: Increase Contrast on macOS and iO
 - **One new token, `look.high_contrast`**, beside `look.dark`. It is `false` in `Base`, and `true` in every theme while the person asks for more contrast. `Base` makes its colors from it, so a program with `Base` follows without a line.
 - **A program's theme answers with `if look.high_contrast { … } else { … }`**, and views can ask in the same way. What a theme says without asking stays as it is. A theme can say `high_contrast = true` itself, and is always so then.
 - **Inside it is one more step, as for the size of text.** All themes are there once more, with this token true. They come behind the others, and whoever runs the program only adds a number. Pages have a rule `@media(prefers-contrast:more)` with the tokens that differ.
-- **`mosaic check`** looks at the pairs of colors of a program's own themes in this form too, for 4.5 and 3 as everywhere, once the usual form is right. The message says "where people want more contrast".
+- **`mosaic check`** looks at the pairs of colors of a program's own themes in this form too, for 4.5 and 3 as everywhere, once the usual form is right. It warns with `theme.high_contrast` and shows the line to write. It isn't an error, because the program is right for everybody else, and `mosaic audit` doesn't count it.
 - Terminals and devices have no such setting.
 
 `when high_contrast` in themes, as in [themes](../../design/themes.md), can later be written on top of it. It isn't needed for this.
 
 ## Done
 
-- **Selected text in a gray dark theme was hard to read.** People meet this today, without this branch: with `vividness = 0.0` the text had 3.9 to 4.3 against what is behind selected words. Now it has at least 4.7. For that, the ground of selected words is a little weaker in all dark themes.
+- **Selected text in a gray dark theme was hard to read.** People meet this today, without this branch: with `vividness = 0.0` the text had 3.9 to 4.3 against what is behind selected words. Now it has at least 4.7. For that, the ground of selected words is a little weaker in all dark themes: `color.selection` is the accent at 38% in place of 45%. On `surface` in the blue of `Base` that is `#193460` in place of `#1a3b6d`, and the text on it has 10.7 in place of 9.6. Pictures of dark programs with selected text change by that.
 - **The contrast test looked at light themes only.** `render X() with { dark: true, theme: Y }` shows the light form of `Y`, as the findings about chapter 18 to 20 say. The test names the dark forms now, and that is how the fault above was found.
 - **`look.high_contrast`** as above, in the interpreter and the preview, in native programs, in programs that draw into a canvas, and on pages. It changes while the program runs.
 - **`Base` with more contrast:** words have at least 7 against their ground, and edges and marks 4.5 on everything that they can stand on. `accent` and `danger` are darker in the light and lighter in the dark, so what is on them can be read too. Hairlines are as strong as outlines, and what is chosen has the color of the accent. A test in `std/ui/theme.mos` calculates it for five themes, each in light and dark. It failed when one color was made weaker.

@@ -151,6 +151,7 @@ and the contrast of two colors is $(L_1 + 0.05) \/ (L_2 + 0.05)$, where $L_1 >= 
 If a color isn't opaque, it is first painted over what is behind it. The color behind is painted over `surface`, and `surface` over white, or over black in a dark theme.
 
 #error-rule("theme.contrast")[A pair has less contrast than it needs. The diagnostic names the nearest color with the same hue that has enough.]
+#error-rule("theme.high_contrast", severity: "warning")[All pairs have the contrast that they need, but not while `look.high_contrast` is `true` for the person, in a theme that the program declares.]
 #error-rule("theme.pair")[There is a color token `on_`$x$, but no $x$.]
 
 == Templates <style-templates>

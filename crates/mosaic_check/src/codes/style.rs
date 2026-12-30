@@ -345,6 +345,31 @@ theme Wide {
 }
 "#,
     ),
+    warning(
+        "theme.high_contrast",
+        "This is hard to read for people who want more contrast",
+        "People can ask their system for more contrast, and the library has stronger colors for them. A color that a theme sets itself stays as it is, and may not go together with these. Give it another value there, with `if look.high_contrast { … } else { … }`. For everybody else the colors are right.",
+        r#"
+theme Harbor {
+  look { dark = true }
+  color { on_accent = #ffffff }
+}
+
+component Boats {
+  Column(theme: Harbor) { Text("Boats") }
+}
+"#,
+        r#"
+theme Harbor {
+  look { dark = true }
+  color { on_accent = if look.high_contrast { #101010 } else { #ffffff } }
+}
+
+component Boats {
+  Column(theme: Harbor) { Text("Boats") }
+}
+"#,
+    ),
     error(
         "theme.missing_token",
         "A theme lacks a token that is used",
