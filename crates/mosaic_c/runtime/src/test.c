@@ -203,7 +203,7 @@ static mos_frame *show(mos_view shown, mos_node root, const mos_surroundings *ar
   return mos_frame_keep(main);
 }
 
-mos_frame *mos_test_open(mos_view shown, const mos_test_level *of, mos_node root, const mos_surroundings *around) {
+mos_frame *mos_test_make(mos_view shown, const mos_test_level *of, mos_node root, const mos_surroundings *around) {
   if (of->is_own) {
     opening = mos_alloc(sizeof *opening);
     *opening = (level){.of = of};

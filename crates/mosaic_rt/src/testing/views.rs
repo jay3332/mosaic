@@ -61,7 +61,7 @@ pub(crate) struct Painted {
 const SETTLES: f64 = 10_000.0;
 
 unsafe extern "C" {
-    fn mos_test_open(
+    fn mos_test_make(
         view: View,
         level: *const c_void,
         root: u32,
@@ -248,7 +248,7 @@ pub(crate) unsafe extern "C" fn mos_test_render(
         state.views.len() - 1
     });
     // SAFETY: the caller promises both, and no turn runs.
-    let open = |root, around| unsafe { mos_test_open(given, level, root, around) };
+    let open = |root, around| unsafe { mos_test_make(given, level, root, around) };
     let is_moving = or(look.motion, usual.motion);
     show(view, is_moving, around, open).unwrap_or_else(|trap| trap.stop(at));
     view as u32
