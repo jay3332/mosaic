@@ -720,6 +720,7 @@ export component WholeWords {
         text,
         font: face.with(line: 0px),
         max_width: if is_number { .auto } else { most },
+        height: 0px,
         hidden: true,
         opacity: 0%,
       )
