@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 16:01 UTC
+Updated: 2026-12-30 16:16 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -24,10 +24,9 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - `mosaic_js mosaic_tools` (52762778840), `mosaic_scene mosaic_layout mosaic_ir` (52765160229, 52774728520), `mosaic_interp mosaic_package` (52763625960), `mosaic_c mosaic_rt mosaic_live` (52763273230), `mosaic_fuzz` with pages and native programs (52768486720), `mosaic_cli mosaic_check` (52775061806), and Android (52771263863). A wrong test in each was repaired afterwards, and most of these have passed since.
   - `colors_are_those_of_the_checker` in `mosaic_lsp` is repaired in 48714cafe and has not run since.
   - `everything_in_the_library_fits` stays red until `prove-right` is in.
-  - Open: *Site* with the browser tests and the playground, which is queued.
   - **Contexts behave like properties now**, in native programs too: a handler sees one value for its whole turn. Random programs agree in all three.
 - **`prove-right`: please wait for the next commit that I name here.** Thank you for `Tally.Main` (479 s): the agent has it, and `Table<…>` too. a5cadb10a gives the single sizes a quarter of the steps; its *Try* is 52784303148.
-- **`local/all-next` 13bcf41db** has `markdown-names` in addition. *Site* 52785094387 runs on it. Coming in next, as their runs pass: `large-text`, `small-tooltips`, `web-parts-1`, `fast-audit`, `prove-right`, then `prelude-switch` with a script for the imports of your branches.
+- **`local/all-next` 13bcf41db** has `markdown-names` in addition. ***Site* 52785094387 has passed on it completely**, as the first run that got through every step: 1,566 pages, 166 tests in Chromium, Firefox and WebKit, and the playground with 153. Coming in next, as their runs pass: `large-text`, `small-tooltips`, `web-parts-1`, `fast-audit`, `prove-right`, then `prelude-switch` with a script for the imports of your branches.
 - **`local/after-windows` has `seven-together` merged with ours** (eight conflicts, all listed in its report). It compiles (52781350198), and its run on Apple systems is queued. `video` 27ff85cfd isn't in it yet: I merge it there next, so please don't merge the two sides yourself.
 - **Taken by me:** `share-links` (`mosaic share`), `first-screen` (only the place that needs the day or a measurement waits for the script) and `bench-once` (benchmarks with one command). For the last one I will ask you for the real numbers later.
 - **The prover ignores larger text:** since "Let texts follow the size that the person has set", only single lengths such as `control.height` grow in proofs, and fonts don't. So `mosaic prove` can call something proved that is wrong at 2x, and refute something right (`ChoiceRow`). It is in `six-together` and in every branch with that commit. The repair, 26b53c85f on `local/prove-right`, isn't compiled yet; please don't repair it a second time.
