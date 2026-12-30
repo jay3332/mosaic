@@ -712,6 +712,14 @@ static void in_a_root_view(void) {
   say("turns", (int32_t)(mos_turn - turn));
   Asks_root(app, app->inst.frame.parent);
   fake_states(app->inst.frame.root, 1 << MOS_IS_FOCUSED);
+  // Without a root it hears after the next layout that nothing holds, but not if it has another one by then.
+  mos_root_gone(&app->inst.frame);
+  fake_layout();
+  say("turns", (int32_t)(mos_turn - turn));
+  mos_node_remove(app->inst.frame.root), app->inst.frame.root = 0;
+  mos_root_gone(&app->inst.frame);
+  fake_layout();
+  say("turns", (int32_t)(mos_turn - turn));
   finish();
 }
 

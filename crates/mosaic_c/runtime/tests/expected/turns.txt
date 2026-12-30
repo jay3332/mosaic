@@ -98,3 +98,6 @@ what is done in a root view
   turns 1
   turns 1
   hovered 0
+  turns 2
+  focused 0
+  turns 3
