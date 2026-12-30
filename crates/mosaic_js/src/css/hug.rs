@@ -265,27 +265,28 @@ pub(crate) fn across(kind: NodeKind, state: &State<'_, '_>, along: Along, frame:
         return same(along);
     }
     // All of the room, which is without end in a horizontal scroll.
-    let room = || Some(all()).filter(|_| !parent.has(C::X));
+    let room = Some(all()).filter(|_| !parent.has(C::X));
     if is_image {
-        return picture(along, &height, in_row, room());
-    }
-    match given(&along.size) {
-        // While a row looks for its natural width, a browser doesn't count such a limit of what is in it.
-        Some(given) if in_row => {
-            let mut along = along.swapped(Some(given.clone()));
-            if is_most {
-                let most = room().and_then(|_| smaller(Some(given), Some(all())));
-                along.most = most.or(along.most).filter(|_| !is_least);
-            }
-            along.most = along.most.or_else(room);
-            Across {
-                along,
-                hugs: true,
-                is_rigid: true,
-            }
+        let in_wide = parent.has(C::Z) && !along.size.is_own();
+        let mut out = picture(along, &height, in_row, room);
+        if in_wide && out.along.least.is_none() {
+            // What isn't given a width in a scroll both ways is as wide as its content at least.
+            out.along.least = Some(Limit::Length(Length::ZERO));
         }
-        _ => same(along),
+        return out;
     }
+    if in_row
+        && is_least
+        && let Some(given) = given(&along.size)
+    {
+        // While a row looks for its natural width, a browser doesn't count such a limit of what is in it.
+        return Across {
+            along: along.swapped(Some(given)),
+            hugs: true,
+            is_rigid: true,
+        };
+    }
+    same(along)
 }
 
 /// For a browser the least width of a picture is that of the picture where it is asked for the width of the content, and otherwise 0.

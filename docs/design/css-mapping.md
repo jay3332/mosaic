@@ -285,7 +285,7 @@ For an `Icon`, a `Canvas`, a `TextInput` with one line and an `Image` that cover
 
 For widths `fit-content` works as a limit, with these exceptions:
 
-- **In a `Row`**, a width in px or `%` changes places with `.hug` in the same way, with `flex-shrink: 0` and at most `100%`. While the `Row` looks for its natural width, Chromium doesn't count `min-width: fit-content` of what is in it.
+- **In a `Row`**, a width in px or `%` changes places with `min_width: .hug` in the same way, with `flex-shrink: 0`. While the `Row` looks for its natural width, Chromium doesn't count `min-width: fit-content` of what is in it.
 - **An `Image`** has 0 as its least width, but CSS takes that of the picture. So `.hug` is `max-width: 100%` and `width: fit-content`, and in a `Row` `flex-shrink: 0`.
 - **What fills a `Box`** with `ox` and has `max_width: .hug` is `width: fit-content; max-width: 100%`.
 - **A `Layer`** changes places like a height, because `fit-content` goes by the room beside it and not by the window. Only one that fills has `min-width: min-content`.

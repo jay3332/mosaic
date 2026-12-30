@@ -538,7 +538,8 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
         let most = px(PropId::MaxHeight);
         look.set_length("--line", &Length::min([line].into_iter().chain(most)));
     }
-    let breaks = kind == NodeKind::Text && (filled || !look.classes.has(C::W));
+    let has_width = look.classes.has(C::W) || hugs_x && parent.has(C::ROW);
+    let breaks = kind == NodeKind::Text && (filled || !has_width);
     look.add(C::TX.when(breaks && limit(PropId::MaxWidth).is_none()));
     if kind == NodeKind::Box {
         look.add(C::OX.when(state.inside.others_x));
