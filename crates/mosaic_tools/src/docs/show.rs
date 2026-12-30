@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
-use mosaic_check::library::{Home, homes};
+use mosaic_check::library::{Home, homes, name_in};
 
 use crate::answer::Answer;
 use crate::declarations::{Declaration, Kind, PartKind, first_sentence};
@@ -12,7 +12,7 @@ use crate::outline::head;
 use crate::style::{Style, printable, prose, table};
 
 use super::modules::Which;
-use super::{Entry, Example, Library, Page, Topic};
+use super::{Entry, Example, Library, Page, Topic, bare};
 
 /// An answer from the documentation.
 #[derive(Clone, Debug)]
@@ -129,7 +129,9 @@ impl<'a> Docs<'a> {
 
     /// One line about a topic: how it is declared, and its first sentence.
     fn line(&self, topic: Topic, style: Style) -> (String, String) {
-        let name = style.name(&self.library.name(topic));
+        let full = self.library.full_name(topic);
+        let is_full = full != self.library.name(topic);
+        let name = style.name(&full);
         let Some(page) = self.library.page(topic) else {
             let entry = self.library.entry(topic);
             let (kind, docs) = entry.map_or(("", ""), |entry| (entry.kind, entry.docs));
@@ -149,7 +151,7 @@ impl<'a> Docs<'a> {
             }
         };
         let kind = style.dim(kind);
-        let package = match page.origin() {
+        let package = match page.origin().filter(|_| !is_full) {
             Some(package) => style.dim(&format!(" in {package}")),
             None => String::new(),
         };
@@ -202,9 +204,14 @@ impl<'a> Docs<'a> {
                 (None, _) => about,
                 (Some(package), _) => format!("{package}: {about}"),
             };
+            // Of two with one name, that of a module says so.
+            let name = match page.import {
+                Some(_) => self.library.question(page),
+                None => page.name.clone(),
+            };
             match areas.iter_mut().find(|(known, _)| *known == about) {
-                Some((_, names)) => names.push(page.name.clone()),
-                None => areas.push((about, vec![page.name.clone()])),
+                Some((_, names)) => names.push(name),
+                None => areas.push((about, vec![name])),
             }
         }
         areas
@@ -328,8 +335,12 @@ impl<'a> Docs<'a> {
         if before == "asset" {
             return Some("known without an import".to_owned());
         }
-        let module = before.strip_prefix("std.").unwrap_or(before);
-        let homes = homes(name);
+        let is_added = page.declarations.iter().all(|d| d.kind == Kind::Extend);
+        if let Some(import) = page.import.filter(|_| is_added) {
+            return Some(format!("import std.{}", bare(import)));
+        }
+        let module = bare(before);
+        let homes = self.homes(page, name);
         if homes
             .iter()
             .any(|home| matches!(home, Home::Module(of) if *of == module))
@@ -339,10 +350,47 @@ impl<'a> Docs<'a> {
         let ways = homes.iter().map(|home| match home {
             Home::Prelude => "known without an import".to_owned(),
             Home::Behind => format!("known after `consume {name}`"),
-            Home::Module(module) => format!("import std.{module}.{{{name}}}"),
+            Home::Module(module) => {
+                format!("import std.{module}.{{{}}}", name_in(module, name))
+            }
         });
         let ways: Vec<String> = ways.collect();
         (!ways.is_empty()).then(|| ways.join(", or "))
+    }
+
+    /// Where a file finds what a page is about, and not something else with its name.
+    fn homes(&self, page: &Page, name: &str) -> Vec<Home> {
+        let declared = page.declarations.iter().filter(|d| d.kind != Kind::Extend);
+        let project = self.library.project;
+        let mut found: Vec<Home> = declared
+            .filter_map(|d| project.home(name, d.file))
+            .collect();
+        found.dedup();
+        match found.is_empty() {
+            true => homes(name),
+            false => found,
+        }
+    }
+
+    /// How to ask for one of several things with the same name that are all shown.
+    fn one_of_them(&self, shown: &[Topic], style: Style) -> Option<String> {
+        if shown.len() < 2 {
+            return None;
+        }
+        let full = shown.iter().map(|topic| self.library.full_name(*topic));
+        let ways: Vec<_> = full
+            .zip(shown)
+            .filter(|(full, topic)| *full != self.library.name(**topic))
+            .map(|(full, _)| style.name(&format!("mosaic docs {full}")))
+            .collect();
+        match &ways[..] {
+            [] => None,
+            [one] => Some(format!("{one} shows only that one")),
+            [before @ .., last] => Some(format!(
+                "{} and {last} show one of them each",
+                before.join(", ")
+            )),
+        }
     }
 
     fn declaration_text(&self, page: &Page, d: &Declaration, style: Style, out: &mut String) {
@@ -469,8 +517,14 @@ impl<'a> Docs<'a> {
         let Some(page) = library.page(topic) else {
             return entry_json(library.entry(topic), is_whole);
         };
+        let full = library.full_name(topic);
+        let is_shared = full != name;
         let mut fields: Vec<(String, Json)> = vec![("name".into(), name.into())];
         let mut add = |key: &str, value: Json| fields.push((key.into(), value));
+        // Something else has the same name, and this question finds only this one.
+        if is_shared {
+            add("ask", full.into());
+        }
         if let Some(package) = &page.package {
             add("package", package.as_str().into());
         }
@@ -637,6 +691,9 @@ impl Answer for Docs<'_> {
             let quoted = (!is_enough).then_some(&mut quoted);
             out.push_str(&self.page_text(*topic, quoted, style));
         }
+        if let Some(ways) = self.one_of_them(shown, style) {
+            out.push_str(&format!("\n{ways}\n"));
+        }
         let rows: Vec<_> = others
             .iter()
             .map(|topic| self.line(*topic, style))
@@ -648,7 +705,7 @@ impl Answer for Docs<'_> {
             out.push_str(&table(&rows, style, 2));
         }
         if shown.is_empty() {
-            let first = others.first().map(|topic| self.library.name(*topic));
+            let first = others.first().map(|topic| self.library.full_name(*topic));
             let first = style.name(&format!("mosaic docs {}", first.unwrap_or_default()));
             let more = match found.saturating_sub(others.len()) {
                 0 => String::new(),

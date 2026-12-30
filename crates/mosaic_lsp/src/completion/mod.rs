@@ -573,12 +573,24 @@ impl List<'_> {
         }
         let choices = self.here.choices.iter();
         let choices = choices.filter(|choice| !matches!(choice.origin, Origin::Importable(_)));
-        let mut known: HashSet<Symbol> = choices.map(|choice| choice.name).collect();
+        let (library, others): (Vec<_>, Vec<_>) =
+            choices.partition(|choice| choice.origin == Origin::Library);
+        let mut known: HashSet<Symbol> = others.iter().map(|choice| choice.name).collect();
+        // What only the library says can be something else in a module: `File`, and that of `markdown`.
+        let mut everywhere: HashSet<Symbol> = library.iter().map(|choice| choice.name).collect();
+        everywhere.retain(|name| !known.contains(name));
+        known.extend(&everywhere);
         let project = self.probe.project.clone();
         let own = self.question.file();
         let here = self.entries.iter().filter(|entry| entry.import.is_none());
         known.extend(here.map(|entry| Symbol::new(&entry.label)));
-        let found = imports::elsewhere(&project, own, &self.probe.typed, wanted, &known);
+        let found = imports::elsewhere(
+            &project,
+            own,
+            &self.probe.typed,
+            wanted,
+            (&known, &everywhere),
+        );
         let (document, text) = (self.question.parsed(), self.question.text());
         for one in &found {
             let mut entry = imports::with_import(document, text, one, own);
