@@ -82,6 +82,8 @@ enum Found {
     Shot(Shot),
     /// Where a player is, in milliseconds.
     Place(f64),
+    /// A player has a new picture.
+    Frame(i32),
     Converted(Result<Converted, PictureFailure>),
     Scheduled(Scheduled),
     /// Somebody else has changed a file.
@@ -200,6 +202,8 @@ pub struct System {
     /// None until the program has one.
     sockets: Option<Sockets>,
     /// None until something sounds.
+    /// Which pictures of players and of the camera are shown: the run of the program, and the number they have there.
+    live: HashMap<i32, (u32, ImageRef)>,
     tapes: Option<Tapes>,
     /// In place of them if nobody shall hear anything.
     silence: Option<Silence>,
@@ -308,6 +312,7 @@ impl System {
             answers: HashMap::new(),
             sockets: None,
             tapes: None,
+            live: HashMap::new(),
             // Tests of `mosaic run` say so, too.
             silence: (around.is_silent || std::env::var_os("MOSAIC_SILENT").is_some())
                 .then(Silence::default),
@@ -324,6 +329,22 @@ impl System {
         });
         tapes.know(&self.desk.0.borrow().assets);
         tapes
+    }
+
+    /// Puts the newest picture of a player where the program shows it.
+    fn show_frame(&mut self, line: i32) {
+        let Some((run, image)) = self.live.get(&line).copied() else {
+            return;
+        };
+        let picture = self.tapes().frame(line);
+        let mut desk = self.desk.0.borrow_mut();
+        if let Some(picture) = picture
+            && desk.run == run
+        {
+            // One that nobody has fetched yet is too old.
+            desk.pictures.retain(|(other, _)| *other != image);
+            desk.pictures.push((image, Some(picture)));
+        }
     }
 
     fn storage(&mut self) -> &mut Storage {
@@ -675,6 +696,10 @@ impl Platform for System {
                     self.desk.take(run, image, file);
                     continue;
                 }
+                Found::Frame(line) => {
+                    self.show_frame(line);
+                    continue;
+                }
                 Found::Http(reply) => Answer::Http(reply.map(|reply| {
                     let headers = reply.headers.iter();
                     HttpResponse {
@@ -801,8 +826,25 @@ impl Platform for System {
         self.desk.say(line.to_owned());
     }
 
+    fn unseen(&mut self, _: ImageRef, source: &Image) {
+        if let Image::Live(line) = *source
+            && self.live.remove(&line).is_some()
+        {
+            self.tapes().see(line, false);
+        }
+    }
+
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         match source {
+            // It comes when there is one.
+            &Image::Live(line) => {
+                let run = self.desk.0.borrow().run;
+                self.live.insert(line, (run, image));
+                if self.silence.is_none() {
+                    self.tapes().see(line, true);
+                }
+                None
+            }
             Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
             Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
             Image::Values(width, values) => picture_of_values(*width, values),

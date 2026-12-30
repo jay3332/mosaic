@@ -30,6 +30,7 @@ struct State {
     /// Counts whatever the thread has to look at again.
     changes: u32,
     size: Option<(u32, u32)>,
+    was_shown: bool,
     ready: Option<Picture>,
     /// Memory of pictures that nobody needs any more.
     spare: Vec<Vec<u32>>,
@@ -87,7 +88,13 @@ impl Reel {
 
     /// Whether somebody sees it.
     pub fn set_seen(&self, is_seen: bool) {
-        self.change(|state| state.is_seen = is_seen);
+        self.change(|state| {
+            // Whoever sees it again wants the one of now, also while it stands still.
+            if is_seen && !state.is_seen && state.was_shown {
+                state.jumps += 1;
+            }
+            state.is_seen = is_seen;
+        });
     }
 
     /// Whether the sound goes on.
@@ -107,7 +114,10 @@ impl Reel {
 
     /// The newest picture, if there is one since the last call.
     pub fn take(&self) -> Option<Picture> {
-        self.0.lock().ready.take()
+        let mut state = self.0.lock();
+        let ready = state.ready.take();
+        state.was_shown |= ready.is_some();
+        ready
     }
 
     /// Memory that can be used for another picture.

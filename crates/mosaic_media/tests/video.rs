@@ -165,6 +165,11 @@ fn nobody_sees_it() {
     show.deck.show(1, true);
     let last = show.last().expect("a picture");
     assert!((7..=8).contains(&last), "{last}");
+    // Whoever hides a video that stands still and shows it again sees it again.
+    show.deck.show(1, false);
+    assert_eq!(show.last(), None);
+    show.deck.show(1, true);
+    assert_eq!(show.last(), Some(last));
     show.deck.close(1);
     assert_eq!(show.deck.frame(1, None), None);
 }

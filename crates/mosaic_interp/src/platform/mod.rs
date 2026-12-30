@@ -180,6 +180,11 @@ pub trait Platform: Any {
         made_picture(source)
     }
 
+    /// Nobody shows a [live](Image::Live) picture any more that [`Self::picture`] was asked for. It is asked again before the next one is needed.
+    fn unseen(&mut self, image: ImageRef, source: &Image) {
+        let _ = (image, source);
+    }
+
     /// Calls a foreign function that isn't `async`. [`crate::foreign`] says what it gets and gives, and has a table for this.
     fn foreign(&mut self, function: &Name, arguments: &[Value]) -> Result<Value, Trap> {
         let _ = arguments;

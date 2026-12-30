@@ -578,9 +578,20 @@ impl Runtime {
 
     /// Gives all windows a picture that the platform didn't have at hand, or says with nothing that there is none.
     pub fn set_picture(&mut self, image: ImageRef, picture: Option<Picture>) {
+        let mut is_shown = false;
         for window in &mut self.windows {
-            window.scene.set_image(image, picture.clone());
+            is_shown |= window.scene.set_image(image, picture.clone());
             window.is_stale = true;
+        }
+        let source = self.images.get(image).cloned();
+        if let Some(source) = source.filter(|source| matches!(**source, Image::Live(_)))
+            && !is_shown
+        {
+            // Whoever shows it again asks for it again.
+            for window in &mut self.windows {
+                window.scene.set_image(image, None);
+            }
+            self.platform.unseen(image, &source);
         }
     }
 

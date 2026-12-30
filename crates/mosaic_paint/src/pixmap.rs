@@ -35,6 +35,11 @@ impl Pixmap {
         })
     }
 
+    /// Gives the memory back.
+    pub fn into_pixels(self) -> Vec<u32> {
+        self.pixels
+    }
+
     /// Converts R, G, B, A bytes that are not premultiplied, as image files have them.
     pub fn from_straight(width: u32, height: u32, bytes: &[u8]) -> Option<Self> {
         let (pixels, rest) = bytes.as_chunks::<4>();
