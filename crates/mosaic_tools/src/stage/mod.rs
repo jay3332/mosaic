@@ -66,6 +66,7 @@
 //! - `mosaic approve` needs what [`crate::test`] finds. Tests make a program of their own, because they need no subject.
 
 mod fonts;
+mod logged;
 mod notes;
 mod offstage;
 mod outside;
@@ -81,17 +82,20 @@ mod tests;
 mod tree;
 mod trying;
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_base::Span;
 use mosaic_interp::data::Data;
-use mosaic_interp::tools::{Action, IsOwn, Restored, Session, sample};
+use mosaic_interp::platform::OperationId;
+use mosaic_interp::tools::{Action, Beside, Goes, IsOwn, Restored, Session, sample};
 use mosaic_interp::{Code, Look, Options};
-use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Until, Wait};
+use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Wait, Waited};
 use mosaic_paint::Pixmap;
 use mosaic_scene::Size;
 
 pub use fonts::OwnFonts;
+pub use logged::Lines;
 pub use notes::Notes;
 pub(crate) use notes::stop_text;
 pub use offstage::Offstage;
@@ -104,7 +108,7 @@ pub use subject::{Subject, components, open, stand_ins, themes};
 pub use surroundings::{Extent, Setting, Surroundings, Time};
 pub use tested::{open_test, test_names};
 pub use tree::{More, Tree, TreeLine};
-pub use trying::{Attempt, Changes, Moved, Part, Step, Steps, Told, Tried, ViewChange};
+pub use trying::{Attempt, Came, Changes, Moved, Part, Step, Steps, Told, Tried, ViewChange};
 pub(crate) use trying::{called, parts};
 
 use self::outside::Known;
@@ -325,15 +329,19 @@ impl Stage {
     /// Does what is to be done before anybody looks, and lets what moves because of it come to rest.
     fn prepare(&mut self) -> Result<(), Failure> {
         let steps = Steps::read(&self.play.around.after)?.all;
+        let mut aloud = Vec::new();
         for told in &steps {
-            if let Err(trap) = self.session.act(&told.action) {
+            let (done, text) = live::act_aloud(&mut self.session, &told.action);
+            aloud.push(text);
+            if let Err(trap) = done {
                 if self.session.stopped().is_some() {
                     break;
                 }
                 // The first line says what is wrong, and the others what is on the screen.
                 let mut lines = trap.message().lines();
                 let why = lines.next().unwrap_or_default();
-                let failure = Failure::usage(format!("`{}` can't be done: {why}", told.text));
+                let failure =
+                    Failure::usage(format!("`{}` can't be done: {why}", aloud[aloud.len() - 1]));
                 return Err(lines.fold(failure, Failure::hint));
             }
             if matches!(told.action, Action::Focus(_)) {
@@ -345,6 +353,9 @@ impl Stage {
         }
         if steps.is_empty() {
             return Ok(());
+        }
+        if !steps.iter().map(|told| &told.text).eq(&aloud) {
+            self.play.around.aloud = Some(aloud.join("; "));
         }
         let end = self.session.now() + REST;
         // What moves in a test goes by a clock of its own, and is told where it comes to rest anyway.
@@ -520,6 +531,7 @@ impl Stage {
             moment.printed.clone_from(&self.outside().memory.printed);
             moment.left_out_files.clone_from(&self.play.left_out);
         }
+        live::hide(&self.session, &mut moment);
         moment
     }
 
@@ -576,20 +588,35 @@ impl Stage {
         }
     }
 
-    /// Lets time pass. If the program stops meanwhile, that is in [`stop`](Self::stop).
-    fn wait(&mut self, wait: &Wait) {
-        if wait.until == Until::Over {
+    /// Lets time pass, and says what came of it if somebody waits for something. If the program stops meanwhile, that is in
+    /// [`stop`](Self::stop).
+    fn wait(&mut self, wait: &Wait) -> Option<Waited> {
+        let Some(lookout) = live::lookout(wait, self.session.now()) else {
             let _ = self.session.advance(wait.within);
-            return;
-        }
-        let end = self.session.now() + wait.within;
-        while let Some(next) = self.session.next().filter(|next| *next < end) {
-            let now = self.session.now();
-            let step = (next - now).max(FRAME).min(end - now);
-            if step <= 0.0 || self.session.advance(step).is_err() {
-                break;
-            }
-        }
+            return None;
+        };
+        let waited = self.session.wait_for(lookout, Beside::default());
+        // Nobody answers here, so these are all that there are.
+        let ids = waited.going.iter().filter_map(|going| match going.what {
+            Goes::Answer(number) => Some(number),
+            _ => None,
+        });
+        let ids: Vec<u64> = ids.collect();
+        let outside = self.outside();
+        let named = ids.into_iter().filter_map(|number| {
+            let what = outside.request(OperationId(number))?;
+            Some((number, what.to_owned()))
+        });
+        let named: HashMap<u64, String> = named.collect();
+        let origin = origin(&self.play);
+        let asked = |number| named.get(&number).cloned();
+        Some(live::waited(
+            &mut self.session,
+            origin,
+            waited,
+            &asked,
+            Vec::new(),
+        ))
     }
 
     /// Closes the windows that the program asked to close, as a system does it.
@@ -663,10 +690,9 @@ impl Program for Stage {
             });
         }
         let origin = origin(&self.play);
-        let refused = act.and_then(|act| live::act(&mut self.session, origin, act));
-        if let Some(wait) = &question.wait {
-            self.wait(wait);
-        }
+        let acted = act.map(|act| live::act(&mut self.session, origin, act));
+        let acted = acted.unwrap_or_default();
+        let waited = question.wait.as_ref().and_then(|wait| self.wait(wait));
         if act.is_some() || question.wait.is_some() {
             // Somebody has said now how high it is.
             self.grows &= !matches!(act, Some(Act::Resize(_)));
@@ -675,7 +701,9 @@ impl Program for Stage {
             self.close_windows();
         }
         let mut moment = self.answer(question);
-        moment.refused = refused;
+        (moment.refused, moment.is_secret) = (acted.refused, acted.is_secret);
+        moment.waited = waited;
+        live::hide(&self.session, &mut moment);
         if let Some(paint) = &question.paint {
             let scale = paint.scale.unwrap_or(self.play.around.scale);
             let picture = self.picture(scale, paint.down_to);

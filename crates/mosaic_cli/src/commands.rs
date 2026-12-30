@@ -75,6 +75,16 @@ const RENDER: [Opt; 4 + seeing::AROUND] = seeing::options([
 
 const STATE: [Opt; 1 + seeing::AROUND] = seeing::options([seeing::LIVE]);
 
+const LOG: [Opt; 2] = [
+    seeing::LIVE,
+    Opt {
+        name: "since",
+        letter: None,
+        about: "Only the last part: `30s`, `500ms`, `5min`",
+        value: Some(Value::Word("time", Vec::new)),
+    },
+];
+
 const TRY: [Opt; 6 + seeing::AROUND] = seeing::options([
     seeing::LIVE,
     FROM,
@@ -410,7 +420,7 @@ pub const COMMANDS: &[Command] = &[
                   `--json`, each thing that happens is a line.\n\n\
                   Without a display it runs in the terminal. There, what it prints is shown at its end, or goes straight to standard \
                   error if that is somewhere else. When standard output isn't a terminal, only the first picture is written, as text.\n\n\
-                  While it runs, `mosaic tree`, `render`, `try` and `state` can look at it and use it, and `mosaic apps` lists all that run. \
+                  While it runs, `mosaic tree`, `render`, `try`, `state` and `log` can look at it and use it, and `mosaic apps` lists all that run. \
                   Only programs of the same user can. With `--hidden`, nobody else sees it.\n\n\
                   A program for the command line, whose `app` has `run`, runs once and right here: `mosaic run lines.mos -- --most 20`. What \
                   stands after `--` is for the program, and the command ends with its code. Paths of files begin in the current folder then.\n\n\
@@ -428,7 +438,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "apps",
         about: "Lists the programs that are running and can be looked at and used",
-        details: "Each has a number, by which `mosaic tree`, `render`, `try` and `state` take it, a name, where it is shown, since when it \
+        details: "Each has a number, by which `mosaic tree`, `render`, `try`, `state` and `log` take it, a name, where it is shown, since when it \
                   runs, and where it is from. A number is never given to another program, but a program that is started again from the \
                   same place has its number again.",
         arguments: &[],
@@ -456,6 +466,21 @@ pub const COMMANDS: &[Command] = &[
         options: &STATE,
         example: "mosaic state 1 Board 'filter = .mine'",
         run: live::state,
+    },
+    Command {
+        name: "log",
+        about: "Shows what has happened in a program that is running",
+        details: "Each line says when, what a person or a tool did or what else set the program going, such as a timer, how many views got \
+                  something new, and how long the code took. Below it are states with their values before and after, and events that \
+                  components have sent. Requests, stored values, printed lines, a stop, and frames that came late have lines too. What \
+                  comes again directly after itself, such as each key in a field, is one line.\n\n\
+                  A program notes this from the first time on that a tool looks at it, and until ten minutes after the last one. So ask \
+                  `mosaic log 1` before somebody shows you something, and once more after it. What is typed into a field for a password \
+                  is `•••`.",
+        arguments: &[seeing::WHAT],
+        options: &LOG,
+        example: "mosaic log 1 --since 30s",
+        run: live::log,
     },
     Command {
         name: "tree",
@@ -497,6 +522,8 @@ pub const COMMANDS: &[Command] = &[
                   `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
                   A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \
                   `button \"Delete\" 2`. Time stands still but for `wait`, and nothing reaches the network, files or the clock.\n\n\
+                  `wait text \"Saved\"` waits until something says this, `wait gone \"Loading\"` until nothing does any more, and `wait idle` \
+                  until no request, motion or timer is left. Each takes ten seconds at most, or as long as it says: `wait idle 45s`.\n\n\
                   In a program that is running, everything happens as if a person did it, with a real clock, network and files.",
         arguments: &[
             seeing::WHAT,

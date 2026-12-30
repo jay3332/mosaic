@@ -38,6 +38,34 @@ pub struct Turn {
     pub removed: Vec<String>,
     /// Why the program stopped in this turn.
     pub stopped: Option<Trap>,
+    /// The time of the program, in ms.
+    pub at: f64,
+    /// How many ms the code needed. Nothing in a browser, where no clock is as exact.
+    pub took: f64,
+}
+
+/// Says how long a turn takes, while turns are noted.
+#[derive(Default)]
+pub(super) struct Watch {
+    #[cfg(not(target_family = "wasm"))]
+    began: Option<std::time::Instant>,
+}
+
+impl Watch {
+    pub fn begin(&mut self) {
+        #[cfg(not(target_family = "wasm"))]
+        {
+            self.began = Some(std::time::Instant::now());
+        }
+    }
+
+    fn took(&mut self) -> f64 {
+        #[cfg(not(target_family = "wasm"))]
+        let took = self.began.take();
+        #[cfg(target_family = "wasm")]
+        let took: Option<std::time::Instant> = None;
+        took.map_or(0.0, |began| began.elapsed().as_secs_f64() * 1000.0)
+    }
 }
 
 /// An event that came to a view.
@@ -49,6 +77,8 @@ pub struct Seen {
     pub node: NodeId,
     /// Which one that is in the source, like `App/Row#2/Button`.
     pub path: String,
+    /// What people call it: `button "Save"`.
+    pub view: String,
     /// `click`, `key`, …
     pub event: &'static str,
     /// What came with it, for people. Empty if there is nothing to tell.
@@ -246,6 +276,7 @@ impl Runtime {
     #[cold]
     #[inline(never)]
     pub(super) fn trace_turn(&mut self, cause: &str) {
+        let took = self.watch.took();
         let written = self.now.log().written.take();
         let Some(mut recorder) = self.recorder.take() else {
             return;
@@ -283,6 +314,8 @@ impl Runtime {
             made: outermost(notes.made),
             removed: outermost(notes.removed),
             stopped: self.stopped.clone(),
+            at: self.time,
+            took,
         };
         recorder.turns.push(turn);
         self.recorder = Some(recorder);
@@ -303,6 +336,8 @@ impl Runtime {
         if identical(&old, &new) {
             return None;
         }
+        self.has_been(scope.plan.comp, cell, &old);
+        self.has_been(scope.plan.comp, cell, &new);
         let cell = &self.program.comps[scope.plan.comp].cells[cell];
         let show = |value: &Value| crate::value::show(&self.program, cell.ty, value);
         Some(Change {
@@ -332,13 +367,20 @@ impl Runtime {
     pub(super) fn trace_event(&self, view: &NodeView, event: &'static str, data: &EventData) {
         let window = view.scope.inst().window;
         let path = self.node_path(view).unwrap_or_default();
+        let is_typed = matches!(data, EventData::Text(_) | EventData::Key(_));
+        let data = match is_typed && self.is_secret(window, view.id) {
+            true => super::HIDDEN.to_owned(),
+            false => describe(data),
+        };
+        let name = crate::testing::name_of(&self.windows[window as usize].scene, view.id);
         self.note(|notes| {
             notes.events.push(Seen {
                 window,
                 node: view.id,
                 path,
+                view: name,
                 event,
-                data: describe(data),
+                data,
             });
         });
     }

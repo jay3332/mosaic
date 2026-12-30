@@ -36,6 +36,7 @@ pub(crate) mod value;
 use std::rc::Rc;
 
 use mosaic_base::{SourceMap, Span};
+use mosaic_interp::tools::Secrets;
 
 pub(crate) use answer::{columns, notes_json, notes_text, place_of};
 pub use place::{Question, Which};
@@ -202,6 +203,14 @@ impl Reason {
         self.chain.iter().find(|said| said.now == Now::Decides)
     }
 
+    /// Takes passwords out of the values. What is written in the source stays.
+    fn hide(&mut self, secrets: &Secrets) {
+        secrets.hide_in(&mut self.value);
+        let said = self.chain.iter_mut().filter_map(|said| said.value.as_mut());
+        let used = self.uses.iter_mut().filter_map(|used| used.value.as_mut());
+        said.chain(used).for_each(|value| secrets.hide_in(value));
+    }
+
     /// Whether two properties have the same reason, so that one line is enough for both.
     fn is_like(&self, other: &Self) -> bool {
         self.value == other.value && self.around == other.around && self.steps == other.steps && {
@@ -229,7 +238,8 @@ impl Why {
         let mut described = format!("{}x{}", size.width, size.height);
         let rest = Surroundings {
             size: None,
-            ..around.clone()
+            // As the stage writes it, without passwords.
+            ..stage.play().around.clone()
         }
         .describe();
         if !rest.is_empty() {
@@ -246,10 +256,16 @@ impl Why {
             .or(all.first().map(|layer| layer.span))
             .unwrap_or_default();
         let is_overview = found.property.is_none();
-        let reasons = match found.property {
+        let mut reasons = match found.property {
             Some(name) => looker.about(found.node, &all, name.as_str())?,
             None => looker.overview(found.node, &all),
         };
+        let mut view = view;
+        let secrets = stage.session().secrets();
+        if !secrets.is_empty() {
+            secrets.hide(&mut view);
+            reasons.iter_mut().for_each(|reason| reason.hide(&secrets));
+        }
         Ok(Self {
             name,
             around: described,
