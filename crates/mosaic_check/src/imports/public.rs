@@ -79,20 +79,25 @@ fn written(name: &str, one: &ImportName) -> String {
     }
 }
 
+/// How a file knows a name that it doesn't import, as a sentence. Nothing for one that is in a module.
+fn without_import(name: &str, home: Home) -> Option<String> {
+    let what = match home {
+        Home::Prelude => return Some(format!("`{name}` is known without an import")),
+        Home::Behind if name == "locale" => "context",
+        Home::Behind => "service",
+        Home::Module(_) => return None,
+    };
+    Some(format!(
+        "`{name}` is a {what}, found behind `consume` and `needs`"
+    ))
+}
+
 /// Where the library has a name, as a sentence.
 pub(crate) fn where_it_is(name: &str) -> Option<String> {
     let homes = homes(name);
     Some(match &homes[..] {
         [] => return None,
-        [Home::Prelude] => format!("`{name}` is known without an import"),
-        [Home::Behind] => {
-            let what = if name == "locale" {
-                "context"
-            } else {
-                "service"
-            };
-            format!("`{name}` is a {what}, found behind `consume` and `needs`")
-        }
+        [one] if let Some(known) = without_import(name, *one) => known,
         _ => {
             let modules = homes.iter().filter_map(|home| match home {
                 Home::Module(module) => Some(format!("std.{module}")),
@@ -101,10 +106,8 @@ pub(crate) fn where_it_is(name: &str) -> Option<String> {
             let modules: Vec<String> = modules.collect();
             let modules = list_of_names(modules.iter());
             // `files` is a service, and a function of `std.markdown`.
-            match homes.iter().find(|home| !matches!(home, Home::Module(_))) {
-                Some(known) => {
-                    format!("{}; another one is in {modules}", note_of(name, &[*known])?)
-                }
+            match homes.iter().find_map(|home| without_import(name, *home)) {
+                Some(known) => format!("{known}; another one is in {modules}"),
                 None => format!("`{name}` is in {modules}"),
             }
         }
