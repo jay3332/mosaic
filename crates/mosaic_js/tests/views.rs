@@ -889,6 +889,8 @@ static EXAMPLES: LazyLock<Vec<String>> = LazyLock::new(|| {
     let app = "\napp Shown {\n  window Main {\n    Scroll(size: .fill) { Gallery() }\n  }\n}\n";
     let file = common::folder("gallery").join("gallery.mos");
     std::fs::write(&file, gallery + app).expect("a file");
+    let chair = repository().join("crates/mosaic_3d/tests/chair.glb");
+    std::fs::copy(chair, file.with_file_name("chair.glb")).expect("a file");
     all.push(file.to_str().expect("a path that is text").into());
     all
 });
