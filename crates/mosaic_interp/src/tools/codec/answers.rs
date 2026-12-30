@@ -608,7 +608,11 @@ fn read_answer(json: &Json) -> Option<Answer> {
                     "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}'><rect width='100%' height='100%' fill='#808080'/></svg>"
                 );
                 Answer::Photo(Shot {
-                    data: if is_there.as_bool()? { gray.into_bytes() } else { Vec::new() },
+                    data: if is_there.as_bool()? {
+                        gray.into_bytes()
+                    } else {
+                        Vec::new()
+                    },
                     width,
                     height,
                     text: string(text)?,

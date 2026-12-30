@@ -6,6 +6,7 @@
 
 mod around;
 mod called;
+mod captions;
 mod carrying;
 mod commands;
 mod contrast;
@@ -170,6 +171,7 @@ impl Each for Look<'_> {
         self.waits_for_key_of(usage);
         self.commands_of_usage(usage);
         self.names_of_model(usage, around);
+        self.no_captions(usage);
     }
 }
 

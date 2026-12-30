@@ -228,11 +228,16 @@ export service player {
   /// recording without one it is the `cover`, and until something is there, it is clear.
   computed picture: image =
     if pictured == number && line != 0 {
-      if is_silent { still(size) } else { tape.picture(line) }
+      if is_silent {
+        let size = size ?? Size(640px, 360px)
+        still_picture(size.width, size.height)
+      } else {
+        tape.picture(line)
+      }
     } else if let cover = media?.cover {
       cover
     } else {
-      nothing_to_see
+      still_picture(0px, 0px)
     }
 
   /// Plays this one, and nothing after it.
@@ -547,13 +552,9 @@ export service player {
   }
 }
 
-/// One clear pixel.
-const nothing_to_see = image.pixels([0, 0, 0, 0], width: 1)
-/// What a video shows where nothing can be played, such as in a test: gray, in the right size.
-func still(size: Size?) -> image = image.bytes(gray(size ?? Size(640px, 360px)))
-func gray(size: Size) -> Bytes =
-  "<svg xmlns='http://www.w3.org/2000/svg' width='${size.width / 1px}' height='${size.height / 1px}'><rect width='100%' height='100%' fill='#808080'/></svg>"
-    .to_bytes()
+/// What a video or a camera shows where there is none, such as in a test: gray in this size, or one clear pixel for 0px. Pages always get the pixel, because
+/// there is always a video.
+export intrinsic func still_picture(width: px, height: px) -> image
 
 /// A player of its own: `provide player = Player() { … }`, or `provide player = Player(background: true)` in the `app` for one that goes on while no window is
 /// visible.

@@ -282,7 +282,13 @@ pub const MODULES: [Public; 37] = [
     Public {
         name: "media",
         about: "Sound, video, the microphone and the camera",
-        files: &["core.media", "core.camera", "core.captions", "ui.player", "ui.video"],
+        files: &[
+            "core.media",
+            "core.camera",
+            "core.captions",
+            "ui.player",
+            "ui.video",
+        ],
         main: "core.media",
     },
     Public {
@@ -459,12 +465,13 @@ const ELSEWHERE: [(&str, &str, &str); 47] = [
 const RENAMED: [(&str, &str, &str); 1] = [("markdown", "File", "Document")];
 
 /// What only the library itself needs, although its file exports it.
-const INSIDE: [&str; 6] = [
+const INSIDE: [&str; 7] = [
     "RegexPlace",
     "RegexPlain",
     "RegexPlan",
     "RegexScan",
     "RegexStep",
+    "still_picture",
     "tap_for",
 ];
 

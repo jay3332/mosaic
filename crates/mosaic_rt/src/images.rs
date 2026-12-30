@@ -604,6 +604,20 @@ pub unsafe extern "C" fn mos_image_pixels(data: *const List<u8>, width: i32) -> 
     unsafe { of_data(Kind::Pixels(width), data) }
 }
 
+/// A gray picture of a size, or one clear pixel for 0: `still_picture` in `std/core/media.mos`.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_image_still(width: f64, height: f64) -> *mut Image {
+    let [width, height] = [width, height].map(|side| side.clamp(0.0, 4096.0) as usize);
+    let (width, colors) = if width * height > 0 {
+        (width, [128, 128, 128, 255].repeat(width * height))
+    } else {
+        (1, vec![0; 4])
+    };
+    give(with(|rt| {
+        (rt.images).add_bytes(Kind::Pixels(width as i32), &colors)
+    }))
+}
+
 /// A picture from numbers, in rows of `width`.
 ///
 /// # Safety

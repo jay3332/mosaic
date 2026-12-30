@@ -495,6 +495,7 @@ mos_image mos_image_bytes(mos_bytes data);
 mos_str mos_about_model(mos_bytes data); // what is in the file of a model, as JSON
 mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue and alpha of each, not multiplied
 mos_image mos_image_values(const mos_list *data, int32_t width); // of `float`: one number for each
+mos_image mos_image_still(double width, double height); // gray, or one clear pixel for 0
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
 typedef struct MOS_ALIASES mos_request { mos_str url; uint8_t method; mos_dict headers; mos_bytes body; double timeout; bool redirects; int32_t most; } mos_request;

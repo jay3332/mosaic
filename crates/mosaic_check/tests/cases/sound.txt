@@ -144,3 +144,19 @@ component Page {
 >> type.mismatch 4:18 `asset("song.wav")`: this is a `Media`, and an `image` is expected
 >> asset.missing 4:24 `"song.wav"`: the package has no file `song.wav`
 >>   note: the path starts at the folder of `mosaic.toml`
+
+## a video says something about its captions
+import std.media.{Media, Video}
+const film = Media("film.mp4")
+component Page {
+  property silent = false
+  property words: string? = none
+  Column {
+    Video(film, label: "One")
+    Video(film, label: "Two", captions: none)
+    Video(film, label: "Three", captions: words)
+    Video(film, label: "Four", muted: true, autoplay: true)
+    Video(film, label: "Five", muted: silent)
+    Video(film, label: "Six", muted: false)
+  }
+}

@@ -57,6 +57,7 @@ use crate::plan::{Plans, ProvidePlan};
 use crate::platform::{OperationId, Platform};
 use crate::stack::{Saved, Stack};
 use crate::task::Task;
+use crate::value::Image;
 use crate::views::NodeView;
 use crate::{Trap, Value};
 

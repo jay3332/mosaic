@@ -1,5 +1,5 @@
 // Pictures of a `player`, and `Video` with its captions, where only the clock goes on.
-import std.media.{Media, Video, cues, player}
+import std.media.{Cue, Media, Video, cues, player}
 
 const film = Media.url("https://example.com/film.mp4").with(
   length: 10s,
@@ -7,23 +7,24 @@ const film = Media.url("https://example.com/film.mp4").with(
   cover: image.pixels([255, 0, 0, 255], width: 1),
 )
 const song = Media.url("https://example.com/song.mp3").with(length: 10s)
-const words = "WEBVTT
+const words = """
+  WEBVTT
 
-NOTE Nobody sees this
-one
+  NOTE Nobody sees this
+  one
 
-first
-00:01.000 --> 00:03.000 align:start
-<v Ana>Fold it <b>once</b>
+  first
+  00:01.000 --> 00:03.000 align:start
+  <v Ana>Fold it <b>once</b>
 
-00:00:04.500 --> 00:00:06.000
-Salt &amp; pepper
-&lt;3
-"
+  00:00:04.500 --> 00:00:06.000
+  Salt &amp; pepper
+  &lt;3
+  """
 
 component Screen {
   consume player
-  Column {
+  Column(align: .start) {
     Image(player.picture, label: "The film")
     Button(on click => player.play(film)) { "Film" }
     Button(on click => player.play(song)) { "Song" }

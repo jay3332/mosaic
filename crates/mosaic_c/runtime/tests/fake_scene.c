@@ -910,6 +910,7 @@ static mos_image new_image(int32_t width, const void *data, uint32_t count) {
 mos_image mos_image_url(mos_str address) { return new_image(-1, address->text, address->bytes); }
 mos_image mos_image_bytes(mos_bytes data) { return new_image(-2, data->at, data->head.count); }
 mos_image mos_image_pixels(mos_bytes data, int32_t width) { return new_image(width, data->at, data->head.count); }
+mos_image mos_image_still(double width, double height) { return new_image(-1, "still", (uint32_t)(width * height > 0 ? 5 : 0)); }
 mos_image mos_image_values(const mos_list *data, int32_t width) {
   mos_image image = new_image(width, (const char *)data + sizeof *data, data->count * (uint32_t)sizeof(float));
   ((fake_image *)image)->is_values = true;

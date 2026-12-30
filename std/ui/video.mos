@@ -26,7 +26,7 @@ export component Video {
   /// Whether it begins by itself: without sound, and not for people who want less motion.
   property autoplay: bool = false
   provide player = Player() {
-    Film(source, label, captions, muted, repeat, autoplay)
+    Film(source, label: label, captions: captions, muted: muted, repeat: repeat, autoplay: autoplay)
   }
 }
 
@@ -37,7 +37,7 @@ component Film {
   property muted: bool
   property repeat: bool
   property autoplay: bool
-  consume player
+  consume player, window
   /// Whether it fills the window.
   state is_large = false
   state has_words = muted || autoplay
@@ -79,32 +79,32 @@ component Film {
     }
   }
 
-  func leave() { spawn enlarge(false) }
+  func leave() { enlarge(false) }
   func stage(fills: bool) -> View {
     let size = player.size ?? source.size
     let aspect = if let size = size, size.height > 0px { size.width / size.height } else { 16.0 / 9.0 }
-    return Column(width: .fill, height: if fills { 100% } else { .hug }, role: .group, label: label) {
+    Column(width: .fill, height: if fills { 100% } else { .hug }, role: .group, label: label) {
       Box(
         width: .fill,
         fill: fills,
-        aspect: if fills { none } else { aspect },
+        aspect: if fills { 0.0 } else { aspect },
         clip: true,
         background: #000000,
         radius: if fills { 0px } else { radius.md },
       ) {
         Image(player.picture, label: label, fit: .contain, size: 100%)
         if words != "" {
-          Text(
-            words,
-            align_self: .bottom,
-            margin: space.md,
-            pad_x: space.sm,
-            pad_y: space.xs,
-            radius: radius.sm,
-            text_align: .center,
-            background: #000000c0,
-            color: #ffffff,
-          )
+          Box(align_self: .bottom, pad: space.md) {
+            Text(
+              words,
+              pad_x: space.sm,
+              pad_y: space.xs,
+              radius: radius.sm,
+              text_align: .center,
+              background: #000000c0,
+              color: #ffffff,
+            )
+          }
         }
       }
       PlayerBar {

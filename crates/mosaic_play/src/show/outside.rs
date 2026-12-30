@@ -4,7 +4,9 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, Chosen, FileFailure, Heard, HttpFailure, Located, NoLocation, NotAwake, OperationId, PadNews, Platform, Request, Scheduled, SecretTold, Seen, Sense, Sharing, Shot, Sight, Silence, SocketCall, SocketNews, Spoken, TapeCall,
+    Answer, Chosen, FileFailure, Heard, HttpFailure, Located, NoLocation, NotAwake, OperationId,
+    PadNews, Platform, Request, Scheduled, SecretTold, Seen, Sense, Sharing, Shot, Sight, Silence,
+    SocketCall, SocketNews, Spoken, TapeCall,
 };
 use mosaic_interp::{Str, Trap};
 

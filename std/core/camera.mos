@@ -10,7 +10,7 @@
 //! ```
 
 import core.tasks.{until}
-import core.media.{gray, nothing_to_see}
+import core.media.{still_picture}
 
 /// Why there is no picture of a camera.
 export enum CameraError {
@@ -94,7 +94,7 @@ export service camera {
 
   /// What it sees, as in a mirror for `.front`. It moves without any work of the program, and is clear while the camera is off.
   computed picture: image =
-    if !is_open { nothing_to_see } else if is_silent { image.bytes(view()) } else { sight() }
+    if !is_open { still_picture(0px, 0px) } else if is_silent { image.bytes(view()) } else { sight() }
 
   /// Opens the camera and keeps it open as long as this waits. It only ends if there is a problem. If two wait, `side` is that of the last one.
   ///
@@ -131,7 +131,7 @@ export service camera {
 
   /// What is there in a test: for `TestCamera`.
   private func fault() -> CameraError? = none
-  private func view() -> Bytes = gray(usual)
+  private func view() -> Bytes = gray_file(usual)
   private func looks() -> List<CameraSide> = [.back, .front]
 
   watch wanted {
@@ -204,7 +204,7 @@ export service TestCamera for camera {
   /// Why there is no picture.
   property fails: CameraError? = none
   /// The file of the picture that it sees, such as `asset.bytes("receipt.jpg")`. A photo has the same bytes.
-  property sees: Bytes = gray(usual)
+  property sees: Bytes = gray_file(usual)
   /// Which cameras there are.
   property has: List<CameraSide> = [.back, .front]
   private func fault() -> CameraError? = fails
@@ -213,6 +213,9 @@ export service TestCamera for camera {
 }
 
 const usual = Size(640px, 480px)
+func gray_file(size: Size) -> Bytes =
+  "<svg xmlns='http://www.w3.org/2000/svg' width='${size.width / 1px}' height='${size.height / 1px}'><rect width='100%' height='100%' fill='#808080'/></svg>"
+    .to_bytes()
 
 struct Wish {
   number: int

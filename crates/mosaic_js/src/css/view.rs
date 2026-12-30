@@ -39,6 +39,8 @@ pub struct Meaning {
     pub has_theme: bool,
     /// Something directly in it has an `exit`, which the runtime shows in this element.
     pub has_leaving: bool,
+    /// It is an `Image` whose picture can move.
+    pub is_live: bool,
     /// The selector for `checked`.
     pub checked: &'static str,
     /// The selector for `selected`.
@@ -54,6 +56,7 @@ impl Default for Meaning {
             is_pressed: false,
             has_theme: false,
             has_leaving: false,
+            is_live: false,
             checked: "[aria-checked=true]",
             selected: "[aria-selected=true]",
         }

@@ -50,6 +50,7 @@ pub(super) const TABLE: &Table = &[
         "microphone.open",
         Now(|cx, a| call(cx, TapeCall::Record(line(a), a[1].as_float()))),
     ),
+    ("still_picture", Now(|_, a| Ok(still(a)))),
     (
         "tape.adjust",
         Now(|cx, a| {
@@ -181,6 +182,20 @@ fn place(_: &mut Cx<'_>, answer: Answer) -> Result<Value, Trap> {
         panic!("the platform gave {answer:?} for a place");
     };
     Ok(Value::Float(place))
+}
+
+/// A gray picture of a size, or one clear pixel.
+fn still(a: &[Value]) -> Value {
+    let [width, height] = [0, 1].map(|i| a[i].as_float().clamp(0.0, 4096.0) as usize);
+    let (width, colors) = if width * height > 0 {
+        (width, [128, 128, 128, 255].repeat(width * height))
+    } else {
+        (1, vec![0; 4])
+    };
+    let Value::List(colors) = Value::bytes(colors) else {
+        unreachable!("bytes are a list");
+    };
+    Value::Image(Rc::new(Image::Pixels(width as i32, colors)))
 }
 
 /// `Sight` is `what`, `width`, `height`, `is_front`, `has_back`, `has_front` and `text`.

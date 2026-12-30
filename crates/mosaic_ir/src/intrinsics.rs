@@ -14,8 +14,8 @@
 //! - `func.once(work: () -> T) -> () -> T` gives a function with the same result that works it out at the first call and remembers it. To give
 //!   back `work` itself is right too, and only slower. [`crate::background`] makes calls of it.
 //!
-//! `system.platform`, `cli.given` and `cli.fact` are the only functions of services without effects, because what they say never changes while the
-//! program runs.
+//! `system.platform`, `cli.given` and `cli.fact` are functions of services without effects, because what they say never changes while the program runs.
+//! So are `tape.picture` and `camera.sight`: what they give stays the same picture, whatever is seen in it.
 
 use crate::{Func, FuncBody, Program};
 
@@ -89,6 +89,7 @@ const TOTAL: &[&str] = &[
     "asset",
     "asset_address",
     "bytes",
+    "camera.sight",
     "char.code",
     "char.from_code",
     "char.is_letter",
@@ -222,6 +223,7 @@ const TOTAL: &[&str] = &[
     "set.remove",
     "set.to_list",
     "shape_of",
+    "still_picture",
     "storage_problem",
     "string.cells",
     "string.chars",
@@ -238,6 +240,7 @@ const TOTAL: &[&str] = &[
     "string.trim",
     "string.upper",
     "system.platform",
+    "tape.picture",
     "text",
     "text_size",
     "theme.dark",

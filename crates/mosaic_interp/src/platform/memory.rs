@@ -9,7 +9,9 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
-    Alteration, Answer, Chosen, FileEntry, FileFailure, Heard, HttpFailure, HttpResponse, OperationId, Platform, Request, Scheduled, SecretAsk, SecretTold, Seen, Sense, Sharing, Shot, Sight, Silence, SocketCall, StorageProblem, TapeCall, decode_picture, made_picture,
+    Alteration, Answer, Chosen, FileEntry, FileFailure, Heard, HttpFailure, HttpResponse,
+    OperationId, Platform, Request, Scheduled, SecretAsk, SecretTold, Seen, Sense, Sharing, Shot,
+    Sight, Silence, SocketCall, StorageProblem, TapeCall, decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;

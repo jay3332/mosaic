@@ -103,7 +103,9 @@ impl Film {
                 NONE => segment.start,
                 time => time,
             };
-            let time = time.saturating_sub(segment.start).saturating_add(segment.time);
+            let time = time
+                .saturating_sub(segment.start)
+                .saturating_add(segment.time);
             let mut map = std::mem::zeroed::<Map>();
             const READ: i32 = 1;
             if (core.gst_buffer_map)(buffer.cast_mut().cast(), &mut map, READ) == 0 {
@@ -156,7 +158,8 @@ impl Frames for Film {
     }
 
     fn seek(&mut self, to: Duration) -> Result<(), Error> {
-        self.pipe.jump(u64::try_from(to.as_nanos()).unwrap_or(u64::MAX))
+        self.pipe
+            .jump(u64::try_from(to.as_nanos()).unwrap_or(u64::MAX))
     }
 }
 

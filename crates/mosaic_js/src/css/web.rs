@@ -11,7 +11,7 @@ use mosaic_ir::CompId;
 use super::cases::{Case, Conditions, Says};
 use super::form::{
     Form, asks_cell, follows_wide, has_own_height, has_own_size, has_plain_height,
-    has_width_limits, is_plain_column,
+    has_width_limits, is_as_large_as_it_is, is_plain_column,
 };
 use super::height::Placed;
 use super::layout::{Main, as_child, axis, has_ratio, main_axis, of_content};
@@ -203,6 +203,22 @@ fn says<T: PartialEq>(
     let changes = |says: &Says| says.iter().any(|(condition, _)| condition.is_some());
     of_props.chain(of_children).filter(changes).collect()
 }
+
+/// What [`is_as_large_as_it_is`] looks at.
+const OWN: &[PropId] = &[
+    PropId::Width,
+    PropId::Height,
+    PropId::Fill,
+    PropId::Aspect,
+    PropId::MinWidth,
+    PropId::MinWidthSize,
+    PropId::MaxWidth,
+    PropId::MaxWidthSize,
+    PropId::MinHeight,
+    PropId::MinHeightSize,
+    PropId::MaxHeight,
+    PropId::MaxHeightSize,
+];
 
 /// What the size of a picture in a cell depends on.
 const CELL: &[PropId] = &[
@@ -763,6 +779,11 @@ impl<'a, 'p> Web<'a, 'p> {
                         || self.has_helper(node)
                         || self.around(node).contains(&Some(NodeKind::Grid))
                             && self.asks_cell(node);
+                    if is_over { Form::Over } else { Form::One }
+                }
+                // What has the frames is put into an element that stays, or painted if only the picture knows how large it is.
+                NodeKind::Image if self.views[node].meaning.is_live => {
+                    let is_over = !self.group_can(node, OWN, &is_as_large_as_it_is);
                     if is_over { Form::Over } else { Form::One }
                 }
                 NodeKind::Image => {

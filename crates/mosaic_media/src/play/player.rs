@@ -164,7 +164,10 @@ impl Player {
     /// Where the sound of a track is, for whoever shows the pictures of it. 0 as long as another one is heard.
     #[cfg(feature = "picture")]
     pub(crate) fn place_of(&self, id: u64) -> impl Fn() -> Duration + Send + use<> {
-        let shared = self.current.as_ref().map(|current| Arc::clone(&current.shared));
+        let shared = self
+            .current
+            .as_ref()
+            .map(|current| Arc::clone(&current.shared));
         move || {
             let state = shared.as_ref().map(|shared| shared.state());
             state

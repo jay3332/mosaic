@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 use mosaic_interp::platform::{
     Cover, Heard, HttpFailure, OperationId, Sense, Shown, TapeCall, TapeNews, TapeWhat,
 };
-use mosaic_scene::Picture;
 use mosaic_media::{
-    Captured, Controls, Deck, How, Microphone, News, Output, Problem, Program, Recordings,
-    Refusal, Source, Told, Wish,
+    Captured, Controls, Deck, How, Microphone, News, Output, Problem, Program, Recordings, Refusal,
+    Source, Told, Wish,
 };
+use mosaic_scene::Picture;
 
 use super::http::{self, Call, UnderWay};
 use super::{Arrival, Found, Wake};
@@ -125,7 +125,11 @@ impl Tapes {
     /// The newest picture of a player. The memory of the one before goes back, if it isn't shown any more.
     pub fn frame(&mut self, line: i32) -> Option<Picture> {
         let kept = self.pictures.entry(line).or_default();
-        let old = if kept.len() > 1 { kept.pop_front() } else { None };
+        let old = if kept.len() > 1 {
+            kept.pop_front()
+        } else {
+            None
+        };
         let mosaic_media::Picture {
             width,
             height,

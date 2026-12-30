@@ -493,7 +493,9 @@ impl Host for Runtime {
         let source: Option<Rc<Image>> = self.images.get(image).cloned();
         let Some(source) = source else { return };
         match self.platform.picture(image, &source) {
-            Some(picture) => scene.set_image(image, Some(picture)),
+            Some(picture) => {
+                scene.set_image(image, Some(picture));
+            }
             // Only those from the network, of videos and of cameras can come later.
             None if !matches!(*source, Image::Url(_) | Image::Live(_)) => scene.no_image(image),
             None => {}

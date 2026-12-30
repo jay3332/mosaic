@@ -30,7 +30,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use mosaic_abi::Tap;
 use mosaic_gamepad::Pads;
 use mosaic_interp::platform::{
-    Answer, Chosen, Converted, Heard, HttpFailure, HttpResponse, OperationId, PadAxes, PictureFailure, Platform, Request, Scheduled, Seen, Sense, Shot, Sight, Silence, StorageProblem, TapeCall, decode_picture, picture_from, picture_of_values,
+    Answer, Chosen, Converted, Heard, HttpFailure, HttpResponse, OperationId, PadAxes,
+    PictureFailure, Platform, Request, Scheduled, Seen, Sense, Shot, Sight, Silence,
+    StorageProblem, TapeCall, decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};

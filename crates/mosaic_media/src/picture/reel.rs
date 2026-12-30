@@ -173,7 +173,11 @@ fn show(mut frames: Box<dyn Frames>, shared: &Shared, place: &Place, tell: &dyn 
             }
             is_known = true;
             let (width, height) = next.size;
-            let size = if quarters % 2 == 1 { (height, width) } else { (width, height) };
+            let size = if quarters % 2 == 1 {
+                (height, width)
+            } else {
+                (width, height)
+            };
             shared.lock().size = Some((size.0 as u32, size.1 as u32));
             tell(Said::Size);
         }

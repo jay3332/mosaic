@@ -326,8 +326,9 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
-            name: "sound and the microphone",
-            modules: &["sound", "microphone"],
+            name: "sound, video, the microphone and the camera",
+            parts: &[LIVE],
+            modules: &["sound", "microphone", "video", "camera"],
             ..NO_USE
         },
         Use {

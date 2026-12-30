@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use mosaic_media::{Deck, Picture, Memory, News, Output, Source, Ticket, Told};
+use mosaic_media::{Deck, Memory, News, Output, Picture, Source, Ticket, Told};
 
 struct Show {
     deck: Deck,
@@ -51,7 +51,9 @@ fn show() -> Option<Show> {
 }
 
 fn knows_vp8() -> bool {
-    let run = std::process::Command::new("gst-inspect-1.0").arg("vp8dec").output();
+    let run = std::process::Command::new("gst-inspect-1.0")
+        .arg("vp8dec")
+        .output();
     run.is_ok_and(|run| run.status.success())
 }
 
@@ -73,13 +75,17 @@ impl Show {
     fn ready(&mut self) {
         static TICKET: AtomicU32 = AtomicU32::new(0);
         for _ in 0..50 {
-            self.deck.news(1, TICKET.fetch_add(1, Ordering::Relaxed).into());
+            self.deck
+                .news(1, TICKET.fetch_add(1, Ordering::Relaxed).into());
             self.memory.hear(0);
             let (_, news) = (self.told.recv_timeout(Duration::from_secs(10))).expect("news");
             match news.what {
                 Told::Ready(length, Some(size)) => {
                     assert_eq!(size, (160, 90));
-                    assert_eq!(length.map(|length| length.as_millis().div_ceil(100)), Some(20));
+                    assert_eq!(
+                        length.map(|length| length.as_millis().div_ceil(100)),
+                        Some(20)
+                    );
                     return;
                 }
                 Told::Failed(why) => panic!("{why:?}"),
@@ -124,7 +130,10 @@ fn pictures_follow_the_sound() {
                 std::thread::sleep(Duration::from_millis(3));
             }
             let last = show.last().expect("a picture");
-            assert!((ms / 100 - 1..=ms / 100).contains(&last), "{address}: {last} at {ms}");
+            assert!(
+                (ms / 100 - 1..=ms / 100).contains(&last),
+                "{address}: {last} at {ms}"
+            );
         }
     }
 }

@@ -321,9 +321,21 @@ mod tests {
         let planes = Planes {
             width: 5,
             height: 4,
-            y: Plane { bytes: &y, row: 5, step: 1 },
-            u: Plane { bytes: &u, row: 3, step: 1 },
-            v: Plane { bytes: &v, row: 3, step: 1 },
+            y: Plane {
+                bytes: &y,
+                row: 5,
+                step: 1,
+            },
+            u: Plane {
+                bytes: &u,
+                row: 3,
+                step: 1,
+            },
+            v: Plane {
+                bytes: &v,
+                row: 3,
+                step: 1,
+            },
             colors: Colors::default(),
         };
         let mut out = Vec::new();
@@ -339,7 +351,10 @@ mod tests {
                 light + 2.017_232 * u,
             ];
             for (is, exact) in rgb(*pixel).into_iter().zip(exact) {
-                assert!((f64::from(is) - exact.clamp(0.0, 255.0)).abs() <= 1.0, "{x} {line}");
+                assert!(
+                    (f64::from(is) - exact.clamp(0.0, 255.0)).abs() <= 1.0,
+                    "{x} {line}"
+                );
             }
         }
     }
@@ -347,7 +362,11 @@ mod tests {
     #[test]
     fn parts_that_are_too_small_are_refused() {
         let bytes = [0; 11];
-        let plane = |row| Plane { bytes: &bytes, row, step: 1 };
+        let plane = |row| Plane {
+            bytes: &bytes,
+            row,
+            step: 1,
+        };
         let mut planes = Planes {
             width: 4,
             height: 3,

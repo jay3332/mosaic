@@ -8,7 +8,7 @@ component Scan {
   state side: CameraSide = .back
   state photo: Snapshot? = none
   state said = ""
-  Column {
+  Column(width: 240px) {
     if is_shown { CameraView(label: "The camera", side: side) }
     Button(on click => is_shown = !is_shown) { "Show" }
     Button(on click => side = .front) { "Turn" }
@@ -21,7 +21,7 @@ component Scan {
       },
     ) { "Take" }
     Text(if camera.is_open { "sees" } else { "is off" })
-    Text("${camera.side} of ${camera.sides.count}")
+    Text("${camera.side.name} of ${camera.sides.count}")
     Text(said)
     if let photo = photo {
       Text("${photo.data.count} bytes")
@@ -66,7 +66,7 @@ test "somebody says no" {
 }
 
 test "two that show it share it" {
-  let view = render Column {
+  let view = render Column(width: 240px) {
     CameraView(label: "One")
     CameraView(label: "Two", side: .front)
     Scan()

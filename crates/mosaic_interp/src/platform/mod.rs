@@ -33,7 +33,9 @@ pub use pictures::{
     picture_from, picture_of_values,
 };
 pub use socket::{SocketCall, SocketNews};
-pub use tape::{Cover, Heard, Seen, Sense, Shot, Shown, Sight, Silence, TapeCall, TapeNews, TapeWhat};
+pub use tape::{
+    Cover, Heard, Seen, Sense, Shot, Shown, Sight, Silence, TapeCall, TapeNews, TapeWhat,
+};
 
 use crate::foreign::Name;
 use crate::value::Image;
