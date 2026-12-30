@@ -49,4 +49,6 @@ An import that nothing uses is a warning, and `mosaic fix` takes it out.
 
 `~/mosaic-work/tmp/sweep/branch.sh`, started in the worktree of the branch with everything committed, takes in the newest state and adds the imports: in files, in Markdown and the specification, in strings of Rust tests and in the cases of the checker. It ends with a list of what a person has to look at, and pushes nothing. For one package, `mosaic fix` is enough.
 
+**When `high-contrast` follows**, `Plain` gets `look.high_contrast` as its ninth token, in `std/core/style.mos`, and `Base` no longer declares it. A theme on `Plain` has to be able to answer this wish of the system, and a component that reads the token mustn't fail there. It is `false` unless the system sets it, as in `Base`, and a program that doesn't read it gets no byte for it. The places that say 8 tokens change with it: this page, `docs/work/small-prelude.md`, chapter 10 of the specification, and the code and tests that name the tokens of `Plain`.
+
 In a test of Rust that puts a program together from pieces, `mosaic_check::imports_for(code)` gives the lines that are missing.

@@ -144,6 +144,7 @@ app LongWithLayouts {
   title = "Long, with layouts"
   window Main(width: 400px, height: 300px) { Main() }
 }
+import std.drawing.{Children, Limits, Size}
 "#;
 
 /// Only its links do something, so browsers can do all of it by themselves.
