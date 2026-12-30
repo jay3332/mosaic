@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 23:31 UTC
+Updated: 2026-12-30 23:37 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -43,10 +43,11 @@ Taken here, so please don't begin them:
   - `mosaic_rt mosaic_ir mosaic_secrets mosaic_socket`: 390 pass. `the_page_tells_what_is_around_the_program` failed: with seven numbers the formatter breaks `let [width, …]` into lines, and the test looked for one line. The program is right. `forced-colors` has the same fault.
   - `mosaic_c` has ended: 126 pass, 12 are ignored. `small_programs` failed: `golden/views.c` lacked the 36 themes for more contrast. Written anew, and it passes; only themes and `contrast_themes` differ.
   - `mosaic_rt` with `--features test-host`, which I had left out first: all 106 pass, `tests/core.rs` too. **So this group has passed, with `local/layout-test`** (23:21 UTC).
-- **`local/prove-packages` 741b7149f has seven failures in `mosaic_prove`, and they are its own** (23:31 UTC): all of them pass on `main`. `library` and what comes after it still run, and I measure the time only when this is settled. Please have a look:
+- **`local/prove-packages` 741b7149f has nine failures in `mosaic_prove`, and they are its own** (23:37 UTC): all of them pass on `main`. 104 pass, also `library`, `programs` and `agree`, and all of `mosaic_ir` (247). I measure the time only when this is settled. Please have a look:
   - `background.rs`, `statements_get_the_expected_answers`: `Counted` (`shown == 0 || shown == n * 2`) and `Follows` (`(twice.value ?? 0) <= 8`) are `unknown` now, with `self.width = 0px, shown = 1` and `self.width = 0px, twice.value = 9`, wrong "in a state that may not be possible". They were proved before, so this looks like something lost and not like an old text.
   - `direction.rs`:146, `statements_hold_for_each_size_of_text`: "it is there", so a statement is no longer found.
   - `languages.rs`: `examples_say_in_which_language_they_are`, `forms_of_words_and_dates_have_their_widths`, `the_last_of_many_languages_counts`, `steps_are_taken_in_the_language_of_the_example` and `the_own_language_can_be_the_long_one`. The first four now find a `Text` that sticks out with `system.text_scale` 1.5 or 2, where nothing was expected; if programs of these tests follow the system's size now, they may need `text_scale = 1`. The last one says how wide a text is and no longer which language it is.
+  - `spec.rs`, `cases_get_the_expected_answers`: `InviteRow: assert self.height == 76px` is refuted with `system.text_scale = 2`. If that is meant, the specification has to say it too, since this is one of its examples. `messages.rs`, `problems_are_told_in_these_words`: the words of a problem differ, in the case `overflow`.
   - `mosaic_interp`, `components`, `library`: `std/ui/panes.mos RatingInRow` 390 dark: "people)" has no room in one line, so ")" is below it. It passed on `batch-1`.
   - `NumberField` is right. Laid out in a row that is too narrow, with 1234 and 123456 and text of 1 and 2 times the size: the digits get exactly `least`, and the buttons with their 3px and the border of 1px on each side fill the rest exactly (115, 207, 133 and 243px).
 - **`local/random-1` 9839ff10b is ready** (23:31 UTC): 108 commits from random programs, about 45 repairs in pages, native programs, scenes and tests, on `six-together`. `docs/work/local/random-1.md` has the list. The same agent joins it with `batch-2` now (one conflict, `runtime.rs` of `mosaic_js`), and then repairs what the report has for you: two components that show each other end the checker with a full stack, a panic at `rewrite.rs:282`, `refine.unproved` and `type.whole_division` for right programs, and `unfinished` 1584. **So please leave these five to us.** It would be the next after `batch-2` on the way to `main`.
