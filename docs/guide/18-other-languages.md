@@ -97,17 +97,19 @@ extern swift "./power.swift" {
   func size_of(path: string) -> Result<int64, string> = "size(of:)"
 }
 
-func saves_power() -> bool needs { system } {
-  return system.platform() == "ios" && is_saving()
+func saves_power() -> bool needs { system } = system.platform() == "ios" && is_saving()
+
+app Power {
+  targets { ios, web }
+  window Main(title: "Power") { Question() }
 }
 
-export app Power {
-  targets { ios, web }
-
+component Question {
+  consume system
   state answer = ""
 
   Column(pad: space.xl, gap: space.lg) {
-    Button("Does it save power?", on_press: () => { answer = if saves_power() { "Yes" } else { "No" } })
+    Button(on click => answer = if saves_power() { "Yes" } else { "No" }) { "Does it save power?" }
     Text(answer)
   }
 }

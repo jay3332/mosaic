@@ -300,9 +300,10 @@ impl Cx<'_> {
         let (run, run_name, lend, start) = if is_linked {
             let call = format!("  {link}(c->args.at, c->args.count, &c->answer);\n");
             (
-                match self.is_swift(library) {
-                    true => format!("  mos_swift_waits(1);\n{call}  mos_swift_waits(-1);\n"),
-                    false => call,
+                if self.is_swift(library) {
+                    format!("  mos_swift_waits(1);\n{call}  mos_swift_waits(-1);\n")
+                } else {
+                    call
                 },
                 format!("{name}_run"),
                 "  p->call = &c->call;\n",
