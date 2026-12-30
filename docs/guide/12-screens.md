@@ -479,7 +479,7 @@ service settings {
 
 component SettingsPage {
   consume settings
-  Page(title: "Notes") {
+  Page(title: "The list") {
     Switch(
       label: "Newest first",
       value: settings.newest_first,
