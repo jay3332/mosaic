@@ -211,6 +211,9 @@ impl<'a> Look<'a> {
                         Value::Number(on) => {
                             self.of_number(on, name.name.as_str(), args, names, depth + 1)?
                         }
+                        Value::Colors(on) => {
+                            self.of_colors(&on, name.name.as_str(), args, names, depth + 1)?
+                        }
                         _ => return None,
                     },
                     _ => return None,
@@ -395,6 +398,48 @@ impl<'a> Look<'a> {
             }
             _ => return None,
         }))
+    }
+
+    /// A function of a list of colors.
+    fn of_colors(
+        &self,
+        on: &[u32],
+        name: &str,
+        args: &[Arg],
+        names: &Names,
+        depth: usize,
+    ) -> Option<Value> {
+        let found = match name {
+            "concat" => {
+                let Value::Colors(other) = self.arg(args, &["other"], 0, names, depth)? else {
+                    return None;
+                };
+                [on, &*other].concat()
+            }
+            "map" => {
+                let [arg] = args else { return None };
+                let ArgKind::Value { value, .. } = &arg.kind else {
+                    return None;
+                };
+                let ExprKind::Lambda(change) = &value.kind else {
+                    return None;
+                };
+                let [param] = change.params.as_slice() else {
+                    return None;
+                };
+                let mut inside = names.clone();
+                let of = |color: &u32| {
+                    inside.insert(param.name.name, Value::Color(*color));
+                    match self.value(&change.body, &inside, depth)? {
+                        Value::Color(color) => Some(color),
+                        _ => None,
+                    }
+                };
+                on.iter().map(of).collect::<Option<_>>()?
+            }
+            _ => return None,
+        };
+        Some(Value::Colors(found.into()))
     }
 
     fn method(
