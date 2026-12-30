@@ -59,6 +59,7 @@ Found with the other random tests of the scene, tried 20 to 40 times as long as 
 - What is carried, or the target, lost `when carried` or `when targeted` if the program put something around it into another place in the tree.
 - A `Layer` that is carried was painted twice and stayed where it was. Now it follows the pointer, as on a page.
 - When what is around a carried view was removed, the view stayed on the screen.
+- A `Scroll` moved along with a list whose items got their real heights, also when what is around the list has a height of its own, so that there was nothing to scroll to (276996).
 - A field without room that cuts what is in it kept no height when it got several lines, where it shows one at least (256323).
 - A layer that was on its way out when motion no longer takes time, as in some tests, stayed (227182 of `MOSAIC_FROM`).
 - When a view that is carried without a button went away, nobody looked for what the pointer is on by then (story 26397).
@@ -78,6 +79,8 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
 - Random scenes: 0 to 266,999 of `MOSAIC_FROM` in a window and 0 to 182,999 in a terminal, of each 3000 at least the first 2400. All that failed passes now. **The next free numbers are 267000 and 183000.** Random stories of input: 0 to 49,999. Random edits: 1000 to 23,499. The size of text that a person chooses is a setting of the program, so scenes don't cover it.
 - Old open numbers. `ui` 300116, 80889 and 200163 and `pure` 951541 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
 - Unfinished programs (`hunt unfinished`), with the checker of dfe7cefc2. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days. So 0 to 1,000,000 only ran with `together,format`, the checker with many files at once and the formatter, at about 350 in a second. **The editor's server and `mosaic check` have not been tried with more than the first 8000.** What was found is below: one kind of overflow, one panic, one wrong type. `1660`, `1888`, 13 groups of the long run (the first at `71664`, which takes 0.1 seconds alone) and a chunk that broke off from 4000 on only took too long because the computer was busy; I tried the first of each again, not all 13.
+- **Not tried by anybody:** the new parts of random programs on a real iPhone, Mac, Windows or Android; `page-chromium` in Firefox or Safari; the marks for `when hovered` with a page in development whose style sheet is changed while a test runs.
+- **Runs on GitHub that are needed:** `whole.yml`, and the native tests on macOS and Windows, because of the repairs in `mosaic_c` and the scene.
 
 ## Questions
 
@@ -85,6 +88,8 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
 - `pointer_down` goes to several views, too. If the handler of an inner one moves the focus, `blur` and `focus` come on a page before the outer one hears of the press, and after it elsewhere. Repairing this as for keys needs care, because a press ends in the middle if something is disabled, and it costs all programs with both some bytes. Is that worth it?
 
 ## For others
+
+All of these are still there with 8143c457a.
 
 - **Checker, crash: two components that show each other.** The stack overflows and the process ends, also in `mosaic check` and in the editor's server. It needs no unfinished program, only that each is the outermost view of the other. One that shows itself is told of (`component.endless`). `unfinished` 97998, 139237, 161231 with the files of 169ccd485, and 323490, 680820 and 696796 with those of later commits.
 
