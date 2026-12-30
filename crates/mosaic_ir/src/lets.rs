@@ -31,7 +31,10 @@ pub fn lazy(
         let CellKind::Let(code) = &of.cells[cell].kind else {
             return false;
         };
-        let has_value = |id: CellId| !lazy.contains(id.index()) && !is_lazy(id);
+        let has_value = |id: CellId| {
+            let is_let = matches!(of.cells[id].kind, CellKind::Let(_));
+            is_let && !lazy.contains(id.index()) && !is_lazy(id)
+        };
         value_can_stop(program, comp, &code.expr, is_safe, &has_value)
     };
     let mut lazy = BitSet::new();

@@ -79,5 +79,6 @@ export const parts = {
   LATE: 'an `async computed` that only computes, and so may arrive when it is outdated',
   RELEASE: '`key_up`',
   CARRY: '`carry`, `grip`, or a `drop` of what is carried',
+  OFF: '`watch` or `async computed` of which a value, an input or an argument could stop the program (`tried`)',
   DEV: 'development builds',
 };
