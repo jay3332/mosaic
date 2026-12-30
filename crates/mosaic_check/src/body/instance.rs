@@ -67,7 +67,11 @@ impl<'a> Checker<'a> {
         let mut body = self.comp_body(comp, module);
         body.role = Some(role);
         body.quiet = quiet;
-        body.enter(Ret::Nothing, false);
+        let ret = match want {
+            Some(ty) if role == CodeRole::Computed => Ret::Computed(ty, false),
+            _ => Ret::Nothing,
+        };
+        body.enter(ret, false);
         let mut fallible = false;
         let (expr, ty) = if role == CodeRole::Load {
             let found = body.load(value, want);
@@ -80,6 +84,10 @@ impl<'a> Checker<'a> {
             };
             let ty = want.unwrap_or(expr.ty);
             (expr, ty)
+        };
+        let expr = match body.frame().ret {
+            Ret::Computed(ret, true) => body.called_at_once(expr, ret, value.span),
+            _ => expr,
         };
         let code = body.leave_code(expr, role);
 

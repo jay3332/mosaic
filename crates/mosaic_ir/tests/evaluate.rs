@@ -653,6 +653,34 @@ fn json() {
     });
 }
 
+/// A type of the library that stands in JSON in a way of its own.
+fn special(b: &mut Builder, name: &str, fields: &[(&str, TyId)]) -> TyId {
+    let id = b.strukt(name, &[], fields);
+    b.program.lang.structs.push((name.into(), id));
+    b.struct_ty(id)
+}
+
+/// `Json`, whose cases are those of the library.
+fn any_json(b: &mut Builder) -> TyId {
+    let id = b.enumeration("Json", &[], &[("null", &[]), ("bool", &[T::BOOL])]);
+    b.program.lang.enums.push(("Json".into(), id));
+    let any = b.enum_ty(id);
+    let list = b.list(any);
+    let object = b.ty(Ty::Map(T::STR, any));
+    for (name, ty) in [
+        ("number", T::FLOAT),
+        ("text", T::STR),
+        ("list", list),
+        ("object", object),
+    ] {
+        let mut case = b.program.enums[id].cases[1].clone();
+        case.name = name.into();
+        case.payload[0].1 = ty;
+        b.program.enums[id].cases.push(case);
+    }
+    any
+}
+
 /// The `Result` that decoding gives.
 fn result_of(b: &mut Builder, ty: TyId) -> TyId {
     let id = b.enumeration("Result", &[], &[("ok", &[ty]), ("error", &[T::STR])]);
@@ -727,6 +755,26 @@ fn json_is_read() {
         b.struct_ty(id)
     };
     gives_again(r#"{"x": [{}], "a": 1}"#, thing, r#"{"a":1,"c":7}"#);
+
+    let date: fn(&mut Builder) -> TyId = |b| {
+        let parts = [("year", T::INT), ("month", T::INT), ("day", T::INT)];
+        special(b, "Date", &parts)
+    };
+    gives_again(r#""2026-02-03""#, date, r#""2026-02-03""#);
+    let time: fn(&mut Builder) -> TyId = |b| {
+        let parts = [("hour", T::INT), ("minute", T::INT), ("second", T::INT)];
+        special(b, "Time", &parts)
+    };
+    gives_again(r#""09:30""#, time, r#""09:30:00""#);
+    let instant: fn(&mut Builder) -> TyId = |b| special(b, "Instant", &[("ms", T::FLOAT)]);
+    let moment = r#""2026-12-25T09:30:00.250Z""#;
+    gives_again(moment, instant, moment);
+    let any = r#"{"a":[null,true,1.5,"x"],"b":{}}"#;
+    gives_again(any, any_json, any);
+    gives_again("null", any_json, "null");
+    for text in [r#""2026-02-30""#, r#"{"year":2026,"month":2,"day":3}"#] {
+        is_left(text, date);
+    }
 
     // How errors are worded is up to the program that runs.
     for text in [

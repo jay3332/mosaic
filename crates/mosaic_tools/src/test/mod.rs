@@ -9,11 +9,13 @@ mod tests;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span, obj};
+pub use mosaic_interp::tools::give_up;
 use mosaic_interp::tools::{Outcome, TestOptions, TestResult, run_tests};
 use mosaic_interp::{Code, Warning};
 use mosaic_ir::Program;
@@ -81,7 +83,7 @@ pub fn run(
     filter: Option<&str>,
 ) -> Result<Tested, Refusal> {
     let files = workspace.files_in(place);
-    let program = program(workspace, &files)?;
+    let (program, assets) = program(workspace, &files)?;
     let own: Vec<&str> = program
         .tests
         .iter()
@@ -120,6 +122,7 @@ pub fn run(
         time_limit: TIME,
         step_limit: Some(STEPS),
         folders,
+        assets: Arc::new(assets),
         ..TestOptions::default()
     };
     let report = run_tests(&program, workspace.sources(), &options, &mut |_| {});
@@ -145,8 +148,11 @@ fn blocks(workspace: &Workspace, files: &[FileId]) -> Vec<Span> {
     tests.map(|item| item.span).collect()
 }
 
+/// Where the pictures of a program are, by the names that it has for them.
+type Assets = HashMap<String, PathBuf>;
+
 /// The program with its tests, or that it has errors.
-fn program(workspace: &Workspace, files: &[FileId]) -> Result<Program, Refusal> {
+fn program(workspace: &Workspace, files: &[FileId]) -> Result<(Program, Assets), Refusal> {
     let errors = || {
         let first = match files {
             [file] => Some(*file),
@@ -165,13 +171,18 @@ fn program(workspace: &Workspace, files: &[FileId]) -> Result<Program, Refusal> 
     if checked.diagnostics.iter().any(Diagnostic::is_error) {
         return Err(errors());
     }
+    let assets = checked.assets.iter().filter_map(|asset| {
+        let place = workspace.project().place_of_asset(asset)?;
+        Some((asset.name.clone(), place))
+    });
+    let assets = assets.collect();
     let options = MonoOptions {
         tests: true,
         ..MonoOptions::app()
     };
     let program = mono_with(checked.program, &options)
         .map_err(|wrong| Failure::tool(wrong.message.clone()))?;
-    Ok(opt(program, &OptOptions::default()))
+    Ok((opt(program, &OptOptions::default()), assets))
 }
 
 fn no_such_test(workspace: &Workspace, all: &[&str], filter: &str) -> Failure {

@@ -1,12 +1,12 @@
 //! What a person does with a window, as input for its scene.
 
-use mosaic_abi::{NodeKind, PropId};
+use mosaic_abi::{NodeKind, PropId, Role};
 use mosaic_scene::{
     Button, Host, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind,
     Scene, Size, Str, Value,
 };
 
-use super::tree::{has_place, visible_part};
+use super::tree::{has_place, string, visible_part};
 use super::{can_focus, describe, is_there};
 use crate::intrinsics::clusters;
 use crate::{Code, Trap};
@@ -161,6 +161,22 @@ fn gone(scene: &Scene, node: NodeId, why: &str) -> Trap {
 /// What to call a view in a message.
 pub(crate) fn name(scene: &Scene, node: NodeId) -> String {
     let item = describe(scene, node);
+    if item.role == Role::None && item.label.is_empty() {
+        // Nobody hears of it, so its kind and its `id` have to say which one it is.
+        let kind = match scene.kind(node) {
+            // The library has no components with these names.
+            None | Some(NodeKind::Custom | NodeKind::Canvas | NodeKind::Platform) => {
+                "view".to_owned()
+            }
+            Some(kind) => format!("`{}`", kind.name()),
+        };
+        let id = string(scene, node, PropId::Id);
+        if !id.is_empty() {
+            return format!("the {kind} with the id {id:?}");
+        }
+        let a = if kind.starts_with("`I") { "an" } else { "a" };
+        return format!("{a} {kind}");
+    }
     let role = item.role.name();
     let label = if item.label.is_empty() {
         String::new()
@@ -180,9 +196,12 @@ impl<'w> Hands<'w> {
         Self { window }
     }
 
-    fn mouse(&mut self, action: PointerAction, position: Point) -> Result<(), Trap> {
+    /// Gives the time at which it happens, in ms.
+    fn mouse(&mut self, action: PointerAction, position: Point) -> Result<f64, Trap> {
         let is_down = action == PointerAction::Down;
+        let mut at = 0.0;
         self.window.act(&mut |scene, host, time| {
+            at = time;
             let input = Input::Pointer {
                 time,
                 action,
@@ -194,7 +213,8 @@ impl<'w> Hands<'w> {
                 modifiers: Modifiers::default(),
             };
             scene.input(input, host);
-        })
+        })?;
+        Ok(at)
     }
 
     /// Puts the mouse on a view.
@@ -224,22 +244,26 @@ impl<'w> Hands<'w> {
     pub fn drag(&mut self, node: NodeId, by: Point, over: f64) -> Result<(), Trap> {
         let from = self.hover(node)?;
         let by = self.movement(by)?;
-        self.mouse(PointerAction::Down, from)?;
+        let start = self.mouse(PointerAction::Down, from)?;
         let takes_time = over > 0.0;
         let steps = match takes_time {
             true => (over / DRAG_EVERY).ceil().min(f64::from(u16::MAX)) as u16,
             false => DRAG_STEPS,
         };
-        let mut at = from;
+        let (mut at, mut now) = (from, start);
         for step in 1..=steps {
             if takes_time {
-                self.window.pass(over / f64::from(steps))?;
+                // From the start on, so that what is rounded in each step doesn't add up.
+                let next = start + over * (f64::from(step) / f64::from(steps));
+                self.window.pass(next - now)?;
+                now = next;
             }
             let part = f32::from(step) / f32::from(steps);
             at = Point::new(from.x + by.x * part, from.y + by.y * part);
             self.mouse(PointerAction::Move, at)?;
         }
-        self.mouse(PointerAction::Up, at)
+        self.mouse(PointerAction::Up, at)?;
+        Ok(())
     }
 
     /// Turns the wheel over a view.
@@ -324,7 +348,9 @@ impl<'w> Hands<'w> {
     /// Replaces what is in a text field.
     pub fn fill(&mut self, field: NodeId, text: &str) -> Result<(), Trap> {
         self.focus(field)?;
-        self.shortcut("a")?;
+        // Without the shortcut for it, because the program may use that itself.
+        self.window
+            .act(&mut |scene, _, _| scene.select(field, 0, usize::MAX))?;
         if text.is_empty() {
             return self.press(NamedKey::Backspace, "", Modifiers::default());
         }

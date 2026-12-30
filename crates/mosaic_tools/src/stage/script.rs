@@ -99,7 +99,7 @@ pub struct Play {
     /// The files that it names with `asset`. [`mosaic_check::Project::place_of_asset`] says where each of them is.
     pub assets: Vec<Asset>,
     /// Where the assets are, by name.
-    pub(super) places: Rc<HashMap<String, PathBuf>>,
+    pub(super) places: Arc<HashMap<String, PathBuf>>,
     /// Services that have no implementation of their own, each with those that there are.
     open_services: Vec<(String, Vec<String>)>,
 }
@@ -190,7 +190,7 @@ impl Play {
             around: around.clone(),
             sources: Rc::new(workspace.sources().clone()),
             left_out,
-            places: Rc::new(
+            places: Arc::new(
                 script
                     .checked
                     .assets

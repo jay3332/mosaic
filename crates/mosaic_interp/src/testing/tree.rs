@@ -376,24 +376,34 @@ impl Found {
 
 /// The view with an `id`.
 pub(crate) fn by_id(scene: &Scene, id: &str) -> Result<NodeId, Trap> {
-    let mut found = Vec::new();
+    let (mut found, mut ids) = (Vec::new(), Vec::new());
     let mut work = vec![scene.root()];
     while let Some(node) = work.pop() {
-        if string(scene, node, PropId::Id) == id {
+        let own = string(scene, node, PropId::Id);
+        if own == id {
             found.push(node);
+        } else if !own.is_empty() {
+            ids.push(own);
         }
         work.extend(scene.children(node));
     }
-    match found[..] {
-        [node] => Ok(node),
-        _ => Err(not_one(
-            &format!("view with the id {id:?}"),
-            found.len(),
-            &items(scene),
-            None,
-            "",
-        )),
+    if let [node] = found[..] {
+        return Ok(node);
     }
+    // Views that nobody hears of can have one too, and aren't among the items.
+    ids.sort();
+    ids.dedup();
+    let hint = if !found.is_empty() {
+        String::new()
+    } else if ids.is_empty() {
+        ", and no view has one".to_owned()
+    } else {
+        let more = if ids.len() > MOST_IDS { ", …" } else { "" };
+        ids.truncate(MOST_IDS);
+        format!(". These are there: {}{more}", ids.join(", "))
+    };
+    let what = format!("view with the id {id:?}");
+    Err(not_one(&what, found.len(), &items(scene), None, &hint))
 }
 
 /// The one view that was found, as [`Found::only`] has it.
@@ -410,6 +420,9 @@ pub(crate) fn only(scene: &Scene, found: Vec<NodeId>, what: &str) -> Result<Node
 
 /// Most views that a message lists.
 const MOST_LISTED: usize = 100;
+
+/// Most ids that a message names.
+const MOST_IDS: usize = 20;
 
 /// What a message calls an item.
 fn name(item: &Item) -> String {
@@ -435,8 +448,8 @@ fn not_one(what: &str, count: usize, items: &[Item], view: Option<&str>, hint: &
     }
     message.push_str(hint);
     message.push_str(match (items.is_empty(), view) {
-        (true, None) => ". Nothing is on the screen",
-        (true, Some(_)) => ". Nothing is in it",
+        (true, None) => ". Nothing on the screen has a role or a text",
+        (true, Some(_)) => ". Nothing in it has a role or a text",
         (false, None) => ". On the screen are:",
         (false, Some(_)) => ". In it are:",
     });

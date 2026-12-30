@@ -12,10 +12,11 @@ use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Memory, Platform};
 use mosaic_interp::tools::{
     Changes, Dimension, Exploration, Explored, Limits, Outcome, Report, Setup, TestOptions,
-    explore, run_tests, variants,
+    explore, give_up, run_tests, variants,
 };
 use mosaic_ir::Program;
 use mosaic_scene::Size;
+use mosaic_text::FontDb;
 
 fn world() -> Box<dyn Platform> {
     Box::new(Memory::default())
@@ -168,6 +169,45 @@ fn many_tests_run_at_the_same_time() {
     let names: Vec<_> = report.results.iter().map(|r| r.name.clone()).collect();
     let wanted: Vec<_> = (0..40).map(|i| format!("number {i}")).collect();
     assert_eq!(names, wanted);
+}
+
+/// Whether a mistake in the interpreter is caught, or a hook gives the test up because nothing can be caught: only that test has failed.
+#[test]
+fn a_mistake_in_the_interpreter_ends_one_test() {
+    fn caught() -> FontDb {
+        panic!("no fonts")
+    }
+    fn given_up() -> FontDb {
+        give_up("no fonts");
+        unreachable!("this thread runs a test")
+    }
+    let source = r#"
+component App { Text("a") }
+test "first" { expect 1 + 1 == 2 }
+test "breaks" { let view = render App(); expect view.text() == "a" }
+test "breaks too" { let view = render App(); expect view.text() == "a" }
+test "last" { expect 1 + 2 == 3 }
+"#;
+    let ways: [(usize, fn() -> FontDb); 3] = [(1, caught), (1, given_up), (3, given_up)];
+    for (threads, fonts) in ways {
+        let options = TestOptions {
+            threads,
+            fonts,
+            ..TestOptions::default()
+        };
+        let report = run(source, &options);
+        assert_eq!(report.failed(), 2, "{}", report.to_text());
+        for (at, name) in [(1, "breaks"), (2, "breaks too")] {
+            let result = &report.results[at];
+            assert_eq!(result.name, name);
+            let Outcome::Failed(failure) = &result.outcome else {
+                panic!("{name} passed")
+            };
+            assert_eq!(failure.trap.code(), Code::Unsupported);
+            let message = "this is a mistake in the interpreter, not in the program: no fonts";
+            assert_eq!(failure.trap.message(), message);
+        }
+    }
 }
 
 const DIALOG: &str = r#"

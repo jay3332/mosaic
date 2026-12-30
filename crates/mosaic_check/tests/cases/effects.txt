@@ -131,8 +131,7 @@ func given(xs: List<int>, act: (int) -> void) -> bool = forall x in xs { if x > 
 >> state.in_view 16:41 `up`: `up` changes `n`, and is called while views are made
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 >> effect.not_pure 18:85 `act`: this calls a function value that can have effects, which pure code can't do
->>   note: functions are pure unless they say otherwise, and `given` doesn't
->>   fix (likely): let `given` have effects: 18:54 `` -> ` needs { }`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 
 ## printing is allowed in pure functions
 func a(x: int) -> int { print("${x}"); return x }
@@ -271,6 +270,38 @@ async func all(texts: List<string>) needs { store } {
 >> warning statement.lost_error 25:32 `await store.save("")`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter
 >>   fix (likely): say what happens then: 25:32 `` -> `if let .error(e) = `, 25:52 `` -> ` { … }`
+
+## errors that a short lambda drops
+func twice(f: () -> void) needs { } { f(); f() }
+async func later(f: async () -> void) needs { } { await f() }
+component App {
+  state n = 0
+  func save() -> Result<int, string> { n += 1; return .error("full") }
+  async func send() -> Result<int, string> { n += 1; return .error("full") }
+  mount {
+    twice(() => save())
+    twice(() => { save() })
+    twice(() => n + 1)
+    twice(() => { let _ = save() })
+    await later(() => send())
+    await later(async () => await send())
+    await later(async () => { let _ = await send() })
+  }
+  Text("$n")
+}
+>> warning statement.lost_error 8:17 `save()`: this gives a `Result<int, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 8:17 `` -> `if let .error(e) = `, 8:23 `` -> ` { … }`
+>> warning statement.lost_error 9:19 `save()`: this gives a `Result<int, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 9:19 `` -> `if let .error(e) = `, 9:25 `` -> ` { … }`
+>> warning statement.unused 10:17 `n + 1`: nothing uses this value, and making it does nothing else
+>> warning statement.lost_error 12:23 `send()`: this gives a `Result<int, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = await …` says that it doesn't matter
+>>   fix (likely): say what happens then: 12:17 `` -> `async `, 12:23 `` -> `if let .error(e) = await `, 12:29 `` -> ` { … }`
+>> warning statement.lost_error 13:29 `await send()`: this gives a `Result<int, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 13:29 `` -> `if let .error(e) = `, 13:41 `` -> ` { … }`
 
 ## errors of a service that nobody waits for
 service store {

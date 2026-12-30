@@ -7,7 +7,7 @@ use mosaic_image::{Options, Pixels, decode};
 use mosaic_paint::{Image, Numbers, Pixmap, png};
 use mosaic_scene::Picture;
 
-use crate::value::List;
+use crate::value::{self, List};
 
 /// Compares a picture with `name.png` in a folder: true if all pixels are the same. If there is no such file, it is made from the picture,
 /// which is right then. If the file is different, the picture is written to `name.new.png`.
@@ -71,6 +71,16 @@ pub fn picture_from(width: i32, colors: &[u8]) -> Option<Picture> {
     let height = u32::try_from(colors.len() / 4 / width as usize).ok()?;
     let pixmap = Pixmap::from_straight(width, height, colors).filter(|_| height > 0)?;
     Some(Picture::new(Image::new(pixmap)))
+}
+
+/// A picture that the program has in memory.
+pub(super) fn picture_in_memory(source: &value::Image) -> Option<Picture> {
+    match source {
+        value::Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
+        value::Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
+        value::Image::Values(width, values) => picture_of_values(*width, values),
+        value::Image::Url(_) | value::Image::Asset(_) => None,
+    }
 }
 
 /// The picture of `image.values`: rows of `width` numbers. Nothing if these aren't whole rows.

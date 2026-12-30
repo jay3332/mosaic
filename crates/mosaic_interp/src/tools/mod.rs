@@ -23,7 +23,7 @@ pub use measure::Measures;
 pub use recording::{Recording, Step};
 pub use sample::sample;
 pub use session::{Given, Session, Setup, Wrong};
-pub use test_run::{Failure, Outcome, Report, TestOptions, TestResult, run_tests};
+pub use test_run::{Failure, Outcome, Report, TestOptions, TestResult, give_up, run_tests};
 pub use tree::{Line, difference, show_items};
 pub use variants::{Changes, Dimension, Exploration, Shown, Variant, Variants, variants};
 

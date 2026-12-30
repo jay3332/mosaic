@@ -2,16 +2,19 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
-use mosaic_scene::Str;
+use mosaic_scene::{ImageRef, Picture, Str};
 
+use super::pictures::{decode_picture, picture_in_memory};
 use super::{
     Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, Sharing,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
+use crate::value::Image;
 use crate::{Code, Trap, Value};
 
 /// Has storage, files and a clipboard, all empty at first, and nothing else: messages of the system and sharing give `false`, and nobody
@@ -44,6 +47,8 @@ pub struct Memory {
     pub language: String,
     /// The folders of modules, for the pictures of tests. Those of other modules are only kept here.
     pub folders: HashMap<FileId, PathBuf>,
+    /// Where the pictures are that come with the program, by the names that it has for them. Others are never there.
+    pub assets: Arc<HashMap<String, PathBuf>>,
     /// Files with pictures that weren't there before a test, in order.
     pub new_pictures: Vec<PathBuf>,
     /// Files with pictures that are different from the approved ones, in order.
@@ -90,6 +95,7 @@ impl Default for Memory {
             name: "web".to_owned(),
             language: "en-US".to_owned(),
             folders: HashMap::new(),
+            assets: Arc::default(),
             new_pictures: Vec::new(),
             changed_pictures: Vec::new(),
             pictures: Vec::new(),
@@ -323,6 +329,16 @@ impl Platform for Memory {
 
     fn print(&mut self, line: &str) {
         self.printed.push(line.to_owned());
+    }
+
+    fn picture(&mut self, _: ImageRef, source: &Image) -> Option<Picture> {
+        match source {
+            Image::Asset(name) => {
+                let file = std::fs::read(self.assets.get(name.as_str())?).ok()?;
+                decode_picture(&file)
+            }
+            _ => picture_in_memory(source),
+        }
     }
 
     fn matches_picture(

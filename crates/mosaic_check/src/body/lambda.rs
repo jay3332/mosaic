@@ -457,7 +457,7 @@ impl<'a> Body<'_, 'a> {
         }
         match known {
             Some(TypeTable::VOID) => {
-                let value = self.run(body);
+                let value = self.expression_statement(body);
                 self.dropped(value)
             }
             Some(ty) => self.check(body, ty),
@@ -490,7 +490,22 @@ impl<'a> Body<'_, 'a> {
         self.effect(EffectKind::Wait, body.span);
         let value = Expr::new(ExprKind::Await(Box::new(value)), result, body.span);
         match known {
-            Some(TypeTable::VOID) => self.dropped(value),
+            Some(TypeTable::VOID) => {
+                if let Some(mut lost) = self.lost_error(body.span, result, true) {
+                    // The `await` of the fix needs it.
+                    if let Some(lambda) = self.frame().lambda
+                        && let Some(fix) = lost.fixes.last_mut()
+                    {
+                        let word = Edit {
+                            span: lambda.at_start(),
+                            text: "async ".into(),
+                        };
+                        fix.edits.insert(0, word);
+                    }
+                    self.report(lost);
+                }
+                self.dropped(value)
+            }
             Some(ty) => self.convert(value, ty, body.span),
             None => value,
         }
@@ -642,6 +657,24 @@ impl<'a> Body<'_, 'a> {
             ret,
         });
         Expr::new(ExprKind::Closure(id, values), ty, span)
+    }
+
+    /// Makes the code of a computed value that `?` returns from a function of its own, which is called at once.
+    pub(super) fn called_at_once(&mut self, code: Expr, ret: TyId, span: Span) -> Expr {
+        let frame = self.leave();
+        self.enter(Ret::Nothing, false);
+        // What it does, it does here.
+        self.frame().effects.clone_from(&frame.effects);
+        let shape = Shape {
+            params: Vec::new(),
+            ret: Some(ret),
+            is_async: false,
+            is_short: false,
+            is_wrong: false,
+            sync_wanted: false,
+        };
+        let func = self.closure(frame, code, ret, &shape, span);
+        Expr::new(ExprKind::CallValue(Box::new(func), Vec::new()), ret, span)
     }
 
     /// For a lambda that only gives views: their block, which gets the parameters of the lambda.

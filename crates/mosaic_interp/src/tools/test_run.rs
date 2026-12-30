@@ -1,5 +1,6 @@
 //! Running the tests of a program: chapter 19 of the specification.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -31,6 +32,8 @@ pub struct TestOptions {
     pub step_limit: Option<u64>,
     /// The folders of modules, for `matches_picture`.
     pub folders: HashMap<FileId, PathBuf>,
+    /// Where the pictures of the program are, by the names that it has for them.
+    pub assets: Arc<HashMap<String, PathBuf>>,
     /// Makes the fonts of windows.
     pub fonts: fn() -> FontDb,
 }
@@ -44,6 +47,7 @@ impl Default for TestOptions {
             time_limit: Duration::from_secs(10),
             step_limit: None,
             folders: HashMap::new(),
+            assets: Arc::default(),
             fonts: FontDb::bundled,
         }
     }
@@ -180,6 +184,80 @@ type Slot = Mutex<Option<(Instant, Arc<AtomicBool>)>>;
 /// How much stack each thread has. Most of it is for the layout of views inside of each other.
 const STACK: usize = 16 << 20;
 
+/// What the threads that run tests share.
+struct Shared {
+    program: Program,
+    sources: SourceMap,
+    options: TestOptions,
+    /// The tests to run.
+    wanted: Vec<usize>,
+    /// How many of them have been begun.
+    begun: AtomicUsize,
+    /// One for each thread.
+    slots: Vec<Slot>,
+}
+
+/// The test that a thread runs, for [`give_up`].
+struct Running {
+    shared: Arc<Shared>,
+    thread: usize,
+    test: usize,
+    since: Instant,
+    sender: mpsc::Sender<TestResult>,
+}
+
+thread_local! {
+    static RUNNING: RefCell<Option<Running>> = const { RefCell::new(None) };
+}
+
+/// Lets a thread run tests until none is left.
+fn start(shared: Arc<Shared>, thread: usize, sender: mpsc::Sender<TestResult>) {
+    let work = move || {
+        // Nothing in a program can be used by two threads at once.
+        let program = Rc::new(shared.program.clone());
+        while let Some(&test) = shared
+            .wanted
+            .get(shared.begun.fetch_add(1, Ordering::Relaxed))
+        {
+            RUNNING.set(Some(Running {
+                shared: shared.clone(),
+                thread,
+                test,
+                since: Instant::now(),
+                sender: sender.clone(),
+            }));
+            let result = run_one(&program, &shared, test, &shared.slots[thread]);
+            RUNNING.set(None);
+            if sender.send(result).is_err() {
+                return;
+            }
+        }
+    };
+    std::thread::Builder::new()
+        .name("tests".to_owned())
+        .stack_size(STACK)
+        .spawn(work)
+        .expect("the system has threads");
+}
+
+/// For the hook for panics of a program that is built without unwinding, where a mistake in the interpreter would end all tests: only the test of
+/// this thread has failed then. Another thread goes on with the rest, and this one stays here for ever. Does nothing if this thread runs no test.
+pub fn give_up(why: &str) {
+    let Some(running) = RUNNING.take() else {
+        return;
+    };
+    let shared = running.shared;
+    let mut result = begin(&shared.program, running.test);
+    result.time = running.since.elapsed();
+    result.fail(mistake(why), &shared.sources, Vec::new(), Vec::new());
+    // Nobody hears of it if the command has ended meanwhile.
+    let _ = running.sender.send(result);
+    start(shared, running.thread, running.sender);
+    loop {
+        std::thread::park();
+    }
+}
+
 /// Runs tests, each in a new runtime, and several at the same time. `on_done` hears of each as soon as it has ended, in any order.
 pub fn run_tests(
     program: &Program,
@@ -206,50 +284,40 @@ pub fn run_tests(
     let slots: Vec<Slot> = (0..threads.min(wanted.len()))
         .map(|_| Mutex::new(None))
         .collect();
-    let next = AtomicUsize::new(0);
     let mut results = Vec::with_capacity(wanted.len());
-    std::thread::scope(|scope| {
-        let (sender, receiver) = mpsc::channel();
-        for slot in &slots {
-            let (sender, wanted, next) = (sender.clone(), &wanted, &next);
-            let work = move || {
-                // Nothing in a program can be used by two threads at once.
-                let program = Rc::new(program.clone());
-                while let Some(test) = wanted.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let result = run_one(&program, sources, options, *test, slot);
-                    if sender.send(result).is_err() {
-                        return;
-                    }
-                }
-            };
-            std::thread::Builder::new()
-                .name("tests".to_owned())
-                .stack_size(STACK)
-                .spawn_scoped(scope, work)
-                .expect("the system has threads");
-        }
-        drop(sender);
-        // This thread looks at the clock.
-        let tick = options.time_limit.min(Duration::from_millis(100)) / 2;
-        loop {
-            match receiver.recv_timeout(tick.max(Duration::from_millis(1))) {
-                Ok(result) => {
-                    on_done(&result);
-                    results.push(result);
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    for slot in &slots {
-                        if let Some((since, cancel)) = &*slot.lock().expect("nobody panics with it")
-                            && since.elapsed() > options.time_limit
-                        {
-                            cancel.store(true, Ordering::Relaxed);
-                        }
-                    }
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            }
-        }
+    let shared = Arc::new(Shared {
+        program: program.clone(),
+        sources: sources.clone(),
+        options: options.clone(),
+        wanted,
+        begun: AtomicUsize::new(0),
+        slots,
     });
+    let (sender, receiver) = mpsc::channel();
+    for thread in 0..shared.slots.len() {
+        start(shared.clone(), thread, sender.clone());
+    }
+    drop(sender);
+    // This thread looks at the clock.
+    let tick = options.time_limit.min(Duration::from_millis(100)) / 2;
+    while results.len() < shared.wanted.len() {
+        match receiver.recv_timeout(tick.max(Duration::from_millis(1))) {
+            Ok(result) => {
+                on_done(&result);
+                results.push(result);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                for slot in &shared.slots {
+                    if let Some((since, cancel)) = &*slot.lock().expect("nobody panics with it")
+                        && since.elapsed() > options.time_limit
+                    {
+                        cancel.store(true, Ordering::Relaxed);
+                    }
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
     results.sort_by_key(|result: &TestResult| {
         let span = result.span;
         (span.file.0, span.start, result.test)
@@ -261,18 +329,10 @@ pub fn run_tests(
     }
 }
 
-fn run_one(
-    program: &Rc<Program>,
-    sources: &SourceMap,
-    options: &TestOptions,
-    index: usize,
-    slot: &Slot,
-) -> TestResult {
-    let (start, cancel) = (Instant::now(), Arc::new(AtomicBool::new(false)));
-    let place = |running| *slot.lock().expect("nobody panics with it") = running;
-    place(Some((start, cancel.clone())));
+/// A test that nothing is known about yet.
+fn begin(program: &Program, index: usize) -> TestResult {
     let test = &program.tests[index];
-    let mut done = TestResult {
+    TestResult {
         test: index,
         name: test.name.clone(),
         span: test.span,
@@ -281,10 +341,25 @@ fn run_one(
         printed: Vec::new(),
         warnings: Vec::new(),
         new_pictures: Vec::new(),
-    };
+    }
+}
+
+/// What a test says if the interpreter has panicked.
+fn mistake(why: &str) -> Trap {
+    let message = format!("this is a mistake in the interpreter, not in the program: {why}");
+    Trap::new(Code::Unsupported, message)
+}
+
+fn run_one(program: &Rc<Program>, shared: &Shared, index: usize, slot: &Slot) -> TestResult {
+    let options = &shared.options;
+    let (start, cancel) = (Instant::now(), Arc::new(AtomicBool::new(false)));
+    let place = |running| *slot.lock().expect("nobody panics with it") = running;
+    place(Some((start, cancel.clone())));
+    let mut done = begin(program, index);
     let run = || {
         let mut platform = Memory::default();
         platform.folders.clone_from(&options.folders);
+        platform.assets = options.assets.clone();
         let settings = Options {
             fonts: Rc::new(options.fonts),
             step_limit: options.step_limit,
@@ -316,12 +391,7 @@ fn run_one(
             .map(String::as_str)
             .or_else(|| panic.downcast_ref::<&str>().copied())
             .unwrap_or("no reason given");
-        let message = format!("this is a mistake in the interpreter, not in the program: {why}");
-        Err((
-            Trap::new(Code::Unsupported, message),
-            Vec::new(),
-            Vec::new(),
-        ))
+        Err((mistake(why), Vec::new(), Vec::new()))
     });
     place(None);
     done.time = start.elapsed();
@@ -333,9 +403,22 @@ fn run_one(
             );
             trap = trap.with_message(message);
         }
-        let span = trap.span().unwrap_or(test.span);
+        done.fail(trap, &shared.sources, screens, pictures);
+    }
+    done
+}
+
+impl TestResult {
+    fn fail(
+        &mut self,
+        trap: Trap,
+        sources: &SourceMap,
+        screens: Vec<String>,
+        pictures: Vec<PathBuf>,
+    ) {
+        let span = trap.span().unwrap_or(self.span);
         let has_source = span != Span::default() && trap.span().is_some();
-        done.outcome = Outcome::Failed(Box::new(Failure {
+        self.outcome = Outcome::Failed(Box::new(Failure {
             source: match has_source {
                 true => sources.slice(span).to_owned(),
                 false => String::new(),
@@ -349,5 +432,4 @@ fn run_one(
             pictures,
         }));
     }
-    done
 }

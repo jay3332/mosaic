@@ -16,7 +16,7 @@ use super::value::{Keyed, Value, from_const, is_set};
 use super::{intrinsic, json};
 use crate::{
     Expr, ExprKind, Func, FuncBody, FuncId, JsonOp, LocalId, Program, Quantifier, TokenId, TraitId,
-    Ty, TyId, intrinsics::normalized, types_util::is_generic,
+    Ty, TyId, const_intrinsics::JsonNames, intrinsics::normalized, types_util::is_generic,
 };
 use ops::{convert, unary};
 
@@ -256,10 +256,12 @@ impl<'a> Eval<'a> {
                 let ret = self.program.types.get(func.ret);
                 let result = match (normalized(name.as_str()).as_str(), args.as_slice()) {
                     // What it writes depends on the type.
-                    ("json.encode", [value, Value::Bool(pretty)]) => {
-                        self.json(func.locals.raw[0].ty, value, *pretty)
+                    ("json.encode", [value, Value::Bool(pretty), names @ ..]) => {
+                        self.json(func.locals.raw[0].ty, value, *pretty, names_of(names)?)
                     }
-                    ("json.decode", [Value::Str(text)]) => self.read_json(func.ret, text),
+                    ("json.decode", [Value::Str(text), names @ ..]) => {
+                        self.read_json(func.ret, text, names_of(names)?)
+                    }
                     (name, _) => intrinsic::call(self, name, args, ret),
                 };
                 self.explain(name.as_str(), result)
@@ -312,7 +314,7 @@ impl<'a> Eval<'a> {
     }
 
     /// The `Result<T, JsonError>` of reading a text, which has the type `result`.
-    fn read_json(&mut self, result: TyId, text: &str) -> Result {
+    fn read_json(&mut self, result: TyId, text: &str, names: JsonNames) -> Result {
         let Ty::Enum(id, args) = self.program.types.get(result) else {
             return Err(Stop::Unknown);
         };
@@ -324,7 +326,7 @@ impl<'a> Eval<'a> {
             return Err(Stop::Unknown);
         };
         let (deepest, has_room) = self.depth_of_json();
-        match json::decode(self, ty, text, deepest)? {
+        match json::decode(self, ty, text, names, deepest)? {
             Some(value) => Ok(Value::Variant(0, vec![value].into())),
             None => {
                 self.is_too_deep |= !has_room;
@@ -334,14 +336,14 @@ impl<'a> Eval<'a> {
     }
 
     /// A value of the type `ty` as JSON.
-    fn json(&mut self, ty: TyId, value: &Value, pretty: bool) -> Result {
+    fn json(&mut self, ty: TyId, value: &Value, pretty: bool, names: JsonNames) -> Result {
         let Some(ty) = self.known(ty) else {
             self.generic = true;
             return Err(Stop::Unknown);
         };
         let (deepest, has_room) = self.depth_of_json();
         let longest = intrinsic::LONGEST;
-        match json::encode(self.program, ty, value, pretty, deepest, longest) {
+        match json::encode(self.program, ty, value, pretty, names, deepest, longest) {
             Ok(text) => {
                 self.go_through(text.len() / 16)?;
                 Ok(Value::text(text))
@@ -607,13 +609,23 @@ impl<'a> Eval<'a> {
             }
             ExprKind::Json(JsonOp::Encode, a) => {
                 let value = self.expr(a, locals)?;
-                self.json(a.ty, &value, false)?
+                self.json(a.ty, &value, false, JsonNames::Same)?
             }
             ExprKind::Json(JsonOp::Decode, a) => match self.expr(a, locals)? {
-                Value::Str(text) => self.read_json(e.ty, &text)?,
+                Value::Str(text) => self.read_json(e.ty, &text, JsonNames::Same)?,
                 _ => return Err(Stop::Unknown),
             },
             _ => return Err(Stop::Unknown),
         })
     }
+}
+
+/// How names are written in JSON, which the last argument of `json.encode` and `json.decode` says.
+fn names_of(args: &[Value]) -> Result<JsonNames> {
+    let names = match args {
+        [] => Some(JsonNames::Same),
+        [Value::Variant(case, _)] => JsonNames::ALL.get(*case as usize).copied(),
+        _ => None,
+    };
+    names.ok_or(Stop::Unknown)
 }
