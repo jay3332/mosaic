@@ -770,32 +770,60 @@ fn says_what_cant_show_things_in_space() {
     let scene = "Scene3D(\"A ball\") { Mesh(.sphere(1)) }";
     let app = APP.replace("\"Hello\"\n", &format!("{scene}\n"));
     let folder = Folder::package(&format!("import scene3d.{{Mesh, Scene3D}}\n\n{app}"));
-    for (target, what) in [
-        ("web", "programs for the web"),
-        ("terminal", "programs in a terminal"),
-    ] {
-        let ran = folder.run(&["build", "-t", target]);
-        assert_eq!(ran.code, Some(1), "{}", ran.err);
-        let message = format!("error[program.unsupported]: {what} can't show things in space yet");
-        assert!(ran.out.contains(&message), "{}", ran.out);
-        assert!(ran.out.contains("src/main.mos:10:5"), "{}", ran.out);
-        assert!(!folder.path().join("dist").join(target).exists());
-    }
+    let ran = folder.run(&["build", "-t", "terminal"]);
+    assert_eq!(ran.code, Some(1), "{}", ran.err);
+    let message = "error[program.unsupported]: programs in a terminal can't show things in space yet";
+    assert!(ran.out.contains(message), "{}", ran.out);
+    assert!(ran.out.contains("src/main.mos:10:5"), "{}", ran.out);
+    assert!(!folder.path().join("dist/terminal").exists());
     // Where nobody shows the scene, nothing is wrong.
     folder.write(
         "src/main.mos",
         format!("import scene3d.{{Mesh, Scene3D}}\n\n{APP}component Ball {{\n  {scene}\n}}\n"),
     );
-    let ran = folder.run(&["build", "-t", "web"]);
+    let ran = folder.run(&["build", "-t", "terminal"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
 }
 
-/// So does a program that only looks into the file of a model.
+/// What paints scenes is beside the script of a page that has some, and of no other.
+#[test]
+fn a_page_with_a_scene() {
+    let installed = std::process::Command::new("rustc")
+        .args(["--print", "target-libdir", "--target", "wasm32-unknown-unknown"])
+        .output();
+    let folder_of_target = installed.map(|done| String::from_utf8_lossy(&done.stdout).trim().to_owned());
+    if !folder_of_target.is_ok_and(|folder| std::path::Path::new(&folder).is_dir()) {
+        eprintln!("skipped: Rust can't build for wasm32-unknown-unknown here");
+        return;
+    }
+    let scene = "import scene3d.{Mesh, Scene3D}\n\n";
+    let app = APP.replace("\"Hello\"\n", "Scene3D(\"A ball\") { Mesh(.sphere(1)) }\n");
+    let folder = Folder::package(&format!("{scene}{app}"));
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let place = folder.path().join("dist/web");
+    let size = |name: &str| std::fs::metadata(place.join(name)).map_or(0, |file| file.len());
+    assert!(size("scene.wasm") > 100_000 && size("soft.wasm") > 100_000);
+    assert!(folder.read("dist/web/scene.js").contains("webgl2"));
+    // The files are asked for with what they are made of.
+    let script = folder.read("dist/web/app.js");
+    assert!(script.contains("scene.js?") && !script.contains("stage-xxxxxx"));
+
+    folder.write("src/main.mos", APP);
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    for name in ["scene.js", "scene.wasm", "soft.wasm"] {
+        assert!(!place.join(name).exists(), "{name}");
+    }
+    assert!(!folder.read("dist/web/app.js").contains("wasm"));
+}
+
+/// Neither is a program that only looks into the file of a model.
 #[test]
 fn says_what_cant_read_models() {
     let read = "import scene3d.{ModelData}\n\ncomponent App {\n  async func open() {\n    let _ = await ModelData.read([1, 2])\n  }\n  Button(on click => open()) { \"Open\" }\n}\n";
     let folder = Folder::new(&[("open.mos", read)]);
-    let ran = folder.run(&["build", "open.mos", "-t", "web"]);
+    let ran = folder.run(&["build", "open.mos", "-t", "terminal"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
     assert!(
         ran.out.contains("can't show things in space yet"),

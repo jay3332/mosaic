@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use mosaic_base::{SourceMap, Span, Symbol};
-use mosaic_ir::{FuncId, Optimize, Program};
+use mosaic_ir::{FuncId, Optimize, Program, Scenes};
 
 use crate::code::apart;
 use crate::code::given::follow_defaults;
@@ -16,6 +16,7 @@ use crate::js::Script;
 use crate::js::write::{self, Style};
 use crate::site::links::Broken;
 use crate::site::pages::with_screens;
+use crate::stage;
 
 /// What is generated.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -140,6 +141,8 @@ pub struct Output {
     pub needs: Vec<Need>,
     /// Addresses on the pages that lead to nothing. They are looked at only where the first screens are in the pages.
     pub broken: Vec<Broken>,
+    /// What it shows in space, if it does. Then the files `scene.wasm` and `soft.wasm` have to be beside the script, which needs [`crate::with_version`].
+    pub scenes: Option<Scenes>,
 }
 
 impl Output {
@@ -169,6 +172,14 @@ impl Output {
     pub(crate) fn is_empty_at_first(&self) -> bool {
         let is_page = |file: &&File| file.path.ends_with("index.html");
         !self.empty.is_empty() && self.empty.len() >= self.files.iter().filter(is_page).count()
+    }
+
+    /// Notes that the program shows scenes, if it does.
+    fn show_scenes(&mut self, program: &Program, options: &Options) {
+        self.scenes = Scenes::of(program);
+        if self.scenes.is_some() {
+            self.add(stage::CONNECTS, stage::connects(options.is_release()));
+        }
     }
 
     /// The text of a file.
@@ -203,7 +214,9 @@ pub fn generate(
         }]);
     }
     if options.prerender && options.entry == Entry::App {
-        return with_screens(program, sources, options);
+        let mut output = with_screens(program, sources, options)?;
+        output.show_scenes(program, options);
+        return Ok(output);
     }
     let Made {
         mut script,
@@ -224,6 +237,7 @@ pub fn generate(
             page.before_script(&page.title, page.description.as_deref(), "") + start + &page.body,
         );
     }
+    output.show_scenes(program, options);
     Ok(output)
 }
 

@@ -204,7 +204,7 @@ impl Play {
         let program = mono_with(program, &keep).map_err(NoPage::Wrong)?;
         if let Some(at) = mosaic_ir::first_scene(&program) {
             let missing = vec![("a scene with things in space".to_owned(), at)];
-            let reason = "programs for the web can't show things in space yet";
+            let reason = "the playground can't show things in space yet";
             return Err(NoPage::NotYet(reason, missing));
         }
         // Also for code that people read: without these passes, the generator takes more than a minute for some programs and makes a hundred times as many rules.

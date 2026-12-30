@@ -88,6 +88,18 @@ impl<'p> Gen<'p> {
                     None => {}
                 }
             }
+            NodeKind::SceneView => {
+                // Before the first picture. The module that paints finds out about what is in it.
+                if let Some(f) = self.handler_for(&node.handlers, EventId::Measure) {
+                    let to = Self::member(self.node_var(&host.outer), "_measure");
+                    self.once(vec![Stmt::expr(js::Expr::assign(to, f))]);
+                }
+                if let Some(f) = self.handler_for(&node.handlers, EventId::WheelZoom) {
+                    let n = self.node_var(&host.outer);
+                    let on = self.call("onNearer", vec![n, f], node.span);
+                    self.once(vec![Stmt::expr(on)]);
+                }
+            }
             NodeKind::Scroll => {
                 self.hears(Listener::Scrolls);
                 if can_be_sideways(style) && self.options.entry != crate::Entry::Tests {

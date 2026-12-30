@@ -603,6 +603,14 @@ n0._motion = settle;                               // animate
 - `draw`: `const again = drawing(n0, (c, size) => { fillRect(c, …) })`, and `again()` the same way. Functions of the canvas have their names in `canvas.js`, with `c` first.
 - `draw` with `pixel`: `const again = shading(n0, pixel, () => [[picture, …], [number, …]], shader)`, and `effect` in the place of `shading` if `pixel` has `behind`. `shader` is the fragment shader of `mosaic_shader` without what all of them begin with, and the numbers and pictures are those that it wants, in its order; `...halves(n)` gives two for an integer, a color or a case. `pixel` itself is for browsers without WebGL 2. A development build has a fifth argument, `[[place, message], …]` by the numbers with which the shader says that it has stopped.
 
+**Scenes** (`scene.js`). A `Scene3D` and all things in it are elements, so blocks, handlers, the focus and names are those of all other views. What they look like is up to a WebAssembly module, `mosaic_stage`, which is loaded when the first scene comes into sight.
+
+- `thing(n0, kind)` when it is made, for the scene, and for each thing and pin in it. A scene has a `<canvas>` as its first child.
+- `say(n0, prop, numbers)` sets a property: a list of numbers, as in `mosaic_abi`, `null` for `none`, or `undefined` where nothing is said. What a `when`, a theme or a default says besides has a level as its fourth argument, and the highest one with a value counts. `asksAgain(n0, f)` for what depends on `hovered`, `pressed` and the like of the thing itself: a thing has no box, so no selector in the sheet helps.
+- An event of a scene becomes one of the thing under the pointer before anybody hears of it. A handler gets `hitOf(e, n0)` or `dragIn(drag, n0)`, the `Hit` or `Drag3D` of the standard library.
+- `n0._measure = f` hears of the room and of what is in the scene, `onNearer(n0, f)` of the wheel.
+- The files `scene.js`, `scene.wasm` and `soft.wasm` are beside the script. The first one connects WebGL with the second. The third paints with the processor, for browsers without WebGL 2 and for tests.
+
 ## 14. Links and the router
 
 - `<a href>` works by itself, and would run `javascript:…` too. So an address that is known when the program is built is only written if `mosaic_abi::Address::read` accepts it, and any other is set with `setLink(n0, href)`, never by itself: programs show addresses that strangers have written. For a link that may lead into the app: `n0._go = place => router.$push(place)`, set if the program uses the service `router`. The runtime calls it if `isInternal(href)`. A click with a modifier key stays with the browser. A link with controls in it is `<div role=link tabindex=0 href>` and not `<a>`, because HTML allows no control in a link; `onClick` follows it as the browser follows an `<a>`, which is the part `OPENS`.

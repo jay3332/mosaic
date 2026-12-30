@@ -1,0 +1,40 @@
+//! Flat views at places in space: behind something, before it, and in things that move and fade.
+
+import scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+
+const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
+
+component Key {
+  property name: string
+  event click()
+  Box(size: 20px, background: #808080, role: .button, label: name, on click => click())
+}
+
+func plain(color: Color) -> Material = Material(color, lit: false)
+
+component App {
+  state x = 0.0
+  state is_faint = false
+  state is_turned = false
+  state has_more = false
+
+  Column(align: .start) {
+    Scene3D(.decorative, camera: front.with(turn: if is_turned { 40deg } else { 0deg }), size: 300px, pad: 20px, background: #ffffff) {
+      Group(at: float3(x, 0, 0), opacity: if is_faint { 50% } else { 100% }) {
+        Mesh(.box(0.6, 0.6, 0.6), material: plain(#ff0000)) {
+          Pin(at: float3(0, 0.3, 0.3), origin: .bottom) { Box(width: 40px, height: 20px, background: #0000ff) }
+          Pin(at: float3(0.3, 0, -0.4)) { Box(size: 30px, background: #00c000) }
+          Pin(at: float3(0, 0, -0.4), in_front: true, origin: .top_start) { Box(size: 24px, background: #c0c000) }
+        }
+        if has_more { Pin(at: float3(-0.6, 0.6, 0)) { Box(size: 30px, background: #00c0c0) } }
+      }
+      Pin(at: float3(0.1, 0.4, 0.5)) { Box(size: 30px, background: #404040) }
+    }
+    Row(gap: 10px) {
+      Key("move", on click => x += 0.3)
+      Key("faint", on click => is_faint = !is_faint)
+      Key("turn", on click => is_turned = !is_turned)
+      Key("more", on click => has_more = !has_more)
+    }
+  }
+}

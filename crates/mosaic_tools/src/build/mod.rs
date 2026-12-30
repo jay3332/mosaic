@@ -5,6 +5,7 @@
 //! - [`native_fonts`] puts the fonts of a package beside it.
 //! - [`device`] writes the C for a board, and plays one.
 //! - [`library`] makes one that programs in other languages use.
+//! - [`stage`] finds what paints the scenes of pages.
 //! - `quick` makes a program for the command line without a C compiler, if this was built with that feature.
 //! - [`parts`] says what takes the space.
 //! - [`script`] says why a page has a script, and refuses one that is too large.
@@ -23,6 +24,7 @@ mod parts;
 mod quick;
 mod script;
 mod spare;
+mod stage;
 mod uses;
 mod web;
 

@@ -75,9 +75,14 @@ exports! {
     }
 
     /// See [`Stage::frame`]. All words of the room are what the page says.
-    fn frame(page, now: f64) -> f64 {
+    fn frame(page, now: f64, again: bool) -> f64 {
         let said: Vec<f32> = page.room.iter().map(|word| f32::from_bits(*word)).collect();
-        page.stage.frame(now, &said)
+        page.stage.frame(now, again, &said)
+    }
+
+    /// See [`Stage::is_moving`].
+    fn moves(page) -> bool {
+        page.stage.is_moving()
     }
 
     /// Begins to paint, also again after the context was lost. False if that isn't possible.

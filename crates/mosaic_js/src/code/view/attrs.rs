@@ -37,6 +37,8 @@ pub(super) enum Asked<'a> {
     Now,
     /// As this view leaves: what the program computes is as it was at the last update, and `hovered` and its like as they are then.
     Leaving(&'a js::Expr),
+    /// With the value, for a thing in space: `hovered` and its like as they are then, too.
+    InSpace(&'a js::Expr),
 }
 
 /// All that a style says about a property, each with the condition around it. What comes later wins.
@@ -87,6 +89,12 @@ impl<'p> Gen<'p> {
         for (element, classes) in elements.iter_mut().zip(&css.classes) {
             element.set("class", classes);
         }
+        if let Some(class) = super::space::class(node.kind) {
+            elements[0].set("class", class);
+        }
+        if of.element.hears {
+            elements[0].set("class", "hears");
+        }
         let count = elements.len();
         let inner = if node.kind == NodeKind::TextInput {
             count - 1
@@ -136,6 +144,7 @@ impl<'p> Gen<'p> {
         self.look_of(css, &of.layer, &host.outer);
         self.meaning(&of.style, &of.layer, &host, Some(&mut elements[inner]));
         self.special(node, &of.style, &of.layer, &host, &mut elements);
+        self.in_space(&of.style, &of.layer, &host, 0);
         self.direction_attribute(&node.attrs, &host, elements.first_mut());
         self.theme_of(node, &host, elements.first_mut());
         let mut children = Vec::new();
@@ -146,7 +155,9 @@ impl<'p> Gen<'p> {
             if let Some(text) = self.text_inside(&of.style, &of.layer) {
                 children.push(text);
             }
-            let is_alone = children.is_empty() && !(css.has_gradient && content == 0);
+            let is_alone = children.is_empty()
+                && !(css.has_gradient && content == 0)
+                && node.kind != NodeKind::SceneView;
             let is_lazy = super::place::is_lazy(&of.style);
             let parent = elements[content].node.clone();
             let outer = std::mem::replace(&mut self.frame().is_lazy, is_lazy);
@@ -161,7 +172,7 @@ impl<'p> Gen<'p> {
         }
         self.handlers(
             &node.handlers,
-            &host.inner,
+            (&host.inner, node.kind),
             of.element.tag == "button",
             &|_| false,
         );
@@ -173,6 +184,10 @@ impl<'p> Gen<'p> {
         self.views.at = at;
 
         elements[content].children = children;
+        if node.kind == NodeKind::SceneView {
+            let picture = Part::Element(Element::new("canvas"));
+            elements[0].children.insert(0, picture);
+        }
         if css.has_gradient {
             let mut gradient = Element::new("i");
             gradient.set("class", "g");
@@ -267,6 +282,7 @@ impl<'p> Gen<'p> {
         self.meaning(style, layer, &host, None);
         let events = of.layer.events;
         let inner_calls = plan.calls_inside(usage.usage.comp, node);
+        self.in_space(style, layer, &host, inner_calls.len() + 1);
         let listens = |event: EventId| {
             events.contains(event)
                 || inner_calls.iter().any(|call| {
@@ -274,14 +290,14 @@ impl<'p> Gen<'p> {
                     outer.is_some_and(|(layer, _)| layer.events.contains(event))
                 })
         };
-        if layer.events.contains(EventId::Drag) {
+        if layer.events.contains(EventId::Drag) && !super::space::is_boxless(of.node.kind) {
             let list = js::Expr::from(inner.var(&mut self.script.vars)).member("classList");
             let add = js::Expr::method(list, "add", vec![js::Expr::str("drag")]);
             self.once(vec![Stmt::expr(add)]);
         }
         self.handlers(
             &usage.usage.outer_handlers,
-            &inner,
+            (&inner, of.node.kind),
             of.element.tag == "button",
             &listens,
         );
@@ -382,7 +398,7 @@ impl<'p> Gen<'p> {
     }
 
     /// The value in a slot, whose ends stand for something else.
-    fn slot_value(
+    pub(super) fn slot_value(
         &mut self,
         slot: &Slot<'p>,
         ends: impl FnOnce(&'p Expr) -> HashMap<usize, End>,
@@ -511,13 +527,13 @@ impl<'p> Gen<'p> {
     // Conditions
 
     /// A condition of a style as an expression, with the cells that it depends on.
-    fn condition(&mut self, layer: &Layer<'p>, cond: &Cond, asked: Asked<'_>) -> (js::Expr, u32) {
+    pub(super) fn condition(&mut self, layer: &Layer<'p>, cond: &Cond, asked: Asked<'_>) -> (js::Expr, u32) {
         match cond {
             Cond::Slot(index) => {
                 let (slot, is_some) = self.slot(layer, *index);
                 let slot = *slot;
                 let (stmts, value, bits) = self.slot_value(&slot, |_| HashMap::new());
-                let is_now = matches!(asked, Asked::Now) || bits == 0;
+                let is_now = !matches!(asked, Asked::Leaving(_)) || bits == 0;
                 let value = if stmts.is_empty() && is_now {
                     value
                 } else {
@@ -535,7 +551,7 @@ impl<'p> Gen<'p> {
                 let both = js::Expr::binary(Binary::And, least, less);
                 let value = js::Expr::cond(known.into(), both, js::Expr::Bool(false));
                 match asked {
-                    Asked::Now => (value, bits),
+                    Asked::Now | Asked::InSpace(_) => (value, bits),
                     Asked::Leaving(_) => (self.computed_early(Vec::new(), value, bits), bits),
                 }
             }
@@ -563,6 +579,10 @@ impl<'p> Gen<'p> {
                 Asked::Now => (js::Expr::Bool(false), 0),
                 Asked::Leaving(node) => {
                     let args = vec![js::Expr::str(selector_of(*what))];
+                    (js::Expr::method(node.clone(), "matches", args), 0)
+                }
+                Asked::InSpace(node) => {
+                    let args = vec![js::Expr::str(selector_in_space(*what))];
                     (js::Expr::method(node.clone(), "matches", args), 0)
                 }
             },
@@ -774,5 +794,14 @@ fn selector_of(what: Interaction) -> &'static str {
         Interaction::Checked => "[aria-checked=true],[aria-pressed=true]",
         Interaction::Carried => "[data-carried]",
         Interaction::Targeted => "[data-targeted]",
+    }
+}
+
+/// The same for a thing in space, which no pointer is over in the page: the runtime says it with attributes.
+fn selector_in_space(what: Interaction) -> &'static str {
+    match what {
+        Interaction::Hovered => "[data-over]",
+        Interaction::Pressed => "[data-press]",
+        other => selector_of(other),
     }
 }

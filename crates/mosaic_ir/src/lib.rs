@@ -63,7 +63,7 @@ use mosaic_base::index::IndexVec;
 use mosaic_base::{Ask, Span, Symbol, define_index};
 
 pub use expr::*;
-pub use scenes::first_scene;
+pub use scenes::{Scenes, first_scene};
 pub use types::*;
 pub use view::*;
 

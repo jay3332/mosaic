@@ -11,6 +11,7 @@ mod output;
 pub mod runtime;
 mod site;
 mod small;
+mod stage;
 
 pub use code::externs::class_of;
 pub use code::needs::Need;
@@ -20,3 +21,4 @@ pub use output::{
 };
 pub use site::launch::{OPENED, scheme_in_pages, schemes_in_pages};
 pub use site::links::Broken;
+pub use stage::with_version;

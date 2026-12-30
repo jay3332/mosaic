@@ -12,14 +12,14 @@ use mosaic_image::Format;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{App, Code, Const, Expr, ExprKind, Fidelity, Program};
+use mosaic_ir::{App, Code, Const, Expr, ExprKind, Fidelity, Program, Scenes};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
 use super::imports::Imports;
 use super::script::{About, Most, TooLarge, compressed};
 use super::spare::{Spare, without_lazy};
-use super::{Content, NoPage, Options, fonts, level, no_scene, parts};
+use super::{Content, NoPage, Options, fonts, level, parts, stage};
 use crate::answer::Failure;
 use crate::bind::failure;
 use crate::files::{describe, shown};
@@ -90,9 +90,6 @@ pub fn page(
         Ok(program) => program,
         Err(found) => return Ok(Err(vec![*found].into())),
     };
-    if let Some(found) = no_scene(&program, "programs for the web") {
-        return Ok(Err(vec![found].into()));
-    }
     let how = OptOptions {
         address_of: Some(mosaic_js::asset_address),
         versions: false,
@@ -164,6 +161,9 @@ pub fn page(
         });
         files.push((file.path.clone(), text.into_bytes()));
     }
+    if let Some(scenes) = output.scenes {
+        with_scenes(&mut files, scenes)?;
+    }
     let script = files.iter().find(|(path, _)| path == "app.js");
     let script = script.map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned());
     let size = script.as_ref().map_or(0, |script| script.len() as u64);
@@ -199,8 +199,8 @@ pub fn page(
         return Ok(Err(NoPage::TooLarge(Box::new(what))));
     }
     if options.explain {
-        // Pages load the script for workers only when the first work begins, so it doesn't count for `--max-script`.
-        let of_works = files.iter().filter(|(path, _)| path == "work.js");
+        // Pages load the script for workers only when the first work begins, so it doesn't count for `--max-script`, and that of scenes when one is seen.
+        let of_works = files.iter().filter(|(path, _)| path == "work.js" || path == "scene.js");
         let scripts: Vec<_> = of_works.chain(&shipped.files).cloned().collect();
         parts = parts::with_scripts(parts, &scripts);
     }
@@ -267,6 +267,21 @@ pub fn page(
         parts,
         script: about,
     }))
+}
+
+/// Adds what paints scenes, which the script loads when the first one comes into sight.
+fn with_scenes(files: &mut Vec<(String, Vec<u8>)>, scenes: Scenes) -> Result<(), Failure> {
+    let modules = stage::modules(scenes, &Loader::default().cache.join("build"))?;
+    let connects = files.iter().filter(|(path, _)| path == "scene.js");
+    let all: Vec<_> = connects.chain(&modules).map(|(_, bytes)| bytes.clone()).collect();
+    let script = files.iter_mut().find(|(path, _)| path == "app.js");
+    if let Some((_, script)) = script {
+        let text = String::from_utf8_lossy(script);
+        let text = mosaic_js::with_version(&text, all.iter().map(Vec::as_slice));
+        *script = text.into_bytes();
+    }
+    files.extend(modules);
+    Ok(())
 }
 
 /// What `lazy: false` for all tables would save, if anything. `script` is the one without that.

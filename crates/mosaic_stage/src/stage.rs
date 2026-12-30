@@ -58,7 +58,7 @@ struct One {
     is_inert: bool,
     is_held: bool,
     is_seen: bool,
-    /// It was made since the last frame.
+    /// It was made in this frame. What is said about it until the next one is there at once.
     is_fresh: bool,
     /// What is shown of it isn't what was said.
     is_stale: bool,
@@ -106,8 +106,11 @@ impl Stage {
     }
 
     /// Hears what the page says, and moves everything to where it is at this time, in ms. Gives the time when it wants to be asked again if
-    /// nothing else happens, which is infinite if nothing moves.
-    pub fn frame(&mut self, now: f64, said: &[f32]) -> f64 {
+    /// nothing else happens, which is infinite if nothing moves. If a page has more to say about the same frame, it says it `again`.
+    pub fn frame(&mut self, now: f64, again: bool, said: &[f32]) -> f64 {
+        if !again {
+            self.ones.values_mut().for_each(|one| one.is_fresh = false);
+        }
         self.now = now;
         self.hear(Numbers(said));
         self.loaded.clear();
@@ -468,7 +471,6 @@ impl Stage {
         let Some(one) = self.ones.get_mut(&name) else {
             return;
         };
-        one.is_fresh = false;
         one.going.take_if(|going| going.is_done(self.now));
         let look = match &one.going {
             Some(going) if self.is_still => going.first(),
@@ -548,6 +550,13 @@ impl Stage {
                 one.going = Some(going);
             }
         }
+    }
+
+    /// Whether something is on its way to somewhere. What repeats forever isn't, and neither is a clip.
+    pub fn is_moving(&self) -> bool {
+        let goes = |going: &Going| !going.repeats();
+        let mut all = self.ones.values();
+        all.any(|one| !one.tracks.is_empty() || one.going.as_ref().is_some_and(goes))
     }
 
     /// When something is somewhere else.

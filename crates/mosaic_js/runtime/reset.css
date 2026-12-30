@@ -55,3 +55,15 @@ dialog::backdrop { background: var(--scrim, transparent); }
 .turned:not(#_) { rotate: none !important; scale: none !important; transform: var(--ct) !important; }
 .picture, .picture * { animation: none !important; transition: none !important; }
 .carrying * { cursor: grabbing !important; }
+
+/* @part scenes. The picture lies between what is behind all things and the pins. A thing has a box of its own only for assistive technology and for the
+   ring, where the runtime puts it. Presses are for the things under the pointer, which the runtime finds, and in a pin for what hears them. */
+.scene { isolation: isolate; user-select: none; -webkit-user-select: none; }
+.scene > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.thing:not(#_) { display: contents; pointer-events: none; }
+.thing.spot:not(#_) { display: block; position: absolute; }
+.pinned:not(#_), .back:not(#_) { position: absolute; inset: 0 auto auto 0; }
+.pinned { max-width: var(--room-w, 100%) !important; max-height: var(--room-h, 100%) !important; pointer-events: none; clip-path: inset(50%); transform-origin: 0 0; }
+.back { z-index: -1; width: var(--room-w, 100%) !important; height: var(--room-h, 100%) !important; }
+.back:not(#_) { inset: var(--room-y, 0) auto auto var(--room-x, 0); }
+.hears { pointer-events: auto; }

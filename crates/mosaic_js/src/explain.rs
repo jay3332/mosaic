@@ -363,6 +363,13 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
+            name: "scenes",
+            word: "`Scene3D`",
+            parts: &[SPACE],
+            modules: &["scene"],
+            ..NO_USE
+        },
+        Use {
             name: "languages",
             modules: &["locale"],
             ..NO_USE

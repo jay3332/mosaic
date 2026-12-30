@@ -8,6 +8,9 @@ use super::length::Length;
 use super::rules::Classes as C;
 use super::state::{Limit, Size, State};
 
+/// How large a scene is by nature, in px, as in `mosaic_layout`.
+pub(crate) const SCENE: (f64, f64) = (320.0, 240.0);
+
 /// The size of a view along an axis, and its limits.
 #[derive(Clone, Debug)]
 pub(crate) struct Along {
@@ -162,6 +165,7 @@ pub(crate) fn upright(
         _ if by_width => None,
         NodeKind::Image if covers => Some(frame.clone()),
         NodeKind::Canvas => Some(frame.clone()),
+        NodeKind::SceneView => Some(Length::sum([Length::Px(SCENE.1), frame.clone()])),
         NodeKind::Icon => Some(line()),
         NodeKind::TextInput if !state.flag(PropId::Multiline) => Some(line()),
         _ => None,

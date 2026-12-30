@@ -145,6 +145,14 @@ impl<'p> Gen<'p> {
                 steps
             };
         }
+        // The module that knows it is loaded first. Only `ModelData.read` calls it, which can wait.
+        if name == "about_model" {
+            let mut steps = self.call("aboutModel", args, at);
+            if self.options.entry == Entry::Tests {
+                steps = self.call("countSteps", vec![steps], at);
+            }
+            return js::Expr::YieldAll(Box::new(steps));
+        }
         if let Some(text) = self.locale_intrinsic(name, &mut args, at) {
             return text;
         }

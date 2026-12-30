@@ -284,53 +284,64 @@ impl Library<'_> {
             features.clone(),
             driver::stamp(&root.join("crates/mosaic_rt/tools/build.py")),
         ];
-        stamps(root, &mut parts);
+        stamps(root, CRATES, &mut parts);
         if tests {
             // It has the hands of a person from there.
             stamps_in(root.join("crates/mosaic_interp/src/testing"), &mut parts);
         }
-        let library = driver::kept(cache, &parts, "library.a")?;
-        // Also while another command builds it, because this one waits for that.
-        let _step = (!library.exists()).then(|| progress::begin(What::Runtime));
-        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-        if library.exists() {
-            return Ok(library);
-        }
-        // Whoever wants the same one now waits for it. Where locks don't work, it is built twice, under two names.
-        let lock = std::fs::File::create(library.with_extension("lock")).ok();
-        let _lock = lock.filter(|file| file.lock().is_ok());
-        if library.exists() {
-            return Ok(library);
-        }
-        let own = format!("{} {:?}", std::process::id(), std::thread::current().id());
-        let made = driver::kept(cache, &[own], "new.a")?;
-        let mut command = Command::new("python3");
-        command
-            .arg(root.join("crates/mosaic_rt/tools/build.py"))
-            .arg(&made)
-            .args(["--optimize", level, "--features", &features])
-            .args(["--target", target.rust_name()]);
-        let failed = |message: String| Error::Library {
-            command: format!("{command:?}"),
-            message,
-        };
-        let done = Command::new(command.get_program())
-            .args(command.get_args())
-            .output()
-            .map_err(|error| failed(error.to_string()))?;
-        if !done.status.success() {
-            return Err(failed(
-                String::from_utf8_lossy(&done.stderr).trim().to_owned(),
-            ));
-        }
-        std::fs::rename(&made, &library).map_err(|error| failed(error.to_string()))?;
-        Ok(library)
+        let script = root.join("crates/mosaic_rt/tools/build.py");
+        let args = ["--optimize", level, "--features", &features];
+        let args = args.into_iter().chain(["--target", target.rust_name()]);
+        made(&script, args, &parts, "a", cache)
     }
 }
 
-/// Everything that changes when the source of the library does.
-fn stamps(root: &Path, out: &mut Vec<String>) {
-    for name in CRATES {
+/// What a script makes from the source of Mosaic. `parts` say what it is made of, and with the same ones it is in the cache already. The script gets the path
+/// of the file or the folder that it has to write, which ends with `suffix`, and then `args`.
+pub fn made<'a>(
+    script: &Path,
+    args: impl IntoIterator<Item = &'a str>,
+    parts: &[String],
+    suffix: &str,
+    cache: &Path,
+) -> Result<PathBuf, Error> {
+    let library = driver::kept(cache, parts, &format!("library.{suffix}"))?;
+    // Also while another command builds it, because this one waits for that.
+    let _step = (!library.exists()).then(|| progress::begin(What::Runtime));
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    if library.exists() {
+        return Ok(library);
+    }
+    // Whoever wants the same one now waits for it. Where locks don't work, it is built twice, under two names.
+    let lock = std::fs::File::create(library.with_extension("lock")).ok();
+    let _lock = lock.filter(|file| file.lock().is_ok());
+    if library.exists() {
+        return Ok(library);
+    }
+    let own = format!("{} {:?}", std::process::id(), std::thread::current().id());
+    let new = driver::kept(cache, &[own], &format!("new.{suffix}"))?;
+    let mut command = Command::new("python3");
+    command.arg(script).arg(&new).args(args);
+    let failed = |message: String| Error::Library {
+        command: format!("{command:?}"),
+        message,
+    };
+    let done = Command::new(command.get_program())
+        .args(command.get_args())
+        .output()
+        .map_err(|error| failed(error.to_string()))?;
+    if !done.status.success() {
+        return Err(failed(
+            String::from_utf8_lossy(&done.stderr).trim().to_owned(),
+        ));
+    }
+    std::fs::rename(&new, &library).map_err(|error| failed(error.to_string()))?;
+    Ok(library)
+}
+
+/// Everything that changes when the source of some crates does.
+pub fn stamps(root: &Path, crates: &[&str], out: &mut Vec<String>) {
+    for name in crates {
         let folder = root.join(format!("crates/mosaic_{name}"));
         out.push(driver::stamp(&folder.join("Cargo.toml")));
         stamps_in(folder.join("src"), out);
@@ -338,7 +349,8 @@ fn stamps(root: &Path, out: &mut Vec<String>) {
     out.push(driver::stamp(&root.join("Cargo.lock")));
 }
 
-fn stamps_in(folder: PathBuf, out: &mut Vec<String>) {
+/// The same for all files in a folder.
+pub fn stamps_in(folder: PathBuf, out: &mut Vec<String>) {
     let mut work = vec![folder];
     while let Some(folder) = work.pop() {
         let Ok(files) = std::fs::read_dir(&folder) else {

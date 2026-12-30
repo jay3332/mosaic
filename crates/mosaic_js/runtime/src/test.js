@@ -4,6 +4,7 @@ import { emptyInside, finish, idle, inside, standIn, untilIdle } from './outside
 import { randomFrom } from './service.js';
 import { sight } from './env.js';
 import { focusing, typingNow } from './focus.js';
+import { loadStage, scenes } from './scene.js';
 import { letGo, resume, wait } from './task.js';
 import { child, endRemoved, kill, now, top, turn } from './tree.js';
 
@@ -15,6 +16,9 @@ import { child, endRemoved, kill, now, top, turn } from './tree.js';
 export const runTest = async (test, given) => {
   emptyInside();
   now._isTest = true;
+  // No picture is shown, but what is where in one counts.
+  scenes._test = { _isStill: () => true, _now: () => 0 };                   //?SPACE
+  await loadStage();                                                         //?SPACE
   // Only the test says what there is to see, and not the browser.
   Object.assign(sight, { _on: true, _visible: true, _active: true, _full: false, _all: [] });
   const scope = top._scope;                                                  //?SCOPE

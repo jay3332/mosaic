@@ -15,7 +15,7 @@ use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, Window, intrinsics, mo
 
 pub use card::Card;
 pub use device::{ForDevice, translate_for_device};
-pub use library::{Front, Library};
+pub use library::{Front, Library, made, stamps, stamps_in};
 pub use line::Line;
 
 use crate::context::{Linked, Options, Renderer};

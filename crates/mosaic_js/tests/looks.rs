@@ -11,25 +11,11 @@ use mosaic_js::Entry;
 use mosaic_paint::{Pixmap, png};
 use mosaic_scene::Size;
 
-const BASE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /// How far a color may be off where nothing meets anything else, because each rounds in its own way.
 const ROUNDED: u8 = 3;
 /// How far it may be outside of the colors around it, where an edge goes through the pixel. Browsers paint the two sides of an edge one after the
 /// other. Each covers half of such a pixel, so a quarter of what is behind them is still seen.
 const CUT: u8 = 64 + ROUNDED;
-
-fn from_base64(text: &str) -> Vec<u8> {
-    let digit = |b: u8| BASE.iter().position(|x| *x == b);
-    let mut out = Vec::new();
-    for four in text.as_bytes().chunks(4) {
-        let digits: Vec<u32> = (four.iter().map_while(|b| digit(*b)))
-            .map(|d| d as u32)
-            .collect();
-        let all = digits.iter().fold(0, |all, d| all << 6 | d) << (6 * (4 - digits.len()));
-        out.extend(&all.to_be_bytes()[1..digits.len()]);
-    }
-    out
-}
 
 /// The least and the greatest of each channel in a pixel and the eight around it.
 fn around(picture: &Pixmap, x: i32, y: i32) -> ([u8; 4], [u8; 4]) {
@@ -134,7 +120,7 @@ fn compare(name: &str, size: (f32, f32), steps: &[&str]) {
         assert_eq!(problems.to_string(), "[]", "{name}");
         assert_eq!(found.len(), wanted.len());
         for (i, (found, wanted)) in found.iter().zip(&wanted).enumerate() {
-            let shown = from_base64(found.as_str().expect("a text"));
+            let shown = common::from_base64(found.as_str().expect("a text"));
             let shown = png::decode(&shown).unwrap_or_else(|_| panic!("a picture"));
             let off = differences(&shown, wanted);
             let step = i.checked_sub(1).map_or("the start", |i| steps[i]);

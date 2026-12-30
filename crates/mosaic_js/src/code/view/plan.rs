@@ -23,6 +23,7 @@ use mosaic_ir::{
 };
 
 use super::element::{Element, case, constant, has};
+use super::space;
 use crate::Options;
 use crate::css::{self, Choice, Count, Css, Meaning, ViewCss, ViewId};
 pub(in crate::code) use beside::Beside;
@@ -566,9 +567,11 @@ impl<'p> Plan<'p> {
         for id in self.nodes.indices() {
             let of = &self.nodes[id];
             let name = readable(program, of);
+            let kind = of.node.kind;
+            let own = space::is_in_space(kind).then(|| space::flat(kind, &of.style));
             let view = sheet.view(
-                of.node.kind,
-                (&of.style, &of.layer.slots),
+                space::flat_kind(kind),
+                (own.as_ref().unwrap_or(&of.style), &of.layer.slots),
                 Some(of.comp),
                 of.element.meaning(of.node),
                 &name,
@@ -609,6 +612,11 @@ impl<'p> Plan<'p> {
             self.view_of_use(id, &mut sheet);
         }
         for id in self.nodes.indices() {
+            let kind = self.nodes[id].node.kind;
+            if kind == NodeKind::SceneView || kind.is_thing() && !kind.is_laid_out_alone() {
+                // Things have no place in the page.
+                continue;
+            }
             let parent = self.nodes[id].view;
             let mut free = free_choice(&self.nodes[id].children);
             for item in &self.nodes[id].children {
@@ -635,6 +643,10 @@ impl<'p> Plan<'p> {
         for of in &self.nodes {
             for name in of.element.names(of.node) {
                 sheet.element(name);
+            }
+            if of.node.kind == NodeKind::SceneView {
+                sheet.element("scene");
+                sheet.element("canvas");
             }
             if of.element.can_be_empty {
                 sheet.element("e");
@@ -714,9 +726,11 @@ impl<'p> Plan<'p> {
         if let Some((layer, style)) = &of.outer {
             for (node, view) in &mut roots {
                 let plan = &self.nodes[*node];
+                let kind = plan.node.kind;
+                let own = space::is_in_space(kind).then(|| space::flat(kind, style));
                 *view = sheet.call(
                     *view,
-                    (style, &layer.slots),
+                    (own.as_ref().unwrap_or(style), &layer.slots),
                     Some(of.comp),
                     plan.element.meaning(plan.node),
                     self.program.comps[comp].name.as_str(),

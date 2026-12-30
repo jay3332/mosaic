@@ -556,6 +556,7 @@ impl Page<'_, '_, '_> {
                     "exit" => has_exit,
                     "hidden text for assistive technology" => has("away"),
                     "press and drag" => has("drag"),
+                    "scenes" => has("scene"),
                     "carried views" => has("carry"),
                     other => {
                         debug_assert!(false, "reset.css has a part that isn't known here: {other}");

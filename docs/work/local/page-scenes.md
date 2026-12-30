@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-30 08:30 UTC
 Paths: `crates/mosaic_js` (scenes only), `crates/mosaic_space`, a new crate for the module, `crates/mosaic_tools/src/build/web*`, `tools/libraries.py`, chapter 21, `docs/design/space.md`
 
-The rest of step 8 of [space.md](../../design/space.md): `Scene3D` and all things in space for web pages. `MOS_INTERFACE` 61, if it needs one.
+The rest of step 8 of [space.md](../../design/space.md): `Scene3D` and all things in space for web pages. `MOS_INTERFACE` 62, if it needs one.
 
 ## Plan
 

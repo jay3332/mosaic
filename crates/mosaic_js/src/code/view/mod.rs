@@ -19,6 +19,7 @@ mod parts;
 mod place;
 pub(super) mod plan;
 mod silent;
+mod space;
 mod special;
 pub(crate) mod start;
 mod surroundings;

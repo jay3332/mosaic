@@ -253,6 +253,8 @@ enum Helper {
     Take,
     /// A list of the handles in a struct.
     Handles,
+    /// A list of all numbers in a value, for scenes.
+    Numbers,
 }
 
 enum Todo {
@@ -655,6 +657,7 @@ impl<'p> Gen<'p> {
             Helper::Give => "give",
             Helper::Take => "take",
             Helper::Handles => "handles",
+            Helper::Numbers => "numbers",
         };
         let name = format!("{verb}{}", self.type_name(ty));
         let var = self.var(&name);
@@ -677,6 +680,7 @@ impl<'p> Gen<'p> {
             Helper::Give => self.struct_giver(ty),
             Helper::Take => self.struct_taker(ty),
             Helper::Handles => self.struct_handles(ty),
+            Helper::Numbers => self.numbers_function(ty),
         }
     }
 

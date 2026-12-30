@@ -35,12 +35,19 @@ pub(super) struct Facts {
     pub has_exit: bool,
     takes_text: bool,
     can_be_empty: bool,
+    is_labelled: bool,
+    /// Assistive technology hears of it.
+    pub says: bool,
+    /// Presses are for it, or for something in it that a browser makes.
+    pub hears: bool,
 }
 
 /// What is in a view, whatever is between them.
 pub(super) struct Inside {
     pub has_focus: bool,
     pub has_layer: bool,
+    /// Assistive technology hears of something in it.
+    pub says: bool,
     /// All that is directly in it are items of a list.
     pub is_list: bool,
 }
@@ -200,6 +207,12 @@ impl Facts {
         });
         let takes_text = node.kind == NodeKind::TextInput;
         let is_focusable = is_set(PropId::Focusable);
+        let takes_focus =
+            takes_text || is_focusable || has_href || events.contains(EventId::Click);
+        let is_labelled = styles().any(|style| {
+            has(style, PropId::Label)
+                && constant(style, PropId::Label).is_none_or(|e| text(e) != Some(""))
+        });
         Self {
             kind: node.kind,
             role: role.filter(|role| *role != Role::None && !role_changes),
@@ -219,15 +232,21 @@ impl Facts {
             is_multiline: is_set(PropId::Multiline),
             is_grip: is_set(PropId::Grip),
             is_layer: node.kind == NodeKind::Layer && !is_set(PropId::HoverOnly),
-            takes_focus: takes_text || is_focusable || has_href || events.contains(EventId::Click),
-            has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
+            takes_focus,
+            is_labelled,
+            hears: takes_focus
+                || node.kind == NodeKind::Scroll
+                || [EventId::Hover, EventId::Wheel].iter().any(|event| events.contains(*event)),
+            says: is_labelled || given > 0 || takes_focus || node.kind == NodeKind::Text,
+            has_exit: !super::space::is_boxless(node.kind)
+                && styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
             takes_text,
             can_be_empty: node.kind == NodeKind::Text && can_be_empty(program, node, layer, style),
             events,
         }
     }
 
-    fn is_pressed(&self) -> bool {
+    pub fn is_pressed(&self) -> bool {
         use EventId as E;
         [
             E::Click,
@@ -275,6 +294,8 @@ pub(in crate::code) struct Element {
     pub can_be_empty: bool,
     /// Keys pick up something here: 1, or 2 if it only has the focus for that.
     pub picks: u8,
+    /// It is in a pin and hears presses, which go through all others there.
+    pub hears: bool,
     is_pressed: bool,
 }
 
@@ -358,6 +379,17 @@ impl Element {
             if facts.kind == NodeKind::Canvas && role.is_none() && !out.sets_role && !out.is_stop {
                 out.role = Some("none");
             }
+            return out;
+        }
+        if super::space::is_in_space(facts.kind) {
+            // What is labelled is a picture, or a group if something in it says what it is.
+            let word = if inside.says { "group" } else { "img" };
+            let own = if facts.clicks { "button" } else { word };
+            out.role = match role {
+                Some(role) => known(role),
+                None => (facts.clicks || facts.is_labelled).then_some(own),
+            };
+            out.is_stop = other_stop;
             return out;
         }
         if facts.kind == NodeKind::Layer {

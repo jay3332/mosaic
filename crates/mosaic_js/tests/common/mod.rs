@@ -89,3 +89,19 @@ pub fn engine() -> String {
 pub fn is_other_engine() -> bool {
     engine() != "chromium"
 }
+
+const BASE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// The bytes that a script printed.
+pub fn from_base64(text: &str) -> Vec<u8> {
+    let digit = |b: u8| BASE.iter().position(|x| *x == b);
+    let mut out = Vec::new();
+    for four in text.as_bytes().chunks(4) {
+        let digits: Vec<u32> = (four.iter().map_while(|b| digit(*b)))
+            .map(|d| d as u32)
+            .collect();
+        let all = digits.iter().fold(0, |all, d| all << 6 | d) << (6 * (4 - digits.len()));
+        out.extend(&all.to_be_bytes()[1..digits.len()]);
+    }
+    out
+}

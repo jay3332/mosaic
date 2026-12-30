@@ -371,6 +371,13 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
             view.add(C::CANVAS);
             vec![view]
         }
+        (NodeKind::SceneView, _) => {
+            view.add(C::REL);
+            let (width, height) = hug::SCENE;
+            view.set("contain", "size");
+            view.set("contain-intrinsic-size", format!("{width}px {height}px"));
+            vec![view]
+        }
         (NodeKind::Image, Form::Over) => {
             view.add(C::REL);
             vec![view, Look::new(C::IMG.with(C::OVER))]

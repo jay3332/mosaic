@@ -1,6 +1,6 @@
 //! What moves: `enter`, `exit`, `animate` for a new place among siblings, and `shared`. Everything else that `animate` moves is in the style sheet.
 
-use mosaic_abi::PropId;
+use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::Span;
 use mosaic_ir::style::{Layer, Source, Style, StyleValue};
 
@@ -8,6 +8,7 @@ use super::attrs::{Asked, Given, Host, given};
 use super::element::has;
 use super::events::Listener;
 use super::plan::{NodeIx, UseIx};
+use super::space::is_boxless;
 use crate::code::Gen;
 use crate::css::{Played, ViewCss, is_animation, may_go_with_parent};
 use crate::js::tree::{Binary, StmtKind as Js};
@@ -25,6 +26,10 @@ impl<'p> Gen<'p> {
         node: NodeIx,
         call: Option<UseIx>,
     ) {
+        // Things in space are moved by the module that paints them.
+        if is_boxless(host.kind) {
+            return;
+        }
         let mut moves = false;
         for (prop, played, name) in [
             (PropId::Enter, &css.enter, "_enter"),
@@ -33,6 +38,10 @@ impl<'p> Gen<'p> {
         ] {
             let has_conditions = given(style, prop).iter().any(|(cond, _)| cond.is_some());
             if played.is_none() && !has_conditions {
+                continue;
+            }
+            // Its place in the picture is that of a thing.
+            if name == "_motion" && host.kind == NodeKind::Pin {
                 continue;
             }
             match name {

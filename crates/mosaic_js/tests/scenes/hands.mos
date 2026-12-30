@@ -1,0 +1,43 @@
+//! What people do with a scene: they turn its camera, come closer, press and drag things, and go from one to the other with Tab.
+
+import scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+
+const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
+
+func plain(color: Color) -> Material = Material(color, lit: false)
+
+component App {
+  state camera = front
+  state at = float3(-0.5, 0.5, 0)
+  state color = #ff0000
+  state is_over = false
+  state where = float3.zero
+
+  Column(align: .start) {
+    Scene3D("Things", camera: bind camera, wheel_zooms: true, size: 300px, background: #ffffff) {
+      Mesh(
+        .box(0.5, 0.5, 0.5),
+        at: at,
+        label: "Card",
+        material: plain(#0000ff),
+        on drag(d) { if d.phase is .moved { at = d.across(float3(0, 0, 1)) } },
+      )
+      Group(at: float3(0.5, -0.4, 0), turn: 30deg) {
+        Mesh(
+          .box(0.6, 0.6, 0.6),
+          label: "Red",
+          material: plain(color),
+          on click(hit) {
+            color = if color == #ff0000 { #00c000 } else { #ff0000 }
+            where = hit.at
+          },
+          on hover(inside) => is_over = inside,
+          when hovered { set material = plain(#ff80ff) },
+        ) {
+          Mesh(.sphere(0.05), at: where, material: plain(#000000), inert: true)
+        }
+      }
+    }
+    Box(size: 20px, background: if is_over { #000000 } else { #c0c0c0 })
+  }
+}

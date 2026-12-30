@@ -1,0 +1,52 @@
+//! Things that move: `animate`, `enter`, `exit`, what repeats, and the camera.
+
+import scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+
+const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
+
+component Key {
+  property name: string
+  event click()
+  Box(size: 20px, background: #808080, role: .button, label: name, on click => click())
+}
+
+func plain(color: Color) -> Material = Material(color, lit: false)
+
+component App {
+  state is_right = false
+  state has_ball = false
+  state is_turned = false
+
+  Column(align: .start) {
+    Row {
+      Scene3D(.decorative, camera: front, size: 200px, background: #ffffff) {
+        Mesh(
+          .box(0.4, 0.4, 0.4),
+          at: float3(if is_right { 0.6 } else { -0.6 }, 0.5, 0),
+          turn: if is_right { 90deg } else { 0deg },
+          material: plain(if is_right { #0000ff } else { #ff0000 }),
+          animate: linear(400ms),
+        ) {
+          Pin(at: float3(0, -0.3, 0)) { Box(size: 10px, background: #000000) }
+        }
+        if has_ball {
+          Mesh(.sphere(0.3), at: float3(0, -0.5, 0), material: plain(#00a000), enter: Transition(opacity: 0%, scale: 0.2), exit: .fade, animate: linear(300ms))
+        }
+      }
+      Scene3D(
+        .decorative,
+        camera: front.with(turn: if is_turned { 60deg } else { 0deg }),
+        size: 200px,
+        background: #ffffff,
+        animate: linear(500ms),
+      ) {
+        Mesh(.box(1, 0.5, 0.2), material: plain(#ff8000))
+      }
+    }
+    Row(gap: 10px) {
+      Key("go", on click => is_right = !is_right)
+      Key("ball", on click => has_ball = !has_ball)
+      Key("turn", on click => is_turned = !is_turned)
+    }
+  }
+}

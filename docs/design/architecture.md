@@ -33,6 +33,9 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_paint` | Software rasterizer, kernels, PNG | nothing |
 | `mosaic_gpu` | The same painter on graphics cards | paint |
 | `mosaic_3d` | Scenes in space: meshes, glTF, materials, lights, particles, on graphics cards and without | paint; gpu, base and image as features |
+| `mosaic_space` | The things of a `Scene3D`, how much room they take, and pictures of them | abi, 3d |
+| `mosaic_motion` | How numbers move: curves, springs, repeats and transitions, for flat views and for things in space | abi |
+| `mosaic_stage` | Scenes in space for web pages, as a WebAssembly module that a page loads with its first scene | motion, space; gpu as a feature |
 | `mosaic_shader` | Functions as GLSL, WGSL, Metal, HLSL and CUDA, and which can't be | base, ir |
 | `mosaic_spirv` | The same as SPIR-V for Vulkan, made from the text in WGSL, with what NVIDIA's compiler needs to be right | shader |
 | `mosaic_vulkan` | The loader of Vulkan, cards, a device, memory and submissions, for the painter and for kernels | |

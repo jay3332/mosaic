@@ -80,6 +80,10 @@ A `Text` can do without an element of its own if it is the only child of a `Box`
 | `draw` | `drawing(canvas, …)`. The picture is as large as the content box |
 | `layout` | `arranging`, which also writes `grid-template-columns` |
 | `platform` | the program's JavaScript fills the element |
+| `Scene3D` | `<div class=scene>` with a `<canvas>` for the picture, which covers it inside of its border |
+| Things in space | `<div class=thing>` with `display: contents`. One with a role, a name or a place for Tab gets the class `spot` from the runtime, and is then a box around its picture that no pointer meets. So screen readers and the focus have a place |
+| `Pin` | `<div class=pinned>`, a layer in the scene with its content box as the limit, moved with `transform` to where its place is seen. Hidden ones are clipped away and stay in the tree |
+| What is behind all things | `<div class=back>`, for "Turn" of a scene with hands |
 
 **Text**
 

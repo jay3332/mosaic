@@ -474,31 +474,35 @@ impl Ready {
         if let Some(named) = env::var_os("MOSAIC_LIBRARY").filter(|name| !name.is_empty()) {
             return Some(Self::named(named.into()));
         }
+        let folder = Self::folder(target.rust_name())?;
+        let one = |name: &str| Some(folder.join(name)).filter(|library| library.is_file());
+        Some(match front {
+            Front::Line => Self {
+                plain: one("libmosaic_rt_line.a")?,
+                card: None,
+            },
+            Front::Asks => Self {
+                plain: one("libmosaic_rt_asks.a")?,
+                card: None,
+            },
+            Front::Terminal => Self {
+                plain: one("libmosaic_rt_terminal.a")?,
+                card: None,
+            },
+            _ => Self {
+                plain: one("libmosaic_rt.a")?,
+                card: one("libmosaic_rt_gpu.a"),
+            },
+        })
+    }
+
+    /// The folder with what is finished for a target of Rust, beside the program that runs.
+    pub(super) fn folder(target: &str) -> Option<PathBuf> {
         let program = env::current_exe().ok()?;
         // The second one is for Windows, where a program has a folder of its own.
-        let places = ["../lib/mosaic", "lib/mosaic"];
-        places.into_iter().find_map(|below| {
-            let folder = program.parent()?.join(below).join(target.rust_name());
-            let one = |name: &str| Some(folder.join(name)).filter(|library| library.is_file());
-            Some(match front {
-                Front::Line => Self {
-                    plain: one("libmosaic_rt_line.a")?,
-                    card: None,
-                },
-                Front::Asks => Self {
-                    plain: one("libmosaic_rt_asks.a")?,
-                    card: None,
-                },
-                Front::Terminal => Self {
-                    plain: one("libmosaic_rt_terminal.a")?,
-                    card: None,
-                },
-                _ => Self {
-                    plain: one("libmosaic_rt.a")?,
-                    card: one("libmosaic_rt_gpu.a"),
-                },
-            })
-        })
+        let places = ["../lib/mosaic", "lib/mosaic"].into_iter();
+        let mut folders = places.map(|below| Some(program.parent()?.join(below).join(target)));
+        folders.find_map(|folder| folder.filter(|folder| folder.is_dir()))
     }
 }
 

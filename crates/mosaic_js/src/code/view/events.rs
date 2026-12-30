@@ -1,11 +1,12 @@
 //! Handlers of nodes and components, and what the page listens to for them, by section 9 of the runtime's README.
 
-use mosaic_abi::EventId;
+use mosaic_abi::{EventId, NodeKind};
 use mosaic_base::Span;
 use mosaic_ir::{ExprKind, FuncBody, FuncId, Handler, HandlerEvent};
 
 use super::html::NodeRef;
 use super::silent::sends;
+use super::space::is_boxless;
 use crate::code::{Gen, Want};
 use crate::js::tree::{Binding, FuncKind, Prop, StmtKind as Js};
 use crate::js::walk::{Visit, read};
@@ -118,6 +119,10 @@ pub(super) enum Argument {
     Nothing,
     /// `pointer(event, element)`
     Pointer,
+    /// `hitOf(event, element)`, for a thing in space
+    Hit,
+    /// `dragIn(drag, element)`, for one
+    Drag3D,
     /// `keyData(event)`
     Key,
     /// What the runtime gives is the argument already.
@@ -271,6 +276,8 @@ impl<'p> Gen<'p> {
             Argument::Same => return f,
             Argument::Nothing => js::Expr::Undefined,
             Argument::Pointer => self.call("pointer", vec![e.into(), n.into()], Span::default()),
+            Argument::Hit => self.call("hitOf", vec![e.into(), n.into()], Span::default()),
+            Argument::Drag3D => self.call("dragIn", vec![e.into(), n.into()], Span::default()),
             Argument::Key => self.call("keyData", vec![e.into()], Span::default()),
         };
         let (binding, _) = f.params.remove(0);
@@ -282,7 +289,10 @@ impl<'p> Gen<'p> {
         let first = Stmt::new(Js::Let(js::tree::Let::Const, vec![(binding, Some(value))]));
         f.body.insert(0, first);
         f.params.push((Binding::Var(e), None));
-        if matches!(argument, Argument::Pointer) {
+        if matches!(
+            argument,
+            Argument::Pointer | Argument::Hit | Argument::Drag3D
+        ) {
             f.params.push((Binding::Var(n), None));
         }
         f
@@ -292,7 +302,7 @@ impl<'p> Gen<'p> {
     pub(super) fn handlers(
         &mut self,
         handlers: &'p [Handler],
-        node: &NodeRef,
+        (node, of): (&NodeRef, NodeKind),
         is_button: bool,
         has: &dyn Fn(EventId) -> bool,
     ) {
@@ -311,6 +321,11 @@ impl<'p> Gen<'p> {
             self.listen(event, is_button);
             match kind(event) {
                 Kind::Property(name, argument) => {
+                    let argument = match (event, argument) {
+                        (EventId::Drag, _) if is_boxless(of) => Argument::Drag3D,
+                        (_, Argument::Pointer) if is_boxless(of) => Argument::Hit,
+                        (_, argument) => argument,
+                    };
                     let f = self.node_handler(handler.func, &argument);
                     let place = Self::member(n, name);
                     let value = if has(event) {

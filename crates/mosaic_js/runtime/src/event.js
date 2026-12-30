@@ -6,6 +6,7 @@ import { clickCarried, endCarryPress, holdCarry, moveCarry, pickByClick, pickedB
 import { FOCUSABLE, focusing } from './focus.js';
 import { isBehind } from './layer.js';
 import { insideOf } from './router.js';
+import { thingUnder } from './scene.js';
 import { sizeOf } from './scroll.js';
 import { droppedItems } from './files.js';
 import { asking, lookForStates } from './state.js';
@@ -300,9 +301,6 @@ export const noteMouse = e => {
   mouseNow._last = e, mouseNow._el = e.target;
   if (mouseNow._on) return;
   mouseNow._on = true;
-  const ask = () => {
-    if (mouseNow._last && !mouseNow._asked) mouseNow._asked = true, requestAnimationFrame(lookUnder);
-  };
   document.addEventListener('pointermove', e => {
     if (!e.isTrusted || mouseNow._last?.pointerId !== e.pointerId) return;
     mouseNow._last = e, mouseNow._looks = 0, mouseNow._left = undefined;
@@ -310,16 +308,20 @@ export const noteMouse = e => {
     changeTo(e.target);
   }, true);
   document.addEventListener('pointerout', e => { if (e.isTrusted && !e.relatedTarget && e.pointerType !== 'touch') mouseNow._last = mouseNow._el = undefined }, true);
-  new MutationObserver(ask).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
-  ['transitionend', 'animationend', 'load'].forEach(type => document.addEventListener(type, ask, true));
-  addEventListener('resize', ask);
+  new MutationObserver(askMouse).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  ['transitionend', 'animationend', 'load'].forEach(type => document.addEventListener(type, askMouse, true));
+  addEventListener('resize', askMouse);
+};
+export const askMouse = () => {
+  if (mouseNow._last && !mouseNow._asked) mouseNow._asked = true, requestAnimationFrame(lookUnder);
 };
 export const lookUnder = () => {
   mouseNow._asked = false;
   const { _last: last, _el: old } = mouseNow;
   // A claimed press keeps what is hovered.
   if (!last || press._of.get(last.pointerId)?._owner) return;
-  const el = document.elementFromPoint(last.clientX, last.clientY);
+  let el = document.elementFromPoint(last.clientX, last.clientY);
+  el = thingUnder(el, last.clientX, last.clientY)?._el || el;   //?SPACE
   if (el && isNews(mouseNow, el, old)) changeTo(el);
 };
 /** Says that the mouse is on something else now, if it is. */

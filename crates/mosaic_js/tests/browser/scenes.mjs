@@ -1,0 +1,58 @@
+// Pictures of a program with scenes: `node scenes.mjs <folder> <width>x<height> <card or soft> [steps]`. With `soft`, the browser has no WebGL.
+// A step is `press <x> <y>`, `drag <x> <y> <by x> <by y>`, `hover <x> <y>`, `wheel <x> <y> <by>`, `key <name of a key>`, `wait <ms>`, or the name of a button to click.
+// Time stands still but for `wait`. After the start and after each step, a line of JSON with the picture as PNG in base 64, and at the end one with what the
+// console said.
+import { launch } from './driver.mjs';
+import { open, serve } from './run.mjs';
+
+const [folder, size, by, ...steps] = process.argv.slice(2), [width, height] = size.split('x').map(Number);
+const early = `
+  let now = 1000, last = 0;
+  const frames = new Map;
+  performance.now = () => now;
+  window.requestAnimationFrame = f => (frames.set(++last, f), last);
+  window.cancelAnimationFrame = id => frames.delete(id);
+  window.goOn = async ms => {
+    now += ms;
+    // Browsers tell of sizes and of what is in sight after a frame of their own.
+    for (let i = 0; i < 6; i++) {
+      await new Promise(done => setTimeout(done, 20));
+      if (!i) dispatchEvent(new Event('resize'));
+      const all = [...frames.values()];
+      frames.clear();
+      all.forEach(f => f(now));
+    }
+  };
+  ${by === 'soft' ? "const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...more) { return kind === 'webgl2' ? null : get.call(this, kind, ...more) };" : ''}
+`;
+const { address, close } = await serve(folder, early), browser = await launch(), { page, problems } = await open(browser, address, { viewport: { width, height } });
+const show = async () => console.log(JSON.stringify((await page.screenshot({ caret: 'hide' })).toString('base64')));
+
+await page.goto(address + '/');
+// A canvas has another size before it has a picture.
+await page.waitForFunction(async () => {
+  await goOn(0);
+  const all = [...document.querySelectorAll('.scene>canvas')];
+  return all.length > 0 && all.every(c => c.width !== 300 || c.height !== 150);
+}, null, { polling: 50, timeout: 20000 }).catch(error => problems.push(String(error)));
+await page.evaluate(() => goOn(0));
+await show();
+for (const step of steps) {
+  const [verb, ...given] = step.split(' '), [x, y, dx, dy] = given.map(Number);
+  let ms = 0;
+  if (verb === 'wait') ms = x;
+  else if (verb === 'press') await page.mouse.click(x, y);
+  else if (verb === 'hover') await page.mouse.move(x, y);
+  else if (verb === 'key') await page.keyboard.press(given[0]);
+  else if (verb === 'wheel') await page.mouse.move(x, y), await page.mouse.wheel(0, dx);
+  else if (verb === 'drag') {
+    await page.mouse.move(x, y), await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(x + dx * i / 10, y + dy * i / 10), await page.evaluate(() => goOn(0));
+    await page.mouse.up();
+  } else await page.getByRole('button', { name: step, exact: true }).click();
+  await page.evaluate(ms => goOn(ms), ms);
+  await show();
+}
+console.log(JSON.stringify(problems));
+await browser.close();
+close();

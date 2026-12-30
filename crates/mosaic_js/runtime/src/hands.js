@@ -18,6 +18,7 @@ import { placeOfAddress } from './launch.js';
 import { frontLayers, hints, placeLayers, placing } from './layer.js';
 import { lookOver, setFull, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
+import { scenes, tendScenes, thingUnder } from './scene.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
 import { isInternal } from './router.js';
 import { titleIn } from './service.js';
@@ -72,6 +73,7 @@ export const rest = () => {
       scrolls = all.filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY));
     checkSizes(measured);
     const isMoved = all.filter(el => el._arrange?.()).length;
+    const isTold = tendScenes();                                //?SPACE
     [globalThis, ...scrolls].forEach(el => el.dispatchEvent(new Event('resize')));
     placeLayers();
     scrolls.forEach(el => {
@@ -83,6 +85,7 @@ export const rest = () => {
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
     if (sizes === old && !isMoved
       && !now._first.length                                                                                         //?AFTER
+      && !isTold                                                                                                    //?SPACE
       && !lookUnderMouse()
     ) {
       hasChanged();
@@ -173,7 +176,9 @@ export const passTime = ms => {
 export const settleAll = view => {
   using(view);
   rest();
-  for (let left = 10000; onTheirWay()[0]; left -= 16) {
+  for (let left = 10000; onTheirWay()[0]
+    || scenes._module?.moves()                                   //?SPACE
+  ; left -= 16) {
     if (left <= 0) stop('test.waits', `after 10s, something still moves: ${[...new Set(onTheirWay().map(a => nameOf(a.effect.target)))].sort().join(', ')}`);
     passTime(16);
   }
@@ -246,7 +251,10 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
     fillWindow(view);
   });
   inside._moves = usual;
-  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves || !nextWait() || hasChanged()) rest() }, _next: nextWait };
+  scenes._test = { _isStill: () => !hands._view._moves, _now: () => hands._time };   //?SPACE
+  inside._motion = { _goes: () => !!onTheirWay()[0]
+    || !!scenes._module?.moves()                                 //?SPACE
+  , _pass: passMotion, _frame: () => { if (hands._view._moves || !nextWait() || hasChanged()) rest() }, _next: nextWait };
   waits._after = viewWaits;
   followMedia();
   rest();
@@ -336,7 +344,9 @@ export const behind = () => {
   const front = frontLayers();
   return el => !!front[0] && !front.includes(nearest(el, n => n._layer));
 };
-export const isShown = el => el.getAttribute('aria-hidden') !== 'true' && !el.inert && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
+export const isShown = el => el.getAttribute('aria-hidden') !== 'true' && !el.inert && (el.checkVisibility?.({ visibilityProperty: true }) ?? true
+  || !!el._kind                                                  //?SPACE
+);
 export const isField = el => /^(input|textarea)$/.test(el.localName);
 export const isControl = el => isField(el) || !!el._click || isLink(el);
 /** The generator marks the elements of `Text`, for tests only. */
@@ -517,6 +527,12 @@ export const nameOf = el => {
   return `the ${role}${label && ' ' + JSON.stringify(label)}`;
 };
 export const unreachable = (el, why) => stop('test.gone', `${nameOf(el)} ${why}`);
+/** The element at a point of the window. Things in space have none there, and are asked for. */
+export const whatIsAt = (x, y) => {
+  let el = document.elementFromPoint ? document.elementFromPoint(x, y) : document.elementNearPoint(x, y);
+  el = thingUnder(el, x, y)?._el || el;                          //?SPACE
+  return el;
+};
 /** Where a place in a view is, that counts from its start and its top. */
 export const spotIn = (el, spot) => {
   const { left, right, top } = el.getBoundingClientRect();
@@ -538,10 +554,10 @@ export const reach = (el, spot) => {
   if (left >= right || top >= bottom) unreachable(el, 'is outside of what can be seen');
   const at = spot ? spotIn(el, spot) : [(left + right) / 2, (top + bottom) / 2], [x, y] = at, name = spot && `${spot.$x}px, ${spot.$y}px`;
   if (!(x >= left && x < right && y >= top && y < bottom)) unreachable(el, `can't be seen at ${name}`);
-  const hit = document.elementFromPoint(x, y);
+  const hit = whatIsAt(x, y);
   if (isInside(hit, el)) return [x, y, hit];
   // On several lines, other parts of a text can be in the middle.
-  if (!spot) for (const { x, y, width, height } of el.getClientRects()) if (document.elementFromPoint(x + width / 2, y + height / 2) === el) return [x + width / 2, y + height / 2, el];
+  if (!spot) for (const { x, y, width, height } of el.getClientRects()) if (whatIsAt(x + width / 2, y + height / 2) === el) return [x + width / 2, y + height / 2, el];
   unreachable(el, `can't be reached: at ${name || 'its middle'} is ${hit && hit !== document.body ? nameOf(hit) : 'nothing'}`);
 };
 /** What is in a layer isn't in the view that the layer belongs to. */
@@ -573,7 +589,7 @@ export const goOnto = at => {
  */
 export const lookUnderMouse = () => {
   if (!hands._at || press._of.get(1)?._owner) return false;
-  const [x, y] = hands._at, el = document.elementFromPoint ? document.elementFromPoint(x, y) : document.elementNearPoint(x, y);
+  const [x, y] = hands._at, el = whatIsAt(x, y);
   return !!el && isNews(hands, el, hands._over) && goOnto([x, y, el]);
 };
 export const moveTo = (at, more) => {
@@ -583,7 +599,7 @@ export const moveTo = (at, more) => {
   rest();
 };
 /** What is at a point after a press on `from`. A page in Node only knows boxes, so there it is that or the first around it with the point in its box. */
-export const elementAt = (x, y, from) => (document.elementFromPoint ? document.elementFromPoint(x, y) : nearest(from, n => {
+export const elementAt = (x, y, from) => (document.elementFromPoint ? whatIsAt(x, y) : nearest(from, n => {
   const r = n.getBoundingClientRect?.();
   return r && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 })) || document.documentElement;
@@ -633,7 +649,7 @@ export const releaseAt = (at, from, button = 0) => {
   rest();
 };
 /** What is at the same point now, which can be something else after a press. */
-export const nowAt = ([x, y, el]) => [x, y, document.elementFromPoint?.(x, y) || el];
+export const nowAt = ([x, y, el]) => [x, y, document.elementFromPoint && whatIsAt(x, y) || el];
 export const clickTimes = (el, times, spot) => {
   let at = hoverOver(el, spot);
   for (let i = 1; i <= times; i++) {

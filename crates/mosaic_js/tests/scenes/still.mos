@@ -1,0 +1,70 @@
+//! Scenes that stand still until somebody presses something: shapes, lights, materials, things that come and go, and borders around the picture.
+
+import scene3d.{Camera, Environment, Group, Light, Material, Mesh, Scene3D, ScenePart}
+
+const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
+
+component Key {
+  property name: string
+  event click()
+  Box(size: 20px, background: #808080, role: .button, label: name, on click => click())
+}
+
+func plain(color: Color) -> Material = Material(color, lit: false)
+
+component Pair {
+  property first: ScenePart
+  property second: () -> ScenePart
+  Group(scale: 0.5) {
+    Group(at: float3(-1, 0, 0)) { first }
+    Group(at: float3(1, 0, 0)) { second() }
+  }
+}
+
+func plate(color: Color) -> ScenePart { Mesh(.panel(1, 1), material: plain(color)) }
+
+component App {
+  state has_dot = false
+  state x = -0.5
+  state count = 1
+  state is_thick = false
+
+  Column(align: .start) {
+    Row {
+      Scene3D(
+        .decorative,
+        camera: front,
+        width: 200px,
+        height: 160px,
+        background: #ffffff,
+        border: Border(if is_thick { 6px } else { 1px }, #0000ff),
+        pad: if is_thick { 10px } else { 0px },
+      ) {
+        Mesh(.box(1, 1, 1), at: float3(x, 0, 0), material: plain(#ff0000))
+        if has_dot { Mesh(.sphere(0.3), at: float3(0.5, 0, 0), material: plain(#00ff00)) }
+      }
+      Scene3D(.decorative, camera: front, size: 160px, background: #ffffff) {
+        Pair(first: plate(#ff0000), second: () => plate(#0000ff))
+      }
+    }
+    Row {
+      Scene3D(.decorative, width: 200px, height: 160px, background: #102030) {
+        for i in 0..<count {
+          Mesh(.sphere(0.5), at: float3(i, 0, 0), material: Material(#d08020, metal: 0.5, roughness: 0.3))
+        }
+        Mesh(.box(3, 0.2, 3), at: float3(0, -0.6, 0), material: Material(#a0a0b0))
+        if count > 1 { Light(at: float3(0, 2, 1), color: #ff4040) }
+      }
+      Scene3D(.decorative, size: 160px, environment: .sky(float3(1, 1, 1))) {
+        Mesh(.ring(1, 0.3), tilt: 30deg)
+        Mesh(.cylinder(0.3, 1), opacity: 50%)
+      }
+    }
+    Row(gap: 10px) {
+      Key("dot", on click => has_dot = !has_dot)
+      Key("move", on click => x = 0.5)
+      Key("more", on click => count += 2)
+      Key("thick", on click => is_thick = !is_thick)
+    }
+  }
+}

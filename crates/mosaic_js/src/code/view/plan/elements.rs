@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use mosaic_abi::{EventId, PropId, Role};
+use mosaic_abi::{EventId, NodeKind, PropId, Role};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::{Layer, Style};
 use mosaic_ir::{Attr, CompId};
@@ -125,6 +125,7 @@ impl<'p> Plan<'p> {
         // What is anywhere in it.
         let mut has_focus = vec![false; self.nodes.len()];
         let mut has_layer = vec![false; self.nodes.len()];
+        let mut says = vec![false; self.nodes.len()];
         let mut goes_on = true;
         while goes_on {
             goes_on = false;
@@ -135,9 +136,12 @@ impl<'p> Plan<'p> {
                     .any(|child| facts[*child].takes_focus || has_focus[child.index()]);
                 let layer = (children[id].iter())
                     .any(|child| facts[*child].is_layer || has_layer[child.index()]);
-                goes_on |= focus != has_focus[i] || layer != has_layer[i];
+                let said = (children[id].iter())
+                    .any(|child| facts[*child].says || says[child.index()]);
+                goes_on |= focus != has_focus[i] || layer != has_layer[i] || said != says[i];
                 has_focus[i] = focus;
                 has_layer[i] = layer;
+                says[i] = said;
             }
         }
         let is_role = |id: &NodeIx, role: Role| facts[*id].role == Some(role);
@@ -152,6 +156,7 @@ impl<'p> Plan<'p> {
             let inside = element::Inside {
                 has_focus: has_focus[id.index()],
                 has_layer: has_layer[id.index()],
+                says: says[id.index()],
                 is_list,
             };
             self.nodes[id].element = Element::new(&facts[id], &inside);
@@ -191,6 +196,17 @@ impl<'p> Plan<'p> {
         while let Some(id) = disabled.pop() {
             if !std::mem::replace(&mut self.nodes[id].element.disabled_around, true) {
                 disabled.extend(children[id].iter().copied());
+            }
+        }
+        let mut in_pins: Vec<NodeIx> = (self.nodes.indices())
+            .filter(|id| self.nodes[*id].node.kind == NodeKind::Pin)
+            .flat_map(|id| children[id].iter().copied())
+            .collect();
+        let mut seen = HashSet::new();
+        while let Some(id) = in_pins.pop() {
+            if seen.insert(id) {
+                self.nodes[id].element.hears = facts[id].hears || facts[id].is_pressed();
+                in_pins.extend(children[id].iter().copied());
             }
         }
         for id in self.nodes.indices() {
