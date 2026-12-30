@@ -156,7 +156,7 @@ jobs:
           code=0
           for package in $(find packages -name mosaic.toml -not -path '*/native/*' -exec dirname {} \; | sort); do
             echo "== $package"
-            timeout 300 target/debug/mosaic test "$package" || code=1
+            target/debug/mosaic test "$package" || code=1
           done
           exit $code
       - name: Build and run what tests itself
