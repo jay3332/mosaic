@@ -119,7 +119,8 @@ fn contexts_are_read_behind_a_change() {
                 states += usize::from(given.any(is_state));
             }
         }
-        assert!(reads > 10 && states > 10, "{reads} reads, {states} states");
+        // By chance alone, there were 17 and 10.
+        assert!(reads > 75 && states > 20, "{reads} reads, {states} states");
     });
 }
 
