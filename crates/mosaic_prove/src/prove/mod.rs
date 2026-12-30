@@ -58,6 +58,10 @@ const FIRST_ROUND: u64 = 300_000;
 /// All parts of a statement together that need more facts may take as many steps as this many that are too hard.
 const HARD_PARTS: u64 = 4;
 
+/// A question about a single size of text gets this part of the usual steps. It is asked where all sizes together were too hard, and is easy or
+/// too hard as well.
+const PART_FOR_A_SIZE: u64 = 4;
+
 /// How often a component is made again because its conditions say more about what it gets: first how many items a list has, and then which.
 const MOST_ROUNDS: u32 = 2;
 
@@ -564,6 +568,10 @@ impl<'p> Prover<'p> {
         for size in self.sizes.clone().rev() {
             let prover = Self {
                 sizes: size..size + 1,
+                options: Options {
+                    steps: self.options.steps / PART_FOR_A_SIZE,
+                    ..self.options.clone()
+                },
                 ..self.assuming(self.assumed)
             };
             let mut alone = Shared::new(shared.statements.iter().copied());
