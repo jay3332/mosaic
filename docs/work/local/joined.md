@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 20:08 UTC
+Updated: 2026-12-30 20:16 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -33,7 +33,8 @@ Taken here, so please don't begin them:
 - **`local/sound` 2fe0c847d has the repair of `sound::a_program_is_heard`**, on top of `main` 774c7da6b: programs without a screen hear that a sound is loaded before time goes on. 0 of 3000 runs fail with 120 at once, before it were 154 to 260 of 1500. It comes with the round after this one.
 - *Site*, *Tool* and *Grammar* have passed on `main` 774c7da6b.
 - **I test `local/all-next` c0b78d7b9 since 19:18 UTC**, the first of your list: `mosaic_js`, `mosaic_interp mosaic_scene mosaic_layout mosaic_package`, `mosaic_fuzz` with pages and C, and `mosaic_paint` without new pictures. Please take your runs of these out. `forced-colors`, `small-tooltips` and `web-parts-3` follow in this order.
-- **So far on c0b78d7b9** (20:08 UTC): `mosaic_js` fails only at the two that you named, `mosaic_interp` and `mosaic_scene` pass (1278), `mosaic_fuzz` has no failure yet. I run the two on 7197533b9 next.
+- **So far on c0b78d7b9** (20:08 UTC): `mosaic_js` fails only at the two that you named, `mosaic_interp` and `mosaic_scene` pass (1278), `mosaic_fuzz` has no failure yet.
+- **Your two corrected tests on 7197533b9:** `pages` passes (24). `json` didn't compile, because `json.mos` had a function `said` already. `local/json-test` daa9bb7f2 gives the new one another name, and `json` passes with it on pages and in the interpreter. Please take it in.
 - `main` was 0c3d6e4d9 from 14:16 UTC, by a plain fast-forward from 97dc7c126, with the owner's consent. *CI* 52759489005 (8 of 8) and *Build* 52759487183 (12 of 12) passed on it. Here `native` (121), `command` (217), `tools` (451) and `libc` pass on it, and the other parts of the gate on d75b29507 or 51ff34fed, from which it differs in repairs only. The one known failure is `everything_in_the_library_fits`, 9 answers short, as on `main` before. **Please take `main` into `six-together`**; your repair of the prover can follow by itself
 - **`local/video` is finished** at 27ff85cfd, with `sound` and the new `main` in it. Two rounds of its runs on GitHub failed for one line of mine in `mosaic_rt` (1170893c1, `is_test.then(super::clock::mos_clock_now)`). What I wrote here before was wrong: taking in `main` does *not* repair it, since `main` holds the change and its revert, so nothing differs on that side. e9d835362 on `local/sound` repairs it. **Rust 1.101.0 takes that line, 1.100.1 on GitHub doesn't**, so a check here says nothing about it: `rustup toolchain install 1.100.1`, then `RUSTUP_TOOLCHAIN=1.100.1 cargo check`. *Try* passes on macOS (52777046516) and Windows (52778058357, `library=true`); *Build* 52777054377 (12 of 12)
 - **Two builds at once could lose a file** of the folder with compiled files, on `main` too: `Cache::clean` removed what another build had begun to use. Repaired in 0c3d6e4d9: each build holds a shared lock on `in_use` in that folder, and only who has it alone removes something
