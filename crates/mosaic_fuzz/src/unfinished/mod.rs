@@ -278,7 +278,7 @@ const WAYS: [(&str, u32, Change); 11] = [
         let is_sign = |piece: &str| !is_word(piece) && !piece.trim().is_empty();
         let mut pieces = pieces.to_vec();
         let at = one(&pieces, rng, is_sign)?;
-        pieces[at] = rng.pick(&SIGNS);
+        pieces[at] = *rng.pick(&SIGNS);
         Some(pieces.concat())
     }),
     ("something begins behind a word", 4, |pieces, rng| {
@@ -287,7 +287,7 @@ const WAYS: [(&str, u32, Change); 11] = [
             " ?? ", " on ",
         ];
         let at = one(pieces, rng, is_word)?;
-        Some(pieces[..=at].concat() + rng.pick(&BEGINS) + &pieces[at + 1..].concat())
+        Some(pieces[..=at].concat() + *rng.pick(&BEGINS) + &pieces[at + 1..].concat())
     }),
     ("a part is there twice", 1, |pieces, rng| {
         let start = one(pieces, rng, is_word)?;
