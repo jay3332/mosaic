@@ -275,6 +275,7 @@ app Two {
   window Main(width: 300px, height: 200px) { First() }
   window Sound(title: \"Sound\") { Text(\"loud\") }
 }
+import std.ui.{Button}
 ";
 
 #[test]

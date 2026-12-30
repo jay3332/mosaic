@@ -874,6 +874,7 @@ component Home {
   consume window
   Button(\"Open\", on click => window.open(.side))
 }
+import std.ui.{Button}
 ";
     let small = workspace(&[("app.mos", app)]);
     let subject = Subject::of_package(&small).unwrap();

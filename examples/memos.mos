@@ -1,7 +1,9 @@
 //! A list of recordings, a bar that plays them, a button that makes new ones, and tests in which time passes without a sound.
 
 import std.media.{Media, MicrophoneError, PlayerBar, microphone, player}
-import std.test.{TestMicrophone}
+import std.style.{Insets}
+import std.test.{TestClock, TestMicrophone}
+import std.ui.{Button, Divider, Heading, IconButton, Progress}
 
 const tunes = [
   asset("tunes/rain.wav").with(title: "Rain on the window"),

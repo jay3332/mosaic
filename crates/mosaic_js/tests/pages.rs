@@ -44,10 +44,7 @@ fn page(output: &Output, path: &str) -> String {
 /// The page of a program with one window.
 fn only(source: &str) -> String {
     let imports = mosaic_check::imports_for(source);
-    page(
-        &build(&format!("{source}\n{APP}\n{imports}")),
-        "index.html",
-    )
+    page(&build(&format!("{source}\n{APP}\n{imports}")), "index.html")
 }
 
 /// The start tags of the elements with a name.
@@ -600,9 +597,7 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
         (None, format!("Scroll(axis: .horizontal) {{ {wide} }}")),
     ] {
         // Alone it would be the `<main>` of the page, which says its name itself.
-        let html = only(&format!(
-            "import markdown.{{Markdown}}\ncomponent Main {{ Column {{ {view} }} }}"
-        ));
+        let html = only(&format!("component Main {{ Column {{ {view} }} }}"));
         assert!(!html.contains("app.js"), "{html}");
         let found = stops(&html);
         assert_eq!(found.len(), 1, "{view}: {html}");
@@ -614,7 +609,7 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
         assert!(found[0].contains("outline-offset:-2px"), "{}", found[0]);
 
         let html = only(&format!(
-            "import markdown.{{Markdown}}\ncomponent Main {{ state n = 0\n Column {{\n Button(on click => n += 1) {{ \"$n\" }}\n {view}\n }} }}"
+            "component Main {{ state n = 0\n Column {{\n Button(on click => n += 1) {{ \"$n\" }}\n {view}\n }} }}"
         ));
         assert!(html.contains("app.js"), "{html}");
         assert!(stops(&html).is_empty(), "{view}: {html}");

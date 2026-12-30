@@ -1249,6 +1249,7 @@ app Hello {
   window C() { Few() }
   window D() { Side() }
 }
+import std.ui.{Button, Page, SidebarLayout}
 >> warning window.unopened 31:10 `B`: nothing opens the window `B`
 >>   note: only the first window is there at the start; `window.open(.b)` opens this one, in a command or in the `mount` of a component
 >> warning window.unopened 32:10 `C`: nothing opens the window `C`
@@ -1446,6 +1447,9 @@ test "the settings open" {
   view.shortcut(",")
   expect view.has(.dialog, "Settings")
 }
+import std.app.{AppWindow}
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
 
 ## windows that aren't there, or that nobody opens
 component Home {
@@ -1461,6 +1465,8 @@ app Notes {
   window Main { Home() }
   window Settings { Text("a") }
 }
+import std.app.{AppWindow}
+import std.ui.{Button}
 >> window.unknown 4:42 `setings`: the app `Notes` has no window `.setings`
 >>   fix (likely): use `.settings`: 4:42 `setings` -> `settings`
 >> window.unknown 5:42 `unheard_of`: the app `Notes` has no window `.unheard_of`
@@ -1485,6 +1491,7 @@ component Home {
   consume window
   Button("a", on click => window.open(.settings))
 }
+import std.ui.{Button}
 >> window.unknown 3:40 `settings`: this package has no `app`, so it has no windows to open
 >>   note: let whoever uses it say what opens, with an `event` or a `Command`
 

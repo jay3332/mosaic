@@ -1,6 +1,8 @@
 //! A walk over a hill, drawn as far as somebody has come.
 
 import scene3d.{Camera, Group, Line, Material, Mesh, Scene3D}
+import std.num.{float3}
+import std.ui.{Button}
 
 /// In 100 m, from the middle of the map.
 const stops = [

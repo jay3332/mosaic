@@ -236,6 +236,8 @@ An app without a `window` has one with `Router()` as its content.
 `window.open(which: AppWindow)` opens a window of the app, or brings it to the front if it is open. A value of `AppWindow` is one of the windows that the `app` of the package declares. `.settings` is `window Settings`, and `.note_list` is `window NoteList`: the name of the value is that of the window with small letters, and with `_` where a new word begins. Such a value can be kept, compared and given on.
 
 ```mosaic
+import std.ui.{Button}
+
 app Notes {
   window Main { App() }
   window Settings(width: 480px, height: 560px) { SettingsPage() }

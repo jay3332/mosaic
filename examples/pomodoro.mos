@@ -4,7 +4,7 @@ import std.input.{Command, Shortcut}
 
 import std.drawing.{Canvas, Size, Stroke}
 import std.test.{TestClock}
-import std.ui.{Badge, Button}
+import std.ui.{Badge, Button, IconButton, NumberField, Page}
 
 enum Phase {
   case focus

@@ -409,7 +409,7 @@ cover: ric.jpg
 
 ## links to texts that aren't there
 // file: main.mos
-import markdown
+import std.markdown
 struct Post {}
 const posts = markdown.files<Post>("posts", at: name => "/$name")
 // file: posts/a.md

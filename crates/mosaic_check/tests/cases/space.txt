@@ -524,6 +524,7 @@ component A {
     Line(points: route, color: color.text) { Mesh(.sphere(radius: 1)) }
   }
 }
+import std.num.{float3}
 >> space.argument 8:10 `from`: `Line` has no property `from`
 >>   note: `points: [a, b]` is a line from `a` to `b`
 >> space.argument 8:23 `to`: `Line` has no property `to`

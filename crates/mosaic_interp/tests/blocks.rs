@@ -351,6 +351,7 @@ test "a photo" {
   let made = [Snapshot([1, 2, 3], size: Size(4px, 3px))]
   expect made == []
 }
+import std.drawing.{Size}
 "#;
 
 /// There can be people in it, and what a test says ends in logs.

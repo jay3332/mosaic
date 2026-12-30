@@ -1090,6 +1090,7 @@ A list that opens below its field has little room on a phone: the field is often
 
 ```mosaic
 import std.media.{Media, MicrophoneError, microphone}
+import std.ui.{Button, Progress}
 
 component Memo {
   event recorded(memo: Media)

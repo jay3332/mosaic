@@ -347,6 +347,8 @@ test "what is written without a connection arrives later" {
 
 ```mosaic
 import std.media.{Media, PlayerBar, player}
+import std.test.{TestClock}
+import std.ui.{Button}
 
 const songs = [
   Media.url("https://example.org/rain.mp3").with(title: "Rain", length: 3min),
@@ -386,6 +388,7 @@ test "the second song begins after the first" {
 
 ```mosaic
 import std.media.{Media, Video, player}
+import std.ui.{Button}
 
 const said = """
 WEBVTT
@@ -419,7 +422,8 @@ component Stage {
 
 ```mosaic
 import std.media.{Media, microphone, player}
-import std.test.{TestMicrophone}
+import std.test.{TestClock, TestMicrophone}
+import std.ui.{Button, Progress}
 
 component Memo {
   consume microphone
@@ -475,6 +479,7 @@ test "somebody doesn't want to be recorded" {
 ```mosaic
 import std.media.{CameraView, Snapshot, camera}
 import std.test.{TestCamera}
+import std.ui.{Button}
 
 component Receipt {
   consume camera

@@ -1,3 +1,7 @@
+import std.media.{Media, Player, player}
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// Players and sounds that aren't there. A test says what becomes of them.
 service FakeTape for tape {
   property can_be_loud: bool = true

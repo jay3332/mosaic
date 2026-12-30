@@ -1,5 +1,6 @@
 //! Windows of an app that open later. A test has only one window, so they cover what it renders, as on a phone.
 
+import std.app.{AppWindow}
 import std.input.{Command, Shortcut}
 import std.ui.{Button, Page, Switch}
 

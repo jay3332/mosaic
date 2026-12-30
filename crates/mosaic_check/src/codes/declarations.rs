@@ -38,12 +38,16 @@ export component UrlLine { Text("https://") }
         "A part of another page has no address of its own",
         "What `mosaic build --lib --target web` makes is shown in the page of somebody else, which decides where its links go. Tell that page with an event what somebody has chosen.",
         r#"
+import std.ui.{Button}
+
 export component Shelf {
   consume router
   Button("Emma", on click => router.push("/books/emma"))
 }
 "#,
         r#"
+import std.ui.{Button}
+
 export component Shelf {
   event choose(book: string)
   Button("Emma", on click => choose("emma"))

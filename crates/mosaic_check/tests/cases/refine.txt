@@ -1575,6 +1575,7 @@ component App {
   }
   Button("$left", on click => print("${some()}"))
 }
+import std.ui.{Button}
 
 ## a token of the theme
 type Pad = px where self >= 0px
@@ -1582,6 +1583,7 @@ func pad(p: Pad) -> px = p
 component App {
   Column(gap: pad(space.lg)) { Text("a") }
 }
+import std.ui.{Base}
 >> refine.unproved 4:25 `lg`: nothing here shows that this is a `Pad`, which is only for `self >= 0px`
 >>   note: for example, -1px doesn't fit
 >>   note: an `if` with the condition shows it, and `Pad.from(space.lg)` gives a `Pad?`, which is `none` for other values

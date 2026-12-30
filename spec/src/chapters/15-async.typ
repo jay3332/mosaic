@@ -767,6 +767,7 @@ A `Media` is a recording: `address: string`, `title`, `by` and `album` with the 
 #example[
 ```mosaic
 import std.media.{Media, player, sounds}
+import std.ui.{Button}
 
 const songs = [asset("songs/needle.mp3").with(title: "Needle", by: "Ana Lind")]
 

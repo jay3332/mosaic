@@ -291,6 +291,7 @@ app Needle { window Main(title: "Needle") { Page() } }
 "#,
         r#"
 import std.media.{Media, player}
+import std.ui.{Button}
 component Page {
   consume player
   Button("Play", on click => player.play(Media("song.mp3")))

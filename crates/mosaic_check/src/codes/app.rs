@@ -268,12 +268,14 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
         r#"
 // file: main.mos
 import std.media.{sounds}
+import std.ui.{Button}
 component Coin { consume sounds; Button("Take it", on click => sounds.play(asset("coin.wav"))) }
 // file: coin.wav
 a text
 "#,
         r#"
 import std.media.{Media, sounds}
+import std.ui.{Button}
 component Coin { consume sounds; Button("Take it", on click => sounds.play(Media.url("https://example.com/coin.wav"))) }
 "#,
     ),
@@ -527,6 +529,7 @@ Wash it **twice**.
         "The `app` names the systems that it is for, and one of them can play files of this kind only with something that isn't on every computer. MP3, Vorbis in `.ogg`, FLAC and WAV are read by the program itself, so they play everywhere. For the others it asks the system: on Linux that is GStreamer, which most desktops have. Without it, `player.problem` is `.unsupported`.",
         r#"
 import std.media.{Media, player}
+import std.ui.{Button}
 component Song { consume player; Button("Play", on click => player.play(Media("song.m4a"))) }
 
 app Needle {
@@ -536,6 +539,7 @@ app Needle {
 "#,
         r#"
 import std.media.{Media, player}
+import std.ui.{Button}
 component Song { consume player; Button("Play", on click => player.play(Media("song.mp3"))) }
 
 app Needle {
@@ -550,11 +554,13 @@ app Needle {
         "`sounds` is for a click or a coin: it reads the whole recording into the memory before it begins, and nobody can pause it. A song or a talk is for a `player`, which reads it bit by bit, says where it is, and has buttons for it. The limit is 30 s.",
         r#"
 import std.media.{Media, sounds}
+import std.ui.{Button}
 const talk = Media("talk.mp3", length: 5min)
 component Talk { consume sounds; Button("Play", on click => sounds.play(talk)) }
 "#,
         r#"
 import std.media.{Media, player}
+import std.ui.{Button}
 const talk = Media("talk.mp3", length: 5min)
 component Talk { consume player; Button("Play", on click => player.play(talk)) }
 "#,
@@ -1007,6 +1013,8 @@ app Sizes { run = main }
         "The app has no window with this name",
         "`window.open` takes one of the windows that the `app` declares: `window NoteList { … }` is `.note_list`. A package without an `app` has no windows. What it wants to open is up to the program that uses it, which gets an `event` or gives a `Command`.",
         r#"
+import std.ui.{Button}
+
 component Settings { Text("Settings") }
 component Home {
   consume window
@@ -1019,6 +1027,8 @@ app Notes {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Settings { Text("Settings") }
 component Home {
   consume window
@@ -1045,6 +1055,8 @@ app Notes {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Settings { Text("Settings") }
 component Home {
   consume window
