@@ -867,6 +867,7 @@ import std.ui.{Base}
 import days.{first}
 func a() -> int = first(Date(2026, 1, 1))
 func b(days: List<Date>) -> List<int> = days.map(first)
+import std.time.{Date}
 // file: days.mos
 export struct Date { day: int }
 export func first(date: Date) -> int = date.day
