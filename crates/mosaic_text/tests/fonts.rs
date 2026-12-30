@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use mosaic_text::{
     BitmapPixels, ColorSink, Composite, Family, Fill, FontDb, FontError, Generic, GlyphFormat,
-    OutlineSink, Paragraph, ParagraphStyle, Span, TextStyle, Transform,
+    OutlineSink, PaintedSign, Paragraph, ParagraphStyle, SignPainter, Span, TextStyle, Transform,
 };
 
 const PLAIN: TextStyle = TextStyle {
@@ -361,6 +361,72 @@ fn colored_emoji_are_preferred() {
     assert!(color("❤\u{FE0F}"));
     assert!(!color("❤\u{FE0E}"));
     assert!(color("👍"));
+}
+
+/// Emoji that no font has can come from something else, as in a page.
+#[test]
+fn signs_that_something_else_paints() {
+    let painter = SignPainter {
+        width: |sign| if sign == "👋🏽" { 1.5 } else { 1.25 },
+        paint: |sign, size, _| {
+            (sign == "👋🏽").then(|| PaintedSign {
+                left: 0,
+                top: -(size as i32),
+                width: 1,
+                height: 1,
+                pixels: vec![255; 4],
+            })
+        },
+    };
+    let mut db = FontDb::bundled();
+    let widths = |db: &mut FontDb, text: &str| -> Vec<(GlyphFormat, f32)> {
+        let mut p = Paragraph::plain(text, PLAIN);
+        p.layout(db, 500.0);
+        let runs: Vec<_> = p.runs(0).collect();
+        let mut all = Vec::new();
+        for run in runs {
+            let font = db.font(run.font);
+            let glyph = run.glyphs().next().unwrap();
+            all.push((font.format(glyph.id), run.width));
+        }
+        all
+    };
+    assert_eq!(widths(&mut db, "👋🏽")[0].0, GlyphFormat::Outline);
+    db.set_painter(painter);
+    // One sign for a hand and its color, for three people, or for a flag, which is two letters.
+    let family = "👨\u{200D}👩\u{200D}👧";
+    let picture = |width: f32| vec![(GlyphFormat::Bitmap, width)];
+    assert_eq!(widths(&mut db, "👋🏽"), picture(24.0));
+    assert_eq!(widths(&mut db, family), picture(20.0));
+    assert_eq!(widths(&mut db, "👋🏽👋🏽"), picture(48.0));
+    let mut signs = |text: &str| {
+        let mut p = Paragraph::plain(text, PLAIN);
+        p.layout(&mut db, 500.0);
+        p.runs(0).map(|run| run.glyphs().count()).sum::<usize>()
+    };
+    let flag = "🇩🇪";
+    let wales = "🏴\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}";
+    for sign in ["👋🏽", family, flag, wales, "1\u{FE0F}\u{20E3}", "❤\u{FE0F}"] {
+        assert_eq!(signs(sign), 1, "{sign}");
+        assert_eq!(signs(&sign.repeat(3)), 3, "{sign}");
+    }
+    // Letters stay in their font, and so does a heart that is meant as one.
+    let mixed = widths(&mut db, "Hi 👋🏽 you");
+    let formats: Vec<_> = mixed.iter().map(|(format, _)| *format).collect();
+    let letters = GlyphFormat::Outline;
+    assert_eq!(formats, [letters, GlyphFormat::Bitmap, letters]);
+    assert_eq!(widths(&mut db, "❤\u{FE0E}")[0].0, letters);
+
+    let mut p = Paragraph::plain("👋🏽", PLAIN);
+    p.layout(&mut db, 500.0);
+    let run = p.runs(0).next().unwrap();
+    let glyph = run.glyphs().next().unwrap();
+    let sign = db.font(run.font).paint_sign(glyph.id, 32.0, 0xFF);
+    assert_eq!(sign.unwrap().top, -32);
+
+    // A font that has them comes first.
+    db.register(emoji_layers()).unwrap();
+    assert_eq!(widths(&mut db, "👍")[0].0, GlyphFormat::Color);
 }
 
 /// Looks at whatever the machine has, so it only checks what holds everywhere.

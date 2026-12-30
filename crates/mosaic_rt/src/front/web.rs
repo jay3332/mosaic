@@ -12,6 +12,7 @@ use mosaic_scene::{
     Ask, Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
     Str,
 };
+use mosaic_text::{PaintedSign, SignPainter};
 
 use super::surface::Surface;
 use crate::abi::{self, Op};
@@ -59,6 +60,10 @@ unsafe extern "C" {
         right: i32,
         bottom: i32,
     );
+    /// How wide a sign is that no font of the program has, as a part of the size of the text.
+    fn sign_width(sign: *const u8, length: usize) -> f32;
+    /// Keeps its pixels for `read`, and gives how many bytes they are, or 0. `to` gets left, top, width and height.
+    fn paint_sign(sign: *const u8, length: usize, size: f32, color: u32, to: *mut i32) -> usize;
     fn set_title(text: *const u8, length: usize);
     fn set_cursor(name: *const u8, length: usize);
     fn open_url(url: *const u8, length: usize);
@@ -268,11 +273,38 @@ fn answered(request: u32) -> Option<Waiting> {
     Some(waiting.swap_remove(at).1)
 }
 
-fn read_text(length: usize) -> String {
+fn read_bytes(length: usize) -> Vec<u8> {
     let mut bytes = vec![0; length];
     page!(read(bytes.as_mut_ptr()));
-    String::from_utf8(bytes).unwrap_or_default()
+    bytes
 }
+
+fn read_text(length: usize) -> String {
+    String::from_utf8(read_bytes(length)).unwrap_or_default()
+}
+
+/// The browser has a font with emoji, which the program can't read.
+pub(crate) const PAINTER: SignPainter = SignPainter {
+    width: |sign| page!(sign_width(sign.as_ptr(), sign.len())),
+    paint: |sign, size, color| {
+        let mut area = [0i32; 4];
+        let length = page!(paint_sign(
+            sign.as_ptr(),
+            sign.len(),
+            size,
+            color,
+            area.as_mut_ptr()
+        ));
+        let [left, top, width, height] = area;
+        (length > 0).then(|| PaintedSign {
+            left,
+            top,
+            width: width as u32,
+            height: height as u32,
+            pixels: read_bytes(length),
+        })
+    },
+};
 
 pub(crate) fn print(line: &str) {
     page!(say(line.as_ptr(), line.len()));

@@ -659,7 +659,75 @@ component Main {{
     assert_eq!(row("Row", "targets { macos, web }"), (Outcome::Held, 1));
 }
 
-/// What `mosaic audit` advises for an app that shows this.
+/// A text that has no room in a fixed height can still be read, unless it lies on what is below it.
+#[test]
+fn a_text_that_lies_on_what_is_below_it() {
+    let tried = |height: &str, below: &str| {
+        let main = format!(
+            "app Tried {{ window Main {{ Main() }} }}
+component Main {{
+  Column(pad: 16px, gap: 4px, align: .start) {{
+    Box({height}, width: 200px, align: .top_start) {{ Text(\"Two new letters have come today\") }}
+    {below}
+  }}
+}}
+"
+        );
+        let workspace = open(&main);
+        let audit = audit(&workspace, "", false).unwrap();
+        assert_eq!(audit.not_tried, Vec::<String>::new());
+        let row = audit
+            .rows
+            .iter()
+            .find(|row| row.criterion.number == "1.4.4");
+        let of = |all: &[Finding]| -> Vec<(String, String)> {
+            let all = all.iter();
+            all.map(|one| (one.message.clone(), one.seen[0].clone()))
+                .collect()
+        };
+        (of(&row.unwrap().findings), of(&audit.advice))
+    };
+    let lies = "and lies on Text \"What is below\".";
+    let below = "Text(\"What is below\")";
+    // Two lines have room, and the four of a text that is twice as large don't.
+    let (broken, advised) = tried("height: 48px", below);
+    assert_eq!((broken.len(), advised.len()), (1, 0), "{broken:?}");
+    assert!(broken[0].0.contains(lies), "{broken:?}");
+    assert_eq!(broken[0].1, "the start, 1280 px wide, text at 200%");
+    // Nor do two lines here, which is said once, with the usual size first.
+    let (broken, advised) = tried("height: 24px", below);
+    assert_eq!((broken.len(), advised.len()), (1, 0), "{advised:?}");
+    assert!(broken[0].0.contains(lies), "{broken:?}");
+    assert_eq!(broken[0].1, "the start, 1280 px wide");
+    let (broken, advised) = tried("min_height: 24px", below);
+    assert_eq!((broken.len(), advised.len()), (0, 0));
+}
+
+/// In a wide window this has room at twice the size too, and in a narrow one it has two lines.
+#[test]
+fn what_is_meant_to_lie_on_others() {
+    let line = |below: &str| {
+        let views = format!(
+            "  Column(pad: 16px, gap: 4px) {{
+    Box(height: 60px, align: .top_start) {{ Text(\"Two new letters have come today\") }}
+    {below}
+  }}"
+        );
+        findings("1.4.4", &views)
+    };
+    let below = "Text(\"What is below\")";
+    let found = line(below);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("Text \"Two new letters have come today\" reaches"));
+    assert!(found[0].ends_with(" and lies on Text \"What is below\"."));
+    none(&line(""));
+    let badge = "Box(background: color.surface, offset_y: -12px) { Text(\"9\") }";
+    none(&line(badge));
+    let hint =
+        "Box { Layer(anchor: .below) { Box(background: color.surface) { Text(\"A hint\") } } }";
+    none(&line(hint));
+}
+
 /// The test has its own window and usual text until its end, so it passes. What it leaves is looked at with everything around it.
 #[test]
 fn a_test_runs_as_it_always_does() {
@@ -702,6 +770,7 @@ test \"opens\" {
     assert_eq!(cut[0], "the test \"opens\", 1280 px wide, text at 200%");
 }
 
+/// What `mosaic audit` advises for an app that shows this.
 fn advice(views: &str) -> Vec<String> {
     let main =
         format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");

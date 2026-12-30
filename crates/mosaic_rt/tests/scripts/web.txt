@@ -2,7 +2,7 @@
 click #input
 type Buy milk
 key enter
-type Grüße 👋🏽
+type Grüße
 key enter
 click 40,260
 click 400,580

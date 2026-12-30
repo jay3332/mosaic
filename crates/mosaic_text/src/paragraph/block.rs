@@ -10,7 +10,7 @@ use crate::{
     bidi,
     few::Few,
     font::{FontDb, FontId, GlyphFormat},
-    shape::{Glyph, Request, shape_cells},
+    shape::{Glyph, Request, shape_cells, track},
     style::{Direction, TextStyle},
     unicode::{Break, Graphemes, LineBreaker, Props, Script},
 };
@@ -905,6 +905,12 @@ impl FontDb {
         out: &mut Vec<Glyph>,
     ) -> bool {
         let first = out.len();
+        if let Some(font) = self.painted(font) {
+            let range = range.start as usize..range.end as usize;
+            font.shape_painted(chars, range, style, rtl, out);
+            track(&mut out[first..], style.tracking, rtl);
+            return false;
+        }
         let cells = self.as_cells().copied();
         let (shaper, font_ref, locale) = self.shaping(font);
         let request = Request {

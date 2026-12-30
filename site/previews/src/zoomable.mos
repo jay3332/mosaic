@@ -8,7 +8,13 @@ export component Preview {
         for row in ["A", "B", "C", "D", "E"] {
           Row(gap: space.xs, align: .center) {
             for seat in 1..8 {
-              Box(size: 24px, radius: radius.sm, background: color.fill, align: .center) {
+              Box(
+                min_width: 24px,
+                min_height: 24px,
+                radius: radius.sm,
+                background: color.fill,
+                align: .center,
+              ) {
                 Text("$row$seat", font: font.small)
               }
             }
