@@ -111,7 +111,7 @@ const WORDS: &[(&str, &str)] = &[
     ("composed: true, clientX", "composed: false, clientX"),
     ("p._from.target", "p._target"),
     ("document.dir ===", "guests._way ==="),
-    ("_dark: isDark()", "_dark: guests._dark"),
+    ("_dark: [4, isDark()]", "_dark: [4, guests._dark]"),
     (
         "!el.parentElement ? own : turned(el.parentElement)",
         "!outerOf(el) ? own : turned(outerOf(el))",
