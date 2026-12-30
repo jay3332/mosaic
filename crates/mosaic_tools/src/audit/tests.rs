@@ -480,6 +480,22 @@ fn what_appears_at_the_pointer_stays_until_escape() {
     let found = card(goes, dismiss, below);
     assert!(found[0].contains("goes away"), "{found:?}");
     assert!(!found[0].contains("Escape"), "{found:?}");
+    // What doesn't come again has nothing to do with the pointer.
+    let once = findings(
+        "1.4.13",
+        "  state shown = false
+  state was_there = false
+  Column(gap: 8px, pad: 40px, align: .start) {
+    Box(
+      on hover(over) {
+        shown = over && !was_there
+        if over { was_there = true }
+      },
+    ) { Text(\"Pears\") }
+    if shown { Layer(anchor: .window_bottom) { Text(\"Green ones\") } }
+  }",
+    );
+    none(&once);
 }
 
 /// Phones make text larger and stay as narrow as they are. A window of a computer can be wider.

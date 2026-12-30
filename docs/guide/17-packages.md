@@ -272,6 +272,13 @@ git = "https://github.com/ana/covers"
 words = ["library", "reading"]
 ```
 
+If a version turns out to do harm, take it back there, with the reason. `mosaic add` and `mosaic update` don't choose it any more once the list is served as files, and who has it already can still build:
+
+```toml
+[withdrawn]
+"1.0.1" = "loses the last book when the program ends"
+```
+
 Before you give a new version away, `mosaic diff v1.0.0` shows what behaves differently since that version, with properties and events that are gone at the top.
 
 ---
