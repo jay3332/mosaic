@@ -1,7 +1,7 @@
 # Sound
 
 Status: working
-Updated: 2026-12-30 07:22 UTC
+Updated: 2026-12-30 08:02 UTC
 Paths: std/core/media.mos, std/ui/player.mos, crates/mosaic_media/src/{about,deck}.rs, crates/mosaic_media/src/record, crates/mosaic_media/tools/pretend.py, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_js/runtime/src/{sound,microphone}.js, crates/mosaic_rt/src/services/{tape,microphone}.rs, crates/mosaic_c/src/whole/sound.rs, crates/mosaic_tools/src/run/system/tape.rs, examples/memos.mos
 
 Sections 15 and 23 of [additions](../../design/additions.md), on `local/sound`.
@@ -69,7 +69,35 @@ The microphone does the same, and the lock screen shows nothing any more.
 - `crates/mosaic_c/tests/golden/views.c` wasn't written anew on `local/menus`, where the examples of `std/ui` got three themes called `Twice`. Themes that a program doesn't use have no table, only a name.
 - Tests in native programs waited for ever for news that perhaps never comes. No service could show it before, since sockets fail in tests. Repaired in `crates/mosaic_rt/src/testing`.
 
-## How it was tested
+## Since the merge with the other services
+
+Tool 52705808355 compiles the command `mosaic` for Linux (31e0c036b). The commits after it only change a library test and this report. With that command, in the interpreter:
+
+- `media.mos` (7), `microphone.mos` (6), `player_bar.mos` (3) and `examples/memos.mos` (3) pass.
+- The new warning about a long sound at the start comes with the text that `sound.txt` expects, and only for the long one of three.
+- A build for Android without a `microphone_reason` ends with `app.reason`.
+
+**Not compiled since:** `mosaic_rt` with sound or the microphone, the C header with its stand-in `fake_scene.c`, `Services.java`, all tests in Rust, and everything for other systems than Linux.
+
+**Not run since:** pages, native programs, the tests of all crates, and Android.
+
+- `mosaic audit examples/memos.mos` didn't finish within about 90 seconds on a small, busy computer, and was ended. Whether it is only slow isn't known. A small program with a `PlayerBar` wasn't audited either.
+- The programs in `docs/guide/11-async.md` weren't checked: `python3 docs/guide/check.py --mosaic PATH 11-async.md`.
+
+**New or changed tests:**
+
+| Where | What | Has run |
+| --- | --- | --- |
+| `mosaic_interp/tests/library/player_bar.mos` | a bar says why nothing plays | in the interpreter only |
+| `mosaic_check/tests/cases/sound.txt` | a short one may ring by itself, and a long one not. Written by hand | the program, not the case |
+| `mosaic_js/runtime/tests/sound.page.js` | a program that has stopped is silent | no |
+| `mosaic_js/runtime/tests/microphone.page.js` | a program that has stopped hears nobody | no |
+| `mosaic_tools/src/build/uses.rs` | recordings with an address need the network, and data doesn't | no |
+| `mosaic_c/tests/programs/sound.rs` | `what_a_program_plays` also with `Media.bytes` | no |
+
+**Without a test:** that a native program and `mosaic run` are silent after a stop, also a library whose program goes on, and the dialog with the reason on Android.
+
+## How it was tested before the merge
 
 - Rules: `media.mos`, `player_bar.mos`, `microphone.mos` and `media/rules.mos` in the tests of the interpreter, each in the interpreter, as pages (`mosaic_js --test views`) and as native programs (`mosaic_c`, `blocks_of_the_library`). `rules.mos` puts a stand-in for `tape` under the library, and tries news of a system, lock screens and several players.
 - Chromium without a window: `sound.page.js` (8) and `microphone.page.js` (5), full and minified: blocked without a press, pause, seek, next, volume, both ears, overlap, end of an instance, and the microphone with Chromium's fake device. A built page recorded a tone, played it, showed its title to `mediaSession`, and cancelled.
@@ -96,6 +124,19 @@ A program with one button and a text, as a release build:
 - MPRIS (media keys on Linux) from a built program: compiled, not run, because it needs a program with a window.
 - No sound of this work was heard by a person, and no real microphone was opened. Loudness and clicks were only measured.
 - Safari and Firefox: not tried. Safari records MP4 and Chromium WebM; both are read by the browser that has made them.
+
+## What somebody has to hear or see on real systems
+
+Nobody has done any of this yet.
+
+1. **Every system, with `examples/memos.mos`:** a tune plays without clicks, pauses, moves to a place and goes on with the next one without a gap. A memo is recorded, and sounds like the voice.
+2. **Every system:** the first `record` asks for the permission. After a no, the program says so.
+3. **macOS, iOS, Android, as built apps:** the question shows the `microphone_reason`. On Android that is a dialog of the program before the second question, and "Cancel" there counts as a no.
+4. **Every system, `mosaic run` too:** a program that stops while a tune plays is silent, and so is the microphone. The same when its last window closes.
+5. **Phones and keyboards with keys for media:** the lock screen shows the title and the picture, and play, pause and next work, also from headphones. A call pauses it. With `Player(background: true)` it goes on behind other apps, and otherwise it doesn't.
+6. **Headphones that are pulled out, and another device that is chosen**, while something plays or records.
+7. **Safari and Firefox:** play and record.
+8. **A screen reader on `PlayerBar`:** the names of its controls, the place after a key, and why something can't be played.
 
 ## Open
 
