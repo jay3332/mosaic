@@ -10,7 +10,7 @@ use super::aspects::{Aspect, Detail, aspects_of};
 use super::turns::{Cause, Turn, Turns};
 use super::waits::{Change, changes_of};
 use crate::answer::{Reason, Why};
-use crate::exec::{IssueKind, Machine};
+use crate::exec::{Depends, IssueKind, Machine};
 use crate::math::is_false;
 use crate::prove::Case;
 use crate::value::same_formula;
@@ -186,9 +186,9 @@ impl<'p> Explored<'p> {
         &mut self.turns.case.machine
     }
 
-    /// Whether anything of it depends on the language.
-    pub fn speaks(&self) -> bool {
-        self.turns.case.machine.speaks()
+    /// What it depends on.
+    pub(crate) fn depends(&self) -> Depends {
+        self.turns.case.machine.depends()
     }
 
     /// The condition that a state before a turn has these options.

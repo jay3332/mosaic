@@ -31,12 +31,12 @@
 //! - A pile is one whole theme. [`Stacks::on`] forgets what is around it, because a theme has a value for every token.
 //! - The form of a theme that a program makes while it runs, with `theme.dark` or `theme.light`, is this theme with another
 //!   `look.dark`, and with everything that is made from that.
-//! - A pile also has a size of text, a step of [`TEXT_SIZES`]: that of its window. Fonts and controls are larger in it, and with them what is made from them.
+//! - A pile also has a size of text, a step of [`mosaic_abi::TEXT_SIZES`]: that of its window. Fonts and controls are larger in it, and with them what is made from them.
 //! - A layer has the pile of the place where it is written.
 
 mod places;
 
-use mosaic_abi::{TEXT_SIZES, follows_text, font_sized, sized};
+use mosaic_abi::{follows_text, font_sized, sized};
 use mosaic_base::{Idx, Span, define_index};
 
 use crate::opt::evaluate::{Evaluator, TokenValues};
@@ -123,7 +123,7 @@ impl Stacks {
         self.sized(whole(theme, is_dark), self.step(pile))
     }
 
-    /// The same pile with this size of text, a step of [`TEXT_SIZES`]. Only a program whose app follows the size of text has others than 0.
+    /// The same pile with this size of text, a step of [`mosaic_abi::TEXT_SIZES`]. Only a program whose app follows the size of text has others than 0.
     pub fn sized(&self, pile: PileId, step: u8) -> PileId {
         let whole = self.themes * FORMS;
         PileId(pile.0 % whole + u32::from(step) * whole)
@@ -209,14 +209,10 @@ impl Stacks {
     pub fn name(&self, program: &Program, pile: PileId) -> String {
         let theme = program.themes.get(self.top(pile));
         let name = theme.map_or("none", |theme| theme.name.as_str());
-        let name = match self.form(pile) {
+        match self.form(pile) {
             None => name.to_string(),
             Some(false) => format!("{name}.light"),
             Some(true) => format!("{name}.dark"),
-        };
-        match TEXT_SIZES.get(usize::from(self.step(pile))) {
-            Some(size) if self.step(pile) > 0 => format!("{name}, text {size}x"),
-            _ => name,
         }
     }
 }

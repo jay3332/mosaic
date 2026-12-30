@@ -17,7 +17,7 @@ use mosaic_ir::{
 use crate::prove::Prover;
 
 /// Goes up whenever the prover can answer a question about the same program in another way.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// Identifies the question that an answer belongs to. It is the same on every machine.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]

@@ -26,7 +26,7 @@ mod tasks;
 mod theme;
 mod unknown;
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -39,6 +39,7 @@ use mosaic_ir::{
 };
 use mosaic_solver::{Formula, Term};
 
+pub(crate) use cells::text_sizes;
 pub(crate) use locale::all_languages;
 pub(crate) use tasks::{Cut, Updated};
 pub use tasks::{Moment, Started, Waits};
@@ -228,6 +229,17 @@ pub struct Environment {
     pub themes: Rc<Vec<(Formula, PileId)>>,
     /// Each of the themes by itself, with the tokens that were looked at in it.
     pub(super) alone: HashMap<PileId, Rc<PartTheme>>,
+    /// The size of all text, a step of [`mosaic_abi::TEXT_SIZES`].
+    pub(crate) text_size: u8,
+    /// Whether a token was looked at that follows the size of text. The code of a `layout` runs elsewhere and says so here, too.
+    pub(super) grows: Rc<Cell<bool>>,
+}
+
+/// What an answer depends on, as far as was looked at. If it is the same in all languages or at all sizes of text, it needn't be asked again.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Depends {
+    pub speaks: bool,
+    pub grows: bool,
 }
 
 /// Runs code.
@@ -735,6 +747,7 @@ impl<'p> Machine<'p> {
 
     /// A token of the theme of the window.
     pub fn token(&mut self, id: mosaic_ir::TokenId) -> Value {
+        self.may_grow(id);
         if let Some(value) = self.environment.tokens.get(&id.0) {
             return value.clone();
         }

@@ -5,8 +5,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use mosaic_abi::follows_text;
-use mosaic_base::{Idx, Span};
+use mosaic_base::{BitSet, Idx, Span};
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, TokenValues};
+use mosaic_ir::opt::growing;
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::visit::read::{self, Visitor};
 use mosaic_ir::{CompId, CompUse, Const, Expr, ExprKind, Program, ThemeId, TokenId, Ty};
@@ -33,6 +34,8 @@ pub(crate) struct WorkedOut {
     /// What tokens are in each theme.
     tokens: RefCell<HashMap<PileId, TokenValues>>,
     named: OnceCell<Named>,
+    /// The tokens that aren't the same at all sizes of text.
+    growing: OnceCell<BitSet>,
 }
 
 /// What code of the program names.
@@ -228,7 +231,19 @@ impl Machine<'_> {
         }
     }
 
+    /// Takes down whether a token that is looked at follows the size of text.
+    pub(super) fn may_grow(&self, id: TokenId) {
+        let all = self
+            .worked_out
+            .growing
+            .get_or_init(|| growing(self.program));
+        if all.contains(id.index()) {
+            self.environment.grows.set(true);
+        }
+    }
+
     fn token_of(&mut self, part: &Rc<PartTheme>, id: TokenId) -> Value {
+        self.may_grow(id);
         if let Some(value) = part.tokens.borrow().get(&id) {
             return value.clone();
         }

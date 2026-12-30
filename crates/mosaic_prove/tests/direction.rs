@@ -4,6 +4,7 @@
 
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_prove::answer::{Input, Verdict};
 use mosaic_prove::prove::{Prover, SpecAnswer};
 
 /// Components of which every statement says behind it what the answer has to be.
@@ -126,6 +127,10 @@ fn edges_go_by_the_direction_of_the_part() {
 
 /// What the prover says about both specs of the component `Bar`.
 fn both_of_bar(source: String) -> [&'static str; 2] {
+    verdicts_of_bar(source).map(|verdict| verdict.name())
+}
+
+fn verdicts_of_bar(source: String) -> [Verdict; 2] {
     let project = Project::single("app.mos", source);
     let checked = mosaic_check::check(&project);
     assert!(!checked.diagnostics.iter().any(|d| d.is_error()));
@@ -140,8 +145,8 @@ fn both_of_bar(source: String) -> [&'static str; 2] {
         .find(|(_, comp)| comp.name == "Bar")
         .expect("it is there");
     [0, 1].map(|index| match prover.spec(bar, index) {
-        SpecAnswer::Answers(answers) => answers[0].verdict.name(),
-        _ => "nothing",
+        SpecAnswer::Answers(answers) => answers[0].verdict.clone(),
+        other => panic!("{other:?}"),
     })
 }
 
@@ -180,5 +185,31 @@ app Small {{
             let found = both_of_bar(source(setting));
             assert_eq!(found, expected, "{height}, {setting}");
         }
+    }
+}
+
+/// An example says that the text is larger, unless the statement is wrong at the usual size already.
+#[test]
+fn an_example_says_how_large_text_is() {
+    let source = |most: u32| {
+        format!(
+            r#"
+component Bar {{
+  Column(width: 200px, height: 60px) {{ Box(width: 100px, height: font.small.line) }}
+  spec {{ assert self.children[0].height <= {most}px }}
+  spec {{ assert self.children[0].width <= 90px }}
+}}
+app Small {{ window Main {{ Bar() }} }}
+"#
+        )
+    };
+    for (most, says) in [(20, true), (10, false)] {
+        let [height, width] = verdicts_of_bar(source(most)).map(|verdict| match verdict {
+            Verdict::Refuted(refutation) => refutation.inputs,
+            other => panic!("{other}"),
+        });
+        let has_size = |inputs: &[Input]| inputs.iter().any(|i| i.path == "system.text_scale");
+        assert_eq!(has_size(&height), says, "{most}: {height:?}");
+        assert!(!has_size(&width), "{width:?}");
     }
 }

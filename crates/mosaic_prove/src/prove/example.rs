@@ -247,6 +247,7 @@ impl<'p> Prover<'p> {
                 value: Shown::px(size),
             })
             .collect();
+        inputs.extend(Input::text_size(self.sizes.start));
         let plain = self.decisive_plain(comp, givens, statement, &mut replay);
         inputs.extend(replay.inputs(&plain));
         for (text, font, visible) in decisive {
