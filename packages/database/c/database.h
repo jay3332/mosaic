@@ -35,9 +35,10 @@ void database_stop(database *d);
 int database_open(database *d, const char *path, const char *steps, char **problem);
 
 // Runs one statement. Gives the rows, or what is wrong. `changed` counts the rows that it has written, `id` is that of the last new one, and `tables` a list
-// of the tables that it has changed. `in_work` says that a transaction has to be open.
-char *database_ask(database *d, const char *sql, const char *values, int form, bool in_work, int64_t *size, int *outcome, int64_t *changed, int64_t *id,
-                   char **tables);
+// of the tables that it has changed. `names` are those that the values can have, also where one is left out because it is none. `in_work` says that a
+// transaction has to be open.
+char *database_ask(database *d, const char *sql, const char *values, const char *names, int form, bool in_work, int64_t *size, int *outcome,
+                   int64_t *changed, int64_t *id, char **tables);
 
 // Begins a transaction, or ends it.
 int database_work(database *d, int mark, char **problem);

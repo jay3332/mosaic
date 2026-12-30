@@ -47,7 +47,7 @@ app Notes {
 | `values((title, folder))` | A tuple or a list: one for each `?`, in order |
 | `values(note)` | A struct: its fields for `:title`, `:done`, … |
 
-What can be written as JSON can be a value. `bool` is 0 or 1, an optional that is `none` is `null`, `Date`, `Instant` and enums are texts as in JSON, and lists and structs inside are JSON, which SQLite can look into. Bytes are a `Blob`. If the number of values is wrong, that is an error. A name that the struct doesn't have is `null`: `json.encode` leaves out a field that is `none`, so a slip in a name looks the same. A `float` without a fraction, such as `1.0`, is written as `1` and arrives as a whole number, which matters only where SQL divides: `? / 2.0`.
+What can be written as JSON can be a value. `bool` is 0 or 1, an optional that is `none` is `null`, `Date`, `Instant` and enums are texts as in JSON, and lists and structs inside are JSON, which SQLite can look into. Bytes are a `Blob`. If the number of values is wrong, that is an error, and so is a place without a field or a field without a place: "there is no value for `:titel`, and no place for `title`". A slip in a name, or a field that somebody has forgotten in an `insert`, never becomes a silent `null`. `json.encode` leaves out a field that is `none`, so `json.fields_of<Note>()`, new in std, gives all names. A `float` without a fraction, such as `1.0`, is written as `1` and arrives as a whole number, which matters only where SQL divides: `? / 2.0`.
 
 **Read.** Each function gives a `Result<…, DatabaseError>`.
 

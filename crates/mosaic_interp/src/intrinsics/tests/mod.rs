@@ -34,7 +34,7 @@ fn names() {
     assert!(find("List.at").is_some() && find("nothing").is_none());
 }
 
-/// What the compiler has its own instructions for, and the functions of `asset.mos`, which it puts a constant in place of.
+/// What the compiler has its own instructions for, and the functions of the library that it puts a constant in place of.
 const BUILT_IN: &[&str] = &[
     "first_of",
     "in_background",
@@ -44,7 +44,10 @@ const BUILT_IN: &[&str] = &[
     mosaic_ir::locale::STORAGE_PROBLEM,
     mosaic_ir::locale::TYPING,
     mosaic_ir::shape::SHAPE_OF,
+    mosaic_ir::json::FIELD_NAMES,
     "bytes",
+    "files",
+    "found",
     "names",
     "text",
     "value",
@@ -53,9 +56,10 @@ const BUILT_IN: &[&str] = &[
 /// Every `intrinsic func` and `intrinsic computed` of the standard library has an implementation, and there are no others.
 #[test]
 fn everything_in_the_library_is_there() {
-    let core = concat!(env!("CARGO_MANIFEST_DIR"), "/../../std/core");
+    let std = concat!(env!("CARGO_MANIFEST_DIR"), "/../../std");
+    let files = ["core", "ui"].map(|part| std::fs::read_dir(format!("{std}/{part}")).unwrap());
     let mut declared = Vec::new();
-    for entry in std::fs::read_dir(core).unwrap() {
+    for entry in files.into_iter().flatten() {
         let source = std::fs::read_to_string(entry.unwrap().path()).unwrap();
         // The type or service around a declaration, with a `.`.
         let mut owner = String::new();
@@ -101,10 +105,9 @@ fn everything_in_the_library_is_there() {
         .collect();
     assert!(missing.is_empty(), "without an implementation: {missing:?}");
 
-    // `about_model` is one of `scene3d`, which isn't read here. `list.at`, `map.get`, `kernel.over` and `router.view` are made by the checker, and `func.once` for what a work takes along;
+    // `list.at`, `map.get`, `kernel.over` and `router.view` are made by the checker, and `func.once` for what a work takes along;
     // `json.…` are other names.
     let extra = [
-        "about_model",
         "func.once",
         "list.at",
         "map.get",

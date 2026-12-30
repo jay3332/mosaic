@@ -118,6 +118,7 @@ const TOTAL: &[&str] = &[
     "decode",
     "duration_text",
     "encode",
+    "field_names",
     "files",
     "float.floored",
     "float.from_bits",

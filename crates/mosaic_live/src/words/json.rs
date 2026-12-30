@@ -601,6 +601,10 @@ impl Word for Act {
                 fields.add("scroll", view);
                 fields.add("by", by);
             }
+            Self::Pinch { view, times } => {
+                fields.add("pinch", view);
+                fields.add("times", times);
+            }
             Self::Paste { view, what } => {
                 fields.add("paste", what);
                 fields.add_some("in", view);
@@ -683,6 +687,13 @@ impl Word for Act {
             "scroll" => Self::Scroll {
                 view: Word::read(what)?,
                 by: by()?,
+            },
+            "pinch" => match other? {
+                ("times", times) => Self::Pinch {
+                    view: Word::read(what)?,
+                    times: Word::read(times)?,
+                },
+                _ => return None,
             },
             "resize" if is_alone => Self::Resize(Word::read(what)?),
             "back" if is_alone => Self::Back,

@@ -203,14 +203,24 @@ fn own_item(
 ) -> Retained<NSMenuItem> {
     let keys = one.keys.as_ref().and_then(written);
     let (key, flags) = keys.unwrap_or((String::new(), NSEventModifierFlags(0)));
+    // In a dialog, its keys are for the field there, as if the program had no such command.
+    let mut all_editing = EDITING.iter();
+    let editing = all_editing.find(|(.., letter)| {
+        let (own, held) = keys_of(*letter);
+        one.behind && (&own, held.0) == (&key, flags.0)
+    });
+    let is_on = one.enabled && !one.behind || editing.is_some();
     // The delegate of the application hears it, as nothing before it in the chain has this method.
-    let action = one.enabled.then_some(sel!(mosaicMenu:));
+    let action = match editing {
+        Some((_, action, _)) => Some(Sel::register(action)),
+        None => is_on.then_some(sel!(mosaicMenu:)),
+    };
     let made = item(mtm, &one.title, action, &key);
     made.setKeyEquivalentModifierMask(flags);
     // SAFETY: plain settings.
     unsafe {
         made.setTag(one.number as isize);
-        made.setEnabled(one.enabled);
+        made.setEnabled(is_on);
     }
     if !key.is_empty() {
         all.push((key, flags));

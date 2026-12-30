@@ -59,12 +59,18 @@ impl<'p> Gen<'p> {
         let describes = matches!(host.element.role, Some("img" | "group"))
             && element::has(style, P::ValueText)
             && !element::has(style, P::Hint);
-        if describes {
+        // An entry that opens something opens a menu, also in a bar of menus.
+        let opens = host.element.role == Some("menuitem") && element::has(style, P::Expanded);
+        let fixed = [
+            ("aria-valuetext", "", describes),
+            ("aria-haspopup", "menu", opens),
+        ];
+        for (name, value, _) in fixed.into_iter().filter(|(.., is_set)| *is_set) {
             match &mut html {
-                Some(html) => html.set("aria-valuetext", ""),
+                Some(html) => html.set(name, value),
                 None => {
                     let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                    let args = vec![js::Expr::str("aria-valuetext"), js::Expr::str("")];
+                    let args = vec![js::Expr::str(name), js::Expr::str(value)];
                     let set = js::Expr::method(n, "setAttribute", args);
                     self.once(vec![Stmt::expr(set)]);
                 }

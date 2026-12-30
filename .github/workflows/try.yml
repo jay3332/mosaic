@@ -9,14 +9,18 @@ name: Try
 #   as a patch: read every line before you keep it
 #   `-f features='mosaic_fuzz/js mosaic_fuzz/c'` turns on features that aren't on by themselves. With these two, random programs are compared
 #   on pages and as native programs too
+#   `-f packages=true` tests every package in `packages` on three systems: `mosaic test` for it and its examples, and `native/try.sh` where a package has
+#   that, for what only a built program can show, such as its C. Without `crates`, nothing else runs
 on:
   push:
     branches: ["local/**"]
   workflow_dispatch:
     inputs:
       crates:
-        description: Names of crates, with spaces between them
-        required: true
+        description: Names of crates, with spaces between them. Needed, unless `packages` is on
+      packages:
+        description: Whether the packages in `packages` are tested, on three systems
+        type: boolean
       skip:
         description: Names of tests that don't run, with spaces between them
       library:
@@ -46,7 +50,7 @@ env:
 jobs:
   test:
     name: Test what was asked for
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test ') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.crates || !inputs.packages) || contains(github.event.head_commit.message, '[test ') }}
     runs-on: ${{ inputs.system || 'ubuntu-latest' }}
     # For the job, so that a push that asks for nothing doesn't end a run of the one before. Runs for other crates go on beside it.
     concurrency:
@@ -121,3 +125,47 @@ jobs:
           retention-days: 3
       - if: always() && runner.os == 'Linux'
         run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings
+
+  packages:
+    name: Packages on ${{ matrix.os }}
+    if: ${{ inputs.packages }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    concurrency:
+      group: try-${{ github.ref }}-packages-${{ matrix.os }}
+      cancel-in-progress: true
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: packages
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+      # For the library that programs are linked with, which is smaller with it.
+      - run: rustup component add rust-src
+      - run: cargo build -p mosaic_cli
+      - name: Test them and their examples
+        run: |
+          code=0
+          for package in $(find packages -name mosaic.toml -not -path '*/native/*' -exec dirname {} \; | sort); do
+            echo "== $package"
+            timeout 300 target/debug/mosaic test "$package" || code=1
+          done
+          exit $code
+      - name: Build and run what tests itself
+        if: always()
+        run: |
+          code=0
+          export MOSAIC="$PWD/target/debug/mosaic"
+          for script in packages/*/native/try.sh; do
+            echo "== $script"
+            sh "$script" || code=1
+          done
+          exit $code

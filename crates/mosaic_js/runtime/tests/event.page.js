@@ -369,18 +369,34 @@ test('wheel: the innermost that listens, unless something inside can scroll', as
   await input('move', 20, 20), await input('wheel', 0, 30), await pause(300), same(taken(), []), same(a.firstChild.scrollTop, 30);
   await input('wheel', 0, 30), await pause(300), same(taken(), [30]);
 });
-test('wheel: a gesture hears of it before the view, and only in some phases', async () => {
+test('wheel: a gesture hears of it before the view, and whoever uses it is the last', async () => {
   listen();
-  let on = false;
+  let on = false, b;
   page(`<div id=a style="width:200px;height:200px"><div id=b style="height:50px"></div></div>`, (o, find) => {
-    m.onWheel(find('#a'), () => log.push('a'));
-    m.onPhaseWheel(find('#b'), () => { log.push('b'), on = false }, () => on);
+    m.onWheel(find('#a'), () => { log.push('a') });
+    m.onPhaseWheel(b = find('#b'), () => { if (on) return log.push('b'), on = false, true });
   });
   await input('move', 20, 20), await input('wheel', 0, 30), await pause(100), same(taken(), ['a']);
   on = true, await input('wheel', 0, 30), await pause(100), same(taken(), ['b']);
   await input('wheel', 0, 30), await pause(100), same(taken(), ['a']);
-  on = true, m.onWheel(document.querySelector('#b'), () => log.push('own'));
-  await input('wheel', 0, 30), await pause(100), same(taken(), ['b', 'own']);
+  m.onWheel(b, w => { log.push(`own ${w.$position.$x} ${w.$position.$y}`); return false }, true);
+  await input('wheel', 0, 30), await pause(100), same(taken(), ['own 20 20', 'a']);
+  on = true, await input('wheel', 0, 30), await pause(100), same(taken(), ['b']);
+});
+test('wheel: what nobody uses scrolls the page around it', async () => {
+  listen();
+  let s;
+  page(`<div id=s style="width:200px;height:50px;overflow:auto"><div id=a style="height:200px"></div></div>`, (o, find) => {
+    s = find('#s'), m.onWheel(find('#a'), w => { log.push(w.$modifiers.$control); return w.$modifiers.$control }, true);
+  });
+  await input('move', 20, 20), await input('wheel', 0, 30), await pause(300), same(taken(), [false]), same(s.scrollTop, 30);
+});
+test('wheel: two fingers on a trackpad in Safari are a wheel with Control', () => {
+  let a;
+  page(`<div id=a ${size}></div>`, (o, find) => { a = find('#a'), m.onPhaseWheel(a, w => { log.push([w.$modifiers.$control, Math.round(w.$delta.$y * 100) / 100, w.$position.$x]); return true }) });
+  const send = (type, scale) => a.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX: 30, clientY: 10 }));
+  same([send('gesturestart', 1), send('gesturechange', 2), send('gesturechange', 1)], [false, false, false]);
+  same(taken(), navigator.maxTouchPoints ? [] : [[true, -69.31, 30], [true, 69.31, 30]]);
 });
 
 const keys = (e, el) => { const k = m.keyData(e); log.push(`${el.id} ${k.$named || k.$text}`); return el.id === 'b' && k.$text === 'x' };

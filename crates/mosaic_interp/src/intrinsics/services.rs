@@ -255,8 +255,12 @@ pub(super) const TABLE: &Table = &[
     (
         "window.menu_choice",
         Later(|cx, a| {
-            let (window, menus) = (cx.window(), a[0].as_str().clone());
-            wait(Request::MenuChoice { window, menus }, text)
+            let request = Request::MenuChoice {
+                window: cx.window(),
+                view: cx.view(),
+                menus: a[0].as_str().clone(),
+            };
+            wait(request, text)
         }),
     ),
     ("window.open_url", Now(open_url)),

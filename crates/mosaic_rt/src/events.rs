@@ -185,7 +185,6 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
             eye: place(d.eye),
             way: place(d.way),
         })),
-        EventData::Zoom(times) => f(at(&f64::from(*times))),
         EventData::Seen(seen) => f(at(&abi::Seen {
             size: size(seen.size),
             middle: place(seen.around.middle),
@@ -198,9 +197,11 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
         EventData::Wheel {
             delta,
             modifiers: keys,
+            position,
         } => f(at(&abi::Wheel {
             delta: point(*delta),
             modifiers: modifiers(*keys),
+            position: point(*position),
         })),
         EventData::Key(k) => {
             let (text, base) = (give(k.text.clone()), give(k.base.clone()));
@@ -264,7 +265,7 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
     }
 }
 
-/// Runs what a node has for an event: listeners in the order in which they were added. Doesn't end the turn. True if a handler has used the key.
+/// Runs what a node has for an event: listeners in the order in which they were added. Doesn't end the turn. True if a handler has used the key or the wheel.
 ///
 /// A press that one of them has claimed is only for that one. The scene tells the node once that such a press is over, which is for all others
 /// that have heard of it.

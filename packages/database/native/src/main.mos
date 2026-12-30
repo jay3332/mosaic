@@ -37,6 +37,8 @@ const others: string = """
   create virtual table word using fts5 (said);
   """
 
+struct Slip { id: int? = 1, title: string? = none, done: bool? = none }
+
 struct Several { ids: List<int64> }
 
 enum Kind { case idea, case task }
@@ -149,6 +151,14 @@ async func mistakes() -> Result<void, string> needs { database } {
   contains("a name", said(await database.run("delete from notes")), "wrong: no such table")?
   let too_many = await database.rows<Note>("select * from note where id = ?", values((1, 2)))
   contains("two values", said(too_many), "wrong: there are 2 values for 1 place")?
+  let slip = await database.run("update note set title = :titel, done = :done where id = :id", values(Slip()))
+  contains("a slip in a name", said(slip), "wrong: there is no value for `:titel`, and no place for `title`")?
+  let unused = await database.run("insert into note (title) values (:title)", values(Slip(title: "x")))
+  contains(
+    "a field without a place",
+    said(unused),
+    "wrong: there is no place for `id`, and no place for `done`",
+  )?
   let writes = await database.rows<Note>("delete from note returning *")
   contains("a question that writes", said(writes), "wrong: this writes")?
   let two = await database.run("delete from note; delete from folder")

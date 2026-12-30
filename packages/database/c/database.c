@@ -474,9 +474,9 @@ static int bind(sqlite3_stmt *statement, int place, const char *s) {
   }
 }
 
-// What an object has under a name. It says nothing of what is none, so a name that isn't there is null.
+// What an object has under a name, or null.
 static const char *value_of(const char *object, const char *name) {
-  const char *found = "null";
+  const char *found = NULL;
   text key = {0};
   for (const char *s = after_space(object + 1); *s == '"';) {
     key.count = 0;
@@ -489,17 +489,60 @@ static const char *value_of(const char *object, const char *name) {
   return found;
 }
 
-// Gives all places their values. What is wrong is in `said`, if it isn't an error of SQLite.
-static int bind_all(sqlite3_stmt *statement, const char *values, text *said) {
-  int places = sqlite3_bind_parameter_count(statement), code = SQLITE_OK;
-  if (*values == '{' && strncmp(values, BLOB_KEY, sizeof BLOB_KEY - 1)) {
-    for (int i = 1; i <= places && code == SQLITE_OK; i++) {
-      const char *name = sqlite3_bind_parameter_name(statement, i);
-      if (!name || *name == '?') return add_text(said, "the values are a struct, so each needs a place with a name, such as `:title`"), SQLITE_ERROR;
-      code = bind(statement, i, value_of(values, name + 1));
-    }
-    return code;
+static bool has_name(const char *list, const char *name) {
+  bool found = false;
+  text one = {0};
+  for (const char *s = after_space(list + 1); *s == '"' && !found;) {
+    one.count = 0;
+    s = after_space(read_string(s, &one));
+    found = !one.is_full && !strcmp(one.at, name);
+    if (*s == ',') s = after_space(s + 1);
   }
+  free(one.at);
+  return found;
+}
+static bool has_place(sqlite3_stmt *statement, const char *name) {
+  for (int i = sqlite3_bind_parameter_count(statement); i > 0; i--) {
+    const char *place = sqlite3_bind_parameter_name(statement, i);
+    if (place && !strcmp(place + 1, name)) return true;
+  }
+  return false;
+}
+// Adds the names of an object or a list that have no place.
+static void add_unused(sqlite3_stmt *statement, const char *names, text *said) {
+  bool has_values = *names == '{';
+  text one = {0};
+  for (const char *s = after_space(names + 1); *s == '"';) {
+    one.count = 0;
+    s = after_space(read_string(s, &one));
+    if (has_values) s = after_space(after_value(after_space(s + 1), 0));
+    if (*s == ',') s = after_space(s + 1);
+    if (one.is_full || has_place(statement, one.at)) continue;
+    add_text(said, said->count ? ", and no place for `" : "there is no place for `");
+    add(said, one.at, one.count), add_text(said, "`");
+  }
+  free(one.at);
+}
+// Each name needs a place, and each place a name. A value of `names` that isn't in the object is none.
+static int bind_names(sqlite3_stmt *statement, const char *values, const char *names, text *said) {
+  int places = sqlite3_bind_parameter_count(statement), code = SQLITE_OK;
+  for (int i = 1; i <= places && code == SQLITE_OK; i++) {
+    const char *name = sqlite3_bind_parameter_name(statement, i);
+    if (!name || *name == '?') return add_text(said, "the values are a struct, so each needs a place with a name, such as `:title`"), SQLITE_ERROR;
+    const char *value = value_of(values, name + 1);
+    if (value || has_name(names, name + 1)) code = bind(statement, i, value ? value : "null");
+    else add_text(said, said->count ? ", and no value for `" : "there is no value for `"), add_text(said, name), add_text(said, "`");
+  }
+  if (code != SQLITE_OK) return code;
+  // A struct has all of its names in the list. A map has none there.
+  add_unused(statement, after_space(names + 1)[0] == ']' ? values : names, said);
+  return said->count ? SQLITE_ERROR : SQLITE_OK;
+}
+
+// Gives all places their values. What is wrong is in `said`, if it isn't an error of SQLite.
+static int bind_all(sqlite3_stmt *statement, const char *values, const char *names, text *said) {
+  int places = sqlite3_bind_parameter_count(statement), code = SQLITE_OK;
+  if (*values == '{' && strncmp(values, BLOB_KEY, sizeof BLOB_KEY - 1)) return bind_names(statement, values, names, said);
   int count = 0;
   if (*values != '[') {
     count = 1;
@@ -603,11 +646,11 @@ static int prepare(sqlite3 *db, const char *sql, sqlite3_stmt **statement, text 
   return add_text(said, "there is more than one statement in it. `all_or_none` is for several"), SQLITE_ERROR;
 }
 
-char *database_ask(database *d, const char *sql, const char *values, int form, bool in_work, int64_t *size, int *outcome, int64_t *changed, int64_t *id,
-                   char **changed_tables) {
+char *database_ask(database *d, const char *sql, const char *values, const char *names, int form, bool in_work, int64_t *size, int *outcome,
+                   int64_t *changed, int64_t *id, char **changed_tables) {
   sqlite3 *db = d->db;
   sqlite3_stmt *statement = NULL;
-  text rows = {0}, said = {0}, names = {0};
+  text rows = {0}, said = {0}, list = {0};
   int code = SQLITE_OK;
   d->is_stopped = false;
   *changed = 0;
@@ -617,7 +660,7 @@ char *database_ask(database *d, const char *sql, const char *values, int form, b
   // Such a question can be left at any time, and then nobody would hear of what it has written.
   if (code == SQLITE_OK && !in_work && form != DATABASE_NOTHING && !sqlite3_stmt_readonly(statement))
     add_text(&said, "this writes. `run` is for that, or `all_or_none` if it gives rows, too"), code = SQLITE_ERROR;
-  if (code == SQLITE_OK) code = bind_all(statement, values, &said);
+  if (code == SQLITE_OK) code = bind_all(statement, values, names, &said);
   int64_t before = sqlite3_total_changes(db);
   if (code == SQLITE_OK) code = read_rows(statement, form, &rows, &said);
   bool has_changed = sqlite3_total_changes(db) != before;
@@ -629,15 +672,15 @@ char *database_ask(database *d, const char *sql, const char *values, int form, b
     if (code == SQLITE_OK) add_text(&said, "`all_or_none` begins and ends transactions"), code = SQLITE_ERROR;
   }
   *id = sqlite3_last_insert_rowid(db);
-  add(&names, "[", 1);
+  add(&list, "[", 1);
   for (int i = 0; code == SQLITE_OK && has_changed && i < d->written.count; i++) {
-    if (i) add(&names, ",", 1);
-    add_quoted(&names, d->written.names[i], strlen(d->written.names[i]));
+    if (i) add(&list, ",", 1);
+    add_quoted(&list, d->written.names[i], strlen(d->written.names[i]));
   }
-  add(&names, "]", 1);
-  if (code == SQLITE_OK && (names.is_full || d->written.is_full)) code = SQLITE_NOMEM;
-  *changed_tables = names.is_full ? no_memory : names.at;
-  if (names.is_full) free(names.at);
+  add(&list, "]", 1);
+  if (code == SQLITE_OK && (list.is_full || d->written.is_full)) code = SQLITE_NOMEM;
+  *changed_tables = list.is_full ? no_memory : list.at;
+  if (list.is_full) free(list.at);
   *outcome = outcome_of(code);
   text *result = code == SQLITE_OK ? &rows : &said, *other = result == &rows ? &said : &rows;
   free(other->at);
