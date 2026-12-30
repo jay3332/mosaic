@@ -40,7 +40,6 @@ fn a_video_is_seen() {
         return;
     }
     let made = made();
-    assert!(made.has_code("mos_tape_films"));
     let folder = made.folder().to_owned();
     let at = |name: &str| folder.join(name);
     let script = format!(

@@ -163,3 +163,57 @@ pub(super) fn features(files: &[File], decoders: Vec<&'static str>) -> Vec<&'sta
     }
     all
 }
+
+#[cfg(test)]
+mod tests {
+    use mosaic_base::Symbol;
+    use mosaic_check::{Project, check};
+    use mosaic_ir::Optimize;
+
+    use crate::context::Options;
+    use crate::target::Target;
+    use crate::whole::translate_for;
+
+    /// The parts of the library for a program with these views.
+    fn parts(views: &str) -> Vec<&'static str> {
+        let text = format!(
+            "import std.media.{{CameraView, Media, PlayerBar, Video, camera, player}}\n\
+             app Small {{ window Main(title: \"Small\") {{ Page() }} }}\n\
+             component Page {{\n  consume camera, player\n  Column {{\n    \
+             Button(\"Play\", on click => player.play(Media.url(\"https://a.org/a.mp4\")))\n    {views}\n  }}\n}}\n"
+        );
+        let project = Project::single("small.mos", text);
+        let checked = check(&project);
+        assert!(!checked.diagnostics.iter().any(|d| d.is_error()));
+        let target = Target::parse("x86_64-unknown-linux-gnu").expect("a target");
+        let options = Options::release(target, Optimize::Balanced);
+        let system = Some(Symbol::new("linux"));
+        let made = translate_for(
+            checked.program,
+            project.sources(),
+            &options,
+            None,
+            system,
+            true,
+        );
+        let made = made.expect("C");
+        let mut files = made.files.iter();
+        let has_films = files.any(|file| file.text.contains(".films = mos_tape_films"));
+        assert_eq!(made.sound.contains(&"picture"), has_films);
+        made.sound
+    }
+
+    #[test]
+    fn only_what_is_seen_has_pictures() {
+        let has = |views: &str| {
+            let parts = parts(views);
+            ["sound", "picture", "camera"].map(|part| parts.contains(&part))
+        };
+        assert_eq!(has("PlayerBar()"), [true, false, false]);
+        let shows = "Image(player.picture, label: \"The film\")";
+        assert_eq!(has(shows), [true, true, false]);
+        let whole = "Video(Media.url(\"https://a.org/b.mp4\"), label: \"A film\", captions: none)";
+        assert_eq!(has(whole), [true, true, false]);
+        assert_eq!(has("CameraView(label: \"You\")"), [true, false, true]);
+    }
+}
