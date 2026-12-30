@@ -5,6 +5,7 @@
 #[cfg(target_os = "android")]
 pub(crate) mod android;
 #[cfg(target_vendor = "apple")]
+#[cfg_attr(not(feature = "picture"), allow(dead_code))]
 pub(crate) mod apple;
 pub(crate) mod convert;
 #[cfg(feature = "picture")]

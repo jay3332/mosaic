@@ -2,14 +2,17 @@
 
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
+#[cfg(feature = "picture")]
 use std::time::Duration;
 
 use windows_sys::core::{GUID, HRESULT};
 
 use super::{
-    ALL, DURATION, ENDED, Error, FAILED, File, IAttributes, IBuffer, IReader, ISample, Input,
-    Library, MAJOR_TYPE, NOTHING, SIGNED, SUB_TYPE, UNSIGNED, Variant, WHOLE_FILE, open_file,
-    problem,
+    ALL, ENDED, FAILED, File, IAttributes, IBuffer, IReader, ISample, Library, MAJOR_TYPE, SUB_TYPE,
+};
+#[cfg(feature = "picture")]
+use super::{
+    DURATION, Error, Input, NOTHING, SIGNED, UNSIGNED, Variant, WHOLE_FILE, open_file, problem,
 };
 #[cfg(feature = "picture")]
 use crate::picture::Frames;
@@ -124,7 +127,8 @@ impl Form {
     }
 }
 
-/// A reader for pictures.
+/// A reader for pictures. Those of a camera have no file and aren't turned.
+#[cfg_attr(not(feature = "picture"), allow(dead_code))]
 pub(crate) struct Film {
     reader: Com<IReader>,
     /// Nothing for a camera.
@@ -139,7 +143,8 @@ pub(crate) struct Film {
 pub(crate) enum Found {
     Picture,
     End,
-    /// The error of the system.
+    /// The error of the system, which only cameras tell.
+    #[cfg_attr(not(feature = "camera"), allow(dead_code))]
     Failed(HRESULT),
 }
 

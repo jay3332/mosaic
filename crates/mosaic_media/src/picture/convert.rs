@@ -29,7 +29,8 @@ pub(crate) enum Matrix {
     Bt601,
     /// Videos with more than 576 rows.
     Bt709,
-    /// Those with more colors, which are shown without them.
+    /// Those with more colors, which are shown without them. No camera of Android says that.
+    #[cfg_attr(not(feature = "picture"), allow(dead_code))]
     Bt2020,
 }
 
