@@ -35,7 +35,12 @@ Tool 52713694780 (b1a00f3a6) compiled everything but the last two code commits. 
 - `mosaic audit` of the site, its previews, and the examples with a `Table` or something that scrolls sideways (`jetsnack`, `sqlime`, `compass`, `glow`, `piano_roll`, `seven_guis`, `uptime`, `board`, `sheet`, `dashboard`) says nothing about names of stops, so none of them needed a change. The previews were components without an `app` for that command, so nothing was looked for there. The one with a `Markdown` table, put into an `app`, has no finding. The other findings of `glow` (21), `seven_guis` (1), `uptime` (1) and the previews (4) have other reasons.
 - No bytes: `counter` and `todo` have the same HTML and styles, to the byte, as with the command before. In the runtime, this branch only changes `stopSideways`, which only programs with a sideways `Scroll` have. The script of `todo` is 133 bytes larger, uncompressed, from other branches. Only a view that fills a `Scroll` and has a `min_height` gets two more declarations.
 
-Not run: the tests of the crates (`mosaic_scene`, `mosaic_layout`, `mosaic_check`, `mosaic_prove`, `mosaic_js`, `mosaic_tools`), and so everything on pages, where `holds.mos` and `sizes.mos` ask a browser for the same places.
+On GitHub, 00ceeec37 of this branch, without a change of an expected text:
+
+- Try 52734223878 (`mosaic_scene mosaic_layout mosaic_interp mosaic_tools`): five tests failed. Three were from here. One was a mistake in holding on, which took hold of what is still below the visible part, and two were wrong tests. The other two, `a_test_that_only_fits_a_wide_window` and `a_finger_feels_that_something_comes_loose`, fail on other branches as well.
+- Try 52738591121 (`mosaic_js mosaic_check mosaic_prove`): two tests failed, `everything_in_the_library_fits`, which is known, and `what_goes_sideways_is_a_stop_only_without_a_script`. That one had a `Scroll` alone on a page, where it is the `<main>` and says its name itself, so the stop in it no longer repeats it. The test has it in a `Column` now. In the page tests of the runtime, the new case for `stopSideways` passed.
+
+Try 52765160229 (`local/all-next`, cc402cfa2) compiled the repairs of the scene, and everything about holding on passed but `a_list_changes_above_what_is_seen`. That test was wrong again: it asked a list that is wholly above what is visible to have its last items, but none are made while nobody can see the list, which has been so since the first `lazy`. The test now also scrolls back after the changes, and wants the items to be there in the first frame. **No run has compiled that yet.** A program that does the same passes with the command of Tool 52713694780.
 
 ## Questions
 

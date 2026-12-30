@@ -287,7 +287,7 @@ fn a_list_from_a_broken_server() {
     }
     let gone = "file:///nowhere/charts";
     let lines = format!("\n[dependencies]\ncharts = {{ git = \"{gone}\", version = \"1.0\" }}\n");
-    folder.write("small/mosaic.toml", &format!("{MANIFEST}{lines}"));
+    folder.write("small/mosaic.toml", format!("{MANIFEST}{lines}"));
     let json = run(&["check", "small", "--json"]).json(1);
     let text = json.to_string();
     assert!(
