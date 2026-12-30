@@ -1,6 +1,6 @@
 # Zooming with two fingers
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 09:57 UTC
 Paths: std/ui/zoom.mos, std/ui/scene3d.mos, std/ui/panes.mos, std/core/input.mos, std/core/test.mos, crates/mosaic_scene/src/input/wheel.rs, crates/mosaic_check/src/body/view/guard.rs, crates/mosaic_js/runtime/src/event.js, crates/mosaic_js/runtime/src/hands.js, docs/design/pinch.md
 

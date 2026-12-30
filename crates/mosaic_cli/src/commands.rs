@@ -840,6 +840,22 @@ pub const COMMANDS: &[Command] = &[
         run: about::explain,
     },
     Command {
+        name: "share",
+        about: "Prints a link that opens a program in the playground",
+        details: "The whole program is in the link, so nothing is sent anywhere. A link has one file in it. Whoever opens it \
+                  sees the program, and runs it with a press.",
+        arguments: &[Argument {
+            name: "file",
+            about: "The file with the program",
+            value: Value::Path,
+            needed: true,
+            many: false,
+        }],
+        options: &[],
+        example: "mosaic share examples/counter.mos",
+        run: about::share,
+    },
+    Command {
         name: "doctor",
         about: "Shows what is installed that Mosaic can use, and how to get what is missing",
         details: "",

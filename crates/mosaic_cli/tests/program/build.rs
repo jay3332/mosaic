@@ -482,6 +482,51 @@ fn makes_programs() {
     }
 }
 
+/// Without works in the background a program has one place for where its stack ends, and C runs on another thread.
+#[test]
+#[ignore = "takes some minutes the first time, and needs a C compiler"]
+fn knows_its_stack_after_a_call_of_c() {
+    let main = "import std.cli.{cli}
+
+extern c \"twice.h\" link \"twice\" {
+  async func twice(n: int) -> int
+}
+app Small {
+  run = main
+}
+async func main(args: List<string>) -> int needs { cli } {
+  let few = await twice(2)
+  cli.print(dots(few))
+  cli.print(dots(few * 10000000))
+  return 0
+}
+func dots(n: int) -> string = if n == 0 { \"\" } else { \".${dots(n - 1)}\" }
+";
+    let manifest = [
+        MANIFEST,
+        "[link.twice]\ninclude = [\"c\"]\nsources = [\"c/twice.c\"]\n",
+    ]
+    .concat();
+    let folder = Folder::new(&[
+        ("mosaic.toml", &manifest),
+        ("src/main.mos", main),
+        ("c/twice.h", "int twice(int n);\n"),
+        ("c/twice.c", "int twice(int n) { return n * 2; }\n"),
+    ]);
+    let ran = folder.run(&["build"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let name = format!("small{}", std::env::consts::EXE_SUFFIX);
+    let program = folder
+        .path()
+        .join("dist")
+        .join(std::env::consts::OS)
+        .join(name);
+    let ran = Ran::of(Command::new(program).output().expect("it starts"));
+    assert_eq!(ran.code, Some(70), "{}{}", ran.out, ran.err);
+    assert_eq!(ran.out.trim_end(), "....", "{}", ran.err);
+    assert!(ran.err.contains("program.too_deep"), "{}", ran.err);
+}
+
 #[test]
 fn says_what_it_leaves_out() {
     let folder = Folder::package(&APP.replace("terminal", "android"));

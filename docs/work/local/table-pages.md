@@ -1,6 +1,6 @@
 # Tables on pages
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 08:08 UTC
 Paths: crates/mosaic_js/src/code/view/{element,meaning}.rs, crates/mosaic_js/runtime/src/{hands,ruler}.js, crates/mosaic_js/runtime/tests/ruler.page.js, crates/mosaic_js/runtime/CSS.md, crates/mosaic_js/tests/views.rs, crates/mosaic_interp/tests/library/{focus,lazy,rest}.mos, crates/mosaic_fuzz/corpus/keys_in_a_table.mos, std/core/test.mos, crates/mosaic_check/src/themes/shown.rs, crates/mosaic_check/tests/cases/themes.txt
 

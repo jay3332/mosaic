@@ -1,6 +1,6 @@
 # The selection of a TextInput
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 04:47 UTC
 Paths: `crates/mosaic_interp/src/runtime/secrets`, `crates/mosaic_tools/src/why`, `crates/mosaic_scene/src/{edit,layer.rs,access,input}`, `crates/mosaic_abi`, `crates/mosaic_check/src/body/view`, `crates/mosaic_js/runtime/src/{field,layer}.js`, `crates/mosaic_rt/src`, `std/ui/{views,fields}.mos`
 

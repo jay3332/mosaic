@@ -1,6 +1,6 @@
 # What comes with the pointer closes with Escape
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 10:03 UTC
 Paths: std/ui/charts.mos, crates/mosaic_tools/src/audit, crates/mosaic_scene/src/dump/contrast.rs, crates/mosaic_scene/src/paint.rs, examples
 
