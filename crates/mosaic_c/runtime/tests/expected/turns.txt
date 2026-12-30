@@ -105,3 +105,4 @@ a value that is missing until the views are updated
   item 11
   no item 1
   is there 0
+  has a value 0

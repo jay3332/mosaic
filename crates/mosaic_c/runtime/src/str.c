@@ -163,6 +163,10 @@ uint32_t mos_str_hash(mos_str s) {
   return mos_hash_u64(h ^ h >> 32);
 }
 
+void mos_stop_str(const char *code, mos_str message, mos_at at) {
+  mos_stop_giving(code, message->text, message->bytes, message, mos_str_size(message->bytes), at);
+}
+
 // Interpolation ------------------------------------------------------------------------------------------------------
 
 static uint32_t write_part(char *out, const mos_part *p) {

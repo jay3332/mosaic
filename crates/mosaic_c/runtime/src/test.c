@@ -66,7 +66,7 @@ mos_test_service *mos_test_use(mos_frame *up, uint32_t pos, uint32_t number, con
     mos_str text = MOS_EMPTY;
     mos_tell(&text, "the implementation of `"), mos_tell(&text, name);
     mos_tell(&text, "` needs itself to be made, through the services that it uses");
-    mos_stop("service.cycle", text->text, text->bytes, at);
+    mos_stop_str("service.cycle", text, at);
   }
   s->starts = true;
   if (given) mos_test_made(s, given->make(by->in));
@@ -336,7 +336,7 @@ void mos_test_differs(mos_str left, mos_str right, mos_at at) {
   mos_str text = MOS_EMPTY;
   mos_tell(&text, "this isn't true: the left side is "), mos_tell_text(&text, left);
   mos_tell(&text, ", the right side is "), mos_tell_text(&text, right);
-  mos_stop("test.expect", text->text, text->bytes, at);
+  mos_stop_str("test.expect", text, at);
 }
 #else
 typedef int mos_no_tests; // a file can't be empty
