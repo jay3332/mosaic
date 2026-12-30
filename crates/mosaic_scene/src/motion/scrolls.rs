@@ -566,7 +566,7 @@ pub(crate) fn aim(scene: &Scene, ix: u32) -> Point {
 
 /// Called by `input` when a finger, the wheel or a scroll bar takes hold of a scroll, and by `edit` when a caret has to be
 /// seen. What [`glide`] or [`fling`] started stops where it is now, pull included. True if something moved visibly, so that a tap that stops it isn't a
-/// click.
+/// click and lets go of it again. Otherwise nothing stays pulled.
 pub(crate) fn hold(scene: &mut Scene, ix: u32) -> bool {
     if super::moving(scene, ix).is_none_or(|moving| moving.roll.is_none()) {
         return false;
@@ -582,5 +582,11 @@ pub(crate) fn hold(scene: &mut Scene, ix: u32) -> bool {
     let Some(moving) = super::moving_mut(scene, ix) else {
         return false;
     };
-    moving.roll.take().is_some() && left.iter().any(|left| left.abs() > 1.0)
+    moving.roll = None;
+    let is_visible = left.iter().any(|left| left.abs() > 1.0);
+    if !is_visible {
+        // Nobody would let it go back.
+        scene.set_pull(ix, Point::default());
+    }
+    is_visible
 }

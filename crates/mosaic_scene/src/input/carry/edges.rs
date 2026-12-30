@@ -43,6 +43,7 @@ impl Scene {
         };
         if passed > 0.0 {
             motion::hold(self, ix);
+            self.set_pull(ix, Point::default());
             self.drop_wish(ix);
             let by = Point::new(speed.x * passed, speed.y * passed);
             self.set_offset(ix, plus(from, by));

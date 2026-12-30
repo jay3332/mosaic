@@ -176,6 +176,10 @@ impl Stage {
             } else if self.scene.nodes.alive().any(turns) {
                 self.allowed = self.allowed.max(1);
             }
+            // A color of a gradient can end between two pixels, and rounding decides which of them it reaches.
+            let ends =
+                |ix: u32| matches!(self.scene.nodes[ix].look.background, crate::Fill::Paint(_));
+            self.unsure |= self.scene.nodes.alive().any(|ix| turns(ix) && ends(ix));
         }
         if frame.damage.contains(&window) {
             self.allowed = 0;

@@ -272,6 +272,7 @@ impl Scene {
         };
         self.drop_wish(ix);
         motion::hold(self, ix);
+        self.set_pull(ix, Point::default());
         press.claim = Some(Claim::Taken);
         self.input.bars.held = Some(Held {
             bar,

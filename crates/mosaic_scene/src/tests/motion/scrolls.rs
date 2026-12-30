@@ -125,6 +125,27 @@ fn bouncing() {
     assert!(world.scene.is_at_rest());
 }
 
+/// Whoever takes hold of it when hardly anything is left of the way back doesn't let it go again.
+#[test]
+fn held_when_it_is_almost_back() {
+    let (mut world, _, ix) = world(System::Apple);
+    motion::fling(&mut world.scene, ix, down(4000.0));
+    let mut most = 0.0f32;
+    loop {
+        world.step().expect("it is still on its way");
+        let (_, pull) = place(&world, ix);
+        most = most.max(pull);
+        if most > 30.0 && pull < 1.0 {
+            assert!(pull > 0.1, "{pull}");
+            break;
+        }
+    }
+    assert!(!motion::hold(&mut world.scene, ix));
+    assert_eq!(place(&world, ix), (900.0, 0.0));
+    world.check();
+    assert!(world.scene.is_at_rest());
+}
+
 #[test]
 fn stopping_at_the_end() {
     let (mut world, _, ix) = world(System::Other);
