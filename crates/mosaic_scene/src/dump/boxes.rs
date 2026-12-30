@@ -190,7 +190,7 @@ pub(super) fn outside(sight: &Sight<'_>, out: &mut Vec<Found>) {
             y = node.layout.axis == Axis::Horizontal;
         }
         let stands_out = is_flat(sight, n);
-        let mut worst: Option<(f32, usize, Side, usize)> = None;
+        let mut beyond_it: Vec<(f32, usize, Side, usize)> = Vec::new();
         for child in sight.children(n) {
             let inner = &sight.all[child];
             let r = sight.node(child).rect();
@@ -251,57 +251,79 @@ pub(super) fn outside(sight: &Sight<'_>, out: &mut Vec<Found>) {
                     (Some(room), Side::Bottom) => (room.below, room.of),
                     _ => (by.min(seen_by), n),
                 };
-                if counts && beyond > SLACK && worst.is_none_or(|(most, ..)| beyond > most) {
-                    worst = Some((beyond, child, side, of));
+                if counts && beyond > SLACK {
+                    beyond_it.push((beyond, child, side, of));
                 }
             }
         }
-        if let Some((by, child, side, of)) = worst {
+        // The one that reaches furthest, or of those that lie on something.
+        beyond_it.sort_by(|one, other| other.0.total_cmp(&one.0));
+        let met = lies_on(sight, n, &beyond_it);
+        let worst = match met {
+            Some((child, _)) => beyond_it.iter().find(|one| one.1 == child),
+            None => beyond_it.first(),
+        };
+        if let Some(&(by, child, side, of)) = worst {
             let mut found = Found::new(ProblemKind::Outside, child, by, 0.0).with(of);
             found.side = Some(side);
-            found.over = lies_on(sight, n, child);
+            found.over = met.map(|(_, over)| over);
             out.push(found);
         }
     }
 }
 
-/// What is already there where the words or controls in `child` stand out of the view `n`, so that one of both can't be read or used. A view that has a
-/// position of its own is meant to lie on others.
-fn lies_on(sight: &Sight<'_>, n: usize, child: usize) -> Option<usize> {
-    if sight.node(n).kind == NodeKind::Custom {
+/// Finds which of the children that stand out of the view `n` has words or controls where something else is already, so that one of both can't be read or
+/// used, and what that is. A view that has a position of its own is meant to lie on others.
+fn lies_on(
+    sight: &Sight<'_>,
+    n: usize,
+    children: &[(f32, usize, Side, usize)],
+) -> Option<(usize, usize)> {
+    if children.is_empty() || sight.node(n).kind == NodeKind::Custom {
         return None;
     }
     let touch = (TOUCH * sight.scene.window.scale).ceil() as i32;
     let own = sight.whole_box(n, &sight.own_box(n));
-    let inside = child..sight.all[child].end;
-    let areas: Vec<IRect> = inside.flat_map(|at| words_and_uses(sight, at)).collect();
-    let is_met = |other: &IRect| {
-        areas.iter().any(|area| {
-            let both = area.intersect(other);
-            let is_out = (own.left - both.left).max(both.right - own.right) > touch
-                || (own.top - both.top).max(both.bottom - own.bottom) > touch;
-            let is_large = both.width() as i32 > touch && both.height() as i32 > touch;
-            !both.is_empty() && is_large && is_out
-        })
+    let is_out = |r: &IRect| {
+        (own.left - r.left).max(r.right - own.right) > touch
+            || (own.top - r.top).max(r.bottom - own.bottom) > touch
     };
+    let mut areas: Vec<(usize, IRect)> = Vec::new();
+    for &(_, child, ..) in children {
+        // It can stand out on two sides.
+        if areas.iter().any(|(known, _)| *known == child) {
+            continue;
+        }
+        let inside = child..sight.all[child].end;
+        let all = inside.flat_map(|at| words_and_uses(sight, at));
+        areas.extend(all.filter(is_out).map(|r| (child, r)));
+    }
     let end = sight.all[n].end;
     let window = sight.outermost(n);
-    (window..sight.all[window].end).find(|&at| {
+    (window..sight.all[window].end).find_map(|at| {
         let seen = &sight.all[at];
         let is_part = (n..end).contains(&at) || (at < n && seen.end >= end);
         if is_part || seen.is_moving || seen.is_tilted {
-            return false;
+            return None;
         }
         // Something without words that is painted later hides what is there.
-        let hides = at >= end
-            && (sight.covers(at)
-                || matches!(
-                    sight.node(at).kind,
-                    NodeKind::Image | NodeKind::Icon | NodeKind::Canvas
-                ));
+        let is_picture = matches!(
+            sight.node(at).kind,
+            NodeKind::Image | NodeKind::Icon | NodeKind::Canvas
+        );
+        let hides = at >= end && (is_picture || sight.covers(at));
         let hides = hides.then(|| sight.visible_box(at, &sight.own_box(at)));
-        let mut others = words_and_uses(sight, at).into_iter().chain(hides);
-        others.any(|other| is_met(&other)) && !is_placed_between(sight, child, at)
+        let there: Vec<IRect> = words_and_uses(sight, at).into_iter().chain(hides).collect();
+        let is_met = |area: &IRect| {
+            there.iter().any(|other| {
+                let both = area.intersect(other);
+                let is_large = both.width() as i32 > touch && both.height() as i32 > touch;
+                !both.is_empty() && is_large && is_out(&both)
+            })
+        };
+        let met = areas.iter().filter(|(_, area)| is_met(area));
+        let mut met = met.filter(|(child, _)| !is_placed_between(sight, *child, at));
+        met.next().map(|(child, _)| (*child, at))
     })
 }
 

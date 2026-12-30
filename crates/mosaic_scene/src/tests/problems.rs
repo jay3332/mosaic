@@ -791,7 +791,7 @@ fn what_stands_out_of_a_box_without_a_height() {
 /// A text that is too high for its box can be read as long as nothing else is there.
 #[test]
 fn what_stands_out_and_lies_on_something() {
-    let low = || rows_without_a_height(3).high(20.0);
+    let low = || rows_without_a_height(3).high(10.0);
     let white = 0xffff_ffff;
     let on = |views: Vec<Spec>| {
         let mut world = plain(views);
