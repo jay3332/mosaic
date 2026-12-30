@@ -1,0 +1,54 @@
+# Links to what somebody wrote in the playground
+
+Status: working
+Updated:
+Paths: `crates/mosaic_tools/src/{share.rs,lib.rs}`, `crates/mosaic_cli/src/commands.rs`, `crates/mosaic_cli/src/commands/about.rs`, `crates/mosaic_cli/tests/program/{check,find,usage}.rs`, `playground/README.md`, `playground/test/{address,module}.test.mjs`, `docs/design/{reach,tools}.md`, `docs/guide/01-first-program.md`
+
+## Done
+
+- **The page had all of it already**, since `local/playground`: *Copy link* puts the program after the `#`, packed with `CompressionStream` and with a version in front, `#1.…`. A link that is cut off, changed, too long or too new gets a sentence that says so. The program of the visitor stays. Only a test with 100 kB was missing.
+- **`mosaic share a.mos` prints the same link**, and `--json` gives `{ "link": … }`. Nothing is sent. It has the limits of the page: 64,000 characters packed, 300,000 unpacked.
+- The playground has one file, so a link has one, too. `mosaic share` says so for a folder. A file that imports others of its package gets a link, and the page then shows the mistake.
+- The guide has no examples that open in the playground, so there was nothing to change.
+
+## How long the links are
+
+| Program | Lines | Bytes | Link, in characters |
+| --- | --- | --- | --- |
+| `component Hello { Text("Hello, world") }` | 1 | 41 | 101 |
+| `examples/counter.mos` | 33 | 881 | 643 |
+| `examples/todo.mos` | 163 | 4,453 | 2,265 |
+| The first 300 lines of `examples/darkroom.mos` | 300 | 10,458 | 5,009 |
+
+41 of the characters are the address of the page and the version. From 4,000 on, the page says that some apps cut off long links.
+
+## What a program out of a link can reach
+
+Read in the code, from the interpreter to the page. There is no frame: the program isn't JavaScript, but data for an interpreter in WebAssembly, on a thread of its own.
+
+| | |
+| --- | --- |
+| The page, its address and its history | No. The module gets three functions, which measure and paint emoji. A new test looks that there are no others |
+| `localStorage`, cookies, what the visitor has written | No. `storage` of a program is a list in the memory of the module, and is gone with it |
+| Network | No. Every request is answered with "offline", sockets too, and pictures of addresses aren't loaded |
+| Files, place, camera, notifications, secrets, functions in JavaScript | No. Each is refused |
+| Windows | Only with a press outside of the program: an address that it wants to open is a button in the console, with the whole address on it. Only `http` and `https`, without a password in it, and the new page can't reach this one |
+| Clipboard | It can write a text there within a second after a press or a key in the program. It can't read it. It gets the text only if somebody pastes in it |
+| Time and memory | After 4 s without an answer it is ended, and with more than 512 MB, too |
+| What it knows | What is typed in it, the language, the time zone, the size of its window, dark or light, and whether motion is reduced |
+
+So **a program can't send anything by itself**. What it knows could only leave with an address on that button, if somebody presses it.
+
+**It waits for *Run***, also after a change and another visit. That is on purpose and was decided on the board: it could look like a page that asks for a password, on an address that people trust. The code is visible beside it meanwhile.
+
+## How it was tested
+
+- `node --test playground/test/address.test.mjs`: 6 tests pass, among them the new one with 100 kB and letters outside of ASCII.
+
+## Questions
+
+1. **Should a program out of a link run at once?** The task says that whoever opens the link sees it running. I left the press, for the reason above. It would be one condition in `playground/page/main.js`.
+
+## For others
+
+- `mosaic share` and the page have the address and the two limits twice, in `share.rs` and `address.js`. When the site gets a domain, `share.rs` needs the new address.
