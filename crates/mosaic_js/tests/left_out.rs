@@ -462,6 +462,36 @@ fn how_views_go_away() {
     }
 }
 
+/// A tooltip and a long press wait with a timer of the browser. Only tasks need all timers in order.
+#[test]
+fn short_waits() {
+    for (view, is_there) in [
+        ("IconButton(.x, label: \"a\", on click => n += 1)", false),
+        ("Box(size: 10px, on long_press => n += 1)", false),
+        ("Button(\"b\", on click => later())", true),
+    ] {
+        let source = format!(
+            "component Main {{
+  consume clock
+  state n = 0
+  async func later() {{
+    await clock.sleep(1s)
+    n += 1
+  }}
+  Column {{
+    Text(\"$n\")
+    {view}
+  }}
+}}"
+        );
+        let output = build(&source);
+        for name in ["fire", "arm", "timers"] {
+            assert_eq!(has(&output, name), is_there, "{name}: {view}");
+        }
+        assert_eq!(has(&output, "waits"), !is_there, "{view}");
+    }
+}
+
 /// Views of a program, whether its script has a say in links, and whether it follows some of them itself.
 const LINKS: &[(&str, bool, bool, &str)] = &[
     (
