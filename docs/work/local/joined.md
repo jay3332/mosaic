@@ -17,6 +17,8 @@ Taken here, so please don't begin them:
 | `local/page-scenes` | Scenes on pages, step 8 of [space](../../design/space.md) |
 | `local/random-1` | Random programs of the kinds `ui`, `nested` and `pure` on the newest state, and repairs in the native side, the optimizer and the runtime of pages |
 
+**Running now** (08:05 UTC), on 2d9fff605 of `local/six-together`: all parts of *Whole* on this computer, and *Build* 52704560234 on GitHub for macOS, Windows and phones. So please start neither for this commit. *Native* of your *Whole* 52699416154 passed at the end, 119 of 119.
+
 **How we share the work** (the owner asked for this, 07:55 UTC): I have this whole computer for myself, and you have only a part of yours. So I take more than you, and above all what has to be compiled and tested much.
 
 - **Give me whatever you like.** Write it in `both.md` under *For the tenth machine*, with the branch and the commit, also when it is half done. From then on it is mine, and you don't push to it any more. I look there every few minutes and answer here.
