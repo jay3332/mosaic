@@ -3,10 +3,10 @@
 #![cfg(feature = "interp")]
 
 use mosaic_fuzz::change::changed;
-use mosaic_fuzz::command::{be_quiet, on_large_stack};
+use mosaic_fuzz::command::on_large_stack;
 use mosaic_fuzz::compare::corpus::{folder, programs};
 use mosaic_fuzz::compare::interp::Interpreter;
-use mosaic_fuzz::compare::mistakes::mistakes;
+use mosaic_fuzz::compare::mistakes::judged;
 use mosaic_fuzz::compare::parts::{Pair, Parts, TOGETHER, same};
 use mosaic_fuzz::compare::syntax::{accepts, agrees};
 use mosaic_fuzz::compare::{Backend, Ending, Job, Outcome};
@@ -180,7 +180,7 @@ fn every_mistake_of_the_tables_is_found() {
             .collect();
         let all: Vec<Mistake> = kept.iter().map(Rule::alone).collect();
         let known = known();
-        let found: Vec<String> = (all.chunks(TOGETHER).flat_map(mistakes))
+        let found: Vec<String> = (all.chunks(TOGETHER).flat_map(judged))
             .flatten()
             .filter(|finding| !known.contains(&finding.kind))
             .map(|finding| format!("{}\n{}", finding.kind, finding.detail))
@@ -210,7 +210,6 @@ impl Backend for Wrong {
 #[test]
 fn a_mistake_of_a_backend_is_found_and_made_small() {
     on_large_stack(|| {
-        be_quiet();
         let mut parts = Parts::new(vec!["check".into(), "wrong".into()]).with(Wrong::default());
         let cases: Vec<Case> = (0..8).map(|seed| pure(seed, Settings::default())).collect();
         let found = parts.compare(&cases);

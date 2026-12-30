@@ -1,7 +1,6 @@
 //! All parts of this build together, and what a finding needs to be made small.
 
 use std::fmt;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 #[cfg(feature = "interp")]
 use std::rc::Rc;
 
@@ -15,6 +14,7 @@ use super::interp::Interpreter;
 #[cfg(feature = "interp")]
 use super::levels::Level;
 use super::{Backend, Ending, Finding, Job, Outcome};
+use crate::caught::caught;
 use crate::make::{Case, Watch};
 #[cfg(feature = "interp")]
 use crate::ui::Action;
@@ -326,16 +326,12 @@ impl Parts {
                 .map(|(i, case)| with_own_traits(case, i))
                 .collect();
             let has = |found: &[Finding]| found.iter().any(|f| f.kind == kind);
-            match catch_unwind(AssertUnwindSafe(|| self.together(&named))) {
+            match caught(|| self.together(&named)) {
                 Ok(found) => found.iter().map(|found| has(found)).collect(),
                 Err(_) => (cases.iter())
                     .map(|case| {
-                        let alone =
-                            AssertUnwindSafe(|| self.compare(std::slice::from_ref(case)).remove(0));
-                        catch_unwind(alone).map_or_else(
-                            |panic| panicked(&*panic).kind == kind,
-                            |found| has(&found),
-                        )
+                        let alone = || self.compare(std::slice::from_ref(case)).remove(0);
+                        caught(alone).map_or_else(|panic| panic.kind == kind, |found| has(&found))
                     })
                     .collect(),
             }
@@ -437,16 +433,4 @@ fn with_own_traits(case: &Case, number: usize) -> Case {
         program.names[id as usize] = own.into();
     }
     case
-}
-
-/// What is wrong when a part panics.
-pub fn panicked(panic: &(dyn std::any::Any + Send)) -> Finding {
-    let text = panic.downcast_ref::<String>().cloned();
-    let text = text
-        .or_else(|| panic.downcast_ref::<&str>().map(ToString::to_string))
-        .unwrap_or_default();
-    Finding {
-        kind: format!("panic: {}", text.chars().take(60).collect::<String>()),
-        detail: text,
-    }
 }
