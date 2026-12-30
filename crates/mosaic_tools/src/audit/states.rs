@@ -497,11 +497,7 @@ impl<'a> State<'a> {
         let play = self.ready.show(&self.play, self.at, surroundings);
         stage.go_on_in(play).ok()?;
         first.put_back(&mut stage);
-        let now = Shown::of(&mut stage);
-        if now != *first {
-            eprintln!("AGAIN {} {}", name(&self.play.subject), first.why(&now));
-        }
-        (now == *first).then_some(stage)
+        (Shown::of(&mut stage) == *first).then_some(stage)
     }
 }
 
@@ -526,32 +522,6 @@ struct OneWindow {
 }
 
 impl Shown {
-    fn why(&self, other: &Self) -> String {
-        let of = |all: &Self| {
-            all.windows
-                .iter()
-                .map(|w| {
-                    format!(
-                        "{}focus {:?} {:?} {:?}\n",
-                        w.views, w.focus, w.scrolled, w.pointer
-                    )
-                })
-                .collect::<String>()
-                + &all
-                    .state
-                    .instances
-                    .iter()
-                    .map(|i| format!("{i:?}\n"))
-                    .collect::<String>()
-                + &format!("{:?} {:?}", all.state.focus, all.state.scrolled)
-        };
-        let (a, b) = (of(self), of(other));
-        let mut lines = a.lines().zip(b.lines()).filter(|(a, b)| a != b);
-        lines.next().map_or("length".into(), |(a, b)| {
-            format!("\n   {:.300}\n   {:.300}", a.trim(), b.trim())
-        })
-    }
-
     fn of(stage: &mut Stage) -> Self {
         let session = stage.session();
         let now = session.window();

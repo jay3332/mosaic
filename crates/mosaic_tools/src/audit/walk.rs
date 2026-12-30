@@ -78,7 +78,6 @@ pub(super) fn walk(
     let has_begun = stage.session().scene().focused().is_some();
     for _ in 0..MOST {
         let before = stage.session().scene().focused();
-        let stops = stage.session().scene().tab_stops();
         stage.session().act(&tab(false)).ok()?;
         let now = stage.session().scene().focused();
         if whereabouts(stage.session()) != start {
@@ -89,7 +88,7 @@ pub(super) fn walk(
             return None;
         }
         let Some(node) = now else { break };
-        if now == before && stops.len() > 1 {
+        if now == before && stage.session().scene().tab_stops().len() > 1 {
             // A field for text may take Tab for itself, if there is a way back.
             stage.session().act(&tab(true)).ok()?;
             if stage.session().scene().focused() == now {
