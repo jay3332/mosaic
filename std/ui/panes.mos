@@ -387,7 +387,8 @@ export component Carousel {
 
   Column(role: .region, label: label, width: .fill, gap: space.sm) {
     WithRing(by: space.xs) {
-      Scroll(id: "strip", axis: .horizontal, position: bind place, pad: space.xs) {
+      // On pages it is a stop for Tab of its own if nothing in it is one, and a screen reader says this then.
+      Scroll(id: "strip", label: label, axis: .horizontal, position: bind place, pad: space.xs) {
         Slides(width: min(item_width, room), gap: gap, on resize(size) => whole = size.width) { children }
       }
     }

@@ -656,6 +656,8 @@ fn what_scrolls_sideways_has_a_name() {
         &format!("Scroll(axis: .horizontal, focusable: false) {{ {wide} }}"),
         // Tab goes to what is in it.
         &format!("Scroll(axis: .horizontal) {{ {wide}\n Button(\"Go\", on click {{}}) }}"),
+        // Its strip has the name that it was given.
+        "Carousel(\"Rooms\", item_width: 340px) { for i in 0..<6 { Card { Text(\"$i\") } } }",
         // Nothing to scroll.
         "Scroll(axis: .horizontal) { Text(\"a\") }",
     ] {
