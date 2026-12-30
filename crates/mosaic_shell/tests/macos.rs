@@ -971,9 +971,10 @@ fn the_menu_for_editing_does_what_its_keys_do() {
     probe.tell("menus elsewhere");
     mac::with(COMMAND, code('j'));
     probe.wait_for(&["notice Menu(0)"]);
+    let heard = ["Key(", "pressed: true", "base: \"j\""];
+    assert_eq!(probe.wait(&heard, Duration::from_millis(400)), None);
     mac::with(COMMAND, code('c'));
-    let line = probe.wait_for(&["Key(", "pressed: true"]);
-    assert!(line.contains("base: \"c\""), "{line}");
+    probe.wait_for(&["Key(", "pressed: true", "base: \"c\""]);
     // Behind a dialog they are grey, and those of the system stay.
     let is_on = |item: &str, menu: &str| {
         let bar = format!("menu bar 1 of (first process whose unix id is {pid})");

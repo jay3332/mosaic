@@ -1,7 +1,7 @@
 # After the windows
 
 Status: working
-Updated: 2026-12-30 16:09 UTC
+Updated: 2026-12-30 17:03 UTC
 Paths: `crates/mosaic_shell/src/apple/macos/`, `crates/mosaic_media/src/apple.rs`, `crates/mosaic_bundle/src/macos/ios.rs`, `crates/mosaic_tools/src/stage/`, `crates/mosaic_rt/android/java/dev/mosaic/`
 
 `local/seven-together` (`d8521546c`) with `local/all-next` (`9064f38a6`), and three small things on top. Then `local/six-together` (`48714cafe`) and `local/video` (`27ff85cfd`).
@@ -24,7 +24,7 @@ Eight files were in conflict:
 Git didn't see these:
 
 - `Devices.java` has to be known in `dex.rs` (`JavaPart::Devices`), in `library.rs`, in `uses.rs` (`camera.` and `microphone.`), in `services/android.rs` (`DEVICES`) and among the taken names in `mosaic_c/src/views/java.rs`.
-- `microphone.` no longer brings `Media.java`: only players use it.
+- A program with the microphone has `Media.java` too, although it doesn't need it: the service pauses what is played, with a service that also plays. It needs no permission.
 - A test of all-next calls `Uses::of` with `false`, which is `None` now.
 
 `local/six-together` and `local/video` had no conflicts. Video changed no file here: seven-together had all of it already, also `e9d835362`, which repairs the line in `mosaic_rt` for Rust 1.100.1.
@@ -47,10 +47,15 @@ What each needs:
 ## How it was tested
 
 - *Tool* 52781350198 on `9b1db086d`, and 52787440752 on `71481ffe6` with video and `local/six-together`: the command builds on Linux.
+- *Shell* 52793927832 (`apple`) on `d65180843` has failed at two tests, and both mistakes were in the tests:
+  - On macOS, ⌘J of another window's menu has reached the bar. Then the test took the ⌘ key for the ⌘C that it was waiting for.
+  - `only_what_is_used_is_there_in_java` expected no `Media.java` for the microphone, see above.
+- What has passed in that run: the tests on the iPhone and the iPad. The names in packages for iOS, where only the program with sound has `mach_absolute_time`, and its privacy file has the entry. The test in a bundle on macOS whose `Info.plist` has no text for the microphone. All tests of `mosaic_bundle`, and that of `mosaic try`.
 - With the first one: `mosaic try x.mos:First` says the sentence after each of two clicks, and with the whole `app` the second window opens as before.
 
 ## Not confirmed
 
+- Both repaired tests haven't run again, and the names in packages for macOS were not looked at, because the job ended before. That takes one more run of `part=apple`.
 - A shortcut that only the settings window handles itself, and that is also in the first window's menus, now goes to the menus.
 - Android's side of the table is only read in the source: nobody has started a program without the permission on a device.
 

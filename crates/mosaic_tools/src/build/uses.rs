@@ -244,10 +244,10 @@ mod tests {
         let gets = "let _ = await http.get(\"https://example.com\")";
         assert_eq!(after_press("", "http", gets), [JavaPart::Requests]);
         let hears = "let _ = await microphone.record(at_most: 1s)";
-        assert_eq!(
-            after_press("media", "microphone", hears),
-            [JavaPart::Devices]
-        );
+        let mut found = after_press("media", "microphone", hears);
+        found.sort_by_key(|part| *part as u8);
+        // It pauses what is played, with a service that also plays.
+        assert_eq!(found, [JavaPart::Devices, JavaPart::Sound]);
         assert_eq!(needs(SEES), [JavaPart::Devices]);
         let taps = after_press("haptics", "haptics", "haptics.tap(.impact)");
         assert!(taps.is_empty());
