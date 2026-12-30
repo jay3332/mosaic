@@ -194,14 +194,16 @@ component LineView {
     if line.row == none {
       Text("~", color: color.text_muted)
     } else {
-      for piece in line.printed.margin.pieces.concat(line.printed.content.pieces) {
-        Text(
-          kept(piece.text),
-          hidden: true,
-          color: text_color(piece.look),
-          background: background(piece.look),
-          font: weight(piece.look),
-        )
+      // A line has as many letters as there is room for. Only with more space between them than usual it ends earlier.
+      Text(hidden: true, overflow: .ellipsis) {
+        for piece in line.printed.margin.pieces.concat(line.printed.content.pieces) {
+          Span(
+            kept(piece.text),
+            color: text_color(piece.look),
+            background: background(piece.look),
+            font: weight(piece.look),
+          )
+        }
       }
       if line.printed.is_cut {
         Spacer()
