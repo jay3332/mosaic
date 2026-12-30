@@ -63,6 +63,11 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
   func one() -> int needs { } = 1
   func a() { let a: Three = [[1].fold(0, (_, _) => one()), 9, 0] }
   ```
+- **Checker, `type.whole_division` for a conversion that is written down** (`ui` 84783). `float(n / 3)` is right, but with an `if` or a `match` in between the division is refused, and the note recommends the `float(…)` that is there.
+
+  ```mosaic
+  func a(n: int) -> float = float(if n > 1 { n / 3 } else { n })
+  ```
 - **Checker, a wrong type in the inner form of a right program** (`unfinished` 1584, with the files of 36cef981c): `invalid IR: a place of type int[3] is recorded as List<int>`. Only the check that random programs do says it, and the program itself runs right. Without the `swap` it is right as well.
 
   ```mosaic
