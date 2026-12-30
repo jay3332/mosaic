@@ -300,6 +300,9 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("schemes", "List<string>"),
     ("file_types", "List<FileType>"),
     ("once", "bool"),
+    ("camera_reason", "string"),
+    ("location_reason", "string"),
+    ("microphone_reason", "string"),
 ];
 
 /// What a setting of an app does, or an argument of one of its windows.
@@ -334,13 +337,22 @@ pub fn about_setting(name: &str, is_window: bool) -> Option<&'static str> {
             "What a build for people is best at: `.balanced`, `.speed`, `.size` or `.memory`."
         }
         ("schemes", _) => {
-            "How the app's own addresses begin: with `[\"todo\"]`, the system opens `todo:/lists/7` with the app, at the route `/lists/7`."
+            "How the app's own addresses begin: with `[\"todo\"]`, the system opens `todo:/lists/7` with the app, at the route `/lists/7`. In browsers this is `web+todo:/lists/7`."
         }
         ("file_types", _) => {
             "The kinds of files that the system opens with the app. `await arrivals.opened()` gives them."
         }
         ("once", _) => {
             "Whether starting the app again shows the one that runs. Without it, that is so if there are `schemes`."
+        }
+        ("camera_reason", _) => {
+            "Why the app wants the camera: a sentence that people read when the system asks them."
+        }
+        ("location_reason", _) => {
+            "Why the app wants to know where the device is: a sentence that people read when the system asks them."
+        }
+        ("microphone_reason", _) => {
+            "Why the app wants the microphone: a sentence that people read when the system asks them."
         }
         _ => return None,
     };

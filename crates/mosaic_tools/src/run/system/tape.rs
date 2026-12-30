@@ -198,6 +198,8 @@ impl Tapes {
             }
             TapeCall::EndRecording(number, keep) => self.recordings.close(number, keep),
             TapeCall::Watch(..) | TapeCall::EndWatching(_) => {}
+            // Whoever has this drops it.
+            TapeCall::EndAll => {}
         }
     }
 

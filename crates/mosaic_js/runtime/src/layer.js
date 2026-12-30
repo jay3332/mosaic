@@ -228,8 +228,9 @@ export const placeLayer = el => {
   el.toggleAttribute('data-flipped', flipped);
 };
 
-// `hover_only`: a block that is there only while the pointer rests on what it is attached to, or that has the keyboard focus.
-export const hints = { _on: null, _stop: undefined };
+// `hover_only`: a block that is there only while the pointer rests on what it is attached to, or while that has the focus because somebody has brought it there.
+/** `_kept`: whether the pointer is on the hint. `_left`: what had the focus when the window lost the keyboard. */
+export const hints = { _on: null, _stop: undefined, _kept: false, _left: undefined };
 /** `make` makes the layer, the last child of `anchor`. Gives the place, for updates with `choose(r, r._v, d)`. */
 export const hint = (up, anchor, make) => anchor._hint = spot(up, undefined, anchor, [make]);
 /** The same for the outermost view of a block, whose parent is known when the block is in the page. `at` is a node that stays in its place. */
@@ -238,15 +239,40 @@ export const hintNear = (up, at, make) => {
   now._first.push([0, () => { if (at.isConnected) at.parentNode._hint = r }]);
   return r;
 };
-/** For `pointerover`, `pointerout`, `focusin`, `focusout` and `pointerdown` on the document. */
+/**
+ * Whether the pointer is on the hint, or in the gap between it and what it is attached to: the other sides lead nowhere. What is behind the hint gets the
+ * events, because nobody can press it. One that comes may still be a little smaller, and so 2px further away.
+ */
+export const isOnHint = e => {
+  const at = hints._on, el = at?._hint._v === 0 && isHere(at) && at._hint._in[0]?._n;
+  if (!el?._layer) return false;
+  const a = at.getBoundingClientRect(), b = el.getBoundingClientRect(), near = by => by >= 0 && by <= (el._layer._gap || 0) + 2,
+    reached = (p, start, end, before, after) => p >= (near(start - before) ? before : start) && p <= (near(after - end) ? after : end);
+  return reached(e.clientX, b.left, b.right, a.right, a.left) && reached(e.clientY, b.top, b.bottom, a.bottom, a.top);
+};
+/** For `keydown`, before anything else hears of it: Escape closes the hint alone. */
+export const onHintKey = e => {
+  if (e.key !== 'Escape' || e.isComposing || hints._on?._hint._v !== 0 || !isHere(hints._on)) return;
+  e.preventDefault(), e.stopImmediatePropagation(), onHint(e);
+};
+/** For `pointerover`, `pointerout`, `focusin`, `focusout` and `pointerdown` on the document, and `pointermove` once the pointer was on a hint. */
 export const onHint = e => {
-  if (e.type === 'pointerover') noteMouse(e);
-  const inside = e.type === 'pointerover' && e.pointerType !== 'touch' || e.type === 'focusin' && e.target.matches(':focus-visible'),
-    node = inside ? nearest(e.target, n => n._hint) : e.type === 'pointerout' && e.relatedTarget ? hints._on : null;
+  const { type } = e, moves = type === 'pointermove', points = (moves || type === 'pointerover') && e.pointerType !== 'touch';
+  if (type === 'pointerover') noteMouse(e);
+  if (moves && !hints._kept) return;
+  hints._kept = points && isOnHint(e);
+  if (hints._kept) return on('pointermove', onHint);
+  // In a turn it is the program that moves the focus, or a layer that comes or goes. And nobody has moved it when the window gets the keyboard back.
+  const inside = points || type === 'focusin' && !now._busy && e.target !== hints._left && e.target.matches(':focus-visible'),
+    node = inside ? nearest(e.target, n => n._hint) : type === 'pointerout' && e.relatedTarget ? hints._on : null;
+  if (type === 'focusin') hints._left = undefined;
+  if (type === 'focusout' && document.activeElement === e.target) hints._left = e.target;
   if (node === hints._on) return;
   hints._stop?.();
   const old = hints._on;
   hints._on = node;
   if (old && isHere(old) && !old._hint._v) turn(choose, old._hint, 1, 0);
-  if (node) hints._stop = waits._after(e.type === 'focusin' ? 0 : 400, () => { if (isHere(node)) choose(node._hint, 0, 0) });
+  if (node) hints._stop = waits._after(type === 'focusin' ? 0 : 400, () => {
+    if (isHere(node)) document.addEventListener('keydown', onHintKey, true), choose(node._hint, 0, 0);
+  });
 };

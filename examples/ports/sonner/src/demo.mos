@@ -63,10 +63,12 @@ export component Demo {
         Changes()
         Times(on call(name) => news = name)
         Contents()
-        Row(gap: space.md) {
-          Text(news, live: .polite, fill: true, color: color.text_muted)
-          Text("${toast.history.count} in the history", color: color.text_muted)
-          Button(on click => toast.dismiss_all()) { "Dismiss all" }
+        Flow(width: .fill, gap: space.md, justify: .between) {
+          Text(news, live: .polite, color: color.text_muted)
+          Row(gap: space.md) {
+            Text("${toast.history.count} in the history", color: color.text_muted)
+            Button(on click => toast.dismiss_all()) { "Dismiss all" }
+          }
         }
       }
     }

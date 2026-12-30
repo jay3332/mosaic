@@ -36,7 +36,10 @@ struct Template {
     files: &'static [(&'static str, &'static str)],
 }
 
-const MANIFEST: (&str, &str) = ("mosaic.toml", "name = \"__name__\"\nversion = \"0.1.0\"\n");
+const MANIFEST: (&str, &str) = (
+    "mosaic.toml",
+    "name = \"__name__\"\nversion = \"0.1.0\"\nedition = \"2027\"\n",
+);
 
 /// What is made anew each time. `audit.md` isn't here, because people write their answers into it.
 const IGNORED: (&str, &str) = (".gitignore", "/dist/\n/audit.json\n");

@@ -7,6 +7,7 @@ use super::{Table, Wait};
 use crate::{Closure, Code, Cx, Trap, Value};
 
 pub(super) const TABLE: &Table = &[
+    ("advise", Now(advise)),
     ("claim", Now(claim)),
     ("clock.frame", Later(|_, _| Ok(Wait::Frame))),
     ("clock.now", Now(now)),
@@ -30,6 +31,14 @@ pub(super) const TABLE: &Table = &[
     ("zone_offset", Now(zone_offset)),
     ("zone_offset_in", Now(zone_offset_in)),
 ];
+
+fn advise(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    // Where the program calls the component of the library that says it.
+    let calls = cx.scope.map(|scope| scope.calls()).unwrap_or_default();
+    let span = calls.first().copied().unwrap_or(cx.span());
+    cx.runtime.advise(args[0].as_str(), span);
+    Ok(Value::Void)
+}
 
 fn claim(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
     let gesture = cx.instance().clone();

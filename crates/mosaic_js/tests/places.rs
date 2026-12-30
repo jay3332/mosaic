@@ -146,6 +146,31 @@ app Site {
 }
 "#;
 
+/// What the browser opens with it. Without the settings, nothing in it would need a script.
+const OPENED: &str = r#"
+component Home {
+  consume arrivals
+  state names: List<string> = []
+  mount { while true { for file in await arrivals.opened() { names.push(file.name) } } }
+  Column {
+    Text("home")
+    for name in names key name { Text("file $name") }
+  }
+}
+component One {
+  property id: string
+  Text("list $id")
+}
+
+app Todo {
+  title = "Todo"
+  schemes = ["todo", "com.example.todo"]
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+  route "/" => Home()
+  route "/lists/:id" => One(id: route.id)
+}
+"#;
+
 /// Makes the page of an app, and gives the folder in which it is.
 fn page(source: &str, name: &str, base_path: &str, is_dev: bool) -> PathBuf {
     let project = Project::single("places.mos", source.to_owned());
@@ -156,6 +181,12 @@ fn page(source: &str, name: &str, base_path: &str, is_dev: bool) -> PathBuf {
         .collect();
     assert!(checked.is_ok(), "{shown}");
     mosaic_check::start(&project, &mut checked).expect("an app");
+    // A page without one can't be installed. Here nobody looks for the file.
+    if let Some(app) = &mut checked.program.app
+        && !app.schemes.is_empty()
+    {
+        app.icon = Some("icon.svg".to_owned());
+    }
     let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
     let passes = OptOptions {
         level: if is_dev {
@@ -209,6 +240,18 @@ fn links_find_a_router_that_nothing_else_uses() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/routes.js");
     for is_dev in [true, false] {
         common::node(&page(ROUTES, "routes", "/", is_dev), script, &[]);
+    }
+}
+
+#[test]
+fn an_installed_page_opens_addresses_and_files() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/opened.js");
+    for base_path in ["/", "/shop/"] {
+        let folder = page(OPENED, "opened", base_path, false);
+        common::node(&folder, script, &[base_path]);
     }
 }
 

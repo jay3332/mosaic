@@ -1,0 +1,138 @@
+// Messages that somebody clicks or answers: `notifications.ask`, and `to` of `show` and `schedule`.
+
+app Kitchen {
+  route "/" => Text("the first page")
+  route "/tea" => Text("the page about tea")
+  route "/chats/:id" => Text("chat ${route.id}")
+  window Main { Router() }
+}
+
+component Tea {
+  consume notifications
+  state said = "nothing yet"
+  Column {
+    Button(
+      on click {
+        said =
+          match await notifications.ask(
+            "Tea",
+            text: "Ready",
+            buttons: ["Again", "Later"],
+            to: "/tea",
+            id: "tea",
+          ) {
+            case opened => "opened"
+            case button(0) => "again"
+            case button(at) => "button $at"
+            case closed => "closed"
+            case refused => "refused"
+          }
+      },
+    ) { "Ask" }
+    Button(on click => notifications.withdraw("tea")) { "Take back" }
+    Text(said)
+  }
+}
+
+component Pages {
+  Column {
+    Tea()
+    Router()
+  }
+}
+
+test "a button, and nothing else" {
+  let notifications = TestNotifications()
+  let view = render Tea() with { notifications }
+  view.find(.button, "Ask").click()
+  expect view.text.contains("nothing yet") && notifications.shown == ["Tea: Ready"]
+  expect notifications.open.map(m => m.buttons.join(" ")) == ["Again Later"]
+  notifications.answer(.button(0))
+  expect view.text.contains("again") && notifications.open.is_empty
+  view.find(.button, "Ask").click()
+  notifications.answer(.button(1), id: "tea")
+  expect view.text.contains("button 1")
+}
+
+test "a click opens the place, and then the program goes on" {
+  let notifications = TestNotifications()
+  let view = render Pages() with { notifications }
+  expect !view.text.contains("the page about tea")
+  view.find(.button, "Ask").click()
+  notifications.answer(.opened)
+  expect view.text.contains("the page about tea") && view.text.contains("opened")
+}
+
+test "a button doesn't open it" {
+  let notifications = TestNotifications()
+  let view = render Pages() with { notifications }
+  view.find(.button, "Ask").click()
+  notifications.answer(.button(0))
+  expect !view.text.contains("the page about tea")
+}
+
+test "put away, taken back, or replaced" {
+  let notifications = TestNotifications()
+  let view = render Tea() with { notifications }
+  view.find(.button, "Ask").click()
+  notifications.answer(.closed)
+  expect view.text.contains("closed")
+  view.find(.button, "Ask").click()
+  view.find(.button, "Ask").click()
+  expect view.text.contains("closed") && notifications.open.count == 1
+  notifications.answer(.button(0))
+  expect view.text.contains("again")
+  view.find(.button, "Ask").click()
+  view.find(.button, "Take back").click()
+  expect view.text.contains("closed") && notifications.open.is_empty
+}
+
+component Asks {
+  state is_there = true
+  Column {
+    if is_there { Tea() }
+    Button("Leave", on click => is_there = false)
+  }
+}
+
+test "goes with the component that waits" {
+  let notifications = TestNotifications()
+  let view = render Asks() with { notifications }
+  view.find(.button, "Ask").click()
+  view.find(.button, "Leave").click()
+  expect notifications.open.is_empty
+}
+
+test "messages that nobody waits for" {
+  let clock = TestClock()
+  let notifications = TestNotifications(until: clock.until)
+  let view = render Pages() with { clock, notifications }
+  expect await notifications.show("Ann", text: "Hello", to: "/chats/7")
+  expect await notifications.show("Nothing to click")
+  notifications.answer(.opened)
+  expect view.text.contains("chat 7") && notifications.open.is_empty
+  let who = await notifications.schedule("Tea", at: clock.now() + 3min, id: "tea", to: "/tea")
+  expect who == .while_running && notifications.open.is_empty
+  clock.advance(3min)
+  notifications.answer(.opened, id: "tea")
+  expect view.text.contains("the page about tea")
+}
+
+test "at most three buttons are shown" {
+  let notifications = TestNotifications()
+  let labels = ["a", "b", "c", "d", "e"]
+  let _ = spawn notifications.ask("Which one?", buttons: labels)
+  expect notifications.open.map(m => m.buttons.count) == [3]
+}
+
+test "nobody allows it" {
+  let view = render Tea() with { notifications: TestNotifications(allowed: false) }
+  view.find(.button, "Ask").click()
+  expect view.text.contains("refused")
+}
+
+test "nor in a test that says nothing about it" {
+  let view = render Tea()
+  view.find(.button, "Ask").click()
+  expect view.text.contains("refused")
+}

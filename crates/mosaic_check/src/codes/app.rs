@@ -122,9 +122,30 @@ app Todo {
 "#,
     ),
     error(
+        "app.reason",
+        "The app doesn't say why it wants what the system asks people about",
+        "Before an app gets the place of the device, its microphone or its camera, the system asks the person, and shows a sentence of the app. Only its author can write that. So a build for iOS, macOS or Android needs `location_reason`, `microphone_reason` or `camera_reason` in the `app` if it uses these. Say what the person gets from it, and not how it works. `mosaic run`, tests, pages and other systems need no reason, but one that is there can't be empty.",
+        r#"
+component Hello { Text("Hello") }
+
+app Weather {
+  location_reason = ""
+  window Main { Hello() }
+}
+"#,
+        r#"
+component Hello { Text("Hello") }
+
+app Weather {
+  location_reason = "To show the weather where you are."
+  window Main { Hello() }
+}
+"#,
+    ),
+    error(
         "app.setting",
         "The app has no such setting, or it takes another value",
-        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`. Each is given once, with a constant value, except for `run`, which names a function, and `text_scale`, which is always `system.text_scale`: texts and controls then have the size that the person has chosen for all programs. On pages the browser does that by itself.",
+        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once`, `run`, and the reasons `camera_reason`, `location_reason` and `microphone_reason`. Each is given once, with a constant value, except for `run`, which names a function.",
         r#"
 component Hello { Text("Hello") }
 
@@ -392,6 +413,49 @@ component Hello { Text("Hello") }
 
 explore Hello {
   across self.width in [320px, 768px]
+}
+"#,
+    ),
+    error(
+        "notification.request",
+        "This asks something without words",
+        "`notifications.ask(…)` shows a message, and says which of its buttons somebody has pressed. Once it was the question for permission, which is `notifications.request()` now. Every message asks for permission by itself, but browsers allow that only right after a press: call `request` first in the handler of the button that turns messages on.",
+        r#"
+component Reminders {
+  consume notifications
+  state is_on = false
+  Button(on click => is_on = await notifications.ask()) {
+    if is_on { "Messages are on" } else { "Remind me" }
+  }
+}
+"#,
+        r#"
+component Reminders {
+  consume notifications
+  state is_on = false
+  Button(on click => is_on = await notifications.request()) {
+    if is_on { "Messages are on" } else { "Remind me" }
+  }
+}
+"#,
+    ),
+    error(
+        "notification.buttons",
+        "More buttons than a message can have",
+        "Phones show at most three buttons on a message, and others not many more. Whoever presses a button wants one quick thing. With `to`, a click on the message opens a page of the program, which has room for everything else.",
+        r#"
+component Tea {
+  consume notifications
+  Button(
+    "Start",
+    on click => await notifications.ask("Tea is ready", buttons: ["1 min", "2 min", "5 min", "10 min"]),
+  )
+}
+"#,
+        r#"
+component Tea {
+  consume notifications
+  Button("Start", on click => await notifications.ask("Tea is ready", buttons: ["1 min", "5 min"]))
 }
 "#,
     ),

@@ -11,6 +11,7 @@
 //! | `track` | How fast a pointer moves |
 //! | `focus` | Which view has the keyboard, and how layers take it and give it back |
 //! | `order` | Where Tab and the arrow keys go |
+//! | `by_place` | Where the arrows of a gamepad go |
 //! | `keys` | Keys that no handler has used |
 //! | `command` | Keys of commands, which nothing else has used |
 //! | `wheel` | Everything that scrolls |
@@ -22,6 +23,7 @@
 //! The scene calls the functions here that aren't methods: see `README.md`.
 
 mod bars;
+mod by_place;
 mod carry;
 mod click;
 mod command;
@@ -78,6 +80,8 @@ pub(crate) struct InputState {
     bars: bars::Shown,
     /// A press was the last thing that somebody did, and no key came after it: what gets the focus doesn't show it then.
     by_press: bool,
+    /// The key comes from a gamepad.
+    for_pad: bool,
 }
 
 /// A pointer at a time.
@@ -266,8 +270,7 @@ impl Scene {
                 let Some(ix) = self.first_that_can_focus(ix) else {
                     return false;
                 };
-                self.give_focus(Some(ix), true);
-                self.reveal_later(ix);
+                self.bring_focus(ix);
             }
             AssistAction::Increment if !off => self.tell(id, EventId::Increment, host),
             AssistAction::Decrement if !off => self.tell(id, EventId::Decrement, host),

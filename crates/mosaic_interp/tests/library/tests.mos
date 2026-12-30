@@ -77,7 +77,7 @@ component Reminder {
   consume notifications
   state answer = "not asked"
   Column {
-    Button(on click => answer = if await notifications.ask() { "allowed" } else { "refused" }) { "Remind me" }
+    Button(on click => answer = if await notifications.request() { "allowed" } else { "refused" }) { "Remind me" }
     Button(on click => notifications.show("Tea", text: "It is ready")) { "Now" }
     Text(answer)
   }
@@ -96,7 +96,7 @@ test "messages" {
   expect refused.text.contains("refused") && no.shown.is_empty
 }
 
-test "nobody allows messages in a test that says nothing about them" { expect !await notifications.ask() }
+test "nobody allows messages in a test that says nothing about them" { expect !await notifications.request() }
 
 component Ticker {
   consume clock

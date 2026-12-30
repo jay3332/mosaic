@@ -344,6 +344,67 @@ fn says_how_the_layout_comes_to_a_size() {
     assert_eq!(why("#two", "size").reasons.len(), 2);
 }
 
+/// A part of a column that is as wide as its text is always too little for that text.
+#[test]
+fn says_what_a_part_is_a_part_of() {
+    let source = "\
+component App {
+  Column {
+    Row {
+      Column(id: \"around\") { Text(\"Hello there\", max_width: 80%, id: \"hugged\") }
+    }
+    Column(width: 50px) { Text(\"Hello there\", max_width: 80%, id: \"given\") }
+    Column { Text(\"Hello there\", max_width: 80%, id: \"wide\") }
+    Text(\"Hello there\", max_width: 80px, id: \"length\")
+  }
+}
+";
+    let mut workspace = Workspace::in_memory("parts");
+    workspace.set_modules(&[("parts.mos", source)]);
+    let why = |view: &str, property: &str| {
+        let question = Question::find(&workspace, "App", Some(view), Some(property));
+        let question = question.expect("a question");
+        Why::of(&workspace, &question, &Surroundings::default()).expect("an answer")
+    };
+    let limit = |view: &str| {
+        let answer = why(view, "width");
+        let mut steps = answer.reasons[0].steps.iter();
+        steps
+            .find(|step| step.name == "limit")
+            .unwrap()
+            .text
+            .clone()
+    };
+    let text = limit("#hugged");
+    assert!(
+        text.starts_with("`max_width` says at most this, 80% of the "),
+        "{text}"
+    );
+    assert!(
+        text.contains("is only as wide as this view needs"),
+        "{text}"
+    );
+    assert_eq!(
+        limit("#given"),
+        "`max_width` says at most this, 80% of the 50px inside Column"
+    );
+    assert_eq!(
+        limit("#wide"),
+        "`max_width` says at most this, 80% of the 390px inside Column"
+    );
+    assert!(!limit("#length").contains('%'));
+    // Both forms have one name, and only the one that is written is told.
+    for (view, value) in [("#given", "80%"), ("#length", "80px")] {
+        let answer = why(view, "max_width");
+        let told: Vec<_> = answer
+            .reasons
+            .iter()
+            .map(|r| (&*r.property, &*r.value))
+            .collect();
+        assert_eq!(told, [("max_width", value)]);
+    }
+}
+
 #[test]
 fn shows_all_in_short() {
     let answer = why("#one", "");

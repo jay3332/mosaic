@@ -25,8 +25,9 @@ public abstract class MosaicView extends View {
     /** Hears what the component wants from the system. */
     public interface OnAsk {
         /**
-         * @param what "open" with an address, "copy", "share", "title", "close", or "notify" with a title and a text in two lines
-         * @return whether that is done. If not, the first three happen as usual, and the others don't.
+         * @param what "open" with an address, "copy", "share", "tap" with what it says such as "success", "title", "close", or "notify" with a title
+         *     and a text in two lines
+         * @return whether that is done. If not, the first four happen as usual, and the others don't.
          */
         boolean call(String what, String text);
     }
@@ -472,7 +473,14 @@ public abstract class MosaicView extends View {
                 return "page_up";
             case KeyEvent.KEYCODE_PAGE_DOWN:
                 return "page_down";
+            case KeyEvent.KEYCODE_INSERT:
+                return "insert";
+            case KeyEvent.KEYCODE_MENU:
+                return "menu";
             default:
+                if (code >= KeyEvent.KEYCODE_F1 && code <= KeyEvent.KEYCODE_F12) {
+                    return "f" + (code - KeyEvent.KEYCODE_F1 + 1);
+                }
                 return text(e.getUnicodeChar(0) & KeyCharacterMap.COMBINING_ACCENT_MASK).toLowerCase(java.util.Locale.ROOT);
         }
     }
@@ -482,7 +490,7 @@ public abstract class MosaicView extends View {
         int held = held(meta);
         String keys = ((held & 2) != 0 ? "control+" : "") + ((held & 4) != 0 ? "alt+" : "") + ((held & 1) != 0 ? "shift+" : "")
                 + ((held & 8) != 0 ? "meta+" : "");
-        if (name.equals("v") && (held & 2) != 0) {
+        if (name.equals("v") && (held & 2) != 0 || name.equals("insert") && (held & 1) != 0) {
             Loop.readClipboard();
         }
         Loop.soon();
@@ -491,7 +499,7 @@ public abstract class MosaicView extends View {
 
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
-        if (instance == 0 || e.isSystem()) {
+        if (instance == 0 || e.isSystem() && code != KeyEvent.KEYCODE_MENU) {
             return super.onKeyDown(code, e);
         }
         String name = name(code, e);

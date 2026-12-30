@@ -1,7 +1,11 @@
 //! What a program says when it stops, and warnings.
 
+use std::borrow::Cow;
 use std::ffi::c_char;
 use std::fmt::Write;
+use std::sync::OnceLock;
+#[cfg(not(target_family = "wasm"))]
+use std::sync::{Mutex, PoisonError};
 
 use crate::abi::{App, c_text};
 
@@ -9,7 +13,44 @@ use crate::abi::{App, c_text};
 #[cfg(not(target_family = "wasm"))]
 pub(crate) const STOPPED: i32 = 70;
 
+/// Takes out what the service `secrets` keeps. Set by its first use, so that nothing of it is in other programs.
+pub(crate) static HIDE: OnceLock<fn(&str) -> String> = OnceLock::new();
+
+/// What makes voices and players silent that would go on after the program. Each is there after the first use of its service, for the same reason.
+#[cfg(not(target_family = "wasm"))]
+static HUSH: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
+
+/// Has `silence` called when the program stops. That can be in the middle of a call of the same service, so it must not wait for one.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn at_stop(silence: fn()) {
+    let mut all = HUSH.lock().unwrap_or_else(PoisonError::into_inner);
+    if !all
+        .iter()
+        .any(|other| std::ptr::fn_addr_eq(*other, silence))
+    {
+        all.push(silence);
+    }
+}
+
+/// For ends of the program that nothing waits for.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn hush() {
+    let all = HUSH.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    for silence in all {
+        silence();
+    }
+}
+
+/// A text as it may leave the program.
+pub(crate) fn told(text: &str) -> Cow<'_, str> {
+    match HIDE.get() {
+        Some(hide) => Cow::Owned(hide(text)),
+        None => Cow::Borrowed(text),
+    }
+}
+
 fn say(line: &str) {
+    let line = &*told(line);
     #[cfg(not(any(target_family = "wasm", target_os = "android")))]
     {
         use std::io::Write;
@@ -71,8 +112,10 @@ fn end_with(code: &str, text: &str) -> ! {
     // A terminal goes back to how it was first, so that the text can be read.
     crate::front::leave();
     say(text);
+    #[cfg(not(target_family = "wasm"))]
+    hush();
     #[cfg(feature = "embed")]
-    crate::embed::stopped(code, text);
+    crate::embed::stopped(code, &told(text));
     #[cfg(feature = "kernels")]
     crate::kernels::close();
     #[cfg(not(target_family = "wasm"))]

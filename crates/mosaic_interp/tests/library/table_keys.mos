@@ -1,0 +1,342 @@
+/// A `Table` is one stop for Tab, and the arrow keys go through its cells.
+
+struct Person { id: string, name: string, age: int }
+
+component People {
+  property count: int = 3
+  /// The rows can be pressed.
+  property opens: bool = false
+  property picks: bool = false
+  event did(what: string)
+  state people: List<Person> = (1..count).map(i => Person("p$i", "Person $i", age: (i * 7) % 10))
+  state picked: Set<string> = []
+  state notes: Map<string, string> = [:]
+  state volumes: Map<string, float> = [:]
+  computed columns: List<TableColumn<Person>> = [
+    TableColumn("Name", width: 90px, text: p => p.name, order: (a, b) => a.name.compare(b.name)),
+    TableColumn("Age", width: 60px, text: p => "${p.age}", order: (a, b) => a.age.compare(b.age)),
+    TableColumn("State", width: 70px, text: _ => "well", view: _ => Badge("well")),
+    TableColumn(
+      "Note",
+      width: 100px,
+      text: p => notes[p.id] ?? "",
+      view: p => TextField(
+        label: "Note of ${p.id}",
+        hide_label: true,
+        value: notes[p.id] ?? "",
+        on change(text) => notes[p.id] = text,
+      ),
+    ),
+    TableColumn(
+      "Volume",
+      width: 100px,
+      text: _ => "",
+      view: p => Slider(
+        label: "Volume of ${p.id}",
+        hide_label: true,
+        value: volumes[p.id] ?? 50.0,
+        on change(to) => volumes[p.id] = to,
+      ),
+    ),
+    TableColumn("Actions", text: _ => "", view: p => Row {
+      Button(on click => did("edit ${p.id}")) { "Edit ${p.id}" }
+      Button(
+        on click {
+          did("delete ${p.id}")
+          people = people.filter(other => other.id != p.id)
+        },
+      ) { "Delete ${p.id}" }
+    }),
+  ]
+  Scroll(width: .fill, height: 100%) {
+    Column {
+      Button(on click => people = people.reversed()) { "before" }
+      if opens || picks {
+        Table(
+          label: "People",
+          rows: people,
+          key: p => p.id,
+          columns: columns,
+          selectable: opens,
+          chosen: if picks { picked } else { none },
+          on chosen_change(chosen) => picked = chosen,
+          on select(p) => did("open ${p.id}"),
+        )
+      } else {
+        Table(label: "People", rows: people, key: p => p.id, columns: columns)
+      }
+      Button(on click {}) { "after" }
+      Text("chosen: ${picked.to_list().sorted().join(" ")}")
+      for (id, volume) in volumes { Text("volume of $id: $volume") }
+    }
+  }
+}
+
+/// What has the keyboard: a control by its name, and a cell by its number and its row.
+func place(view: TestView<People.Event>) -> string {
+  for role in [Role.button, .text_field, .slider, .checkbox, .column_header] {
+    if let found = view.find_all(role).find(v => v.focused) { return found.label }
+  }
+  let row = view.find_all(.table_row).find_index(v => v.focused) else { return "nothing" }
+  let cell = view.find_all(.table_row)[row].find_all(.cell).find_index(v => v.focused)
+  return if let at = cell { "cell $at of $row" } else { "row $row" }
+}
+
+/// Where each of these keys leads.
+func walked(view: TestView<People.Event>, keys: List<NamedKey>) -> List<string> = keys.map(
+  key => run(() => {
+    view.press(key)
+    return place(view)
+  }),
+)
+
+test "Tab stops once at a table, and comes back to the cell that it has left" {
+  let view = render People(on did(_) {}) at (900px, 600px)
+  view.find(.button, "before").focus()
+  expect walked(view, [.tab, .tab]) == ["Name", "after"]
+  view.press(.tab, Modifiers(shift: true))
+  expect walked(view, [.down, .tab]) == ["cell 0 of 1", "after"]
+  view.press(.tab, Modifiers(shift: true))
+  expect place(view) == "cell 0 of 1"
+}
+
+test "the arrow keys go from cell to cell, and Enter into one" {
+  let view = render People(on did(_) {}) at (900px, 600px)
+  view.find(.column_header, "Age").focus()
+  // At an end they stay.
+  expect walked(view, [.right, .down, .right, .up]) == ["Age", "cell 1 of 1", "cell 2 of 1", "Age"]
+  view.find(.button, "Edit p2").focus()
+  expect walked(view, [.escape, .down, .down, .right, .left, .right, .up])
+    == [
+      "cell 5 of 2", "cell 5 of 3", "cell 5 of 3", "cell 5 of 3", "cell 4 of 3", "cell 5 of 3", "cell 5 of 2",
+    ]
+  // The first control in it, and then the others.
+  expect walked(view, [.enter, .right, .left]) == ["Edit p2", "Delete p2", "Edit p2"]
+  expect view.events.is_empty
+  view.press(.enter)
+  expect view.events == [.did("edit p2")]
+  // Nothing in there can have the keyboard.
+  expect walked(view, [.escape, .left, .left, .left, .enter, .f2])
+    == ["cell 5 of 2", "cell 4 of 2", "cell 3 of 2", "cell 2 of 2", "cell 2 of 2", "cell 2 of 2"]
+}
+
+test "from a control, Up and Down go to the one above and below" {
+  let view = render People(on did(_) {}) at (900px, 600px)
+  view.find(.button, "Edit p1").focus()
+  expect walked(view, [.down, .down, .down, .up, .right, .right])
+    == ["Edit p2", "Edit p3", "Edit p3", "Edit p2", "Delete p2", "Edit p2"]
+  // What is beside it may need the arrow keys itself, so they stop at the cell.
+  expect walked(view, [.left, .down, .right]) == ["cell 4 of 2", "cell 4 of 3", "cell 5 of 3"]
+}
+
+test "Home, End and the keys for pages" {
+  let view = render People(count: 30, on did(_) {}) at (900px, 600px)
+  view.find(.button, "Edit p2").focus()
+  expect walked(view, [.page_down, .home, .page_up, .page_up, .page_up])
+    == ["Edit p12", "cell 0 of 12", "cell 0 of 2", "cell 0 of 1", "cell 0 of 1"]
+  expect walked(view, [.end, .page_down]) == ["cell 5 of 1", "cell 5 of 11"]
+  view.press(.home, Modifiers(control: true))
+  expect place(view) == "cell 0 of 1"
+  view.press(.end, Modifiers(control: true))
+  expect place(view) == "cell 5 of 30"
+}
+
+test "a field in a cell gets its keys after Enter or F2, and Escape gives them back" {
+  let view = render People(on did(_) {}) at (900px, 600px)
+  view.find(.column_header, "Name").focus()
+  expect walked(view, [.down, .right, .right, .right, .enter])
+    == ["cell 0 of 1", "cell 1 of 1", "cell 2 of 1", "cell 3 of 1", "Note of p1"]
+  view.type("ab")
+  expect walked(view, [.left, .home, .right]) == ["Note of p1", "Note of p1", "Note of p1"]
+  view.type("c")
+  expect view.find(.text_field, "Note of p1").value == "acb"
+  expect walked(view, [.escape, .down, .f2, .down, .up])
+    == ["cell 3 of 1", "cell 3 of 2", "Note of p2", "Note of p3", "Note of p2"]
+}
+
+test "nobody moves a slider on the way over its cell" {
+  let view = render People(on did(_) {}) at (900px, 600px)
+  view.find(.button, "Edit p2").focus()
+  expect walked(view, [.left, .down, .up]) == ["cell 4 of 2", "cell 4 of 3", "cell 4 of 2"]
+  expect !view.text.contains("volume")
+  view.press(.enter)
+  view.press(.right)
+  view.press(.up)
+  expect view.text.contains("volume of p2: 52")
+  expect walked(view, [.escape, .right]) == ["cell 4 of 2", "cell 5 of 2"]
+}
+
+test "rows that can be pressed come first, and Right leads into them" {
+  let view = render People(opens: true, on did(_) {}) at (900px, 600px)
+  view.find(.column_header, "Name").focus()
+  expect walked(view, [.down, .down, .right, .right, .left, .left])
+    == ["row 1", "row 2", "cell 0 of 2", "cell 1 of 2", "cell 0 of 2", "row 2"]
+  expect walked(view, [.right, .up, .up, .down, .left, .up, .down])
+    == ["cell 0 of 2", "cell 0 of 1", "Name", "cell 0 of 1", "row 1", "Name", "row 1"]
+  // Enter at a cell with nothing to do in it is a press on its row, and so is Space at every cell.
+  expect walked(view, [.enter, .right, .enter, .right, .right, .enter, .right, .space, .f2])
+    == [
+      "row 1", "cell 0 of 1", "cell 0 of 1", "cell 1 of 1", "cell 2 of 1", "cell 2 of 1", "cell 3 of 1",
+      "cell 3 of 1", "Note of p1",
+    ]
+  expect view.events == [.did("open p1"), .did("open p1"), .did("open p1"), .did("open p1")]
+}
+
+test "Space at a row or a cell chooses the row" {
+  let view = render People(picks: true, on did(_) {}) at (900px, 600px)
+  view.find(.button, "before").focus()
+  // The first cell is the box.
+  expect walked(view, [.tab, .down, .space, .down, .right, .space, .left])
+    == ["Choose all", "row 1", "row 1", "row 2", "cell 1 of 2", "cell 1 of 2", "row 2"]
+  expect view.text.contains("chosen: p1 p2")
+  view.press(.up, Modifiers(shift: true))
+  expect place(view) == "row 1"
+  view.find(.button, "Edit p3").focus()
+  view.press(.space)
+  expect view.text.contains("chosen: p1 p2") && view.events == [.did("edit p3")]
+}
+
+test "the keyboard stays with its row when others are above it, and goes on when it is gone" {
+  let view = render People(on did(_) {}) at (900px, 600px)
+  view.find(.button, "Delete p2").focus()
+  view.press(.enter)
+  expect view.events == [.did("delete p2")] && place(view) == "Edit p3"
+  view.find(.button, "Edit p1").focus()
+  view.press(.escape)
+  view.find(.column_header, "Name").click()
+  view.find(.column_header, "Name").click()
+  expect view.find_all(.table_row)[2].find(.button, "Edit p1").bounds.y > 0px
+  expect walked(view, [.down, .end, .down, .up])
+    == ["cell 0 of 1", "cell 5 of 1", "cell 5 of 2", "cell 5 of 1"]
+}
+
+test "the cells of a long table that don't exist yet" {
+  for opens in [false, true] {
+    let view = render People(count: 1000, opens: opens, on did(_) {}) at (900px, 600px)
+    let cell = () => view.find_all(.cell).find(v => v.focused)?.text
+    view.find(.button, "Edit p1").focus()
+    view.press(.end, Modifiers(control: true))
+    expect view.find(.button, "Edit p1000").bounds.y < 600px
+    view.press(.home)
+    expect cell() == "Person 1000"
+    view.press(.page_up)
+    view.press(.page_up)
+    expect cell() == "Person 980"
+    view.press(.end)
+    view.press(.enter)
+    expect place(view) == "Edit p980"
+    // Where nobody sees it, it still has the keyboard.
+    view.find(.button, "Edit p980").scroll(by: Point(0px, -20000px))
+    expect place(view) == "Edit p980" && !view.text.contains("Person 970")
+    view.press(.down)
+    expect place(view) == "Edit p981"
+  }
+}
+
+test "Tab comes back to a row of a long table that is far away by then" {
+  let view = render People(count: 1000, opens: true, on did(_) {}) at (900px, 600px)
+  view.find(.button, "Edit p1").focus()
+  view.press(.page_down)
+  view.press(.tab)
+  expect view.find(.button, "after").focused && !view.text.contains("Person 11")
+  view.press(.tab, Modifiers(shift: true))
+  expect place(view) == "Edit p11"
+  // The same for a row, and for one that is gone since.
+  expect walked(view, [.escape, .home, .left, .tab]).last == "after"
+  view.press(.tab, Modifiers(shift: true))
+  expect view.find_all(.table_row).find(v => v.focused)?.label.starts_with("Person 11,") == true
+}
+
+test "what is in a cell stays where it is when the keyboard comes" {
+  let view = render People(on did(_) {}) at (900px, 600px)
+  let edit = view.find(.button, "Edit p1").bounds
+  let note = view.find(.text_field, "Note of p1").bounds
+  view.find(.button, "Edit p1").focus()
+  let places = walked(view, [.right, .left, .left, .left, .enter])
+  expect places.last == "Note of p1"
+  expect view.find(.button, "Edit p1").bounds == edit && view.find(.text_field, "Note of p1").bounds == note
+}
+
+/// A menu, something that can't be used, and a table whose rows open a dialog.
+component Parts {
+  property direction_of: TextDirection = .left_to_right
+  state names = ["a", "b", "c"]
+  state said = ""
+  state open = ""
+  Column(direction: direction_of) {
+    Table(
+      label: "Parts",
+      rows: names,
+      key: n => n,
+      columns: [
+        TableColumn("Name", text: n => n),
+        TableColumn("State", text: _ => "new", view: _ => Badge("new")),
+        TableColumn(
+          "Approve",
+          text: _ => "",
+          view: n => Button(on click => said = "approved $n", disabled: n == "b") { "Approve $n" },
+        ),
+        TableColumn("More", text: _ => "", view: n => MenuButton(label: "More $n") {
+          MenuItem("Copy", on click => said = "copied $n")
+          MenuItem("Rename", on click => said = "renamed $n")
+        }),
+      ],
+      on select(n) => open = n,
+    )
+    Text("said: $said")
+    if open != "" {
+      // The keyboard begins at the button. A cross would show its tooltip, and that takes the first Escape.
+      Dialog("About $open", on close => open = "", cancel: "Done") { Text("Nothing") }
+    }
+  }
+}
+
+func focused_cell<E>(view: TestView<E>) -> string {
+  if let found = view.find_all(.button).find(v => v.focused) { return found.label }
+  if let found = view.find_all(.menu_item).find(v => v.focused) { return found.label }
+  return view.find_all(.cell).find(v => v.focused)?.text ?? "none"
+}
+
+test "a menu in a cell has the keys while it is open" {
+  let view = render Parts() at (900px, 600px)
+  view.find(.button, "More b").focus()
+  for key in [NamedKey.enter, .down, .down] { view.press(key) }
+  expect focused_cell(view) == "Rename"
+  view.press(.enter)
+  expect view.text.contains("said: renamed b") && focused_cell(view) == "More b"
+  // The button opens its menu with Down. From the cell, the same key goes on.
+  for key in [NamedKey.escape, .down, .enter] { view.press(key) }
+  expect focused_cell(view) == "More c"
+}
+
+test "the way down a column goes on over what can't be used" {
+  let view = render Parts() at (900px, 600px)
+  view.find(.button, "Approve a").focus()
+  view.press(.down)
+  expect focused_cell(view) == "Approve b" && !view.find(.button, "Approve b").focused
+  view.press(.down)
+  expect view.find(.button, "Approve c").focused
+  view.press(.enter)
+  expect view.text.contains("said: approved c")
+}
+
+test "what a row opens gives the keyboard back to the cell" {
+  let view = render Parts() at (900px, 600px)
+  view.find_all(.table_row)[2].focus()
+  for key in [NamedKey.right, .right, .enter] { view.press(key) }
+  expect view.has(.dialog)
+  view.press(.escape)
+  expect !view.has(.dialog) && view.find_all(.table_row)[2].find_all(.cell)[1].focused
+}
+
+test "Left leads on where lines begin on the right" {
+  let view = render Parts(direction_of: .right_to_left) at (900px, 600px)
+  view.find_all(.table_row)[1].focus()
+  view.press(.right)
+  expect !view.find_all(.cell).any(v => v.focused)
+  view.press(.left)
+  view.press(.left)
+  expect view.find_all(.cell)[1].focused
+  view.press(.right)
+  expect view.find_all(.cell)[0].focused
+}

@@ -162,6 +162,8 @@ fn what_a_program_plays() {
     assert_eq!(facts(own), (false, false));
     let web = "Button(\"A\", on click => player.play(Media.url(\"https://a.org/a.mp3\")))";
     assert_eq!(facts(web), (true, false));
+    let data = "Button(\"A\", on click => player.play(Media.bytes([1, 2])))";
+    assert_eq!(facts(data), (false, false));
     let in_background = "provide player = Player(background: true) { Inner() }";
     assert_eq!(facts(in_background), (false, true));
     let not = "provide player = Player(background: false) { Inner() }";

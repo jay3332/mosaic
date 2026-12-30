@@ -435,6 +435,8 @@ void mos_window_keep_awake(mos_op *op, mos_node inside); // the case of `NotAwak
 void mos_window_menu_choice(mos_op *op, mos_str menus, mos_node inside); // mos_str: the number of what was chosen, null where there is no bar
 void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside); // bool: whether it is so now
 void mos_window_open_url(mos_str url);
+void mos_haptics_tap(uint8_t tap); // a case of `Tap`
+void mos_speech_utter(mos_op *op, mos_str text, mos_str language); // the case of `Spoken`, at the end. Nobody hears more once it is dropped
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.
 void mos_focus_to(mos_node inside, const void *instance, mos_str id);
@@ -513,6 +515,14 @@ void mos_http_hear(mos_op *op, int32_t line, double timeout);             // mos
 void mos_http_close(int32_t line);
 int32_t mos_http_left(int32_t line); // how many bytes of the request's body have left
 
+// The place of the device. The first asks the person if nobody has yet: 0 is yes, 1 refused, 2 unsupported, 3 unavailable. `reason` is for Android.
+void mos_location_allowed(mos_op *op, bool is_exact, mos_str reason); // int32_t
+typedef struct MOS_ALIASES mos_located {
+  int32_t what; // 0 for a place, or as above
+  double latitude, longitude, accuracy, at;
+} mos_located;
+void mos_location_measured(mos_op *op, bool is_exact, double since); // mos_located: the first one after `since`, in ms since 1970
+
 // Connections of sockets. The program gives each a number of its own.
 typedef struct MOS_ALIASES mos_socket_news {
   uint8_t what; // open, offline, refused, failed, impossible, text, bytes, closed
@@ -557,9 +567,32 @@ typedef struct MOS_ALIASES mos_heard {
   mos_bytes data;
   mos_str text;
 } mos_heard;
-void mos_microphone_open(int32_t number, double at_most);
+void mos_microphone_open(int32_t number, double at_most, mos_str reason); // `reason` is empty where the system shows it
 void mos_microphone_close(int32_t number, bool keep);
 void mos_microphone_news(mos_op *op, int32_t number); // mos_heard
+
+// Gamepads, each with a number that stays the same while it is connected.
+typedef struct MOS_ALIASES mos_pad_news {
+  uint8_t what; // came, gone, down, up, unsupported, refused
+  int32_t pad;
+  int32_t code; // the button, or the kind
+  mos_str name;
+  bool can_rumble;
+} mos_pad_news;
+typedef struct MOS_ALIASES mos_pad_state { double left_x, left_y, right_x, right_y, left_trigger, right_trigger; int32_t held; } mos_pad_state;
+void mos_pad_next(mos_op *op); // mos_pad_news. One call at a time, and nothing looks at gamepads before the first one
+void mos_pad_axes(int32_t pad, mos_pad_state *state);
+void mos_pad_rumble(int32_t pad, double strong, double weak, double time);
+void mos_pad_type(mos_op *op, int32_t key, bool repeated); // bool: whether something has used it. 0 to 5: up, down, left, right, enter, escape
+
+// Texts that the system keeps for this program alone.
+typedef struct MOS_ALIASES mos_secret_told {
+  uint8_t what; // done, text, nothing, unsupported, locked, refused, failed
+  mos_str text; // the secret, or why it has failed
+} mos_secret_told;
+void mos_secrets_get(mos_op *op, mos_str name);                // mos_secret_told
+void mos_secrets_set(mos_op *op, mos_str name, mos_str value); // mos_secret_told
+void mos_secrets_remove(mos_op *op, mos_str name);             // mos_secret_told
 
 // Pictures as files and as pixels: four bytes each, red, green, blue and alpha, not multiplied.
 typedef struct MOS_ALIASES mos_converted {
@@ -593,10 +626,17 @@ void mos_files_changed(mos_op *op, mos_str path, bool is_known, int64_t size, do
 void mos_files_choose(mos_op *op, mos_strs types, bool many);     // mos_file_list
 void mos_files_pick(mos_op *op, mos_str name, bool is_folder);    // mos_file_list: a folder, or a place for a file with this name. One or none
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
-void mos_notifications_ask(mos_op *op); // bool
+void mos_notifications_request(mos_op *op); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
 void mos_notifications_schedule(mos_op *op, mos_str title, mos_str text, double at, mos_str id); // the case of `Scheduled`. `at` is in ms since 1970
 void mos_notifications_withdraw(mos_str id);
+// The same with a place in the program, such as `/chats/7`, that a click opens. A program that calls these says so first, in its `main`: the system may have
+// started it for a message.
+void mos_notifications_listen(void);
+void mos_notifications_show_place(mos_op *op, mos_str title, mos_str text, mos_str to); // bool
+void mos_notifications_schedule_place(mos_op *op, mos_str title, mos_str text, double at, mos_str id, mos_str to); // uint8_t
+// Waits for what somebody does with it. int32_t: the number of the button, -1 for a click on the message, -2 when it is gone, -3 when nobody has seen it
+void mos_notifications_question(mos_op *op, mos_str title, mos_str text, mos_strs buttons, mos_str to, mos_str id);
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // uint8_t: shared, copied, cancelled
 
 // Something that runs on another thread, for functions of foreign libraries. Part of a larger block.

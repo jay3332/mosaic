@@ -41,22 +41,21 @@ static row_of_tasks ready = {NULL, &ready.first};
 // The body of a test and the calls that it waits for don't go on in a turn, but when the library says so. What a test starts with `spawn` does.
 static row_of_tasks outside = {NULL, &outside.first};
 static mos_task *body;
-static bool body_starts;
+static bool body_starts; // or goes on
 
 static bool is_outside(const mos_task *t) {
   while (!(t->flags & MOS_TASK_RUN) && t->awaiter) t = t->awaiter;
-  // At the start, the body is still on the stack.
+  // What it calls runs before the body waits for it.
   return t == body || (body_starts && !(t->flags & MOS_TASK_RUN) && !t->from);
 }
 static row_of_tasks *row_of(const mos_task *t) { return t->flags & MOS_TASK_OUTSIDE ? &outside : &ready; }
 #else
+static bool is_outside(const mos_task *t) { return MOS_UNUSED(t), false; }
 static row_of_tasks *row_of(const mos_task *t) { return MOS_UNUSED(t), &ready; }
 #endif
 
 static void make_ready(mos_task *t) {
-#if defined(MOS_TESTS)
   if (is_outside(t)) t->flags |= MOS_TASK_OUTSIDE;
-#endif
   row_of_tasks *row = row_of(t);
   t->flags |= MOS_TASK_READY;
   t->ready_next = NULL;
@@ -185,9 +184,11 @@ mos_task *mos_until(const mos_work_kind *kind, mos_fn *given) {
 
 enum { MOST_LET_GO = 10000 }; // in one turn
 
-// The task that has waited longest of those whose function gives `true` now.
-static mos_task *next_to_go(void) {
+// The task that has waited longest of those whose function gives `true` now: of the program, or of the code of a test, which isn't asked in a turn,
+// because what it waits for can be about views.
+static mos_task *next_to_go(bool of_test) {
   for (mos_task *t = held.first; t; t = t->ready_next) {
+    if (is_outside(t) != of_test) continue;
     bool holds = false;
     ((until_wait *)t)->kind->run(((until_wait *)t)->holds, &holds);
     if (holds) return t;
@@ -197,7 +198,7 @@ static mos_task *next_to_go(void) {
 
 bool mos_let_go(void) {
   static uint32_t turn, count;
-  mos_task *t = next_to_go();
+  mos_task *t = next_to_go(false);
   if (!t) return false;
   if (turn != mos_turn) turn = mos_turn, count = 0;
   if (count++ == MOST_LET_GO) mos_stop_text("turn.endless", "tasks that wait with `until` let each other go on, again and again", 0);
@@ -207,7 +208,14 @@ bool mos_let_go(void) {
 }
 
 #if defined(MOS_TESTS)
-bool mos_test_may_go(void) { return next_to_go(); }
+bool mos_test_may_go(void) { return next_to_go(false); }
+bool mos_test_let_go(void) {
+  mos_task *t = next_to_go(true);
+  if (!t) return false;
+  until_cancel(t);
+  finish(t);
+  return true;
+}
 void mos_test_start(mos_task *(*run)(void)) {
   body_starts = true;
   body = run();
@@ -218,7 +226,10 @@ bool mos_test_go_on(void) {
   mos_task *t = outside.first;
   if (!t) return false;
   unready(t);
-  if (!t->kind->run(t)) return true;
+  body_starts = true;
+  bool over = t->kind->run(t);
+  body_starts = false;
+  if (!over) return true;
   if (t == body) body = NULL;
   finish(t);
   return true;

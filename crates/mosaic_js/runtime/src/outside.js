@@ -4,7 +4,7 @@ import { methods } from './service.js';
 import { stop } from './stop.js';
 import { task, wait, wake } from './task.js';
 import { fromBytes, toBytes } from './text.js';
-import { turn } from './tree.js';
+import { now, turn } from './tree.js';
 import { share } from './value.js';
 
 /**
@@ -15,11 +15,12 @@ import { share } from './value.js';
  */
 export const inside = {
   _kept: new Map, _files: new Map, _copied: undefined, _picture: undefined, _done: [], _works: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
-  _waits: [], _times: new Map, _folders: new Set, _follow: new Set, _tapes: new Map,
+  _waits: [], _times: new Map, _folders: new Set, _follow: new Set, _secrets: new Map, _tapes: new Map,
 };
 /** As it is when a test begins. */
 export const emptyInside = () => {
   inside._kept = new Map;
+  inside._secrets = new Map;
   inside._files = new Map;
   inside._times = new Map;
   inside._folders = new Set;
@@ -35,8 +36,9 @@ export const emptyInside = () => {
   inside._waits = [];
   inside._tapes = new Map;
 };
-/** Lets the program go on with what is ready, one turn after the other. */
+/** Lets the program go on with what is ready, one turn after the other. In a turn, whoever looks at a view sees it as it is. */
 export const untilIdle = () => {
+  if (now._busy) return;
   turn(idle);
   for (let n = 0; inside._done.length || inside._works.length;) {
     if (n++ === 10000) stop('turn.endless', 'the program starts one operation after the other, without an end');
@@ -76,6 +78,19 @@ export const standIn = take => task({}, { next: value => (take(value), { value: 
 export const testGet = key => inside._kept.get(key);
 export const testSet = (key, value) => { inside._kept.set(key, value) };
 export const testRemove = key => { inside._kept.delete(key) };
+/** What the library's `Told` is: 0 done, 1 a text, 2 nothing. */
+export function* testSecret(name) {
+  const text = inside._secrets.get(name);
+  return yield later({ $what: text === undefined ? 2 : 1, $text: text ?? '' });
+}
+export function* testKeepSecret(name, text) {
+  inside._secrets.set(name, text);
+  return yield later({ $what: 0, $text: '' });
+}
+export function* testForgetSecret(name) {
+  inside._secrets.delete(name);
+  return yield later({ $what: 0, $text: '' });
+}
 
 export const pathOf = path => {
   const steps = [];
@@ -97,7 +112,7 @@ export function* testReadBytes(path) {
 }
 export function* testRead(path) {
   const data = inside._files.get(path = pathOf(path)), text = data && fromBytes(data);
-  return yield later(!data ? noFile(path) : text === undefined ? { _tag: 1, _0: { _tag: 2, _0: 'the file is not text' } } : fileResult(text));
+  return yield later(!data ? noFile(path) : text === undefined ? { _tag: 1, _0: { _tag: 2, _0: "The file isn't text in UTF-8" } } : fileResult(text));
 }
 /** `data` is text or bytes. */
 export function* testWrite(path, data, overwrite) {
@@ -121,6 +136,8 @@ export function* testAppend(path, data) { return yield* testWrite(path, joinByte
 export function* testChoose() { return yield later([]) }
 /** Whoever is asked for something says no. */
 export function* testRefuse() { return yield later(false) }
+/** `speech.utter`: nobody hears it. */
+export function* testSpeak() { return yield later(0) }
 /** Nobody else is there who could change something. */
 export function* testNever() { yield wait(() => {}) }
 export function* testNextTurn() { yield later() }
@@ -129,6 +146,8 @@ export const closing = new Set;
 export function* testClosing() { yield t => (closing.add(t), () => closing.delete(t)) }
 /** The last of three cases: `cancelled` for `share.send`, `refused` for `notifications.schedule`. */
 export function* testShare() { return yield later(2) }
+/** `notifications.ask`: nobody has seen it. */
+export function* testAsk() { return yield later(-3) }
 export function* testPaste() { return yield later(inside._copied) }
 export function* testCopy(text) {
   inside._copied = text;
@@ -163,7 +182,8 @@ export function* testNews(id) {
     return () => { tape._told = undefined };
   }));
 }
-export function* testPlace() { return 0 }
+export function* testTapePlace() { return 0 }
 /** Nothing is recorded, and `microphone` is told so, with the case `silent` of `Sense`. Then it goes by the clock. */
 export function* testMicrophone() { return yield later({ $what: 8, $level: 0, $place: 0, $data: new Uint8Array, $text: '' }) }
+export const testPlace = () => stop('test.outside', "nobody knows where a test is. Give `location` a service that says it, for example with `with { location: TestLocation() }`");
 export const testLanguage = () => 'en-US';

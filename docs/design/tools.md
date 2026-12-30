@@ -57,6 +57,7 @@ What agents need that people don't is in the design from the start: answers that
 | `--rtl` | From right to left in any language | |
 | `--text-scale 1.5` | Larger text | `1,1.5` |
 | `--touch` | Fingers, which need larger controls | |
+| `--terminal` | The cells of a terminal, each 8 by 16 px, 80 by 24 of them if no size is given. A program that is only made for terminals, or for the command line, is always shown like that | |
 | `--reduced-motion` | People who want less motion | |
 | `--time 2026-05-15T10:30` | What the clocks show. Without it, 10:30 on 15 May 2026 in UTC | |
 | `--with service=Fake` | What takes the place of a service | `http=FakeHttp,clock=FakeClock` for different ones |
@@ -118,6 +119,63 @@ There is no server for packages. The list is a repository, `github.com/jay3332/m
 
 `MOSAIC_PACKAGES` names another list: an address, or a folder. For a folder, `mosaic search` also tells what is wrong in its files and ends with code 1, so a list can check what is proposed with `MOSAIC_PACKAGES=. mosaic search`.
 
+A package has a repository of its own. One in a folder of a larger repository can't be added, and so can't be in the list: neither `mosaic.toml` nor the tags would say which folder is meant.
+
+#### For 1.0: a list and packages from a domain of Mosaic
+
+A design. Built is only what the last table says so of. Today a build needs GitHub, or wherever each author has their repository: if one is gone, nobody new can build the program. For 1.0, the list and the packages in it come from a domain of Mosaic, `packages.example` in this section. Reading needs no program there, only files over `https`, so any host can serve them, and a copy is as good as the original.
+
+| File | What it has | Changes |
+| --- | --- | --- |
+| `/list.json` | For each package: name, `about`, `words`, the address of its repository and the newest version. For `mosaic search` and the site | With each release |
+| `/charts/versions.json` | For each version: its number, the `hash` of its files, the size and SHA-256 of the archive, its dependencies, the tag and commit that it comes from, the day, and perhaps why it was withdrawn | Only grows, and a version can be withdrawn |
+| `/charts/2.1.0.tar.gz` | The [files of the version](../../spec/src/chapters/07-declarations.typ), with the same limits: 20,000 files, 256 MB, no links | Never |
+| `/state.json` | A number that grows with every change, the day, the SHA-256 of `list.json` and of every `versions.json`, and a signature | With each change |
+
+**In `mosaic.toml`** a package of the list has only a version, `charts = "2.1"`, which is an error today. What a version means stays: this one or a newer one that is compatible, and never one that nobody asked for. Dependencies stand in `versions.json`, so versions are chosen before any archive is fetched.
+
+**Who puts something there.** First, the list stays the repository `mosaic-packages`, and a job reads it. It visits the repositories in the list, makes an archive of each new tag, checks it with `mosaic check`, and adds it to the files. So an author does what they do today, and only publishing depends on GitHub. Later, `mosaic publish` sends an archive to a small service, for authors without a repository that everybody can read. It needs accounts, so it waits until somebody asks for it.
+
+**Names belong to somebody**: to whoever can push tags to the repository in the entry, and later to the accounts that these people name. Who comes first gets a name, but a pull request for one that pretends to be something else is refused. A name that is in the list never goes to somebody else, also when its package is given up, unless the owner hands it over. Then the first number of the next version has to grow, so nobody gets the code of another person with `mosaic update`. Names that differ only in `_` count as the same.
+
+**A version can't be changed and doesn't vanish.** If a tag moves, the job keeps the old archive and tells the author. An author can withdraw a version: `mosaic add` and `update` don't choose it any more and say why, and programs that have it in `mosaic.lock` go on building. Only what does harm, or what a court or the owner of the rights demands, is taken away. Its line in `versions.json` stays, with the reason, and its number is never given out again. All changes of the JSON files are commits in a public repository, so anybody can see whether an old line was changed.
+
+**What `mosaic` checks.** `state.json` is signed with a key that `mosaic` brings along, together with a second one for the day on which the first is lost. It names the hash of each other file, and `versions.json` that of the archive. So whoever controls the host, a copy or the network can keep something back, but can't change anything. A `state.json` with a smaller number than the last one is refused, and one that is older than 30 days is a warning.
+
+**`mosaic.lock`** gets entries with a `name` in place of `git` and `commit`:
+
+```toml
+format = 2
+
+[[package]]
+name = "charts"
+version = "2.1.0"
+hash = "sha256:…"
+```
+
+`hash` is made of the files and not of the archive, as it is now, so the same version has the same one from Git and from the domain. With the entry there, a build fetches only the archive, and needs neither the list nor a signature. `format = 2` stands only in a file with such an entry. A `mosaic` of today refuses it already, and says that it has to be updated. An entry from another list than the usual one has its address too, `list = "https://…"`.
+
+**A mirror** is a folder with the same files, copied by any means. `MOSAIC_PACKAGES=https://mirror.example/mosaic` reads it, and what is in it needs no trust, because of the signature. Companies can have a list of their own packages in the same form, with a key of their own in `mosaic.toml`: `[lists]`, `ours = { address = "https://…", key = "…" }`, and then `charts = { list = "ours", version = "2.1" }`. A name without `list` never means one of these, so nobody outside can take it over.
+
+**What stays the same.** `{ git = "https://…", version = "2.1" }` and `{ path = "…" }` work as they do now, for packages in no list, and `mosaic.lock` files with only these don't change. The domain is asked for nothing then. `mosaic add github.com/ana/charts` writes the address, also if the package is in the list, and `mosaic add charts` the name. A program can reach the same package both ways, by itself and through another package. Both mean one package if the entry in the list has this address, so its types are the same. A package in the list can only depend on others in the list: otherwise a build would need those repositories all the same.
+
+**A package in a folder of a repository** becomes possible in the list, because its file can say `folder = "packages/game"`, with tags such as `game-v1.0.0`. The archive has only this folder.
+
+| | Today |
+| --- | --- |
+| Another list, for a company or a test | Works: `MOSAIC_PACKAGES`, with an address of Git or a folder |
+| Work without a network, with the last list | Works, once it was fetched. Packages in the cache are never fetched again |
+| Hash of the files, the same on all systems, checked for each package | Works |
+| Limits for what a stranger's package can have | Work for commits. The same rules have to hold for archives |
+| A newer form of `mosaic.lock` is refused with a clear message | Works |
+| `charts = "2.1"` in `mosaic.toml`, `name` in `mosaic.lock` | Missing |
+| Files over `https` | Missing. Only `git` is used so far. `mosaic_socket` has what a program under `mosaic run` uses for `http`, and that can fetch them |
+| Reading archives, `state.json` and its signature | Missing |
+| An address in `MOSAIC_PACKAGES` that isn't Git's | Missing. `mosaic` can ask for `state.json` there first, and take the address for a repository if there is none |
+| The job, the domain, the key | Missing |
+
+It comes in this order: the job and the files, which can be tried on any host; then `mosaic search` and `add` from there; then the signature and `format = 2`, before the first program relies on it. 1,000 packages with 10 versions of 100 kB each are 1 GB, so this doesn't need more than a place for files. The name of the domain, who has the keys, and who decides about a name when two people want it are open.
+
 ## Seeing: `render` and `tree`
 
 `mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. A window that would be too small to read because of its height comes in columns, and what is empty below the lowest view is left out, with a word about it in the label. Missing properties get sample values made from their types and names. It uses the interpreter and the software renderer, so the result is the same on every machine.
@@ -127,7 +185,7 @@ There is no server for packages. The list is a repository, `github.com/jay3332/m
 - **`--test "a long name"`** shows what that test has on the screen at its end, or where it fails. So every state that a test reaches can be seen, by `render` and `tree`, without another way to write samples. If the test fails, the output says where and why, and the exit code is 1.
   - The name can be a part of it if only one test has that. `src/cards.mos` with `--test` looks in this file, nothing in the whole package.
   - If a component is named too, there is only the first such component in each window of the test, in the order of the screen, as if it were the window. Windows without one are left out.
-  - The test runs as with `mosaic test`, alone and with the same limits. Its size, language, time, properties and services are up to the test, so `--props`, `--with`, `--locale` and `--time` are refused. `--theme` and `--text-scale` count from its start. What else is asked for comes after its end: `--size` changes the size of its windows as a person would, `--dark` the colors unless the test itself says some, `--after` goes on from there. A test that has failed is shown as it was then, so they change nothing.
+  - The test runs as with `mosaic test`, alone and with the same limits. Its size, language, time, properties and services are up to the test, so `--props`, `--with`, `--locale` and `--time` are refused. `--theme` counts from its start. What else is asked for comes after its end, so that the test still passes: `--size` changes the size of its windows as a person would, `--text-scale` that of text, `--dark` the colors unless the test itself says some, `--after` goes on from there. A test that has failed is shown as it was then, so they change nothing.
 - `--after` shows states, such as `--after '' --after 'hover button "Save"'` for before and after.
 
 `mosaic tree` answers most questions about layout for a hundredth of the tokens of a picture:
@@ -149,7 +207,20 @@ Problems it reports by itself: content outside its container or the window, over
 
 `mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`, which takes a time, or [what to wait for](#a-program-that-is-running): `wait text "Saved"`, `wait gone "Loading"`, `wait idle`.
 
-Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `pad`, `drag`, `scroll`, `paste`, `drop`, `select`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+
+Three of them stand for what other programs give, in the order of the others: the view, and then what happens to it.
+
+| | |
+|---|---|
+| `paste "Hello"` | As with the shortcut, while this text is on the clipboard: for the field or the view with the focus |
+| `paste text_field "Note" "Hello"` | The view gets the focus first |
+| `paste file notes.txt "my photo.jpg"` | Files, with their paths. In quotes alone, it would be a text |
+| `paste picture shot.png` | The picture without its file, as after a screenshot. It has to be a PNG file |
+| `drop #files file notes.txt`, `drop #files "Hello"` | From another program onto a view |
+| `select 0,5`, `select "Note" 0,5`, `select "Note" all` | In a text field, in characters. The caret is at the second place, so `5,0` selects backward |
+
+The files have to be there, because the program hears of their names and sizes. On a stage it can't read them, as it can't read any other. `select` doesn't choose something in a list: that is `click`, and the message for `select "Color" "Red"` says so. What is pasted into a field for a password is `•••` in every answer.
 
 | Option | Does |
 |---|---|
@@ -193,10 +264,10 @@ Board
 - **`apps`** says what runs. The same program from the same folder keeps its number when it is started again, and no other one gets it.
 - **`state`** shows what components and services have: all of the program itself, or `Row` for each row, `Row[2]` for one, and `Row[2].draft` for one state, with the names that `try` uses. Long values are cut, but not that of the one state that somebody asks for. `state 1 Cards 'filter = .all'` sets one, and says what that changes; `set Cards.filter .all` does the same between other actions of `try`. Values are written as in Mosaic and can be set as they are written. Properties belong to whoever gives them, so they are shown and can't be set.
 - **`log`** has what happened, a line each: what a person or a tool did and what else set the program going, with the states and events that came of it, how many views got something new, and how long the code took. Requests, stored values, printed lines, a stop, another version of the program, and frames that needed more than a 60th of a second have lines too. What comes again directly after itself is one line, such as each key in a field or a clock that ticks. `--since 30s` is only the last part. A program begins to note this when a tool looks at it for the first time, and goes on until ten minutes after the last one, so that a person can show something in between. It keeps 4,096 lines, and only words, never values.
-- **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. Nobody has to guess how long something takes, and the answer says how long it was. `idle` means that no request, motion or timer is left. What never ends, such as a spinner or a clock, isn't waited for, but told. An answer in parts counts by what the program asked for: `http.send`, `parts`, `lines`, `events`, `download` and `upload` ask once and have an end, so they are waited for, however long the server takes. `http.subscribe` and a socket stay open as long as the program wants, so they aren't: not for the next event or message, and not while they connect again. Each waits ten seconds at most, or as long as it says: `wait idle 45s`. Without a time it gives up as soon as nothing goes on that could bring it, and in every case it says what still goes on and where: `a timer of 340ms with 140ms left at src/main.mos:10:11`.
+- **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. Nobody has to guess how long something takes, and the answer says how long it was. `idle` means that no request, motion or timer is left. What never ends, such as a spinner or a clock, isn't waited for, but told. An answer in parts counts by what the program asked for: `http.send`, `parts`, `lines`, `events`, `download` and `upload` ask once and have an end, so they are waited for, however long the server takes. `http.subscribe`, `location.follow` and a socket stay open as long as the program wants, so they aren't: not for the next event, place or message, and not while they connect again. Each waits ten seconds at most, or as long as it says: `wait idle 45s`. Without a time it gives up as soon as nothing goes on that could bring it, and in every case it says what still goes on and where: `a timer of 340ms with 140ms left at src/main.mos:10:11`.
 - **`mosaic record 1`** writes what happened since then as a `test` block with the names of the views, no matter whether a person or an agent did it. A mistake that somebody shows once is a test afterwards.
 - **Motion isn't in the answers.** Everything is told and painted where it comes to rest, and what is on its way out is gone. So a dialog that was closed isn't there anymore, a button that fades in isn't half see-through, and the same actions have the same answers as on a stage, however fast the computer is.
-- **After an edit** the program goes on with its state, as with hot reload, and whoever asks waits until the new version is there. What the old version has under way ends before, as if all of it was removed: tasks are cancelled, `disappear` is told, and `defer`s run. So a state that a `defer` sets back is set back, and nobody waits for something that is gone. If that code stops, `mosaic run` says so, a page in its console, and the new version goes on all the same. So an agent edits, looks and corrects without starting anything anew. If the files have mistakes, the program before the edit goes on, and every answer says that it is that one.
+- **After an edit** the program goes on with its state, as with hot reload, and whoever asks waits until the new version is there. What the old version has under way ends before, as if all of it was removed: tasks are cancelled, `disappear` is told, and every `defer` runs, also when another one stops. So a state that a `defer` sets back is set back, and nobody waits for something that is gone. If some of that code stops, `mosaic run` says so, a page in its console, and the new version goes on all the same. So an agent edits, looks and corrects without starting anything anew. If the files have mistakes, the program before the edit goes on, and every answer says that it is that one.
 - **Without a display**, `mosaic run --hidden` runs a program with a real clock, network and files, and shows it to nobody but the tools that attach.
 - Names of views, types and places in the source are always there. No option for debugging is needed.
 
@@ -208,9 +279,10 @@ Board
 
 What is selected in such a field would say how long it is, and there the place decides: a state, a property or a part of a struct is told as `•••` if the program hands it to the `selection` of a field for passwords, also through components, computed values and services. So is each `TextRange` in an event of a component with such a field in it.
 
-Five things stay open:
+These things are to know:
 
 - Four letters and more are hidden everywhere. Shorter ones are in too many words, so they are only hidden where they are a value by themselves: `"123"`, `pin=123`.
+- What the program gives to the service `secrets`, or gets from it, is hidden in the same way, with a little more care for short texts: see [secrets.md](secrets.md#nobody-else-hears-of-it).
 - What a program makes of a password, such as its length, a hash or capitals, is told. So is what `mosaic render` paints: a dot for each letter, and the text itself while its button shows it.
 - `mosaic profile` counts how often code ran, which is once for each key.
 - A `selection` that a handler takes apart, or puts into a state that no field gets, is told: `on selection_change(range) => place = range.end`.
@@ -266,16 +338,34 @@ Dot: 1 proved
 
 | | When |
 | --- | --- |
-| broken | A message of the compiler belongs to it, something was found in the running program, or a person has said no |
-| held | Whoever decides it has looked: the compiler, the library, the running program, or a person who has said yes |
+| failed | A message of the compiler belongs to it, something was found in the running program, or a person has said no |
+| passed | Whoever decides it has looked: the compiler, the library, the running program, or a person who has said yes |
 | for a person | There is a question with the places that it is about |
-| about nothing here | The program has nothing like it: without a picture, nobody has to describe one |
+| not applicable | The program has nothing like it: without a picture, nobody has to describe one |
 
-The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, and with text at 200%. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
+The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, with text at 200% at both widths, and with more space between lines and letters. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
 
-Some things only a person can say. If a view listens to `drag` and other things in the window can be done with the keyboard, a button may do the same, so 2.1.1 becomes a question about these places. It is broken if there is nothing else, or if nothing else in the component changes what the drag changes.
+Five of these find what is certain, and the question stays for the rest:
 
-In a package it writes `audit.md` and `audit.json`, and says so. `audit.md` belongs to the code, and `audit.json` is made anew each time. Only what stands behind `Answer:` in `audit.md` stays when it writes again, and once the code has changed, the old answer stands there until there is a new one. Places are seen from the folder of the package. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if something is broken, and with `--complete` also while a question is open. A program with other errors isn't looked at.
+- **More space (1.4.12).** All texts get lines of 1.5 times their size and 0.12 times their size between letters. It is a finding if something is cut off, or lies on something else, that isn't without this. The space between words and paragraphs isn't tried yet, because no view can set it.
+- **What appears (1.4.13).** The pointer goes to each view that listens to `hover`, has a tooltip or looks different under it, and the focus to where Tab went. If something appears, it has to stay while the pointer goes onto it. If it covers something, Escape has to close it, unless it says what is wrong with something that was entered.
+- **Wrong fields (3.3.1).** A field whose border has `color.text_danger` is a finding if no text could say why: none near it, none in this color and none with its name.
+- **What scrolls sideways (4.1.2).** On pages, Tab goes to a `Scroll` with `axis: .horizontal` that has more in it than can be seen and nothing that takes the focus. It is a finding if it has no `label` and isn't around one thing that has one, such as a `Table`. With `focusable: false` it is no stop.
+- **Large text in a narrow window (1.4.4).** 320 px with text at 200% counts for programs that run on phones, where nothing else makes text larger. The W3C doesn't ask for both at once where the window can be wider, so for others it is advice.
+
+**Advice** stands in a part of its own and breaks no criterion. Besides narrow windows it is about long ways: more than 50 presses of Tab from the start to the view with the role `main`, or through one group, such as a toolbar or a table. No criterion has a number for that. A press takes most people 0.28 s, and somebody who doesn't know the keyboard 1.2 s (the keystroke-level model of Card, Moran and Newell), so 50 are a minute for the slowest. Nothing is said about the way to the main part if one of the first 50 is a link with `href: "#…"`, which leads past the others.
+
+Some things only a person can say. If a view listens to `drag` and other things in the window can be done with the keyboard, a button may do the same, so 2.1.1 becomes a question about these places. It fails if there is nothing else, or if nothing else in the component changes what the drag changes.
+
+**The answer** is short enough to be read whole. First come the verdict and how many criteria there are of each kind, then what wasn't tried, then each criterion that failed with its level: those of level A first, and then those with the most places. A finding has its place as `file:line:column`, what was measured and what is wanted, what to change, and where it was seen first, with the number of other states and windows. Places where the same is measured and the same change helps are one finding. There are five findings for a criterion at most, each with five more places, and a line says where the rest is.
+
+`--json` has everything, in this order:
+
+- `summary`: `criteria`, `failed`, `passed`, `for_a_person`, `not_applicable` and `states`.
+- `findings`, the most important first: `criterion`, `name`, `level`, `at`, `message`, `change`, `measured` and `wanted` where that is a number, `seen`, `times_seen`, and `also_at` with the other places.
+- `advice`, the same without a criterion, `exceptions`, and `criteria` with the outcome of each and the questions for a person.
+
+In a package it writes `audit.md` and `audit.json`, and says so. `audit.md` belongs to the code, and `audit.json` is made anew each time. Only what stands behind `Answer:` in `audit.md` stays when it writes again, and once the code has changed, the old answer stands there until there is a new one. Places are seen from the folder of the package. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if a criterion failed, and with `--complete` also while a question is open. A program with other errors isn't looked at.
 
 ## What changed: `diff`
 

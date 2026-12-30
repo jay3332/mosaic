@@ -168,6 +168,17 @@ test('many at once, and the oldest ends', async () => {
   await until(() => !sounding._playing.size);
 });
 
+test('a program that has stopped is silent', async () => {
+  const bell = wave(5000);
+  m.loadTape(7, 1, bell, 0, true), m.beginSound(400, bell, 1, 1, 0, 0);
+  await until(() => place(7) > 0 && sounding._playing.get(400)?._source);
+  const e = tapes.get(7)._e;
+  // An error of something else is none of its business.
+  dispatchEvent(new Event('error')), same([e.paused, sounding._playing.has(400)], [false, true]);
+  m.stopped._by = Error('list.index: 3'), dispatchEvent(new Event('error')), m.stopped._by = undefined;
+  same([e.paused, tapes.has(7), sounding._playing.has(400)], [true, false, false]);
+});
+
 test('both ears, and how loud it is', async () => {
   const real = sounding._audio, heard = async (volume, side, all = 1) => {
     const audio = new OfflineAudioContext(2, 4000, 8000);

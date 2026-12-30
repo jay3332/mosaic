@@ -462,6 +462,7 @@ final class Tests: XCTestCase {
         tell("plan never 4000 Never|text")
         waitFor("notice Notification(RequestId(4), Planned)")
         tell("unplan never")
+        tell("place /chats/7")
         tell("plan soon 12000 Soon|text")
         waitFor("notice Notification(RequestId(5), Planned)")
         XCTAssertFalse(banner.waitForExistence(timeout: 1), "it is there before its time")
@@ -469,6 +470,10 @@ final class Tests: XCTestCase {
         XCTAssert(banner.waitForExistence(timeout: 40), "it comes although the program has ended")
         picture("planned")
         XCTAssert(banner.label.contains("Soon"), banner.label)
+        banner.tap()
+        let field = app.textFields["Text"]
+        XCTAssert(field.waitForExistence(timeout: 20), "the click starts the program")
+        until("it knows the place") { field.value as? String == "/chats/7" }
     }
 
     /// What the probe says for these bytes.

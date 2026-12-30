@@ -85,6 +85,24 @@ app Loud { window Main { Page() } }
 >>   note: whoever uses a screen reader can't hear it over the sound, and a browser refuses it
 >>   note: play when somebody presses a button, or call `player.set_muted(true)` before
 
+## a short one may ring by itself, and a long one not
+import std.media.{Media, sounds}
+const bell = Media("bell.wav", length: 3s)
+const gong = Media("gong.wav", length: 12s)
+component Page {
+  consume sounds
+  mount {
+    sounds.play(bell)
+    sounds.play(gong)
+    sounds.play(Media("wind.wav"))
+  }
+  Text("Page")
+}
+app Rings { window Main { Page() } }
+>> warning access.unasked_sound 8:5 `sounds.play(gong)`: this sounds as soon as the program starts, for more than 3s
+>>   note: whoever uses a screen reader can't hear it over the sound, and nobody can end it
+>>   note: play it when somebody presses a button, or a shorter one
+
 ## some files need something that isn't everywhere
 import std.media.{Media, player}
 const songs = [Media("a.mp3"), Media("a.M4A"), Media("b.webm"), Media.url("https://a.example/c.opus?x=1")]

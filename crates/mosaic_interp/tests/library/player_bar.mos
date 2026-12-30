@@ -1,6 +1,7 @@
 //! `PlayerBar`: its controls, what they are called, and how it gets narrow.
 
 import std.media.{Media, PlayerBar, player}
+import std.test.{TestPlayer}
 
 component Shelf {
   property count: int = 2
@@ -43,4 +44,11 @@ test "a narrow bar keeps what matters most" {
   let one = render Shelf(count: 1)
   one.find(.button, "Begin").click()
   expect !one.has(.button, "Next")
+}
+
+test "a bar says why nothing plays" {
+  let view = render Shelf() with { player: TestPlayer(fails: .offline) }
+  view.find(.button, "Begin").click()
+  let bar = view.find(.group, "Player")
+  expect bar.has(.text, "No connection") && bar.has(.button, "Play")
 }

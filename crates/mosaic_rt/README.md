@@ -23,7 +23,7 @@ What a linker needs besides, by system:
 |---|---|
 | Linux, BSD | `-lm -lpthread -ldl` |
 | Windows | `kernel32 ntdll userenv ws2_32 dbghelp`. All others are named in the library itself |
-| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, `UserNotifications`, with `gpu` also `Metal`, and `-lobjc -liconv` |
+| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, `Security`, `UserNotifications`, with `gpu` also `Metal`, and `-lobjc -liconv` |
 | iOS | the same with `UIKit` for `AppKit` |
 | Android | `-landroid -llog -ldl -lm`, as a shared library |
 | Web | see below |
@@ -123,7 +123,7 @@ Without a display the clock stands still between commands, it is always the same
 |---|---|---|---|---|---|
 | `http` | libcurl | WinHTTP | NSURLSession | HttpURLConnection | `fetch` |
 | `notifications` | D-Bus | a toast, or a balloon from a terminal | UserNotifications | NotificationManager | `Notification` |
-| `notifications.ask` | always `true` | always `true` | the system asks | the system asks | the browser asks, only right after a press |
+| `notifications.request` | always `true` | always `true` | the system asks | the system asks | the browser asks, only right after a press |
 | `share` | clipboard | clipboard | share sheet (iOS), clipboard | share sheet | `navigator.share`, clipboard |
 | `storage` | one file | one file | one file | one file | `localStorage` |
 

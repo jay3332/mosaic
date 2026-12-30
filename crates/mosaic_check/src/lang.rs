@@ -66,6 +66,8 @@ pub(crate) struct Lang {
     pub cli: Option<ModuleId>,
     pub cli_parse: Option<FuncId>,
     pub cli_show: Option<FuncId>,
+    /// What `cli.show` is without a type for an answer.
+    pub cli_show_alone: Option<FuncId>,
     pub storage_save: Option<FuncId>,
     pub storage_load: Option<FuncId>,
     pub http_download: Option<FuncId>,
@@ -252,13 +254,22 @@ impl Checker<'_> {
             lang.cli = Some(id);
             lang.cli_parse = module.func(Symbol::new("parse"));
             lang.cli_show = module.func(Symbol::new("show"));
+            lang.cli_show_alone = module.func(Symbol::new("show_alone"));
         }
         drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();
         lang.order = lang.enums.get(&Symbol::new("Order")).copied();
+        let style = Symbol::new(mosaic_ir::Lang::MARKDOWN_STYLE);
+        let mut modules = self.modules.iter();
+        let look = modules.find(|module| module.is_std && module.path == "ui.markdown_look");
+        let style_of_texts = look.and_then(|module| match module.names.get(&style)?.def {
+            Def::Type(TypeDef::Struct(id)) => Some((style, id)),
+            _ => None,
+        });
         // Every declaration of the library that a runtime may ask for, in a fixed order.
         let mut enums: Vec<_> = lang.enums.iter().map(|(n, id)| (*n, *id)).collect();
         let mut structs: Vec<_> = lang.structs.iter().map(|(n, id)| (*n, *id)).collect();
+        structs.extend(style_of_texts);
         enums.sort_by_key(|(_, id)| *id);
         structs.sort_by_key(|(_, id)| *id);
         self.program.lang = mosaic_ir::Lang { structs, enums };

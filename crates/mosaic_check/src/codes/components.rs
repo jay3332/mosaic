@@ -224,7 +224,7 @@ component Save {
     warning(
         "access.unasked_sound",
         "The program makes sound before anybody has asked for it",
-        "Whoever hears a screen reader can't understand it any more when a song begins at the same time, and has to find the button that ends it without help. Everybody else is surprised, and browsers don't let a page begin before somebody has pressed something: then `player.blocked` is `true`. Begin when a button is pressed. A silent video may begin by itself after `player.set_muted(true)`.",
+        "Whoever hears a screen reader can't understand it any more when a song begins at the same time, and has to find the button that ends it without help. Everybody else is surprised, and browsers don't let a page begin before somebody has pressed something: then `player.blocked` is `true`. Begin when a button is pressed. A silent video may begin by itself after `player.set_muted(true)`, and so may a sound of `sounds` that is no longer than 3 seconds.",
         r#"
 import std.media.{Media, player}
 component Page {

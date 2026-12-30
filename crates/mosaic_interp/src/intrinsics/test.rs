@@ -96,11 +96,27 @@ pub(super) const TABLE: &Table = &[
     ),
     ("testrandom.float", Now(random)),
     (
+        "testgamepad.settle",
+        Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
+    ),
+    (
         "testhttp.settle",
         Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
     ),
     (
+        "testnotifications.lead",
+        Now(|cx, a| cx.lead(a[0].as_str()).map(|()| Value::Void)),
+    ),
+    (
         "testsocket.settle",
+        Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
+    ),
+    (
+        "testlocation.settle",
+        Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
+    ),
+    (
+        "testspeech.settle",
         Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
     ),
     ("testview.by_id", Now(by_id)),

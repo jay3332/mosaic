@@ -105,6 +105,7 @@ impl Screen {
                 language: "en-US".to_owned(),
                 files_in: None,
                 is_silent: true,
+                shows_messages: true,
                 bell: Bell::default(),
             },
             dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
@@ -405,6 +406,9 @@ fn mistakes_lie_over_the_program_until_they_are_corrected() {
     screen.pass(1000.0);
     // What is behind it doesn't get the keys and the pointer.
     screen.key(NamedKey::Tab, "\t");
+    // Tab shows the tooltip of the cross, and the first Escape puts that away.
+    screen.key(NamedKey::Escape, "");
+    assert!(screen.is_covered());
     screen.key(NamedKey::Escape, "");
     assert!(!screen.is_covered());
     assert!(screen.has("It is 1"));

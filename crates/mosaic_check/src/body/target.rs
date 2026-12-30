@@ -169,6 +169,11 @@ impl<'a> Body<'_, 'a> {
                 self.not_a_value(Def::Other(id), span);
                 self.error(span)
             }
+            Target::NotAValue(crate::decl::Def::Service(id))
+                if let Some(value) = self.stand_in(id, span) =>
+            {
+                value
+            }
             Target::NotAValue(def) => {
                 self.not_a_value(def, span);
                 self.error(span)

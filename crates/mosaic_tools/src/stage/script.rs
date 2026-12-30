@@ -351,13 +351,29 @@ impl Play {
         })
     }
 
+    /// Whether a [`Stage`](super::Stage) shows it in the cells of a terminal: if somebody wants that, or it is only made for one. A test
+    /// runs as with `mosaic test`, which knows only windows.
+    pub fn is_in_cells(&self) -> bool {
+        let is_test = matches!(self.subject, Subject::Test { .. });
+        !is_test && (self.around.terminal || is_only_in_cells(&self.program))
+    }
+
     /// The size of the window: what was asked for, that of the window of the app, or that of a phone for a component.
     pub fn size(&self) -> Extent {
         if let Some(size) = self.around.size {
             return size;
         }
         if self.setup.component.is_some() {
-            return Extent::PHONE;
+            return match self.is_in_cells() {
+                true => Extent {
+                    height: None,
+                    ..Extent::TERMINAL
+                },
+                false => Extent::PHONE,
+            };
+        }
+        if self.is_in_cells() {
+            return Extent::TERMINAL;
         }
         let window = self.program.app.iter().flat_map(|app| &app.windows).next();
         let side = |name: &str| {
@@ -372,6 +388,15 @@ impl Play {
             height: side("height").or(Extent::DESK.height),
         }
     }
+}
+
+/// Whether a program is only made for terminals, or for the command line, which shows its views in one.
+pub fn is_only_in_cells(program: &Program) -> bool {
+    program.app.as_ref().is_some_and(|app| {
+        let mut targets = app.targets.iter();
+        let is_for_terminals = targets.all(|target| target.as_str() == "terminal");
+        app.is_command || !app.targets.is_empty() && is_for_terminals
+    })
 }
 
 /// Copies what a subject needs out of a program. Also gives the path of its component.
@@ -389,6 +414,7 @@ fn take(
         tests: matches!(subject, Subject::Test { .. }),
         // The state of the program before may lack what is new.
         defaults: true,
+        advice: true,
         ..MonoOptions::app()
     };
     let mut component = None;
@@ -551,6 +577,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         schemes: Vec::new(),
         file_types: Vec::new(),
         once: None,
+        reasons: Vec::new(),
         on_stop: None,
         is_command: false,
         span: Default::default(),

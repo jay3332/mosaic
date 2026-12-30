@@ -13,6 +13,9 @@ use crate::text::list_of_names;
 /// The length from which a recording is for a `player`, in milliseconds.
 const LONG: f64 = 30_000.0;
 
+/// So long, in milliseconds, a sound may be that nobody has asked for: criterion 1.4.2.
+const SHORT: f64 = 3_000.0;
+
 /// What needs something of the system that isn't always there, by target.
 const NOT_ALWAYS: [(&str, &[&str], &str); 5] = [
     ("linux", &["m4a", "opus", "mp4", "webm"], NEEDS_GSTREAMER),
@@ -89,6 +92,14 @@ fn field<'p>(program: &'p Program, media: &'p Expr, of: usize, depth: u32) -> Op
     field(program, before, of, depth + 1)
 }
 
+/// How long the recording is that this gets, in milliseconds, if the program says so.
+fn length(program: &Program, media: &Expr) -> Option<f64> {
+    match field(program, media, LENGTH, 0)?.kind {
+        ExprKind::Const(Const::Float(length)) => Some(length),
+        _ => None,
+    }
+}
+
 /// The address of a recording: a text, or that of a file that comes with the program.
 fn address(of: &Expr) -> Option<Symbol> {
     match &of.kind {
@@ -115,8 +126,7 @@ impl Visitor for Search<'_> {
         let program = self.program;
         if let Some(("play", args)) = called(program, e, "sounds")
             && let Some(sound) = args.first()
-            && let Some(length) = field(program, sound, LENGTH, 0)
-            && let ExprKind::Const(Const::Float(length)) = length.kind
+            && let Some(length) = length(program, sound)
             && length > LONG
         {
             let seconds = (length / 1000.0).round();
@@ -205,6 +215,16 @@ impl Start<'_> {
         }
     }
 
+    fn short(&mut self, at: Span) {
+        let message = "this sounds as soon as the program starts, for more than 3s";
+        let found = Diagnostic::warning("access.unasked_sound", at, message)
+            .note(
+                "whoever uses a screen reader can't hear it over the sound, and nobody can end it",
+            )
+            .note("play it when somebody presses a button, or a shorter one");
+        self.found.push(found);
+    }
+
     fn mount(&mut self, func: &Func) {
         let mut is_muted = false;
         if let FuncBody::Expr(body) = &func.body {
@@ -243,7 +263,13 @@ impl Start<'_> {
                         .note("play when somebody presses a button, or call `player.set_muted(true)` before");
                     self.found.push(found);
                 }
-                _ => {}
+                _ => {
+                    if let Some(("play", [sound, ..])) = called(self.program, e, "sounds")
+                        && length(self.program, sound).is_some_and(|length| length > SHORT)
+                    {
+                        self.short(e.span);
+                    }
+                }
             },
         }
     }

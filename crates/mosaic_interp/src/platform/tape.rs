@@ -67,6 +67,8 @@ pub enum TapeCall {
     Watch(i32, bool),
     /// Closes the camera that was opened with this number.
     EndWatching(i32),
+    /// Ends all of it, because the program has stopped.
+    EndAll,
 }
 
 /// What lock screens show of a recording.

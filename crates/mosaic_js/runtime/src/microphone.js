@@ -1,5 +1,6 @@
 // The microphone, as `microphone` in std/core/media.mos asks for it. What happens to a recording is the library's `Heard`, whose `what` is a case of
 // `Sense`: 0 begun, 1 level, 2 done, 3 refused, 4 unsupported, 5 not found, 6 cancelled, 7 failed.
+import { hushAtStop, stopped } from './stop.js';
 import { wait } from './task.js';
 
 /** Recordings that go on, by the numbers that the program has given them. */
@@ -35,6 +36,7 @@ const freeMicrophone = take => {
 export const openMicrophone = async (id, most) => {
   const take = { _news: [], _told: undefined, _stream: undefined, _audio: undefined, _recorder: undefined, _looks: 0 };
   hearings.set(id, take);
+  hushAtStop(hushMicrophone);
   // They aren't there without HTTPS.
   if (!navigator.mediaDevices?.getUserMedia || !self.MediaRecorder) return tellTake(take, 4);
   try {
@@ -88,6 +90,7 @@ export const closeMicrophone = (id, keep) => {
   freeMicrophone(take);
   tellTake(take, 6);
 };
+const hushMicrophone = () => { stopped._by && [...hearings.keys()].forEach(id => closeMicrophone(id, false)) };
 /** What happens next. One that was closed is cancelled. */
 export function* newsOfMicrophone(id) {
   const take = hearings.get(id);

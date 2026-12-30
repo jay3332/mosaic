@@ -329,11 +329,15 @@ All paths that begin with `guide/` lead into this folder then, for all five func
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 
+`edition = "2027"` at the top says with which rules of the language the package is written. `mosaic new` writes it, and a package without it has the newest ones. `"2027"` is the only edition that exists, so today the key promises something and changes nothing: a later edition may have other rules, and this package keeps its own. An edition that a `mosaic` doesn't know is a mistake that names those it knows. Each package has its own, whatever the one that uses it says.
+
+`language = "de"` at the top is something else: the language that the texts of the package are written in ([languages.md](languages.md)).
+
 `renderer` at the top says what programs with a window are painted with: `"gpu"` or `"software"`. Without it, the [build](native.md) decides.
 
 `max_script` at the top says how large the script of a page may be: `"12.5 kB"`, a number of bytes, or `0` for a page without a script. `mosaic build` says what needs more. `--max-script` decides for one build.
 
-`[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `camera = "To scan the codes of parcels."`. The title, icon and identifier are in `app`, and languages follow from the translations.
+`[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `contacts = "To invite somebody you know."`. The reasons for the camera, the microphone and the place of the device are in `app` ([design](asks-the-system.md#why-the-program-asks)). The title, icon and identifier are in `app`, and languages follow from the translations.
 
 `[standards]` says what the program is to meet. With `wcag = "2.2 AA"` or `"2.1 AA"`, each `access.…` warning is an error, also in the packages that the program uses. `lighthouse = 95` is a whole number from 1 to 100, and nothing measures it before `mosaic audit` is there. Only the package that is built decides. [standards.md](standards.md) has the rest.
 
@@ -771,7 +775,7 @@ component CartButton {
 - `http.get(address, query: ["name": name])` adds names and values to an address, whatever characters they have. For everything else there is
   `http.send(Request(…))`. What is sent is a `Body`: `.json(order)`, `.text(t)`, `.bytes(data, type: "image/png")` or `.form([("title", .text(t)), …])`, and the header `Content-Type` comes from it. `answer.text` and `answer.bytes` are what came back. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
   of an address of any text, and `url.decode(text)` is the way back, `string?`.
-- What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.ask()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
+- What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.request()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
 - `files.choose()`, `files.entries(folder)` and `on drop` give a `File` with `path`, `name`, `size`, `changed` and `is_folder`, and nothing is read. `files.read_part(path, from: a, to: b, whole_lines: true)` reads a part of a large one.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
 - JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`. A field `rest: json.Rest = json.Rest()` gets all names that the struct doesn't know, and they are written again behind the fields. `data.read<Track>()` makes a value of a type of it, and `Json.of(track)` is the way back.

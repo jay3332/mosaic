@@ -3,7 +3,9 @@
 use std::sync::atomic::AtomicBool;
 
 use mosaic_base::{FileId, Span};
-use mosaic_check::{Choice, ChoiceKind, Look, Looked, Origin, Project, check, look};
+use mosaic_check::{
+    Checked, Choice, ChoiceKind, LOOK_STACK, Look, Looked, Origin, Project, check, first_look, look,
+};
 use mosaic_ir::print;
 
 /// A package with these files.
@@ -220,12 +222,104 @@ fn types_and_items() {
     assert_eq!(own(&looked.expect("nobody stops it")), ["one func void"]);
 }
 
+/// The library that is kept was declared when nobody asked about a place in it, so it can't answer.
+#[test]
+fn a_place_in_the_library() {
+    let project = Project::single("a.mos", "const a = 1\n");
+    let mut library = project.files().filter(|file| project.is_std(*file));
+    let (file, start) = library
+        .find_map(|file| {
+            let text = &project.sources().file(file).text;
+            let of = text.find("export struct File {")?;
+            Some((file, of + text[of..].find("path: string")? + "path: ".len()))
+        })
+        .expect("`File` has a path");
+    let at = Span::new(file, start as u32, (start + "string".len()) as u32);
+    let choices = |is_kept| {
+        let looked = look(
+            &project,
+            &Look {
+                files: Some(&[file]),
+                at: Some(at),
+                is_kept,
+                ..Look::default()
+            },
+        );
+        looked.expect("nobody stops it").here.choices
+    };
+    let anew = choices(false);
+    assert!(anew.iter().any(|choice| choice.name == "File"), "{anew:?}");
+    assert_eq!(choices(true), anew);
+}
+
+/// The errors in `a.mos` of a package, each with the text it is about: those of the first look, and those of a check of everything.
+fn early_and_late(files: &[(&str, &str)]) -> [Vec<String>; 2] {
+    let project = package(files);
+    let file = project.find("a.mos").expect("it was added");
+    let said = |checked: &Checked| {
+        let errors = checked.diagnostics.iter().filter(|d| d.is_error());
+        let mut errors: Vec<_> = errors.filter(|d| d.span.file == file).collect();
+        errors.sort_by_key(|d| d.span.start);
+        let texts = errors
+            .iter()
+            .map(|d| format!("{} {}", d.code, project.sources().slice(d.span)));
+        texts.collect::<Vec<_>>()
+    };
+    let never = AtomicBool::new(false);
+    let early = std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(LOOK_STACK);
+        let early = thread.spawn_scoped(scope, || first_look(&project, file, &never));
+        early.expect("a thread").join().expect("it can look")
+    });
+    [
+        said(&early.expect("nobody stops it")),
+        said(&check(&project)),
+    ]
+}
+
+/// One import cures all places with a name, so only the first one is told. That needs the file that has the name, which nobody has imported.
+#[test]
+fn early_errors_about_names_of_other_files() {
+    let uses = "\
+func first() { helper(1) }
+func second() { helper(2) }
+func third(one: Special) {}
+func fourth(one: Special) {}
+";
+    let has = "export func helper(n: int) {}\nexport struct Special {}\n";
+    let [early, late] = early_and_late(&[("a.mos", uses), ("b.mos", has)]);
+    assert_eq!(late, ["name.unknown helper", "name.unknown Special"]);
+    assert_eq!(early, late);
+    // Without that file there are more, so leaving it out would show.
+    let [_, alone] = early_and_late(&[("a.mos", uses)]);
+    assert_eq!(alone.len(), 4, "{alone:?}");
+}
+
+/// The type of `left` is wrong, and not its use. The first look doesn't know the value, so it says nothing about the use.
+#[test]
+fn early_errors_with_a_reason_in_another_file() {
+    let uses = "import b.{left}\nconst text = left.clock_text()\nconst wrong = nothing\n";
+    let misfit = "export const left: float = 25min\n";
+    let [early, late] = early_and_late(&[("a.mos", uses), ("b.mos", misfit)]);
+    assert_eq!(late, ["name.unknown nothing"]);
+    assert_eq!(early, late);
+    // With a value that fits, the use is wrong.
+    let [_, fits] = early_and_late(&[
+        ("a.mos", uses),
+        ("b.mos", "export const left: float = 2.5\n"),
+    ]);
+    assert_eq!(
+        fits,
+        ["type.unknown_member clock_text", "name.unknown nothing"]
+    );
+}
+
 fn whole(file: FileId) -> Span {
     Span::new(file, 0, u32::MAX)
 }
 
 /// The definitions, references and types of one file or a part of it, without numbers that depend on what else was checked.
-fn known(project: &Project, looked: &mosaic_check::Checked, part: Span) -> Vec<String> {
+fn known(project: &Project, looked: &Checked, part: Span) -> Vec<String> {
     let is_in =
         |span: Span| span.file == part.file && part.start <= span.start && span.end <= part.end;
     let index = &looked.index;

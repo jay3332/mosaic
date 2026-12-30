@@ -511,14 +511,14 @@ static const mos_prop Base_tokens[] = {…};
 static const mos_prop BaseDark_tokens[] = {…};
 static const mos_prop TerminalTheme_tokens[] = {…};
 static const mos_prop TerminalThemeDark_tokens[] = {…};
-static const mos_theme themes[] = {{"Base", false, Base_tokens}, {"Twice", false, NULL}, {"Twice", false, NULL}, {"Twice", false, NULL},
-  {"BaseDark", true, BaseDark_tokens}, {"TerminalTheme", false, TerminalTheme_tokens}, {"TerminalThemeDark", true, TerminalThemeDark_tokens}};
+static const mos_theme themes[] = {{"Base", false, Base_tokens}, {"BaseDark", true, BaseDark_tokens},
+  {"TerminalTheme", false, TerminalTheme_tokens}, {"TerminalThemeDark", true, TerminalThemeDark_tokens}};
 static const char *const source_files[] = {[0] = "views.mos"};
 static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "app.views", .name = "Views", .title = "Views", .version = "0.1.0",
   .files = source_files, .constants = (const void *const *)constants, .themes = themes, .windows = windows,
-  .constant_count = 4, .theme_count = 7, .token_count = 7, .window_count = 1, .dark_theme = 4,
-  .terminal_theme = 5, .terminal_dark_theme = 6, .fidelity = 1, .enter_motion = 1 + T_motion_enter, .exit_motion = 1 + T_motion_exit,
+  .constant_count = 4, .theme_count = 4, .token_count = 7, .window_count = 1, .dark_theme = 1,
+  .terminal_theme = 2, .terminal_dark_theme = 3, .fidelity = 1, .enter_motion = 1 + T_motion_enter, .exit_motion = 1 + T_motion_exit,
   .surface_token = 1 + T_color_surface, .settle_token = 1 + T_motion_settle, .color_token = 1 + T_color_text, .font_token = 1 + T_font_body,
   .focus_token = 1 + T_color_focus
 };

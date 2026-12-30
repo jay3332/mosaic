@@ -348,7 +348,7 @@ mod tests {
                     owner = rest
                         .trim_start()
                         .chars()
-                        .take_while(|c| c.is_alphanumeric())
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
                         .collect::<String>()
                         + ".";
                 }
@@ -371,7 +371,11 @@ mod tests {
                     "TestClock.",
                     "TestRandom.",
                     "TestHttp.",
+                    "TestLocation.",
+                    "TestNotifications.",
                     "TestSocket.",
+                    "TestSpeech.",
+                    "TestGamepad.",
                     "cli.chunk",
                     "cli.finish",
                     "cli.leave",
@@ -380,10 +384,13 @@ mod tests {
                     "clock.",
                     "random.",
                     "http.",
+                    "location.",
                     "wire.",
                     "tape.",
                     "microphone.",
                     "camera.",
+                    "pad_port.",
+                    "vault.",
                     "storage.",
                     "files.",
                     "clipboard.",
@@ -391,8 +398,11 @@ mod tests {
                     "system.language",
                     "focus.",
                     "print",
+                    "advise",
+                    "haptics.",
                     "notifications.",
                     "share.",
+                    "speech.",
                     "log.",
                     "router.",
                     // Runs a function that waits.

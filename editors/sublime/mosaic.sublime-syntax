@@ -254,6 +254,14 @@ contexts:
           push:
             - match: '(?=[=,)]|$)'
               pop: true
+            - match: '\b(count|free)(:)'
+              captures:
+                1: keyword.other.memory.mosaic
+                2: punctuation.separator.mosaic
+              push:
+                - match: '(?=[,)]|\b(?:count|free):|$)'
+                  pop: true
+                - include: main
             - include: types
         - match: '='
           scope: keyword.operator.assignment.mosaic
@@ -362,6 +370,12 @@ contexts:
                       captures:
                         1: variable.parameter.mosaic
                         2: punctuation.separator.type.mosaic
+                    - match: '='
+                      scope: keyword.operator.assignment.mosaic
+                      push:
+                        - match: '(?=[,)])'
+                          pop: true
+                        - include: main
                     - include: types
             - match: '(?<![\w.$])(case)[ \t]+([\p{L}_]\w*)'
               captures:
@@ -539,7 +553,7 @@ contexts:
     - match: '->'
       scope: keyword.operator.arrow.mosaic
       push:
-        - match: '(?=[={]|\bneeds\b|//|$)'
+        - match: '(?=[={]|\b(?:needs\b|(?:count|free):)|//|$)'
           pop: true
         - include: types
 
@@ -734,6 +748,12 @@ contexts:
         - include: comments
         - include: argument
         - include: main
+    - match: '(?<=[\w?>)\]"] )(?<!private )(?:(count)(:)(?=[ \t]+[\p{L}\d(\-])|(free)(:)(?=[ \t]+"))'
+      captures:
+        1: keyword.other.memory.mosaic
+        2: punctuation.separator.mosaic
+        3: keyword.other.memory.mosaic
+        4: punctuation.separator.mosaic
     - include: use
     - match: '(?<![\w.$])(case)[ \t]+((?!\p{Lu})[\p{L}_]\w*)(\()(?=[^()]*(?:\([^()]*\)[^()]*)*["''][^\n]*=>)'
       captures:

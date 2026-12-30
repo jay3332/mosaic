@@ -1,6 +1,7 @@
 // Sound, as `tape` in std/core/media.mos asks for it. A player is a media element that nobody sees, and short sounds are Web Audio. What happens to a player
 // is the library's `News`, whose `what` is a case of `What`: 0 ready, 1 waits, 2 ended, 4 blocked, 5 offline, 6 not found, 7 unsupported, 8 failed, 10 pause,
 // 11 resume, 13 next, 14 previous, 15 seek, 16 stop.
+import { hushAtStop, stopped } from './stop.js';
 import { wait } from './task.js';
 
 /** Recordings in memory, by the address that the next call has for them. */
@@ -18,6 +19,7 @@ export const hasVolume = () => !(/iP/.test(navigator.platform) || navigator.plat
 const tapeOf = id => {
   let tape = tapes.get(id);
   if (tape) return tape;
+  hushAtStop(hushTapes);
   const e = document.createElement('video');
   tape = { _e: e, _number: 0, _runs: false, _news: [], _told: undefined, _data: '' };
   tapes.set(id, tape);
@@ -33,6 +35,7 @@ const tapeOf = id => {
   e.onplay = () => tape._runs || (tape._runs = true, tellTape(tape, 11));
   return tape;
 };
+const hushTapes = () => { stopped._by && [...tapes.keys()].forEach(closeTape) };
 const tellTape = (tape, what, place = 0, width = 0, height = 0, text = '') => {
   const news = { $what: what, $number: tape._number, $place: place, $width: width, $height: height, $text: text }, told = tape._told;
   tape._told = undefined;
@@ -159,6 +162,7 @@ export const beginSound = async (id, address, volume, speed, side, moment) => {
   const s = sounding, asked = moment || Date.now(), sound = { _source: undefined, _gain: undefined, _start: 0 };
   s._playing.set(id, sound);
   if (!s._audio) {
+    hushAtStop(hushSounds);
     s._audio = new AudioContext;
     s._all = s._audio.createGain();
     s._all.gain.value = s._volume;
@@ -221,6 +225,7 @@ export const endSound = (id, fade) => {
   gain.linearRampToValueAtTime(0, end);
   sound._source.stop(end);
 };
+const hushSounds = () => { stopped._by && endSound(0, 0) };
 export const soundVolume = volume => {
   sounding._volume = volume;
   // It is soft instead of a click.

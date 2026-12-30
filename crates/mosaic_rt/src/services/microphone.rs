@@ -1,6 +1,8 @@
 //! Recordings, as `microphone` in `std/core/media.mos` asks for them. [`mosaic_media`] makes them, in programs that record something.
 
-use crate::abi::{Heard, Op};
+use crate::abi::{Heard, Op, TextRef};
+#[cfg(feature = "microphone")]
+use crate::core::borrow;
 use crate::core::{give_bytes, give_new};
 use crate::ops::{Answer, Arrival, Give, Ticket, arrive, done};
 use crate::runtime::with;
@@ -58,9 +60,12 @@ mod device {
         let mut all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
         f(all.get_or_insert_with(|| {
             #[cfg(not(target_family = "wasm"))]
-            crate::ops::at_end(close);
+            {
+                crate::ops::at_end(close);
+                crate::stop::at_stop(hush);
+            }
             #[cfg(target_os = "android")]
-            mosaic_media::ask_with(crate::services::android::ask_to_record);
+            mosaic_media::ask_with(ask);
             let app = with(|rt| rt.app);
             // SAFETY: the program has it as long as it runs.
             Recordings::new(unsafe { c_text(app.title) }, tell)
@@ -72,6 +77,32 @@ mod device {
     fn close() {
         let all = ALL.lock().unwrap_or_else(PoisonError::into_inner).take();
         drop(all);
+    }
+
+    /// The same for a program that has stopped, perhaps in the middle of a call.
+    #[cfg(not(target_family = "wasm"))]
+    fn hush() {
+        let all = ALL.try_lock().ok().and_then(|mut all| all.take());
+        drop(all);
+    }
+
+    /// Why the program wants to record, in its own words.
+    #[cfg(target_os = "android")]
+    static REASON: Mutex<String> = Mutex::new(String::new());
+
+    /// Asks the person. It runs on a thread that may wait.
+    #[cfg(target_os = "android")]
+    fn ask() -> bool {
+        let reason = (REASON.lock().unwrap_or_else(PoisonError::into_inner)).clone();
+        crate::services::android::ask_to_record(&reason)
+    }
+
+    /// Notes the reason. Only Android leaves it to the program to show it.
+    pub fn give_reason(reason: &str) {
+        #[cfg(target_os = "android")]
+        reason.clone_into(&mut REASON.lock().unwrap_or_else(PoisonError::into_inner));
+        #[cfg(not(target_os = "android"))]
+        let _ = reason;
     }
 
     /// Where the sound comes from, or nothing where only the clock goes on.
@@ -127,13 +158,18 @@ mod device {
 }
 
 /// `microphone.open`
+///
+/// # Safety
+/// `reason` is a string of the program.
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_microphone_open(number: i32, at_most: f64) {
+pub unsafe extern "C" fn mos_microphone_open(number: i32, at_most: f64, reason: TextRef) {
     #[cfg(feature = "microphone")]
     if let Some(source) = device::source() {
+        // SAFETY: the caller promises it.
+        device::give_reason(unsafe { borrow(reason) });
         device::recordings(|all| all.open(number, source, device::time(at_most)));
     }
-    let _ = (number, at_most);
+    let _ = (number, at_most, reason);
 }
 
 /// `microphone.close`

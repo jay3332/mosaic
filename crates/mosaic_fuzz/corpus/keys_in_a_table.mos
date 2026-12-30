@@ -1,0 +1,160 @@
+// The keyboard in a `Table` with a button, a field and a menu in each row: Tab stops once, and each other key leads to the same cell everywhere.
+component People {
+  property opens: bool
+  property count: int
+  state people = (1..count).map(i => "p$i")
+  state notes: Map<string, string> = [:]
+  Scroll(height: 100%, width: .fill) { Column {
+    Button(on click => people = people.reversed()) { "before" }
+    if opens { Table(label: "People", rows: people, key: p => p, columns: columns, on select(p) => print("open $p")) } else {
+      Table(label: "People", rows: people, key: p => p, columns: columns)
+    }
+    Button(on click {}) { "after" }
+  } }
+  computed columns: List<TableColumn<string>> = [
+    TableColumn("Name", text: p => p, order: (a, b) => a.compare(b)),
+    TableColumn("State", text: _ => "", view: _ => Badge("new")),
+    TableColumn("Note", text: _ => "", view: p => TextField(label: "Note $p", hide_label: true, value: notes[p] ?? "", on change(text) => notes[p] = text)),
+    TableColumn("Do", text: _ => "", view: p => Row {
+      Button(on click => print("edit $p")) { "Edit $p" }
+      Button(on click => people = people.filter(other => other != p)) { "Delete $p" }
+    }),
+  ]
+}
+
+func place(view: TestView<People.Event>) -> string {
+  for role in [Role.button, .text_field, .column_header] {
+    if let found = view.find_all(role).find(v => v.focused) { return found.label }
+  }
+  let row = view.find_all(.table_row).find(v => v.focused) else { return "nothing" }
+  let cell = row.find_all(.cell).find_index(v => v.focused)
+  return "${row.text.lines().first ?? ""} ${if let at = cell { "$at" } else { "whole" }}"
+}
+
+test "keys" {
+  for (opens, count) in [(false, 3), (true, 3), (true, 300)] {
+    let view = render People(opens: opens, count: count) at (900px, 600px)
+    print("$opens $count")
+    view.find(.button, "before").focus()
+    let keys: List<NamedKey> = [
+      .tab, .down, .right, .right, .right, .right, .enter, .escape, .down, .enter, .up, .up, .down, .escape, .right,
+      .f2, .right, .right, .right, .enter, .left, .left, .left, .left, .left, .up, .up, .down, .end, .home, .page_down, .tab,
+    ]
+    for key in keys {
+      view.press(key)
+      print("${key.name} ${place(view)}")
+    }
+    view.press(.tab, Modifiers(shift: true))
+    print("back ${place(view)}")
+    view.find(.button, if count > 200 { "Delete p11" } else { "Delete p2" }).focus()
+    view.press(.enter)
+    print("gone ${place(view)}")
+  }
+}
+
+// prints "false 3"
+// prints "tab Name"
+// prints "down p1 new Edit p1 Delete p1 0"
+// prints "right p1 new Edit p1 Delete p1 1"
+// prints "right p1 new Edit p1 Delete p1 2"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "enter Edit p1"
+// prints "escape p1 new Edit p1 Delete p1 3"
+// prints "down p2 new Edit p2 Delete p2 3"
+// prints "enter Edit p2"
+// prints "up Edit p1"
+// prints "up Name"
+// prints "down p1 new Edit p1 Delete p1 0"
+// prints "escape p1 new Edit p1 Delete p1 0"
+// prints "right p1 new Edit p1 Delete p1 1"
+// prints "f2 p1 new Edit p1 Delete p1 1"
+// prints "right p1 new Edit p1 Delete p1 2"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "enter Edit p1"
+// prints "left p1 new Edit p1 Delete p1 2"
+// prints "left p1 new Edit p1 Delete p1 1"
+// prints "left p1 new Edit p1 Delete p1 0"
+// prints "left p1 new Edit p1 Delete p1 0"
+// prints "left p1 new Edit p1 Delete p1 0"
+// prints "up Name"
+// prints "up Name"
+// prints "down p1 new Edit p1 Delete p1 0"
+// prints "end p1 new Edit p1 Delete p1 3"
+// prints "home p1 new Edit p1 Delete p1 0"
+// prints "page_down p3 new Edit p3 Delete p3 0"
+// prints "tab after"
+// prints "back p3 new Edit p3 Delete p3 0"
+// prints "gone Edit p3"
+// prints "true 3"
+// prints "tab Name"
+// prints "down p1 new Edit p1 Delete p1 whole"
+// prints "right p1 new Edit p1 Delete p1 0"
+// prints "right p1 new Edit p1 Delete p1 1"
+// prints "right p1 new Edit p1 Delete p1 2"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "enter Edit p1"
+// prints "escape p1 new Edit p1 Delete p1 3"
+// prints "down p2 new Edit p2 Delete p2 3"
+// prints "enter Edit p2"
+// prints "up Edit p1"
+// prints "up Name"
+// prints "down p1 new Edit p1 Delete p1 0"
+// prints "escape p1 new Edit p1 Delete p1 0"
+// prints "right p1 new Edit p1 Delete p1 1"
+// prints "f2 p1 new Edit p1 Delete p1 1"
+// prints "right p1 new Edit p1 Delete p1 2"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "enter Edit p1"
+// prints "left p1 new Edit p1 Delete p1 2"
+// prints "left p1 new Edit p1 Delete p1 1"
+// prints "left p1 new Edit p1 Delete p1 0"
+// prints "left p1 new Edit p1 Delete p1 whole"
+// prints "left p1 new Edit p1 Delete p1 whole"
+// prints "up Name"
+// prints "up Name"
+// prints "down p1 new Edit p1 Delete p1 whole"
+// prints "end p3 new Edit p3 Delete p3 whole"
+// prints "home p1 new Edit p1 Delete p1 whole"
+// prints "page_down p3 new Edit p3 Delete p3 whole"
+// prints "tab after"
+// prints "back p3 new Edit p3 Delete p3 whole"
+// prints "gone Edit p3"
+// prints "true 300"
+// prints "tab Name"
+// prints "down p1 new Edit p1 Delete p1 whole"
+// prints "right p1 new Edit p1 Delete p1 0"
+// prints "right p1 new Edit p1 Delete p1 1"
+// prints "right p1 new Edit p1 Delete p1 2"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "enter Edit p1"
+// prints "escape p1 new Edit p1 Delete p1 3"
+// prints "down p2 new Edit p2 Delete p2 3"
+// prints "enter Edit p2"
+// prints "up Edit p1"
+// prints "up Name"
+// prints "down p1 new Edit p1 Delete p1 0"
+// prints "escape p1 new Edit p1 Delete p1 0"
+// prints "right p1 new Edit p1 Delete p1 1"
+// prints "f2 p1 new Edit p1 Delete p1 1"
+// prints "right p1 new Edit p1 Delete p1 2"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "right p1 new Edit p1 Delete p1 3"
+// prints "enter Edit p1"
+// prints "left p1 new Edit p1 Delete p1 2"
+// prints "left p1 new Edit p1 Delete p1 1"
+// prints "left p1 new Edit p1 Delete p1 0"
+// prints "left p1 new Edit p1 Delete p1 whole"
+// prints "left p1 new Edit p1 Delete p1 whole"
+// prints "up Name"
+// prints "up Name"
+// prints "down p1 new Edit p1 Delete p1 whole"
+// prints "end p300 new Edit p300 Delete p300 whole"
+// prints "home p1 new Edit p1 Delete p1 whole"
+// prints "page_down p11 new Edit p11 Delete p11 whole"
+// prints "tab after"
+// prints "back p11 new Edit p11 Delete p11 whole"
+// prints "gone Edit p12"
+// ends

@@ -108,12 +108,20 @@ impl Recordings<'_> {
             ExprKind::Call(func, ..) if self.program.funcs[*func].name == "wave_address" => {
                 self.kinds.push("wav");
             }
+            // Data that the program has.
+            ExprKind::Call(func, ..) if self.program.funcs[*func].name == "address_of" => {
+                self.add_kinds();
+            }
             _ => self.add_all(),
         }
     }
 
     fn add_all(&mut self) {
         self.is_elsewhere = true;
+        self.add_kinds();
+    }
+
+    fn add_kinds(&mut self) {
         self.kinds.extend(KINDS.iter().map(|(_, feature)| feature));
         self.kinds.push(SYSTEM);
     }

@@ -1,6 +1,6 @@
 //! From what is said about a view to the answers: which properties to explain, and which of them have the same reason.
 
-use mosaic_abi::PropId;
+use mosaic_abi::{Extent, PropId};
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::CompId;
@@ -87,6 +87,14 @@ impl Looker<'_> {
                 || *prop == PropId::Hidden && props.contains(&PropId::Label)
             {
                 continue;
+            }
+            if let Some([length, part]) = names::LIMITS.iter().find(|pair| pair.contains(prop)) {
+                // Only one of the two says something.
+                let part_now = self.stage.session().scene().prop(node, *part);
+                let is_part = matches!(part_now, Value::Extent(Extent::Ratio(_)));
+                if *prop != if is_part { *part } else { *length } {
+                    continue;
+                }
             }
             let mut reason = self.reason(node, layers, *prop);
             // Every offset has a length and a part, and most parts are nothing.

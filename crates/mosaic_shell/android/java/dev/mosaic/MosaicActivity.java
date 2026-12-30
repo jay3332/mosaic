@@ -17,6 +17,7 @@ import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Choreographer;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -45,6 +46,8 @@ public class MosaicActivity extends Activity
     private Files files;
     /** Only there when the program has shown a notification. */
     private Notes notes;
+    /** Null until the program asks where the device is. */
+    private Position position;
     private boolean framePosted;
     private boolean fullscreen;
     /** The keyboard is to be shown as soon as the window has the focus. */
@@ -86,6 +89,15 @@ public class MosaicActivity extends Activity
 
     /** What happened to a notification: see {@link Notes}. */
     native void notification(int number, int event);
+
+    /** Whether the program may know where the device is: 0, or why not, as in {@link Position}. */
+    native void locationAllowed(int why);
+
+    /** Where the device is, if {@code why} is 0. The accuracy is less than 0 if nobody knows it. */
+    native void located(int why, double latitude, double longitude, double accuracy, long time);
+
+    /** The user wants to see what a notification of another run is about. */
+    private native void place(String place);
 
     /** Phases: 0 over the window, 1 gone, 2 dropped. */
     native void dragged(int phase, float x, float y, String[] paths, String text);
@@ -236,6 +248,9 @@ public class MosaicActivity extends Activity
         if (notes != null) {
             notes.end();
         }
+        if (position != null) {
+            position.stop();
+        }
         destroyed();
         super.onDestroy();
     }
@@ -291,15 +306,22 @@ public class MosaicActivity extends Activity
 
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
-        if (notes == null || !notes.onAnswer(request)) {
+        if (position != null && request == Position.QUESTION) {
+            position.onAnswer();
+        } else if (notes == null || !notes.onAnswer(request)) {
             super.onRequestPermissionsResult(request, permissions, results);
         }
     }
 
     private void sendIntent(Intent intent) {
-        // Without a notification in this run it is about one of another run, and only starts the program.
-        if (notes != null && Notes.isAbout(intent)) {
-            notes.onUsed(intent);
+        if (intent != null && Notes.isAbout(intent)) {
+            // One of another run starts the program, and says where to.
+            if (notes == null || !notes.onUsed(intent)) {
+                String place = Notes.placeOf(this, intent);
+                if (place != null) {
+                    place(place);
+                }
+            }
             return;
         }
         Uri address = intent == null ? null : intent.getData();
@@ -479,6 +501,35 @@ public class MosaicActivity extends Activity
         view.setKeepScreenOn(on);
     }
 
+    void askLocation(boolean exact, String reason) {
+        if (position == null) {
+            position = new Position(this);
+        }
+        position.ask(exact, reason);
+    }
+
+    /** Measures, or doesn't any more. */
+    void locate(boolean on, boolean exact) {
+        if (position != null && on) {
+            position.start(exact);
+        } else if (position != null) {
+            position.stop();
+        }
+    }
+
+    /** Follows what the person has set for touches, and needs no permission. The number is that of a case of {@code Tap}. */
+    void tap(int number) {
+        boolean isNew = Build.VERSION.SDK_INT >= 30;
+        int[] kinds = {
+            HapticFeedbackConstants.CLOCK_TICK,
+            HapticFeedbackConstants.CONTEXT_CLICK,
+            isNew ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.CONTEXT_CLICK,
+            HapticFeedbackConstants.LONG_PRESS,
+            isNew ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS,
+        };
+        view.performHapticFeedback(kinds[number]);
+    }
+
     void setTransparent() {
         view.setZOrderOnTop(true);
         view.getHolder().setFormat(PixelFormat.RGBA_8888);
@@ -550,18 +601,18 @@ public class MosaicActivity extends Activity
         return files.choose(request, save, many, extensions, name);
     }
 
-    void showNotification(int number, String title, String text, String[] actions) {
+    void showNotification(int number, String title, String text, String[] actions, String place) {
         if (notes == null) {
             notes = new Notes(this);
         }
-        notes.show(number, title, text, actions);
+        notes.show(number, title, text, actions, place);
     }
 
-    void planNotification(int number, String name, long time, String title, String text) {
+    void planNotification(int number, String name, long time, String title, String text, String place) {
         if (notes == null) {
             notes = new Notes(this);
         }
-        notes.plan(number, name, time, title, text);
+        notes.plan(number, name, time, title, text, place);
     }
 
     void withdrawPlanned(String name) {

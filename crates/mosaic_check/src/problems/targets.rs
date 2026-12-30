@@ -9,7 +9,7 @@ use mosaic_ir::{CompId, CompUse, Const, Dim, Expr, ExprKind, Node, Program, View
 
 use super::around::{Step, listens};
 use super::{InTerminal, Look, case, has_any};
-use crate::text::list_of_names;
+use crate::text::{list_of_names, whole_value};
 
 /// The least width and height of a control, in px.
 const LEAST: f64 = 24.0;
@@ -127,13 +127,14 @@ impl Look<'_> {
         let (what, at, size, least, _) = small.iter().min_by(|a, b| a.2.total_cmp(&b.2))?;
         // `size` is two of them, at the same place.
         let mut edits: Vec<Edit> = Vec::new();
-        for (_, span, _, least, is_height) in &small {
-            if edits.iter().all(|edit| edit.span != *span) {
+        for (_, at, _, least, is_height) in &small {
+            let span = whole_value(self.sources, *at);
+            if edits.iter().all(|edit| edit.span != span) {
                 let text = match self.terminal {
                     InTerminal::Beside(_) if *is_height => IN_BOTH.to_owned(),
                     _ => px(*least),
                 };
-                edits.push(Edit { span: *span, text });
+                edits.push(Edit { span, text });
             }
         }
         Some(Small {

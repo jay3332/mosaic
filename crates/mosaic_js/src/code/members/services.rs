@@ -7,7 +7,7 @@ use mosaic_ir::{CellId, CellKind, CompId, CompKind, Expr, FuncId, ServiceId};
 use super::{is_cheap, reads_cells};
 use crate::code::calls::own_bits;
 use crate::code::view::take_bit;
-use crate::code::{Gen, Todo, Want, short_name};
+use crate::code::{Gen, Todo, Want};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Name, Stmt, Var};
 
@@ -134,19 +134,19 @@ impl<'p> Gen<'p> {
             let start = self.call("startLoads", vec![o.into()], Span::default());
             self.out.push(Stmt::expr(start));
         }
-        let expose = |g: &mut Self, name: &str, value: js::Expr| {
-            let member = js::Expr::from(o).named(Name::field(name));
+        let expose = |g: &mut Self, name: Name, value: js::Expr| {
+            let member = js::Expr::from(o).named(name);
             let set = js::Expr::assign(member, value);
             g.out.push(Stmt::expr(set));
         };
         for id in cells {
             let read = js::Func::giving(Vec::new(), self.body.cells.read(*id));
-            expose(self, of.cells[*id].name.as_str(), read.into());
+            expose(self, Name::field(of.cells[*id].name.as_str()), read.into());
         }
         for id in funcs {
             let var = self.member_func(*id).expect("a function of the instance");
             self.declare_functions();
-            let name = short_name(program.funcs[*id].name.as_str());
+            let name = self.members.name_of(program, *id);
             expose(self, name, var.into());
         }
         self.declare_effects(comp);
@@ -312,12 +312,10 @@ impl<'p> Gen<'p> {
         let parts: Vec<_> = args.iter().map(|arg| (arg, Want::Keep)).collect();
         let values = self.values(&parts);
         let instance = self.service_of(id);
-        let name = short_name(
-            self.program.funcs[service.methods[method as usize]]
-                .name
-                .as_str(),
-        );
-        js::Expr::call(instance.named(Name::field(name)), values, self.at)
+        let name = self
+            .members
+            .name_of(self.program, service.methods[method as usize]);
+        js::Expr::call(instance.named(name), values, self.at)
     }
 
     /// Reads a cell of the service in scope.
@@ -348,8 +346,8 @@ impl<'p> Gen<'p> {
         id: FuncId,
         args: Vec<js::Expr>,
     ) -> js::Expr {
-        let name = short_name(self.program.funcs[id].name.as_str());
-        js::Expr::call(instance.named(Name::field(name)), args, self.at)
+        let name = self.members.name_of(self.program, id);
+        js::Expr::call(instance.named(name), args, self.at)
     }
 
     /// `FakePayments(limit: 3)`

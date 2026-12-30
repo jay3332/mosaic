@@ -12,6 +12,7 @@ use ios as system;
 
 mod frames;
 mod keys;
+mod location;
 mod notes;
 mod run_loop;
 mod surface;
@@ -19,12 +20,13 @@ mod types;
 
 use objc2_foundation::{NSLocale, NSRange};
 
+pub(crate) use location::{ask_location, locate};
 pub(crate) use notes::{
-    plan_notification, show_notification, withdraw_notification, withdraw_planned,
+    hear_places, plan_notification, show_notification, withdraw_notification, withdraw_planned,
 };
 pub(crate) use run_loop::Wake;
 pub(crate) use system::{
-    Native, clipboard_forms, keep_awake, offer_clipboard, read_clipboard_as, run, set_menus,
+    Native, clipboard_forms, keep_awake, offer_clipboard, read_clipboard_as, run, set_menus, tap,
     watch_session,
 };
 

@@ -7,6 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 
+use mosaic_abi::{NoLocation, Place, Spoken, Tap};
 use mosaic_scene::{
     Ask, Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
     Str,
@@ -21,6 +22,7 @@ use crate::ops::{
 use crate::runtime::{Main, at_work, with};
 use crate::services::disk::Entry;
 use crate::services::http::{Call, Reply};
+use crate::services::messages::{Heard, Message, Open, Tells};
 use crate::services::storage::Problem;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
@@ -70,6 +72,19 @@ unsafe extern "C" {
     fn ask_to_notify(request: u32);
     fn fill_screen(request: u32, on: bool);
     fn keep_awake(on: bool);
+    fn ask_location();
+    /// 0 doesn't any more, 1 is rough and 2 exact.
+    fn locate(how: u32);
+    fn tap(number: u32);
+    fn speak(
+        request: u32,
+        text: *const u8,
+        length: usize,
+        language: *const u8,
+        language_length: usize,
+    );
+    /// The text that is read aloud ends here.
+    fn hush(request: u32);
     fn notify_user(
         request: u32,
         title: *const u8,
@@ -80,6 +95,9 @@ unsafe extern "C" {
     /// Name, title and text, with a 0 behind each.
     fn plan_message(request: u32, at: f64, parts: *const u8, length: usize);
     fn withdraw_message(id: *const u8, length: usize);
+    /// Title and text, with a 0 behind each. The page tells what somebody does with it.
+    fn show_message(request: u32, parts: *const u8, length: usize);
+    fn take_message(request: u32);
     /// All parts with a 0 behind each.
     fn share(request: u32, parts: *const u8, length: usize);
     fn choose(request: u32, types: *const u8, length: usize, many: bool);
@@ -134,6 +152,7 @@ enum Waiting {
     Done(Ticket),
     Shared(Ticket),
     Planned(Ticket),
+    Spoken(Ticket),
     Changed(Ticket),
     Http(Ticket),
     HttpPart(Ticket),
@@ -156,11 +175,89 @@ struct Page {
     files: RefCell<Vec<Entry>>,
 }
 
+/// What the page says about the place of the device.
+enum Located {
+    Allowed(Result<(), NoLocation>),
+    At(Result<Place, NoLocation>),
+}
+
+/// Follows what the program wants to know about that place, after something that the page has said.
+type Finder = fn(Option<Located>);
+
+/// Only programs that can ask for it have the code.
+static FINDER: Main<Cell<Option<Finder>>> = Main::new(Cell::new(None));
+
+/// The program has `location`.
+pub(crate) fn may_locate() {
+    FINDER.set(Some(|said| {
+        match said {
+            Some(Located::Allowed(answer)) => services::location::answered(answer),
+            Some(Located::At(found)) => services::location::found(found),
+            None => {}
+        }
+        services::location::follow(
+            |_, _| page!(ask_location()),
+            |exact| page!(locate(exact.map_or(0, |exact| 1 + u32::from(exact)))),
+        );
+    }));
+}
+
 static PAGE: Main<std::cell::LazyCell<Page>> = Main::new(std::cell::LazyCell::new(Page::default));
 
-fn wait_for(what: Waiting) -> u32 {
+/// Messages that somebody can click or answer.
+struct Messenger {
+    open: RefCell<Open<u32>>,
+    show: fn(Message),
+    /// The page shows this one at its time.
+    plan: fn(u32, Message),
+    withdraw: fn(&str),
+    /// Takes those away for which nobody waits any more.
+    look: fn(),
+    heard: fn(u32, Heard),
+}
+
+static MESSAGES: Main<Messenger> = Main::new(Messenger {
+    open: RefCell::new(Open::new()),
+    show: |message| {
+        let request = next_request();
+        let parts = words([message.title.as_str(), &message.text]);
+        page!(show_message(request, parts.as_ptr(), parts.len()));
+        MESSAGES.open.borrow_mut().add(request, message);
+    },
+    plan: |request, message| MESSAGES.open.borrow_mut().add(request, message),
+    withdraw: |id| {
+        let gone = MESSAGES.open.borrow_mut().take(id);
+        for (request, message) in gone {
+            page!(take_message(request));
+            message.gone();
+        }
+    },
+    look: || {
+        let all = MESSAGES.open.borrow_mut().forgotten();
+        all.into_iter()
+            .for_each(|request| page!(take_message(request)));
+    },
+    heard: |request, what| {
+        MESSAGES.open.borrow_mut().heard(request, what);
+    },
+});
+
+/// Only programs that have such messages have the code.
+static MESSENGER: Main<Cell<Option<&'static Messenger>>> = Main::new(Cell::new(None));
+
+/// The program has `notifications.ask`, or messages that lead to a place in it.
+pub(crate) fn may_tell() {
+    MESSENGER.set(Some(&MESSAGES));
+}
+
+fn next_request() -> u32 {
     let request = PAGE.requests.get() + 1;
     PAGE.requests.set(request);
+    request
+}
+
+fn wait_for(what: Waiting) -> u32 {
+    let request = next_request();
     PAGE.waiting.borrow_mut().push((request, what));
     request
 }
@@ -229,6 +326,32 @@ pub(crate) fn storage_changed(op: *mut crate::abi::Op, key: &str) {
         wait_for(Waiting::Changed(ticket)),
         key.as_ptr(),
         key.len()
+    ));
+}
+
+/// A text that the page reads aloud. When this is dropped, it is silent.
+struct Voice(u32);
+
+impl Drop for Voice {
+    fn drop(&mut self) {
+        // Otherwise it is over already.
+        if answered(self.0).is_some() {
+            page!(hush(self.0));
+        }
+    }
+}
+
+/// `speech.utter`
+pub(crate) fn read_aloud(op: *mut Op, text: &str, tag: &str) {
+    let ticket = with(|rt| rt.ops.add(op));
+    let request = wait_for(Waiting::Spoken(ticket));
+    with(|rt| rt.ops.hold(ticket, Box::new(Voice(request))));
+    page!(speak(
+        request,
+        text.as_ptr(),
+        text.len(),
+        tag.as_ptr(),
+        tag.len()
     ));
 }
 
@@ -357,9 +480,15 @@ fn after() {
             break;
         }
     }
+    if let Some(messenger) = MESSENGER.get() {
+        (messenger.look)();
+    }
     let wanted = services::wants_awake();
     if PAGE.is_awake.replace(wanted) != wanted {
         page!(keep_awake(wanted));
+    }
+    if let Some(find) = FINDER.get() {
+        find(None);
     }
     let now = page!(now());
     let is_due = PAGE.next.get().is_some_and(|next| next <= now);
@@ -419,11 +548,16 @@ fn answer(ask: Ask) {
     }
 }
 
+pub(super) fn feel(what: Tap) {
+    page!(tap(what as u32));
+}
+
 fn fulfill(wish: Wish) {
     match wish {
         Wish::Title(_, title) => page!(set_title(title.as_ptr(), title.len())),
         Wish::Close(_) => close(),
         Wish::OpenUrl(url) => page!(open_url(url.as_ptr(), url.len())),
+        Wish::Tap(_) => {}
         Wish::Copy { ticket, text } => {
             let request = wait_for(Waiting::Done(ticket));
             page!(copy(request, text.as_ptr(), text.len()));
@@ -477,11 +611,29 @@ fn fulfill(wish: Wish) {
                 parts.as_ptr(),
                 parts.len()
             ));
+            if let Some(messenger) = MESSENGER.get()
+                && !planned.to.is_empty()
+            {
+                let message = Message {
+                    tells: Tells::Nothing,
+                    id: planned.id,
+                    title: String::new(),
+                    text: String::new(),
+                    buttons: Vec::new(),
+                    to: planned.to,
+                };
+                (messenger.plan)(request, message);
+            }
         }
-        Wish::Withdraw(id) => {
-            let id = words([&*id]);
-            page!(withdraw_message(id.as_ptr(), id.len()));
+        Wish::Message(message) => {
+            if !message.id.is_empty() {
+                take_back(&message.id);
+            }
+            if let Some(messenger) = MESSENGER.get() {
+                (messenger.show)(*message);
+            }
         }
+        Wish::Withdraw(id) => take_back(&id),
         Wish::Share {
             ticket,
             text,
@@ -492,6 +644,15 @@ fn fulfill(wish: Wish) {
             let request = wait_for(Waiting::Shared(ticket));
             page!(share(request, parts.as_ptr(), parts.len()));
         }
+    }
+}
+
+/// Whatever has this name goes away.
+fn take_back(name: &str) {
+    let id = words([name]);
+    page!(withdraw_message(id.as_ptr(), id.len()));
+    if let Some(messenger) = MESSENGER.get() {
+        (messenger.withdraw)(name);
     }
 }
 
@@ -807,6 +968,42 @@ extern "C" fn mos_page_not_awake(is_refused: bool) {
     });
 }
 
+/// Why there is no place: a number of `problem_of` in `std/core/location.mos`.
+fn no_location(why: u32) -> Option<NoLocation> {
+    Some(match why {
+        0 => return None,
+        1 => NoLocation::Refused,
+        2 => NoLocation::Unsupported,
+        _ => NoLocation::Unavailable,
+    })
+}
+
+/// The person has said whether the page may know where the device is. 0 is a yes.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_may_locate(why: u32) {
+    event(|| {
+        if let Some(find) = FINDER.get() {
+            find(Some(Located::Allowed(no_location(why).map_or(Ok(()), Err))));
+        }
+        true
+    });
+}
+
+/// The device is here, or `why` says that nobody knows.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_located(why: u32, latitude: f64, longitude: f64, accuracy: f64, at: f64) {
+    event(|| {
+        let found = match no_location(why) {
+            Some(why) => Some(Err(why)),
+            None => Place::checked(latitude, longitude, accuracy, at).map(Ok),
+        };
+        if let (Some(find), Some(found)) = (FINDER.get(), found) {
+            find(Some(Located::At(found)));
+        }
+        true
+    });
+}
+
 /// The page fills the screen, or it doesn't any more.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_full(on: bool) {
@@ -834,6 +1031,18 @@ extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
             _ => {}
         }
         page!(ask_frame());
+        true
+    });
+}
+
+/// What became of a text that was to be read aloud.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_spoken(request: u32, how: u32) {
+    event(|| {
+        if let Some(Waiting::Spoken(ticket)) = answered(request) {
+            let how = Spoken::from_u8(how as u8).unwrap_or(Spoken::Failed);
+            finish(ticket, Answer::Spoken(how));
+        }
         true
     });
 }
@@ -888,6 +1097,23 @@ extern "C" fn mos_page_done(request: u32, yes: bool) {
                 finish(ticket, Answer::Scheduled(who));
             }
             _ => {}
+        }
+        true
+    });
+}
+
+/// What has become of a message: it is shown, refused, clicked or gone.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_told(request: u32, what: u32) {
+    event(|| {
+        if let Some(messenger) = MESSENGER.get() {
+            let what = match what {
+                0 => Heard::Shown,
+                1 => Heard::Refused,
+                2 => Heard::Clicked,
+                _ => Heard::Closed,
+            };
+            (messenger.heard)(request, what);
         }
         true
     });

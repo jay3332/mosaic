@@ -219,9 +219,15 @@ export component GameTable<S: Puzzle> {
       }
     }
     if !is_wide {
-      Row(width: .fill, pad: space.sm, gap: space.sm, background: color.surface, border_top: color.line) {
-        steps()
-        Spacer()
+      Flow(
+        width: .fill,
+        pad: space.sm,
+        gap: space.sm,
+        justify: .between,
+        background: color.surface,
+        border_top: color.line,
+      ) {
+        Row(gap: space.sm) { steps() }
         Button(use Primary, icon: .plus, on click => do(.new_game)) { "New puzzle" }
       }
     }

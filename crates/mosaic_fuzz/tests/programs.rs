@@ -175,7 +175,8 @@ fn features_appear_often() {
         "view.press(",
         "on key(",
         ".drag(by: ",
-        ".fill(min: ",
+        // As many columns as fit: `.fit(min: …)` or `.fill(min: …)`.
+        "columns: .fi",
         "rows: [",
         "column_span: .all",
     ];

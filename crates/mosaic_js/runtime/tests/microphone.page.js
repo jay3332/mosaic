@@ -79,6 +79,14 @@ test('one that is cancelled closes the device', async () => {
   same([isQuiet(), hearings.size], [true, 0]);
 });
 
+test('a program that has stopped hears nobody', async () => {
+  m.openMicrophone(8, 60000);
+  const all = listen(8);
+  await until(() => find(all, 0));
+  m.stopped._by = Error('list.index: 3'), dispatchEvent(new Event('error')), m.stopped._by = undefined;
+  same([isQuiet(), hearings.has(8)], [true, false]);
+});
+
 test('a device that is pulled out leaves what there is', async () => {
   m.openMicrophone(5, 60000);
   const all = listen(5);

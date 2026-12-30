@@ -91,8 +91,29 @@ fn questions_come_back() {
             view: 1,
             by: [0.0, 400.0],
         },
+        Act::Paste {
+            view: None,
+            what: Handed::Text("a".into()),
+        },
+        Act::Paste {
+            view: Some(7),
+            what: Handed::Picture("/a b.png".into()),
+        },
+        Act::Drop {
+            view: 7,
+            what: Handed::Files(vec!["/a".into(), "/b".into()]),
+        },
+        Act::Select {
+            view: None,
+            part: [0, u32::MAX],
+        },
+        Act::Select {
+            view: Some(7),
+            part: [3, 1],
+        },
         Act::Resize([390.0, 844.0]),
         Act::Back,
+        Act::Pad("south".into()),
         Act::Set {
             cell: "Board.filter".into(),
             value: Json::parse("{\"a\": [1, null, \"b\"]}").expect("JSON"),

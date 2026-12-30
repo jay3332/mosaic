@@ -75,7 +75,7 @@ This is checked when the pointer moves, before `pointer_move`, and after every f
 
 While something is dragged over a window from another program, the view that would get it is `targeted` (#sec("input-carry")). It isn't `hovered` for this, and gets no `hover`.
 
-A `Layer` with `hover_only` is shown while the innermost view around the pointer or the focus that such a layer is attached to is the one that it is attached to: 400ms after the pointer has come, or at once when the view gets the focus by a key. It goes away when the pointer or the focus leaves, and on any press.
+A `Layer` with `hover_only` is shown while the innermost view around the pointer or the focus that such a layer is attached to is the one that it is attached to: 400ms after the pointer has come, or at once when somebody brings the focus to a view in it, with Tab, an arrow key or assistive technology. It isn't shown for a focus that the program moves (`focus.to`, `autofocus`, a route), that goes into a layer which opens, or that comes back from one which closes. It goes away when the pointer or the focus leaves, and on any press. The pointer hasn't left while it is on the layer that it has made appear, or beside it in the `gap` towards the view that it is attached to, though what is behind the layer is hit. The other sides of the layer don't count. While such a layer is shown, Escape closes it and is given to nothing else.
 
 == Presses and claims <input-claims>
 
