@@ -148,6 +148,57 @@ fn the_guide() {
     assert!(all.is_empty(), "\n{all}");
 }
 
+/// What the checker says about a part of a program: it uses something that isn't there.
+const PARTS: [&str; 6] = [
+    "syntax.",
+    "name.unknown",
+    "asset.missing",
+    "test.with",
+    "async.no_wait",
+    "statement.return",
+];
+
+/// The programs in the comments of the library, which `mosaic docs` and editors show. Many are only parts of one, and those aren't looked at.
+#[test]
+fn the_library() {
+    let mut paths = Vec::new();
+    for folder in ["std/core", "std/ui"] {
+        for entry in std::fs::read_dir(root().join(folder)).unwrap() {
+            paths.push(entry.unwrap().path());
+        }
+    }
+    paths.sort();
+    let mut count = 0;
+    let mut all = String::new();
+    for path in paths {
+        let text = std::fs::read_to_string(&path).unwrap();
+        // The numbers of the lines stay.
+        let mut comments = String::new();
+        for line in text.lines() {
+            let comment = line.trim_start().strip_prefix("///").unwrap_or_default();
+            comments.push_str(comment.strip_prefix(' ').unwrap_or(comment));
+            comments.push('\n');
+        }
+        for (line, language, name, code) in blocks(&comments) {
+            if language != "mosaic" {
+                continue;
+            }
+            let wrong = wrong(&vec![(name, code)]);
+            let is_part = |part: &str| wrong.contains(&format!("error[{part}"));
+            if PARTS.iter().any(|part| is_part(part)) {
+                continue;
+            }
+            count += 1;
+            if !wrong.is_empty() {
+                let _ = writeln!(all, "== {}:{line}\n{wrong}", path.display());
+            }
+        }
+    }
+    assert!(all.is_empty(), "\n{all}");
+    // One that lacks something by mistake is missing here.
+    assert_eq!(count, 14, "programs");
+}
+
 #[test]
 fn the_skills() {
     let mut paths = Vec::new();
