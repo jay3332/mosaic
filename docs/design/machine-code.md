@@ -563,6 +563,22 @@ The same generator writes object files with `cranelift-object`, for ELF, Mach-O 
 4. **The core** was compiled when `mosaic` was: `build.rs` puts it, `direct.c` and `command.c` into an archive, which `mosaic` contains. `command.c` has `main` and `_start`, so not even the start files of a C compiler are needed.
 5. **A linker** puts these together with `mosaic_rt`: `mold`, `ld.lld` or `ld`, or what `MOSAIC_LINKER` names. It reads the shared libraries of the C library directly.
 
+**What it costs and gives**, measured on 30 December with a released `mosaic`, on 4 threads, with gcc for the way through C. Each build is of a changed program, the median of 5, with `mosaic_rt` in the cache:
+
+| | `--quick` | Through C |
+| --- | --: | --: |
+| Build 25 lines that read options | 0.34 s | 0.99 s |
+| Build 90 lines that compute | 0.26 s | 0.51 s |
+| Build 2,708 lines, 300 functions and 150 structs | 0.80 s | 10.5 s |
+| Size of the last one | 704 kB | 751 kB |
+| `collatz` | 285 ms | 221 ms |
+| `fib(38)` | 205 ms | 139 ms |
+| `sieve` | 161 ms | 132 ms |
+| `words` | 263 ms | 208 ms |
+| `bodies` | 130 ms | 57 ms |
+
+`mosaic` with the feature is 65.2 MB instead of 58.7 MB, and 18.9 MB instead of 17.5 MB when it is compressed with `xz`.
+
 `mosaic_rt` is still built with cargo when it isn't in the cache and `MOSAIC_LIBRARY` names none. A computer without a C compiler needs a finished one.
 
 ### Why not a small C compiler in memory?

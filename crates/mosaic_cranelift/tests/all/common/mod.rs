@@ -200,7 +200,7 @@ pub fn compile(
 ) -> BTreeMap<FuncId, String> {
     mosaic_low::with_stack(|| {
         let mut options = Options::develop(Target::host());
-        options.exports = funcs.iter().copied().collect();
+        options.exports = funcs.to_vec();
         let cx = Cx::new(program, sources, &options);
         let (module, missing) = mosaic_low::lower(&cx, funcs);
         let wrong = mosaic_low::check(&module);
