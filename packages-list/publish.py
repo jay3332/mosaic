@@ -16,9 +16,9 @@ import tomllib
 import zlib
 from pathlib import Path
 
-import check
-
 PACKAGES = Path(__file__).resolve().parent / "packages"
+# The same as in check.py, which `python3 -I` doesn't find.
+LICENSE = re.compile(r"(?! )[A-Za-z0-9 .+()-]{1,60}(?<! )")
 VERSION = r"(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}"
 PATH = re.compile(rf"state\.json|list\.json|[a-z][a-z0-9_]*/(?:versions\.json|{VERSION}\.tar\.gz)", re.ASCII)
 HASH = re.compile(r"sha256:[0-9a-f]{64}")
@@ -154,9 +154,10 @@ def proposed(name):
 def license_of(name):
     """What the file beside it says. Nothing if there is none, or if `mosaic` refuses it."""
     try:
-        return check.read_license(PACKAGES / f"{name}.license")
-    except (OSError, check.Wrong):
+        text = (PACKAGES / f"{name}.license").read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
         return None
+    return text if LICENSE.fullmatch(text) else None
 
 
 def new_versions(name, names, made, old, new):
