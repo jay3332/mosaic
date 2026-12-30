@@ -131,12 +131,15 @@ fn statements_hold_for_each_size_of_text() {
     let source = |setting: &str| {
         format!(
             r#"
+import std.ui.{{Base}}
+
 component Bar {{
   Column(width: 200px, height: 60px) {{ Box(width: 100px, height: control.height) }}
   spec {{ assert self.children[0].height <= 50px }}
   spec {{ assert self.children[0].height <= 80px }}
 }}
 app Small {{
+  theme = Base
   {setting}
   window Main {{ Bar() }}
 }}

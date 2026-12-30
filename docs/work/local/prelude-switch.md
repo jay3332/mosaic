@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: has `services` at `4fd7c9654` (with `all-together`, `three-together` and all before them) with all imports. A build of the state before it found one error, which is repaired; next a Tool build, then all programs with its command, and the tests when the main agent says so
-Updated: 2026-12-30 05:52 UTC
+Status: has `six-together` at `a9bbbee71` with all imports. The state before it, with `services`, compiles (Tool 52697586365, `0889c1b1f`). Next a Tool build of this one, then all programs with its command, and the tests when the main agent says so
+Updated: 2026-12-30 06:58 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -68,6 +68,8 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 | `Scene3D`, `Camera`, `Mesh`, `Group`, `Light`, `Pin`, `Material`, `Shape` and the seven others of `scene3d` | `std.scene3d` |
 
 None of them joins the prelude or the services behind words. `subscribe` and `upload` belong to the service `http` and need no import. `arrivals` is a service that comes after that list was closed, so `consume arrivals` needs its import, as `toasts` does. The same goes for `gamepad`, `haptics`, `location`, `secrets` and `speech`. `imports_for` knows a service by its place behind `consume` or in `needs { … }`, because `location` is often a variable.
+
+`six-together` brought no new name: `text_scale` is a setting of an app, `edition` one of the manifest, `closes_others` a property, and the menus and the keys of tables belong to views that are there already.
 
 ## How it was tested
 

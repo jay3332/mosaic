@@ -91,10 +91,8 @@ component App {{
         assert_eq!(larger(&mut shown, 0.8), usual);
     }
     // Also with a single theme, where the values could be written into the program.
-    let single = (follows.replace("(theme: Small)", "")).replace(
-        "theme Small: Light { control { high = 20px } }\nimport std.scene3d.{Light}",
-        "",
-    );
+    let single = (follows.replace("(theme: Small)", ""))
+        .replace("theme Small: Light { control { high = 20px } }", "");
     for mut shown in shown("web", &single) {
         shown.printed();
         let one = "30/42 400, 64 64, 42 10";
