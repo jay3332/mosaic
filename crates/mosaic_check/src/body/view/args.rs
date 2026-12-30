@@ -616,6 +616,13 @@ impl<'a> Body<'_, 'a> {
         if close.is_none()
             && let Some(found) = foreign_where(text, Place::Argument, has)
         {
+            // `value: bind chosen` is for controls, and says nothing to somebody who writes a `Text`.
+            let value = Symbol::new("value");
+            let has_value = sig.prop(value).is_some() || every.prop(value).is_some();
+            if found.write.starts_with("value: ") && !has_value {
+                self.report(diagnostic.note(what_it_has(sig)));
+                return;
+            }
             // What it is called in other components says nothing about this one.
             let may_have = |name: &str| {
                 let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');
