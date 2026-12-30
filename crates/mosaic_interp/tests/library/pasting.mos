@@ -16,7 +16,7 @@ component Chat {
   Column(on paste(items) => heard = items.map(shown).join(", ")) {
     TextInput(label: "Message", value: bind message)
     TextInput(label: "Password", value: bind password, input: .password)
-    Button("Inside", on paste(items) => inner = items.map(shown).join(", "))
+    Button("Inside", on click {}, on paste(items) => inner = items.map(shown).join(", "))
     Text(heard, id: "heard")
     Text(inner, id: "inner")
     Text("$message/${password.count}", id: "fields")
@@ -124,7 +124,10 @@ component Copies {
     Button("Copy text", on click { await clipboard.write_text("words") })
     Button(
       "Read",
-      on click => said = "${(await clipboard.read_picture())?.count} ${await clipboard.read_text()}",
+      on click {
+        let picture = await clipboard.read_picture()
+        said = "${picture?.count ?? 0} ${await clipboard.read_text() ?? "none"}"
+      },
     )
     Text(said, id: "said")
   }
@@ -133,14 +136,14 @@ component Copies {
 test "a picture and a text take each other's place" {
   let view = render Copies(png)
   view.find(.button, "Read").click()
-  expect view.by_id("said").text == "none none"
+  expect view.by_id("said").text == "0 none"
   view.find(.button, "Copy").click()
   expect view.by_id("said").text == "copied"
   view.find(.button, "Read").click()
   expect view.by_id("said").text == "11 none"
   view.find(.button, "Copy text").click()
   view.find(.button, "Read").click()
-  expect view.by_id("said").text == "none words"
+  expect view.by_id("said").text == "0 words"
 }
 
 test "only a PNG file is copied" {
@@ -151,16 +154,13 @@ test "only a PNG file is copied" {
 
 test "a clipboard of the test" {
   let clipboard = TestClipboard()
-  clipboard.picture = png
+  await clipboard.write_picture(png)
   let view = render Copies(png.concat([4])) with { clipboard }
   view.find(.button, "Read").click()
   expect view.by_id("said").text == "11 none"
   view.find(.button, "Copy").click()
   expect clipboard.picture?.count == 12
-  clipboard.allowed = false
-  view.find(.button, "Copy").click()
-  expect view.by_id("said").text == "refused"
-  let other = render Copies([1]) with { clipboard: TestClipboard() }
+  let other = render Copies(png) with { clipboard: TestClipboard(allowed: false) }
   other.find(.button, "Copy").click()
   expect other.by_id("said").text == "refused"
 }
