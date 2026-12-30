@@ -1,4 +1,4 @@
-//! What people get from controls of the library in a real browser: tooltips on a page whose script has only what they need.
+//! What people get from controls of the library in a real browser: tooltips on a page whose script has only what they need, and words that stay whole.
 
 mod common;
 
@@ -29,4 +29,17 @@ fn a_picture_says_what_it_does() {
         let wanted = [r#"["usual",[]]"#, r#"["text at 200 %",[]]"#];
         assert_eq!(found, wanted, "dev: {is_dev}");
     }
+}
+
+/// The browser finds the same widths as a script that measures the words.
+#[test]
+fn words_stay_whole() {
+    if !common::has_browser() {
+        return;
+    }
+    let path = "crates/mosaic_js/tests/programs/words.mos";
+    let app = build(path, &Entry::App, false);
+    let folder = app.folder.to_str().expect("a path that is text");
+    let found = browser("words.mjs", &[folder]);
+    assert_eq!(found[0].to_string(), "[100,[]]");
 }

@@ -734,3 +734,76 @@ fn a_page_hears_of_what_browsers_open_only_with_the_settings() {
     let source = app("  schemes = [\"tea\"]\n");
     assert_eq!(build(&source).text("app.js"), None);
 }
+
+/// Controls of the library whose words stay whole in narrow places. The browser finds how wide that is, so nothing waits for the script.
+#[test]
+fn controls_are_there_before_the_script() {
+    for (view, words) in [
+        (
+            "Checkbox(\"Send me the plan\", value: bind on)",
+            "Send me the plan",
+        ),
+        (
+            "RadioGroup(label: \"City\", options: [\"Oslo\", \"Rome\"], name: c => c, value: bind city)",
+            "Rome",
+        ),
+        (
+            "Slider(label: \"Guests\", value: bind guests, low: 1, high: 9)",
+            "Guests",
+        ),
+        (
+            "Stat(\"Visitors\", value: \"1,204\", change: \"+12%\")",
+            "1,204",
+        ),
+        (
+            "Section(\"Costs\", actions: Link(\"All\", href: \"https://example.com\")) { \"Nothing spent yet\" }",
+            "Costs",
+        ),
+        (
+            "Page(title: \"Settings\", back: () => {}) { \"Nothing to set\" }",
+            "Settings",
+        ),
+        (
+            "MenuButton(\"Sort\") { MenuItem(\"By name\", keys: Shortcut(\"n\"), on click => on = true) }",
+            "Sort",
+        ),
+    ] {
+        let source = format!(
+            "component Main {{\n state on = false\n state city = \"Oslo\"\n state guests = 2\n Column {{ {view} }}\n}}\n{APP}\n"
+        );
+        let output = build(&source);
+        assert!(output.empty.is_empty(), "{view}: {:?}", output.empty);
+        assert!(page(&output, "index.html").contains(words), "{view}");
+        // And no script that measures a text comes along.
+        if let Some(script) = output.text("app.js") {
+            assert!(!script.contains("loadingdone"), "{view}");
+        }
+    }
+}
+
+/// A text that a program measures itself still needs a browser.
+#[test]
+fn a_measured_text_waits_for_the_script() {
+    let source = format!(
+        "component Main {{ Text(\"Oslo\", min_width: font.body.longest_word(\"Oslo\")) }}\n{APP}\n"
+    );
+    let output = build(&source);
+    assert!(!output.empty.is_empty());
+    let script = output.text("app.js").expect("a script");
+    assert!(script.contains("loadingdone"));
+}
+
+/// Who copies a title doesn't get the words that keep its place wide enough.
+#[test]
+fn text_that_nobody_sees_is_not_copied() {
+    for (opacity, is_kept_out) in [("0%", true), ("50%", false)] {
+        let html = only(&format!(
+            "component Main {{ Column {{\n Text(\"a\", opacity: {opacity})\n Text(\"b\")\n}} }}"
+        ));
+        assert_eq!(
+            html.contains("-webkit-user-select:none"),
+            is_kept_out,
+            "{html}"
+        );
+    }
+}

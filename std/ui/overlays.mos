@@ -408,18 +408,20 @@ export component MenuItem {
       Text(detail, overflow: .ellipsis, pad_start: space.sm, font: font.caption, color: color.text_muted)
     }
     if let shown = keys ?? command?.keys {
-      Text(
-        shown.label(),
-        // As many as an entry is high.
-        max_lines: max((control.entry / font.caption.line).floor(), 1),
-        overflow: .ellipsis,
+      Box(pad_start: space.sm, hidden: true) {
         // Only a shortcut that is longer than this gets shorter than its longest word.
-        min_width: min(space.sm + font.caption.longest_word(shown.label()), 160px),
-        pad_start: space.sm,
-        font: font.caption,
-        color: color.text_muted,
-        hidden: true,
-      )
+        WholeWords(shown.label(), face: font.caption, most: 160px - space.sm) {
+          Text(
+            shown.label(),
+            // As many as an entry is high.
+            max_lines: max((control.entry / font.caption.line).floor(), 1),
+            overflow: .ellipsis,
+            min_width: 0px,
+            font: font.caption,
+            color: color.text_muted,
+          )
+        }
+      }
     }
     if menu.has_checks {
       Box(size: control.icon) {
@@ -740,11 +742,11 @@ export component MenuButton {
     ) {
       if let view = shows {
         view
-      } else if font.label.longest_word(label) > 200px {
-        // The button would be wider than a phone if this didn't break.
-        Text(label, min_width: 200px, overflow: .ellipsis, max_lines: 0)
       } else {
-        label
+        // The button would be wider than a phone if a longer word didn't break.
+        WholeWords(label, face: font.label, most: 200px) {
+          Text(label, min_width: 0px, overflow: .ellipsis, max_lines: 0)
+        }
       }
       if open {
         // What the menu keeps free at its end comes on top.

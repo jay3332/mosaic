@@ -671,6 +671,37 @@ export component ErrorNote {
   }
 }
 
+/// Lets what is in it get as narrow as the longest word of a text, and breaks only a word that is longer than `most`. The view in it needs
+/// `min_width: 0px`.
+///
+/// It does what `min_width: min(font.small.longest_word(name), 160px)` does. But on a page, the browser finds that width by itself, so the
+/// view is there before the script runs.
+///
+/// ```mosaic
+/// WholeWords(name, face: font.small, most: 160px) { Text(name, font: font.small, min_width: 0px) }
+/// ```
+export component WholeWords {
+  /// The words that are in it.
+  property text: Words
+  /// The font that they have.
+  property face: Font
+  /// A word that is longer than this can break.
+  property most: px
+  /// One view.
+  property children: View
+  consume system
+
+  if system.platform() == "web" {
+    Box {
+      children
+      // Nobody sees or hears this, and it has no height. It only keeps the place as wide as its longest word.
+      Text(text, font: face.with(line: 0px), max_width: most, hidden: true, opacity: 0%)
+    }
+  } else {
+    Box(min_width: min(face.longest_word(text), most)) { children }
+  }
+}
+
 /// A number that matters, with its name and how it changed.
 export component Stat {
   /// What the number counts.
@@ -683,25 +714,28 @@ export component Stat {
   property tone: Tone = .neutral
   /// What the number is compared with, or what it is for, such as "$5,279 the week before".
   property note: Words = ""
-  /// A number is hard to read in two lines, so only a word that is too long for a phone breaks.
-  computed longest = font.title.numeric.longest_word(value)
   Column(gap: space.xxs, align: .start) {
     Text(label, font: font.small, color: color.text_muted)
     Flow(align_self: .stretch, gap: space.sm, line_gap: 0px, align: .baseline) {
-      Text(value, font: font.title.numeric, min_width: min(longest, 240px))
+      // A number is hard to read in two lines, so only a word that is too long for a phone breaks.
+      WholeWords(value, face: font.title.numeric, most: 240px) {
+        Text(value, font: font.title.numeric, min_width: 0px)
+      }
       if change != "" {
-        Text(
-          change,
-          min_width: min(font.label.numeric.longest_word(change), 120px),
-          font: font.label.numeric,
-          color: match tone {
-            case neutral => color.text_muted
-            case accent => color.text_accent
-            case success => color.text_success
-            case warning => color.text_warning
-            case danger => color.text_danger
-          },
-        )
+        WholeWords(change, face: font.label.numeric, most: 120px) {
+          Text(
+            change,
+            min_width: 0px,
+            font: font.label.numeric,
+            color: match tone {
+              case neutral => color.text_muted
+              case accent => color.text_accent
+              case success => color.text_success
+              case warning => color.text_warning
+              case danger => color.text_danger
+            },
+          )
+        }
       }
     }
     if note != "" {
