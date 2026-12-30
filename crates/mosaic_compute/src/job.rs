@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use crate::card::{Buffer, Run, Ticket, Trouble};
-use crate::costs::{Choice, Cost, Load, Time};
+use crate::costs::{Cost, Load, learn};
 use crate::data::{Data, Recipe, State, Trash, Waste};
 use crate::pace::{GLANCE, Looks, PIECE, Pace};
 use crate::processor::{Column, WORTH_THREADS, compute};
@@ -14,6 +14,8 @@ use crate::{Arg, Compute, Error, Kernel, Place, clock};
 const MOST_AT_ONCE: usize = 2047 * 2048;
 /// How many pieces a card has at once, so that it doesn't wait for the next one.
 const AT_ONCE: usize = 2;
+/// How many times faster the processor has to be so that everything on the card is thrown away for it.
+const MUCH: f64 = 4.0;
 /// After so many kernels in a row, a result is brought here, so that not everything since the beginning has to run again if the card is lost, and
 /// nobody has to keep it for that.
 const DEEP: u32 = 32;
@@ -30,8 +32,6 @@ pub struct Job {
     phase: Phase,
     /// Whether this can be done on a card, as far as is known.
     card: bool,
-    /// How many nanoseconds the card could save at most.
-    saves: f64,
     trash: Trash,
 }
 
@@ -62,8 +62,6 @@ struct Flight {
     pace: Pace,
     /// How long the next piece should take, in nanoseconds.
     wish: f64,
-    /// How long the processor would take for everything.
-    here: f64,
     trash: Trash,
 }
 
@@ -73,19 +71,18 @@ impl Flight {
         self.pace.learn(items, items <= step, least, most);
         // The next items may be more expensive, so pieces get longer in steps.
         self.wish = (most * 8.0).clamp(GLANCE, PIECE);
-        if items <= step {
+        // What each item costs beyond the smallest piece. If that is hardly anything, it says nothing about the items of a long list.
+        let start = self.pace.start;
+        if items <= step || least < 1.25 * start {
             return;
         }
-        // What each item costs beyond the smallest piece. If that is hardly anything, it is only clear that it isn't more.
-        let start = self.pace.start.known;
-        let beyond = (items - step) as f64;
-        let least = if least < 1.25 * start {
-            0.0
-        } else {
-            least - start
-        };
-        let most = (most - start).max(start / 4.0);
-        cost.there(least / beyond, most / beyond);
+        let [least, most] = [least, most].map(|time| (time - start) / (items - step) as f64);
+        // What is between them is as good as what was known.
+        if cost.card > most {
+            learn(&mut cost.card, most);
+        } else if cost.card < least {
+            learn(&mut cost.card, least);
+        }
     }
 }
 
@@ -114,7 +111,6 @@ impl Job {
             args,
             items,
             phase: Phase::Start,
-            saves: 0.0,
             trash: trash.clone(),
         }
     }
@@ -152,7 +148,9 @@ impl Job {
                             &self.trash,
                         )));
                     }
-                    if !self.try_card(all, self.items, wait)? {
+                    let known = all.costs.get(self.kernel.key).one > 0.0;
+                    let forced = all.only == Some(Place::Card);
+                    if !((known || forced) && self.try_card(all, self.items, wait)?) {
                         self.go_here();
                     }
                 }
@@ -170,8 +168,7 @@ impl Job {
                     if self.try_card(all, left.1, wait)? {
                         continue;
                     }
-                    // The first items only show what each of them costs, which takes no time to speak of.
-                    if !wait && all.costs.get(self.kernel.key).one.known > 0.0 {
+                    if !wait {
                         return Ok(None);
                     }
                 }
@@ -246,12 +243,10 @@ impl Job {
     /// Goes to the card if that is possible and better for the items that are left.
     fn try_card(&mut self, all: &mut Compute, left: usize, wait: bool) -> Result<bool, Error> {
         let forced = all.only == Some(Place::Card);
-        let is_software = all.card.as_ref().is_some_and(|card| card.is_software());
-        if !self.card || all.only == Some(Place::Processor) || is_software && !forced {
+        if !self.card || all.only == Some(Place::Processor) {
             return Ok(false);
         }
-        let key = self.kernel.key;
-        let mut cost = all.costs.get(key);
+        let cost = all.costs.get(self.kernel.key);
         let mut load = Load {
             items: self.items,
             from_card: self.items * self.kernel.shader.result,
@@ -270,35 +265,19 @@ impl Job {
             // Probably more follows there.
             load.from_card = 0;
         }
-        let mut here = f64::INFINITY;
-        if !forced {
-            // Whatever the card does, it isn't worth asking for so little, unless something has to come from there first.
-            let time = cost.processor(left, all.threads);
-            if time < WORTH_THREADS / 2.0 && load.to_processor == 0 {
-                return Ok(false);
-            }
-            let latency = all.card.as_ref().map_or(0.0, |card| card.latency());
-            let (start, preparing) = match all.pace(key) {
-                Some(pace) => (pace.start, 0.0),
-                None => (Time::default(), all.preparing),
-            };
-            match cost.choose(&load, time, latency, start, preparing) {
-                Choice::Card(time) => here = time,
-                Choice::Here(saves) => {
-                    self.saves = self.saves.max(saves);
-                    all.costs.set(key, cost);
-                    return Ok(false);
-                }
-            }
+        // Whatever the card does, it isn't worth finding out if there is one, unless something has to come from there first.
+        let is_small = cost.processor(left, all.threads) < WORTH_THREADS / 2.0;
+        if !forced && is_small && load.to_processor == 0 {
+            return Ok(false);
         }
-        if all.card.is_none() {
-            if all.latency().is_none() {
-                // It may still be found.
-                self.card = all.tries > 0;
-                return Ok(false);
-            }
-            // Now it is clear which card there is, and what is known about it.
-            return self.try_card(all, left, wait);
+        let Some(latency) = all.latency() else {
+            // It may still be found.
+            self.card = all.tries > 0;
+            return Ok(false);
+        };
+        let start = all.pace(self.kernel.key).map_or(0.0, |pace| pace.start);
+        if !forced && !cost.is_for_card(&load, latency, start, all.threads) {
+            return Ok(false);
         }
         // Lists that a lost card had come first. This can't be in the middle of something, because then they would be here.
         for data in self.lists() {
@@ -308,10 +287,8 @@ impl Job {
         }
         match all.room(self.items, self.kernel.shader.result) {
             Ok((card, out)) => {
-                let mut pace = all.pace(key).cloned().unwrap_or_default();
+                let mut pace = all.pace(self.kernel.key).cloned().unwrap_or_default();
                 pace.next(same(&self.args));
-                all.costs.set(key, cost);
-                self.saves = 0.0;
                 self.phase = Phase::There(Flight {
                     card,
                     out: Some(out),
@@ -321,7 +298,6 @@ impl Job {
                     pace,
                     // The items may take longer than those of the last lists.
                     wish: PIECE / 4.0,
-                    here,
                     trash: self.trash.clone(),
                 });
                 Ok(true)
@@ -342,16 +318,18 @@ impl Job {
         let result = self.kernel.shader.result;
         let left = self.items - *next;
         let mut cost = all.costs.get(self.kernel.key);
-        let one = cost.one.known;
-        let (count, threads) = if one == 0.0 {
+        let (count, threads) = if cost.one == 0.0 {
             // As many again as there were, until it takes long enough to be measured.
             ((*next).max(16), 1)
-        } else if one * (left as f64) < WORTH_THREADS || all.threads == 1 {
-            ((PIECE / one) as usize, 1)
+        } else if cost.one * (left as f64) < WORTH_THREADS || all.threads == 1 {
+            ((PIECE / cost.one) as usize, 1)
         } else {
-            // How much more all threads do is found out with short pieces.
-            let time = if cost.many.known > 0.0 { PIECE } else { GLANCE };
-            ((time / cost.on_all(all.threads)) as usize, all.threads)
+            let each = if cost.many > 0.0 {
+                cost.many
+            } else {
+                cost.one / all.threads as f64
+            };
+            ((PIECE / each) as usize, all.threads)
         };
         let count = count.clamp(1, left);
         let before = clock();
@@ -370,15 +348,16 @@ impl Job {
             self.phase = Phase::Done;
             return Err(Error::Stopped { at, code });
         }
-        cost.here(count, threads, time);
-        *next += count;
-        let left = self.items - *next;
-        if left == 0 {
-            cost.saved[0] += self.saves;
+        let each = time / count as f64;
+        if threads > 1 {
+            learn(&mut cost.many, each);
+        } else if time > GLANCE || cost.one > 0.0 && time > GLANCE / 10.0 {
+            learn(&mut cost.one, each);
         }
         all.costs.set(self.kernel.key, cost);
-        if left > 0 {
-            return Ok((None, left));
+        *next += count;
+        if *next < self.items {
+            return Ok((None, self.items - *next));
         }
         let state = State {
             here: Some(std::mem::take(words).into()),
@@ -467,12 +446,12 @@ impl Job {
         let most = most.saturating_mul(step).clamp(step, MOST_AT_ONCE);
         let left = self.items - flight.next;
         let count = most.min(left);
-        if all.only.is_none() && cost.one.known > 0.0 {
-            // Small pieces say nothing about the rest, because a few items may take as long as many.
-            let rest = flight.pace.start.known + left as f64 * cost.card.known;
-            let is_slow = last > step && rest > flight.here;
+        // As long as pieces grow, nobody knows how fast the card is, because a few items may take as long as many.
+        if all.only.is_none() && cost.one > 0.0 && most <= last {
+            let rest = left as f64 * (cost.card + flight.pace.start / count as f64);
+            let is_slow = rest > MUCH * cost.processor(self.items, all.threads);
             // Somebody looks so rarely at a card without a clock that pieces can't get longer, and the processor does more in the same time.
-            let is_stuck = silent > 0 && most <= last && cost.processor(most, all.threads) < PIECE;
+            let is_stuck = silent > 0 && cost.processor(most, all.threads) < PIECE;
             if is_slow || is_stuck {
                 return Err(Trouble::Refused("a kernel is slow on this card".into()));
             }
