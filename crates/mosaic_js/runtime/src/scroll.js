@@ -3,6 +3,7 @@ import { inOrder, kill, turn, turnInFrame, now } from './tree.js';
 import { eachKeyed, removeNodes } from './block.js';
 import { carrying, standsFor, stepsIn } from './carry.js';
 import { canScroll, chain, isHere, isMirrored, press } from './event.js';
+import { FOCUSABLE } from './focus.js';
 import { frontLayer, layerOf } from './layer.js';
 import { elementsOf, entering, lessMotion, seen } from './motion.js';
 
@@ -311,6 +312,25 @@ export const onScrollKey = e => {
   if (!el || byBrowser) return;
   e.preventDefault();
   el.scrollBy({ ...step, behavior: e.repeat || lessMotion() ? 'instant' : 'smooth' });
+};
+
+/**
+ * `keydown` and `readystatechange`: lets Tab get to what only goes sideways, as long as there is more to see and nothing in it takes the focus. Chrome and Firefox
+ * do that by themselves, but Safari doesn't. Looking when Tab is pressed takes no observers, and once more when the page is loaded is for tools that press nothing.
+ * Tests of programs have no such stops.
+ */
+export const stopSideways = e => {
+  if (!e.isTrusted || e.key && e.key !== 'Tab') return;
+  document.querySelectorAll('.Sx').forEach(el => {
+    const is = el.scrollWidth > el.clientWidth && !el.querySelector(FOCUSABLE), up = el.parentNode;
+    // Another `tabindex` is one that the program wants.
+    if (el._stop || !el.hasAttribute('tabindex')) (el._stop = is) ? el.tabIndex = 0 : el.removeAttribute('tabindex');
+    if (!is) return;
+    // What is around it often cuts off a ring that is outside.
+    el.style.outlineOffset = '-2px';
+    const named = up.matches('.scroll') ? up : el, name = !named.role && (named.ariaLabel || el.querySelector('[role=table]')?.ariaLabel);
+    if (name) el.role = 'group', el.ariaLabel = name;
+  });
 };
 
 /** The size of an element's box, without transforms. */

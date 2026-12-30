@@ -1,6 +1,6 @@
 //! What some kinds of views have besides what all have: fields, pictures, icons, scrolls and layers; and the argument `theme`.
 
-use mosaic_abi::{Anchor, EventId, NodeKind, PropId};
+use mosaic_abi::{Anchor, Axis, EventId, NodeKind, PropId};
 use mosaic_base::Span;
 use mosaic_ir::style::{Layer, Style};
 use mosaic_ir::visit::{Visitor, read as walk};
@@ -84,6 +84,15 @@ impl<'p> Gen<'p> {
             }
             NodeKind::Scroll => {
                 self.hears(Listener::Scrolls);
+                let axis = constant(style, PropId::Axis).and_then(case);
+                let can_be_sideways = axis.is_none_or(|axis| axis == Axis::Horizontal as u32);
+                if has(style, PropId::Axis)
+                    && can_be_sideways
+                    && self.options.entry != crate::Entry::Tests
+                {
+                    self.uses(Of::SIDEWAYS);
+                    self.hears(Listener::Sideways);
+                }
                 if constant(style, PropId::StickToEnd).and_then(boolean) == Some(true) {
                     let n = self.node_var(&host.scroller);
                     let stick = self.call("stickToEnd", vec![n], node.span);

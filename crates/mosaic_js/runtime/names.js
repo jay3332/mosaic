@@ -52,6 +52,7 @@ export const parts = {
   SELECTION: '`selection` of a field',
   SENDS: '`enter_submits`',
   CARET: '`Layer(anchor: .caret)`',
+  SIDEWAYS: '`Scroll(axis: .horizontal)` (`stopSideways`)',
   HISTORY: 'commands in programs with fields, which leave them the keys of undo while there is something to undo',
   CHOSEN: 'fields in programs that say of something in a list that it is `selected`',
   LIMIT: '`max_length`',

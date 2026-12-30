@@ -1,8 +1,8 @@
 # What a table costs a page
 
 Status: ready
-Updated: 2026-12-30 06:51 UTC
-Paths: `std/ui/lists.mos`, `std/core/collections.mos`, `crates/mosaic_ir/src/opt*`, `crates/mosaic_js/src/code/in_step.rs`, `crates/mosaic_js/src/first/`, `crates/mosaic_js/runtime/src/scroll.js`, `crates/mosaic_tools/src/build/spare.rs`, `crates/mosaic_interp/src/runtime.rs`, `docs/design/cores.md` (section 12)
+Updated: 2026-12-30 06:56 UTC
+Paths: `std/ui/lists.mos`, `std/core/collections.mos`, `crates/mosaic_ir/src/opt*`, `crates/mosaic_js/src/code/in_step.rs`, `crates/mosaic_js/src/first/`, `crates/mosaic_js/runtime/src/scroll.js`, `crates/mosaic_tools/src/build/spare.rs`, `crates/mosaic_tools/src/audit/sideways.rs`, `crates/mosaic_interp/src/runtime.rs`, `docs/design/cores.md` (section 12)
 
 A page pays only for what its tables use. **Nothing here was compiled.** The sizes marked "by hand" come from an older command with this `lists.mos`, in which the constants that the compiler should find were written by hand. They show what is possible, not what was built.
 
@@ -35,10 +35,14 @@ For comparison: a page with a list, a button and no `Table` has 4.8 kB. In the s
 **No script for a constant table.** A `Scroll` that only goes sideways no longer asks for a script. Chrome and Firefox let the keyboard get to such a view, but Safari doesn't, which would fail 2.1.1 of WCAG. So the HTML of a page without a script makes it a stop (`crates/mosaic_js/src/first/stops.rs`):
 
 - It has `tabindex="0"`, `role="group"` and a name: its own `label`, or that of the only thing in it, such as a `Table`. It isn't a `region`, because that is a landmark, and a page with ten tables would have ten more. Its ring is inside, since lists cut off what is outside.
-- *Without any name* it is a stop without a role, as Chrome and Firefox make one by themselves. A made-up name such as "Scrolls sideways" would be in the wrong language or say nothing. The guide says to give it a `label`. Nothing in `mosaic check` or `mosaic audit` asks for one yet.
+- *Without any name* it is a stop without a role, as Chrome and Firefox make one by themselves. A made-up name such as "Scrolls sideways" would be in the wrong language or say nothing. The guide says to give it a `label`, and `mosaic audit` asks for one.
 - Where a list, a table or a row is the nearest role around it, it gets no role either, because only their entries may stand in these.
 - It is left out only where there is nothing in the `Scroll`, or where it is `hidden` or `inert`. Whether the contents fit depends on the window and the fonts, and the generator has no layout. So a table that fits is a stop, too.
-- *With a script* nothing has changed, but there is no stop, also none that comes and goes. `onScrollKey` scrolls what is around the focus or in it. Only if nothing has the focus, it takes the first view of the page that can still move. So in Safari, once a button beside a wide table has the focus, the arrow keys don't get to the table. Chrome and Firefox have their own stop there. See the first question.
+- *With a script* it is a stop as long as there is more in it than can be seen and nothing in it takes the focus, as Chrome and Firefox do by themselves (`stopSideways` in `scroll.js`). A table with keys of its own has things that take the focus, so it gets none. The runtime looks when Tab is pressed and once when the page is loaded, so nothing observes sizes. The role and the name are as above, but a name from inside is that of the first table. `focus.to` passes such a stop over. Tests of programs don't have it, so that they are the same in the interpreter and on a page.
+- This costs about 205 bytes compressed on a page with a `Scroll` that goes sideways, 180 if the page has the list of what takes the focus anyway, and nothing on others. Measured by putting the function, made small by hand, into finished scripts.
+- A long table without anything to press has two such stops, its head and its rows, because both scroll. They have no name of their own, since they are parts of the table.
+
+**`mosaic audit`** reports such a stop without a name under 4.1.2, with its place and `label` as the change (`audit/sideways.rs`), for programs that run on the web. `audit-gaps` had nothing for it: its check of names is about controls. A `Scroll` between a table or a list and its entries is left out.
 
 **The rule for long tables**
 
@@ -67,17 +71,17 @@ So a table that sorts and shows 10,000 rows starts at about 98.6 kB there, befor
 Untested, because it needs a run:
 
 - all of the Rust and JavaScript, with new tests in `mosaic_ir/tests/opt.rs`, `mosaic_js/tests/left_out.rs`, `mosaic_js/runtime/tests/layer.page.js`, `mosaic_interp/tests/sessions.rs` and `mosaic_cli/tests/program/build.rs`;
-- the stops for the keyboard, with tests in `first/stops.rs` and `mosaic_js/tests/pages.rs` (HTML without a script, and with one), and in `layer.page.js` for the keys with a script;
+- the stops for the keyboard, with tests in `first/stops.rs`, `mosaic_js/tests/pages.rs`, `left_out.rs` and `layer.page.js`, and what audit says about them, in `mosaic_tools/src/audit/tests.rs`;
 - the real sizes. `left_out.rs` only holds that `lazy: false` saves more than 3,000 bytes before compression;
 - a table in Safari and Firefox, and what screen readers say about the stops.
 
 ## Questions
 
-1. Should the runtime give such a view a stop in Safari, too, as long as it can be scrolled? Then `mosaic audit` could promise 2.1.1 for pages with a script. It needs a look at sizes, so it costs something in every page with a `Scroll`.
-2. Should `mosaic check` ask for a `label` at a `Scroll` that only goes sideways and has none? Without that, `mosaic audit` can promise that the keyboard gets to it, but not that it has a name (4.1.2).
+None.
 
 ## For others
 
 - `List.any` is a loop now. `crates/mosaic_c/tests/golden/values.c` and `crates/mosaic_check/tests/cases/optional.txt` may have to be written again.
 - This branch has `local/six-together` in it, up to eee136c86.
 - Still possible: `uncover` needs only the vertical half of `offsetFor`, and `ManyRows` costs about 3.4 kB compressed where rows can have the keyboard.
+- Audit will probably have findings where a `Scroll` without a name goes sideways: code and tables on the site (`words.mos`, `table.mos`), and the examples `board`, `compass`, `jetsnack` and `sqlime`. They are right if there is nothing in it that takes the focus, and a `label` solves them. I haven't changed these.

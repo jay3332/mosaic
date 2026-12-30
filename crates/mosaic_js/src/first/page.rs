@@ -618,7 +618,8 @@ impl<'a> Browser<'a> {
     fn is_for_some_views(&self, event: &str, listener: Option<&V<'a>>) -> Result<'a, bool> {
         let usual: &[&str] = match event {
             "click" => &["onClick"],
-            "keydown" => &["onRepeat", "onScrollKey"],
+            "keydown" => &["onRepeat", "onScrollKey", "stopSideways"],
+            "readystatechange" => &["stopSideways"],
             "mousedown" => &["onPressed"],
             _ => &[],
         };

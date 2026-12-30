@@ -525,7 +525,20 @@ test('Scroll: some that go sideways together', async () => {
   // One that comes later begins where the others are.
   box.append(all[0].cloneNode(true)), m.turn(() => add(all[2])), await frames(3), same(at(), [60, 60, 60]);
 });
-test('Scroll: keys move one that goes sideways while there is more to see, without a stop of its own', async () => {
+test('Scroll: Tab gets to one that goes sideways while there is more to see', () => {
+  const inner = '<p style="margin:0;height:9px;width:500px"></p>', box = (more, inside) => `<div class=scroll ${more}><div class=Sx style="width:100px;overflow:auto hidden">${inside}</div></div>`;
+  const [a, b, c, d] = page(`<div>${box('aria-label=Plan', inner)}${box('', `<div role=table aria-label=Prices>${inner}</div>`)}${box('role=list aria-label=Few', inner)}${box('', inner + '<button>x</button>')}</div>`)
+    .querySelectorAll('.Sx'), said = el => ['tabindex', 'role', 'aria-label'].map(name => el.getAttribute(name));
+  const look = (key, isTrusted = true) => m.stopSideways({ key, isTrusted });
+  // Other keys and those of tests change nothing. The event when the page is loaded has no key.
+  look('a'), look('Tab', false), same(said(a), [null, null, null]);
+  look(), same([a, b, c, d].map(said), [['0', 'group', 'Plan'], ['0', 'group', 'Prices'], ['0', null, null], [null, null, null]]), same(a.style.outlineOffset, '-2px');
+  // All of it can be seen, or a control in it is gone.
+  a.firstChild.style.width = '50px', d.lastChild.remove(), look('Tab'), same([said(a)[0], said(d)[0]], [null, '0']);
+  // One that the program wants stays.
+  a.tabIndex = -1, a.firstChild.style.width = '500px', look('Tab'), same(said(a)[0], '-1');
+});
+test('Scroll: keys move one that goes sideways while there is more to see, also without the focus', async () => {
   const [el] = page('<div><div class=Sx style="width:100px;overflow:auto hidden"><p style="margin:0;height:9px;width:500px"></p></div></div>').children;
   document.activeElement?.blur(), m.pressed._on = undefined, await frames(2);
   same([el.hasAttribute('tabindex'), m.scrollFor('ArrowLeft'), m.scrollFor('ArrowRight')?.[1]], [false, undefined, { left: 40 }]), same(m.scrollFor('ArrowRight')[0] === el, true);

@@ -221,6 +221,13 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
+            name: "Tab to what scrolls sideways",
+            word: "`Scroll(axis: .horizontal)`",
+            parts: &[SIDEWAYS],
+            functions: &["stopSideways"],
+            ..NO_USE
+        },
+        Use {
             name: "long lists",
             word: "`for` in a `Scroll`",
             functions: &["eachLazy"],

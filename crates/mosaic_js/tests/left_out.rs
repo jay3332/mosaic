@@ -560,6 +560,24 @@ fn what_scrolls_together_needs_no_place() {
     }
 }
 
+/// Only a page with something that goes sideways lets Tab get to it.
+#[test]
+fn a_stop_for_what_goes_sideways() {
+    for (view, needs) in [
+        (
+            "Scroll(axis: .horizontal) { Text(\"a\", width: 2000px) }",
+            true,
+        ),
+        ("Scroll(height: 9px) { Text(\"a\", height: 2000px) }", false),
+        ("Text(\"a\")", false),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Text(\"$n\", role: .button, on click => n += 1)\n {view}\n }} }}"
+        );
+        assert_eq!(has(&build(&source), "stopSideways"), needs, "{view}");
+    }
+}
+
 /// What a `Table` has only for some of its uses, by words that no minifier changes.
 #[test]
 fn a_table_has_what_it_is_used_for() {
