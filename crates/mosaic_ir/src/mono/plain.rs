@@ -19,8 +19,8 @@ pub(super) fn leave_out(program: &mut Program) {
 /// The same for the [`Program::hidden_themes`], when the program has nothing any more that it doesn't need: only parts of the library name them.
 pub(super) fn leave_out_hidden(program: &mut Program) {
     // With a theme for each size of text or for more contrast, the numbers say which one belongs to which.
-    let has_sets = |app: &App| app.size_themes > 0 || app.contrast_themes > Some(0);
-    if program.app.as_ref().is_some_and(has_sets) {
+    let has_sizes = |app: &App| app.size_themes > 0;
+    if program.app.as_ref().is_some_and(has_sizes) || program.contrast_themes().is_some() {
         return;
     }
     let named = named(program);

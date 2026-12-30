@@ -215,8 +215,7 @@ impl<'p> Gen<'p> {
                 let program = self.program;
                 let value = &program.themes[ThemeId(id)].values[*token];
                 let (_, mut usual) = self.apart(|g| g.outside(|g| g.fixed(value)));
-                let app = program.app.as_ref();
-                let more = app.and_then(|app| app.with_contrast(ThemeId(id)));
+                let more = program.with_contrast(ThemeId(id));
                 let more = more.map(|theme| &program.themes[theme].values[*token]);
                 if let Some(more) = more.filter(|more| {
                     mosaic_ir::style::Constant::new(more) != mosaic_ir::style::Constant::new(value)

@@ -116,7 +116,10 @@ export component Spot {
   Box(
     width: 100px,
     height: 100px,
-    on pointer_down(p) => is_there = p.x > 24px && p.x < 26px && p.y > 74px && p.y < 76px,
+    on pointer_down(p) {
+      let at = p.position
+      is_there = at.x > 24px && at.x < 26px && at.y > 74px && at.y < 76px
+    },
   ) {
     Text(if is_there { "there" } else { "not there" }, id: "said")
   }

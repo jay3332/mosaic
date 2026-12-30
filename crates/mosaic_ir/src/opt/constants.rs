@@ -502,22 +502,29 @@ fn has_sizes(program: &mut Program) -> bool {
     app.follows_text_size
 }
 
-/// The token `look.high_contrast`, if the program gets its themes for more contrast, and a note in the app where these begin. `sizes` says whether it has
+/// The token `look.high_contrast`, if the program gets its themes for more contrast, and a note in the program where these begin. `sizes` says whether it has
 /// themes for each size of text.
 fn contrast(program: &mut Program, sizes: bool) -> Option<TokenId> {
     let mut tokens = program.tokens.iter_enumerated();
     let (token, _) = tokens.find(|(_, token)| token.name == "look.high_contrast")?;
     let begin = program.themes.len() * if sizes { TEXT_SIZES.len() } else { 1 };
-    let app = program.app.as_mut()?;
-    if app.contrast_themes != Some(0) {
+    let is_wanted = program.usual.contrast_themes.is_some();
+    let (note, is_shown) = match &mut program.app {
+        Some(app) => (
+            &mut app.contrast_themes,
+            is_wanted || !app.windows.is_empty(),
+        ),
+        None => (&mut program.usual.contrast_themes, is_wanted),
+    };
+    if *note != Some(0) {
         return None;
     }
     // As in `has_sizes`.
-    if begin * 2 >= usize::from(u8::MAX) || app.windows.is_empty() {
-        app.contrast_themes = None;
+    if begin * 2 >= usize::from(u8::MAX) || !is_shown {
+        *note = None;
         return None;
     }
-    app.contrast_themes = Some(begin as u32);
+    *note = Some(begin as u32);
     Some(token)
 }
 

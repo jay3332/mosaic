@@ -107,8 +107,7 @@ impl Stacks {
                 .map(|(id, _)| id)
         };
         let dark = called("look.dark");
-        let more = program.app.as_ref().and_then(|app| app.contrast_themes);
-        let more = more.unwrap_or(0);
+        let more = program.contrast_themes().unwrap_or(0);
         let themes = if more > 0 {
             more
         } else {

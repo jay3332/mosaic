@@ -157,6 +157,19 @@ const checks = {
     await p.emulateMedia({ colorScheme: 'light' }), await p.waitForFunction(() => one.shadowRoot.querySelector('m-body').dataset.dark === '0');
     same(await ground(p), ['0', color]);
   },
+  /** More contrast is what the person has asked the system for, whether the page is light or dark. */
+  async contrast(open) {
+    const p = await open(review), all = new Set;
+    for (const scheme of ['light', 'dark']) {
+      await p.evaluate(scheme => { document.documentElement.style.colorScheme = scheme }, scheme);
+      await p.waitForFunction(is => one.shadowRoot.querySelector('m-body').dataset.dark === is, scheme === 'dark' ? '1' : '0');
+      for (const contrast of ['no-preference', 'more']) {
+        await p.emulateMedia({ contrast }), await p.waitForTimeout(400);
+        all.add(await p.locator('#one #star1').evaluate(el => { const s = getComputedStyle(el); return [s.color, s.backgroundColor, s.borderTopColor, s.boxShadow].join() }));
+      }
+    }
+    same(all.size, 4);
+  },
   /** A sound ends with the element that has it, and begins again only when somebody wants that. */
   async sound(open) {
     const p = await open('<books-radio id=one></books-radio>' + review.replace('id=one', 'id=two style="top: 250px"')), button = p.locator('#one :is(button, [role=button])');
@@ -177,7 +190,7 @@ const checks = {
   async layers(open) {
     for (const style of ['', hostile, '/* no doctype */']) {
       const p = await open(`<input id=before><div style="position: absolute; left: 300px; top: 100px; width: 60px; height: 20px; overflow: hidden; transform: scale(1); contain: paint" id=card><books-ask id=one></books-ask></div>
-        <books-ask id=two style="position: absolute; left: 20px; top: 300px"></books-ask><div id=place></div>`, style + ' body { height: 3000px }');
+        <books-ask id=two style="position: absolute; left: 20px; top: 300px"></books-ask><div id=place></div>`, style + ' body { display: block; height: 3000px }');
       await p.evaluate(() => {
         for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'wheel', 'keydown', 'keyup']) document.addEventListener(type, e => heard.push([type, e.target.id, e.key].join(' ')));
         document.addEventListener('keydown', e => heard.push('first ' + e.key), true);
