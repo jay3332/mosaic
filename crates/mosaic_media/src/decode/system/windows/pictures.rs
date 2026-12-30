@@ -42,9 +42,12 @@ pub(crate) fn number(facts: &Com<IAttributes>, name: &GUID) -> Option<u32> {
 pub(crate) fn pair(facts: &Com<IAttributes>, name: &GUID) -> Option<(u32, u32)> {
     let mut number = 0;
     // SAFETY: as above.
-    unsafe { ((facts.GetUINT64)(facts.this(), name, &mut number) >= 0) }
-        .then_some(((number >> 32) as u32, number as u32))
+    let result = unsafe { (facts.GetUINT64)(facts.this(), name, &mut number) };
+    (result >= 0).then_some(((number >> 32) as u32, number as u32))
 }
+
+/// How far a form of pictures is from the one that is wanted.
+pub(crate) type Wish = dyn Fn(&Com<IAttributes>) -> u32;
 
 /// How pictures lie in memory.
 #[derive(Clone, Copy)]
@@ -145,7 +148,7 @@ impl Film {
     pub(crate) fn new(
         reader: Com<IReader>,
         file: Option<File>,
-        wish: Option<&dyn Fn(&Com<IAttributes>) -> u32>,
+        wish: Option<&Wish>,
     ) -> Result<Self, HRESULT> {
         const UNKNOWN: HRESULT = -1;
         let library = Library::get().ok_or(UNKNOWN)?;

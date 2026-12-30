@@ -112,7 +112,7 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_files_write_bytes",
         "mos_file_done",
     ),
-    ("camera.news", "mos_camera_news", "mos_sight"),
+    ("camera.news", "mos_camera_news", "mos_camera_state"),
     ("camera.shoot", "mos_camera_shoot", "mos_shot"),
     ("http.exchange", "mos_http_send", "mos_http_result"),
     ("http.hear", "mos_http_hear", "mos_http_part"),

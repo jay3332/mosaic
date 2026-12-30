@@ -208,10 +208,14 @@ impl Manager {
 
 /// The size that is nearest to the one that is wanted. Each form has four numbers: what it is, a width, a height, and 0 if the camera gives it.
 fn best(forms: &[i32]) -> Option<(i32, i32)> {
-    let sizes = forms.chunks_exact(4).filter_map(|form| match *form {
-        [YUV, width, height, 0] => Some((width, height)),
-        _ => None,
-    });
+    let sizes = forms
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter_map(|form| match *form {
+            [YUV, width, height, 0] => Some((width, height)),
+            _ => None,
+        });
     sizes.min_by_key(|(width, height)| width.abs_diff(1280) + height.abs_diff(720))
 }
 
@@ -269,8 +273,10 @@ pub(super) fn watch(eye: &mut Eye, is_front: bool) -> Blind {
         } else {
             session.last.load(Ordering::Relaxed) as u8
         };
-        let see = &mut |planes: &_| eye.look(planes, quarters);
-        if !session.reader.take(true, colors, see) {
+        let has_seen = (session.reader).take(true, colors, &mut |planes| {
+            eye.look(planes, quarters);
+        });
+        if !has_seen {
             std::thread::sleep(Duration::from_millis(5));
         }
     }

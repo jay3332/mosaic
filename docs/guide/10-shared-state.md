@@ -271,6 +271,7 @@ test "what was removed comes back" {
 | `socket`, from `std.sockets` | A server that [stays connected](11-async.md#stay-connected) |
 | `player` and `sounds`, from `std.media` | [Music and short sounds](11-async.md#play-something) |
 | `microphone`, from `std.media` | [What somebody says](11-async.md#record-something) |
+| `camera`, from `std.media` | [What the camera sees](11-async.md#see-something) |
 | `location`, from `std.location` | [Where the device is](11-async.md#where-the-device-is) |
 | `haptics`, from `std.haptics` | [A tap that a finger feels](09-input.md#a-tap-that-is-felt) |
 | `speech`, from `std.speech` | [Reading a text aloud](11-async.md#read-a-text-aloud) |

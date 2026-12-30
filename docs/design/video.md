@@ -23,7 +23,7 @@ component Scan {
   Column(gap: space.md) {
     CameraView(label: "What the camera sees")
     Button("Take a photo", on click {
-      if let photo = (await camera.photo()).ok { taken(photo) }
+      if let photo = (await camera.photo()).value { taken(photo) }
     })
     if let why = camera.problem { Text(why.message) }
   }
@@ -77,13 +77,13 @@ Image(player.picture, label: "The band on the stage", aspect: 16.0 / 9.0, radius
 
 **Privacy.** No picture of a camera stands in a log or in a recorded run of a program, which has a gray one in its place. Tools that show a program to its developer show gray too. A `Snapshot` prints itself as `Snapshot(•••)`. Nothing is written to a disk.
 
-**Tests.** A camera in a test is gray, with 640 by 480 pixels. `TestCamera(fails: .refused)`, or `TestCamera(sees: asset.bytes("receipt.jpg"), sides: [.back])`. `camera.is_open` says in a test whether the light would be on.
+**Tests.** A camera in a test is gray, with 640 by 480 pixels. `TestCamera(fails: .refused)`, or `TestCamera(sees: asset.bytes("receipt.jpg"), has: [.back])`. `camera.is_open` says in a test whether the light would be on. A built program without a window, as in tests from outside, sees gray too, or with `MOSAIC_CAMERA=640x480` gray with a white bar that goes to the right.
 
 ## How a live picture gets to the screen
 
 An `image` in Mosaic is a value that views, styles and shaders have. A live one is a number that stays, and each frame replaces what stands behind the number. The program isn't evaluated for it, no component runs, and no layout is made unless the size of the video changes.
 
-**On pages** the browser has the frames, and we never touch them. An `Image` whose source is live shows the `<video>` element of the player itself, so the browser can send it to the screen without our page. An element can be in one place only. Where the picture is shown a second time, there is a `<canvas>`, painted when [`requestVideoFrameCallback`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback) says that there is a new frame. The element isn't thrown away when its view goes, because the sound may go on.
+**On pages** the browser has the frames, and we never touch them. An `Image` whose source is live shows the `<video>` element of the player itself, so the browser can send it to the screen without our page. An element can be in one place only. Where the picture is shown a second time, there is a `<canvas>`, painted when [`requestVideoFrameCallback`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback) says that there is a new frame. The element isn't thrown away when its view goes, because the sound may go on. A live picture as a CSS background shows nothing on pages.
 
 **Everywhere else:**
 
@@ -121,7 +121,8 @@ The sound of a video stays with [`mosaic_media`](../../crates/mosaic_media/READM
 - Goals, to be measured: under 3 ms for converting a frame of 1920 × 1080 on one core, and under 1 ms in the thread of the window.
 - The camera is asked for 1280 × 720 with 30 pictures a second, or what comes nearest. A photo is as large as that. The full size of a phone's sensor needs another way on each system and is a later step.
 - A video from the web is loaded as a whole before it plays in a native program, as sound is today, and at most 64 MB of it. Playing while it loads is worth a step of its own, for both.
-- A program without video and camera has nothing of this. The parts of the library are chosen by what a program calls: `picture` by `player.picture`, `camera` by `camera.follow`.
+- A program without video and camera has nothing of this. The parts of the library are chosen by what a program calls: `picture` by `player.picture`, `camera` by `camera.follow`. In a library that is installed with everything, only `mos_tape_films` names what shows pictures. A program that shows them has it in its `mos_program`, and in others the linker drops it all.
+- Photos are written by an encoder of our own with 300 lines, as JPEG with 4:2:0 and quality 92. So they are the same on every system, and no picture goes back to the system.
 
 ## Rejected
 

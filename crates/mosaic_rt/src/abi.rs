@@ -932,9 +932,9 @@ pub struct Heard {
     pub text: TextRef,
 }
 
-/// `mos_sight`
+/// `mos_camera_state`
 #[repr(C)]
-pub struct Sight {
+pub struct CameraState {
     /// A case of `Seen` of the library.
     pub what: u8,
     /// The size of what it sees.

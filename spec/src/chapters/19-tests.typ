@@ -51,6 +51,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`window`], [nothing happens. `announce` gives `true`, and `v.announced` has its texts. A window is visible and active until the test hides it, and others that are rendered don't change that. `set_full_screen` gives `true`, and the window fills the screen then. `keep_awake` waits, and holds up neither the test nor the closing of the window],
   [`sounds`, `player`], [nothing is heard. A recording takes as long as its `length`, or 1min if that is `none`, by the `clock` that the player finds],
   [`microphone`], [nothing is recorded. `record` gives silence that is as long as it was waiting, by its `clock`],
+  [`camera`], [nothing is opened. It sees gray with 640 #sym.times 480 pixels, and has both sides],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
 )
@@ -65,6 +66,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   [`TestSounds()`], [A `sounds` whose `played` lists what was played (#sec("async-sound"))],
   [`TestPlayer(fails: e, waits: d)`], [A `player` whose recordings begin after `d`, or have the problem `e` if there is one],
   [`TestMicrophone(fails: e, loudness: r)`], [A `microphone` that has the problem `e` if there is one, and otherwise the `level` `r` while it records],
+  [`TestCamera(fails: e, sees: d, has: l)`], [A `camera` that has the problem `e` if there is one, and otherwise sees the picture in the file `d`, with the sides `l`],
   [`TestHttp(status: n, headers: m)`], [An `http` together with its server, which gives its answers in parts (see below)],
   [`TestSecrets(fails: p, kept: m)`], [From `std.test`, a `secrets` of its own (#sec("async-secrets")). With a `fails`, everything fails for this reason. `fail(p)` changes that, and `values` is what is kept, at first `m`],
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],

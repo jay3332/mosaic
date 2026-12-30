@@ -70,7 +70,7 @@ export struct Snapshot {
 ///     CameraView(label: "What the camera sees", aspect: 4.0 / 3.0)
 ///     Button(
 ///       on click {
-///         if let photo = (await camera.photo()).ok { taken(photo) }
+///         if let photo = (await camera.photo()).value { taken(photo) }
 ///       },
 ///     ) { "Take a photo" }
 ///     if let why = camera.problem { Text(why.message) }

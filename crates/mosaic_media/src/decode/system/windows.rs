@@ -184,7 +184,7 @@ const SECOND: i64 = 10_000_000;
 /// The file, for the threads of Media Foundation.
 type File = Arc<Mutex<Place>>;
 
-struct Place {
+pub(crate) struct Place {
     input: Box<dyn Input>,
     at: u64,
     problem: Option<io::Error>,

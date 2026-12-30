@@ -53,6 +53,12 @@ type Tell = dyn Fn(Ticket, News) + Send + Sync;
 /// Hears that a player has a new picture for [`Deck::frame`].
 #[cfg(feature = "picture")]
 type See = dyn Fn(i32) + Send + Sync;
+/// Begins to show the pictures of a recording.
+#[cfg(feature = "picture")]
+type Begin = fn(Source, Place, Box<dyn Fn(Said) + Send>) -> Reel;
+/// The same for a player.
+#[cfg(feature = "picture")]
+type Show = dyn Fn(&Player, i32, &Source) -> Reel + Send;
 
 /// Everything of a program that sounds. Nothing is opened before something plays.
 pub struct Deck {
@@ -72,7 +78,7 @@ pub struct Deck {
 #[derive(Clone)]
 struct Watch {
     see: Arc<See>,
-    begin: fn(Source, Place, Box<dyn Fn(Said) + Send>) -> Reel,
+    begin: Begin,
 }
 
 impl fmt::Debug for Deck {
@@ -104,7 +110,7 @@ struct Line {
 struct Pictures {
     reel: Option<Reel>,
     /// Makes a reel for a recording.
-    open: Option<Box<dyn Fn(&Player, i32, &Source) -> Reel + Send>>,
+    open: Option<Box<Show>>,
     /// What comes next, and its number.
     next: Option<(i32, Source)>,
     is_seen: bool,

@@ -670,9 +670,9 @@ In this order, each after two real programs have used what comes before it.
 
 1. **Carrying, second half.** Lines in place of room where items take the type too, such as folders: the first and last quarter mean before and after, the middle the item itself. Several at once: `carry: Carry(entry, chosen: …)` and `on drop(entries: List<Entry>, before: Entry?)`, always one call; if several are carried, only a `drop` for a list is a target. It is designed together with `Chosen<K>` below. Files that go out to other programs (`out`) come last, system by system; until then, `files.save_as` and `share`.
 2. **Sound on native systems.** A new crate `mosaic_media`: a mixer and small decoders for WAV, MP3 and FLAC, and for the rest what the system has: AVFoundation, Media Foundation, `MediaPlayer`, on Linux GStreamer if it is there. Then the lock screen and media keys, which need no line in a program: they show `title`, `by`, `album` and `cover`, and call `toggle`, `next`, `previous` and `seek`. `background` of a reachable `Player` tells the bundler what to declare.
-3. **Video.** `player.picture` is an `image`, so `Image(player.picture, label: …)` shows a video with corners, motion and shaders. In the first version only `Image` moves; elsewhere it is the cover, with the warning `media.picture`. `Video(source, label:, muted: false, repeat: false)` and `Captions` with a warning for a video without them. There is no `Clip`: a silent `Video` that repeats is one. Needs `window.set_full_screen`.
+3. **Video.** Built as [video](video.md) says. The first idea was: `player.picture` is an `image`, so `Image(player.picture, label: …)` shows a video with corners, motion and shaders. In the first version only `Image` moves; elsewhere it is the cover, with the warning `media.picture`. `Video(source, label:, muted: false, repeat: false)` and `Captions` with a warning for a video without them. There is no `Clip`: a silent `Video` that repeats is one. Needs `window.set_full_screen`.
 4. **Microphone.** Designed in [23](#23-the-microphone).
-5. **Camera and calls** are packages, over an image that others paint.
+5. **The camera** is part of [video](video.md). Calls are packages, over an image that others paint.
 
 ## 17 What five translated programs asked for
 

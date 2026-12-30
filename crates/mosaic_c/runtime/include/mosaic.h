@@ -153,7 +153,7 @@ typedef struct MOS_ALIASES mos_space_drag {
   struct { mos_hit value; bool has; } over;
   mos_place began, taken, eye, way;
 } mos_space_drag;
-typedef struct MOS_ALIASES mos_seen { mos_size size; mos_place middle; double radius, height; bool in_scroll; } mos_seen;
+typedef struct MOS_ALIASES mos_camera_state { mos_size size; mos_place middle; double radius, height; bool in_scroll; } mos_camera_state;
 typedef struct MOS_ALIASES mos_wheel { mos_point delta; mos_modifiers modifiers; } mos_wheel;
 typedef struct MOS_ALIASES mos_key { uint8_t named; mos_str text; mos_modifiers modifiers; bool repeated, command; mos_str base; } mos_key;
 enum {
@@ -268,7 +268,7 @@ void mos_number_color(mos_color value); // red, green, blue and alpha from 0 to 
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
 // `data` depends on the event: mos_pointer for clicks and pointers, bool for hover, mos_drag, mos_wheel, mos_key, mos_size for
-// resize, mos_hit and mos_space_drag for clicks, pointers and drags of things in space, mos_seen for measure, double for wheel_zoom,
+// resize, mos_hit and mos_space_drag for clicks, pointers and drags of things in space, mos_camera_state for measure, double for wheel_zoom,
 // mos_scroll_position, mos_pull, mos_drop_items for drop and paste, mos_str for change, mos_text_range for selection_change, and
 // null for the rest. True means that a key was used. Typing in a field with a selection is one turn with both, `change` last.
 typedef struct mos_handler {
@@ -575,12 +575,12 @@ void mos_microphone_close(int32_t number, bool keep);
 void mos_microphone_news(mos_op *op, int32_t number); // mos_heard
 
 // The camera. The program gives a number to each time that it is open, and one is open at most.
-typedef struct MOS_ALIASES mos_sight {
+typedef struct MOS_ALIASES mos_camera_state {
   uint8_t what; // `Seen` of the library
   double width, height;
   bool is_front, has_back, has_front;
   mos_str text;
-} mos_sight;
+} mos_camera_state;
 typedef struct MOS_ALIASES mos_shot {
   mos_bytes data; // empty if there is no photo
   double width, height;
@@ -588,7 +588,7 @@ typedef struct MOS_ALIASES mos_shot {
 } mos_shot;
 void mos_camera_start(int32_t number, bool front, mos_str reason); // `reason` is empty where the system shows it
 void mos_camera_stop(int32_t number);
-void mos_camera_news(mos_op *op, int32_t number);  // mos_sight
+void mos_camera_news(mos_op *op, int32_t number);  // mos_camera_state
 mos_image mos_camera_sight(void);                  // like `mos_tape_picture`
 void mos_camera_shoot(mos_op *op, int32_t number); // mos_shot
 
