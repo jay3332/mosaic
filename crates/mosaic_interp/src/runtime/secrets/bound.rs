@@ -17,7 +17,6 @@ use mosaic_ir::{
 };
 use mosaic_scene::Str;
 
-use super::HIDDEN;
 use crate::Value;
 use crate::value::Fields;
 
@@ -150,7 +149,7 @@ fn is_password(case: u32) -> bool {
     [InputKind::Password as u32, InputKind::NewPassword as u32].contains(&case)
 }
 
-/// A value with [`HIDDEN`] at a place in it, unless nothing is there.
+/// A value that is [hidden](Value::hidden) at a place in it, unless nothing is there.
 fn without(value: &Value, path: &[u32]) -> Value {
     match (value, path) {
         (Value::None | Value::Void, _) => value.clone(),
@@ -162,7 +161,9 @@ fn without(value: &Value, path: &[u32]) -> Value {
             }
             Value::Struct(Fields::from(parts))
         }
-        _ => Value::Str(HIDDEN.into()),
+        // It is one already.
+        (Value::Enum(..), _) => value.clone(),
+        _ => Value::hidden(value),
     }
 }
 

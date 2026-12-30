@@ -3,40 +3,36 @@
 import scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
 
 export component App {
-  consume files
-  state file: (string, Bytes)? = none
-  state problem = "A file that ends in .glb"
+  state file: File? = none
 
-  async func open(chosen: File) {
-    match await files.read_bytes(chosen.path) {
-      case ok(data) => file = (chosen.name, data)
-      case error(e) => problem = e.message
-    }
-  }
-
-  if let (name, data) = file {
-    Preview(name: name, data: data, on close => file = none)
+  if let shown = file {
+    Preview(name: shown.name, path: shown.path, on close => file = none)
   } else {
     DropZone(
       title: "Drop a model here",
-      text: problem,
-      on files(items) => if let .file(chosen) = items.first { open(chosen) },
+      text: "A file that ends in .glb",
+      on files(items) => if let .file(dropped) = items.first { file = dropped },
     )
   }
 }
 
 component Preview {
   property name: string
-  property data: Bytes
+  property path: string
   event close()
   state camera = Camera(turn: 30deg)
   state clip: string? = none
-  async computed model = ModelData.read(data)
+  async computed model = read(path)
+
+  async func read(path: string) -> Result<ModelData, string> needs { files } {
+    let data = (await files.read_bytes(path)).map_error(e => e.message)?
+    return (await ModelData.read(data)).map_error(e => e.message)
+  }
 
   Column(width: .fill, height: .fill, gap: space.md) {
     match model {
       case loading => Spinner(label: "Reading $name")
-      case failed(e) => EmptyState(title: "$name can't be shown", text: e.message, icon: .file_x)
+      case failed(e) => EmptyState(title: "$name can't be shown", text: e, icon: .file_x)
       case ready(model) {
         Scene3D(name, camera: bind camera, wheel_zooms: true, fill: true) {
           Model(model, clip: clip, origin: .bottom)
@@ -53,12 +49,15 @@ component Preview {
 }
 
 test "says why a file can't be shown" {
-  let view = render Preview(name: "poem.glb", data: [1, 2, 3])
+  let view =
+    render Preview(name: "poem.glb", path: "poem.glb") with { files: TestFiles(["poem.glb": [1, 2, 3]]) }
   expect view.text.contains("poem.glb can't be shown")
 }
 
 test "shows a file and plays it" {
-  let view = render Preview(name: "chair.glb", data: asset.bytes("chair.glb")) at (600px, 600px)
+  let view = render Preview(name: "chair.glb", path: "chair.glb") with {
+    files: TestFiles(["chair.glb": asset.bytes("chair.glb")]),
+  } at (600px, 600px)
   expect view.text.contains("36 triangles, 2 materials")
   view.find(.combo_box, "Clip").click()
   view.find(.option, "Hop").click()

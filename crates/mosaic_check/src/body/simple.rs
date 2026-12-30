@@ -285,15 +285,7 @@ impl<'a> Checker<'a> {
             if !self.is_code_looked_at(place.module, name) || self.is_of_library(place.module) {
                 continue;
             }
-            let generics = self.program.structs[id].generics.clone();
-            for (i, field) in place.ast.fields.iter().enumerate() {
-                if field.default.is_some() {
-                    let ty = self.program.structs[id].fields[i].ty;
-                    let of = DefaultOf::Field(id, i as u32);
-                    let code = self.default_as_code(of, &generics, ty, field.name.span);
-                    self.program.structs[id].fields[i].default = Some(code);
-                }
-            }
+            self.defaults_of_struct(id);
         }
         for id in (0..self.enums.len()).map(|i| EnumId(i as u32)) {
             let place = self.enums[id];
@@ -304,22 +296,44 @@ impl<'a> Checker<'a> {
             if !self.is_code_looked_at(place.module, name) || self.is_of_library(place.module) {
                 continue;
             }
-            let generics = self.program.enums[id].generics.clone();
-            for (case, written) in ast.cases.iter().enumerate() {
-                if written.payload.iter().all(|part| part.default.is_none()) {
-                    continue;
-                }
-                let mut defaults = vec![None; written.payload.len()];
-                for (i, part) in written.payload.iter().enumerate() {
-                    if part.default.is_some() {
-                        let ty = self.program.enums[id].cases[case].payload[i].1;
-                        let of = DefaultOf::Part(id, case as u32, i as u32);
-                        let span = part.name.map_or(part.ty.span, |name| name.span);
-                        defaults[i] = Some(self.default_as_code(of, &generics, ty, span));
-                    }
-                }
-                self.program.enums[id].cases[case].defaults = defaults;
+            self.defaults_of_enum(id);
+        }
+    }
+
+    /// Puts the defaults of its fields into the program.
+    pub fn defaults_of_struct(&mut self, id: StructId) {
+        let ast = self.structs[id].ast;
+        let generics = self.program.structs[id].generics.clone();
+        for (i, field) in ast.fields.iter().enumerate() {
+            if field.default.is_some() {
+                let ty = self.program.structs[id].fields[i].ty;
+                let of = DefaultOf::Field(id, i as u32);
+                let code = self.default_as_code(of, &generics, ty, field.name.span);
+                self.program.structs[id].fields[i].default = Some(code);
             }
+        }
+    }
+
+    /// The same for the parts of its cases.
+    pub fn defaults_of_enum(&mut self, id: EnumId) {
+        let Some(ast) = self.enums[id].ast else {
+            return;
+        };
+        let generics = self.program.enums[id].generics.clone();
+        for (case, written) in ast.cases.iter().enumerate() {
+            if written.payload.iter().all(|part| part.default.is_none()) {
+                continue;
+            }
+            let mut defaults = vec![None; written.payload.len()];
+            for (i, part) in written.payload.iter().enumerate() {
+                if part.default.is_some() {
+                    let ty = self.program.enums[id].cases[case].payload[i].1;
+                    let of = DefaultOf::Part(id, case as u32, i as u32);
+                    let span = part.name.map_or(part.ty.span, |name| name.span);
+                    defaults[i] = Some(self.default_as_code(of, &generics, ty, span));
+                }
+            }
+            self.program.enums[id].cases[case].defaults = defaults;
         }
     }
 
