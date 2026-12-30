@@ -84,6 +84,21 @@ test('pointer events: all listening views from the inside out, and the pressed o
   same(taken(), [['b', 'down', 10], ['a', 'down', 10], 'b move', 'b up', 'a up'].flatMap(x => x === 'b move' ? ['b move'] : [x]));
   await input('move', 400, 400), await frames(), same(taken(), []);
 });
+test('hover: views that move under a mouse that stays', async () => {
+  listen();
+  let a, b, top;
+  page(`<div><div id=top style="width:100px;height:60px"></div><div id=a ${size}></div><div id=b ${size}></div></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), top = find('#top');
+    for (const n of [top, a, b]) n._hover = inside => { log.push(n.id + ' ' + inside) }, n._move = say('move');
+  });
+  const until = async words => { for (let i = 0; i < 100 && log.length < words.length; i++) await pause(20); same(taken(), words) };
+  await input('move', ...middle(a)), await frames(2), same(taken(), ['a true', 'move']);
+  // Browsers look again after a frame, and nothing says that the mouse has moved.
+  top.style.height = '10px', await until(['a false', 'b true']);
+  b.remove(), await until([]), top.style.height = '60px', await until(['a true']);
+  // What is gone hears nothing.
+  a.style.transform = 'translateX(300px)', await until(['a false']);
+});
 test('hover: each view that is entered or left', async () => {
   listen();
   let a, b;

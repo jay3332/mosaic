@@ -169,7 +169,7 @@ pub struct Layouts {
     orders: IndexVec<StructId, Vec<usize>>,
     /// The types of the fields, as they lie in the struct.
     fields: IndexVec<StructId, Vec<TyId>>,
-    /// Types that look the same as an earlier one in C, such as `Color?` and `char?`: the earlier one, and a name of their own.
+    /// Types that look the same as an earlier one in C, such as `Color?` and `char?`, or two handles: the earlier one, and a name of their own.
     twins: HashMap<TyId, (TyId, String)>,
     /// Names for the functions of refinement types, which are the same types as what they refine.
     refined: IndexVec<RefinedId, String>,
@@ -535,21 +535,26 @@ impl Maker<'_> {
             && !matches!(self.program.types.get(self.base[part]), Ty::Optional(of) if self.needs_box(part, *of))
     }
 
-    /// Optionals that share a type of the core.
+    /// Optionals and handles of libraries that share a type of the core.
     fn twins(&mut self) -> HashMap<TyId, (TyId, String)> {
-        let mut first: HashMap<String, TyId> = HashMap::default();
+        // An optional pointer is written as its type, but has functions of its own.
+        let mut first: HashMap<(String, bool), TyId> = HashMap::default();
         let mut out = HashMap::default();
         for (id, ty) in self.program.types.iter() {
-            let (Ty::Optional(of), name) = (ty, self.layout(id).name) else {
-                continue;
+            let (what, of) = match ty {
+                Ty::Optional(of) => ("Opt", *of),
+                Ty::Opaque(_) => ("Opaque", id),
+                _ => continue,
             };
-            if !name.starts_with("mos_") && !matches!(self.program.types.get(*of), Ty::Refined(_)) {
+            let name = self.layout(id).name;
+            if !name.starts_with("mos_") && !matches!(self.program.types.get(of), Ty::Refined(_)) {
                 continue;
             }
-            match first.get(&name) {
-                None => _ = first.insert(name, id),
+            let key = (name, of != id);
+            match first.get(&key) {
+                None => _ = first.insert(key, id),
                 Some(before) => {
-                    let own = self.named("Opt", &[*of]);
+                    let own = self.named(what, &[of]);
                     out.insert(id, (*before, own));
                 }
             }

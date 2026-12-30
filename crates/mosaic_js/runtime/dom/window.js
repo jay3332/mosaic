@@ -1,5 +1,6 @@
 // The window of the small DOM: `install()` gives this process everything that a program expects in a browser, and an empty page. Each call begins with a new one.
-// `document.elementFromPoint` isn't there, because the places are not exact: a click goes to the view that is meant.
+// `document.elementFromPoint` isn't there, because the places are not exact: a click goes to the view that is meant. `document.elementNearPoint` is for what is only
+// known by its place: what the mouse is on when views have moved under it.
 import { boxOf } from './boxes.js';
 import { Element, Event, Node, Target, Text, create, events, fragment, state } from './nodes.js';
 import { addSheet, forget, isShown, queryHolds, usual, valuesOf } from './styles.js';
@@ -108,6 +109,30 @@ const computed = el => {
   });
 };
 
+/** The topmost element at a point, as `elementFromPoint` finds it in a browser, as far as places are known here. */
+const hitIn = (el, x, y) => {
+  const v = valuesOf(el);
+  if (v.display === 'none' || el.inert || v['pointer-events'] === 'none' || v['content-visibility'] === 'hidden') return null;
+  const r = rectOf(el), isIn = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  // Nobody knows where in a text a part of it is.
+  if (!isIn && /^(auto|scroll|hidden|clip)$/.test(v['overflow-x']) || isIn && el.hasAttribute('data-text')) return isIn ? el : null;
+  for (const c of [...el.children].reverse()) {
+    const hit = valuesOf(c).position !== 'fixed' && hitIn(c, x, y);
+    if (hit) return hit;
+  }
+  return isIn && v.visibility !== 'hidden' ? el : null;
+};
+const elementNearPoint = (x, y) => {
+  const { body, documentElement } = state.window.document, front = [...body.querySelectorAll('*')].filter(el => valuesOf(el).position === 'fixed').reverse();
+  for (const el of front) {
+    if (!isShown(el) || el.closest('[inert]')) continue;
+    const hit = hitIn(el, x, y);
+    // Nothing behind a modal dialog can be reached.
+    if (hit || el.localName === 'dialog' && el.isOpen) return hit || el;
+  }
+  return hitIn(body, x, y) || documentElement;
+};
+
 const newDocument = () => {
   const document = new Node(9), html = create('html'), head = create('head'), body = create('body');
   html.append(head, body);
@@ -118,7 +143,7 @@ const newDocument = () => {
     title: '', createElement: create, createElementNS: (_, name) => create(name), createTextNode: text => new Text(3, String(text)),
     createComment: text => new Text(8, String(text)), createDocumentFragment: fragment,
     adoptNode: node => node, importNode: (node, deep) => node.cloneNode(deep), getAnimations: () => [], hasFocus: () => true, exitFullscreen: async () => {},
-    getElementById: id => document.querySelectorAll('[id]').find(el => el.id === id) || null,
+    elementNearPoint, getElementById: id => document.querySelectorAll('[id]').find(el => el.id === id) || null,
   };
   for (const [name, value] of Object.entries(Object.getOwnPropertyDescriptors(own))) Object.defineProperty(document, name, { ...value, configurable: true });
   Object.defineProperties(document, {

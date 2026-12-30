@@ -279,10 +279,41 @@ export const setHovered = nodes => {
   tell(nodes.filter(n => !old.includes(n)).reverse(), n => n._hover, true);
 };
 export const onPointerOver = e => {
+  noteMouse(e);
   if (press._of.get(e.pointerId)?._owner) return;               //?PRESS
   if (e.pointerType !== 'touch') setHovered(chain(e.target));
 };
 export const onPointerOut = e => { e.relatedTarget || setHovered([]) };
+
+// Browsers say what a mouse is on when it moves or something scrolls. When views move under one that stays, Chrome says nothing until it moves again. So after a
+// frame in which something may have moved, this looks, and sends the events that a browser would.
+export const mouseNow = { _on: false, _last: undefined, _el: undefined, _asked: false };
+/** For each `pointerover`. The first one of a mouse begins it. */
+export const noteMouse = e => {
+  if (e.pointerType === 'touch') return;
+  mouseNow._last = e, mouseNow._el = e.target;
+  if (mouseNow._on) return;
+  mouseNow._on = true;
+  const ask = () => {
+    if (mouseNow._last && !mouseNow._asked) mouseNow._asked = true, requestAnimationFrame(lookUnder);
+  };
+  document.addEventListener('pointermove', e => { if (mouseNow._last?.pointerId === e.pointerId) mouseNow._last = e }, true);
+  document.addEventListener('pointerout', e => { if (!e.relatedTarget && e.pointerType !== 'touch') mouseNow._last = mouseNow._el = undefined }, true);
+  new MutationObserver(ask).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  ['transitionend', 'animationend', 'load'].forEach(type => document.addEventListener(type, ask, true));
+  addEventListener('resize', ask);
+};
+export const lookUnder = () => {
+  mouseNow._asked = false;
+  const { _last: last, _el: old } = mouseNow;
+  // A claimed press keeps what is hovered.
+  if (!last || press._of.get(last.pointerId)?._owner) return;
+  const { clientX, clientY, pointerId, pointerType, isPrimary } = last, el = document.elementFromPoint(clientX, clientY);
+  if (!el || el === old) return;
+  const send = (to, type, relatedTarget) => to.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, clientX, clientY, pointerId, pointerType, isPrimary, relatedTarget }));
+  if (old.isConnected) send(old, 'pointerout', el);
+  send(el, 'pointerover', old.isConnected ? old : null);
+};
 
 /** Where the pointer is in a view, from its top start corner, as if nothing were turned or scaled. */
 export const placeOf = (e, el) => {
