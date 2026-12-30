@@ -87,7 +87,7 @@ impl Colors {
     }
 
     /// The contrast of a pair, as if a token had another color.
-    pub fn contrast(
+    pub(super) fn contrast(
         &self,
         pair: Pair,
         surface: TokenId,

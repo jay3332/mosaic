@@ -39,7 +39,7 @@ pub fn judge(pair: &Pair, count: &mut Count) -> Vec<Finding> {
     let mut project = Project::new();
     let package = project.add_package("app", "app/");
     let source = source(pair);
-    let text = with_imports(&project, &source);
+    let text = with_imports(&source);
     project.add_file(package, "main.mos", text);
     let checked = check(&project);
     if let Some(wrong) = checked.diagnostics.iter().find(|found| found.is_error()) {
