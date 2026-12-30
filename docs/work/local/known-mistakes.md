@@ -1,7 +1,7 @@
 # Mistakes that were known and could be repeated
 
 Status: ready
-Updated: 2026-12-30 03:37 UTC
+Updated: 2026-12-30 03:42 UTC
 Paths: `crates/mosaic_c/src/types/layout.rs`, `crates/mosaic_c/tests/blocks.rs`, `crates/mosaic_js/runtime/{src,dom,tests}`, `crates/mosaic_js/src/explain.rs`, `crates/mosaic_js/tests/views.rs`, `crates/mosaic_interp/tests/library`, `crates/mosaic_scene/src/tests/torture`, `crates/mosaic_fuzz/corpus`
 
 Four items. Two were mistakes of what is built (1 and 4), one was a mistake of a test (3), and one was already repaired in the branch that this began with (2).
