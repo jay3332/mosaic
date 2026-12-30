@@ -16,16 +16,9 @@ Paths: crates/mosaic_solver, crates/mosaic_package, crates/mosaic_fuzz, crates/m
 
 The method of `to_f64` agreed with the exact division of Python for 120,018 fractions, written again there.
 
-## Open: when a context changes
+## When a context changes
 
-By chapters 8 and 14, a context has what its `provide` gives *now*, so its watches start in the same round as those of the provider. Native programs do that. The interpreter, pages, `docs/design/runtime.md` and the machine of `mosaic_fuzz` set it when the views of the provider are updated, like a property, so its watches start one round later. That shows only if a watch of something else prints or changes something in the same turn, or if a handler reads the context after it has changed what is provided.
-
-One side has to give way, and somebody has to decide which:
-
-- **Like a property.** The two chapters and native programs change. A handler then sees one value of a context for all of its turn.
-- **Now.** The interpreter, pages, the machine of `mosaic_fuzz` and the model in `order.page.js` change.
-
-I would take the first. Nothing was changed for it here.
+By chapters 8 and 14 and in native programs, a context had what its `provide` gives *now*. Everywhere else it was set when the views of the provider are updated, like a property. Decided: like a property, everywhere. That is on `local/context-turn`.
 
 ## Not confirmed
 
