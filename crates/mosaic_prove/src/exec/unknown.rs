@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use mosaic_ir::{Dim, Enum, IntTy, Ty, TyId};
+use mosaic_ir::{Dim, Enum, Func, IntTy, Ty, TyId};
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::expr::whole;
