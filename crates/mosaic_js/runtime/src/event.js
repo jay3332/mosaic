@@ -303,7 +303,12 @@ export const noteMouse = e => {
   const ask = () => {
     if (mouseNow._last && !mouseNow._asked) mouseNow._asked = true, requestAnimationFrame(lookUnder);
   };
-  document.addEventListener('pointermove', e => { if (e.isTrusted && mouseNow._last?.pointerId === e.pointerId) mouseNow._last = e, mouseNow._looks = 0, mouseNow._left = undefined }, true);
+  document.addEventListener('pointermove', e => {
+    if (!e.isTrusted || mouseNow._last?.pointerId !== e.pointerId) return;
+    mouseNow._last = e, mouseNow._looks = 0, mouseNow._left = undefined;
+    // The browser doesn't know what it was told here, so it is silent about a mouse that comes back to where the browser saw it last.
+    changeTo(e.target);
+  }, true);
   document.addEventListener('pointerout', e => { if (e.isTrusted && !e.relatedTarget && e.pointerType !== 'touch') mouseNow._last = mouseNow._el = undefined }, true);
   new MutationObserver(ask).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   ['transitionend', 'animationend', 'load'].forEach(type => document.addEventListener(type, ask, true));
@@ -314,8 +319,13 @@ export const lookUnder = () => {
   const { _last: last, _el: old } = mouseNow;
   // A claimed press keeps what is hovered.
   if (!last || press._of.get(last.pointerId)?._owner) return;
-  const { clientX, clientY, pointerId, pointerType, isPrimary } = last, el = document.elementFromPoint(clientX, clientY);
-  if (!el || !isNews(mouseNow, el, old)) return;
+  const el = document.elementFromPoint(last.clientX, last.clientY);
+  if (el && isNews(mouseNow, el, old)) changeTo(el);
+};
+/** Says that the mouse is on something else now, if it is. */
+export const changeTo = el => {
+  const { _last: { clientX, clientY, pointerId, pointerType, isPrimary }, _el: old } = mouseNow;
+  if (el === old || press._of.get(pointerId)?._owner) return;
   mouseNow._el = el;
   const send = (to, type, relatedTarget) => to.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, clientX, clientY, pointerId, pointerType, isPrimary, relatedTarget }));
   if (old.isConnected) send(old, 'pointerout', el);

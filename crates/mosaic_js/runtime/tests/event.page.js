@@ -99,6 +99,21 @@ test('hover: views that move under a mouse that stays', async () => {
   // What is gone hears nothing.
   a.style.transform = 'translateX(300px)', await until(['a false']);
 });
+test('hover: a view that moves away from the mouse comes to rest', async () => {
+  listen();
+  let top, next;
+  await input('move', 700, 500);
+  page(`<div><div id=top style="width:100px;height:32px"></div><div id=next ${size}></div></div>`, (o, find) => {
+    top = find('#top'), next = find('#next');
+    top._hover = inside => { log.push('top ' + inside), top.style.height = inside ? '10px' : '32px' };
+  });
+  await input('move', 20, 24), await pause(400);
+  const { length } = taken();
+  same(length > 1 && length < 8, true), await pause(300), same(taken(), []);
+  // As soon as the mouse moves, it is looked for again.
+  await input('move', 20, 4), await pause(300), same([top.style.height, taken().at(-1)], ['10px', 'top true']);
+  await input('move', 700, 500), await pause(100), taken();
+});
 test('hover: each view that is entered or left', async () => {
   listen();
   let a, b;

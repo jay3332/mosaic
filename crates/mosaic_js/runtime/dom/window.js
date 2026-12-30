@@ -87,13 +87,13 @@ class DOMMatrix {
 }
 /** Tells about sizes and changes only when a test asks for them itself. */
 class Observer { observe() {} unobserve() {} disconnect() {} takeRecords() { return [] } }
-/** Tells nobody by itself, but whether something has changed since the last question. */
+/** Tells nobody by itself. Whoever watches all of the page, with its attributes, can ask whether something has changed since the last question. */
 class Changes extends Observer {
-  seen = state.version;
-  observe() { this.seen = state.version }
+  seen = undefined;
+  observe(_, { subtree, attributes }) { if (subtree && attributes) this.seen = state.version }
   takeRecords() {
-    const { version } = state, isNew = this.seen !== version;
-    this.seen = version;
+    const { version } = state, isNew = this.seen !== undefined && this.seen !== version;
+    if (isNew) this.seen = version;
     return isNew ? [{}] : [];
   }
 }
