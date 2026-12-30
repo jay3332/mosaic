@@ -1,7 +1,7 @@
 # Room for large text in piano_roll, fluid and the previews, links far from the start of a text, and two things with one name in the docs
 
 Status: working
-Updated: 2026-12-30 14:11 UTC
+Updated: 2026-12-30 14:17 UTC
 Paths: crates/mosaic_scene/src/scene.rs, crates/mosaic_scene/src/input/hit.rs, crates/mosaic_tools/src/docs, crates/mosaic_check/src/project.rs, crates/mosaic_lsp/src/completion, crates/mosaic_cli/src/complete.rs, examples/ports/piano_roll, examples/ports/fluid, site/previews, site/pages/reference.md
 
 ## Done
@@ -15,6 +15,7 @@ Paths: crates/mosaic_scene/src/scene.rs, crates/mosaic_scene/src/input/hit.rs, c
    - `mosaic audit` said for such links that nothing can be seen of them while they have the focus (2.4.11), which wasn't true.
    - Tab scrolled further than needed to show such a link, or to its start if the box was wider than what can be seen.
    - `click` in tests and in `mosaic try` looked for the link at the wrong place first.
+   - Pages with elements never had this: the browser says where a link is, scrolls to it, and `click` in tests looks at each of its lines. Only pages that paint themselves use the same scene, and are repaired with it.
    - A link on two lines was looked for in the box around both, which can have nothing of it where the 25 points are. Now they are looked for in each line.
 3. **`mosaic docs` tells two things with one name apart.** `File` is a type of `files` and one of `markdown`.
    - `mosaic docs File` shows both and says how to ask for one: `mosaic docs files.File` and `mosaic docs markdown.File`. That works for everything that a module or a package has, such as `time.Date`, also with `std.` in front.
