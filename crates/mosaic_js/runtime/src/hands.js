@@ -308,9 +308,14 @@ export const bringUp = view => {
   hints._left = view._focus;
   view._focus?.focus();
 };
+/** Everything that the program has done until now, also with the frames after it. Something else than the window that is used can have changed it, such as a service. */
+const catchUp = () => {
+  untilIdle();
+  if (!now._busy && hands._view && hasChanged()) rest();
+};
 /** Before something is done with a window. */
 export const using = view => {
-  untilIdle();
+  catchUp();
   bringUp(view);
   return view._el;
 };
@@ -322,7 +327,7 @@ export const windowOf = el => {
 /** Before something is asked about a view, or done with it: brings up its window. */
 export const viewOf = el => {
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
-  untilIdle();
+  catchUp();
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
   const view = windowOf(el)?._shows;
   view && bringUp(view);
