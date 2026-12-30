@@ -65,7 +65,7 @@ export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.ta
 export const giveFocus = el => {
   const list = focusables([el])
     .filter(n => layerOf(n) === layerOf(el))                                                                        //?LAYER
-    .filter(n => !n._stop)                                                                                          //?SIDEWAYS
+    .filter(n => !n._goesSideways && (n.tabIndex >= 0 || !n.matches('.Sx')))                                        //?SIDEWAYS
   ;
   const group = list[0] && groupOf(list[0]);                                                                        //?GROUP
   if (group && el.contains(group)) list.unshift(...stopOf(group));                                                  //?GROUP

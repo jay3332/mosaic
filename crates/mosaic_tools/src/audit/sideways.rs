@@ -27,6 +27,7 @@ fn without_name(scene: &Scene) -> Vec<NodeId> {
     let is_sideways = |node: NodeId| {
         scene.kind(node) == Some(NodeKind::Scroll)
             && scene.prop(node, PropId::Axis) == Value::Enum(Axis::Horizontal as u8)
+            && scene.prop(node, PropId::Focusable) != Value::Bool(false)
             && (scene.scroll_state(node))
                 .is_some_and(|(_, seen, all)| all.width > seen.width + EDGE)
     };
@@ -50,17 +51,22 @@ fn is_hidden(scene: &Scene, node: NodeId) -> bool {
     around(scene, node).any(|node| scene.prop(node, PropId::Hidden) == Value::Bool(true))
 }
 
-/// Whether it has a name of its own, or that of the only thing in it, such as a table. What stands between a table or a list and its entries is a part of
-/// that.
+/// Whether it has a name of its own, that of the only thing in it, such as a table, or that of the table whose rows are in it. Between a list and its
+/// entries there is no place for one.
 fn is_named(scene: &Scene, node: NodeId) -> bool {
-    let mut roles = around(scene, node).skip(1).map(|outer| role(scene, outer));
-    let nearest = roles.find(|role| *role != Role::None);
-    if nearest.is_some_and(has_entries) {
+    let has_label = |node| !words(scene, node, PropId::Label).is_empty();
+    let mut outer = around(scene, node).skip(1);
+    let nearest = outer.find(|outer| role(scene, *outer) != Role::None);
+    let is_a_part = |outer: NodeId| match role(scene, outer) {
+        Role::Table => has_label(outer),
+        role => has_entries(role),
+    };
+    if nearest.is_some_and(is_a_part) {
         return true;
     }
     let mut at = node;
     loop {
-        if !words(scene, at, PropId::Label).is_empty() {
+        if has_label(at) {
             return true;
         }
         let mut children = scene.children(at);
@@ -74,8 +80,7 @@ fn is_named(scene: &Scene, node: NodeId) -> bool {
 const fn has_entries(role: Role) -> bool {
     matches!(
         role,
-        Role::Table
-            | Role::TableRow
+        Role::TableRow
             | Role::List
             | Role::ListBox
             | Role::Tree

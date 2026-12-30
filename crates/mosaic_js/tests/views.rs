@@ -170,6 +170,7 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/own_parts.mos",
     "crates/mosaic_interp/tests/library/scroll_places.mos",
     "crates/mosaic_interp/tests/library/pressed_at.mos",
+    "crates/mosaic_interp/tests/library/control_taps.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
     "crates/mosaic_interp/tests/library/carrying.mos",
     "crates/mosaic_interp/tests/library/waits_for_views.mos",

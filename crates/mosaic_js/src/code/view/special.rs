@@ -49,6 +49,12 @@ pub(crate) const INPUT_KINDS: [(&str, &str); 24] = [
 /// An owner, and the bits that say that the theme is another one there.
 pub(super) type Around = (Var, u32);
 
+/// Whether a `Scroll` may only go sideways.
+pub(super) fn can_be_sideways(style: &Style) -> bool {
+    let axis = constant(style, PropId::Axis).and_then(case);
+    has(style, PropId::Axis) && axis.is_none_or(|axis| axis == Axis::Horizontal as u32)
+}
+
 impl<'p> Gen<'p> {
     pub(super) fn node_var(&mut self, node: &NodeRef) -> js::Expr {
         node.var(&mut self.script.vars).into()
@@ -84,12 +90,7 @@ impl<'p> Gen<'p> {
             }
             NodeKind::Scroll => {
                 self.hears(Listener::Scrolls);
-                let axis = constant(style, PropId::Axis).and_then(case);
-                let can_be_sideways = axis.is_none_or(|axis| axis == Axis::Horizontal as u32);
-                if has(style, PropId::Axis)
-                    && can_be_sideways
-                    && self.options.entry != crate::Entry::Tests
-                {
+                if can_be_sideways(style) && self.options.entry != crate::Entry::Tests {
                     self.uses(Of::SIDEWAYS);
                     self.hears(Listener::Sideways);
                 }

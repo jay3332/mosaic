@@ -1,0 +1,75 @@
+// Taps that controls give to a finger by themselves: `control_taps` in `std.ui`. How far a row has to be pushed is in `components/looks.rs`, because here a finger only
+// goes up and down.
+
+import std.test.{TestHaptics}
+import std.ui.{PullToRefresh, Slider, Switch}
+
+service Phone for system {
+  property name: string = "ios"
+  func platform() -> string = name
+  func language() -> string = "en-US"
+}
+
+component Controls {
+  state wifi = false
+  state volume = 10
+  state loads = 0
+  Column(width: 400px) {
+    Switch("Wi-Fi", value: bind wifi)
+    // Its middle is nearer to its start than to 20, so a press there brings it to its start.
+    Slider(label: "Volume", value: bind volume, low: 0, high: 16, step: 20)
+    PullToRefresh(id: "list", height: 200px, on refresh => loads += 1) {
+      Box(height: 100px) { Text("$loads loads") }
+    }
+  }
+}
+
+test "a finger feels that a switch turns" {
+  let haptics = TestHaptics()
+  let view = render Controls() with { haptics, system: Phone() }
+  view.find(.switch).click()
+  view.find(.switch).focus()
+  view.press(.space)
+  expect haptics.taps.is_empty && !view.find(.switch).checked
+  // A finger that doesn't move.
+  view.find(.switch).pull(0px)
+  expect view.find(.switch).checked && haptics.taps == [.selection]
+}
+
+test "a finger feels the end of a slider once" {
+  let haptics = TestHaptics()
+  let view = render Controls() with { haptics, system: Phone() }
+  view.find(.slider).click()
+  expect view.find(.slider).value == "0" && haptics.taps.is_empty
+  view.find(.slider).focus()
+  view.press(.end)
+  view.press(.home)
+  view.press(.end)
+  expect view.find(.slider).value == "16" && haptics.taps.is_empty
+  view.find(.slider).pull(3px)
+  expect view.find(.slider).value == "0" && haptics.taps == [.impact]
+  view.find(.slider).pull(3px)
+  expect haptics.taps.count == 1
+}
+
+test "a finger feels when it has pulled far enough" {
+  let haptics = TestHaptics()
+  let view = render Controls() with { haptics, system: Phone() }
+  view.by_id("list").pull(60px)
+  expect haptics.taps.is_empty && view.text.contains("0 loads")
+  view.by_id("list").pull(300px)
+  expect haptics.taps == [.impact] && view.text.contains("1 loads")
+}
+
+test "nothing taps on a page, or when the program says so" {
+  let haptics = TestHaptics()
+  let page = render Controls() with { haptics, system: Phone("web") }
+  let quiet = render Controls() with { haptics, system: Phone(), control_taps: false }
+  for view in [page, quiet] {
+    view.find(.switch).pull(0px)
+    view.find(.slider).pull(3px)
+    view.by_id("list").pull(300px)
+    expect view.find(.switch).checked && view.find(.slider).value == "0" && view.text.contains("1 loads")
+  }
+  expect haptics.taps.is_empty
+}

@@ -458,12 +458,13 @@ const ELSEWHERE: [(&str, &str, &str); 46] = [
 const RENAMED: [(&str, &str, &str); 1] = [("markdown", "File", "Document")];
 
 /// What only the library itself needs, although its file exports it.
-const INSIDE: [&str; 5] = [
+const INSIDE: [&str; 6] = [
     "RegexPlace",
     "RegexPlain",
     "RegexPlan",
     "RegexScan",
     "RegexStep",
+    "tap_for",
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.

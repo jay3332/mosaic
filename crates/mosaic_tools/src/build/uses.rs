@@ -6,7 +6,9 @@ use mosaic_check::Checked;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Const, Expr, ExprKind, FuncBody, FuncId, Optimize, PageFact, Program, TyId};
+use mosaic_ir::{
+    Const, Expr, ExprKind, FuncBody, FuncId, Optimize, PageFact, Program, ServiceId, TyId,
+};
 
 /// What a program has to say because something in it that isn't left out uses it.
 #[derive(Clone, Default)]
@@ -54,6 +56,13 @@ impl Uses {
         }
         uses.asks.sort_by_key(|ask| ask.service);
         uses.asks.dedup();
+        if !uses.asks.is_empty() {
+            let called = services_called(program.clone());
+            uses.asks.retain(|ask| {
+                let service = program.library_service(ask.service);
+                service.is_none_or(|(id, _)| called.contains(&id))
+            });
+        }
         // Only Android wants to know that.
         uses.network = uses.network
             || target == "android"
@@ -61,6 +70,26 @@ impl Uses {
                     || has_addresses && loads_pictures(program));
         uses
     }
+}
+
+/// The services that code uses. A component that consumes one has all of its functions in the program, also if it only calls them elsewhere.
+fn services_called(mut program: Program) -> Vec<ServiceId> {
+    struct Called(Vec<ServiceId>);
+    impl Visitor for Called {
+        fn service_id(&mut self, id: &ServiceId) {
+            self.0.push(*id);
+        }
+    }
+    for comp in &mut program.comps.raw {
+        comp.consumes.clear();
+        comp.implements = None;
+    }
+    for func in &mut program.funcs.raw {
+        func.needs.clear();
+    }
+    let mut called = Called(Vec::new());
+    read::walk_program(&mut called, &program);
+    called.0
 }
 
 /// The function that makes a picture of an address. No view loads anything else by itself.
