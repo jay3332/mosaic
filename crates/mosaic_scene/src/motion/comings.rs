@@ -607,7 +607,11 @@ pub(crate) fn layer_stays_open(scene: &mut Scene, ix: u32, wanted: bool) -> bool
         }
         (true, true, None) => true,
         (false, false, _) => false,
-        (false, true, Some(until)) if until > now && scene.anchor_is_shown(ix) => true,
+        (false, true, Some(until))
+            if until > now && !scene.motion.still && scene.anchor_is_shown(ix) =>
+        {
+            true
+        }
         (false, true, None)
             if !scene.nodes[ix].has(Flags::FRESH)
                 && scene.anchor_is_shown(ix)

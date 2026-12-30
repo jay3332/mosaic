@@ -167,6 +167,27 @@ fn what_goes_is_gone_at_rest() {
     }
 }
 
+/// A hint that is on its way out when motion no longer takes time is gone at once.
+#[test]
+fn one_that_goes_when_motion_stops() {
+    let mut world = World::new(300.0, 200.0);
+    let hint = layer(Anchor::Below)
+        .p(PropId::HoverOnly, Value::Bool(true))
+        .exit(fade(1e9))
+        .with([block(60.0, 20.0, GREEN)]);
+    world.add(block(50.0, 20.0, RED).with([hint]));
+    world.check();
+    world.point_at(10.0, 10.0);
+    world.rest();
+    world.point_at(290.0, 190.0);
+    world.check();
+    assert_eq!(world.scene.open_layers().count(), 1);
+    world.scene.set_still(true);
+    world.check();
+    assert_eq!(world.scene.open_layers().count(), 0);
+    assert_eq!(world.check().next, None);
+}
+
 /// A layer stays with what it is attached to while that moves.
 #[test]
 fn attached_to_something_that_moves() {
