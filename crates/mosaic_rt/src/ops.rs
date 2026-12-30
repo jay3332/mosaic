@@ -137,6 +137,9 @@ pub(crate) enum Arrival {
     Called(Ticket, crate::foreign::Block),
     /// A picture was decoded, or can't be.
     Picture(u32, crate::images::Made),
+    /// A player or the camera has a new picture.
+    #[cfg(any(feature = "picture", feature = "camera"))]
+    Frame(i32, &'static crate::images::Film),
     /// Values can't be stored any more, or can be again.
     StorageProblem,
     /// Files, or a text, that were dropped here.
@@ -195,6 +198,17 @@ pub(crate) fn arrive(arrival: Arrival) {
 /// Whether something has arrived.
 pub(crate) fn has_arrivals() -> bool {
     !inbox().arrivals.is_empty()
+}
+
+/// Whether something else than the next picture of a video has arrived, for whoever waits until nothing happens any more.
+#[cfg(feature = "headless")]
+pub(crate) fn has_answers() -> bool {
+    let is_other = |arrival: &Arrival| match arrival {
+        #[cfg(any(feature = "picture", feature = "camera"))]
+        Arrival::Frame(..) => false,
+        _ => true,
+    };
+    inbox().arrivals.iter().any(is_other)
 }
 
 /// Takes what has arrived.

@@ -16,12 +16,12 @@ const takeRecording = address => {
 export const tapes = new Map;
 /** Whether a program can change how loud it is. On iPhone and iPad only the person can, and asking the element gives a wrong answer there. */
 export const hasVolume = () => !(/iP/.test(navigator.platform) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const tapeOf = id => {
+export const tapeOf = id => {
   let tape = tapes.get(id);
   if (tape) return tape;
   hushAtStop(hushTapes);
   const e = document.createElement('video');
-  tape = { _e: e, _number: 0, _runs: false, _news: [], _told: undefined, _data: '' };
+  tape = { _e: e, _number: 0, _runs: false, _news: [], _told: undefined, _data: '', _picture: undefined, _end: undefined };
   tapes.set(id, tape);
   // Otherwise an iPhone shows it over the whole screen.
   e.playsInline = true;
@@ -96,6 +96,7 @@ export const closeTape = id => {
   URL.revokeObjectURL(tape._data);
   e.oncanplay = e.onplaying = e.onwaiting = e.onended = e.onerror = e.onpause = e.onplay = null;
   e.pause();
+  tape._end?.();
   e.removeAttribute('src');
   e.load();
 };

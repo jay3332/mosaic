@@ -263,6 +263,8 @@ pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
         pastes: Vec::new(),
         appearance: Appearance::default(),
     };
+    #[cfg(any(feature = "picture", feature = "camera"))]
+    crate::images::IS_SLOW.store(true, std::sync::atomic::Ordering::Relaxed);
     let result = mosaic_tui::run(options, &mut program);
     if program.is_open {
         // Only the first picture was written, because there is no terminal.

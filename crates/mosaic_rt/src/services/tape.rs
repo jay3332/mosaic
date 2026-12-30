@@ -119,21 +119,27 @@ impl Silence {
         if let Some(ticket) = self.waiting.remove(&line)
             && let Some(number) = said.pop_front()
         {
-            answer(ticket, self.what, number, 0.0, String::new());
+            answer(ticket, self.what, number, 0.0, (0, 0), String::new());
         }
     }
 }
 
 /// On any thread.
-fn answer(ticket: Ticket, what: u8, number: i32, place: f64, text: String) {
+fn answer(
+    ticket: Ticket,
+    what: u8,
+    number: i32,
+    place: f64,
+    (width, height): (u32, u32),
+    text: String,
+) {
     let give = move |op| {
         let news = TapeNews {
             what,
             number,
             place,
-            // Pictures of videos aren't shown yet.
-            width: 0.0,
-            height: 0.0,
+            width: width.into(),
+            height: height.into(),
             text: give_new(&text),
         };
         done(op, news);
@@ -150,7 +156,7 @@ mod heard {
     use std::cell::RefCell;
 
     use mosaic_media::{
-        Controls, Deck, How, Input, News, Output, Problem, Program, Shown, Source, Told, Wish,
+        Controls, Deck, How, News, Output, Problem, Program, Shown, Source, Told, Wish,
     };
 
     use super::{answer, what};
@@ -189,12 +195,54 @@ mod heard {
         let app = with(|rt| rt.app);
         // SAFETY: the program has it as long as it runs.
         let name = unsafe { c_text(app.title) };
+        let deck = Deck::new(name, output, source, Arc::new(tell));
+        #[cfg(feature = "picture")]
+        let deck = match with(|rt| rt.app.films) {
+            Some(films) => {
+                // SAFETY: it is the function below.
+                unsafe { films() };
+                match WITH_FILMS.get() {
+                    Some(more) => more(deck),
+                    None => deck,
+                }
+            }
+            None => deck,
+        };
         Some(Heard {
-            deck: Deck::new(name, output, source, Arc::new(tell)),
+            deck,
             #[cfg(feature = "headless")]
             kept,
         })
     }
+
+    /// Set by `mos_tape_films`. Nothing else may name what shows pictures, so that a program that is only heard doesn't contain it.
+    #[cfg(feature = "picture")]
+    pub static WITH_FILMS: std::sync::OnceLock<fn(Deck) -> Deck> = std::sync::OnceLock::new();
+
+    /// The pictures of players.
+    #[cfg(feature = "picture")]
+    pub static FILM: crate::images::Film = crate::images::Film {
+        see: |line, is_seen| {
+            super::deck(|deck| {
+                if let super::Deck::Heard(heard) = deck {
+                    heard.deck.show(line, is_seen);
+                }
+            });
+        },
+        next: |line, spare| {
+            super::deck(|deck| match deck {
+                super::Deck::Heard(heard) => heard.deck.frame(line, spare),
+                super::Deck::Silent(_) => None,
+            })
+        },
+        #[cfg(feature = "headless")]
+        is_late: |line, _| {
+            let deck = super::DECK
+                .lock()
+                .unwrap_or_else(super::PoisonError::into_inner);
+            matches!(&*deck, Some(super::Deck::Heard(heard)) if heard.deck.is_late(line))
+        },
+    };
 
     /// What is at an address. Nothing is read yet.
     fn source(address: &str) -> Source {
@@ -202,27 +250,30 @@ mod heard {
             return Source::file(place);
         }
         let url = address.to_owned();
-        Source::new(address, move || load(&url))
+        Source::whole(address, move || load(&url))
     }
 
     /// It runs on a thread that may wait.
-    fn load(address: &str) -> io::Result<Box<dyn Input>> {
+    fn load(address: &str) -> io::Result<Arc<[u8]>> {
         if !address.contains("://") {
             // It is in the package of an app for Android, or it isn't there.
             return match crate::services::files::read_asset(address) {
-                Ok(bytes) => Ok(Box::new(Arc::<[u8]>::from(bytes))),
+                Ok(bytes) => Ok(bytes.into()),
                 Err(_) => Err(io::ErrorKind::NotFound.into()),
             };
         }
-        let bytes = crate::services::http::load(address)?;
-        Ok(Box::new(Arc::<[u8]>::from(bytes)))
+        Ok(crate::services::http::load(address)?.into())
     }
 
     /// On any thread.
     fn tell(ticket: Ticket, News { number, what: told }: News) {
         let ms = |length: Duration| length.as_secs_f64() * 1000.0;
+        let size = match told {
+            Told::Ready(_, size) => size.unwrap_or_default(),
+            _ => (0, 0),
+        };
         let (what, place, text) = match told {
-            Told::Ready(length) => (what::READY, length.map_or(0.0, ms), String::new()),
+            Told::Ready(length, _) => (what::READY, length.map_or(0.0, ms), String::new()),
             Told::Waits => (what::WAITS, 0.0, String::new()),
             Told::Ended => (what::ENDED, 0.0, String::new()),
             Told::Followed => (what::FOLLOWED, 0.0, String::new()),
@@ -244,7 +295,7 @@ mod heard {
                 (what, place, String::new())
             }
         };
-        answer(ticket, what, number, place, text);
+        answer(ticket, what, number, place, size, text);
     }
 
     thread_local! {
@@ -639,4 +690,27 @@ pub extern "C" fn mos_tape_show_nothing(line: i32) {
     heard::hide(Some(line));
     #[cfg(not(feature = "sound"))]
     let _ = line;
+}
+
+/// Players show pictures from now on. A program that has some calls this before the first player begins.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_tape_films() {
+    #[cfg(feature = "picture")]
+    heard::WITH_FILMS.get_or_init(|| {
+        |deck| deck.with_pictures(|line| crate::images::frame_is_there(line, &heard::FILM))
+    });
+}
+
+/// `tape.picture`: what a player shows now, and whatever it shows later.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_tape_picture(line: i32) -> *mut Image {
+    #[cfg(feature = "picture")]
+    {
+        crate::images::live(line, &heard::FILM)
+    }
+    #[cfg(not(feature = "picture"))]
+    {
+        let _ = line;
+        crate::images::mos_image_still(0.0, 0.0)
+    }
 }

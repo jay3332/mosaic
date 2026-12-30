@@ -280,6 +280,8 @@ pub(in crate::code) struct Element {
     pub can_be_empty: bool,
     /// Keys pick up something here: 1, or 2 if it only has the focus for that.
     pub picks: u8,
+    /// It is an `Image` whose picture can move.
+    pub is_live: bool,
     is_pressed: bool,
 }
 
@@ -494,6 +496,9 @@ impl Element {
                 _ => {}
             }
         }
+        if self.is_live && names == ["img"] {
+            names[0] = "canvas";
+        }
         if !self.tag.is_empty() {
             names[0] = self.tag;
         }
@@ -510,6 +515,7 @@ impl Element {
             } else {
                 "input"
             }),
+            NodeKind::Image if self.is_live => names.extend(["img", "canvas"]),
             NodeKind::Image => names.push("img"),
             NodeKind::Icon => names.push("svg"),
             NodeKind::Canvas => names.push("canvas"),
@@ -528,6 +534,7 @@ impl Element {
             is_pressed: self.is_pressed && self.tag != "button",
             has_theme: has_theme(node),
             has_leaving: self.has_leaving,
+            is_live: self.is_live,
             checked: if is_button {
                 "[aria-pressed=true]"
             } else {

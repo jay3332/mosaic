@@ -152,6 +152,13 @@ pub enum Image {
     Values(i32, List),
     /// `asset`: a file of the program.
     Asset(Str),
+    /// What a player with this number shows, or the camera for [`Image::CAMERA`]. It is the same picture while it moves.
+    Live(i32),
+}
+
+impl Image {
+    /// What the camera sees. Players begin with 1.
+    pub const CAMERA: i32 = 0;
 }
 
 /// What is shared, for changing it. The same as [`Rc::make_mut`], but nothing here has weak references, and copying is out of the way.
@@ -539,6 +546,8 @@ impl fmt::Debug for Value {
                     write!(f, "image.values({} numbers, width: {width})", values.len())
                 }
                 Image::Asset(path) => write!(f, "asset({path:?})"),
+                &Image::Live(Image::CAMERA) => write!(f, "camera.picture"),
+                Image::Live(line) => write!(f, "the picture of player {line}"),
             },
             Self::Theme(theme) => theme.fmt(f),
             Self::Handle(handle) => handle.fmt(f),

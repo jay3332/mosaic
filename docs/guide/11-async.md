@@ -367,6 +367,39 @@ test "the second song begins after the first" {
 - Not everybody hears it. Show the text of what is said, and say with words or an icon what a sound says: `mosaic audit` asks you about both.
 - [`examples/memos.mos`](../../examples/memos.mos) is a small program with recordings of its own.
 
+## Show a video
+
+`Video` has everything that people need: the picture, the bar, captions, and a button that fills the screen. Give it a `label` for those who can't see it, and `captions` for those who can't hear it:
+
+```mosaic
+import std.media.{Media, Video, player}
+
+const said = """
+WEBVTT
+
+00:01.000 --> 00:03.500
+Fold the paper in half.
+"""
+
+component Lesson {
+  Video(Media.url("https://example.org/crane.mp4"), label: "Folding a paper crane", captions: said)
+}
+
+component Stage {
+  consume player
+  Column(gap: space.sm) {
+    Image(player.picture, label: "The band on the stage", aspect: 16.0 / 9.0, radius: radius.lg)
+    Button("Play", on click => player.play(Media.url("https://example.org/band.mp4")))
+  }
+}
+```
+
+- In a program of your own, the video is `asset("crane.mp4")` and its captions are `asset.text("crane.vtt")`. A video that comes with the program knows its size, so nothing jumps when it is there.
+- If nobody speaks in it, write `captions: none`. Without either, `mosaic check` reminds you.
+- `autoplay: true` begins without sound, and not for people who want less motion. For a short silent one that goes round: `Video(clip, label: "…", muted: true, repeat: true, autoplay: true)`.
+- With a player of your own, `player.picture` is an image like any other: with corners, a shadow, or in a `Canvas`. `player.prepare(media)` shows the first picture and waits.
+- `.mp4` with H.264 plays everywhere. On Linux it needs GStreamer, which most desktops have.
+
 ## Record something
 
 `microphone.record` asks for the permission, listens until `microphone.stop()`, and gives a `Media`, which `player` can play:
@@ -421,6 +454,49 @@ test "somebody doesn't want to be recorded" {
 - A recording is a WAV file with 48 kB for each second. `memo.data` has it, for `files.save_as("memo.wav", data)` or to send it to a server.
 - Pages can record only with HTTPS, or on your own computer.
 - For phones and the Mac, your `app` says why it records, as `microphone_reason = "To record what you say in a note."`. The person reads that when they are asked.
+
+## See something
+
+`CameraView` shows what the camera sees, and `camera.photo()` takes a photo of it:
+
+```mosaic
+import std.media.{CameraView, Snapshot, camera}
+import std.test.{TestCamera}
+
+component Receipt {
+  consume camera
+  state photo: Snapshot? = none
+  Column(gap: space.md) {
+    if let taken = photo {
+      Image(taken.picture, label: "Your receipt", width: 300px)
+      Button("Again", on click => photo = none)
+    } else {
+      CameraView(label: "What the camera sees")
+      Button("Take a photo", disabled: !camera.is_open, on click { photo = (await camera.photo()).value })
+      if let why = camera.problem { Text(why.message) }
+    }
+  }
+}
+
+test "a photo is shown" {
+  let view = render Receipt()
+  view.find(.button, "Take a photo").click()
+  expect view.has(.image, "Your receipt")
+}
+
+test "somebody doesn't want to be seen" {
+  let view = render Receipt() with { camera: TestCamera(fails: .refused) }
+  expect view.text.contains("The camera isn't allowed")
+}
+```
+
+- The camera is open as long as the `CameraView` is shown, and not a moment longer. Nothing has to be closed. When somebody goes to another program, its light goes out too.
+- Show it after a press, and not at the start: then people know why they are asked.
+- `side: .front` is the camera that looks at the person. That picture is mirrored, as people know it, but a photo isn't.
+- [`examples/receipts.mos`](../../examples/receipts.mos) is a small program that keeps photos.
+- `photo.data` is a JPEG file, for `files.save_as("receipt.jpg", photo.data)` or to send it to a server.
+- Pages can see only with HTTPS, or on your own computer.
+- For phones and the Mac, your `app` says why, as `camera_reason = "To photograph your receipts."`.
 
 ## Read a text aloud
 

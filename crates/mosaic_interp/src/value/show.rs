@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{Program, Ty, TyId, const_intrinsics};
+use mosaic_ir::{Program, Struct, Ty, TyId, const_intrinsics};
 
 use super::Value;
 use crate::runtime::HIDDEN;
@@ -36,6 +36,12 @@ fn all<T>(
         part(out, value);
     }
     out.push_str(close);
+}
+
+/// Whether this is the `Snapshot` of std/core/camera.mos. There can be people in it, and what is shown here ends in logs.
+fn is_photo(decl: &Struct) -> bool {
+    let fields = decl.fields.iter().map(|field| field.name.as_str());
+    decl.name.as_str() == "Snapshot" && fields.eq(["data", "size"])
 }
 
 fn write(program: &Program, ty: TyId, value: &Value, out: &mut String) {
@@ -84,6 +90,9 @@ fn write(program: &Program, ty: TyId, value: &Value, out: &mut String) {
         (Ty::Struct(id, _), Value::Struct(values)) => {
             let decl = &program.structs[*id];
             out.push_str(decl.name.as_str());
+            if is_photo(decl) {
+                return out.extend(["(", HIDDEN, ")"]);
+            }
             let fields = decl.fields.iter().zip(values.as_slice());
             // What only a module knows may be a secret. One sign stands for all of it.
             let shown = fields.filter(|(field, _)| !field.is_private).map(Some);

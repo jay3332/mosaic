@@ -130,7 +130,7 @@ pub fn build(
         let step = progress::begin(What::Packing);
         step.now(if is_android { ".aar" } else { ".xcframework" });
         let packed = if is_android {
-            let uses = Uses::of(checked, target, true);
+            let uses = Uses::of(checked, target, Some(&exports.comps));
             for_android(name, made, taken.all, uses, folder.path())
         } else {
             take_along(&taken.all, &mut folder)?;
@@ -139,7 +139,7 @@ pub fn build(
                     "The app needs the files in `assets` too: add it to the project as a folder.";
                 content.notes.push(note.to_owned());
             }
-            for ask in Uses::of(checked, target, true).asks {
+            for ask in Uses::of(checked, target, Some(&exports.comps)).asks {
                 content.notes.push(format!(
                     "The `Info.plist` of the app has to say in `{}` why it wants the {}.",
                     ask.plist[0], ask.service

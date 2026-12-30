@@ -724,6 +724,7 @@ A `Media` is a recording: `address: string`, `title`, `by` and `album` with the 
   [`problem`], [`none`, or a `PlayError`: `.offline`, `.not_found`, `.unsupported` or `.failed(message)`. `playing` is `false` then],
   [`position`, `length`, `progress`], [Where it is, how long it is or `none`, and how much of it was heard, 0% without a length],
   [`size`], [The size of the picture of a video, or `none`],
+  [`picture`], [What a video shows. See #sec("async-video")],
   [`volume`, `muted`, `speed`, `repeat`], [What `set_volume`, `set_muted`, `set_speed` (from 0.25 to 4) and `set_repeat` (`.off`, `.all`, `.one`) have set. The pitch stays the same at every speed],
   [`has_next`], [Whether `next` leads to something],
   [`has_volume`], [`false` where a program can't change how loud it is: in browsers on iPhone and iPad],
@@ -734,6 +735,7 @@ A `Media` is a recording: `address: string`, `title`, `by` and `album` with the 
 - `next()` begins the next item, or with `repeat == .all` after the last one the first, or does nothing. `previous()` begins the one before if `position` is under 3s and there is one. Otherwise it goes to 0s.
 - At the end of an item, `.one` begins it again. Otherwise the next one begins, as with `next()`. If there is none, `playing` is `false`, `ended` is `true`, and `position` is the length.
 - `pause()` and `resume()` set `playing`, and `toggle()` does the one that changes it. After a `problem`, `resume()` tries again, and after the end it begins the last item again. With an empty queue it does nothing.
+- `prepare(m)` is `play(m)` that stays at 0s with `playing == false`, and other players go on. `resume()` begins it.
 - `seek(to)` sets `position` at once, to at least 0s and at most the length.
 - `stop()` pauses, and empties the queue.
 - `finished()` goes on at once if `playing` is `false`. Otherwise it goes on when `ended` is `true`, when there is a `problem`, or when another item begins.
@@ -759,6 +761,45 @@ component Deck {
     Button(on click => player.play_all(songs)) { "Play" }
     if let song = player.media { Text(song.title) }
   }
+}
+```]
+
+== Video <async-video>
+
+A video is a recording that has a picture, too. `player.picture` is an `image` that is the same value for as long as the video is loaded, while what it shows changes. This is a _live picture_. A component that shows it isn't evaluated for a new picture, and nothing is arranged again.
+
+- It shows the picture for what is heard at this moment. If one comes too late for that, it is left out. A video without sound goes by the clock of the device.
+- While a video pauses, it shows the picture at `position`. After `prepare` that is the first one.
+- It is `clear` until something is loaded. For a recording without a picture it is the `cover`, if there is one.
+- While no view shows it, no picture is made, and the sound goes on.
+- Videos with more than 4096 #sym.times 2304 pixels, and those that the platform can't play, are the problem `.unsupported`.
+
+`Video(source, label: l, captions: c, muted: m, repeat: r, autoplay: a)` is a component that shows a recording with a `PlayerBar`, in a `player` of its own.
+
+- `c` is `none` or the text of a WebVTT file. The captions for `position` are shown in the picture, if they are on. A button turns them on and off. At first they are on if the video begins without sound.
+- With `a`, it plays from the beginning, without sound, unless `reduced_motion` is `true`. Otherwise it is prepared.
+- Another button lets it fill the window, and the screen where `window.set_full_screen` can do that.
+
+`cues(of: s)` reads the text of a WebVTT file as a `List<Cue>` in the order of `from`. A `Cue` has `from`, `to` and `text`. Names of speakers, colors, places and notes are left out, and so are parts that can't be read.
+
+#error-rule("access.captions", severity: "warning")[A `Video` has no `captions`, not even `none`, and isn't `muted: true`.]
+
+#example[
+```mosaic
+import std.media.{Cue, Media, Video, cues}
+
+const said = "WEBVTT\n\n00:01.000 --> 00:03.500\nFold it in half.\n"
+
+component Lesson {
+  Video(
+    Media.url("https://example.org/crane.mp4"),
+    label: "Folding a paper crane",
+    captions: said,
+  )
+}
+
+test "captions have times" {
+  expect cues(of: said) == [Cue(from: 1s, to: 3500ms, text: "Fold it in half.")]
 }
 ```]
 
@@ -871,6 +912,31 @@ The service `microphone` of `std.media` is used without being provided. `microph
 - The device is open only while `waiting` or `recording`, and it is closed when the program ends or stops.
 - The person is asked by the first `record`, and never at the start of the program. On Android, where the system shows no reason itself, the program shows the `microphone_reason` of its `app` (#sec("apps-declaration")) if the person has said no before.
 - `MicrophoneError` is `.refused` if the person or the system says no, `.unsupported` where nothing can record, `.not_found` without a microphone, `.cancelled`, or `.failed(message)`. Each has a `message` for people.
+
+== The camera <async-camera>
+
+The service `camera` of `std.media` is used without being provided. The device is open exactly while a call of `camera.follow` waits, a window is visible and there is no `problem`.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Member][What it does],
+  [`follow(side: s)`], [Waits as long as the camera sees something, and gives a `CameraError` when that is over. It begins with `problem == none`, so it tries again after a problem. If several calls wait, `s` of the last one counts],
+  [`picture`], [A live picture (#sec("async-video")) of what it sees, `clear` while it is off. If it looks at the person, the picture is mirrored],
+  [`photo()`], [A `Result<Snapshot, CameraError>` with the next picture. It is `.error(.closed)` if the camera is off],
+  [`waiting`, `is_open`], [Whether the person is asked or the device begins, and whether it sees something],
+  [`side`, `sides`], [Where it looks, `.back` or `.front`, and what there is to choose from, which is known once it was open],
+  [`size`, `problem`], [The size of its picture, and why there is none, or `none`],
+)
+
+- `s` is a wish: a device that has only one camera gives that. Cameras of computers are `.front`, unless their name says otherwise.
+- The picture has 1280 #sym.times 720 pixels, or what the device has that is nearest to that. It stands upright, however the device is held.
+- A `Snapshot` has `data`, which is a JPEG file, `size` and `picture`. It is never mirrored.
+- The person is asked by the first `follow`, and never at the start of the program. On Android, where the system shows no reason itself, the program shows the `camera_reason` of its `app` (#sec("apps-declaration")) if the person has said no before.
+- `CameraError` is `.refused` if the person or the system says no, `.unsupported` where nothing can see, `.not_found` without a camera, `.busy` if another program has it, `.closed`, or `.failed(message)`. Each has a `message` for people.
+
+`CameraView(label: l, side: s)` is a component that shows `camera.picture` and calls `follow(side: s)` as long as it is there, and again when a window gets visible.
+
+A tool that shows or records what a program does has gray in place of what a camera sees, and `Snapshot(•••)` in place of a photo.
 
 
 == Addresses <async-addresses>

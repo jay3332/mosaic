@@ -8,6 +8,7 @@
 
 mod blocks;
 mod bodies;
+mod films;
 #[path = "../../../mosaic_interp/tests/library/sockets/joined.rs"]
 mod joined;
 #[path = "../../../../ci/left_out.rs"]

@@ -62,6 +62,11 @@ pub enum TapeCall {
     Record(i32, f64),
     /// Ends a recording. What there is becomes a file, or is thrown away.
     EndRecording(i32, bool),
+    /// Opens the camera, the one that looks at the person or the other one. What becomes of it is asked for with
+    /// [`Request::NewsOfCamera`](super::Request::NewsOfCamera).
+    Watch(i32, bool),
+    /// Closes the camera that was opened with this number.
+    EndWatching(i32),
     /// Ends all of it, because the program has stopped.
     EndAll,
 }
@@ -156,6 +161,78 @@ impl Heard {
     }
 }
 
+/// What has happened to the camera: the cases of the library's `Seen`, in their order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(missing_docs)]
+pub enum Seen {
+    Opened,
+    Refused,
+    Unsupported,
+    NotFound,
+    Busy,
+    Closed,
+    Failed,
+    Silent,
+}
+
+impl Seen {
+    /// All of them, by their numbers.
+    pub const ALL: [Self; 8] = [
+        Self::Opened,
+        Self::Refused,
+        Self::Unsupported,
+        Self::NotFound,
+        Self::Busy,
+        Self::Closed,
+        Self::Failed,
+        Self::Silent,
+    ];
+}
+
+/// The library's `Sight`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Sight {
+    /// What.
+    pub what: Seen,
+    /// Of its picture, in pixels.
+    pub width: f64,
+    /// Of its picture, in pixels.
+    pub height: f64,
+    /// Whether it looks at the person.
+    pub is_front: bool,
+    /// Whether there is one that looks away from the person, and one that looks at them.
+    pub has: [bool; 2],
+    /// In words of the system.
+    pub text: String,
+}
+
+impl Sight {
+    /// Nothing more than what has happened.
+    pub fn new(what: Seen) -> Self {
+        Self {
+            what,
+            width: 0.0,
+            height: 0.0,
+            is_front: false,
+            has: [false; 2],
+            text: String::new(),
+        }
+    }
+}
+
+/// The library's `Shot`: a photo, or why there is none.
+#[derive(Clone, PartialEq, Default, Debug)]
+pub struct Shot {
+    /// A JPEG file, or nothing.
+    pub data: Vec<u8>,
+    /// In pixels.
+    pub width: f64,
+    /// In pixels.
+    pub height: f64,
+    /// In words of the system.
+    pub text: String,
+}
+
 /// What has happened to a recording: the cases of the library's `What`, in their order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[allow(missing_docs)]
@@ -211,6 +288,8 @@ pub struct TapeNews {
     pub number: i32,
     /// A length or a place, in milliseconds.
     pub place: f64,
+    /// Of its picture, in pixels, or nothing.
+    pub size: (f64, f64),
     /// In words of the system.
     pub text: String,
 }
@@ -222,6 +301,7 @@ impl TapeNews {
             what,
             number,
             place: 0.0,
+            size: (0.0, 0.0),
             text: String::new(),
         }
     }

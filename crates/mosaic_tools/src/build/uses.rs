@@ -7,7 +7,7 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Const, Expr, ExprKind, FuncBody, FuncId, Optimize, PageFact, Program, ServiceId, TyId,
+    CompId, Const, Expr, ExprKind, FuncBody, FuncId, Optimize, PageFact, Program, ServiceId, TyId,
 };
 
 /// What a program has to say because something in it that isn't left out uses it.
@@ -26,11 +26,14 @@ pub struct Uses {
 }
 
 impl Uses {
-    /// Looks at the whole program, as it is on the target.
-    pub fn of(checked: &Checked, target: &str, is_library: bool) -> Self {
+    /// Looks at the whole program, as it is on the target. Of a library for other programs only these components are there, and not what our
+    /// library exports to it.
+    pub fn of(checked: &Checked, target: &str, exported: Option<&[CompId]>) -> Self {
+        let is_library = exported.is_some();
+        let roots = exported.unwrap_or_default().iter();
         let only = MonoOptions {
             target: Some(Symbol::new(target)),
-            exported: is_library,
+            roots: roots.map(|id| checked.program.comps[*id].path).collect(),
             ..MonoOptions::app()
         };
         let mut uses = Self::default();
@@ -139,7 +142,7 @@ impl Visitor for Addresses<'_> {
 
 #[cfg(test)]
 mod tests {
-    use mosaic_check::{Project, check, reasons};
+    use mosaic_check::{Project, check, exports, reasons};
 
     use super::*;
     use crate::testing::TestFolder;
@@ -151,7 +154,7 @@ mod tests {
         let workspace = Workspace::open(folder.path()).expect("a package");
         let checked = super::super::checked(&workspace);
         let checked = checked.unwrap_or_else(|wrong| panic!("{wrong:?}"));
-        Uses::of(&checked, "android", false).network
+        Uses::of(&checked, "android", None).network
     }
 
     #[test]
@@ -195,17 +198,19 @@ mod tests {
         assert!(!asks(PAGE));
     }
 
+    /// What a program doesn't say.
+    fn unsaid(text: &str, target: &str) -> Vec<String> {
+        let project = Project::single("main.mos", text);
+        let checked = check(&project);
+        let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+        let asks = Uses::of(&checked, target, None).asks;
+        let found = reasons(&project, &checked.program, target, &asks);
+        found.into_iter().map(|d| d.message).collect()
+    }
+
     #[test]
     fn only_who_asks_needs_a_reason() {
-        let unsaid = |text: &str, target| {
-            let project = Project::single("main.mos", text);
-            let checked = check(&project);
-            let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
-            assert!(wrong.is_empty(), "{wrong:?}");
-            let asks = Uses::of(&checked, target, false).asks;
-            let found = reasons(&project, &checked.program, target, &asks);
-            found.into_iter().map(|d| d.message).collect::<Vec<_>>()
-        };
         let message = ["`Around` uses `location`, and doesn't say why"];
         assert_eq!(unsaid(WHERE, "ios"), message);
         assert_eq!(unsaid(WHERE, "macos"), message);
@@ -219,9 +224,42 @@ mod tests {
     }
 
     #[test]
+    fn who_sees_needs_a_reason() {
+        for target in ["ios", "macos", "android"] {
+            let message = ["`Around` uses `camera`, and doesn't say why"];
+            assert_eq!(unsaid(SEES, target), message, "{target}");
+        }
+        let said = SEES.replace(
+            "app Around {",
+            "app Around {\n  camera_reason = \"To read the code on a ticket.\"",
+        );
+        assert!(unsaid(&said, "ios").is_empty());
+        // A video is no camera.
+        let video = SEES.replace(
+            "CameraView(",
+            "Video(Media.url(\"https://example.com/a.mp4\"), captions: none, ",
+        );
+        let video = video.replace("CameraView", "Media, Video");
+        assert!(unsaid(&video, "ios").is_empty());
+    }
+
+    #[test]
     fn a_library_finds_no_place() {
-        let checked = check(&Project::single("main.mos", WHERE));
-        assert!(Uses::of(&checked, "ios", true).asks.is_empty());
+        let services = |text: &str| -> Vec<_> {
+            let project = Project::single("main.mos", text);
+            let checked = check(&project);
+            let found = exports(&project, &checked).components;
+            assert_eq!(found.len(), 1);
+            let asks = Uses::of(&checked, "ios", Some(&found)).asks;
+            asks.into_iter().map(|ask| ask.service).collect()
+        };
+        assert!(services(WHERE).is_empty());
+        let sees = SEES.replace("app Around {", "export component Eye {");
+        let sees = sees.replace(
+            "window Main { CameraView(label: \"What the camera sees\") }",
+            "CameraView(label: \"\")",
+        );
+        assert_eq!(services(&sees), ["camera"]);
     }
 
     const WHERE: &str = r#"import std.location.{location}
@@ -239,6 +277,13 @@ export component Here {
 
 app Around {
   window Main { Here() }
+}
+"#;
+
+    const SEES: &str = r#"import std.media.{CameraView}
+
+app Around {
+  window Main { CameraView(label: "What the camera sees") }
 }
 "#;
 

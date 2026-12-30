@@ -402,6 +402,8 @@ fn give_answer() -> bool {
             }
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
             Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
+            #[cfg(any(feature = "picture", feature = "camera"))]
+            Some(Arrival::Frame(..)) => {}
             Some(Arrival::StorageProblem) => turns::storage_problem(),
             #[cfg(feature = "desktop")]
             Some(Arrival::Drop(..) | Arrival::Paste(..)) => {}

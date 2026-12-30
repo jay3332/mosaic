@@ -183,6 +183,10 @@ export function* testNews(id) {
   }));
 }
 export function* testTapePlace() { return 0 }
+/** A gray picture of a size, or one clear pixel. */
+export const grayPicture = (width, height) => `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${width || 1}' height='${height || 1}'%3E${width && height ? "%3Crect width='100%25' height='100%25' fill='%23808080'/%3E" : ''}%3C/svg%3E`;
+/** No camera is opened, and `camera` is told so, with the case `silent` of `Seen`. */
+export function* testCamera() { return yield later({ $what: 7, $width: 0, $height: 0, $is_front: false, $has_back: false, $has_front: false, $text: '' }) }
 /** Nothing is recorded, and `microphone` is told so, with the case `silent` of `Sense`. Then it goes by the clock. */
 export function* testMicrophone() { return yield later({ $what: 8, $level: 0, $place: 0, $data: new Uint8Array, $text: '' }) }
 export const testPlace = () => stop('test.outside', "nobody knows where a test is. Give `location` a service that says it, for example with `with { location: TestLocation() }`");

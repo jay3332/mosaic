@@ -915,6 +915,7 @@ static mos_image new_image(int32_t width, const void *data, uint32_t count) {
 mos_image mos_image_url(mos_str address) { return new_image(-1, address->text, address->bytes); }
 mos_image mos_image_bytes(mos_bytes data) { return new_image(-2, data->at, data->head.count); }
 mos_image mos_image_pixels(mos_bytes data, int32_t width) { return new_image(width, data->at, data->head.count); }
+mos_image mos_image_still(double width, double height) { return new_image(-1, "still", (uint32_t)(width * height > 0 ? 5 : 0)); }
 mos_image mos_image_values(const mos_list *data, int32_t width) {
   mos_image image = new_image(width, (const char *)data + sizeof *data, data->count * (uint32_t)sizeof(float));
   ((fake_image *)image)->is_values = true;
@@ -978,6 +979,13 @@ void mos_tape_show(int32_t line, mos_str title, mos_str by, mos_str album, mos_i
   MOS_UNUSED(line), MOS_UNUSED(title), MOS_UNUSED(by), MOS_UNUSED(album), MOS_UNUSED(cover), MOS_UNUSED(length), MOS_UNUSED(place), MOS_UNUSED(speed), MOS_UNUSED(runs), MOS_UNUSED(has_next);
 }
 void mos_tape_show_nothing(int32_t line) { MOS_UNUSED(line); }
+void mos_tape_films(void) {}
+mos_image mos_tape_picture(int32_t line) { return MOS_UNUSED(line), mos_image_still(0, 0); }
+void mos_camera_start(int32_t number, bool front, mos_str reason) { MOS_UNUSED(reason), printf("  camera %d: %s\n", (int)number, front ? "front" : "back"); }
+void mos_camera_stop(int32_t number) { MOS_UNUSED(number); }
+void mos_camera_news(mos_op *op, int32_t number) { MOS_UNUSED(op), MOS_UNUSED(number); }
+mos_image mos_camera_sight(void) { return mos_image_still(0, 0); }
+void mos_camera_shoot(mos_op *op, int32_t number) { MOS_UNUSED(op), MOS_UNUSED(number); }
 void mos_microphone_open(int32_t number, double at_most, mos_str reason) { MOS_UNUSED(reason), printf("  microphone %d: %g ms\n", (int)number, at_most); }
 void mos_microphone_close(int32_t number, bool keep) { MOS_UNUSED(number), MOS_UNUSED(keep); }
 void mos_microphone_news(mos_op *op, int32_t number) { MOS_UNUSED(op), MOS_UNUSED(number); }

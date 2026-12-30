@@ -285,6 +285,16 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         return ask(android.Manifest.permission.RECORD_AUDIO, reason);
     }
 
+    static boolean askToSee(String reason) throws InterruptedException {
+        return ask(android.Manifest.permission.CAMERA, reason);
+    }
+
+    /** By how many quarters the screen is turned. */
+    static int turned() {
+        Activity current = activity;
+        return current == null ? 0 : current.getWindowManager().getDefaultDisplay().getRotation();
+    }
+
     /** Somebody who has said no once reads the reason first, if there is one. */
     private static boolean ask(String permission, String reason) throws InterruptedException {
         Activity current = activity;

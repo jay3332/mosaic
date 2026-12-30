@@ -56,7 +56,7 @@ pub(super) struct Has<'a> {
     pub kernels: bool,
     /// Scenes in space.
     pub space: bool,
-    /// What sounds, and the decoders for its files.
+    /// What sounds, the decoders for its files, videos and the camera.
     pub sound: &'a [&'static str],
 }
 
@@ -128,8 +128,10 @@ fn features(
 
 /// All that a program can have of sound.
 #[cfg(test)]
-const EVERY_SOUND: [&str; 7] = [
+const EVERY_SOUND: [&str; 9] = [
+    "camera",
     "microphone",
+    "picture",
     "sound",
     "flac",
     "mp3",
@@ -241,11 +243,21 @@ pub(super) fn needs(system: System, has: Has<'_>) -> impl Iterator<Item = &'stat
         ],
         _ => &[],
     };
-    // On a Mac, only this has the question whether a program may record.
-    let asks = (system == System::MacOs && has.sound.contains(&"microphone"))
+    let is_seen = is_apple
+        && ["picture", "camera"]
+            .iter()
+            .any(|part| has.sound.contains(part));
+    let pictures: &[&str] = if is_seen {
+        &["-Wl,-framework,CoreMedia", "-Wl,-framework,CoreVideo"]
+    } else {
+        &[]
+    };
+    // On a Mac, only this has the question whether a program may record, and what reads videos.
+    let asks = (system == System::MacOs && (is_seen || has.sound.contains(&"microphone")))
         .then_some("-Wl,-framework,AVFoundation");
     (of_all(system).iter())
         .chain(sound)
+        .chain(pictures)
         .copied()
         .chain(asks)
         .chain(metal)

@@ -8,6 +8,11 @@ use std::time::Duration;
 
 use crate::control::Wish;
 use crate::output::Output;
+#[cfg(feature = "picture")]
+use crate::picture::{
+    Picture,
+    reel::{Place, Reel, Said},
+};
 use crate::play::{How, Player, Playing, Problem, Sound, State, Track};
 use crate::source::Source;
 
@@ -23,8 +28,8 @@ pub struct News {
 /// What can happen.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Told {
-    /// It can be heard, and is this long.
-    Ready(Option<Duration>),
+    /// It can be heard, and is this long. A video has a size, in pixels.
+    Ready(Option<Duration>, Option<(u32, u32)>),
     /// There is no data at the moment.
     Waits,
     /// It is over.
@@ -45,6 +50,15 @@ const MOST_SOUNDS: usize = 256;
 
 type Open = dyn Fn(&str) -> Source + Send;
 type Tell = dyn Fn(Ticket, News) + Send + Sync;
+/// Hears that a player has a new picture for [`Deck::frame`].
+#[cfg(feature = "picture")]
+type See = dyn Fn(i32) + Send + Sync;
+/// Begins to show the pictures of a recording.
+#[cfg(feature = "picture")]
+type Begin = fn(Source, Place, Box<dyn Fn(Said) + Send>) -> Reel;
+/// The same for a player.
+#[cfg(feature = "picture")]
+type Show = dyn Fn(&Player, i32, &Source) -> Reel + Send;
 
 /// Everything of a program that sounds. Nothing is opened before something plays.
 pub struct Deck {
@@ -55,6 +69,16 @@ pub struct Deck {
     sounds: VecDeque<(i32, Playing)>,
     /// Data that the next call with its address means.
     held: Option<(String, Arc<[u8]>)>,
+    #[cfg(feature = "picture")]
+    see: Option<Watch>,
+}
+
+/// Who sees the pictures, and what makes them. Nothing else may name that, so that a program that is only heard doesn't contain it.
+#[cfg(feature = "picture")]
+#[derive(Clone)]
+struct Watch {
+    see: Arc<See>,
+    begin: Begin,
 }
 
 impl fmt::Debug for Deck {
@@ -76,6 +100,39 @@ struct Line {
     told: Option<Told>,
     news: VecDeque<News>,
     waits: Option<Ticket>,
+    #[cfg(feature = "picture")]
+    pictures: Pictures,
+}
+
+/// What a player shows.
+#[cfg(feature = "picture")]
+#[derive(Default)]
+struct Pictures {
+    reel: Option<Reel>,
+    /// Makes a reel for a recording.
+    open: Option<Box<Show>>,
+    /// What comes next, and its number.
+    next: Option<(i32, Source)>,
+    is_seen: bool,
+    runs: bool,
+}
+
+#[cfg(feature = "picture")]
+impl Pictures {
+    fn begin(&mut self, player: &Player, number: i32, source: &Source) {
+        // The endings of what is only heard. Nothing has to be opened for them.
+        let ending = source.name().rsplit('.').next().unwrap_or_default();
+        let is_sound = ["mp3", "wav", "flac", "ogg", "opus", "m4a"]
+            .iter()
+            .any(|known| ending.eq_ignore_ascii_case(known));
+        self.reel = None;
+        if let Some(open) = self.open.as_ref().filter(|_| !is_sound) {
+            let reel = open(player, number, source);
+            reel.run(self.runs);
+            reel.set_seen(self.is_seen);
+            self.reel = Some(reel);
+        }
+    }
 }
 
 fn lock(line: &Mutex<Line>) -> MutexGuard<'_, Line> {
@@ -102,6 +159,10 @@ impl Line {
                 return;
             }
             self.number = self.next.take();
+            #[cfg(feature = "picture")]
+            if let Some((_, source)) = self.pictures.next.take_if(|(own, _)| *own == number) {
+                self.pictures.begin(&self.player, number, &source);
+            }
             self.told = None;
             self.news.push_back(News {
                 number,
@@ -112,12 +173,22 @@ impl Line {
             Some(problem) => Told::Failed(problem),
             None if is_ended => Told::Ended,
             None if is_waiting => Told::Waits,
-            None => Told::Ready(length),
+            None => Told::Ready(length, self.size()),
         };
         if self.told.as_ref() != Some(&what) {
             self.told = Some(what.clone());
             self.news.push_back(News { number, what });
         }
+    }
+
+    #[cfg(feature = "picture")]
+    fn size(&self) -> Option<(u32, u32)> {
+        self.pictures.reel.as_ref().and_then(Reel::size)
+    }
+
+    #[cfg(not(feature = "picture"))]
+    fn size(&self) -> Option<(u32, u32)> {
+        None
     }
 
     /// Gives the next news to whoever waits for them.
@@ -144,7 +215,55 @@ impl Deck {
             lines: HashMap::new(),
             sounds: VecDeque::new(),
             held: None,
+            #[cfg(feature = "picture")]
+            see: None,
         }
+    }
+
+    /// Shows the pictures of videos too. `see` hears that a player has a new one, on any thread, and not again before [`Self::frame`] has taken it.
+    #[cfg(feature = "picture")]
+    #[must_use]
+    pub fn with_pictures(mut self, see: impl Fn(i32) + Send + Sync + 'static) -> Self {
+        self.see = Some(Watch {
+            see: Arc::new(see),
+            begin: Reel::new,
+        });
+        self
+    }
+
+    /// Whether somebody sees the pictures of a player. While nobody does, none are made.
+    #[cfg(feature = "picture")]
+    pub fn show(&mut self, line: i32, is_seen: bool) {
+        if !self.lines.contains_key(&line) {
+            self.lines.insert(line, self.new_line(line));
+        }
+        if let Some(mut line) = self.line(line) {
+            line.pictures.is_seen = is_seen;
+            if let Some(reel) = &line.pictures.reel {
+                reel.set_seen(is_seen);
+            }
+        }
+    }
+
+    /// The newest picture of a player, if there is one since the last call. `spare` is the memory of one that nobody needs any more, or nothing.
+    #[cfg(feature = "picture")]
+    pub fn frame(&self, line: i32, spare: Option<Vec<u32>>) -> Option<Picture> {
+        let line = self.line(line)?;
+        let reel = line.pictures.reel.as_ref()?;
+        if let Some(spare) = spare {
+            reel.give_back(spare);
+        }
+        reel.take()
+    }
+
+    /// Whether a player is about to show another picture for the place where it is. A test waits for that.
+    #[cfg(feature = "picture")]
+    pub fn is_late(&self, line: i32) -> bool {
+        let place = self.place(line);
+        let Some(line) = self.line(line) else {
+            return false;
+        };
+        (line.pictures.reel.as_ref()).is_some_and(|reel| reel.is_late(place))
     }
 
     /// The next call that names this address means this data.
@@ -165,7 +284,7 @@ impl Deck {
     /// Gives what somebody wants from outside the window to a player, among its news: for [`Controls`](crate::Controls).
     pub fn asked(&mut self, line: i32) -> impl Fn(Wish) + Send + Sync + 'static {
         if !self.lines.contains_key(&line) {
-            self.lines.insert(line, self.new_line());
+            self.lines.insert(line, self.new_line(line));
         }
         let (line, tell) = (Arc::downgrade(&self.lines[&line]), Arc::clone(&self.tell));
         move |wish| {
@@ -193,10 +312,14 @@ impl Deck {
         }
     }
 
-    fn new_line(&self) -> Arc<Mutex<Line>> {
+    fn new_line(&self, own: i32) -> Arc<Mutex<Line>> {
+        #[cfg(not(feature = "picture"))]
+        let _ = own;
         let tell = Arc::clone(&self.tell);
         Arc::new_cyclic(|line: &Weak<Mutex<Line>>| {
             let line = line.clone();
+            #[cfg(feature = "picture")]
+            let theirs = line.clone();
             // Threads of the player call this, and never while they are asked for something.
             let player = self.sound.player(move || {
                 let Some(line) = line.upgrade() else { return };
@@ -216,8 +339,41 @@ impl Deck {
                 told: None,
                 news: VecDeque::new(),
                 waits: None,
+                #[cfg(feature = "picture")]
+                pictures: self.pictures(own, &theirs),
             })
         })
+    }
+
+    #[cfg(feature = "picture")]
+    fn pictures(&self, own: i32, line: &Weak<Mutex<Line>>) -> Pictures {
+        let Some(Watch { see, begin }) = self.see.clone() else {
+            return Pictures::default();
+        };
+        let (line, tell) = (line.clone(), Arc::clone(&self.tell));
+        let open = move |player: &Player, number: i32, source: &Source| {
+            let (line, tell, see) = (line.clone(), Arc::clone(&tell), Arc::clone(&see));
+            let place = Box::new(player.place_of(number as u64));
+            let told = move |said| match said {
+                Said::Picture => see(own),
+                Said::Size => {
+                    let Some(line) = line.upgrade() else { return };
+                    let news = {
+                        let mut line = lock(&line);
+                        line.look();
+                        line.hand_out()
+                    };
+                    if let Some((ticket, news)) = news {
+                        tell(ticket, news);
+                    }
+                }
+            };
+            begin(source.clone(), place, Box::new(told))
+        };
+        Pictures {
+            open: Some(Box::new(open)),
+            ..Pictures::default()
+        }
     }
 
     fn line(&self, line: i32) -> Option<MutexGuard<'_, Line>> {
@@ -227,7 +383,7 @@ impl Deck {
     /// Plays another recording in place of the one before, or nothing if the address is empty.
     pub fn load(&mut self, line: i32, number: i32, address: &str, place: Duration, runs: bool) {
         if !self.lines.contains_key(&line) {
-            self.lines.insert(line, self.new_line());
+            self.lines.insert(line, self.new_line(line));
         }
         let source = self.source(address);
         let Some(mut line) = self.line(line) else {
@@ -239,6 +395,10 @@ impl Deck {
         let Some(source) = source else {
             line.number = None;
             line.player.stop();
+            #[cfg(feature = "picture")]
+            {
+                line.pictures.reel = None;
+            }
             return;
         };
         line.number = Some(number);
@@ -246,7 +406,16 @@ impl Deck {
             id: number as u64,
             source,
         };
+        #[cfg(feature = "picture")]
+        let source = track.source.clone();
         line.player.play(track, place);
+        #[cfg(feature = "picture")]
+        {
+            let line = &mut *line;
+            line.pictures.next = None;
+            line.pictures.runs = runs;
+            line.pictures.begin(&line.player, number, &source);
+        }
         if !runs {
             line.player.pause();
         }
@@ -257,6 +426,10 @@ impl Deck {
         let source = self.source(address);
         if let Some(mut line) = self.line(line) {
             line.next = source.is_some().then_some(number);
+            #[cfg(feature = "picture")]
+            {
+                line.pictures.next = source.clone().map(|source| (number, source));
+            }
             let track = source.map(|source| Track {
                 id: number as u64,
                 source,
@@ -273,6 +446,13 @@ impl Deck {
             } else {
                 line.player.pause();
             }
+            #[cfg(feature = "picture")]
+            {
+                line.pictures.runs = runs;
+                if let Some(reel) = &line.pictures.reel {
+                    reel.run(runs);
+                }
+            }
         }
     }
 
@@ -280,13 +460,17 @@ impl Deck {
     pub fn move_to(&mut self, line: i32, place: Duration) {
         if let Some(mut line) = self.line(line) {
             line.player.seek(place);
+            #[cfg(feature = "picture")]
+            if let Some(reel) = &line.pictures.reel {
+                reel.jump();
+            }
         }
     }
 
     /// How loud and how fast it is, also for all that it plays later.
     pub fn adjust(&mut self, line: i32, volume: f32, speed: f64) {
         if !self.lines.contains_key(&line) {
-            self.lines.insert(line, self.new_line());
+            self.lines.insert(line, self.new_line(line));
         }
         if let Some(mut line) = self.line(line) {
             line.player.set_volume(volume);
@@ -302,7 +486,7 @@ impl Deck {
     /// Answers with the next news about a player, at once if there are some.
     pub fn news(&mut self, line: i32, ticket: Ticket) {
         if !self.lines.contains_key(&line) {
-            self.lines.insert(line, self.new_line());
+            self.lines.insert(line, self.new_line(line));
         }
         let news = self.line(line).and_then(|mut line| {
             line.waits = Some(ticket);
@@ -413,7 +597,7 @@ mod tests {
         let news = |number, what| News { number, what };
         deck.load(1, 1, "300", Duration::ZERO, true);
         deck.follow(1, 2, "500");
-        let ready = |ms| Told::Ready(Some(Duration::from_millis(ms)));
+        let ready = |ms| Told::Ready(Some(Duration::from_millis(ms)), None);
         hear_until(&mut deck, &memory, &told, &news(1, ready(300)));
         hear_until(&mut deck, &memory, &told, &news(2, Told::Followed));
         hear_until(&mut deck, &memory, &told, &news(2, ready(500)));
@@ -459,7 +643,7 @@ mod tests {
         deck.load(1, 1, "300", Duration::ZERO, false);
         deck.load(1, 2, "mine", Duration::from_millis(100), false);
         let news = |number, what| News { number, what };
-        let ready = Told::Ready(Some(Duration::from_millis(400)));
+        let ready = Told::Ready(Some(Duration::from_millis(400)), None);
         hear_until(&mut deck, &memory, &told, &news(2, ready));
         let ask = deck.asked(1);
         ask(Wish::Next);

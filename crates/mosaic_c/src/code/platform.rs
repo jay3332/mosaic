@@ -26,6 +26,9 @@ pub(crate) const SEES: Fx = Fx {
 
 /// Functions that give their result at once.
 const NOW: &[(&str, &str, Fx)] = &[
+    ("camera.sight", "mos_camera_sight", SEES),
+    ("camera.start", "mos_camera_start", ACTS),
+    ("camera.stop", "mos_camera_stop", ACTS),
     ("cli.fact", "mos_cli_fact", Fx::NONE),
     ("cli.finish", "mos_cli_finish", ACTS),
     ("cli.given", "mos_cli_given", Fx::NONE),
@@ -62,6 +65,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("tape.load", "mos_tape_load", ACTS),
     ("tape.loudness", "mos_tape_loudness", ACTS),
     ("tape.move", "mos_tape_move", ACTS),
+    ("tape.picture", "mos_tape_picture", SEES),
     ("tape.run", "mos_tape_run", ACTS),
     ("tape.show", "mos_tape_show", ACTS),
     ("tape.show_nothing", "mos_tape_show_nothing", ACTS),
@@ -74,6 +78,8 @@ const NOW: &[(&str, &str, Fx)] = &[
 
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
 const LATER: &[(&str, &str, &str)] = &[
+    ("camera.news", "mos_camera_news", "mos_camera_sees"),
+    ("camera.shoot", "mos_camera_shoot", "mos_shot"),
     ("cli.chunk", "mos_cli_chunk", "mos_str"),
     ("cli.screen", "mos_cli_screen", "bool"),
     (

@@ -281,8 +281,14 @@ pub const MODULES: [Public; 37] = [
     },
     Public {
         name: "media",
-        about: "Sound: short ones, and a player for long ones",
-        files: &["core.media", "ui.player"],
+        about: "Sound, video, the microphone and the camera",
+        files: &[
+            "core.media",
+            "core.camera",
+            "core.captions",
+            "ui.player",
+            "ui.video",
+        ],
         main: "core.media",
     },
     Public {
@@ -405,7 +411,7 @@ pub const MODULES: [Public; 37] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 47] = [
+const ELSEWHERE: [(&str, &str, &str); 48] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -443,6 +449,7 @@ const ELSEWHERE: [(&str, &str, &str); 47] = [
     ("core.media", "TestSounds", "test"),
     ("core.media", "TestPlayer", "test"),
     ("core.media", "TestMicrophone", "test"),
+    ("core.camera", "TestCamera", "test"),
     ("core.location", "TestLocation", "test"),
     ("core.haptics", "TestHaptics", "test"),
     ("core.speech", "TestSpeech", "test"),
@@ -460,7 +467,7 @@ const ELSEWHERE: [(&str, &str, &str); 47] = [
 const RENAMED: [(&str, &str, &str); 1] = [("markdown", "File", "Document")];
 
 /// What only the library itself needs, although its file exports it.
-const INSIDE: [&str; 9] = [
+const INSIDE: [&str; 10] = [
     "CoveringWindow",
     "RegexPlace",
     "RegexPlain",
@@ -468,6 +475,7 @@ const INSIDE: [&str; 9] = [
     "RegexScan",
     "RegexStep",
     "WindowCover",
+    "still_picture",
     "tap_for",
     "window_covers",
 ];

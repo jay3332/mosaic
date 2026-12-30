@@ -193,7 +193,19 @@ fn answers_can_be_read_again() {
             what: TapeWhat::Failed,
             number: 3,
             place: 0.5,
+            size: (640.0, 360.0),
             text: "a".into(),
+        }),
+        Answer::Camera(Sight {
+            width: 640.0,
+            height: 480.0,
+            is_front: true,
+            has: [false, true],
+            ..Sight::new(Seen::Opened)
+        }),
+        Answer::Photo(Shot {
+            text: "a".into(),
+            ..Shot::default()
         }),
         Answer::Place(1500.25),
         Answer::Microphone(Heard {
