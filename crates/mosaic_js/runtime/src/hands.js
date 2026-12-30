@@ -44,6 +44,16 @@ export const TAGS = {
 /** Those whose name is the text in them. */
 export const NAMED = 'text heading link button checkbox switch radio option tab menu_item tree_item cell column_header'.split(' ');
 
+/** What has changed in the page since everything was at rest: only then is there something to do in a frame without motion. */
+export const mutations = { _seen: undefined, _some: false };
+export const hasChanged = () => {
+  if (!mutations._seen) {
+    mutations._seen = new MutationObserver(() => { mutations._some = true });
+    mutations._seen.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    return true;
+  }
+  return mutations._seen.takeRecords().length > 0 || mutations._some;
+};
 /** Lets the program go on until nothing is left to do, also with what a browser tells it after a frame. */
 export const rest = () => {
   for (let round = 0, old; ; round++) {
@@ -69,7 +79,11 @@ export const rest = () => {
     if (sizes === old && !isMoved
       && !now._first.length                                                                                         //?AFTER
       && !lookUnderMouse()
-    ) return document.activeElement === document.body || tabGoesOnAt(document.activeElement);
+    ) {
+      hasChanged();
+      mutations._some = false;
+      return document.activeElement === document.body || tabGoesOnAt(document.activeElement);
+    }
     old = sizes;
     if (round === 100) stop('turn.endless', 'the program needs one frame after the other, without an end');
   }
@@ -227,7 +241,7 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
     fillWindow(view);
   });
   inside._moves = usual;
-  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves || !nextWait()) rest() }, _next: nextWait };
+  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves || !nextWait() || hasChanged()) rest() }, _next: nextWait };
   waits._after = viewWaits;
   followMedia();
   rest();

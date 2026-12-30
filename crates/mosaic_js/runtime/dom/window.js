@@ -87,6 +87,16 @@ class DOMMatrix {
 }
 /** Tells about sizes and changes only when a test asks for them itself. */
 class Observer { observe() {} unobserve() {} disconnect() {} takeRecords() { return [] } }
+/** Tells nobody by itself, but whether something has changed since the last question. */
+class Changes extends Observer {
+  seen = state.version;
+  observe() { this.seen = state.version }
+  takeRecords() {
+    const { version } = state, isNew = this.seen !== version;
+    this.seen = version;
+    return isNew ? [{}] : [];
+  }
+}
 class Store {
   all = new Map;
   getItem(key) { return this.all.get(String(key)) ?? null }
@@ -172,7 +182,7 @@ export const install = ({ css = '', width = 1280, height = 800, address = 'http:
   const document = newDocument(), location = newLocation(address), about = new Target;
   state.window = globalThis;
   const own = {
-    ...events, Event, Node, Element, HTMLElement: Element, DOMMatrix, DOMRect: Rect, ResizeObserver: Observer, MutationObserver: Observer, IntersectionObserver: Observer,
+    ...events, Event, Node, Element, HTMLElement: Element, DOMMatrix, DOMRect: Rect, ResizeObserver: Observer, MutationObserver: Changes, IntersectionObserver: Observer,
     window: globalThis, self: globalThis, document, location, history: newHistory(location), localStorage: new Store, sessionStorage: new Store,
     innerWidth: width, innerHeight: height, devicePixelRatio: 1, scrollX: 0, scrollY: 0, frameElement: null, listeners: undefined,
     addEventListener: about.addEventListener.bind(globalThis), removeEventListener: about.removeEventListener.bind(globalThis),
