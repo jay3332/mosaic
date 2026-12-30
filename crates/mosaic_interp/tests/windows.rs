@@ -790,3 +790,48 @@ component Part {
     assert_eq!(shown.printed(), "first true, now false");
     assert_eq!(shown.labels(0), "wide");
 }
+
+/// A field of the library gets the focus from a finger when that is lifted, and not if it scrolls. A mouse gives it at once.
+#[test]
+fn a_finger_that_scrolls_leaves_fields_alone() {
+    let source = r#"
+app Main { window Main() { App() } }
+component App {
+  state name = ""
+  state about = ""
+  consume focus
+  Scroll(width: 300px, height: 200px) {
+    TextField(label: "Name", hide_label: true, value: bind name, on submit { print("submitted") })
+    TextArea(label: "About", hide_label: true, value: bind about)
+    Box(width: 100px, height: 900px)
+  }
+}
+"#;
+    use PointerAction::{Down, Move, Up};
+    let has_focus = |shown: &mut Shown| shown.rt.window_scene(0).focused().is_some();
+    // At the edge of the field, where only its outline is, and in its text.
+    for (x, y) in [(5.0, 4.0), (60.0, 18.0), (60.0, 60.0)] {
+        let mut shown = Shown::new(source);
+        shown.frame(16.0);
+        shown.pointer(0, Down, 1, x, y);
+        assert!(!has_focus(&mut shown), "{x} {y}");
+        for up in [15.0, 40.0, 80.0] {
+            shown.frame(16.0);
+            shown.pointer(0, Move, 1, x, y - up);
+        }
+        shown.pointer(0, Up, 1, x, y - 80.0);
+        assert!(!has_focus(&mut shown), "{x} {y}");
+
+        let mut shown = Shown::new(source);
+        shown.frame(16.0);
+        shown.pointer(0, Down, 1, x, y);
+        shown.frame(16.0);
+        shown.pointer(0, Up, 1, x, y);
+        assert!(has_focus(&mut shown), "{x} {y}");
+
+        let mut shown = Shown::new(source);
+        shown.frame(16.0);
+        shown.pointer(0, Down, 0, x, y);
+        assert!(has_focus(&mut shown), "{x} {y}");
+    }
+}
