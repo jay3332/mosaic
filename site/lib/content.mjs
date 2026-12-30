@@ -218,6 +218,13 @@ export async function content({ root, command, cache }) {
         site.modules.set(shown.name, [...(site.modules.get(shown.name) ?? []), { page, hash: '' }]);
       } else site.reference.set(shown.name, { page, hash: '' });
     }
+    // Who comes with the name alone finds the other one from here.
+    for (const [name, others] of site.modules) {
+      const { blocks } = site.reference.get(name).page;
+      const end = blocks.findIndex(b => b.type === 'heading');
+      const lead = ({ page }) => ({ type: 'paragraph', inline: [text('The module '), code(page.module), text(' has something with this name, too: '), link(`/${page.path}`, code(page.title)), text('.')] });
+      blocks.splice(end < 0 ? blocks.length : end, 0, ...others.map(lead));
+    }
     const words = document('site/pages/words.md', { path: 'reference/words' });
     for (const [title, kinds] of [['Words', ['word']], ['Types that are always there', ['type', 'trait']], ['On every enum and struct', ['member']]]) {
       const list = [...inside.values()].filter(s => kinds.includes(s.kind));
