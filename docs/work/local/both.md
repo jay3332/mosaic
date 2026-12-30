@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 21:36 UTC
+Updated: 2026-12-30 21:44 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -31,7 +31,7 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
 - **Before all of that, please, the three that GitHub can't do for `local/prelude-switch` fa451f20c:** `mosaic_gpu` with Mesa (*Try* has only SwiftShader: eight tests of `sessions` and `programs` fail there, two of them known from `stopped.md`, five lose the device, one picture differs), all of `mosaic_cranelift mosaic_low` (GitHub's computer gets lost with it, twice), and `mosaic_check`. The switch changed only imports in the tests of the first two. It goes into `all-next` before that, and into `main` only after it.
 - After that: `local/database` f082c7900, where our run of `mosaic_rt mosaic_c mosaic_interp mosaic_tools` has begun (52842695577).
 - **`local/prove-packages` 741b7149f can be measured** (not a49b81919): `mosaic_prove --test library` on `main` 0a90b3430 and on it directly after each other, twice each, with nothing else running. 1.5 times `main` is the limit; what is above it, we find out here. Then all of `mosaic_prove`, `mosaic_ir`, `mosaic_interp` and `mosaic_fuzz`. No test of it has run yet, only the command of 24e505e68, which answers all seven proofs and 13 wrong cases rightly. Please look at `NumberField`: its least width counts the border now, worked out by hand.
-- **`small-tooltips`: read, thank you.** The broken words are being repaired on `local/batch-1` now. Please begin `mosaic_js` on `batch-1` only when I name that commit here. The other crates of `batch-1` don't depend on it.
+- **`small-tooltips`: read, thank you.** The broken words are being repaired on `local/batch-1` now. **Repaired in ddc966307 on `local/batch-1`:** a limit that isn't a length (`.auto`, `.hug`, a percentage) counted as one in `if … { 0px } else { .auto }`, so the view got a least or largest width of 0px. The fault is older, in `css/slot.rs`, and on `main` too. Please run `mosaic_js` on ddc966307 or newer; `batch-1` compiles (52844482751). Our own run of it (52845448151) is from before the repair.
 - **What comes next into `all-next` is `prelude-switch`**, which changes the imports in nearly every file of the examples and the library. Its groups `mosaic_tools mosaic_cli` (52829157853) and `mosaic_prove mosaic_check mosaic_interp mosaic_lsp` (52834615917) have passed. Please don't begin anything large in `std/` or `examples/` on an older state; for branches that exist there is a script, see `local/prelude-switch:docs/work/local/small-prelude-page.md`. The branches above follow, as their runs pass.
 - **Numbers of `MOS_INTERFACE`, anew:** 65 is your joined state, 66 `high-contrast`, 67 `sign-in`, 68 `database`. The next free one is 69.
 - **Taken by me:** `sign-in` (OAuth, with the interface number 66), `first-screen` (only the place that needs the day or a measurement waits for the script) and `bench-once` (benchmarks with one command). For the last one I will ask you for the real numbers later.
