@@ -261,11 +261,9 @@ fn action(action: &Action) -> Json {
         Action::Pad(name) => list(["pad".into(), name.as_str().into()]),
         Action::Drag(target, by) => list(["drag".into(), self::target(target), point(*by)]),
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
-        Action::Pinch(target, times) => list([
-            "pinch".into(),
-            self::target(target),
-            num(f64::from(*times)),
-        ]),
+        Action::Pinch(target, times) => {
+            list(["pinch".into(), self::target(target), num(f64::from(*times))])
+        }
         Action::Paste(target, handed) => list([
             "paste".into(),
             target.as_ref().map(self::target).into(),

@@ -803,9 +803,8 @@ impl Gen {
             true => format!("on wheel(w) => print(\"{outer} ${{w.delta.x}} ${{w.delta.y}}\")"),
             false => format!("id: \"{outer}\""),
         };
-        let [own_if, slow_if, fast_if] = [(); 3].map(|()| {
-            self.one_of(&["", "", " if w.delta.y > 0px", " if w.delta.x != 0px"])
-        });
+        let [own_if, slow_if, fast_if] =
+            [(); 3].map(|()| self.one_of(&["", "", " if w.delta.y > 0px", " if w.delta.x != 0px"]));
         let own = match self.chance(50) {
             true => format!(
                 ", on wheel(w){own_if} {{\n        {sum} += w.delta.y\n        print(\"{inner} ${sum}\")\n      }}"

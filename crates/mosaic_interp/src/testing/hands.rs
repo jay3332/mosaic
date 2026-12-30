@@ -408,12 +408,7 @@ impl<'w> Hands<'w> {
     }
 
     /// Turns the wheel over a view, while these keys are held.
-    pub fn scroll(
-        &mut self,
-        node: NodeId,
-        delta: Point,
-        modifiers: Modifiers,
-    ) -> Result<(), Trap> {
+    pub fn scroll(&mut self, node: NodeId, delta: Point, modifiers: Modifiers) -> Result<(), Trap> {
         let position = self.hover(node)?;
         let delta = self.movement(node, delta)?;
         self.window.act(&mut |scene, host, time| {
