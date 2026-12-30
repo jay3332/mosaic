@@ -1,6 +1,6 @@
 //! Event streams that connect again, and bodies that are large, with a server that the tests play themselves.
 
-import std.http.{Body, HttpError, Request, Response, ServerEvent, Transfer}
+import std.http.{Body, HttpError, Request, Response, Transfer}
 import std.test.{TestClock, TestHttp}
 import std.ui.{Button}
 
