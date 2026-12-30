@@ -190,6 +190,7 @@ impl Workspace {
                 cache: PathBuf::new(),
                 offline: true,
                 save_lock: false,
+                files: None,
             },
             loaded,
             texts: BTreeMap::new(),

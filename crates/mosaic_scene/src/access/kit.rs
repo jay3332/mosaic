@@ -1,7 +1,7 @@
 //! Updates for AccessKit, which speaks to assistive technology on every system, and what it wants from views.
 
 use accesskit::{
-    Action, ActionData, ActionRequest, Affine, Live as KitLive, Node, NodeId as KitId,
+    Action, ActionData, ActionRequest, Affine, HasPopup, Live as KitLive, Node, NodeId as KitId,
     Rect as KitRect, Role as KitRole, TextDirection, TextPosition, TextSelection, Toggled, TreeId,
     TreeInfo, TreeUpdate,
 };
@@ -161,6 +161,9 @@ fn add(scene: &Scene, item: &AccessNode, out: &mut Vec<(KitId, Node)>) {
     match item.expanded {
         Tristate::Unset => {}
         state => node.set_expanded(state != Tristate::Off),
+    }
+    if item.role == Role::MenuItem && item.expanded != Tristate::Unset {
+        node.set_has_popup(HasPopup::Menu);
     }
     if item.several {
         node.set_multiselectable();

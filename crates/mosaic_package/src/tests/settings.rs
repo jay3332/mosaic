@@ -60,6 +60,7 @@ fn packages(folder: &Path, cache: &Path) -> Packages {
         store: Store {
             cache: cache.to_owned(),
             offline: false,
+            files: None,
         },
         save_lock: true,
     };
@@ -133,6 +134,7 @@ fn nothing_runs() {
         let store = Store {
             cache: at.join("cache"),
             offline: false,
+            files: None,
         };
         let files = store.get(&variable("URL"), &[(Version::new(1, 0, 0), None)]);
         // Attributes would take the file out or change it.
@@ -183,6 +185,7 @@ fn settings_in_the_current_folder_mean_nothing() {
         let store = Store {
             cache: at.join("cache"),
             offline: false,
+            files: None,
         };
         // With settings that count, this names a program that `git` starts instead of `ssh`.
         assert!(store.versions("ssh://git@example.invalid/x").is_err());
@@ -238,6 +241,7 @@ fn ssh_never_asks() {
         let store = Store {
             cache: PathBuf::from(variable("AT")).join("cache"),
             offline: false,
+            files: None,
         };
         let expected = "git@example.invalid: Permission denied (publickey).";
         for url in [
@@ -356,6 +360,7 @@ fn a_server_that_leads_to_http() {
         let store = Store {
             cache: PathBuf::from(variable("AT")).join("cache"),
             offline: false,
+            files: None,
         };
         let found = store.versions("https://example.invalid/charts");
         assert!(matches!(found, Err(Problem::Git(_))), "{found:?}");
@@ -392,6 +397,7 @@ fn a_setting_that_leads_to_git() {
         let store = Store {
             cache: PathBuf::from(variable("AT")).join("cache"),
             offline: false,
+            files: None,
         };
         let found = store.versions("https://example.invalid/charts");
         let Err(Problem::Git(message)) = found else {
@@ -422,6 +428,7 @@ fn no_window_asks() {
         let store = Store {
             cache: PathBuf::from(variable("AT")).join("cache"),
             offline: false,
+            files: None,
         };
         let found = store.versions(&variable("URL"));
         assert!(matches!(found, Err(Problem::Git(_))), "{found:?}");
@@ -471,6 +478,7 @@ fn a_moment_without_a_network() {
         let store = Store {
             cache: PathBuf::from(variable("AT")).join("cache"),
             offline: false,
+            files: None,
         };
         let locked = LockedVersion {
             git: variable("URL"),
@@ -531,6 +539,7 @@ fn places_of_the_cache() {
         let store = Store {
             cache: default_cache(),
             offline: false,
+            files: None,
         };
         let files = store.get(&variable("URL"), &[(Version::new(1, 0, 0), None)]);
         match &files[0] {
@@ -589,6 +598,7 @@ fn variables_of_git() {
         let store = Store {
             cache: PathBuf::from(variable("AT")).join("cache"),
             offline: false,
+            files: None,
         };
         let files = store.get(&variable("URL"), &[(Version::new(1, 0, 0), None)]);
         files[0].as_ref().unwrap();

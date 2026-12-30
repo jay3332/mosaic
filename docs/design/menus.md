@@ -1,6 +1,6 @@
 # The menu bar, and settings
 
-Status: steps 1 to 3 are built, 30 December 2026: see [the report](../work/local/menus.md). Asked for by the owner. It needs `Command`, whose keys views hear.
+Status: steps 1 to 3 are built, 30 December 2026: see [the report](../work/local/menus.md). [The keyboard in the row](#the-keyboard-in-the-row) is built too, see [its report](../work/local/menu-keys.md). Asked for by the owner. It needs `Command`, whose keys views hear.
 
 ## What was there before
 
@@ -41,6 +41,29 @@ Whoever wants the menus on macOS only, because there are buttons for everything,
 
 The keys of these commands are heard like those of `commands:` on the view around the whole window: after the fields and after views nearer to the focus. On macOS the system asks the menu bar first, so the shell gives a key to the program before the bar, and to the bar only what no view has used. Otherwise ⌘N in a dialog would do another thing than on Linux.
 
+**Behind a dialog** these commands can't be chosen in the bar of macOS either, nor on an iPad: they are grey while keys wouldn't reach them, because a layer that takes the window is in front. That is one question to the scene, `hears_keys_at`, about the view of the `MenuBar`. The menus of the system stay: *Edit*, *Window*, and *About* to *Quit*. A command of the program with the keys of one of the system, such as its own *Undo*, does there what the system's does, for the field in the dialog.
+
+## The keyboard in the row
+
+What others do, looked up in December 2026:
+
+| | F10 | Alt alone | Alt with a letter |
+| --- | --- | --- | --- |
+| Windows | To the first title, and back | The same | Opens the menu with that underlined letter |
+| GTK 4 | To the first title | Underlines the letters, and nothing else | Opens it |
+| Qt | Nothing of its own | To the first title and back, on Windows only | Opens it. Escape leads to the title, and once more to where the keyboard was |
+| Firefox and VS Code, on Windows and Linux (known, not looked up) | To the first title | To the first title and back | Opens it |
+| [ARIA practices](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) | Nothing | Nothing | Nothing. Down opens a menu with its first entry, Up with its last one, a letter goes to a title |
+
+So here, in windows on Windows and Linux and in terminals:
+
+- **F10**, or **Alt** that is pressed and let go with nothing in between, brings the keyboard to the first title. The same again, or Escape, brings it back to where it was, also to nothing. A command of the program with F10 comes first, and Alt still works then. Terminals don't hear Alt alone.
+- **Alt with a letter** opens the menu whose title begins with it. With two of them, the same key goes from one to the next. No letters are underlined: it is always the first one. Assistive technology hears the key with the title. Everything in the program that uses the key comes first.
+- **Escape** in a menu leads to its title, and from there back. Whoever chooses something is back at once, so that typing goes on.
+- The scene does this for the first view with `role: .menu_bar` that keys can reach, so it is the same in native programs and in `mosaic run`, and std needs no code for it. Behind a dialog nothing happens.
+
+**On pages** F10 and Alt stay with the browser: they open its own menus on Windows and Linux, and Alt with a letter does different things in each. Tab leads into the row. What happens inside of the row is the same everywhere, as in the ARIA practices: with a key, a menu opens at its first entry, or with Up at its last one, and a letter opens the menu that begins with it. The arrow keys lead from one menu to the next, also out of a menu inside another. Titles without room, on a phone or with large text, go on in a second row.
+
 ## Settings
 
 `settings` is a `Command`, so a program chooses itself what it opens: a dialog, a route, or later a window of its own. The rest is there: values in `storage`, `SettingsLayout`-like pages out of `Section` and `Field`s, and accents and text size of the user from `system`.
@@ -61,3 +84,4 @@ The keys of these commands are heard like those of `commands:` on the view aroun
 - **`menus = [...]` in the `app`.** It is constant and reaches no component.
 - **Making the bar out of all commands on the screen.** Order, names of menus and lines would be nobody's decision, and menus would come and go with the focus.
 - **A bar only for macOS.** People would write the same commands twice.
+- **Letters that a program chooses, underlined while Alt is held**, as `&File` elsewhere. Every translation would have to choose them again, and the first letters of five or six titles are rarely the same.

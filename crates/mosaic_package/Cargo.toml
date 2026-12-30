@@ -10,6 +10,8 @@ repository.workspace = true
 [dependencies]
 mosaic_base.workspace = true
 mosaic_syntax.workspace = true
+# For the archives of a list. It is small, and only the tool has it, never a program that Mosaic makes.
+miniz_oxide = { version = "0.8", features = ["with-alloc"], default-features = false }
 
 [lints]
 workspace = true

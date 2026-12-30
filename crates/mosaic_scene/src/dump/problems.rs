@@ -406,6 +406,16 @@ fn words(sight: &Sight<'_>, found: &Found) -> (String, String) {
             out.write_str(" is below it.")
         }
         ProblemKind::Small => {
+            if node.is_boxless() {
+                let r = controls::in_picture(sight, found.at);
+                let (w, h) = (short(r.width), short(r.height));
+                let _ = write!(out, "{me} is {w}x{h}px in the picture, too small to hit.");
+                let _ = write!(
+                    change,
+                    "Make it at least {least}px in both directions: larger itself, in a larger scene, or nearer to the camera."
+                );
+                return (out, change);
+            }
             // As in `small`.
             let stands_out = boxes::is_flat(sight, found.at);
             let ink = sight.all[found.at].ink.filter(|_| stands_out);

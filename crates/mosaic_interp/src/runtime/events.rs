@@ -175,6 +175,17 @@ pub(crate) enum FocusWish {
     Back,
 }
 
+/// The first view that a component has made, unless it is gone.
+fn first_view(of: &Scope) -> Option<NodeId> {
+    let mut first = None;
+    if !of.gone.get() {
+        nodes_of(&of.contents.borrow(), &mut |node| {
+            first.get_or_insert(node);
+        });
+    }
+    first
+}
+
 impl Runtime {
     /// An event of the scene for a node: a turn. True if a handler has used the key or the wheel.
     pub(super) fn event_for(
@@ -456,6 +467,11 @@ impl Runtime {
         self.caller().map_or(0, |caller| caller.inst().window)
     }
 
+    /// The first view of that component.
+    pub(crate) fn view_of_caller(&self) -> Option<NodeId> {
+        first_view(self.caller()?)
+    }
+
     /// The innermost component whose code runs.
     fn caller(&self) -> Option<&Rc<Scope>> {
         let frames = self.stack.frames.iter().rev();
@@ -481,12 +497,7 @@ impl Runtime {
             }
             FocusWish::Back => {
                 let window = caller.as_ref().map_or(0, |caller| caller.inst().window);
-                let mut root = None;
-                if let Some(caller) = caller.filter(|caller| !caller.gone.get()) {
-                    nodes_of(&caller.contents.borrow(), &mut |node| {
-                        root.get_or_insert(node);
-                    });
-                }
+                let root = caller.and_then(|caller| first_view(&caller));
                 if self
                     .windows
                     .get(window as usize)

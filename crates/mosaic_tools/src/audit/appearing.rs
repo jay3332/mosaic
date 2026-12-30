@@ -24,8 +24,8 @@ const TRIES: usize = 3;
 
 /// What to do.
 const ESCAPE: &str = "Give the `Layer` an `on dismiss` that closes it.";
-const HOVER: &str = "Close it a while after the pointer has left, and not while it is on what is in the layer. For a few words, `Tooltip` does \
-                     that.";
+const HOVER: &str = "Close it a while after the pointer has left, and not while it is on what is in the layer. `Tooltip` does that for a \
+                     few words, and a `Layer` with `hover_only: true` for anything else.";
 
 /// What makes something appear.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -130,7 +130,11 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
         show(stage.session(), node, by)?;
     }
     let came = new(stage.session());
-    let has_to_close = !came.is_empty() && has_to_close(stage.session().scene(), &came);
+    // The second time it isn't there, so it came by itself just then, as a message does.
+    if came.is_empty() {
+        return Ok(None);
+    }
+    let has_to_close = has_to_close(stage.session().scene(), &came);
     let mut stays = false;
     if has_to_close {
         let escape = Keys {

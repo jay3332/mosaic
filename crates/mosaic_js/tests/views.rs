@@ -137,7 +137,6 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/full.mos",
     "crates/mosaic_interp/tests/library/full_each.mos",
     "crates/mosaic_interp/tests/library/awake.mos",
-    "crates/mosaic_interp/tests/library/large_text.mos",
     "crates/mosaic_interp/tests/library/felt.mos",
     "crates/mosaic_interp/tests/library/spoken.mos",
     "crates/mosaic_interp/tests/library/later.mos",
@@ -172,6 +171,7 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/waits_for_views.mos",
     "crates/mosaic_interp/tests/library/gamepad.mos",
     "crates/mosaic_interp/tests/library/table_keys.mos",
+    "crates/mosaic_interp/tests/library/large_text.mos",
     // The browser reads the pictures.
     "crates/mosaic_interp/tests/library/pictures.mos",
     "crates/mosaic_interp/tests/library/pasting.mos",
@@ -256,6 +256,12 @@ const OTHERWISE: &[(&str, &str, &str, &str)] = &[
         "a scroll that a key moves",
         "scroll: 80px 80px 80px",
         "a browser moves a scroll by itself, so in a test it is at its end at once",
+    ),
+    (
+        "library/secrets_printed.mos",
+        "a line that is printed",
+        "Bearer tok_4f9a81, pin tok\ntok_of_a_test",
+        "a page never keeps a secret, so what is given to `set` is a text like any other",
     ),
     (
         "library/views.mos",

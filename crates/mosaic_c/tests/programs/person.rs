@@ -345,6 +345,17 @@ impl Person {
                 }
                 self.settle();
             }
+            "back" => {
+                let key = Key {
+                    named: NamedKey::Escape,
+                    ..Key::default()
+                };
+                let time = self.now;
+                if !self.input(Input::Key { time, key }) {
+                    assert!(self.rt.step_back(), "there is a place before");
+                    self.settle();
+                }
+            }
             "finish" => {}
             _ => panic!("{line}: nobody here can do that"),
         }

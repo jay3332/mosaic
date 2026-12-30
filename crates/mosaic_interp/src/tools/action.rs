@@ -1078,7 +1078,9 @@ mod tests {
             r##"click #save; double_click "Ana \"A\" de; Vries"; hover button; focus button "x" 2"##,
         );
         same(r#"context_menu list_item "Milk"; press menu"#);
-        same(r#"drag slider "Volume" 100,-2.5; scroll list 0,300; pinch image "Plan" 0.5; resize 390x844"#);
+        same(
+            r#"drag slider "Volume" 100,-2.5; scroll list 0,300; pinch image "Plan" 0.5; resize 390x844"#,
+        );
         same(
             r#"press shift+tab; press control+page_up; press a; press +; shortcut "s"; shortcut "shift+z""#,
         );

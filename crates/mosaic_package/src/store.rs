@@ -31,6 +31,8 @@ use super::files::{REST, age, is_older, is_own_name, own_name, patiently, replac
 use super::git::{Clone, HashList, Moved, Tags, is_object_name};
 use super::lock::LockedVersion;
 use super::sha256;
+use super::site::Served;
+use super::tree::brief;
 use super::version::Version;
 
 type Get<T> = Result<T, Problem>;
@@ -93,6 +95,9 @@ pub struct Store {
     pub cache: PathBuf,
     /// Never use the network. What isn't in the folder is a [`Problem::Offline`].
     pub offline: bool,
+    /// A list with the files of versions, which is asked before their repositories: the address of a server, or a folder. See
+    /// [`default_files`](crate::default_files).
+    pub files: Option<String>,
 }
 
 /// A version that is needed, and what `mosaic.lock` says about it.
@@ -244,7 +249,11 @@ impl Store {
         if self.offline {
             return Err(Problem::Offline);
         }
-        let tags = Tags::of(url)?;
+        let served = self.served(url);
+        if let Ok(Some(package)) = &served {
+            return Ok(package.releases.offered().collect());
+        }
+        let tags = Tags::of(url).map_err(|why| also(why, served.err()))?;
         // Whoever asks wants to know what is new, and that can be a tag, too. Somebody who fetches there does the same.
         let place = self.place(url);
         if !self.cache.as_os_str().is_empty()
@@ -254,6 +263,15 @@ impl Store {
             compare(&place, &tags);
         }
         Ok(tags.versions.to_vec())
+    }
+
+    /// Why no version that begins like this can be chosen, if somebody has withdrawn it.
+    pub(crate) fn withdrawn(&self, url: &str, is_it: impl Fn(Version) -> bool) -> Option<String> {
+        let package = self.served(url).ok()??;
+        let mut versions = package.releases.versions.iter();
+        let found = versions.find(|one| is_it(one.version) && one.withdrawn.is_some())?;
+        let why = brief(found.withdrawn.as_deref()?);
+        Some(format!("version {} was withdrawn: {why}", found.version))
     }
 
     /// Waits until no other command changes a `mosaic.toml` or `mosaic.lock`, which takes only a moment. If this doesn't
@@ -333,15 +351,29 @@ impl Store {
                 *result = self.look(place, *version, *locked, room).transpose();
             }
         }
-        let open: Vec<usize> = (0..needed.len())
-            .filter(|at| results[*at].is_none())
-            .collect();
+        let open = |results: &[Option<_>]| -> Vec<usize> {
+            let all = 0..needed.len();
+            all.filter(|at| results[*at].is_none()).collect()
+        };
+        if open(results).is_empty() {
+            return Ok(());
+        }
+        // Whatever is wrong with the list, the repository has the same files, or others with another hash.
+        let why = match self.served(url) {
+            Ok(Some(package)) => self
+                .fetch_served(&package, place, needed, room, results)
+                .err(),
+            Ok(None) => None,
+            Err(why) => Some(why),
+        };
+        let open = open(results);
         if open.is_empty() {
+            sweep(place);
             return Ok(());
         }
         // Also if all of them are in the lock, which anybody can have changed: servers give out commits that no tag has ever
         // named, some of them even those that somebody else has put into a copy of the repository.
-        let all = Tags::of(url)?;
+        let all = Tags::of(url).map_err(|other| also(other, why))?;
         let fetched = self.fetch_open(url, needed, room, results, &all, open);
         compare(place, &all);
         for (result, (version, locked)) in results.iter_mut().zip(needed) {
@@ -351,6 +383,57 @@ impl Store {
         }
         sweep(place);
         fetched
+    }
+
+    /// Fills in the results that a list with files has. Gives the first problem, and goes on with the others.
+    fn fetch_served(
+        &self,
+        package: &Served,
+        place: &Path,
+        needed: &[Needed],
+        room: &Room,
+        results: &mut [Option<Get<Files>>],
+    ) -> Get<()> {
+        let work = Work::new(&self.cache, LONGEST_WAIT)?;
+        let mut problem = Ok(());
+        for (at, (version, locked)) in needed.iter().enumerate() {
+            let release = package.releases.get(*version);
+            // A lock that names something else is a matter for the repository, which knows whether its tag has moved.
+            let release = release.filter(|release| {
+                locked.is_none_or(|locked| {
+                    locked.hash == release.hash && locked.commit == release.commit
+                })
+            });
+            let (None, Some(release)) = (&results[at], release) else {
+                continue;
+            };
+            let known = find(place, *version, &release.commit);
+            let files = match known {
+                Ok(Known::Here(files)) if files.hash == release.hash => {
+                    room.take(files.size).map(|()| files)
+                }
+                _ => {
+                    let archive = match package.archive(release) {
+                        Ok(archive) => archive,
+                        Err(why) => {
+                            problem = problem.and(Err(why));
+                            continue;
+                        }
+                    };
+                    let new = work.folder.join(at.to_string());
+                    let about = (*version, release.commit.clone(), None);
+                    room.take(archive.size).and_then(|()| {
+                        let hash = archive.write(&new)?;
+                        note_down(place, about, &new, hash, archive.size)
+                    })
+                }
+            };
+            if let (Ok(files), None) = (&files, locked) {
+                let _ = replace(&tag_note(place, *version), files.commit.as_bytes());
+            }
+            results[at] = Some(files);
+        }
+        problem
     }
 
     /// Does this for the results at the positions `open`, by whoever holds the folder of the repository.
@@ -438,6 +521,16 @@ impl Store {
     }
 }
 
+/// What `git` says, together with why the list was of no use. Without that, nobody would look there.
+fn also(why: Problem, list: Option<Problem>) -> Problem {
+    match (why, list) {
+        (Problem::Git(message), Some(list)) => Problem::Git(format!(
+            "{message}. The list of packages didn't have it either: {list}"
+        )),
+        (why, _) => why,
+    }
+}
+
 /// Writes into the notes about commits whether the tags of their versions name them.
 fn compare(place: &Path, tags: &Tags) {
     for entry in fs::read_dir(place).into_iter().flatten().flatten() {
@@ -497,6 +590,17 @@ fn keep(
     let size = tree.size();
     room.take(size)?;
     let hash = clone.write(tree.files, new)?;
+    note_down(place, (version, commit, moved), new, hash, size)
+}
+
+/// Does the last part of this for files that are written.
+fn note_down(
+    place: &Path,
+    (version, commit, moved): (Version, String, Option<Moved>),
+    new: &Path,
+    hash: String,
+    size: u64,
+) -> Get<Files> {
     let stamp = stamp(new).map_err(|error| Problem::cache(new, &error))?;
     let name = move_to(new, place, &checkout_name(version, &commit))?;
     let folder = place.join(&name);
@@ -815,6 +919,21 @@ fn mix(mut hash: u64, bytes: &[u8]) -> u64 {
 
 /// The hash of all files in a folder, as [`Files::hash`] has it.
 pub(crate) fn hash_files(folder: &Path) -> io::Result<String> {
+    let mut list = HashList::default();
+    for (path, place) in files_in(folder)? {
+        let is_file = !place.as_os_str().is_empty();
+        let content = if is_file {
+            fs::read(place)?
+        } else {
+            Vec::new()
+        };
+        list.add(&path, &content);
+    }
+    Ok(list.hash())
+}
+
+/// The files of a version in a folder, by their paths.
+pub(crate) fn files_in(folder: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     fn collect(folder: &Path, prefix: &str, found: &mut Vec<(String, PathBuf)>) -> io::Result<()> {
         for entry in fs::read_dir(folder)? {
             let entry = entry?;
@@ -837,15 +956,5 @@ pub(crate) fn hash_files(folder: &Path) -> io::Result<String> {
     let mut files = Vec::new();
     collect(folder, "", &mut files)?;
     files.sort();
-    let mut list = HashList::default();
-    for (path, place) in files {
-        let is_file = !place.as_os_str().is_empty();
-        let content = if is_file {
-            fs::read(place)?
-        } else {
-            Vec::new()
-        };
-        list.add(&path, &content);
-    }
-    Ok(list.hash())
+    Ok(files)
 }

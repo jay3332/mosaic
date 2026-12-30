@@ -8,7 +8,7 @@ import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from '.
 
 /**
  * `_nodes`: the element that has the focus and those around it. `_around`: those that were around one that has lost it because it went away. `_asked`: what the program gave the focus to since a pointer went down, or `null`
- * for nothing. `_past`: what had it lately, the last one at the end.
+ * for nothing. `_past`: what had it lately, the last one at the end, and `null` where it was taken away, as by a press beside everything.
  */
 export const focusing = { _nodes: [], _around: [], _asked: undefined, _past: [] };
 /** The cell of `focus.is_typing`. */
@@ -23,7 +23,7 @@ export const setFocused = (target, isGone) => {
   if (!target && !was[0]) return;
   const old = was[0] ? was : around, nodes = focusing._nodes = chain(target);
   focusing._around = isGone ? was.slice(1) : [];
-  if (target) focusing._past = [...focusing._past.slice(-31), target];                                                 //?BACK
+  if (!isGone) focusing._past = [...focusing._past.slice(-31), target || null];                                                //?BACK
   const types = !!target?.matches('input,textarea');                                                                  //?TYPING
   if (types !== typingNow._v) turn(() => setContext(typingNow, types));                                                       //?TYPING
   heldKeys._waits = true;                                                                                             //?RELEASE
@@ -92,7 +92,7 @@ export const focusTo = (o, id) => {
 };
 /** The same where the generator can see which node it is. */
 export const focusOn = el => { now._focus = () => (giveFocus(el), true) };
-/** `focus.back()` in the component `o`: to what had it last outside of its root, if something in there has it, or nothing does. */
+/** `focus.back()` in the component `o`: to what had it last outside of its root, or to nothing if it was taken away before, if something in there has it, or nothing does. */
 export const focusBack = o => {
   now._focus = () => {
     const isInside = el => {
@@ -102,21 +102,21 @@ export const focusBack = o => {
       }
     };
     if (focusing._nodes[0] && !isInside(focusing._nodes[0])) return true;
-    const el = focusing._past.findLast(el => isHere(el) && !isInside(el) && focusables([el])[0] === el);
+    const el = focusing._past.findLast(el => !el || isHere(el) && !isInside(el) && focusables([el])[0] === el);
+    if (el === null) return loseFocus();
     el?.focus();
     if (el) focusing._asked = el;
     return !!el;
   };
 };
-/** `focus.clear()` */
-export const clearFocus = () => {
-  now._focus = () => {
-    focusing._asked = null;
-    setFocused();
-    document.activeElement.blur();
-    return true;
-  };
+const loseFocus = () => {
+  focusing._asked = null;
+  setFocused();
+  document.activeElement.blur();
+  return true;
 };
+/** `focus.clear()` */
+export const clearFocus = () => { now._focus = loseFocus };
 /** For a new view with `autofocus`. The first one wins, and `focus.to` wins over it. */
 export const autofocus = el => { now._auto ||= () => { if (el.isConnected) giveFocus(el) } };
 

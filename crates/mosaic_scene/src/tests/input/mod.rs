@@ -10,6 +10,7 @@ mod hovering;
 mod kept;
 mod keys;
 mod layers;
+mod menu_bar;
 mod presses;
 mod random;
 mod rules;
