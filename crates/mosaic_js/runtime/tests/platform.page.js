@@ -291,10 +291,10 @@ test('layout: natural sizes', () => {
 });
 
 /** Runs an async function to its end. */
+/** What a task gives. Those that run at the same time are of one program, because its end is theirs too. */
 const result = make => new Promise(done => {
-  let o;
-  program(up => { o = child(up), o._n = document.createElement('div'); return o });
-  turn(() => start(o, function* () { done(yield* make()) }()));
+  if (!result.from || m.top._root !== result.from || result.from._path < 0) program(up => result.from = Object.assign(child(up), { _n: document.createElement('div') }));
+  turn(() => start(result.from, function* () { done(yield* make()) }()));
 });
 const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: m.noBytes, $timeout: 3000, $redirects: true, $most: 1000, ...more });
 const bytes = (text, ...more) => Uint8Array.of(...new TextEncoder().encode(text), ...more);
@@ -336,8 +336,8 @@ const heard = (path, timeout = 3000) => result(function* () {
   const id = m.newAnswer(), all = [], head = yield* m.openAnswer(id, request('', { $url: `${location.origin}/parts/${path}`, $timeout: 3000 }));
   if (head._tag) return head._0._tag;
   for (;;) {
-    const { _tag, _0: part } = yield* m.hearAnswer(id, timeout);
-    if (_tag || !part.length) return m.closeAnswer(id), [head._0.$status, head._0.$body.length, all.join(' '), _tag ? part._tag : 'end'];
+    const { _tag: failed, _0: part } = yield* m.hearAnswer(id, timeout);
+    if (failed || !part.length) return m.closeAnswer(id), [head._0.$status, head._0.$body.length, all.join(' '), failed ? part._tag : 'end'];
     all.push(new TextDecoder().decode(part));
   }
 });
@@ -580,32 +580,31 @@ test('a screen that stays on', async () => {
 });
 test('where the device is', async () => {
   const log = [], real = navigator.geolocation, see = hidden => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden }), document.dispatchEvent(new Event('visibilitychange')) };
-  let asks, found, failed, ids = 0, o;
+  let asks, found, failed, ids = 0;
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
     getCurrentPosition: (yes, no) => queueMicrotask(() => asks === 0 ? yes({}) : no({ code: asks })),
     watchPosition: (yes, no, how) => { found = (latitude, timestamp) => yes({ coords: { latitude, longitude: -2, accuracy: 30 }, timestamp }), failed = code => no({ code }), log.push(how.enableHighAccuracy ? 'exact' : 'rough'); return ids++ },
     clearWatch: id => { same(id, ids - 1), log.push('off') },
   } });
-  const run = steps => new Promise(done => { program(up => { o = child(up), o._n = document.createElement('div'); return o }), turn(() => start(o, function* () { done(yield* steps()) }())) });
   // Nothing at hand is no refusal.
-  for (const [code, answer] of [[0, 0], [1, 1], [2, 0], [3, 0]]) asks = code, same(await run(m.mayLocate), answer);
-  const two = run(function* () {
+  for (const [code, answer] of [[0, 0], [1, 1], [2, 0], [3, 0]]) asks = code, same(await result(m.mayLocate), answer);
+  const two = result(function* () {
     const one = yield* m.locateDevice(false, 10);
     return [one, yield* m.locateDevice(false, one.$at)];
   });
   same(log.splice(0), ['rough']), found(1, 10), found(2, 20), await pause(5), same(log, []), found(2, 20), found(3, 30);
-  same((await two).map(({ $what, $latitude, $longitude, $accuracy, $at }) => [$what, $latitude, $longitude, $accuracy, $at]), [[0, 2, -2, 30, 20], [0, 3, -2, 30, 30]]);
+  same((await two).map(p => [p.$what, p.$latitude, p.$longitude, p.$accuracy, p.$at]), [[0, 2, -2, 30, 20], [0, 3, -2, 30, 30]]);
   await pause(5), same(log.splice(0), ['off']);
   // A browser is silent about a device that lies still.
-  const long = run(function* () { return yield* m.locateDevice(false, (yield* m.locateDevice(false, 0)).$at) });
-  found(4, 40), await pause(5), same((await run(() => m.locateDevice(false, 1000))).$latitude, 4);
+  const long = result(function* () { return yield* m.locateDevice(false, (yield* m.locateDevice(false, 0)).$at) });
+  found(4, 40), await pause(5), same((await result(() => m.locateDevice(false, 1000))).$latitude, 4);
   found(5, 50), same((await long).$latitude, 5), await pause(5), same(log.splice(0), ['rough', 'off']);
   // Out of sight nothing is measured, and neither for a view that is gone.
-  const none = run(() => m.locateDevice(true, 0));
+  const none = result(() => m.locateDevice(true, 0));
   same(log.splice(0), ['exact']), see(true), same(log.splice(0), ['off']), see(false), same(log.splice(0), ['exact']);
   failed(2), same((await none).$what, 3), await pause(5), same(log.splice(0), ['off']);
-  run(() => m.locateDevice(false, 0)), same(log.splice(0), ['rough']), turn(() => m.kill(o)), await pause(5), same(log.splice(0), ['off']);
-  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined }), same(await run(m.mayLocate), 2);
+  result(() => m.locateDevice(false, 0)), same(log.splice(0), ['rough']), turn(() => m.kill(result.from)), await pause(5), same(log.splice(0), ['off']);
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined }), same(await result(m.mayLocate), 2);
   delete navigator.geolocation, delete document.hidden, same(navigator.geolocation, real);
 });
 test('taps that are felt', () => {
@@ -622,7 +621,7 @@ test('taps that are felt', () => {
 });
 test('texts that are read aloud', async () => {
   const log = [], said = [], { warn, setInterval: real } = { warn: console.warn, setInterval }, warned = [];
-  let all = [{ lang: 'en-US', default: true }, { lang: 'fr-CA' }, { lang: 'fr_FR' }], voices, tick;
+  let all = [{ lang: 'en-US', default: true }, { lang: 'fr-CA', default: false }, { lang: 'fr_FR', default: false }], voices, tick;
   const browser = (more, hasBeenActive = true) => {
     voices = Object.assign(new EventTarget, { getVoices: () => all, speak: one => { said.push(one), voices.pending = true }, cancel: () => { log.push('cancel'), voices.speaking = voices.pending = false } }, more);
     Object.defineProperty(globalThis, 'speechSynthesis', { configurable: true, value: more && voices });
@@ -771,7 +770,7 @@ test('pixels of files, as native programs read them', async () => {
   same(wrong, []);
   // The limit is for the size in the file, also for a small picture of it.
   const file = await dataOf('jpeg-turned-6.jpg'), all = await decode(file), height = all.$data.length / 4 / all.$width, small = await decode(file, 20, all.$width * height);
-  same([all.$width < height, small.$data.length / 80, small.$width], [true, 20, Math.round(all.$width * 20 / height)]);
+  same([all.$width < height, small.$data.length / 4 / small.$width, small.$width], [true, 20, Math.round(all.$width * 20 / height)]);
   same((await decode(file, 20, all.$width * height - 1)).$what, 3);
 });
 test('a drawing without the pictures that are outside of it', async () => {
