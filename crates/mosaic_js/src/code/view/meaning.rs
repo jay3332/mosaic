@@ -143,6 +143,9 @@ impl<'p> Gen<'p> {
             let may_go = !host.element.has_own_focus()
                 && (focusable.is_some()
                     || prop == P::Focusable && matches!(found, Found::Computed { .. }));
+            if may_go {
+                self.uses(runtime::Part::SOMETIMES);
+            }
             let without = || {
                 if may_go {
                     js::Expr::Null
@@ -593,6 +596,7 @@ impl<'p> Gen<'p> {
         if !is_anchor {
             self.uses(runtime::Part::OPENS);
         }
+        let stops = host.element.stops_as_link.then_some(js::Expr::Bool(true));
         match found {
             Found::Constant(js::Expr::Str(href)) => {
                 let Some(place) = Address::read(href.as_str()) else {
@@ -614,7 +618,7 @@ impl<'p> Gen<'p> {
                     _ => {
                         self.views.sets_links = true;
                         let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                        let args = vec![n, js::Expr::Str(href)];
+                        let args = [n, js::Expr::Str(href)].into_iter().chain(stops).collect();
                         let set = self.call("setLink", args, Span::default());
                         self.once(vec![Stmt::expr(set)]);
                     }
@@ -630,7 +634,8 @@ impl<'p> Gen<'p> {
                 self.views.sets_links = true;
                 let set = self.of_runtime("setLink");
                 self.set_when_new(stmts, value, bits, None, |value| {
-                    js::Expr::call(set, vec![n, value], Span::default())
+                    let args = [n, value].into_iter().chain(stops).collect();
+                    js::Expr::call(set, args, Span::default())
                 });
                 self.goes_inside(host);
             }

@@ -96,7 +96,8 @@ const classes = {
 };
 
 /**
- * Makes `(text, language, link?) => html`. `link` gets a name that begins with an upper-case letter, and gives an address or nothing.
+ * Makes `(text, language, link?) => html`. `link` gets a name that begins with an upper-case letter and what stands before it,
+ * and gives an address or nothing.
  * @param root The folder of the repository.
  */
 export function highlighter(root) {
@@ -116,9 +117,11 @@ export function highlighter(root) {
   return (text, language = '', link) => {
     const grammar = languages[language.toLowerCase()];
     if (!grammar) return escape(text);
+    let before = '';
     return flat(tokenize(text, grammar), '', [])
       .map(({ name, text }) => {
-        const href = name === 'h' ? link?.(text) : undefined;
+        const href = name === 'h' ? link?.(text, before) : undefined;
+        before += text;
         const [, inner, space] = /^([^]*?)(\s*)$/.exec(text);
         if (href) return `<a class=h href="${attribute(href)}">${escape(inner)}</a>${space}`;
         return name ? `<i class=${name}>${escape(inner)}</i>${space}` : escape(text);

@@ -19,6 +19,20 @@ pub fn may_go_with_parent(e: &Expr) -> bool {
     may
 }
 
+/// Whether an `animate` that a program computes can be a spring. Unknown for everything but motions that are written there.
+pub(crate) fn can_spring(e: &Expr) -> bool {
+    let mut can = false;
+    each_result(e, &mut |e| {
+        can |= match &e.kind {
+            ExprKind::None => false,
+            ExprKind::Variant(case, _) => *case == 2,
+            ExprKind::Struct(parts) => parts.iter().any(can_spring),
+            _ => true,
+        }
+    });
+    can
+}
+
 /// Whether the style sheet plays an `enter` that is always the same, because it repeats or runs together with what is around the view.
 pub(crate) fn is_animation(e: &Expr) -> bool {
     Transition::new(e, None).is_some_and(|transition| transition.is_animation())
@@ -490,6 +504,23 @@ mod tests {
         assert_eq!(text(&variant(0, vec![])), "0s");
         assert_eq!(text(&ease_out(f64::NAN, 0.0)), "0s");
         assert_eq!(text(&variant(2, numbers(&[-1.0, 2.0, 1.0, 0.0]))), "0s");
+    }
+
+    #[test]
+    fn what_can_spring() {
+        let some = |e: Expr| make(ExprKind::Some(Box::new(e)), TypeTable::ERROR);
+        let none = || make(ExprKind::None, TypeTable::ERROR);
+        let spring = || variant(2, numbers(&[420.0, 38.0, 1.0, 0.0]));
+        assert!(can_spring(&spring()));
+        assert!(!can_spring(&some(ease_out(120.0, 0.0))));
+        assert!(!can_spring(&variant(0, vec![])));
+        assert!(!can_spring(&structure(vec![
+            some(ease_out(120.0, 0.0)),
+            none()
+        ])));
+        assert!(can_spring(&structure(vec![none(), some(spring())])));
+        // Nobody knows what this is.
+        assert!(can_spring(&float(1.0)));
     }
 
     /// The text that the runtime made for the same spring, from `examples/todo/app.js`.

@@ -15,7 +15,7 @@ The plan is [the design](../../design/gamepad.md). `MOS_INTERFACE` is 53 here.
 - **Native programs**: the crate `mosaic_gamepad` with Windows (`Windows.Gaming.Input`), Linux (evdev), macOS and iOS (GameController) and Android (the class `Gamepads`). On Windows and Linux one thread, which begins with the first question and ends half a second after the last.
 - **In the package `game`**: `held` of a `Game`, and `held_on` in `game.pads`.
 - **`as_keys` has Tab and Shift+Tab** on the shoulder buttons, because up and down don't lead past a `Slider`, a `NumberField` or a `Select`.
-- **`mosaic try 'pad south'`** presses a button and lets it go, by its name in `PadButton`, also in a program that is running. A gamepad is connected with the first one. It is over at once, so a game that calls `read` in each frame doesn't see it: `TestGamepad` holds buttons.
+- **`mosaic try 'pad south'`** presses a button and lets it go, by its name in `PadButton`, also in a program that is running. A gamepad is connected with the first one. It is over at once, so a game that calls `read` in each frame sees nothing of it. For that there is `hold pad south; wait 500ms; release pad south`, see [keys-rest](keys-rest.md).
 - Guide (*Input*), skill, specification.
 
 ## How it was tested

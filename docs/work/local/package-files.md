@@ -1,7 +1,7 @@
 # A list of packages as files
 
 Status: working
-Updated: 2026-12-30 08:42 UTC
+Updated: 2026-12-30 08:46 UTC
 Paths: crates/mosaic_package/src/{archive,web,site,publish,list,store}.rs, crates/mosaic_tools/src/publish.rs, crates/mosaic_cli/src/commands/dependencies.rs, docs/design/tools.md
 
 The first two steps of [For 1.0: a list and packages from a domain of Mosaic](../../design/tools.md#for-10-a-list-and-packages-from-a-domain-of-mosaic).
@@ -30,16 +30,17 @@ Not compiled yet: the Rust tests, `crates/mosaic_package/src/tests/{archives,ser
 
 ## Questions
 
-1. **The list on GitHub** still has to be made: `jay3332/mosaic-packages` with a folder `packages`. I recommend to make it now, because `mosaic search` has nothing without it.
+1. **The list on GitHub** is there: `jay3332/mosaic-packages`, with a README, a check for pull requests and an empty folder `packages`. I first wrote here that it had to be made, which was wrong. Until somebody proposes a package, `mosaic search` answers that the list has no packages.
 2. **Where the job runs.** I recommend a workflow in `mosaic-packages`, once a day and after each merge. The job that visits strangers' repositories gets no secrets; a second one puts the finished files into a repository of their own, so that every change can be seen.
 3. **Where the files are until there is a domain.** I recommend the pages of that repository. They give out files over `https`, which is all that is needed. 1,000 packages with 10 versions of 100 kB are 1 GB, so later it needs a place for files behind the domain.
 4. **The domain.** I recommend to buy it before the first release that uses the files by default, because the address stands in every `mosaic` that is given out.
 5. **The key.** It has to be there before the files become the default: until then, whoever has the server decides what a program gets that has no `mosaic.lock` yet. I recommend that you make both keys yourself, and that the second one is never on a computer with a network.
-6. **The version in `mosaic.toml` has to be that of the tag**, otherwise the version isn't taken. An address with Git doesn't ask for this today. I recommend to keep it in the list, because two numbers for one version confuse everybody.
-7. **Names that look alike**: without `_`, with `0` as `o` and `1` as `l`. The design only had `_`. I recommend to keep all three.
+6. **The version in `mosaic.toml` has to be that of the tag**, otherwise the version isn't taken. An address with Git doesn't ask for this today. I recommend to keep it in the list, because two numbers for one version confuse everybody. **Decided:** it stays.
+7. **Names that look alike**: without `_`, with `0` as `o` and `1` as `l`. The design only had `_`. I recommend to keep all three. **Decided:** they stay.
 
 ## For others
 
 - `Store` and `Loader` have a new field, `files`. `None` is the behavior from before.
 - `mosaic_package` depends on `miniz_oxide` now, which `mosaic_bundle` already used.
+- `check.py` of `mosaic-packages` doesn't know `[withdrawn]` and names that look alike yet. `local/package-job` has a newer one.
 - A version that isn't taken is checked again in each run. With many of them, the job takes longer than it has to.

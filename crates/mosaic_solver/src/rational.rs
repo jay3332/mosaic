@@ -52,6 +52,41 @@ pub(crate) fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
     }
 }
 
+/// The float that is nearest to a fraction with a positive denominator.
+fn nearest(num: &BigInt, den: &BigInt) -> f64 {
+    if num.is_zero() {
+        return 0.0;
+    }
+    // Makes the quotient 63 or 64 bits long.
+    let shift = 63 + den.bits() as i64 - num.bits() as i64;
+    let by = shift.unsigned_abs() as usize;
+    let (quotient, rest) = match shift >= 0 {
+        true => num.abs().shifted_left(by).div_floor(den),
+        false => num.abs().div_floor(&den.shifted_left(by)),
+    };
+    let quotient = quotient.low_u64();
+    // What the last bit of the float is worth, as a power of two. The smallest floats have fewer bits.
+    let last = (i64::from(quotient.ilog2()) - 52 - shift).max(-1074);
+    let dropped = last + shift;
+    let size = if last > 971 {
+        f64::INFINITY
+    } else if dropped > 64 {
+        0.0
+    } else {
+        let quotient = u128::from(quotient);
+        let half = 1_u128 << (dropped - 1);
+        let (whole, left) = (quotient >> dropped, quotient & (2 * half - 1));
+        let is_up = left > half || left == half && (!rest.is_zero() || whole % 2 == 1);
+        // `powi` goes over the inverse, which is too large for the smallest.
+        let unit = match last {
+            -1022.. => f64::from_bits(((last + 1023) as u64) << 52),
+            _ => f64::from_bits(1 << (last + 1074)),
+        };
+        (whole + u128::from(is_up)) as f64 * unit
+    };
+    if num.is_negative() { -size } else { size }
+}
+
 /// From a fraction already in lowest terms with a positive denominator.
 #[inline]
 fn from_reduced(num: i128, den: i128) -> Rational {
@@ -135,15 +170,19 @@ impl Rational {
         Some(fraction.normalized())
     }
 
-    /// The nearest float, within one unit in the last place.
+    /// The nearest float, and of two the even one, as IEEE 754 rounds. So what is nearer to 2¹⁰²⁴ than to `f64::MAX` gives an infinity.
     pub fn to_f64(&self) -> f64 {
+        const EXACT: u64 = 1 << f64::MANTISSA_DIGITS;
         match &self.0 {
-            Small(num, den) => *num as f64 / den.get() as f64,
-            Big(fraction) => {
-                let (num, up) = fraction.num.to_scaled_f64();
-                let (den, down) = fraction.den.to_scaled_f64();
-                num / den * 2f64.powi(up - down)
+            // One division of exact numbers rounds once.
+            Small(num, den) if num.unsigned_abs() <= EXACT && den.get() as u64 <= EXACT => {
+                *num as f64 / den.get() as f64
             }
+            Small(num, den) => nearest(
+                &BigInt::from(i128::from(*num)),
+                &BigInt::from(i128::from(den.get())),
+            ),
+            Big(fraction) => nearest(&fraction.num, &fraction.den),
         }
     }
 
@@ -731,7 +770,7 @@ mod tests {
             assert!(ceil.times(&q) >= p && p > ceil.plus(&Paper::read("-1")).times(&q));
             if a.is_integer() {
                 let exact: f64 = a.to_string().parse().unwrap();
-                assert!((a.to_f64() - exact).abs() <= exact.abs() * f64::EPSILON);
+                assert_eq!(a.to_f64(), exact);
             }
         }
         assert!(both[0] > 500 && both[1] > 500, "{both:?}");
@@ -850,10 +889,80 @@ mod tests {
             -123456.789e100,
         ] {
             let exact = Rational::from_f64(value).unwrap();
-            if value.abs() > 1e-300 {
-                assert_eq!(exact.to_f64(), value);
-            }
+            assert_eq!(exact.to_f64(), value);
             assert_eq!(exact.is_negative(), value < 0.0);
+        }
+    }
+
+    #[test]
+    fn the_nearest_float_is_the_right_one() {
+        let two = |n: i32| {
+            let power = Fraction {
+                num: BigInt::one().shifted_left(n.unsigned_abs() as usize),
+                den: BigInt::one(),
+            };
+            let power = power.normalized();
+            if n < 0 {
+                &Rational::ONE / &power
+            } else {
+                power
+            }
+        };
+        let max = Rational::from_f64(f64::MAX).unwrap();
+        // Half of the distance to 2¹⁰²⁴, where an even float would come next.
+        let half = two(970);
+        let tiny = Rational::new(1, 3);
+        for (value, expected) in [
+            (max.clone(), f64::MAX),
+            (&max + &tiny, f64::MAX),
+            (&(&max + &half) - &tiny, f64::MAX),
+            (&max + &half, f64::INFINITY),
+            (&(&max + &half) + &tiny, f64::INFINITY),
+            (two(1024), f64::INFINITY),
+            (two(3000), f64::INFINITY),
+            (two(1023), 2f64.powi(1023)),
+            (&two(1023) + &tiny, 2f64.powi(1023)),
+            (two(-1022), f64::MIN_POSITIVE),
+            (two(-1074), f64::from_bits(1)),
+            // Between two floats, the even one, and otherwise the nearer one.
+            (two(-1075), 0.0),
+            (&two(-1075) * &Rational::new(1001, 1000), f64::from_bits(1)),
+            (&two(-1075) * &Rational::from(3), f64::from_bits(2)),
+            (two(-1076), 0.0),
+            (two(-3000), 0.0),
+            (Rational::from((1_i64 << 53) + 1), 2f64.powi(53)),
+            (
+                &Rational::from((1_i64 << 53) + 1) + &two(-200),
+                2f64.powi(53) + 2.0,
+            ),
+            (Rational::from((1_i64 << 53) + 3), 2f64.powi(53) + 4.0),
+        ] {
+            assert_eq!(value.to_f64(), expected, "{value}");
+            assert_eq!((-&value).to_f64(), -expected, "-{value}");
+        }
+        // It gave an infinity before.
+        let large: Rational = format!("17{}", "0".repeat(307)).parse().unwrap();
+        let den = (0..50).fold(Rational::ONE, |power, _| &power * &Rational::from(3));
+        let fraction = &(&(&large * &den) + &Rational::ONE) / &den;
+        assert_eq!(fraction.to_f64(), 1.7e308);
+    }
+
+    /// Sums of random fractions, compared with the nearest float that two comparisons find.
+    #[test]
+    fn no_float_is_nearer() {
+        let mut random = Random::new(21);
+        for _ in 0..10_000 {
+            let value = extreme(&mut random) * extreme(&mut random) + extreme(&mut random);
+            let found = value.to_f64();
+            let exact = Rational::from_f64(found).unwrap();
+            let distance = |other: &Rational| match &value - other {
+                far if far.is_negative() => -&far,
+                far => far,
+            };
+            for next in [found.next_up(), found.next_down()] {
+                let next = Rational::from_f64(next).unwrap();
+                assert!(distance(&exact) <= distance(&next), "{value}: {found}");
+            }
         }
     }
 

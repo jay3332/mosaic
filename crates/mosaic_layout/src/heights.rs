@@ -365,7 +365,9 @@ pub(crate) fn column_item<T: Tree>(
         }
         // A column that is as high as its content gives everything its natural height first.
         Tall::Fill(weight) => {
-            let base = if given { 0.0 } else { natural };
+            // `min_height` says how high it is at least, and not that its content may stick out where all of it can be scrolled to.
+            let from_content = !given || (scrolls && !min_height.is_nan());
+            let base = if from_content { natural } else { 0.0 };
             Item::new(base, inset, limit(least), max_height).flexible(weight, !scrolls)
         }
     }

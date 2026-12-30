@@ -190,7 +190,11 @@ export component App {
 fn findings(number: &str, views: &str) -> Vec<String> {
     let main =
         format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");
-    let workspace = open(&main);
+    findings_in(&main, number)
+}
+
+fn findings_in(main: &str, number: &str) -> Vec<String> {
+    let workspace = open(main);
     let audit = audit(&workspace, "", false).unwrap();
     assert_eq!(audit.not_tried, Vec::<String>::new());
     let row = audit.rows.iter().find(|row| row.criterion.number == number);
@@ -391,15 +395,53 @@ test \"a name\" {{
     assert_eq!(failed.not_tried.len(), 1);
 }
 
-/// It says where, because `mosaic test` has nothing against the test.
+/// The test has its own window until its end, so it can press what is only there in a wide one. What it leaves is looked at in a narrow one.
 #[test]
 fn a_test_that_only_fits_a_wide_window() {
     let workspace = open(
         "\
 export component Page {
   state count = 0
-  Column(gap: 8px) {
+  Column(gap: 8px, width: .fill) {
     if self.width > 600px { Button(\"More\", on click => count += 1) }
+    Text(\"$count\")
+    if self.width < 600px { Text(\"Faint\", opacity: 40%) }
+  }
+}
+test \"counts\" {
+  let view = render Page()
+  view.find(.button, \"More\").click()
+  expect view.text.contains(\"1\")
+}
+",
+    );
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(audit.not_tried, Vec::<String>::new());
+    let row = audit
+        .rows
+        .iter()
+        .find(|row| row.criterion.number == "1.4.3");
+    let found = row.unwrap().findings.iter();
+    let seen: Vec<_> = found.flat_map(|finding| finding.seen.clone()).collect();
+    let after = "the test \"counts\", 320 px wide".to_owned();
+    assert!(seen.contains(&after), "{seen:?}");
+}
+
+/// It says where, because `mosaic test` has nothing against the test.
+#[test]
+fn a_program_that_stops_in_a_narrow_window() {
+    let workspace = open(
+        "\
+export component Page {
+  state count = 0
+  Column(
+    gap: 8px,
+    width: .fill,
+    on resize(size) {
+      if size.width < 600px { panic(\"no room\") }
+    },
+  ) {
+    Button(\"More\", on click => count += 1)
     Text(\"$count\")
   }
 }
@@ -411,11 +453,10 @@ test \"counts\" {
 ",
     );
     let audit = audit(&workspace, "", false).unwrap();
-    let [why] = &audit.not_tried[..] else {
-        panic!("{:?}", audit.not_tried);
-    };
-    let start = "the test \"counts\", 320 px wide, stops: the test fails here: ";
-    assert!(why.starts_with(start), "{why}");
+    // The component stops there too.
+    let start = "the test \"counts\", 320 px wide, stops: ";
+    let said = |why: &String| why.starts_with(start) && why.contains("no room");
+    assert!(audit.not_tried.iter().any(said), "{:?}", audit.not_tried);
 }
 
 /// The box has room for two lines, and the text needs three with more space between its letters.
@@ -498,6 +539,103 @@ fn what_appears_at_the_pointer_stays_until_escape() {
     none(&once);
 }
 
+/// The same for texts that aren't in a layer.
+#[test]
+fn texts_over_others_at_the_pointer_close_with_escape() {
+    let card = |shown: &str| {
+        let views = format!(
+            "  state over = false
+  Column(gap: 8px, pad: 40px, align: .start) {{
+    Box(on hover(inside) => over = inside) {{
+      Text(\"Pears\")
+      {shown}
+    }}
+    Text(\"Apples\")
+  }}"
+        );
+        findings("1.4.13", &views)
+    };
+    let bubble = "Box(background: color.surface, pad: 8px) { Text(\"Green ones\") }";
+    let found = card(&format!("if over {{ Box(offset_y: 24px) {{ {bubble} }} }}"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("isn't closed by Escape"), "{found:?}");
+    none(&card(&format!(
+        "Layer(anchor: .below, hover_only: true) {{ {bubble} }}"
+    )));
+    // Beside the words of the others it hides nothing, however wide their boxes are. What is read out is a message.
+    none(&card(
+        "Box(width: 300px, height: 1px)
+      if over { Text(\"Green ones\", offset_x: 80px) }",
+    ));
+    none(&card(&format!(
+        "if over {{ Box(offset_y: 24px, live: .polite) {{ {bubble} }} }}"
+    )));
+    // A picture behind everything isn't what they are about.
+    none(&findings(
+        "1.4.13",
+        "  state over = false
+  Box {
+    Marks(width: 400px, height: 300px)
+    Row(gap: 8px, pad: 40px, on hover(inside) => over = inside) {
+      Text(\"Pears\")
+      if over { Text(\"Green ones\") }
+    }
+  }
+}
+draw Marks {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.fill) }",
+    ));
+}
+
+#[test]
+fn the_panel_of_a_chart_closes_with_escape() {
+    let chart = "  Column(pad: 20px) {
+    Chart(label: \"Visitors\", names: [\"Monday\", \"Tuesday\"], series: [Series(\"Visitors\", [120.0, 180.0])])
+  }";
+    none(&findings("1.4.13", chart));
+    // As it was: a panel in the chart, which only the pointer can close by leaving.
+    let own = "  state over = false
+  Column(pad: 20px) {
+    Box(width: 200px, height: 100px, on hover(inside) => over = inside) {
+      Marks(width: .fill, height: .fill)
+      if over { Box(background: color.surface) { Text(\"Tuesday: 180\") } }
+    }
+  }
+}
+draw Marks {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.fill) }";
+    let found = findings("1.4.13", own);
+    assert!(found[0].contains("isn't closed by Escape"), "{found:?}");
+}
+
+/// It goes after its time, wherever the pointer is.
+#[test]
+fn a_message_that_goes_by_itself_is_not_there_for_the_pointer() {
+    let message = |live: &str| {
+        let views = format!(
+            "  state shown = false
+  consume clock
+  Column(gap: 8px, pad: 40px, align: .start) {{
+    Box(
+      on hover(over) {{
+        if over {{
+          shown = true
+          await clock.sleep(2s)
+          shown = false
+        }}
+      }},
+    ) {{ Text(\"Pears\") }}
+    if shown {{ Layer(anchor: .window_bottom) {{ Box({live}) {{ Text(\"Loaded\") }} }} }}
+  }}"
+        );
+        findings("1.4.13", &views)
+    };
+    none(&message("live: .polite"));
+    none(&message("role: .status"));
+    let found = message("");
+    assert!(found[0].contains("goes away"), "{found:?}");
+}
+
 /// Phones make text larger and stay as narrow as they are. A window of a computer can be wider.
 #[test]
 fn large_text_in_a_narrow_window() {
@@ -521,7 +659,75 @@ component Main {{
     assert_eq!(row("Row", "targets { macos, web }"), (Outcome::Held, 1));
 }
 
-/// What `mosaic audit` advises for an app that shows this.
+/// A text that has no room in a fixed height can still be read, unless it lies on what is below it.
+#[test]
+fn a_text_that_lies_on_what_is_below_it() {
+    let tried = |height: &str, below: &str| {
+        let main = format!(
+            "app Tried {{ window Main {{ Main() }} }}
+component Main {{
+  Column(pad: 16px, gap: 4px, align: .start) {{
+    Box({height}, width: 200px, align: .top_start) {{ Text(\"Two new letters have come today\") }}
+    {below}
+  }}
+}}
+"
+        );
+        let workspace = open(&main);
+        let audit = audit(&workspace, "", false).unwrap();
+        assert_eq!(audit.not_tried, Vec::<String>::new());
+        let row = audit
+            .rows
+            .iter()
+            .find(|row| row.criterion.number == "1.4.4");
+        let of = |all: &[Finding]| -> Vec<(String, String)> {
+            let all = all.iter();
+            all.map(|one| (one.message.clone(), one.seen[0].clone()))
+                .collect()
+        };
+        (of(&row.unwrap().findings), of(&audit.advice))
+    };
+    let lies = "and lies on Text \"What is below\".";
+    let below = "Text(\"What is below\")";
+    // Two lines have room, and the four of a text that is twice as large don't.
+    let (broken, advised) = tried("height: 48px", below);
+    assert_eq!((broken.len(), advised.len()), (1, 0), "{broken:?}");
+    assert!(broken[0].0.contains(lies), "{broken:?}");
+    assert_eq!(broken[0].1, "the start, 1280 px wide, text at 200%");
+    // Nor do two lines here, which is said once, with the usual size first.
+    let (broken, advised) = tried("height: 24px", below);
+    assert_eq!((broken.len(), advised.len()), (1, 0), "{advised:?}");
+    assert!(broken[0].0.contains(lies), "{broken:?}");
+    assert_eq!(broken[0].1, "the start, 1280 px wide");
+    let (broken, advised) = tried("min_height: 24px", below);
+    assert_eq!((broken.len(), advised.len()), (0, 0));
+}
+
+/// In a wide window this has room at twice the size too, and in a narrow one it has two lines.
+#[test]
+fn what_is_meant_to_lie_on_others() {
+    let line = |below: &str| {
+        let views = format!(
+            "  Column(pad: 16px, gap: 4px) {{
+    Box(height: 60px, align: .top_start) {{ Text(\"Two new letters have come today\") }}
+    {below}
+  }}"
+        );
+        findings("1.4.4", &views)
+    };
+    let below = "Text(\"What is below\")";
+    let found = line(below);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("Text \"Two new letters have come today\" reaches"));
+    assert!(found[0].ends_with(" and lies on Text \"What is below\"."));
+    none(&line(""));
+    let badge = "Box(background: color.surface, offset_y: -12px) { Text(\"9\") }";
+    none(&line(badge));
+    let hint =
+        "Box { Layer(anchor: .below) { Box(background: color.surface) { Text(\"A hint\") } } }";
+    none(&line(hint));
+}
+
 /// The test has its own window and usual text until its end, so it passes. What it leaves is looked at with everything around it.
 #[test]
 fn a_test_runs_as_it_always_does() {
@@ -564,6 +770,7 @@ test \"opens\" {
     assert_eq!(cut[0], "the test \"opens\", 1280 px wide, text at 200%");
 }
 
+/// What `mosaic audit` advises for an app that shows this.
 fn advice(views: &str) -> Vec<String> {
     let main =
         format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");
@@ -656,11 +863,18 @@ fn what_scrolls_sideways_has_a_name() {
         &format!("Scroll(axis: .horizontal, focusable: false) {{ {wide} }}"),
         // Tab goes to what is in it.
         &format!("Scroll(axis: .horizontal) {{ {wide}\n Button(\"Go\", on click {{}}) }}"),
+        // Its strip has the name that it was given.
+        "Carousel(\"Rooms\", item_width: 340px) { for i in 0..<6 { Card { Text(\"$i\") } } }",
         // Nothing to scroll.
         "Scroll(axis: .horizontal) { Text(\"a\") }",
     ] {
         none(&of(views));
     }
+    // A component without a program, as in a library, can be for pages too.
+    let alone = format!(
+        "export component Plan {{ Column(width: .fill) {{ Scroll(axis: .horizontal) {{ {wide} }} }} }}\n"
+    );
+    assert_eq!(findings_in(&alone, "4.1.2").len(), 1);
 }
 
 /// The numbers come first, then level A, then the rest. What one change solves is said once, however often it was seen.

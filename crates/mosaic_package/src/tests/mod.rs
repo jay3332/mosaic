@@ -750,6 +750,31 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
+            "targets = [\"web\", \"ios\"]",
+            "targets = [\"web\", \"ios\"]",
+            "the targets stand in the `app`, not here",
+            None,
+        ),
+        // That can't be read as TOML.
+        (
+            "targets = [.web]",
+            "targets = [.web]",
+            "the targets stand in the `app`, not here",
+            None,
+        ),
+        (
+            "targets = [\n  web,\n  .ios,\n]",
+            "targets = [\n  web,\n  .ios,\n]",
+            "the targets stand in the `app`, not here",
+            None,
+        ),
+        (
+            "targets = web",
+            "targets = web",
+            "the targets stand in the `app`, not here",
+            None,
+        ),
+        (
             "source = \"../src\"",
             "\"../src\"",
             "the folder with the modules is inside of the package",

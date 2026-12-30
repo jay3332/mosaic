@@ -136,7 +136,7 @@ A design. Built is only what the last table says so of, and [the files](#the-fil
 
 **Who puts something there.** First, the list stays the repository `mosaic-packages`, and a job reads it. It visits the repositories in the list, makes an archive of each new tag, checks it with `mosaic check`, and adds it to the files. So an author does what they do today, and only publishing depends on GitHub. Later, `mosaic publish` sends an archive to a small service, for authors without a repository that everybody can read. It needs accounts, so it waits until somebody asks for it.
 
-**Names belong to somebody**: to whoever can push tags to the repository in the entry, and later to the accounts that these people name. Who comes first gets a name, but a pull request for one that pretends to be something else is refused. A name that is in the list never goes to somebody else, also when its package is given up, unless the owner hands it over. Then the first number of the next version has to grow, so nobody gets the code of another person with `mosaic update`. Names that differ only in `_` count as the same.
+**Names belong to somebody**: to whoever can push tags to the repository in the entry, and later to the accounts that these people name. Who comes first gets a name, but a pull request for one that pretends to be something else is refused. A name that is in the list never goes to somebody else, also when its package is given up, unless the owner hands it over. Then the first number of the next version has to grow, so nobody gets the code of another person with `mosaic update`. Names that people take for one another count as the same: those that are equal without `_`, and with `0` as `o` and `1` as `l`.
 
 **A version can't be changed and doesn't vanish.** If a tag moves, the job keeps the old archive and tells the author. An author can withdraw a version: `mosaic add` and `update` don't choose it any more and say why, and programs that have it in `mosaic.lock` go on building. Only what does harm, or what a court or the owner of the rights demands, is taken away. Its line in `versions.json` stays, with the reason, and its number is never given out again. All changes of the JSON files are commits in a public repository, so anybody can see whether an old line was changed.
 
@@ -189,7 +189,9 @@ MOSAIC_PACKAGES=files mosaic search charts
 `mosaic publish-list` isn't in the help, because only whoever looks after a list needs it. It visits each repository in the list and adds what is new to the folder with the files. Any server can give that folder out, and `MOSAIC_PACKAGES` names its address then, or the folder itself. `mosaic search` and `add` find packages there. A build looks for the address of each repository in the list: if it is there, the build fetches the archive, and asks the repository only if that doesn't work. `mosaic.toml` and `mosaic.lock` stay as they are, with the address, the commit and the same hash. Without the variable, nothing asks for files.
 
 - **What is there stays**, byte for byte. A run in which nothing is new changes no file. If somebody else has changed one of the JSON files, or a later Mosaic has, the command stops and says so. If it is stopped in the middle, the next run goes on.
-- **A version is taken if** the name and the version in its `mosaic.toml` are those of the list and the tag, the repositories that it needs are in the list, and `mosaic check` finds no mistake in a program that depends on it. At most 50 new versions of a package are looked at in one run, the newest ones first. What isn't taken is told with its reason, and tried again in the next run.
+- **A version is taken if** its `mosaic.toml` has the name from the list and the version of the tag, the repositories that it needs are in the list, and `mosaic check` finds no mistake in a program that depends on it. At most 50 new versions of a package are looked at in one run, the newest ones first. What isn't taken is told with its reason, and tried again in the next run.
+- **One number for one version.** With the tag `v1.1.0` and `version = "1.0.0"` in `mosaic.toml`, a version isn't taken, because nobody would know which one they have. The author gives a new commit the next tag. A package that is added by the address of its repository isn't asked for this.
+- **Names that look alike** are one name: `co_lors` and `colors`, `t00l` and `tool`, `h1` and `hl`. Who is in the list first keeps it.
 - **Another address** for a name in the list gives it to somebody else. The versions from before stay, and the new ones begin with the next first number.
 - **A package that is taken out of the list** stays in the files, and its name stays taken.
 - **Exit code** 1 means that files of the list have mistakes. A version that isn't taken is a matter for its author and doesn't count. `--json` has `number`, `added`, `withdrawn`, `told` and `mistakes`.
@@ -199,7 +201,7 @@ What strangers could try:
 | | |
 | --- | --- |
 | Paths in an archive with `..`, absolute ones, links, hidden files, two that are one file on some system | The archive is refused, as with everything else that the command wouldn't write. Its files come in the order of their paths, so none is there twice |
-| Too much | An archive has at most the size in `versions.json`, and unpacked at most what a version can have. The JSON files have at most 16 MB, and a server that says nothing is given up after 30 seconds |
+| Too much | An archive has at most the size in `versions.json`, and unpacked at most what a version can have. The JSON files have at most 16 MB. A server that says next to nothing is given up after 30 seconds, and a file may take a minute and a second more for each 50 kB of its limit, up to 15 minutes |
 | Half a file, or another one | Each JSON file has to have the hash in `state.json`, each archive the one in `versions.json`, and its files the `hash` there and in `mosaic.lock` |
 | A server that leads elsewhere | Isn't followed. The message says where it leads |
 | `http://` | Only for a server on the same computer, for tests |
@@ -207,6 +209,11 @@ What strangers could try:
 | A name like another one, the same repository under two names | Who is in the files already stays, and the new one isn't taken. Of two new ones, neither is |
 | Code of a package | Doesn't run. `mosaic check` only reads it, in a process that may take 10 minutes and 2 GB |
 | A repository that only the computer with the job can read | Only `https://` addresses are visited. `--any-address` allows others, for a list of your own. `git` still has the settings of the user, so the job belongs on a computer without passwords |
+| Taking over the job itself, by a mistake in `git` or `mosaic` | It has no key. Another job looks at everything again before it publishes, and takes only what adds something. Wrong files in a new version are still possible |
+
+If something is wrong with a server, the message says what, and what to do: try again later, look at the address, or ask whoever looks after the list.
+
+[`packages-list/`](../../packages-list) has what belongs into `mosaic-packages` for this: a workflow that runs the job once a day and after each change, `publish.py`, which looks at its files again and puts them into a repository of their own, and the steps for the owner.
 
 Until `state.json` is signed, the server is trusted with what `mosaic.lock` doesn't have yet, as the list on GitHub is. What is in the lock, no server can change.
 
@@ -241,7 +248,9 @@ Problems it reports by itself: content outside its container or the window, over
 
 `mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`, which takes a time, or [what to wait for](#a-program-that-is-running): `wait text "Saved"`, `wait gone "Loading"`, `wait idle`.
 
-Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `pad`, `drag`, `scroll`, `pinch`, `paste`, `drop`, `select`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `pad`, `hold`, `release`, `drag`, `scroll`, `pinch`, `paste`, `drop`, `select`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+
+`hold right` and `hold pad south` press a key or a button of a gamepad that stays down for the actions after them, until `release right` and `release pad south`: `hold pad south; wait 500ms; release pad south`. The key doesn't repeat. In a program that is running, what is still down at the end is let go.
 
 Three of them stand for what other programs give, in the order of the others: the view, and then what happens to it.
 

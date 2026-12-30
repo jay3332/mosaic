@@ -42,7 +42,7 @@ pub(in crate::code) enum Listener {
     Sideways,
     /// Keys that are let go, and a focus that has left the view that has used one. It hears of the focus after [`Self::Focus`].
     Release,
-    /// Which item of a focus group had the focus last.
+    /// Which item of a focus group had the focus last, and the keys that lead into a row. It hears them after [`Self::Commands`].
     Groups,
     /// Browsers would carry links, pictures and selections themselves.
     Carry,
@@ -94,7 +94,7 @@ impl Listener {
                 ("focusin", "onKeysMoved"),
                 ("focusout", "onKeysMoved"),
             ],
-            Self::Groups => &[("focusin", "onGroupFocus")],
+            Self::Groups => &[("focusin", "onGroupFocus"), ("keydown", "onGroupKey")],
             Self::Carry => &[("dragstart", "onDragStart")],
             Self::Paste => &[("paste", "onPaste")],
             // These don't go through `on`.

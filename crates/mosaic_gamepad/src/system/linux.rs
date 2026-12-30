@@ -333,7 +333,7 @@ impl Device {
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(error) => return error.kind() == ErrorKind::WouldBlock,
             };
-            for bytes in bytes[..count].chunks_exact(SIZE) {
+            for bytes in bytes[..count].as_chunks::<SIZE>().0 {
                 // SAFETY: the kernel gives whole events, which are only numbers.
                 let event = unsafe { bytes.as_ptr().cast::<Event>().read_unaligned() };
                 if self.raw.hear(event.type_, event.code, event.value) {

@@ -44,6 +44,9 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
         for seeds in seeds.chunks(TOGETHER) {
             let made: Vec<Unfinished> = seeds.iter().map(|s| Unfinished::new(&all, *s)).collect();
             length += made.iter().map(|one| one.text.len()).sum::<usize>();
+            for (seed, one) in seeds.iter().zip(&made) {
+                o.write(&format!("{seed}.mos"), &one.text)?;
+            }
             if looker.has("together") {
                 let look = |some: &[&Unfinished]| {
                     let texts: Vec<&str> = some.iter().map(|one| one.text.as_str()).collect();
@@ -68,7 +71,8 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
                 }
             }
         }
-    });
+        Ok::<(), String>(())
+    })?;
     println!(
         "{} unfinished programs of {} in {:.1?}: {length} bytes",
         o.count,

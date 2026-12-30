@@ -385,9 +385,17 @@ export component Carousel {
     place = .at(x: min(step * seen * to.clamp(0, pages - 1), most))
   }
 
-  Column(role: .region, label: label, width: .fill, gap: space.sm) {
+  Column(width: .fill, gap: space.sm) {
     WithRing(by: space.xs) {
-      Scroll(id: "strip", axis: .horizontal, position: bind place, pad: space.xs) {
+      // This has the name, and not the view around it: it is what Tab leads to or into, and then a screen reader says the name.
+      Scroll(
+        id: "strip",
+        role: .region,
+        label: label,
+        axis: .horizontal,
+        position: bind place,
+        pad: space.xs,
+      ) {
         Slides(width: min(item_width, room), gap: gap, on resize(size) => whole = size.width) { children }
       }
     }
@@ -406,7 +414,7 @@ export component Carousel {
                 size: space.sm,
                 radius: radius.full,
                 animate: motion.quick,
-                background: if i == page { color.accent } else { color.track },
+                background: if i == page { color.track_filled } else { color.track },
               )
             }
           }
@@ -631,7 +639,7 @@ export component Steps {
           fill: true,
           height: 4px,
           radius: radius.xl,
-          background: if i <= current { color.accent } else { color.track },
+          background: if i <= current { color.track_filled } else { color.track },
           animate: motion.settle,
         )
       }
@@ -1039,6 +1047,11 @@ export component PhotoViewer {
   /// 0 when it is where it belongs, and 1 when it will close.
   computed away = if axis is .vertical { (pulled.y / 160px).clamp(0.0, 1.0) } else { 0.0 }
 
+  /// The strip below has the keyboard. A photo alone has none.
+  func keep_focus(i: int) {
+    if photos.count > 1 { focus.to("photo-$i") }
+  }
+
   func go(to: int) {
     let next = to.clamp(0, max(photos.count - 1, 0))
     if next != at {
@@ -1046,13 +1059,13 @@ export component PhotoViewer {
       chosen = next
       change(next)
     }
-    focus.to("photo-$next")
+    keep_focus(next)
   }
 
   func arrive(to: int) {
     if by_one && (to - at).abs() > 1 {
       by_one = false
-      focus.to("photo-$at")
+      keep_focus(at)
     } else if to != at {
       by_one = false
       go(to)
@@ -1070,8 +1083,7 @@ export component PhotoViewer {
   }
 
   func pinched(p: Pinched) {
-    if p.let_go && p.fingers > 0 { return let_go(p.velocity) }
-    held = !p.let_go
+    held = p.fingers > 0
     if enlarged || p.times > 1 {
       zoom = zoom.after(p.with(at: on_stage(p.at))).inside(stage)
     } else if held {
@@ -1131,11 +1143,12 @@ export component PhotoViewer {
       Column(
         height: .fill,
         // Otherwise a press would take the keyboard away from the strip, and with it the arrow keys.
-        on pointer_down => focus.to("photo-$at"),
+        on pointer_down => keep_focus(at),
         use Pinch(
           pulls: .both,
           wheel_zooms: true,
           on change(p) => pinched(p),
+          on let_go(speed) => let_go(speed),
           on twice(point) => again(on_stage(point)),
         ),
       ) {
@@ -1250,7 +1263,7 @@ export component PhotoViewer {
     }
   }
 
-  mount { focus.to("photo-$at") }
+  mount { keep_focus(at) }
 }
 
 /// Whether a photo that was pulled so far and let go at this speed, in px per second, makes room for the one before (-1), the next one (1)
@@ -1598,10 +1611,9 @@ test "arrows lead through a carousel, and stop at its ends" {
 test "the ring around the first thing in a carousel isn't cut off" {
   let view = render Rooms()
   view.resize(width: 480px, height: 300px)
-  let rooms = view.find(.region, "Rooms").bounds
-  expect view.by_id("strip").bounds.x == rooms.x - 4px
-  expect view.by_id("strip").bounds.y == rooms.y - 4px
-  expect view.find(.text, "Kitchen").bounds.x == rooms.x + 17px
+  let strip = view.find(.region, "Rooms").bounds
+  expect strip.x == space.lg - 4px && strip.y == space.lg - 4px
+  expect view.find(.text, "Kitchen").bounds.x == strip.x + 21px
 }
 
 component Doors {

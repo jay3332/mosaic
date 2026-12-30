@@ -115,6 +115,7 @@ impl Scene {
         }
         self.offer_to_commands(key, host)
             || self.key_of_bar(key, host)
+            || plain && self.go_in(key.named)
             || plain && !leads_away && self.scroll_by_key(key)
     }
 
@@ -133,7 +134,24 @@ impl Scene {
             return false;
         }
         let data = EventData::Key(key.clone());
+        let held = key.modifiers;
+        let plain = !(held.control || held.alt || held.meta);
+        let mut inner = self.group_in_cell().filter(|_| plain);
         for id in chain {
+            let is_in = |scene: &Self, group: u32| {
+                let found = scene.there(id);
+                found.is_some_and(|ix| ix == group || scene.contains(group, ix))
+            };
+            if let Some(group) = inner.filter(|&group| !is_in(self, group)) {
+                inner = None;
+                self.deliver(host);
+                self.check_focus();
+                if self.group_in_cell() == Some(group)
+                    && self.focus_in(group, key.named, held.shift)
+                {
+                    return true;
+                }
+            }
             let claims = self.claimed_presses();
             if self.tell_with(id, EventId::Key, &data, host) {
                 self.hold_key(id, key);
@@ -271,7 +289,9 @@ impl Scene {
             return true;
         }
         match key.named {
-            NamedKey::Escape => return self.leave_title() || self.dismiss_front(host),
+            NamedKey::Escape => {
+                return self.leave_title() || self.go_out() || self.dismiss_front(host);
+            }
             NamedKey::Tab => {
                 let moved = self.focus_by_tab(key.modifiers.shift);
                 if let Some(ix) = self.text_input().filter(|_| moved) {

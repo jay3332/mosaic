@@ -237,3 +237,13 @@ fn answers_can_be_read_again() {
         same(one, outside, read_outside);
     }
 }
+
+#[test]
+fn actions_can_be_read_again() {
+    let text = "press shift+a; press +; pad south; hold control+right; release right; hold pad left_trigger; release pad left_trigger";
+    for action in Action::parse_all(text).expect("these are actions") {
+        let json = self::action(&action).to_string();
+        let again = read_action(&Json::parse(&json).expect("this is JSON"));
+        assert_eq!(again.as_ref(), Some(&action), "{json}");
+    }
+}

@@ -331,7 +331,8 @@ export const stopSideways = e => {
     el.style.outlineOffset = '-2px';
     // A table in it, or the rows of one around it.
     const inner = el.querySelector('[role=table],[role=row]'), up = el.parentNode, named = up.matches('.scroll') ? up : el;
-    const name = !named.role && (named.ariaLabel || inner?.closest('[role=table]')?.ariaLabel);
+    // With a meaning of its own, such as that of a `<section>`, the view around it says its name already.
+    const name = !named.role && (named.ariaLabel ? named.tagName === 'DIV' && named.ariaLabel : inner?.closest('[role=table]')?.ariaLabel);
     if (name) el.role = inner?.role === 'row' ? 'rowgroup' : 'group', el.ariaLabel = name;
   });
 };

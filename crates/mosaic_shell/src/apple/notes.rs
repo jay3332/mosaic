@@ -185,12 +185,16 @@ pub(crate) fn hear_places(_: &mut dyn Backend) {
     // The system tells the listener that is there when the start of the program is over.
     start();
     #[cfg(target_os = "ios")]
-    STARTED_FOR.set(Some(|response| {
-        // SAFETY: a scene has a response of this kind.
-        let (name, action, place) = unsafe { read(response) };
-        with(|notes| notes.last.clone_from(&name));
-        used(&name, &action, place);
-    }));
+    {
+        let hear: fn(&AnyObject) = |response| {
+            // SAFETY: a scene has a response of this kind.
+            let (name, action, place) = unsafe { read(response) };
+            with(|notes| notes.last.clone_from(&name));
+            used(&name, &action, place);
+        };
+        // The optimizer would put it into the place of the call otherwise.
+        STARTED_FOR.set(Some(std::hint::black_box(hear)));
+    }
 }
 
 #[cfg(target_os = "ios")]
