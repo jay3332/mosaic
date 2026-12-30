@@ -1,7 +1,7 @@
 # Web components, step 1
 
-Status: working
-Updated: 2026-12-30 15:42 UTC
+Status: ready
+Updated: 2026-12-30 17:22 UTC
 Paths: `crates/mosaic_js`, `crates/mosaic_tools/src/build`, `crates/mosaic_check/src/{apps/exports.rs,codes}`, `spec/src/chapters/18-interop.typ`, `docs/design/web-parts.md`, `docs/guide`, `skills/mosaic/references/targets.md`
 
 Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --target web` makes elements for any page.
@@ -20,7 +20,7 @@ Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --targe
 - **The types**: `tsc --strict` accepts `books.d.ts` with `uses.ts`, in the same run.
 - **The page of section 10** of the design, a part written by hand, told in all three browsers what the design builds on. It isn't in the repository.
 - **Pages**: no expected text of a page in `mosaic_js` is another because of this branch.
-- That run was red for three places in the joint branch, which has repaired them, and for one here: the refusal of `notifications.ask` had no place in the program.
+- Everything of `mosaic_js`, `mosaic_check`, `mosaic_tools` and `mosaic_cli`, with Clippy and the format, passed in run 52792476338, on 40229b0b7. After the run in three browsers, the refusal of `notifications.ask` got its place in the program, and the joint branch was taken in again. Firefox and WebKit haven't seen the package since.
 
 ## What was found
 
