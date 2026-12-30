@@ -140,7 +140,7 @@ const checks = {
     /** The color of the edge inside of what is chosen, which is so wide. */
     const edge = async (role, name, width = 2) => {
       const [first, next] = await line(role, name, 1);
-      same(first[1], width), parts([first, next], 2);
+      same(first[1], width, `the edge of ${name} is ${first} and ${next}`), parts([first, next], 2);
       return first[0];
     };
     const chosen = async (role, name, other) => assert.notStrictEqual(await edge(role, name), (await line(role, other, 1))[0][0]);

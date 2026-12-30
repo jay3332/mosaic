@@ -319,9 +319,9 @@ fn rules_between_the_parts() {
                     "{name}: {}",
                     file.path
                 );
-                // Nor about controls that a program doesn't have.
+                // Nor about controls that a program doesn't have. Only a release build knows that no `Button` stays pressed.
                 assert!(
-                    name == "forced" || !file.text.contains("forced-colors"),
+                    name == "forced" || kind == "dev" || !file.text.contains("forced-colors"),
                     "{name}: {}",
                     file.path
                 );
