@@ -1,7 +1,7 @@
 # What a test on iPhone and iPad found
 
-Status: working
-Updated: 2026-12-30 03:23 UTC
+Status: ready
+Updated: 2026-12-30 04:44 UTC
 Paths: crates/mosaic_shell/src/apple, crates/mosaic_scene/src/access, the setting `text_scale` of an `app` in all crates that know settings, std/ui/fields.mos, std/ui/pickers.mos, examples
 
 The report of the test is [ios-simulator-2026-12-29.md](../findings/ios-simulator-2026-12-29.md). Each finding was looked up in the code before anything was changed. There was no Mac for this work: what is said about UIKit comes from the source of `accesskit_ios` 0.3.0 and our shell, which compiles for `aarch64-apple-ios` with and without `accessibility`. Nothing of it has run on an iPhone or in a simulator yet.
@@ -16,8 +16,8 @@ It was ignored because nothing in the language asked for it. Our shell had the s
 - On pages, in terminals, on macOS and on chips the setting is accepted and changes nothing: browsers make their texts larger by themselves, and the others have no such size.
 - **Size.** `settings` as a program for Linux: 3,227,800 bytes without the setting and 3,252,376 with it, so 24.6 kB more (25.8 kB with `--optimize size`). Packed as an AppImage it is 4 kB. Not measured for iOS, where the tables are the same. For the web, all files are the same byte for byte.
 - An optimized program that is interpreted had only the fonts themselves larger, and not what is made from them. That was a mistake of the new code, found by its test.
-- **The library had heights in pixels** that stayed small beside larger widths: the box of a `Checkbox`, the circle in a `RadioGroup`, the thumb of a `Slider`, and icons in small and large buttons. They follow the theme now. At the usual size nothing looks different.
-- The setting is in `todo`, `settings`, `pomodoro` and `chat`, and in the templates `app`, `phone`, `dashboard` and `game`. Pictures of all of them were looked at in the usual and in double size, 390 px wide. It isn't in `sketch`, where undo and redo leave the screen at double size, nor in `album`, which has no `app`. The larger examples weren't looked at.
+- **The library had heights in pixels** that stayed small beside larger widths: the box of a `Checkbox`, the circle in a `RadioGroup`, the thumb of a `Slider`, and icons in small and large buttons. They follow the theme now. With the usual theme and size nothing looks different.
+- The setting is in `todo`, `settings`, `pomodoro` and `chat`, and in the templates `app`, `phone`, `dashboard` and `game`. Pictures of all of them were looked at in the usual and in double size, 390 px wide, and `dashboard` 1100 px wide. It isn't in `sketch`, where undo and redo leave the screen at double size, nor in `album`, which has no `app`. The larger examples weren't looked at.
 
 ## 2. What VoiceOver gets
 
@@ -32,6 +32,8 @@ UIKit has no roles, only a few traits. `accesskit_ios` makes traits from few of 
 | What is scrolled out of sight has no height | our tree cuts places at the edge of the window, which is right for other systems | its real place |
 
 **Where the report is wrong.** Headings have the trait `Header`, and sliders the trait `Adjustable` with one step up and down for a swipe. The library sets both, and our tree gives it what it needs. XCUITest has no type for either and calls them `Other`. VoiceOver reads traits and not these types. That is read in the source and not heard.
+
+The report also says that a `Slider` needs `float`. It takes an `int`, a `px` and a `Duration`, too, and the guide could show that.
 
 **What the library can't do.** It has one kind of text field, so a `TextArea` is a `TextField` there. Our side can't change this without a fork.
 
@@ -74,7 +76,7 @@ Tests: two buttons of 28 px with a gap of 8 px, pressed at 3 px and 5 px in the 
 
 ## 7. A drag that begins on a field
 
-The scene was right: a finger gives the focus when it is lifted. The library gave it itself, with `on pointer_down => focus.to("input")`. Now it does that only for mouse and pen, and for a finger with `pointer_up`, which doesn't come when a scroll has taken the finger. `input` wasn't changed.
+The scene was right: a finger gives the focus when it is lifted. The library gave it itself, with `on pointer_down => focus.to("input")`. Now it does that only for mouse and pen, and for a finger with `pointer_up`, which doesn't come when a scroll has taken the finger. `input` wasn't changed. A page with a text field gets the code that says what kind of pointer pressed it, which is less than 1 kB.
 
 ## 8. The highlight in an open `Select`
 
@@ -86,14 +88,27 @@ This comes from the simulator. `phone.py` tries three times, only for this error
 
 ## How it was tested
 
-@TESTS@
+On Linux:
+
+- Size of text: what the checker says (`tests/cases/apps.txt`), programs in the interpreter as they are and optimized (`mosaic_interp/tests/people.rs`), a native program beside the interpreter with the same pictures, while the size changes, together with a dark window and themes of parts (`mosaic_c/tests/programs/larger.mos`), and the prover (`mosaic_prove/tests/direction.rs`).
+- Fields and lists with a finger and with a mouse: `mosaic_interp/tests/people.rs`.
+- The tree for UIKit: `mosaic_scene/src/tests/kit.rs`, which looks at it as the library reads it. What UIKit makes of it isn't tested there.
+- `pomodoro`: a test in the example, and pictures of both directions.
+
+The iOS shell only compiles here. `testTyping` in `mosaic_shell/tests/phones/ios/Tests.swift` is new and hasn't run: it writes with `typeText` into a field of the probe.
+
+After the merge with the shared branch, `cargo check --workspace --tests` has no errors, and `mosaic_ir`, `mosaic_check`, `mosaic_rt`, `mosaic_tools`, `mosaic_lsp`, `mosaic_tui` and the changed parts of `mosaic_interp`, `mosaic_prove` and `mosaic_scene` pass. `mosaic_js --test views` and `mosaic_c --test programs` each fail in one test, and neither comes from this work, as the files are those of the shared branch:
+
+- `every_example_is_a_page`: the page with all components asks for `chair.glb`, which isn't beside it.
+- `blocks_with_scenes`: `mosaic_interp/tests/space/themes.mos` has no `test`, and the native tests want one in each file.
+
+`the_library_2` of `mosaic_js` failed before the merge, because pages have no `about_model`. It wasn't run again.
 
 ## Open
 
 - Everything on iOS has to be seen on a Mac: `typeText`, traits, frames, a change of the text size, the two pictures of `phone.py`.
 - Touch targets, as designed above.
 - Scrolling with three fingers of VoiceOver. The library asks for `ScrollUp`, `ScrollDown` and so on, and our tree doesn't offer them. Design: items in a `Scroll` offer those directions that can go on, and one of them scrolls by 80% of the visible part, as a wheel does. On iOS the directions mean the opposite of those on Android.
-- `Slider` takes only `float`, so a program with whole numbers converts them both ways. Noted, and not changed.
 
 ## Questions
 

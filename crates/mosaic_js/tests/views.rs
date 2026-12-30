@@ -887,7 +887,11 @@ fn a_page_has_only_what_it_asks_for() {
         let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
         let keeps = path != "examples/pomodoro.mos";
         assert_eq!(script.contains("localStorage"), keeps, "{path}");
-        assert_eq!([kind, full].map(|part| script.contains(part)), asks, "{path}");
+        assert_eq!(
+            [kind, full].map(|part| script.contains(part)),
+            asks,
+            "{path}"
+        );
     }
 }
 
