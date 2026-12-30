@@ -598,6 +598,34 @@ final class Tests: XCTestCase {
         until("the field says it") { (field.value as? String)?.lowercased() == "milk" }
     }
 
+    /// For a while: which of these lets tests type.
+    func testDiagnose() {
+        continueAfterFailure = true
+        let out = folder.appendingPathComponent("diagnose.log")
+        var text = ""
+        func say(_ line: String) {
+            text += line + "\n"
+            try? text.write(to: out, atomically: true, encoding: .utf8)
+        }
+        for variant in ["none", "native", "responder", "inner", "traits"] {
+            start(["PROBE_TEXT": "1", "PROBE_VARIANT": variant])
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 20)
+            let introduction = app.buttons["Continue"]
+            if introduction.waitForExistence(timeout: 2) { introduction.tap() }
+            let field = app.textFields[variant == "native" ? "Native" : "Text"]
+            say("=== \(variant): exists \(field.waitForExistence(timeout: 20))")
+            Thread.sleep(forTimeInterval: 2)
+            guard field.exists else { say(app.debugDescription); continue }
+            say("hasKeyboardFocus: \(String(describing: field.value(forKey: "hasKeyboardFocus")))")
+            say("keyboards: \(app.keyboards.count)")
+            say(app.debugDescription)
+            XCTExpectFailure("typing", options: .nonStrict()) { field.typeText("Milk") }
+            Thread.sleep(forTimeInterval: 2)
+            say("value: \(String(describing: field.value)), lines: \(lines().filter { $0.hasPrefix("text ") })")
+            app.terminate()
+        }
+    }
+
     /// The last one, because the system keeps the size.
     func testWindow() throws {
         try XCTSkipUnless(isPad, "only iPads have windows")

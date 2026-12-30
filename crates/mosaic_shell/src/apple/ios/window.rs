@@ -563,6 +563,7 @@ impl Window {
                         accesskit::TreeId::ROOT,
                     );
                 }
+                super::look::look(&self.view, &self.text);
             }
             None => adapter.clear_text_input_view(),
         }
