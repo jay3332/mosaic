@@ -19,6 +19,9 @@ double mos_random_float(void) {
   return (double)((z ^ z >> 31) >> 11) / 9007199254740992.0;
 }
 
+// Another window covers the first one, and nobody closes that.
+bool mos_window_of_app(int32_t number) { return MOS_UNUSED(number), false; }
+void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); }
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), MOS_UNUSED(title); }
 mos_str mos_system_platform(void) { return mos_str_ascii("device", 6); }
 mos_str mos_system_language(void) { return mos_str_ascii("en", 2); }

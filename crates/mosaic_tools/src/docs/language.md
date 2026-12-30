@@ -606,6 +606,8 @@ app Shop {
 
 `on stop` runs once when the program has stopped, to save something. Nothing goes on afterwards.
 
+Only the first window is there at the start. `window.open(.settings)`, with `consume window`, opens `window Settings(width: 480px) { SettingsPage() }`, or brings it to the front: `Command("Settings…", keys: Shortcut(","), run: () => window.open(.settings))`. What both windows need is in a service. In pages, on phones and in terminals the window covers the first one, and so it does in tests: `view.shortcut(",")`, then `view.has(.dialog, "Settings")`. `window.close()` in it closes only it.
+
 ## test, render, expect, with, at
 
 `render C() with { clock } at (390px, 844px)` shows a component without a window, with other services and in a size. Views are found by role and name. Time stands still until `clock.advance(1s)`. `test "…" with { … } { … }` gives services to the functions that the test calls itself. `mosaic docs TestView` lists what a test can do.

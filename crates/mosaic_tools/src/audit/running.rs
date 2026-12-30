@@ -114,7 +114,7 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
             };
             let stage = next.and_then(|next| {
                 play = Some(next.clone());
-                Ok(Stage::of(next)?)
+                Ok(Stage::to_look_at(next)?)
             });
             let mut stage = match stage {
                 Ok(stage) => stage,

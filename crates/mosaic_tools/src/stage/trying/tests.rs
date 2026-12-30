@@ -262,6 +262,28 @@ component App {
     assert_eq!(program.looks, 5);
 }
 
+/// Here another window covers the first one, as on a phone.
+#[test]
+fn a_window_that_opens_later() {
+    let text = "\
+component First {
+  consume window
+  Button(\"More\", on click => window.open(.sound))
+}
+app Two {
+  window Main(width: 300px, height: 200px) { First() }
+  window Sound(title: \"Sound\") { Text(\"loud\") }
+}
+";
+    let tried = tried(text, "click \"More\"; click \"Close\"");
+    let answer = tried.text(Default::default());
+    assert!(answer.contains("dialog \"Sound\""), "{answer}");
+    assert!(
+        tried.steps.iter().all(|step| step.refused.is_none()),
+        "{answer}"
+    );
+}
+
 #[test]
 fn several_windows() {
     let text = "\
@@ -283,7 +305,12 @@ app Two {
 }
 ";
     let steps = "click \"Add\"; click \"Loud\"; click \"Add\"; click \"Close\"; click \"Add\"";
-    let tried = tried(text, steps);
+    let mut stage = stage(text);
+    stage.begin_try();
+    stage.session().open_windows();
+    let mut attempt = Attempt::running(&mut stage, None).unwrap();
+    attempt.act_all(&Steps::read(steps).unwrap(), true);
+    let tried = attempt.end();
     let windows: Vec<_> = tried
         .steps
         .iter()

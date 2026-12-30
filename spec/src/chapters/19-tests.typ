@@ -46,7 +46,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list, `choose_folder` and `choose_place` give `none`, and `save_as` gives `false`. Folders have no `changed`],
   [`notifications`, `share`], [nothing happens. `ask` and `show` of `notifications` give `false`, `schedule` gives `.refused`, and `share.send` gives `.cancelled`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
-  [`window`], [nothing happens. `announce` gives `true`, and `v.announced` has its texts. A window is visible and active until the test hides it, and others that are rendered don't change that. `set_full_screen` gives `true`, and the window fills the screen then. `keep_awake` waits, and holds up neither the test nor the closing of the window],
+  [`window`], [nothing happens, except that `open` shows a window that covers the component (#sec("apps-more-windows")). `announce` gives `true`, and `v.announced` has its texts. A window is visible and active until the test hides it, and others that are rendered don't change that. `set_full_screen` gives `true`, and the window fills the screen then. `keep_awake` waits, and holds up neither the test nor the closing of the window],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
 )

@@ -551,6 +551,7 @@ These services are part of every target. Their functions without a body are call
   [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
   [`arrivals`], [Addresses and files that the system opens with the program (#sec("apps-arrivals")). It has a default implementation in Mosaic], [],
   [`window`], [`close`: the window in which the instance is that calls, or the first one if a service calls it by itself. `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
+  [], [`open(which)` opens another window of the app, or brings it to the front (#sec("apps-more-windows"))], [Where there is one window, the other one covers it],
   [], [`announce(text, urgent)`: assistive technology says the text, which isn't on the screen (see below)], [`false` where it can't be told, such as in a terminal],
   [], [`set_full_screen(on)`: the window fills the screen, or gets its place back (see below)], [Whether it is as asked now],
   [], [`keep_awake()` keeps the screen on while it waits (see below)], [It only ends if that isn't possible, with `.unsupported` or `.refused`],

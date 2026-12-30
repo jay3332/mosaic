@@ -202,7 +202,7 @@ impl Shots {
                 None => Play::new(workspace, subject, around)?,
             };
             last = Some(play.clone());
-            let mut stage = Stage::of(play)?;
+            let mut stage = Stage::to_look_at(play)?;
             let moments = seen::each_window(&mut stage, None, None);
             let moments = moments.expect("a stage always answers");
             // The end of a test can have others than were asked for.

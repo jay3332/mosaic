@@ -207,6 +207,17 @@ impl Stage {
         Ok(stage)
     }
 
+    /// The same for whoever only looks: the app has all of its windows open, also those that nobody has asked for yet. After steps it has what
+    /// these lead to.
+    pub fn to_look_at(play: Play) -> Result<Self, Failure> {
+        let mut stage = Self::of(play)?;
+        if matches!(stage.play.subject, Subject::App(_)) && stage.play.around.after.is_empty() {
+            stage.session.open_windows();
+            stage.fit();
+        }
+        Ok(stage)
+    }
+
     /// Whether this is the end of a test.
     pub(crate) fn has_test(&self) -> bool {
         matches!(self.play.subject, Subject::Test { .. })
