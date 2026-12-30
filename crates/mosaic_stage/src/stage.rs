@@ -25,24 +25,17 @@ mod say {
     pub const GONE: u32 = 1;
     /// What is in it: a list.
     pub const INSIDE: u32 = 2;
-    /// A property has this value: which one, whether there is a value, and a list.
+    /// A property has this value: which one, whether there is a value, and a list. In `animate`, a 0 or 1 comes first that says whether it is a
+    /// `Motions`, and in `enter` and `exit` the motion of those that don't say their own.
     pub const VALUE: u32 = 3;
-    /// `animate`: 0 for none, 1 for a `Motion`, 2 for a `Motions`.
-    pub const ANIMATE: u32 = 4;
-    /// Its `enter`, if there is one.
-    pub const ENTER: u32 = 5;
-    /// Its `exit`, if there is one.
-    pub const EXIT: u32 = 6;
-    /// Presses go through it and through everything in it.
-    pub const INERT: u32 = 7;
     /// It has this picture, or this file with a model. 0 is none.
-    pub const PICTURE: u32 = 8;
+    pub const PICTURE: u32 = 4;
     /// Somebody drags in this scene.
-    pub const HELD: u32 = 9;
+    pub const HELD: u32 = 5;
     /// Somebody sees this scene.
-    pub const SEEN: u32 = 10;
+    pub const SEEN: u32 = 6;
     /// About all: whether nothing may take time, and whether little should move.
-    pub const SETTING: u32 = 11;
+    pub const SETTING: u32 = 7;
 }
 
 /// A scene or a thing.
@@ -173,23 +166,11 @@ impl Stage {
             match what {
                 say::VALUE => {
                     let prop = PropId::from_u8(n.whole() as u8);
-                    let value = n.flag().then(|| n.list().into());
+                    let value = n.flag().then(|| n.list());
                     if let Some(prop) = prop {
-                        one.said.retain(|(other, _)| *other != prop);
-                        one.said.push((prop, value));
-                        one.is_stale = true;
+                        one.hear(prop, value);
                     }
                 }
-                say::ANIMATE => {
-                    one.animate = match n.whole() {
-                        0 => None,
-                        1 => Some(n.motion().into()),
-                        _ => Some(n.motions(Motion::Instant)),
-                    };
-                }
-                say::ENTER => one.enter = n.flag().then(|| n.transition()),
-                say::EXIT => one.exit = n.flag().then(|| n.transition()),
-                say::INERT => one.is_inert = n.flag(),
                 say::HELD => one.is_held = n.flag(),
                 say::SEEN => one.is_seen = n.flag(),
                 say::PICTURE => {
@@ -733,6 +714,26 @@ impl One {
             is_told: false,
             told: ([1.0, 0.0, 1.0], None),
             has_changed: true,
+        }
+    }
+
+    fn hear(&mut self, prop: PropId, value: Option<&[f32]>) {
+        let mut n = value.map(Numbers);
+        match prop {
+            PropId::Animate => {
+                self.animate = n.map(|mut n| match n.flag() {
+                    true => n.motions(Motion::Instant),
+                    false => n.motion().into(),
+                });
+            }
+            PropId::Enter => self.enter = n.map(|mut n| n.transition()),
+            PropId::Exit => self.exit = n.map(|mut n| n.transition()),
+            PropId::Inert => self.is_inert = n.as_mut().is_some_and(Numbers::flag),
+            _ => {
+                self.said.retain(|(other, _)| *other != prop);
+                self.said.push((prop, value.map(Rc::from)));
+                self.is_stale = true;
+            }
         }
     }
 
