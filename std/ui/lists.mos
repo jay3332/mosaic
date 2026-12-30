@@ -485,7 +485,8 @@ export component TileList<T> {
   /// Tiles can be pressed as soon as `select` is handled. `false` turns that off for a while.
   property selectable: bool? = none
   /// Lets people choose several tiles, as in a `RowList`: `chosen: bind picked`, with the keys of those that are chosen. The box of a tile
-  /// is in its upper corner. It shows itself under the pointer, on a touch screen, and as long as something is chosen.
+  /// is in its upper corner. It shows itself under the pointer, on a touch screen, and as long as something is chosen, and covers what is in
+  /// that corner.
   property chosen: Set<string>? = none
   /// What a tile is called, for assistive technology: "The lake at noon". A tile without a name in it needs that.
   property name: ((T) -> Words)? = none
