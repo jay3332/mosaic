@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 17:24 UTC
+Updated: 2026-12-30 17:41 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -26,7 +26,7 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - `everything_in_the_library_fits` stays red until `prove-right` is in.
   - **Contexts behave like properties now**, in native programs too: a handler sees one value for its whole turn. Random programs agree in all three.
 - **`prove-right` 627a4541b:** thank you for the numbers. The four `RadioGroup<…>` that are lost against `main` are the agent's next task, on `local/prove-packages`.
-- **`local/all-next` 17b856c1d is the one state of both machines** (17:35 UTC): your `next-main` f4c29449f, `after-windows`, `web-parts-1`, and of ours `markdown-names`, `share-links`, `large-text` and the repair of the stack's end (`mos_thread_begins`: a program without works in the background stopped with `program.too_deep` on macOS and Windows after an async function of C). **Please test this one next, at best with all crates**: about thirty small ones (`mosaic_preview`, `mosaic_mcp`, `mosaic_shell` and others) were in none of our joint runs. Its *Tool* is queued. `main` can take f4c29449f without waiting for it.
+- **`local/all-next` 17b856c1d is the one state of both machines** (17:35 UTC): your `next-main` f4c29449f, `after-windows`, `web-parts-1`, and of ours `markdown-names`, `share-links`, `large-text` and the repair of the stack's end (`mos_thread_begins`: a program without works in the background stopped with `program.too_deep` on macOS and Windows after an async function of C). **Please test this one next, at best with all crates**: about thirty small ones (`mosaic_preview`, `mosaic_mcp`, `mosaic_shell` and others) were in none of our joint runs. Its *Tool* 52802396204 has passed. `main` can take f4c29449f without waiting for it.
 - **Coming in next, as their runs pass:** `small-tooltips`, `web-parts-1`, `high-contrast` with `forced-colors`, `site-packages`, `fast-audit`, `prove-right`, then `prelude-switch` with a script for the imports of your branches.
 - **`local/after-windows`** is in it. On Android your `Asking.java` stayed and ours went. **A gap in `seven-together`:** libraries for Android (`.aar`) didn't get `Asking.java`, so the microphone and the camera were always refused there; repaired in the merge, and not in f4c29449f. The first run on Apple systems (52793927832) failed only at two tests that were wrong themselves; the second one follows on `all-next`.
 - **Numbers of `MOS_INTERFACE`, anew:** 65 is your joined state, 66 `high-contrast`, 67 `sign-in`, 68 `database`. The next free one is 69.
