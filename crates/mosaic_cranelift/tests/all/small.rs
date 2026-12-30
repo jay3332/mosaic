@@ -232,7 +232,7 @@ func five() {
             5,
             "position 2 is outside of a list with 2 items",
         ),
-        ("int.divide_by_zero", 6, "division by 0"),
+        ("int.divide_by_zero", 6, "division by zero"),
         ("int.overflow", 13, "the result is too large for its type"),
         (
             "list.index",
