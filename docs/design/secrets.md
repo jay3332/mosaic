@@ -104,7 +104,7 @@ A secret must not stand in what a program prints, in a recording of `mosaic try`
 - **Native programs** use the same code, from `mosaic_secrets`, for `print`, warnings and the message of a stop. It is linked only into programs with `secrets`. The others have one question more there, whether somebody has set something that hides.
 - **What a program of the command line writes with `cli`** is its result and not a note, so it is as the program wants it.
 - **Recordings** have the word `text` in place of the text, so one that is read from a file goes on with `•••`.
-- **Pages** never have a secret. So nothing of it can be in the state that a page keeps in `sessionStorage` while it is developed.
+- **Pages** never keep a secret. What a program gives to `set` there is a text like any other, also for `print`. `get` gives none, so none of it can be in the state that a page keeps in `sessionStorage` while it is developed.
 - **Files and `storage`** aren't filtered: what a program writes there it has decided to write.
 
 *Short ones.* Who hides by content and is given `a` would replace every `a`. So it depends on the length:

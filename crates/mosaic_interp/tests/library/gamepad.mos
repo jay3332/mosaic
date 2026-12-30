@@ -1,6 +1,6 @@
 //! Gamepads, which the tests hold themselves.
 
-import std.gamepad.{Pad, PadButton, Press, gamepad}
+import std.gamepad.{Pad, PadButton, PadPress, gamepad}
 import std.test.{Rumble, TestClock, TestGamepad}
 import std.ui.{Button}
 
@@ -8,7 +8,7 @@ import std.ui.{Button}
 component Lobby {
   consume gamepad
   state heard: List<string> = []
-  func sign(press: Press) -> string =
+  func sign(press: PadPress) -> string =
     gamepad.pads.find(pad => pad.number == press.pad)?.sign(press.button) ?? "?"
   mount {
     await gamepad.listen(press => { heard.push("${press.pad}${sign(press)}") })

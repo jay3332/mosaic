@@ -8,7 +8,7 @@ Paths: `std/core/location.mos`, `crates/mosaic_base/src/asks.rs`, `crates/mosaic
 
 **The reason.** An `app` says it once, as `location_reason`, `camera_reason` or `microphone_reason`, and it can be translated like its title. Nobody declares a permission: the compiler sees that a service is used, on the target that is built. A build for `ios`, `macos` or `android` without the reason is the error `app.reason`, whose fix writes the line. `mosaic run`, tests and pages need none. The table is `ASKS` in `mosaic_base/src/asks.rs`: a service that people are asked for is one entry there.
 
-**`location`** in `std.location`: `now(precision)` once, `follow(precision, moved)` as long as it waits. A `Place` has `latitude`, `longitude`, `accuracy` and `at`. The errors are `.refused`, `.unsupported` and `.unavailable`. `TestLocation` of `std.test` has `move`, `fail` and `is_followed`. `MOS_INTERFACE` is 55. Nothing is measured while no window of the program can be seen.
+**`location`** in `std.location`: `now(precision)` once, `follow(precision, moved)` as long as it waits. A `Place` has `latitude`, `longitude`, `accuracy` and `at`. The errors are `.refused`, `.unsupported` and `.unavailable`. `TestLocation` of `std.test` has `move`, `fail` and `is_wanted`. `MOS_INTERFACE` is 55. Nothing is measured while no window of the program can be seen.
 
 **Private.** A recording keeps only the time of an answer and plays 0°/0°. Tools show `•••` for the numbers, and `Place` prints itself as `Place(•••)`. The guide, the documentation of `Place` and the skill say what a program should do with it.
 

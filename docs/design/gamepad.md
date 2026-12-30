@@ -41,8 +41,8 @@ component Shop {
 | --- | --- |
 | `gamepad.pads: List<Pad>` | A state, so views follow it. A `Pad` has `number`, `name`, `kind` (`xbox`, `playstation`, `nintendo`, `other`) and `can_rumble`. The number is the lowest free one from 1 on, and stays while the gamepad is connected |
 | `pad.sign(button)` | What is printed on it: `.south` is `A`, `✕` or `B`. A gamepad of kind `other` gets the signs of an Xbox one, which most of them copy |
-| `gamepad.read(pad: int? = none)` | A `Reading` of this moment: `left` and `right` are `float2`, `left_trigger` and `right_trigger` go from 0 to 1, and `holds(button)`. Without a number, all gamepads together, so a game for one person needs none. Without a gamepad, everything is 0 |
-| `gamepad.listen(press => …)` | Every press while this waits, with `button` and `pad`. It ends with its component |
+| `gamepad.read(pad: int? = none)` | A `PadReading` of this moment: `left` and `right` are `float2`, `left_trigger` and `right_trigger` go from 0 to 1, and `holds(button)`. Without a number, all gamepads together, so a game for one person needs none. Without a gamepad, everything is 0 |
+| `gamepad.listen(press => …)` | Every press while this waits, with `button` and `pad`. It ends with its component. `listen` is for events, and `follow`, as in [`location`](asks-the-system.md), for a value that changes |
 | `gamepad.as_keys()` | See below |
 | `gamepad.rumble(pad, strong, weak, time)` | Does nothing where it can't |
 | `gamepad.problem: PadProblem?` | `unsupported` where there are none, `refused` if one is connected and the system doesn't let the program read it |

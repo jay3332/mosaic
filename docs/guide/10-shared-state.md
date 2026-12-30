@@ -184,7 +184,7 @@ export component App {
 - **Nothing is written elsewhere** when it fails, and the old text is still there. So say that people have to sign in again next time, as above.
 - It is the keychain on macOS and iOS, the keystore on Android, the keyring of the desktop on Linux, and a file on Windows that only this person can decrypt. On Windows and Linux, other programs of the same person can still get at it. It is safe from other people, and from whoever finds the disk.
 - **A page has no such place**, because every script in it can read whatever the page can. There it is always `.unsupported`. Let your server answer the sign-in with a cookie that has `HttpOnly`, `Secure` and `SameSite`: the browser sends it along, and no script sees it.
-- `mosaic try`, `mosaic why`, `print` and the message of a program that stops show `•••` in its place, also inside of another text such as `"Bearer $token"`. That holds from four characters on, and for shorter ones only where they stand alone. What you compute from it isn't hidden.
+- `mosaic try`, `mosaic why`, `print` and the message of a program that stops show `•••` in its place, also inside of another text such as `"Bearer $token"`, though not in a page, which never keeps one. That holds from four characters on, and for shorter ones only where they stand alone. What you compute from it isn't hidden.
 - Names aren't secret, so no address of a person belongs into one. For bytes there is `data.base64()`.
 
 In a test, it is empty and works. `TestSecrets(fails: .unsupported)` of `std.test` is a computer without a place for secrets.
