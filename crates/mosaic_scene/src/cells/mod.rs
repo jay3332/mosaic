@@ -134,8 +134,19 @@ impl Scene {
             true => self.cells.meant.remove(&ix),
             false => self.cells.meant.insert(ix, lost),
         };
-        if before.unwrap_or_default() != lost {
+        let before = before.unwrap_or_default();
+        let node = &self.nodes[ix];
+        let own = node.base_layout();
+        let is_in_thin = (self.cells.meant.get(&node.parent)).is_some_and(|m| m.size != [0.0; 2]);
+        let is_new = (own.width, own.height) != (style.width, style.height);
+        if before != lost || is_in_thin && is_new {
             self.mark_paint(ix, Flags::REPAINT);
+        }
+        if before.size != lost.size {
+            // What fills it is as thin as it.
+            for at in 0..self.nodes.children(ix).len() {
+                self.mark_paint(self.nodes.children(ix)[at], Flags::REPAINT);
+            }
         }
         let down =
             kind == NodeKind::Column || kind == NodeKind::Scroll && style.axis != Axis::Horizontal;
@@ -466,7 +477,7 @@ impl<'a> CellWalk<'a> {
             known.unwrap_or_default()
         };
         let mut meant = of(ix);
-        if node.parent != NIL {
+        if node.parent != NIL && !node.kind.is_laid_out_alone() {
             let around = of(node.parent).size;
             let sizes = [node.layout.width, node.layout.height];
             for ((size, around), own) in meant.size.iter_mut().zip(around).zip(sizes) {

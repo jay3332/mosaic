@@ -285,6 +285,37 @@ fn what_fills_something_thin_is_thin() {
     );
 }
 
+/// What is painted again when something thin gets as high as its cell, or what is in it no longer fills it.
+#[test]
+fn what_fills_something_thin_changes_with_it() {
+    let mut world = terminal(20, 6);
+    let px = |v: f32| Value::Extent(Extent::Px(v));
+    let all = Value::Extent(Extent::Ratio(1.0));
+    let inside = view(NodeKind::Box)
+        .p(PropId::Width, all.clone())
+        .slot(PropId::Height, 0)
+        .fill(BLUE);
+    let around = view(NodeKind::Box)
+        .p(PropId::Width, all.clone())
+        .slot(PropId::Height, 0)
+        .with([inside]);
+    let around = world.add(around);
+    let inside = world.child(around, 0);
+    world.set(inside, 0, all);
+    let there = cells(0, 0, 20, 1);
+    let mut now = |changed, value: Value| {
+        world.set(changed, 0, value);
+        let damage = world.frame().damage;
+        let window = world.scene.window.pixels();
+        let notes = look_at(&mut world, window);
+        (damage.len(), notes.boxes[0].0.edges, notes.boxes[0].0.meant)
+    };
+    assert_eq!(now(around, px(6.0)), (1, there, [0.0, 6.0]));
+    assert_eq!(now(around, px(16.0)), (1, there, [0.0, 0.0]));
+    assert_eq!(now(around, px(6.0)), (1, there, [0.0, 6.0]));
+    assert_eq!(now(inside, px(16.0)), (1, there, [0.0, 0.0]));
+}
+
 #[test]
 fn a_border_takes_cells_if_there_is_room() {
     let mut world = terminal(20, 8);
