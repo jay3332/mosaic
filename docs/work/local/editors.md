@@ -1,6 +1,6 @@
 # Packages for editors
 Status: ready
-Updated: 2026-12-24 22:09 UTC
+Updated: 2026-12-30 05:51 UTC
 Paths: editors/. Outside of them, each in a commit of its own: `editors/vscode/src/server.ts`, `editors/vscode/test/server.test.mjs`
 
 ## Done
@@ -9,6 +9,7 @@ Paths: editors/. Outside of them, each in a commit of its own: `editors/vscode/s
 - **TextMate:** strings in patterns have their color. The same source makes the grammars for Sublime Text and Typst.
 - **Tree-sitter:** `with` and `at` of `render` in either order. The shared branch had the same at the same time, and its version stayed.
 - The test with the language server can be loaded again with version 3.18 of the protocol package. It is skipped while `mosaic` has no command `lsp`; before, it waited forever.
+- **Memory of foreign functions:** `count:` and `free:` behind a result or an `out` value, as in `-> Bytes? count: size(row, column)` and `out problem: string? free: "free"`. The grammar for tree-sitter reads them, and all others color them as `close:` and `cancel:`. `out count: int` and `private free: int` stay names.
 
 ## How it was tested
 - `npm install && npm run build && npm test` in `editors/`: all tests pass but one, which is skipped (the language server), and 96 of 96 sources parse.
