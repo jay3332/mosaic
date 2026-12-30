@@ -720,6 +720,10 @@ impl Scene {
             if rounded && (node.clips() || !look.background.is_clear()) {
                 over.extend(self.corners(at, found.edges));
             }
+            // In a terminal, what shows the focus is painted over what is in the view, as a color for all of it too.
+            if self.in_cells() && node.has_ring() {
+                over.push(found.edges);
+            }
             if !covered {
                 let plain = match &look.background {
                     crate::Fill::Color(_) => true,

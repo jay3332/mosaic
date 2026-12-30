@@ -612,6 +612,25 @@ fn a_scroll_moves_by_lines() {
     );
 }
 
+/// What shows the focus is over what is in a view, and stays there when that moves.
+#[test]
+fn the_focus_does_not_move_with_what_scrolls() {
+    let mut world = terminal(20, 5);
+    let lines = (0..30).map(|n| text(&format!("Line {n}")));
+    let list = view(NodeKind::Scroll)
+        .size(160.0, 80.0)
+        .p(PropId::Focusable, Value::Bool(true))
+        .p(PropId::FocusRing, Value::Color(RED));
+    let list = world.add(list.with([column().with(lines)]));
+    world.frame();
+    world.scene.focus(Some(list), true);
+    world.frame();
+    world.scene.scroll_to(list, Point::new(0.0, 32.0));
+    let damage = world.frame().damage;
+    let is_new = |y: i32| damage.iter().any(|d| d.top <= y && d.bottom >= y + 16);
+    assert!((0..5).all(|line| is_new(line * 16)), "{damage:?}");
+}
+
 #[test]
 fn alignment_in_the_middle_goes_to_a_cell() {
     let mut world = terminal(21, 4);

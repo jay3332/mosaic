@@ -183,6 +183,17 @@ impl Marks<'_> {
         let solid = color & 0xff == 0xff && area.opacity == 1.0 && !area.blurs;
         let covers = solid && area.lines.is_none() && self.groups.is_empty();
         let e = &area.edges;
+        // Two corners at a side have no more room than that.
+        let [a, b, c, d] = area.radii;
+        let (width, height) = ((e.right - e.left) * CELL.0, (e.bottom - e.top) * CELL.1);
+        let sides = [
+            (a + b, width),
+            (b + c, height),
+            (c + d, width),
+            (d + a, height),
+        ];
+        let fits = sides.map(|(both, room)| room as f32 / both.max(room as f32));
+        let radii = area.radii.map(|r| r * fits.into_iter().fold(1.0, f32::min));
         let visible = e.intersect(&area.clip).intersect(&self.area);
         for y in visible.top..visible.bottom {
             for x in visible.left..visible.right {
@@ -195,7 +206,7 @@ impl Marks<'_> {
                 let mut hasher = DefaultHasher::new();
                 (color, area.opacity.to_bits(), area.blurs).hash(&mut hasher);
                 let mut covers = covers;
-                for ((column, line), radius) in corners.into_iter().zip(area.radii) {
+                for ((column, line), radius) in corners.into_iter().zip(radii) {
                     let (x, y) = (column as f32 * CELL.0 as f32, line as f32 * CELL.1 as f32);
                     if x < radius && y < radius {
                         (column, line, radius.to_bits()).hash(&mut hasher);
