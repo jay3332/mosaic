@@ -1017,6 +1017,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_motion"
+version = "0.1.0"
+dependencies = [
+ "mosaic_abi",
+]
+
+[[package]]
 name = "mosaic_package"
 version = "0.1.0"
 dependencies = [
@@ -1123,6 +1130,7 @@ dependencies = [
  "accesskit_consumer",
  "mosaic_abi",
  "mosaic_layout",
+ "mosaic_motion",
  "mosaic_paint",
  "mosaic_text",
 ]
@@ -1222,6 +1230,17 @@ dependencies = [
  "mosaic_ir",
  "mosaic_shader",
  "naga",
+]
+
+[[package]]
+name = "mosaic_stage"
+version = "0.1.0"
+dependencies = [
+ "mosaic_3d",
+ "mosaic_abi",
+ "mosaic_gpu",
+ "mosaic_motion",
+ "mosaic_space",
 ]
 
 [[package]]
