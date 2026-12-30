@@ -63,6 +63,7 @@ component Shop {
 | Cross, left stick | The arrow keys. Held, they repeat after 400 ms and then every 100 ms |
 | `south` | Enter |
 | `east` | Escape, and if nobody uses that, `router.back()` |
+| `right_shoulder`, `left_shoulder` | Tab and Shift+Tab, because the arrows don't lead past a slider, which uses all four |
 
 They come as keys, to what has the focus. So lists, menus, sliders, dialogs and every `on key` work with a gamepad without knowing it. An arrow that nobody uses goes to the nearest view in that direction that Tab can go to, and if nothing has the focus, to the first. It leaves a text field too, and it scrolls only if no view is there.
 

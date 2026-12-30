@@ -113,6 +113,7 @@ fn questions_come_back() {
         },
         Act::Resize([390.0, 844.0]),
         Act::Back,
+        Act::Pad("south".into()),
         Act::Set {
             cell: "Board.filter".into(),
             value: Json::parse("{\"a\": [1, null, \"b\"]}").expect("JSON"),

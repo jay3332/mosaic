@@ -1,7 +1,5 @@
 //! Gamepads, as `pad_port` in `std/core/gamepad.mos` asks for them. [`mosaic_gamepad`] has them.
 
-use mosaic_scene::NamedKey;
-
 use crate::abi::{Op, PadNews, PadState};
 use crate::core::give_new;
 use crate::ops::{Answer, Arrival, Give, arrive, done};
@@ -152,14 +150,6 @@ pub extern "C" fn mos_pad_type(op: *mut Op, key: i32, repeated: bool) {
 
 /// Gives a key to the window that has the keyboard. True if something has used it.
 fn press(key: i32, repeated: bool) -> bool {
-    let named = match key {
-        0 => NamedKey::Up,
-        1 => NamedKey::Down,
-        2 => NamedKey::Left,
-        3 => NamedKey::Right,
-        4 => NamedKey::Enter,
-        _ => NamedKey::Escape,
-    };
     let (window, time) = with(|rt| {
         let mut windows = rt.windows.iter();
         let window = windows.rposition(|window| window.is_open() && window.around.active);
@@ -167,7 +157,7 @@ fn press(key: i32, repeated: bool) -> bool {
     });
     window.is_some_and(|window| {
         crate::turns::act(window, |scene, program| {
-            scene.press_for_pad(time, named, repeated, program)
+            scene.press_for_pad(time, key as usize, repeated, program)
         })
     })
 }

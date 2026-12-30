@@ -2,7 +2,7 @@
 
 import std.gamepad.{Pad, PadButton, PadPress, gamepad}
 import std.test.{Rumble, TestClock, TestGamepad}
-import std.ui.{Button, TextField}
+import std.ui.{Button, Slider, TextField}
 
 /// Shows who is there and what is pressed.
 component Lobby {
@@ -192,6 +192,32 @@ test "a gamepad goes from view to view and presses" {
   expect view.text.contains("right")
   pad.press(.up)
   expect view.find(.button, "Rice").focused
+}
+
+component Form {
+  consume gamepad
+  state volume = 5.0
+  mount { await gamepad.as_keys() }
+  Column {
+    Button("First", on click {})
+    Slider("Volume", value: volume, low: 0, high: 10, on change(v) => volume = v)
+    Button("Last", on click {})
+  }
+}
+
+test "the shoulder buttons lead past what uses the arrows" {
+  let pad = TestGamepad()
+  let view = render Form() with { gamepad: pad }
+  pad.press(.down)
+  pad.press(.down)
+  expect view.find(.slider, "Volume").focused
+  pad.press(.down)
+  expect view.find(.slider, "Volume").focused
+  pad.press(.right_shoulder)
+  expect view.find(.button, "Last").focused
+  pad.press(.left_shoulder)
+  pad.press(.left_shoulder)
+  expect view.find(.button, "First").focused
 }
 
 test "east closes what is in front, and goes back" {

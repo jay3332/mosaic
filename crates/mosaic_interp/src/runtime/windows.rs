@@ -10,7 +10,7 @@ use super::page::Titled;
 use super::tests::Rendered;
 use super::{Props, Runtime, open};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
-use crate::platform::{Answer, OperationId, StorageProblem};
+use crate::platform::{Answer, OperationId, PadNews, StorageProblem};
 use crate::value::Theme;
 use crate::views::{NodeView, Root};
 use crate::{Code, Str, Trap, Value};
@@ -805,7 +805,7 @@ impl Runtime {
     fn type_keys(&mut self) -> bool {
         let typed = std::mem::take(&mut self.typed);
         let some = !typed.is_empty();
-        for (_, task, named, repeated) in typed {
+        for (_, task, key, repeated) in typed {
             // Another key may have ended what waits for this one.
             if task.pending.take().is_none() {
                 continue;
@@ -817,7 +817,7 @@ impl Runtime {
             let is_used = front.is_some_and(|window| {
                 let time = self.window_time(window as u32);
                 self.with_host(window as u32, |scene, host| {
-                    scene.press_for_pad(time, named, repeated, host)
+                    scene.press_for_pad(time, key, repeated, host)
                 })
             });
             self.go_on("a key of a gamepad", &task, is_used.into());
@@ -830,6 +830,11 @@ impl Runtime {
         let Some(open::Operation { task, .. }) = self.operations.remove(&id.0) else {
             return;
         };
+        match answer {
+            Answer::Pad(PadNews::Came { pad, .. }) => self.pads.push(pad),
+            Answer::Pad(PadNews::Gone(pad)) => self.pads.retain(|other| *other != pad),
+            _ => {}
+        }
         if let Some(at) = self.filling.iter().position(|(other, ..)| *other == id) {
             // The cell is new before the program goes on, whatever the platform tells first.
             let (_, window, on) = self.filling.remove(at);

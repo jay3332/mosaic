@@ -387,6 +387,11 @@ impl Session {
         self.runtime.settle_now()
     }
 
+    /// Presses a button of a gamepad: see [`Runtime::press_pad`].
+    pub(super) fn press_pad(&mut self, button: i32) -> Result<(), Trap> {
+        self.runtime.press_pad(button)
+    }
+
     /// Changes what the person prefers.
     pub fn set_look(&mut self, look: Look) {
         self.setup.look = look;

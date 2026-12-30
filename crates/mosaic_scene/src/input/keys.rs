@@ -22,7 +22,7 @@ fn is_same(a: &Key, b: &Key) -> bool {
     a.named == b.named && a.base == b.base
 }
 
-fn is_arrow(named: NamedKey) -> bool {
+pub(super) fn is_arrow(named: NamedKey) -> bool {
     matches!(
         named,
         NamedKey::Up | NamedKey::Down | NamedKey::Left | NamedKey::Right

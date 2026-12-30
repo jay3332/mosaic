@@ -127,5 +127,7 @@ test('arrows go by place, and the others press', () => {
   same(m.pressForPad(4, false, [stage]), false);
   same([press(1), press(3), press(1), press(0), press(0)], ['true a', 'true b', 'true c', 'true b', 'false b']);
   same([press(4), press(4, true), press(5)], ['true b', 'true b', 'false b']);
+  // Tab goes in the order of the page, and Shift+Tab back.
+  same([press(6), press(6), press(7), press(7)], ['true c', 'true a', 'true c', 'true b']);
   same(heard, ['b']);
 });
