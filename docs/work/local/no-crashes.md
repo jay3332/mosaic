@@ -1,7 +1,7 @@
 # Whatever somebody types, an answer
 
 Status: working
-Updated: 2026-12-30 09:16 UTC
+Updated: 2026-12-30 09:24 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_check/src/body/looks.rs
 
 `mosaic check`, `fmt`, `fix` and the server for editors must answer for every unfinished program, soon, and never crash.
@@ -26,7 +26,15 @@ Takes the programs of the repository, leaves something out, repeats it or swaps 
 | `themes/shown.rs` | A `draw` without `paint`, or a `layout` without `arrange`, beside a theme that is named | Repaired in `table-pages`, with a case |
 | `body/looks.rs` | A pair in brackets with a member behind them that ends in `é`, where an `Insets` is expected: `Card(around: (edge).é)` | Repaired, with a case in `habits.txt` |
 
+Tried without another crash:
+
+- With `hunt unfinished` of 760430c26: the seeds 0 to 9,599 in packages, and 72 of them formatted, checked and in the editor's server.
+- With scripts and the command of fa612098e: about 18,000 programs in packages, and about 1,600 in the editor's server. The only crash was that of `themes/shown.rs`.
+
+One finding was false: `checking takes too long` for seed 1924. The checker needs 0.2 s for it. The rest was the way to the backends, which takes the whole library with it, on a busy machine. That has no limit of 5 seconds now, and something is slow only if it is twice.
+
 ## Not confirmed
 
-- *Tool* 52714477546 has built 760430c26, and `hunt unfinished` works. No test of this branch has run yet.
-- What came after it isn't compiled: the case in `habits.txt`, and the way of damage that gives a word another letter everywhere.
+- *Tool* 52714477546 has built 760430c26. No test of this branch has run yet.
+- What came after it isn't compiled: the case in `habits.txt`, the way of damage that gives a word another letter everywhere (so a seed gives another program than in 760430c26), and the repair of the false finding.
+- The fixes that `mosaic fix` makes are tried by `check`, not with the command itself.
