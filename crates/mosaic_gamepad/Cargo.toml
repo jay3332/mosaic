@@ -1,0 +1,34 @@
+[package]
+name = "mosaic_gamepad"
+description = "Gamepads with what each system has for them, for native programs and for the interpreter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# What windows-sys is made with. It has nothing of the Windows Runtime.
+windows-link = "0.2"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+] }
+
+# The same versions as in mosaic_shell, so that they aren't there twice.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+block2 = "0.5"
+objc2 = { version = "0.5", features = ["relax-sign-encoding"] }
+objc2-foundation = { version = "0.2", features = [
+    "NSArray",
+    "NSObject",
+    "NSString",
+] }
+
+[lints]
+workspace = true

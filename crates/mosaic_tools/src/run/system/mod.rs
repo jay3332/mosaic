@@ -8,6 +8,7 @@
 mod disk;
 mod files;
 mod http;
+mod pad;
 mod parts;
 mod socket;
 mod storage;
@@ -24,9 +25,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use mosaic_gamepad::Pads;
 use mosaic_interp::platform::{
-    Answer, Converted, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform, Request,
-    Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
+    Answer, Converted, HttpFailure, HttpResponse, OperationId, PadAxes, PictureFailure, Platform,
+    Request, Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -69,6 +71,7 @@ enum Found {
     File(Done),
     Agreed(bool),
     Socket(News),
+    Pad(mosaic_gamepad::News),
     Converted(Result<Converted, PictureFailure>),
     Scheduled(Scheduled),
     /// Somebody else has changed a file.
@@ -184,6 +187,8 @@ pub struct System {
     answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
     sockets: Option<Sockets>,
+    /// None until the program asks for gamepads.
+    pads: Option<Pads>,
     /// Messages for later, each with whether it still is to be shown.
     plans: HashMap<String, Arc<AtomicBool>>,
     /// Those for which the screen stays on.
@@ -285,6 +290,7 @@ impl System {
             requests: HashMap::new(),
             answers: HashMap::new(),
             sockets: None,
+            pads: None,
             plans: HashMap::new(),
             awake: HashSet::new(),
         }
@@ -559,6 +565,12 @@ impl Platform for System {
                     .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
                 sockets.start(id, call, &self.agent);
             }
+            Request::Pad => {
+                let pads = (self.pads)
+                    .get_or_insert_with(|| pad::pads(self.to_here.clone(), self.wake.clone()));
+                // `cancel` says when nobody waits any more.
+                pads.next(id.0, || false);
+            }
             Request::Picture(call) => {
                 self.on_thread(Some(id), move || Found::Converted(call.work()));
             }
@@ -624,6 +636,7 @@ impl Platform for System {
                 Found::Scheduled(who) => Answer::Scheduled(who),
                 Found::Changed => Answer::Changed,
                 Found::Socket(news) => Answer::Socket(told(news)),
+                Found::Pad(news) => Answer::Pad(pad::told(news)),
                 Found::Converted(made) => Answer::Converted(made),
             };
             let Some(id) = id else { continue };
@@ -638,6 +651,9 @@ impl Platform for System {
             under_way.give_up();
         }
         self.watch.cancel(id);
+        if let Some(pads) = &self.pads {
+            pads.give_up(id.0);
+        }
         if self.awake.remove(&id) {
             self.desk.wish(Wish::Sleep(id));
         }
@@ -656,6 +672,16 @@ impl Platform for System {
     fn close_socket(&mut self, line: i32) {
         if let Some(sockets) = &mut self.sockets {
             sockets.close(line);
+        }
+    }
+
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        (self.pads.as_ref()).map_or_else(PadAxes::default, |pads| pad::axes(pads, pad))
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        if let Some(pads) = &self.pads {
+            pads.rumble(pad, strong, weak, time);
         }
     }
 
