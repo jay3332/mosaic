@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
-Status: working
-Updated: 2026-12-30 17:27 UTC
+Status: done
+Updated: 2026-12-30 17:39 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -114,7 +114,7 @@ The file is the same to the byte as the one that you have pushed in 79c8dba17, s
 | `mosaic_check` | 302 passed |
 | `mosaic_cli` | 220 passed |
 | `mosaic_cli`, the 5 tests that build whole programs: `build::`, `command_line::builds`, `sockets::builds` | 5 passed |
-| `mosaic_c`, all tests, with 3 threads and 14 GB | 121 passed |
+| `mosaic_c` with 3 threads and 14 GB | 121 passed. The 12 that are left out by default weren't run |
 
 ## `local/web-parts-1` c4fb18d2e
 
@@ -142,4 +142,7 @@ All three are answered in 40229b0b7: the place of `notifications.ask` in c2c226d
 | `node crates/mosaic_js/runtime/tests/run.mjs` | Passes |
 | `mosaic_scene` with `accesskit` | 715 passed |
 | `mosaic_tools` | 461 passed |
-| `mosaic_check`, Clippy, `cargo check` with Rust 1.100.1 | Running |
+| `mosaic_check` | 302 passed |
+| Clippy, and `cargo check --tests` with Rust 1.100.1, for the same four crates | Pass |
+
+Not run on this state: `mosaic_c`, `mosaic_cli` and `mosaic_rt`. The first two passed on 73240b9f4, and `mosaic_rt` was last run on bf28dc966.
