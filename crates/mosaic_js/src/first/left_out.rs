@@ -293,7 +293,7 @@ impl<'a> Browser<'a> {
         }
     }
 
-    /// Notes elements whose contents come or move after the first layout. That is no reason for a hole, but a page with a hole shows nothing that moves.
+    /// Notes elements whose contents come or move after the first layout. A page that only exists because something could be left out shows nothing that moves.
     fn leave_later(&self, name: &str, args: &[V<'a>]) {
         let node = match (name, args) {
             // `watchSize(o, el, f)` of a component that has asked for its own size, which stands in `known`.
@@ -313,7 +313,7 @@ impl<'a> Browser<'a> {
             self.later.borrow_mut().push(Hole {
                 node: *node,
                 part: Part::Contents,
-                what: "its size",
+                what: "the size of a view",
                 at: Vec::new(),
             });
         }

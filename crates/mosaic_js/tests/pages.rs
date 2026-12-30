@@ -415,6 +415,15 @@ fn a_text_that_needs_the_day_leaves_out_only_its_place() {
     assert!(output.empty.is_empty(), "{:?}", output.empty);
     assert_eq!(html.matches("visibility:hidden").count(), 2, "{html}");
 
+    // The same goes for a page that knows the day too late to show it.
+    let late = "component Late {\n consume clock\n state day = clock.today\n Row { if self.width < 90px { Text(day.text(.short)) }\n Text(\"Beside\", on click => day = day.plus_days(1)) } }";
+    let output = build(&format!(
+        "{late}\ncomponent Main {{ Column(width: .fill, height: .fill) {{ Text(\"Above\")\n Late() }} }}\n{APP}"
+    ));
+    let html = page(&output, "index.html");
+    assert!(output.empty.is_empty(), "{:?}", output.empty);
+    assert_eq!(html.matches("visibility:hidden").count(), 1, "{html}");
+
     // Nobody asks for the time or measures here.
     let output = build(&format!(
         "component Main {{ state n = 0\n Column {{ Text(\"$n\"); Button(on click => n += 1) {{ \"More\" }} }} }}\n{APP}"

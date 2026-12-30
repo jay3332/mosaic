@@ -220,10 +220,14 @@ fn made<'a>(browser: &Browser<'a>) -> Result<'a> {
 /// Hides what could be seen of the places that are left out, or move because of them, until `withAdopted` shows it.
 fn hide<'a>(browser: &Browser<'a>, css: &str) -> Result<'a, ()> {
     let holes = browser.holes.borrow();
-    let Some(first) = holes.first() else {
+    // Without anything unknown, the page is as it always was.
+    if !browser.was_unsure.get() {
+        return Ok(());
+    }
+    let all = [&holes[..], &browser.later.borrow()[..]].concat();
+    let Some(first) = all.first() else {
         return Ok(());
     };
-    let all = [&holes[..], &browser.later.borrow()[..]].concat();
     let hidden = room::around(&browser.dom.borrow(), browser.body, &all, css);
     let Some(hidden) = hidden else {
         return Err(Stop::Unknown(first.what, first.at.clone()));

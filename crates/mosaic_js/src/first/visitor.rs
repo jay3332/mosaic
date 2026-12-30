@@ -127,6 +127,7 @@ impl<'a> Browser<'a> {
     /// Something that only the browser knows is needed.
     pub fn not_known<T>(&self, what: &'static str) -> Result<'a, T> {
         if self.leaves_out {
+            self.was_unsure.set(true);
             Err(Stop::Unknown(what, self.here(what).at))
         } else {
             asks(what)
@@ -324,6 +325,7 @@ impl<'a> Browser<'a> {
     /// What `textSize` in ruler.js gives, and whether there is something to measure with.
     pub fn measured(&self) -> Result<'a> {
         if self.leaves_out {
+            self.was_unsure.set(true);
             Ok(unknown(ROOM))
         } else {
             asks(ROOM)
