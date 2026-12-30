@@ -1,7 +1,7 @@
 # What comes with the pointer closes with Escape
 
 Status: working
-Updated: 2026-12-30 09:35 UTC
+Updated: 2026-12-30 09:49 UTC
 Paths: std/ui/charts.mos, crates/mosaic_tools/src/audit, crates/mosaic_scene/src/dump/contrast.rs, crates/mosaic_scene/src/paint.rs, examples
 
 ## Done
@@ -25,8 +25,14 @@ Paths: std/ui/charts.mos, crates/mosaic_tools/src/audit, crates/mosaic_scene/src
 - What is left of a word beside a panel, in the shadow of the panel, was measured as if it were the word.
 - A message that goes by itself, as in `Toasts`, was said to go away because of the pointer.
 
+## Tested
+
+- The tests of each changed example pass, and `mosaic audit` with the build of `c38f31675` finds nothing in `darkroom`, `commander` and `jless`. What is left in `orca`, `glow` and `drawing_board` is under "Questions" or repaired in the audit.
+- `uptime` as a whole takes longer to audit than one turn on this machine. A copy with only its dashboard and its chart has no findings.
+
 ## Not tested
 
+- No run of the tests in Rust, and none of the whole library, has been made for this branch.
 - The last four of these, and their tests, have never been built. The one build of this branch was made before them.
 
 ## Questions
