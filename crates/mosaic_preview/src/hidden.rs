@@ -218,7 +218,7 @@ impl Hidden {
             for (number, ask) in asks {
                 match ask {
                     Ask::Copy(text) => self.clipboard = Some(text),
-                    Ask::Paste => {
+                    Ask::Paste { .. } => {
                         if let Some(text) = self.clipboard.clone()
                             && self.shown.use_window(number)
                         {

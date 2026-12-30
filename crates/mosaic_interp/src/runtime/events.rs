@@ -78,6 +78,7 @@ fn drop_item(item: &DropItem) -> Value {
     match item {
         DropItem::Text(text) => Value::case(0, [Value::Str(text.clone())]),
         DropItem::File(file) => Value::case(1, [crate::intrinsics::file_value(file.clone())]),
+        DropItem::Picture(data) => Value::case(2, [Value::bytes(data.to_vec())]),
     }
 }
 

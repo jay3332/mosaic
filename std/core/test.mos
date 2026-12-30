@@ -44,12 +44,13 @@ export extend<E> TestView<E> {
   /// Presses the key that types this, with modifiers: `view.press_text("t", Modifiers(alt: true))`. With Alt, Control or Meta, it types nothing. With
   /// Shift, a letter is a capital one.
   intrinsic func press_text(text: string, modifiers: Modifiers = Modifiers())
-  /// Presses Ctrl+V, or Command+V, while this is on the clipboard: text goes into the field that has the focus, and everything else to `on paste`.
+  /// Pastes this, as Ctrl+V or Command+V does while it is on the clipboard: text goes into the field that has the focus, and everything else to
+  /// `on paste`. No `on key` hears of it.
   ///
   /// ```mosaic
   /// test "a screenshot is attached" {
   ///   let view = render Chat()
-  ///   view.paste([.picture(Pixels(1, [Color(#f00)]).png())])
+  ///   view.paste([.picture(await Pixels(1, data: [255, 0, 0, 255]).png().value ?? [])])
   ///   expect view.has(.image, "Attached picture")
   /// }
   /// ```

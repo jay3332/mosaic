@@ -129,6 +129,7 @@ pub(super) const TABLE: &Table = &[
                 .map(|()| Value::Void)
         }),
     ),
+    ("testview.paste", Now(paste)),
     ("testview.press", Now(press)),
     (
         "testview.press_text",
@@ -270,13 +271,18 @@ fn drag(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 /// Lets go of something from another program over a view.
 fn drop_onto(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let (window, node) = found(cx, &args[0])?;
-    let items: Vec<DropItem> = args[1]
-        .as_list()
-        .iter()
-        .map(|item| drop_item(&item))
-        .collect();
+    let items = drop_items(&args[1]);
     Hands::new(&mut Rendered { cx, window }).drop(node, &items)?;
     Ok(Value::Void)
+}
+
+fn paste(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let items = drop_items(&args[1]);
+    keys(cx, args, |hands, _| hands.paste(&items))
+}
+
+fn drop_items(list: &Value) -> Vec<DropItem> {
+    list.as_list().iter().map(|item| drop_item(&item)).collect()
 }
 
 /// The cases of `DropItem`, in their order.
@@ -285,8 +291,10 @@ fn drop_item(value: &Value) -> DropItem {
         unreachable!("{value:?} instead of a DropItem");
     };
     let part = &parts.as_slice()[0];
-    if *case == 0 {
-        return DropItem::Text(part.as_str().clone());
+    match case {
+        0 => return DropItem::Text(part.as_str().clone()),
+        2 => return DropItem::Picture(part.as_list().to_bytes().into_owned().into()),
+        _ => {}
     }
     let file = part.as_struct();
     DropItem::File(FileEntry {

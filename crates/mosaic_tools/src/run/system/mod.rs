@@ -585,6 +585,8 @@ impl Platform for System {
             | Request::SaveAs(..)
             | Request::Share { .. }
             | Request::FullScreen { .. }
+            | Request::ReadPicture
+            | Request::CopyPicture(_)
             | Request::Foreign { .. }) => self.desk.wish(Wish::Ask(id, request)),
         }
         Ok(())

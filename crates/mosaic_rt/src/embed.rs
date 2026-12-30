@@ -372,7 +372,7 @@ fn after() {
             match ask {
                 Ask::Copy(text) => tell("copy", &text),
                 Ask::Open(url) => tell("open", &url),
-                Ask::Paste => {
+                Ask::Paste { .. } => {
                     let text = clipboard();
                     turns::input(place, Input::Paste(Str::new(&text)));
                 }

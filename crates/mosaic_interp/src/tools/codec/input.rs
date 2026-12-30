@@ -113,12 +113,12 @@ pub(super) fn input(input: &Input) -> Json {
         Input::Drop { position, items } => list([
             "drop".into(),
             point(*position),
-            list(items.iter().map(|item| match item {
-                DropItem::Text(text) => (&**text).into(),
-                DropItem::File(file) => file_entry(file),
-            })),
+            list(items.iter().map(item)),
         ]),
         Input::Paste(text) => texts("paste", text),
+        Input::PasteItems(items) => {
+            list(["paste_items".into(), list(items.iter().map(item))])
+        }
         Input::Assist { node, action } => {
             let (kind, text) = match action {
                 AssistAction::Press => ("press", None),
@@ -209,11 +209,9 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
         ("drag_over", [at]) => Input::DragOver(Some(read_point(at)?)),
         ("drop", [position, items]) => Input::Drop {
             position: read_point(position)?,
-            items: all(items, |item| match item.as_arr() {
-                None => Some(DropItem::Text(text(item)?)),
-                Some(_) => read_file_entry(item).map(DropItem::File),
-            })?,
+            items: all(items, read_item)?,
         },
+        ("paste_items", [items]) => Input::PasteItems(all(items, read_item)?),
         ("paste", [typed]) => Input::Paste(text(typed)?),
         ("assist", [node, kind, typed]) => Input::Assist {
             node: node.as_str()?.parse().ok()?,
@@ -229,5 +227,22 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
             },
         },
         _ => return None,
+    })
+}
+
+/// A picture is a list of one, and a file has more.
+fn item(item: &DropItem) -> Json {
+    match item {
+        DropItem::Text(text) => (&**text).into(),
+        DropItem::File(file) => file_entry(file),
+        DropItem::Picture(data) => list([hex(data).into()]),
+    }
+}
+
+fn read_item(item: &Json) -> Option<DropItem> {
+    Some(match item.as_arr() {
+        None => DropItem::Text(text(item)?),
+        Some([data]) => DropItem::Picture(from_hex(data.as_str()?)?.into()),
+        Some(_) => DropItem::File(read_file_entry(item)?),
     })
 }
