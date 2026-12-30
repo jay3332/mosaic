@@ -1,12 +1,16 @@
 // Opens the pages of a folder in Chromium, without a window, and says which of them make mistakes:
 //   node pages.mjs dist/web counter todo
-import { existsSync, readFileSync } from 'node:fs';
+// With the file of axe-core in `AXE`, it also asks that about each page, light and dark, wide and narrow. All that it says is in `dist/web/axe.json`.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [root, ...names] = process.argv.slice(2);
+const axe = process.env.AXE && readFileSync(process.env.AXE, 'utf8');
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
+const said = [];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 // Each program has a server of its own, because it takes itself for the only one there.
@@ -23,6 +27,24 @@ const inTime = (work, else_) => {
   let timer;
   const late = new Promise(done => (timer = setTimeout(() => done(else_()), 60_000)));
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
+
+const ask = async (page, name) => {
+  await page.evaluate(axe);
+  const rules = new Set();
+  for (const colorScheme of ['light', 'dark'])
+    for (const width of [1280, 390]) {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width, height: 800 });
+      // Colors and places need a moment.
+      await page.waitForTimeout(500);
+      const { violations } = await page.evaluate(tags => axe.run({ runOnly: tags }), TAGS);
+      for (const { id, tags, nodes } of violations) {
+        rules.add(id);
+        for (const node of nodes) said.push({ name, id, wcag: tags.filter(tag => /^wcag\d{3,}$/.test(tag)).join(), look: `${colorScheme} ${width}`, target: node.target.join(' '), html: node.html.slice(0, 300), why: node.failureSummary.slice(0, 400) });
+      }
+    }
+  return rules.size ? [`axe: ${[...rules].join(', ')}`] : [];
 };
 
 const browser = await chromium.launch();
@@ -45,6 +67,7 @@ const open = async name => {
   await page.waitForTimeout(1000);
   const count = page.evaluate(() => document.querySelectorAll('body *').length).catch(() => 0);
   if (!(await inTime(count, () => wrong.push("the page doesn't answer")))) wrong.push('the page is empty');
+  else if (axe) wrong.push(...(await inTime(ask(page, name).catch(error => [error.message]), () => ['axe has no answer'])));
   await inTime(page.close(), () => {});
   server.close();
   server.closeAllConnections();
@@ -55,5 +78,6 @@ const work = async () => {
   for (let name; (name = waiting.shift()); ) await open(name);
 };
 await Promise.all([work(), work(), work(), work()]);
+if (axe) writeFileSync(join(root, 'axe.json'), JSON.stringify(said));
 await inTime(browser.close(), () => {});
 process.exit();
