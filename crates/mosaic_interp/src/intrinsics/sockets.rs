@@ -10,6 +10,7 @@ pub(super) const TABLE: &Table = &[
         "wire.close",
         Now(|cx, a| {
             let line = a[0].as_int() as i32;
+            cx.runtime.sockets.retain(|other| *other != line);
             cx.platform().close_socket(line);
             Ok(Value::Void)
         }),
@@ -20,9 +21,11 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "wire.open",
-        Later(|_, a| {
+        Later(|cx, a| {
+            let line = a[0].as_int() as i32;
+            cx.runtime.sockets.push(line);
             let call = SocketCall::Open {
-                line: a[0].as_int() as i32,
+                line,
                 url: a[1].as_str().clone(),
                 protocols: a[2].as_list().iter().map(|p| p.as_str().clone()).collect(),
             };

@@ -37,6 +37,10 @@ name = "blocks"
 required-features = ["check"]
 
 [[test]]
+name = "bodies"
+required-features = ["check"]
+
+[[test]]
 name = "library"
 required-features = ["check"]
 

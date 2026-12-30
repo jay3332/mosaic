@@ -113,8 +113,8 @@ fn blocks_of_the_model() {
 fn blocks_with_scenes() {
     let folder = root().join("crates/mosaic_interp/tests/space");
     let mut cases = Case::all(&folder);
-    // These compare themselves with pictures. `scenes` in `main.rs` compares all of their pixels.
-    cases.retain(|case| !["chart", "landing"].contains(&case.name.as_str()));
+    // The first two compare themselves with pictures, and the last has no tests. `scenes` in `main.rs` compares all of their pixels.
+    cases.retain(|case| !["chart", "landing", "themes"].contains(&case.name.as_str()));
     for case in &mut cases {
         if ["model", "preview", "product"].contains(&case.name.as_str()) {
             case.assets = vec![("chair.glb", root().join("crates/mosaic_3d/tests"))];

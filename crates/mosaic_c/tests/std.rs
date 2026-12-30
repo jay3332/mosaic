@@ -38,6 +38,8 @@ fn is_left_out(name: &str) -> bool {
         "zone_",
         // This asks what time it is.
         "day_after",
+        // What is in a file of a model. `model.mos` of `mosaic_interp` tries it, in C as well.
+        "about_model",
     ];
     left_out.iter().any(|start| name.starts_with(start))
 }

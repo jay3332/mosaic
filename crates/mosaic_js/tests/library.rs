@@ -202,6 +202,8 @@ fn compare(name: &str, original: &Program, known: &Instances, inputs: u64, part:
                 _ if f.name.as_str() == "day_after" || f.name.as_str().starts_with("zone_") => {
                     false
                 }
+                // Pages can't show things in space yet, so nothing reads a model there.
+                FuncBody::Intrinsic(name) if name.as_str() == "about_model" => false,
                 FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
                 // A page finds a file at another address than a program on a device, on purpose.
                 FuncBody::Intrinsic(name) if name.as_str() == "asset_address" => false,

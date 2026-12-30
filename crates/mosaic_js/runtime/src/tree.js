@@ -6,6 +6,7 @@ import { placeNodes } from './block.js';
 import { measureShared, freshNodes, playNow } from './motion.js';
 import { layers } from './layer.js';
 import { checkFocus, checkKeys } from './focus.js';
+import { sayChosen } from './field.js';
 import { checkPresses } from './event.js';
 import { carrying, checkCarry } from './carry.js';
 import { cancel, letGo, ready, resume } from './task.js';
