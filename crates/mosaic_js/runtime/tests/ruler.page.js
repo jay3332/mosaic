@@ -32,6 +32,16 @@ test('a text has the size of a `Text`', () => {
     if (wanted.width + 1 / 32 < found.$width && !(found.$width > width)) throw Error('wider than the element: ' + note);
   }
 });
+test('spaces that hang over the end of a line do not count', () => {
+  for (const f of [font(), font({ $size: 30, $line: 31, $weight: 700, $tracking: 1.5 })]) {
+    const word = m.textSize('small', f, undefined, 0).$width;
+    for (const spaces of [' ', '     ']) {
+      const { $width: width, $lines: lines } = m.textSize(`small${spaces}small`, f, word + .5, 0);
+      same(lines, 2), near(width, word, f.$size + spaces);
+    }
+    same(m.textSize('', f, undefined, 0).$width, 0);
+  }
+});
 test('numbers that make no sense', () => {
   const measure = (line, width) => { const size = m.textSize('a few words', font({ $line: line }), width, 0); return [size.$width, size.$height, size.$lines] };
   const none = measure(20, 0), free = measure(20);
