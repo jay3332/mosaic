@@ -1,7 +1,7 @@
 # What `mosaic audit` can find by itself
 
 Status: working
-Updated: 2026-12-30 06:01 UTC
+Updated: 2026-12-30 06:31 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, crates/mosaic_js/runtime/src/layer.js
 
 ## Done
@@ -13,15 +13,38 @@ Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, cra
 - **Wrong fields (3.3.1)**, `fields.rs`. A border in `color.text_danger`, and no text near it, in this color, read out, in its `hint` or with its name.
 - The questions for a person stay as they are for 1.4.12, 1.4.13 and 3.3.1, so answers that were given still count.
 - **`Tooltip` broke 1.4.13 itself**: the pointer couldn't go onto it, and Escape didn't close it. Both are repaired in the scene and on pages, in commits of their own, and the chapter about input says so. The `gap` between the layer and the view counts as well, so that a slow pointer gets there, but not the other sides. While a tooltip is shown, the first Escape is only for it, also in a dialog.
+- **The answer is a technical summary** for developers and agents, `summary.rs`. First the verdict and the numbers (failed, passed, for a person, not applicable), then what failed: level A first, then what has the most places. Each finding has `file:line:column`, what was measured and what is wanted, and what to change. What one change solves is said once, with its other places and with how often it was seen. There are at most five findings for a criterion, and a line says where the rest is. `--json` has all of it as `summary`, `findings`, `advice` and `criteria`.
+- The words in the output are "failed", "passed" and "not applicable" now. Answers in an older `audit.md` stay.
 
 ## How it was tested
 
-Not built yet. Tests are written for each of these, with the nearest case that has no finding.
+- Run 52691727903 (Tool) passed for `653e22496`, and 52693585029 for `a9292e2b6`. The newest commit isn't built yet.
+- All examples, the site and the previews were audited with the command from before and with that of `653e22496`, and I looked at every new finding, many of them in a picture. Left out are `ray_weekend`, which paints for a minute or more, `fluid`, and `uptime`, which didn't end within 100 s.
+- Four kinds were false and are repaired, each with a test: a text of nothing but spaces that is cut off, a background that is cut off while the letters are whole, letters without a color (the field of `CodeField`), and lists that got lower because the window kept its height.
+- Repaired in examples: `mail`, `pomodoro`, `sketch`, `chat`, `calendar` (the dialog), `player`, `conduit`, `puzzles`, `piano_roll` (the toolbar) and `sonner`. With text at 200 % on a phone, words or buttons were cut off, or lay on each other.
+
+## Right, and not repaired
+
+With text at 200 % in 320 px:
+
+- `calendar`: the seven days above the week need 54 px more than there are.
+- `compass`: a long title pushes the button "Home" out of the window. `syncups`: the same with "Edit".
+- `drawing_board`: the hint lies on the words of welcome.
+- `piano_roll`: a name in the list of tracks loses 1.3 px, because its rows have a height.
+
+With more space between letters:
+
+- `site`: "A language" on the first page is as wide as the window and doesn't wrap, so 222 px of it are cut off.
+- `glow`: it draws in cells of a terminal also in a browser, so texts end early there.
+
+Advice only: `glow`, `jless`, and the previews `avatar`, `box`, `command_palette`, `number_field`, `rating` and `view`.
 
 ## Questions
 
 - 1.4.12 also has 0.16 times the size between words and twice the size between paragraphs. Nothing in the scene can set either. It would need `word_spacing` in the style that measures and breaks lines (`mosaic_text`), and for paragraphs a space at each line break of a text, both best as a setting of the whole scene and not as a property of views. Until then the question to a person stays.
+- Somebody who does audits for a living should read the checks once, above all the limit of 50 presses and what counts as lost.
 
 ## For others
 
-- `Stage::fit` is for the whole crate now.
+- `Stage::refit` makes the window as high as what is in it after something has changed.
+- The JSON of `mosaic audit` has another form: findings are in `findings`, and no longer in `criteria`.
