@@ -8,6 +8,7 @@ use mosaic_js::{Need, Share};
 use mosaic_package::read_size;
 
 use super::parts::CORE;
+use super::spare::Spare;
 use super::{Part, size};
 use crate::answer::Failure;
 use crate::style::{Style, printable, table};
@@ -48,7 +49,7 @@ impl Reason {
     }
 
     /// ``the state `count` in src/main.mos:3:3``
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         let mut out = self.what.clone();
         if let Some(place) = &self.place {
             let _ = write!(out, " in {place}");
@@ -59,7 +60,7 @@ impl Reason {
         out
     }
 
-    fn json(&self) -> Json {
+    pub(super) fn json(&self) -> Json {
         obj! {
             "what" => self.what.as_str(),
             "place" => self.place.clone().map_or(Json::Null, Json::from),
@@ -94,6 +95,8 @@ pub struct About {
     pub runtime: Vec<Used>,
     /// How many bytes the runtime has besides, for what all programs need and what several of these share.
     pub rest: u64,
+    /// What one word in the program would leave out.
+    pub spare: Option<Spare>,
 }
 
 /// How many bytes a server sends for a text that it has compressed as well as it can.
@@ -133,6 +136,7 @@ impl About {
             needs: Reason::all(needs, sources),
             runtime: runtime.collect(),
             rest: core.saturating_sub(known),
+            spare: None,
         }
     }
 
@@ -161,6 +165,14 @@ impl About {
             ]);
             out.push_str(&table(&rows.collect::<Vec<_>>(), style, 4));
         }
+        if let Some(spare) = &self.spare {
+            let text = style.wrap(&printable(&spare.text()), 4, 6);
+            let _ = writeln!(
+                out,
+                "  {}\n    {text}",
+                style.bold("What could be left out")
+            );
+        }
         out.push_str(&reasons(&self.needs, style, 2));
         out
     }
@@ -180,6 +192,7 @@ impl About {
             "needs" => self.needs.iter().map(Reason::json).collect::<Vec<_>>(),
             "runtime" => runtime.collect::<Vec<_>>(),
             "rest" => self.rest as f64,
+            "spare" => self.spare.as_ref().map_or(Json::Null, Spare::json),
         }
     }
 }

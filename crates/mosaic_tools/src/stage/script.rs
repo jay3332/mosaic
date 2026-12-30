@@ -414,6 +414,7 @@ fn take(
         tests: matches!(subject, Subject::Test { .. }),
         // The state of the program before may lack what is new.
         defaults: true,
+        advice: true,
         ..MonoOptions::app()
     };
     let mut component = None;

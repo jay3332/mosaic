@@ -414,7 +414,7 @@ test \"counts\" {
     let [why] = &audit.not_tried[..] else {
         panic!("{:?}", audit.not_tried);
     };
-    let start = "the test \"counts\" stops when it is 320 px wide: the test fails here: ";
+    let start = "the test \"counts\", 320 px wide, stops: the test fails here: ";
     assert!(why.starts_with(start), "{why}");
 }
 
@@ -506,6 +506,48 @@ component Main {{
 }
 
 /// What `mosaic audit` advises for an app that shows this.
+/// The test has its own window and usual text until its end, so it passes. What it leaves is looked at with everything around it.
+#[test]
+fn a_test_runs_as_it_always_does() {
+    let main = "app Tried { window Main { Text(\"The start\") } }
+component Rows {
+  state is_open = false
+  Column(pad: 20px, gap: 20px, align: .start) {
+    Button(on click => is_open = true) { if font.body.size > 20px { \"More, and larger\" } else { \"More\" } }
+    if is_open {
+      Row(height: 30px, clip: true) { Text(\"High enough\") }
+      Text(\"Faint\", opacity: 40%)
+    }
+  }
+}
+test \"opens\" {
+  let view = render Rows() at (400px, 300px)
+  view.find(.button, \"More\").click()
+  expect view.has(.text, \"Faint\")
+}
+";
+    let workspace = open(main);
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(audit.not_tried, Vec::<String>::new());
+    assert_eq!(audit.states, 2);
+    let seen = |number: &str| -> Vec<String> {
+        let row = audit.rows.iter().find(|row| row.criterion.number == number);
+        let found = row.unwrap().findings.iter();
+        found.flat_map(|finding| finding.seen.clone()).collect()
+    };
+    let faint = seen("1.4.3");
+    assert!(
+        faint.contains(&"the test \"opens\", 1280 px wide".to_owned()),
+        "{faint:?}"
+    );
+    assert!(
+        faint.contains(&"the test \"opens\", 1280 px wide, dark".to_owned()),
+        "{faint:?}"
+    );
+    let cut = seen("1.4.4");
+    assert_eq!(cut[0], "the test \"opens\", 1280 px wide, text at 200%");
+}
+
 fn advice(views: &str) -> Vec<String> {
     let main =
         format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");
@@ -576,6 +618,33 @@ fn a_wrong_field_says_why() {
     assert_eq!(with(" ").len(), 1);
     assert_eq!(own("").len(), 1);
     none(&own("Text(\"There is no such town\")"));
+}
+
+/// Pages have a stop for Tab there, which a screen reader reads out.
+#[test]
+fn what_scrolls_sideways_has_a_name() {
+    let of = |views: &str| findings("4.1.2", &format!("  Column(width: .fill) {{ {views} }}"));
+    let wide = "Text(\"a\", width: 2000px)";
+    let found = of(&format!("Scroll(axis: .horizontal) {{ {wide} }}"));
+    assert_eq!(
+        found,
+        ["Tab goes to this to scroll it sideways, and it has no name"]
+    );
+    for views in [
+        &*format!("Scroll(axis: .horizontal, label: \"Plan\") {{ {wide} }}"),
+        // The name of the only thing in it.
+        &format!("Scroll(axis: .horizontal) {{ Box(role: .group, label: \"Plan\") {{ {wide} }} }}"),
+        "Table(label: \"Prices\", rows: [1], key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n\")], least_width: 2000px)",
+        "Table(label: \"Prices\", rows: (0..<300).map(n => n), key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n\")], least_width: 2000px)",
+        // It says that it is no stop.
+        &format!("Scroll(axis: .horizontal, focusable: false) {{ {wide} }}"),
+        // Tab goes to what is in it.
+        &format!("Scroll(axis: .horizontal) {{ {wide}\n Button(\"Go\", on click {{}}) }}"),
+        // Nothing to scroll.
+        "Scroll(axis: .horizontal) { Text(\"a\") }",
+    ] {
+        none(&of(views));
+    }
 }
 
 /// The numbers come first, then level A, then the rest. What one change solves is said once, however often it was seen.

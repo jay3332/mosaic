@@ -6,7 +6,7 @@ use mosaic_base::progress::{self, What};
 use mosaic_scene::{NodeId, Problem, ProblemKind, Scene, Value};
 
 use super::appearing::{self, Tried};
-use super::{Finding, fields, is_allowed, spacing, views, walk};
+use super::{Finding, fields, is_allowed, sideways, spacing, views, walk};
 use crate::answer::Failure;
 use crate::stage::{
     self, Extent, Play, Refusal, Stage, Subject, Surroundings, components, test_names,
@@ -78,6 +78,8 @@ struct Trial {
     ran: Ran,
     /// Whether it runs on phones, where nothing but the size of the text makes it larger.
     is_for_phones: bool,
+    /// Pages have stops that no other target has.
+    is_for_web: bool,
     tried: Tried,
     /// What doesn't fit in a state without larger text and without more space, and where.
     unfit: Vec<(ProblemKind, Option<Span>)>,
@@ -103,6 +105,17 @@ impl Around {
     /// Whether it is only looked at for whether everything has its room.
     fn is_only_about_room(&self) -> bool {
         self.has_space || self.is_narrow && self.has_large_text
+    }
+
+    /// Whether the way with Tab may be another one than in the others. Colors change nothing about it.
+    fn has_own_way(&self) -> bool {
+        !(self.surroundings.dark || self.is_only_about_room())
+    }
+
+    /// Whether the end of a test can go on from the one before to this one without another state in it, because only colors change, or
+    /// text in a window that is narrow already.
+    fn follows(&self, before: &Self) -> bool {
+        self.surroundings.dark || self.is_narrow && self.has_large_text && before.is_narrow
     }
 }
 
@@ -135,12 +148,12 @@ fn all_around() -> [Around; 6] {
             },
         ),
         Around {
-            is_narrow: true,
-            ..around("320 px wide", wide(320.0))
-        },
-        Around {
             has_large_text: true,
             ..around("1280 px wide, text at 200%", large(1280.0))
+        },
+        Around {
+            is_narrow: true,
+            ..around("320 px wide", wide(320.0))
         },
         Around {
             is_narrow: true,
@@ -164,7 +177,8 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
             is_in_cells: is_in_cells(workspace),
             ..Ran::default()
         },
-        is_for_phones: is_for_phones(workspace),
+        is_for_phones: is_for(workspace, &["ios", "android"]),
+        is_for_web: is_for(workspace, &["web"]),
         ..Trial::default()
     };
     // A terminal has cells: 40 of them are 320 px, and it decides by itself how large its letters are and what is between them.
@@ -175,55 +189,25 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
     let subjects = subjects(workspace)?;
     let step = progress::begin(What::Trying);
     step.expect(subjects.len());
+    // It takes time until a test is at its end, so what has the same state there is looked at together. Everything else begins with what is
+    // around it.
+    let parts = |subject: &Subject| -> Vec<&[Around]> {
+        match subject {
+            Subject::Test { .. } => all_around
+                .chunk_by(|before, next| next.follows(before))
+                .collect(),
+            _ => all_around.chunks(1).collect(),
+        }
+    };
     for subject in subjects {
-        let mut was_seen = false;
-        let mut has_stopped = false;
         trial.unfit.clear();
-        let mut play: Option<Play> = None;
-        for around in &all_around {
-            // What is around it doesn't change the program, so it is only made once.
-            let next = match &play {
-                Some(play) => play.with(workspace, &around.surroundings),
-                None => Play::new(workspace, &subject, &around.surroundings),
-            };
-            let stage = next.and_then(|next| {
-                play = Some(next.clone());
-                Ok(Stage::of(next)?)
-            });
-            let mut stage = match stage {
-                Ok(stage) => stage,
-                // A test without a window has nothing to look at.
-                Err(Refusal::Failure(_)) => break,
-                Err(refusal) => return Err(refusal),
-            };
-            if let Some(stop) = stage.stop() {
-                // The other lines list what is on the screen.
-                let message = stop.message.lines().next().unwrap_or_default();
-                let message = [" On the screen are:", " In it are:"]
-                    .iter()
-                    .find_map(|list| message.strip_suffix(list))
-                    .unwrap_or(message);
-                let name = name(&subject);
-                if around.is_plain() {
-                    let why = format!("{name} stops: {message}");
-                    trial.ran.not_tried.push(why);
-                    break;
-                }
-                // Such as a test that presses what is only there in a wide window.
-                if !has_stopped {
-                    let why = format!("{name} stops when it is {}: {message}", around.name);
-                    trial.ran.not_tried.push(why);
-                    has_stopped = true;
-                }
-                continue;
-            }
-            was_seen = true;
-            if around.has_space {
-                spacing::widen(&mut stage);
-            }
-            for window in stage.windows() {
-                stage.session().use_window(window);
-                look(workspace, &mut stage, &subject, around, &mut trial);
+        let mut play = None;
+        let mut was_seen = false;
+        for part in parts(&subject) {
+            let (is_seen, goes_on) = try_part(workspace, &subject, part, &mut play, &mut trial)?;
+            was_seen |= is_seen;
+            if !goes_on {
+                break;
             }
         }
         trial.ran.states += usize::from(was_seen);
@@ -237,17 +221,90 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
     Ok(ran)
 }
 
+/// Starts the program or a test once, and looks at it with each of these around it. Then it goes the way with Tab in the first one. Says whether
+/// there was something to see, and whether there may be something in others.
+fn try_part(
+    workspace: &Workspace,
+    subject: &Subject,
+    part: &[Around],
+    play: &mut Option<Play>,
+    trial: &mut Trial,
+) -> Result<(bool, bool), Refusal> {
+    let mut stage: Option<Stage> = None;
+    let mut was_seen = false;
+    // Back to the first one, if that isn't the last.
+    let back = part.first().filter(|_| part.len() > 1);
+    for (n, around) in part.iter().chain(back).enumerate() {
+        // What is around it doesn't change the program, so it is only made once.
+        let next = match &*play {
+            Some(play) => play.with(workspace, &around.surroundings),
+            None => Play::new(workspace, subject, &around.surroundings),
+        };
+        let shown = next.and_then(|next| {
+            *play = Some(next.clone());
+            match stage.take() {
+                Some(mut stage) => {
+                    stage.go_on_in(next)?;
+                    Ok(stage)
+                }
+                None => Ok(Stage::of(next)?),
+            }
+        });
+        let now = match shown {
+            Ok(shown) => stage.insert(shown),
+            // A test without a window has nothing to look at.
+            Err(Refusal::Failure(_)) => return Ok((was_seen, false)),
+            Err(refusal) => return Err(refusal),
+        };
+        if let Some(stop) = now.stop() {
+            // The other lines list what is on the screen.
+            let message = stop.message.lines().next().unwrap_or_default();
+            let message = [" On the screen are:", " In it are:"]
+                .iter()
+                .find_map(|list| message.strip_suffix(list))
+                .unwrap_or(message);
+            let place = match around.is_plain() {
+                true => String::new(),
+                false => format!(", {},", around.name),
+            };
+            let why = format!("{}{place} stops: {message}", name(subject));
+            trial.ran.not_tried.push(why);
+            return Ok((was_seen, false));
+        }
+        was_seen = true;
+        if n == part.len() {
+            break;
+        }
+        if around.has_space {
+            spacing::widen(now);
+        }
+        for window in now.windows() {
+            now.session().use_window(window);
+            look(workspace, now, subject, around, trial);
+        }
+    }
+    if let (Some(stage), Some(first)) = (&mut stage, part.first())
+        && first.has_own_way()
+    {
+        for window in stage.windows() {
+            stage.session().use_window(window);
+            go_through(workspace, stage, subject, first, trial);
+        }
+    }
+    Ok((was_seen, true))
+}
+
 /// Whether the program only runs in terminals.
 pub(super) fn is_in_cells(workspace: &Workspace) -> bool {
     stage::is_only_in_cells(&workspace.checked().program)
 }
 
-/// Whether the program is made for phones. A component alone may be for anything.
-fn is_for_phones(workspace: &Workspace) -> bool {
+/// Whether the program is made for one of these targets. A component alone may be for anything.
+fn is_for(workspace: &Workspace, names: &[&str]) -> bool {
     let app = &workspace.checked().program.app;
     app.as_ref().is_some_and(|app| {
         let mut targets = app.targets.iter();
-        app.targets.is_empty() || targets.any(|target| matches!(target.as_str(), "ios" | "android"))
+        app.targets.is_empty() || targets.any(|target| names.contains(&target.as_str()))
     })
 }
 
@@ -328,13 +385,9 @@ fn look(
             }),
         }
     }
-    let is_left_out = |number: &str, span: Span| {
-        let codes = CRITERIA.iter().find(|one| one.number == number);
-        is_allowed(workspace, codes.map_or(&[][..], |one| one.codes), span)
-    };
     for (number, node) in unsure {
         if let Some(span) = place(stage, Some(node))
-            && !is_left_out(number, span)
+            && !is_left_out(workspace, number, span)
             && !trial.ran.unsure.contains(&(number, span))
         {
             trial.ran.unsure.push((number, span));
@@ -342,19 +395,47 @@ fn look(
     }
     if !around.is_only_about_room() {
         fields::look(stage, &mut found);
-    }
-    // Colors change nothing about where the focus goes.
-    if !(around.surroundings.dark || around.is_only_about_room()) {
-        let stops = walk::walk(workspace, stage, around.is_plain(), &mut found);
-        if let Some(stops) = stops
-            && around.is_plain()
-            && !trial.ran.is_in_cells
-        {
-            appearing::look(stage, &stops, &mut trial.tried, &mut found);
+        if trial.is_for_web {
+            sideways::look(stage, &mut found);
         }
     }
+    keep(workspace, found, subject, around, &mut trial.ran);
+}
+
+/// Goes through one window with Tab, and with the pointer.
+fn go_through(
+    workspace: &Workspace,
+    stage: &mut Stage,
+    subject: &Subject,
+    around: &Around,
+    trial: &mut Trial,
+) {
+    let mut found: Vec<Seen> = Vec::new();
+    let stops = walk::walk(workspace, stage, around.is_plain(), &mut found);
+    if let Some(stops) = stops
+        && around.is_plain()
+        && !trial.ran.is_in_cells
+    {
+        appearing::look(stage, &stops, &mut trial.tried, &mut found);
+    }
+    keep(workspace, found, subject, around, &mut trial.ran);
+}
+
+/// Whether the program has an exception for what breaks a criterion at a place.
+fn is_left_out(workspace: &Workspace, number: &str, span: Span) -> bool {
+    let codes = CRITERIA.iter().find(|one| one.number == number);
+    is_allowed(workspace, codes.map_or(&[][..], |one| one.codes), span)
+}
+
+/// Adds what is new to what is known.
+fn keep(
+    workspace: &Workspace,
+    found: Vec<Seen>,
+    subject: &Subject,
+    around: &Around,
+    ran: &mut Ran,
+) {
     let seen = format!("{}, {}", name(subject), around.name);
-    let ran = &mut trial.ran;
     for one in found {
         let finding = Finding {
             message: one.message,
@@ -366,14 +447,17 @@ fn look(
         let Some(number) = one.of else {
             let known = ran.findings.iter();
             let mut larger = known.filter(|(other, _)| *other == "1.4.4");
-            if !larger.any(|(_, known)| is_same(known, &finding)) {
-                if note(ran.advice.iter_mut(), &finding) {
-                    ran.advice.push(finding);
-                }
+            if !larger.any(|(_, known)| is_same(known, &finding))
+                && note(ran.advice.iter_mut(), &finding)
+            {
+                ran.advice.push(finding);
             }
             continue;
         };
-        if finding.span.is_some_and(|span| is_left_out(number, span)) {
+        if finding
+            .span
+            .is_some_and(|span| is_left_out(workspace, number, span))
+        {
             continue;
         }
         let known = ran.findings.iter_mut();

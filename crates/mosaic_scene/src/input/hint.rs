@@ -1,5 +1,6 @@
 //! Layers with `hover_only`, such as tooltips. Each is attached to a view, its anchor, and shown while that is the
-//! innermost one around the pointer or the focus that has such a layer. The pointer can go onto the layer, and Escape closes it.
+//! innermost one around the pointer that has such a layer, or the one around the focus if somebody has brought that there. The pointer can go
+//! onto the layer, and Escape closes it.
 
 use mosaic_abi::{Interaction, PropId};
 
@@ -11,7 +12,7 @@ const DELAY: f64 = 400.0;
 #[derive(Default)]
 pub(super) struct Hint {
     pointer: Option<Resting>,
-    /// The anchor around what got the focus by a key.
+    /// The anchor around what somebody has brought the focus to.
     focus: Option<Anchor>,
 }
 
@@ -48,7 +49,7 @@ impl Scene {
         let pointer = self.anchor_of_pointed_hint();
         let pointer =
             pointer.or_else(|| self.anchor_in(&self.input.hover.chain, Interaction::Hovered));
-        let focus = match self.input.focus.visible {
+        let focus = match self.input.focus.by_person {
             true => self.anchor_in(&self.input.focus.chain, Interaction::Focused),
             false => None,
         };

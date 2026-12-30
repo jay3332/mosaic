@@ -503,7 +503,7 @@ pub const COMMANDS: &[Command] = &[
                   `--test \"a long name\"` shows what a test has on the screen at its end, or where it fails, with the reason and the exit \
                   code 1. If a component is named too, only the first one of these in each window that the test has rendered. The test \
                   runs as with `mosaic test`, and what comes after it is up to the options: `--size` changes the size of its windows then, \
-                  as `resize` does, and `--dark` their colors. Only `--theme` and `--text-scale` count from its start. Properties, stand-ins, \
+                  as `resize` does, `--text-scale` that of text, and `--dark` their colors. Only `--theme` counts from its start. Properties, stand-ins, \
                   language and time are up to the test.",
         arguments: &[seeing::WHAT],
         options: &TREE,

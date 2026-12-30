@@ -16,6 +16,7 @@ mod equal;
 mod expr;
 pub(crate) mod externs;
 pub(crate) mod given;
+mod in_step;
 mod intrinsics;
 mod json;
 pub(crate) mod landmark;
@@ -41,6 +42,7 @@ use mosaic_base::{BitSet, Idx, IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::const_intrinsics::JsonNames;
 use mosaic_ir::entries::TAKE;
 use mosaic_ir::json::JsonForms;
+use mosaic_ir::outside::FromOutside;
 use mosaic_ir::proofs::{Proofs, Range};
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
@@ -52,6 +54,7 @@ use crate::js;
 use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
 use crate::runtime::{self, Runtime};
+use crate::site::launch::is_opened;
 use crate::{Entry, Options};
 pub use apart::cut;
 use expr::Dest;
@@ -74,6 +77,8 @@ pub struct Facts<'p> {
     held: HashSet<OpaqueId>,
     /// Values are taken out of maps to be changed. See [`mosaic_ir::entries`].
     takes: bool,
+    /// States that only keep views in step while somebody scrolls one of them.
+    in_step: HashSet<(CompId, CellId)>,
 }
 
 impl<'p> Facts<'p> {
@@ -102,6 +107,11 @@ impl<'p> Facts<'p> {
             held: externs::held(program),
             takes: (program.funcs.iter())
                 .any(|f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == TAKE)),
+            // While somebody works on a program, its states go on when it was changed, and tools show them.
+            in_step: match options.is_release() {
+                true => in_step::found(program),
+                false => HashSet::new(),
+            },
         }
     }
 
@@ -334,6 +344,11 @@ impl<'p> Gen<'p> {
     pub fn new(facts: &'p Facts<'p>, options: &'p Options) -> Self {
         let program = facts.program;
         let defaults = defaults(program, options.entry == Entry::Tests);
+        let mut members = members::Facts::of(program);
+        if is_opened(program, options) {
+            members.call(program, &members::PLACE);
+            members.call(program, &[FromOutside::ArriveFiles]);
+        }
         Self {
             program,
             facts,
@@ -355,7 +370,7 @@ impl<'p> Gen<'p> {
             items: Vec::new(),
             packages: HashMap::new(),
             tasks: tasks::Facts::of(program, &defaults),
-            members: members::Facts::of(program),
+            members,
             services: calls::Calls::of(program),
             speech: None,
             makers: HashMap::new(),
@@ -454,8 +469,12 @@ impl<'p> Gen<'p> {
         let places = Places::new(self.program, self.known_plan(), self.sources);
         let mut comps = self.program.comps.indices();
         let router = comps.find(|id| self.history_of(*id).is_some());
+        let mut live = needs::live(&places, self.known_silent());
+        if is_opened(self.program, self.options) {
+            live.extend(needs::opened(self.program));
+        }
         Needs {
-            live: places.needs(needs::live(&places, self.known_silent())),
+            live: places.needs(live),
             stays: places.needs(needs::stays(&places, &self.asks, router)),
         }
     }

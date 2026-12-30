@@ -12,7 +12,14 @@ use super::{Home, homes};
 use crate::project::Project;
 
 /// Names in lower case that are used without being called.
-const NEVER_CALLED: [&str; 5] = ["card_pad", "cli", "icons", "in_row_group", "toasts"];
+const NEVER_CALLED: [&str; 6] = [
+    "card_pad",
+    "cli",
+    "control_taps",
+    "icons",
+    "in_row_group",
+    "toasts",
+];
 
 /// The imports that a piece of a program needs, a line for each module, by the names in it that live in one module of the library. Nothing is
 /// imported for a name behind a dot, or that the piece declares or imports itself.

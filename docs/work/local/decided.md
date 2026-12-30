@@ -1,7 +1,7 @@
 # What was decided on 30 December
 
-Status: working
-Updated: 2026-12-30 06:26 UTC
+Status: ready
+Updated: 2026-12-30 07:05 UTC
 Paths: crates/mosaic_package/src/manifest.rs, crates/mosaic_tools/src/new.rs, std/ui/{dates,fields,lists}.mos, docs/design/tools.md
 
 From `local/services`. Answers to questions 2, 5, 10, 11 and 12 in [for-jay-9.md](for-jay-9.md).
@@ -23,9 +23,7 @@ Nothing. A `Checkbox` or a `RadioGroup` in a very narrow place can be some px wi
 
 With the command of an earlier build (4fd7c9654): 26 tests in `std/ui/dates`, 50 in `std/ui/lists` and 21 in `std/ui/fields` passed, the new ones among them. `fields` ran as a copy in which the trait `Steppable` has another name, because the library of the command has the same one. The new test for the `Checkbox` fails without the repair. Chapter 7 of the guide passed its check.
 
-**Not run:** nothing in Rust was compiled, so neither the reading of `edition` nor its tests. The three files of the library didn't run in C or as a page. The other chapters and the tutorials weren't checked: the older command doesn't know `edition`, which they have now.
-
-To run: `mosaic_package`, `mosaic_check`, `mosaic_tools`, `mosaic_cli`, `mosaic_mcp`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_prove` (it proves parts of the library), and the checks of the guide and the tutorials.
+Later, with the command of `local/six-together`, which has all of this in it: the tests of the library, the guide (127 programs), 139 examples and previews, and the five tutorials (17 programs) passed. One tutorial, the timer, had a mistake from another change: its own `notifications` had no parameter `to`. That is repaired on `local/parts-on-apple`.
 
 ## Questions
 
