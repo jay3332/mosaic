@@ -1,7 +1,7 @@
 # Random programs on the common state
 
 Status: working
-Updated: 2026-12-30 15:16 UTC
+Updated: 2026-12-30 16:43 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_c, and what a mistake that was found needs
 
 ## Done
@@ -29,6 +29,7 @@ Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_
 - **Page tests of the runtime.** `event`, `layer`, `extern`, `order` and `platform` failed before any of this. All were mistakes of the tests: expected answers from before a change, a stage that kept what a stopped program had put off, and a second program that ended the task of the first. `scenarios` lacked two scenarios of the specification, `secrets` wanted a warning that only programs in development give, and `event` forgot that Safari's gestures are left alone where fingers touch the screen.
 - **A view whose `href` leads nowhere, once more** (`ui` 84701). A page gave it the focus if another use of its component can be pressed.
 - **Arrows in a focus group** (`ui` 85735). On a page, Up from a view with `tab_index: -1`, which is no item of its group, led to the item before the last. Now it leads to the last, as in the scene.
+- **A layer whose `modal` can change, in the pages of Node** (`ui` 85880). The stand-in took it for a modal one, so the mouse counted as being on it wherever it was. In a `MenuBar`, `hover` for the title that the mouse was on already came once more.
 - **The selection of a field** (`ui` 84426). A place in the middle of a character, what a range takes, the dots of a password and Shift with an arrow gave other places in the scene, in C and on pages. Now a place inside of a character stands in front of it, a range takes all of it, a password counts its dots, and Shift moves the end with the caret.
 - **`provide` in native programs** (`ui` 84765). `consume` gave the new value in the middle of a handler, though the interpreter and pages set it when the views are updated, so a proof that holds there didn't hold in C. Now it is set with the views everywhere, and the C got shorter. This settles the question in `joined.md` about a `watch` on a context.
 - **The check of the optimizer** told of mistakes that were none, after an input was folded away (`ui` 84157) and for a computed value that a call writes.
@@ -43,7 +44,16 @@ Mistakes in the scene, found with random scenes (`anything_at_any_time`). The nu
 - A list stayed pulled by up to 1 px beyond its end after a tap, and by more after a press on its scroll bar (69170).
 - A field told twice that it lost the focus if its program moved it when it was asked for a command (25711).
 
-False alarms of these tests are gone too (1e300 as a time, motions slower than anyone waits for, opacity -0, scrolls from right to left, states while pictures are asked for).
+- In a terminal (`MOSAIC_TERMINAL=1`): letters of a font whose size is no number weren't painted again (7610, 7922); a view that says it is lower than a cell, but has a larger least height, was painted as a thin one (555); a drawing in half a cell can be in the next one, which stayed as it was (28902); spaces at the end of a line were marked as selected far beyond their text (29113).
+
+Found with the other random tests of the scene, tried 20 to 40 times as long as usual (`MOSAIC_THOROUGH`), all about `carry`:
+
+- What is carried, or the target, lost `when carried` or `when targeted` if the program put something around it into another place in the tree.
+- A `Layer` that is carried was painted twice and stayed where it was. Now it follows the pointer, as on a page.
+- When what is around a carried view was removed, the view stayed on the screen.
+- The picture of a view in its old place kept an old caret or scroll bar while the view itself was outside of the window.
+
+False alarms of these tests are gone too (1e300 as a time, motions slower than anyone waits for, opacity -0, scrolls from right to left, states while pictures are asked for, a picture that stays until the next one is there, a hint that the pointer is on by now, the mouse in the frame in which something begins to move, 1 of 255 at an edge that is turned).
 
 ## How it was tested
 
