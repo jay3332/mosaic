@@ -1,18 +1,18 @@
 # The rest of the keyboard
 
 Status: working: the failures of the first two Tries are repaired, and two more wait in the line
-Updated: 2026-12-30 11:29 UTC
+Updated: 2026-12-30 11:31 UTC
 Paths: crates/mosaic_scene/src/input, crates/mosaic_scene/src/access/walk.rs, crates/mosaic_js/runtime/src/focus.js, crates/mosaic_interp/src/tools, crates/mosaic_interp/src/runtime/drive.rs, crates/mosaic_live/src/words, crates/mosaic_tools/src/stage/trying, std/ui/theme.mos, std/ui/fields.mos
 
 What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.md) and [controls-together](controls-together.md).
 
 ## Done
 
+- **On pages, Tab stopped at rows that lead nowhere.** People meet this today, without this branch: a `ListRow` with a switch or a button in it and an empty `href` was a stop for Tab, if the program computes the address. Nothing happened there. Now such a row is a stop only while it has an address. Native programs were right.
 - **Tab goes on where the focus was last**, also after a program has cleared the focus, or a dialog has deleted what opened it. `focus.back()` and Tab use the same place.
 - **Rows and cells are one stop for Tab**, the same in tables and lists. The arrows go from row to row and from cell to cell. F2, or Enter where the row itself does nothing with it, goes to the first control in it, and F2 again to the next one. Escape goes back to the row. A `Switch`, `Slider` or `Segments` in a cell has its own arrows then. The rules are in [additions](../../design/additions.md), point 22, in chapter 13 of the specification and in the guide under *Lists*.
 - A button or switch that is on isn't where Tab begins in a group any more. That is only for what is chosen among several, such as a `Radio`.
 - **`focus.to` a view with a group in it** goes to the item that Tab would go to, in the interpreter too. It took the first one, so Enter in a cell led to `Small` although `Large` was chosen. Pages and native programs were right.
-- **Pages: a `ListRow` with controls in it and an empty `href`** was a stop for Tab, though it leads nowhere, if the program computes the address. It isn't any more, and becomes one when it gets an address.
 - **`CodeField`** keeps the keys that type and edit, and Enter. All others reach the commands, and so does Ctrl+Z when there is nothing to undo, as in all fields. The guide lists them for all fields, under *Input*.
 - **Contrast:** `line_strong` has at least 3 on every surface, on `accent_soft` and on `fill`, in light and dark. `accent_soft` is darker in dark themes until `accent` has 3 on it: 3.1 in place of 2.9. A test in `std/ui/theme.mos` looks at all pairs in five themes, with 3 for the parts of controls and 4.5 for words.
 - **How full a `Slider` or a `Progress` is** could hardly be seen: `accent` had 1.9 to 2.2 against the rest of the track in the dark, and 2.7 to 2.9 in the light. The filled part has a color of its own now, `color.track_filled`: the nearest to `accent` with 3 against the track, on every surface and on `accent_soft`. The dots of a `Carousel` and the bars of `Steps` use it too. With the blue of `Base`, calculated:
@@ -57,7 +57,7 @@ None.
 ## For others
 
 - **HTML pages:** browsers have a starting point for Tab of their own. When a dialog closes and what opened it is gone, they begin where the dialog was.
-- **Red without this branch too**, on `six-together`: `a_test_that_only_fits_a_wide_window` (`mosaic_tools`), `a_finger_feels_that_something_comes_loose` (`mosaic_interp`), and in the page tests "services in tests" (`extern.node.mjs`), "commands: the nearest to the focus, then the order of the page" and "wheel: two fingers on a trackpad in Safari" (`event.page.js`), "Scroll: keys move one that goes sideways" (`layer.page.js`) and "random programs" (`order.page.js`). `fields_of_events_that_nobody_reads` (`left_out.rs`) isn't of this branch either: its component has two root views.
+- **Red without this branch too**, on `six-together` in [run 52717257979](https://github.com/jay3332/mosaic/actions/runs/52717257979): `a_test_that_only_fits_a_wide_window` (`mosaic_tools`) and `a_finger_feels_that_something_comes_loose` (`mosaic_interp`). Both are with their authors. The page tests that were red there are repaired on `six-together`, and so is `fields_of_events_that_nobody_reads` (`left_out.rs`). This branch has these repairs now.
 - **`mosaic audit` doesn't report** a checkbox that can hardly be seen in a chosen row or under the pointer. `mosaic render` does. It was found in `examples/apps/orders` on `local/prove-right`.
 - **Contrast that stays below 3:** `color.track` against the surface, 1.5 to 1.7. The value shows without it, by the filled part and the knob, but where the track ends is only this easy to see. And `accent` on `fill` over `surface_raised` in the dark, which is 2.7. `accent` can't be lighter there as long as white words on it have 4.5. No control of the library puts one on the other.
 - The pictures of the site still have the old colors. `site/shots/tokens.json` has the new ones, calculated.
