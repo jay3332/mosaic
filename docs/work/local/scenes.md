@@ -1,7 +1,7 @@
 # Things in space, in the joined state
 
 Status: working
-Updated: 2026-12-30 02:30 UTC
+Updated: 2026-12-30 03:21 UTC
 Paths: `std/ui/scene3d.mos`, `crates/mosaic_space`, `crates/mosaic_scene/src/space`, `crates/mosaic_abi/src/space.rs`, `crates/mosaic_check/src/body/view/space.rs`, chapter 21
 
 By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.md) step by step. Steps 1 and 2 were made on 24 and 25 December and stood on branches of their own.
@@ -31,6 +31,11 @@ By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.m
   - In a window, another thread loads models, and those that a scene begins with appear together. A clip gets 30 pictures a second, none with less motion or while nobody sees it, and stands at its beginning in tests.
   - The product page and the preview of the design are tests, on a small model that `crates/mosaic_3d/tests/chair.py` makes.
 
+- **Step 8**, for native programs and libraries:
+  - `mosaic build` makes programs with scenes and models. The feature `space` of `mosaic_rt` has the renderer, and only programs with a scene, or with `ModelData.read`, get it.
+  - All values of things are numbers for the runtime: `mos_number`, then `mos_set_numbers`. Constants and values of themes are tables in the program. `MOS_INTERFACE` is 47.
+  - The eight programs with things in space run natively and in the interpreter. Trees, values, tests and all pixels are the same, also after 40 steps of somebody who presses, drags and types at random.
+
 ## Different from the design
 
 - `Shape.heights` takes a list of numbers, and not an `image`. A picture has 8 bits for each number, or is another kind of value, and nobody could compare two of them.
@@ -42,13 +47,14 @@ By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.m
 
 ## What isn't there yet
 
-- Steps 6 to 8: the card; lines, `surface`; native programs, terminals and pages. A build for one of these targets says so.
+- Steps 6 and 7: the card; lines and `surface`.
+- Terminals and pages. A build for one of them says so, also when a program only calls `ModelData.read`.
 - A drawing (SVG) as a `picture` has the pixels of its own size, however large the thing is.
 - `material` of a thing in tests can't be asked for.
 
 ## How it was tested
 
-On Linux: all tests of `mosaic_scene`, `mosaic_space`, `mosaic_abi` and the scenes in `mosaic_interp`; the golden cases of the checker. On GitHub, before motion was added: `mosaic_3d` and `mosaic_space`.
+On Linux, for native programs: `blocks_with_scenes` and `scenes` of `mosaic_c --test programs`. Before: all tests of `mosaic_scene`, `mosaic_space`, `mosaic_abi` and the scenes in `mosaic_interp`; the golden cases of the checker. On GitHub, before motion was added: `mosaic_3d` and `mosaic_space`.
 
 What nobody looked at: a window on a real screen, where another thread paints. The tests ask that thread for pictures and compare them with those painted at once.
 
