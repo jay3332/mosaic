@@ -1,0 +1,70 @@
+// Chapter 10, "Conditions in styles", and chapter 14, "Cells": an item that goes away while the pointer, a press or the focus is on it hears nothing
+// more, and the one that is under the pointer then hears of it.
+
+component Row_ {
+  property name: string
+  event gone()
+  watch self.hovered { print("$name hovered: ${self.hovered}") }
+  watch self.focused { print("$name focused: ${self.focused}") }
+  Row(id: name, width: 100px, height: 30px) {
+    Button(id: "del $name", on click => gone(), width: 100px, height: 30px) { if self.hovered { "over $name" } else { name } }
+  }
+}
+
+component App {
+  state names = ["a", "b", "c", "d"]
+  Column {
+    for name in names key name { Row_(name: name, on gone => names = names.filter(n => n != name)) }
+    Text("rest", id: "rest", height: 30px)
+  }
+}
+// It goes in the turn in which it hears of the pointer.
+component Shy {
+  property name: string
+  event gone()
+  watch self.hovered {
+    print("$name: ${self.hovered}")
+    gone()
+  }
+  Box(id: name, width: 100px, height: 30px)
+}
+
+component Shies {
+  state names = ["a", "b"]
+  Column {
+    for name in names key name { Shy(name: name, on gone => names = names.filter(n => n != name)) }
+    Text("rest", id: "rest", height: 30px)
+  }
+}
+
+test "script" {
+  let view = render App() at (300px, 300px)
+  view.by_id("b").hover()
+  print(view.text.replace("\n", " | "))
+  view.by_id("del b").click()
+  print(view.text.replace("\n", " | "))
+  view.by_id("del c").focus()
+  view.press(.enter)
+  print(view.text.replace("\n", " | "))
+  view.by_id("rest").hover()
+  print(view.text.replace("\n", " | "))
+  let shies = render Shies() at (300px, 300px)
+  shies.by_id("a").hover()
+  shies.settle()
+  print("${shies.has(.text, "rest")}")
+}
+
+// prints "b hovered: true"
+// prints "a | over b | c | d | rest"
+// prints "b focused: true"
+// prints "c hovered: true"
+// prints "a | over c | d | rest"
+// prints "c focused: true"
+// prints "d hovered: true"
+// prints "a | over d | rest"
+// prints "d hovered: false"
+// prints "a | d | rest"
+// prints "a: true"
+// prints "b: true"
+// prints "true"
+// ends
