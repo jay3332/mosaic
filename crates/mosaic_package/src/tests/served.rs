@@ -3,16 +3,18 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, mem, thread};
 
 use super::changes::texts;
 use super::stores::Folder;
+use crate::archive::gzip;
 use crate::lock::LockedVersion;
 use crate::publish::{Job, Published, day_of};
 use crate::site::{MOST_JSON, Release, Releases, State, hash_of, read_list, write_list};
-use crate::web::Host;
+use crate::web::{Host, fetch};
 use crate::{Files, List, Listed, Place, Problem, Resolver, Store, Version};
 
 const V1: Version = Version::new(1, 0, 0);
@@ -99,6 +101,7 @@ impl Folder {
         folder.tagged("charts", "1.0.0", &[]);
         folder.tagged("charts", "2.0.0", &["colors"]);
         folder.propose("charts", "charts", "words = [\"plot\"]\n");
+        folder.write("list/packages/charts.license", "MIT\n");
         folder.propose("colors", "colors", "");
         folder
     }
@@ -119,6 +122,12 @@ fn fine(body: &[u8]) -> Vec<u8> {
 
 /// Reads what somebody asks for, up to the end. Gives the path.
 fn read_question(stream: &mut TcpStream) -> io::Result<String> {
+    let head = read_head(stream)?;
+    let path = head.split(' ').nth(1).unwrap();
+    Ok(path.trim_start_matches('/').to_owned())
+}
+
+fn read_head(stream: &mut TcpStream) -> io::Result<String> {
     let (mut head, mut part) = (Vec::<u8>::new(), [0; 1024]);
     while !head.ends_with(b"\r\n\r\n") {
         match stream.read(&mut part)? {
@@ -126,9 +135,7 @@ fn read_question(stream: &mut TcpStream) -> io::Result<String> {
             count => head.extend(&part[..count]),
         }
     }
-    let head = String::from_utf8(head).unwrap();
-    let path = head.split(' ').nth(1).unwrap();
-    Ok(path.trim_start_matches('/').to_owned())
+    Ok(String::from_utf8(head).unwrap())
 }
 
 /// A server that does the same with everybody, as long as the test runs. Gives its address.
@@ -402,10 +409,16 @@ fn the_same_files_without_the_repository() {
             .into_iter()
             .map(|one| {
                 let version = one.version.unwrap();
-                format!("{} {version} {:?}", one.name, one.words)
+                format!("{} {version} {:?} {:?}", one.name, one.words, one.license)
             })
             .collect();
-        assert_eq!(names, ["charts 2.0.0 [\"plot\"]", "colors 1.0.0 []"]);
+        assert_eq!(
+            names,
+            [
+                "charts 2.0.0 [\"plot\"] Some(\"MIT\")",
+                "colors 1.0.0 [] None"
+            ]
+        );
         // With an entry in `mosaic.lock`, and one that nobody has.
         let one = get(&store, &url, V1).unwrap();
         let mut locked = LockedVersion {
@@ -782,6 +795,7 @@ fn a_thousand_packages() {
             ),
             git: git.clone(),
             words: ["some", "more", "words"].map(str::to_owned).to_vec(),
+            license: Some("MIT".to_owned()),
             version: Some(Version::new(1, 9, 0)),
             withdrawn: Vec::new(),
         });
@@ -945,6 +959,62 @@ fn a_new_state_after_the_last_question() {
     let new = folder.made().into_iter();
     *answers.lock().unwrap() = new.map(|(path, bytes)| (path, fine(&bytes))).collect();
     assert_eq!(store.versions(&url), Ok(vec![V1, V2, v("2.1.0")]));
+}
+
+/// A server packs the files of a list for whoever asks for that. A `curl` that can't unpack gets them as they are.
+#[test]
+fn packed_files() {
+    let text = "[1, 2, 3]\n".repeat(1000).into_bytes();
+    let packed = gzip(&text);
+    assert!(packed.len() < 200);
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let (body, notes) = (text.clone(), Arc::clone(&sent));
+    let address = listen(move |stream| {
+        let head = read_head(stream)?.to_lowercase();
+        let asks = |line: &str| line.starts_with("accept-encoding:") && line.contains("gzip");
+        // Some servers say of an archive that it is packed text, without a question.
+        let is_archive = head.starts_with("get /a.tar.gz ");
+        let is_packed = is_archive || head.lines().any(asks) && !head.starts_with("get /plain/");
+        notes.lock().unwrap().push(is_packed);
+        if !is_packed {
+            return stream.write_all(&fine(&body));
+        }
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            packed.len()
+        );
+        stream.write_all(&[head.as_bytes(), &packed].concat())
+    });
+    let host = Host::server(&address).unwrap();
+    let most = text.len() as u64;
+    assert_eq!(host.get("list.json", most), Ok(Some(text.clone())));
+    // The one of Windows may be too old.
+    assert!(cfg!(windows) || sent.lock().unwrap()[..] == [true]);
+    assert_eq!(host.get("plain/list.json", most), Ok(Some(text.clone())));
+    assert_eq!(host.get("a.tar.gz", most), Ok(Some(gzip(&text))));
+    // A small answer can be a large file.
+    let why = host.get("list.json", most - 1).unwrap_err().to_string();
+    assert!(why.contains("sends more than 9999 bytes"), "{why}");
+
+    if cfg!(windows) {
+        return;
+    }
+    let old = r#"for argument; do
+  if [ "$argument" = --compressed ]; then
+    echo "curl: option --compressed: the installed libcurl version doesn't support this" >&2
+    exit 2
+  fi
+done
+exec curl "$@""#;
+    let curl = || {
+        let mut command = Command::new("sh");
+        command.args(["-c", old, "sh"]);
+        command
+    };
+    sent.lock().unwrap().clear();
+    let got = fetch(&curl, &format!("{address}/list.json"), most);
+    assert_eq!(got, Ok(Some(text)));
+    assert_eq!(sent.lock().unwrap()[..], [false]);
 }
 
 #[test]

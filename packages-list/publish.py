@@ -17,6 +17,8 @@ import zlib
 from pathlib import Path
 
 PACKAGES = Path(__file__).resolve().parent / "packages"
+# The same as in check.py, which `python3 -I` doesn't find.
+LICENSE = re.compile(r"(?! )[A-Za-z0-9 .+()-]{1,60}(?<! )")
 VERSION = r"(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}"
 PATH = re.compile(rf"state\.json|list\.json|[a-z][a-z0-9_]*/(?:versions\.json|{VERSION}\.tar\.gz)", re.ASCII)
 HASH = re.compile(r"sha256:[0-9a-f]{64}")
@@ -141,9 +143,21 @@ def proposed(name):
     try:
         entry = tomllib.loads((PACKAGES / f"{name}.toml").read_text(encoding="utf-8"))
         withdrawn = {number(version): why.strip() for version, why in entry.get("withdrawn", {}).items()}
-        return {"about": entry["about"].strip(), "git": entry["git"], "words": entry.get("words", []), "withdrawn": withdrawn}
+        return {
+            "about": entry["about"].strip(), "git": entry["git"], "words": entry.get("words", []),
+            "license": license_of(name), "withdrawn": withdrawn,
+        }
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return {"withdrawn": {}}
+
+
+def license_of(name):
+    """What the file beside it says. Nothing if there is none, or if `mosaic` refuses it."""
+    try:
+        text = (PACKAGES / f"{name}.license").read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return None
+    return text if LICENSE.fullmatch(text) else None
 
 
 def new_versions(name, names, made, old, new):
@@ -226,8 +240,8 @@ def take(made, files):
         need(item["git"] == releases["git"], f"list.json has another repository for {name}")
         offered = [one["version"] for one in releases["versions"] if "withdrawn" not in one]
         need(item.get("version") == max(offered, key=number, default=None), f"list.json has another version of {name}")
-        about = [(one.get("about"), one.get("words")) for one in (old_items.get(name, {}), proposed(name))]
-        need((item["about"], item["words"]) in about, f"list.json says something else about {name}")
+        said = [tuple(one.get(key) for key in ("about", "words", "license")) for one in (item, old_items.get(name, {}), proposed(name))]
+        need(said[0] in said[1:], f"list.json says something else about {name}")
     need(made.keys() <= used, f"nobody has asked for {', '.join(sorted(made.keys() - used))}")
     for path in made:
         need(path.endswith(".json") or not (files / path).exists(), f"{path} is there already")

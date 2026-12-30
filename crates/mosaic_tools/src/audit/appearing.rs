@@ -288,13 +288,13 @@ fn open(session: &mut Session) -> Vec<NodeId> {
 }
 
 /// Takes the pointer out of the window and the focus from everything.
-fn leave(session: &mut Session) -> Result<(), Trap> {
+pub(super) fn leave(session: &mut Session) -> Result<(), Trap> {
     session.scene().focus(None, false);
     point(session, PointerAction::Leave, Point::default());
     session.advance(SOON)
 }
 
-fn point(session: &mut Session, action: PointerAction, position: Point) {
+pub(super) fn point(session: &mut Session, action: PointerAction, position: Point) {
     session.input(Input::Pointer {
         // The scene takes its own time then.
         time: f64::NAN,

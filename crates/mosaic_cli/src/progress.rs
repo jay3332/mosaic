@@ -21,6 +21,9 @@ use mosaic_tools::style::{self, Style, printable, width};
 const PATIENCE: Duration = Duration::from_millis(300);
 /// From one picture to the next. Times have one digit after the point, so more would show nothing new.
 const EACH: Duration = Duration::from_millis(100);
+/// Without a terminal, a step has to take this long before anybody hears of it, and then this long until the next line.
+const LONG: Duration = Duration::from_secs(5);
+const NEXT_LINE: Duration = Duration::from_secs(20);
 /// Cells of a bar.
 const BAR: usize = 16;
 /// A line is never wider, so that nobody has to look for its end.
@@ -43,6 +46,15 @@ impl Shown {
     /// Begins, if standard error is a terminal where lines can be written again.
     pub fn begin(style: Style) -> Option<Self> {
         style::room()?;
+        Some(Self::with(style, tick))
+    }
+
+    /// The same where nothing can be written again, such as in a file: now and then there is a line, if it takes long.
+    pub fn begin_in_lines(style: Style) -> Self {
+        Self::with(style, tick_in_lines)
+    }
+
+    fn with(style: Style, tick: fn(&Progress, &Screen, &Receiver<()>)) -> Self {
         let progress = Progress::new();
         let screen = Arc::new(Screen {
             style,
@@ -60,12 +72,12 @@ impl Shown {
         let thread = thread::Builder::new().name("progress".into());
         let ticker = thread.spawn(move || tick(&progress, &of_thread, &wait));
         *lock(&SCREEN) = Some(screen.clone());
-        Some(Self {
+        Self {
             _following,
             screen,
             // Without a thread there is only nothing to see.
             ticker: ticker.ok().map(|thread| (stop, thread)),
-        })
+        }
     }
 }
 
@@ -106,6 +118,27 @@ fn tick(progress: &Progress, screen: &Screen, wait: &Receiver<()>) {
             screen.draw(&live(&progress.parts(), room, screen.style), room.0);
         }
     }
+}
+
+fn tick_in_lines(progress: &Progress, screen: &Screen, wait: &Receiver<()>) {
+    let mut patience = LONG;
+    while wait.recv_timeout(patience) == Err(RecvTimeoutError::Timeout) {
+        patience = NEXT_LINE;
+        if let Some(line) = in_a_line(&progress.parts()) {
+            screen.say(&line);
+        }
+    }
+}
+
+/// What is being done now, as one sentence. Nothing between two steps.
+fn in_a_line(parts: &[Part]) -> Option<String> {
+    let mut rows = parts.iter().flat_map(rows);
+    let row = rows.find(|row| row.state == State::Running)?;
+    let start = format!("still {}", row.name);
+    Some(match row.details.is_empty() {
+        true => start,
+        false => format!("{start}: {}", row.details),
+    })
 }
 
 /// The lines that are written again and again.
@@ -328,7 +361,11 @@ fn row_of_step(step: &Taken) -> Row {
             State::Done
         },
         time: Some(step.time),
-        details: counts(step),
+        details: match counts(step) {
+            counts if !step.is_running || step.detail.is_empty() => counts,
+            counts if counts.is_empty() => printable(&step.detail).into_owned(),
+            counts => format!("{counts}, {}", printable(&step.detail)),
+        },
         bar: bar_of(step),
     }
 }

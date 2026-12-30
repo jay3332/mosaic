@@ -49,7 +49,7 @@ const write = (path, data) => {
 
 // Files that are used by every page have a sign of their content in the address, because browsers keep them.
 const assets = {};
-for (const name of ['style.css', 'landing.css', 'spec.css', 'script.js', 'icons.js']) {
+for (const name of ['style.css', 'landing.css', 'spec.css', 'script.js', 'icons.js', 'packages.js']) {
   const data = shrink(readFileSync(join(here, name), 'utf8'), name);
   assets[name] = { data, address: `${name}?${createHash('sha256').update(data).digest('hex').slice(0, 8)}` };
   if (name !== 'landing.css') write(name, data);

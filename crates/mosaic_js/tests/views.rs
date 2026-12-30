@@ -542,6 +542,12 @@ fn test_blocks_of_the_library() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Files of the library's tests that can't run on a page, and why.
+const NOT_ON_PAGES: &[&str] = &[
+    // A browser knows how large the pictures of a video are only when it has loaded them.
+    "moving.mos",
+];
+
 /// A file of the library's tests that no test names never runs on a page.
 #[test]
 fn each_file_of_the_library_is_run() {
@@ -558,7 +564,7 @@ fn each_file_of_the_library_is_run() {
         let is_named = tests
             .iter()
             .any(|test| ways.iter().any(|way| test.contains(way)));
-        if name.ends_with(".mos") && !is_named {
+        if name.ends_with(".mos") && !is_named && !NOT_ON_PAGES.contains(&name.as_str()) {
             forgotten.push(name);
         }
     }
