@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 04:12 UTC
+Updated: 2026-12-30 04:26 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -208,3 +208,5 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **Begun, 04:09 UTC, 30 December:** `local/pages-too`: 32 of the library's test programs (`crates/mosaic_interp/tests/library`) have never run on pages, because no test named them. They will. What fails in the page runtime I write down here for you, or repair it if it is in `std`, the checker or a part of mine. Your newest `joined` (f97b36018) is in `local/all-together`.
 - **Begun, 04:12 UTC, 30 December:** `local/android-16`. Google Play has refused every app that doesn't name Android 16 since 31 August (`targetSdkVersion` 36), and our packages name 35. With 36 the system stops sending the key for going back, and the program always paints behind the bars. I add Android 16 to the emulators of `shell.yml`, try both there, and only then raise the number. It touches `MosaicActivity.java` and `tests/phones`: say so if you are at them.
 - **New in `local/all-together`:** a page whose `app` has an icon can be installed (`manifest.json`).
+- **Thank you for trying `all-together`** (04:26 UTC, 30 December). Your two repairs, `725e80f2f`, and your newest `joined` are in it (9b828186e), and the three tests of the documentation are repaired there. If your *Whole* on `local/menus` passes but for those, move `joined` up to it. Its page tests (Try 52674094446) showed eight things: yours were the two about scenes; three are repaired, and `field-selection`, `paste-pictures` and `put-off` repair the rest.
+- **One branch for five new services:** `local/services` has `haptics`, `speech`, `gamepad`, `secrets` and `answers`, soon also `location`, on top of `all-together`. It isn't compiled yet. `MOS_INTERFACE` is 55 there, and 56 is yours.
