@@ -355,3 +355,36 @@ test "views overlap in boxes that are smaller than they are" {
     expect (card.y, card.height) == (15px * i, 60px)
   }
 }
+
+/// A page that says how high it is at least, with a footer at its end, and the same sideways.
+component Pages {
+  property long: px
+  property least: Extent
+  Row {
+    Scroll(width: 100px, height: 200px) {
+      Column(id: "page", fill: true, min_height: least) {
+        Column(fill: true) { Box(width: 10px, height: long) }
+        Box(id: "footer", height: 20px)
+      }
+    }
+    Scroll(axis: .horizontal, width: 200px, height: 100px) {
+      Row(id: "wide page", fill: true, min_width: least) {
+        Row(fill: true) { Box(width: long, height: 10px) }
+        Box(width: 20px)
+      }
+    }
+  }
+}
+
+test "a page in a scroll is as high as the window, or as its content" {
+  let limits: List<Extent> = [.auto, 0px, 100px, 100%, .hug]
+  for long in [50px, 400px] {
+    for least in limits {
+      let view = render Pages(long: long, least: least)
+      let whole = if long < 200px { 200px } else { long + 20px }
+      expect view.by_id("page").bounds.height == whole
+      expect view.by_id("footer").bounds.y == whole - 20px
+      expect view.by_id("wide page").bounds.width == whole
+    }
+  }
+}

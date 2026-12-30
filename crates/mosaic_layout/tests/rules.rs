@@ -611,6 +611,45 @@ fn scrolls_give_unlimited_space() {
     );
 }
 
+/// A page whose footer is at the end of the window, or of the content if that is longer.
+#[test]
+fn what_fills_a_scroll_is_never_smaller_than_its_content() {
+    let size_of_page = |axis, content: f32, limit: f32| {
+        let is_down = axis == Axis::Vertical;
+        let mut scroll = Scene::new(Scroll, 100.0, 100.0, LayoutStyle { axis, ..plain() });
+        let limit = Limit::from(limit);
+        let (kind, size, least) = if is_down {
+            (Column, sized(AUTO, px(content)), [Limit::NONE, limit])
+        } else {
+            (Row, sized(px(content), AUTO), [limit, Limit::NONE])
+        };
+        let filling = LayoutStyle {
+            fill: 1.0,
+            ..plain()
+        };
+        let page = scroll.add(
+            kind,
+            LayoutStyle {
+                min_width: least[0],
+                min_height: least[1],
+                ..filling.clone()
+            },
+        );
+        scroll.arena.add(Some(page), Canvas, size);
+        scroll.arena.add(Some(page), Canvas, filling);
+        let [_, _, width, height] = scroll.run()[page as usize];
+        if is_down { height } else { width }
+    };
+    for axis in [Axis::Vertical, Axis::Horizontal] {
+        for content in [20.0, 80.0, 300.0] {
+            for limit in [f32::NAN, 0.0, 60.0] {
+                assert_eq!(size_of_page(axis, content, limit), content.max(100.0));
+            }
+            assert_eq!(size_of_page(axis, content, 150.0), content.max(150.0));
+        }
+    }
+}
+
 #[test]
 fn a_box_puts_everything_in_one_place() {
     let place = |align| {

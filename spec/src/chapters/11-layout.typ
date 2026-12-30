@@ -429,8 +429,8 @@ A flow fills sideways if a child does, but never upright, and it can't be cut sh
 
 A `Scroll` lays its children out like a `Row` or a `Column` with unlimited space along its axis. It has no `gap`, `align` or `justify`: the gap is 0, children start at the start, and across the axis they are stretched. A child that is larger than the room for it begins at the start, whatever its `align_self` says, because nobody can scroll to what is before that.
 
-- *Vertical*: a column, with a height that counts as given and children that don't shrink. So $q = min(H(c), M)$ for all of them but icons, and a child that fills is at least as high as its content, and as high as the visible part if there is room.
-- *Horizontal*: a row in which nothing shrinks. $m$ of a child that fills is $N(c)$, for pictures too, unless `min_width` is set. Children are stretched up and down as in a row with `align: .stretch`.
+- *Vertical*: a column, with a height that counts as given and children that don't shrink. So $q = min(H(c), M)$ for all of them but icons, and a child that fills is at least as high as its content, and as high as the visible part if there is room. If its `min_height` is set, that takes the place of $q$, and the base is $H(c)$ instead of 0: it can make the child higher, but never less high than its content.
+- *Horizontal*: a row in which nothing shrinks. $m$ of a child that fills is $N(c)$, for pictures too. If its `min_width` is set, that is $m$, and the base is $N(c)$. Children are stretched up and down as in a row with `align: .stretch`.
 - *Both*: like vertical. But a child whose $X$ is neither a length nor a percentage is at least $N(c)$ wide, unless its `min_width` is set.
 
 *What can be scrolled.* The size of the content goes from the edges of the children at the start and the top to those farthest from them, with the scroll's padding around. It is at least the scroll's own box without the border. Across its axis, a scroll that has only one has content of exactly that size, whatever sticks out. The visible part has the size of the box without the border.

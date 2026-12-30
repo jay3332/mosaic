@@ -164,6 +164,10 @@ impl Geometry<'_> {
                 let space = g.room_x(parent);
                 g.cx.mul(p, &space)
             }
+            Ext::Fill(_) if scrolls && !is_false(&style.min_width.set) => {
+                let natural = g.content_width(id, true);
+                g.cx.ite(&style.min_width.set, natural, Term::zero())
+            }
             Ext::Fill(_) => Term::zero(),
             Ext::Auto | Ext::Hug => g.content_width(id, true),
         });
@@ -219,8 +223,13 @@ impl Geometry<'_> {
                 g.cx.ite(&given, part, natural)
             }
             Tall::Fill(_) => {
-                let natural = g.natural_if(id, &!&given);
-                g.cx.ite(&given, Term::zero(), natural)
+                let from_nothing = if scrolls {
+                    given.clone() & !&style.min_height.set
+                } else {
+                    given.clone()
+                };
+                let natural = g.natural_if(id, &!&from_nothing);
+                g.cx.ite(&from_nothing, Term::zero(), natural)
             }
             _ => g.content_height(id),
         });

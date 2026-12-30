@@ -82,6 +82,22 @@ export component App {
 
 The `Box` is as high as the window, and higher if its content needs more. With the `Box` alone, the button would be below the edge of a low window, and nobody could get there.
 
+The same way, a footer lies at the bottom of the window while a page is short, and below everything when it is long:
+
+```mosaic
+export component App {
+  Scroll(height: .fill) {
+    Column(fill: true) {
+      Column(fill: true, pad: space.xl, gap: space.md) {
+        Heading("Books", level: 1)
+        Text("All that is lent, and to whom.")
+      }
+      Row(pad: space.lg, border_top: color.line) { Text("Made with care") }
+    }
+  }
+}
+```
+
 ## When space is short
 
 In a `Row` that is too narrow, texts become narrower first and wrap. Sizes in `px` never shrink. So give the text that may be cut `fill: true` and `overflow: .ellipsis`, and leave the rest alone:
