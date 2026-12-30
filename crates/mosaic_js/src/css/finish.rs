@@ -54,11 +54,12 @@ macro_rules! knob {
         ":is(div,span)>:is(div,span):empty:only-child:not(.e)"
     };
 }
-/// What says of itself that it is chosen, without the lines of a `RadioGroup`, where the circle shows it.
+/// What says of itself that it is chosen, without the lines of a `RadioGroup`, where the circle shows it. A `Button` says `aria-checked` in place of
+/// `aria-pressed` in a program where others are links.
 macro_rules! chosen {
     () => {
         concat!(
-            ":is([aria-selected=true],[aria-current],[aria-pressed=true],[role=radio][aria-checked=true]:not(:has(",
+            ":is([aria-selected=true],[aria-current],[aria-pressed=true],[role=button][aria-checked=true],[role=radio][aria-checked=true]:not(:has(",
             knob!(),
             ")))"
         )
