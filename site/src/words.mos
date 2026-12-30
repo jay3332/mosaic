@@ -177,9 +177,13 @@ export component Listing {
       if goes_on {
         Lines(lines: lines_of(self.code), width: .fill, pad_x: room, pad_y: raw 20px)
       } else {
-        Scroll(axis: .horizontal, width: .fill, pad_x: room, pad_y: raw 20px) {
-          Program(code: self.code, overflow: .clip)
-        }
+        Scroll(
+          axis: .horizontal,
+          label: if name != "" { name } else { "Code" },
+          width: .fill,
+          pad_x: room,
+          pad_y: raw 20px,
+        ) { Program(code: self.code, overflow: .clip) }
       }
       if is_wide {
         Button(

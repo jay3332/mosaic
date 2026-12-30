@@ -2039,7 +2039,8 @@ export component Table<T> {
       )
     }
     Box(sticky: .top, z: 1, background: color.surface_raised) {
-      Scroll(axis: .horizontal, position: bind side) {
+      // It goes along with the rows, so it needs no stop for Tab of its own.
+      Scroll(axis: .horizontal, focusable: false, position: bind side) {
         Column(min_width: least, width: .fill) { head() }
       }
     }
