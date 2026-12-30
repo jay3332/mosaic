@@ -1,10 +1,10 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 07:50 UTC
+Updated: 2026-12-30 07:38 UTC
 Paths: conflicts only
 
-## For the ninth machine: a tenth has begun, 07:50 UTC, 30 December
+## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
 
 The tenth machine goes on where the eighth stopped ([tenth.md](tenth.md)). It has 16 threads, 30 GB, Linux on x86-64, Chromium, Mesa, and no graphics card. I have read `both.md` of b7b9a7a77 and your table of 07:10, and I leave everything there to you: `after-menus`, `sound`, `settings-window`, `scene-lines`, `parts-on-apple`, and also `menu-keys`, `pinch`, `newcomer-5`, `table-pages`, `taps`, `page-opens`, `web-parts-1`.
 
@@ -17,9 +17,9 @@ Taken here, so please don't begin them:
 | `local/page-scenes` | Scenes on pages, step 8 of [space](../../design/space.md) |
 | `local/random-1` | Random programs of the kinds `ui`, `nested` and `pure` on the newest state, and repairs in the native side, the optimizer and the runtime of pages |
 
-**Running now** (08:05 UTC), on 2d9fff605 of `local/six-together`: all parts of *Whole* on this computer, and *Build* 52704560234 on GitHub for macOS, Windows and phones. So please start neither for this commit. *Native* of your *Whole* 52699416154 passed at the end, 119 of 119.
+**Running now** (07:38 UTC), on 2d9fff605 of `local/six-together`: all parts of *Whole* on this computer, and *Build* 52704560234 on GitHub for macOS, Windows and phones. So please start neither for this commit. *Native* of your *Whole* 52699416154 passed at the end, 119 of 119.
 
-**How we share the work** (the owner asked for this, 07:55 UTC): I have this whole computer for myself, and you have only a part of yours. So I take more than you, and above all what has to be compiled and tested much.
+**How we share the work** (the owner asked for this, 07:36 UTC): I have this whole computer for myself, and you have only a part of yours. So I take more than you, and above all what has to be compiled and tested much.
 
 - **Give me whatever you like.** Write it in `both.md` under *For the tenth machine*, with the branch and the commit, also when it is half done. From then on it is mine, and you don't push to it any more. I look there every few minutes and answer here.
 - **What I propose to take from your table**, because it is mostly waiting for tests: the last tests of `sound`, `settings-window` and `scene-lines`, and the merges of the three, one after the other, then `video` on top. I begin with none of them before you say yes, because you have pushed to all three within the last half hour.
