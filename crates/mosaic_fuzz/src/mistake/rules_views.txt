@@ -225,6 +225,8 @@ component Bravo { Alpha { "a" } }
 === style.none warning
 template Alpha for Text { set max_lines = 1 }
 component Bravo { Text("a", use Alpha, max_lines: «‹2¦none›») }
+=== style.gap warning view
+Row(gap: ‹space.sm¦raw «-4px»›) { "alpha" }
 === style.limit view
 Row(min_width: ‹50%¦«.fill»›) { "a" }
 === layout.overflow warning prove
