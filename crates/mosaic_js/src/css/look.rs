@@ -375,13 +375,15 @@ fn span(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
     let ends =
         state.has(PropId::Background) && state.case(PropId::Wrap) != Some(TextWrap::Off as u8);
     let spaces = ends.then(|| state.text(PropId::Text, Format::Spaces));
-    if let Some(spaces) = spaces.flatten() {
-        look.set("white-space-collapse", spaces);
-    }
-    // Each line has a whole background with all of its corners.
-    if !has_plain_background(state) || state.has(PropId::RadiusTopStart) {
+    let spaces = spaces.flatten();
+    // Each line has a whole background with all of its corners. Safari also needs this to count the spaces for the width of a text that is all in it.
+    let has_shape = !has_plain_background(state) || state.has(PropId::RadiusTopStart);
+    if spaces.is_some() || has_shape {
         look.set("-webkit-box-decoration-break", "clone");
         look.set("box-decoration-break", "clone");
+    }
+    if let Some(spaces) = spaces {
+        look.set("white-space-collapse", spaces);
     }
     // A line is as high as that of the text, unless the font of a part has a higher one. For a browser every part has a say, and one in another
     // font stands a little higher or lower. One without a height has none.

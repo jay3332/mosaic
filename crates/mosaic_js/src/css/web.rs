@@ -878,7 +878,14 @@ impl<'a, 'p> Web<'a, 'p> {
                 });
             in_rows || self.has_given_width(node)
         };
-        !asks_height && !is_hidden()
+        // Such a view asks for the least width of its content itself.
+        let sizes = [PropId::MinWidthSize, PropId::MaxWidthSize];
+        let hugs = |state: &State<'_, 'p>| {
+            [PropId::MinWidth, PropId::MaxWidth]
+                .iter()
+                .any(|prop| state.limit(*prop) == Some(Limit::Hug))
+        };
+        !asks_height && (self.group_can(node, &sizes, &hugs) || !is_hidden())
     }
 
     /// Whether a view in a row or column has a height that follows from that of the row or column.

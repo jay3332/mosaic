@@ -87,7 +87,9 @@ fn shares_height(arena: &Arena, id: usize) -> bool {
     let mut stack = arena.nodes[id].children.clone();
     while let Some(id) = stack.pop() {
         let node = &arena.nodes[id as usize];
-        parts += usize::from(matches!(node.style.height, Extent::Ratio(_)));
+        let limits = [node.style.min_height, node.style.max_height];
+        let is_part = matches!(node.style.height, Extent::Ratio(_));
+        parts += usize::from(is_part || limits.iter().any(|limit| limit.as_part().is_some()));
         if let Extent::Fill(weight) = node.style.height {
             shares.push(weight);
         }
