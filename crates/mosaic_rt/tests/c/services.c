@@ -395,6 +395,8 @@ static bool Mount_run(mos_task *task) {
       printf("may notify: %d\n", f->got.yes);
       AWAIT(13, WITH(bool_op, mos_notifications_show(op, T("Title"), T("Text"))))
       printf("notification: %d\n", f->got.yes);
+      AWAIT(66, WITH(bool_op, mos_notifications_show_place(op, T("Title"), T("Text"), T("/tea"))))
+      printf("one with a place: %d\n", f->got.yes);
       AWAIT(14, WITH(how_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
       printf("share: %d\n", f->got.how);
       AWAIT(15, WITH(files_op, mos_files_choose(op, (mos_strs)&mos_no_items, false)))
