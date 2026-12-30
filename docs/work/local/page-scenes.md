@@ -21,6 +21,33 @@ Without them, as after `cargo install` or in a checkout, `mosaic build` calls `c
 
 Two other ways are worse: a file in the repository would be half a megabyte more with every change, and nobody would see whether it fits the source. A `build.rs` would make everybody who builds `mosaic` wait for it and need the target.
 
+## Done
+
+- Everything of space.md but `Line` works on pages: things, lamps, pins, figures and limbs, cameras, motion, `enter` and `exit`, pictures and models, presses, drags, the wheel and camera hands, the focus, names, and `cursor` of things. `ModelData.read` works in programs without a scene, too.
+- The refusals for pages are gone. Terminals and the playground still refuse, with words of their own.
+- **Repaired in the interpreter and in native programs:** when something else came to be under a mouse that stays, a scene without pins didn't look again, so `hovered` and `on hover` came only with the next move. The random comparison has found it. The new test is in `reach.mos`.
+
+### Sizes
+
+A build for release, with every file compressed with Brotli.
+
+| | Bytes | Compressed |
+| --- | --- | --- |
+| Script of a page with one ball | 16 113 | 7 036 |
+| The same with a camera for people | 28 480 | 11 647 |
+| Script of a counter, and with a ball to click and that camera, too | 3 484 and 29 295 | 1 607 and 11 968 |
+| `scene.js`, which connects WebGL | 4 254 | 1 684 |
+| `scene.wasm`, with models | 441 454, 664 222 | 153 816, 235 589 |
+| `soft.wasm`, with models | 410 490, 636 195 | 147 928, 231 167 |
+
+A page without a scene has none of this: all golden files of `mosaic_js` are as they were. A program that nobody can press or turn leaves out what finds things under the pointer.
+
+### Where pages differ
+
+- Edges that WebGL paints differ by a pixel here and there, as on every graphics card. What `soft.wasm` paints is the same as in the interpreter.
+- A pin that sticks out of its scene is over what comes after the scene. In the interpreter, that is over the pin.
+- When somebody presses what already has the focus by a key, browsers go on to show the ring. That is so for all views.
+
 ## For others
 
 - `.github/workflows/tool.yml` calls `tools/libraries.py`, which needs `rustup target add wasm32-unknown-unknown` now. So do the parts `web` and `command` of `whole.yml`. I haven't changed them.

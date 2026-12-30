@@ -157,7 +157,9 @@ fn act(session: &mut Session, step: &str) {
         }
     }
     // What is under the mouse now hears of it in the next frame.
-    session.advance(0.0).expect("it goes on");
+    if verb != "wait" {
+        session.advance(1.0).expect("it goes on");
+    }
     assert_eq!(session.stopped(), None, "{step}");
 }
 
@@ -232,6 +234,27 @@ fn differ(path: &str, size: (f32, f32), steps: &[&str], ways: &[(bool, &str)]) -
 fn scenes_that_stand_still() {
     let steps = ["dot", "move", "more", "thick", "dot", "thick"];
     compare("still", (400.0, 400.0), &steps);
+}
+
+/// Programs of the interpreter, in windows that end above their first words: browsers have other fonts.
+#[test]
+fn programs_look_the_same() {
+    if !common::has_browser() {
+        return;
+    }
+    for (name, component, size) in [
+        ("chart", "RainChart", (700.0, 420.0)),
+        ("themes", "Lamps", (300.0, 350.0)),
+    ] {
+        let of = common::app::repository().join("crates/mosaic_interp/tests/space");
+        let source = std::fs::read_to_string(of.join(format!("{name}.mos"))).expect("a file");
+        let file = common::folder("programs_look_the_same").join(format!("{name}.mos"));
+        let app = format!("\ncomponent App {{ {component}() }}\n");
+        std::fs::write(&file, source + &app).expect("a file");
+        let path = file.to_str().expect("a path that is text");
+        let wrong = differ(path, size, &[], &[(true, "soft"), (false, "card")]);
+        assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+    }
 }
 
 #[test]
