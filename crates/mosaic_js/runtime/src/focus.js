@@ -257,7 +257,9 @@ export const moveInGroup = (el, key) => {
   // 7 and 8 are up and down, 9 and 10 left and right, 11 and 12 the first and the last. In a field the last four move the caret.
   if (!group || key < 7 || key > 12 || el.localName === 'textarea'
     || (key < 9 ? axis === 1 : key < 11 && !axis || el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio')) return false;
-  const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored(group)) ? -1 : 1);
+  const items = itemsOf(group), at = items.indexOf(el);
+  // One that isn't an item, such as with `tab_index: -1`, is before the first and after the last.
+  const to = key > 10 ? 11 - key : key % 2 ^ (key > 8 && isMirrored(group)) ? Math.max(at, 0) - 1 : at + 1;
   if (!items.length) return false;
   giveFocus(axis === 2 && key < 11 && nextByPlace(items, el, key) || items.at(to % items.length));
   return true;

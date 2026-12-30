@@ -169,11 +169,16 @@ impl Stage {
                 || more.is_some_and(|e| (e.scale, e.rotate, e.stretch) != (1.0, 0.0, (1.0, 1.0)))
         };
         // Wide blurs are calculated with larger pixels, which don't move along.
-        let blurs = |ix| self.scene.nodes[ix].look.blur * self.scene.window.scale >= 6.0;
+        let is_wide = |blur: f32| blur * self.scene.window.scale >= 6.0;
+        let blurs = |ix: u32| is_wide(self.scene.nodes[ix].look.blur);
+        let shades = |ix: u32| {
+            let shadow = &self.scene.nodes[ix].look.shadow;
+            shadow.iter().any(|all| all.iter().any(|s| is_wide(s.blur)))
+        };
         if !frame.moves.is_empty() {
             if self.scene.nodes.alive().any(blurs) {
                 self.allowed = 3;
-            } else if self.scene.nodes.alive().any(turns) {
+            } else if self.scene.nodes.alive().any(|ix| turns(ix) || shades(ix)) {
                 self.allowed = self.allowed.max(1);
             }
             // A color of a gradient can end between two pixels, and rounding decides which of them it reaches.
