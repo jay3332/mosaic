@@ -177,6 +177,7 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
     step.expect(subjects.len());
     for subject in subjects {
         let mut was_seen = false;
+        let mut has_stopped = false;
         trial.unfit.clear();
         let mut play: Option<Play> = None;
         for around in &all_around {
@@ -202,9 +203,19 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
                     .iter()
                     .find_map(|list| message.strip_suffix(list))
                     .unwrap_or(message);
-                let why = format!("{} stops: {message}", name(&subject));
-                trial.ran.not_tried.push(why);
-                break;
+                let name = name(&subject);
+                if around.is_plain() {
+                    let why = format!("{name} stops: {message}");
+                    trial.ran.not_tried.push(why);
+                    break;
+                }
+                // Such as a test that presses what is only there in a wide window.
+                if !has_stopped {
+                    let why = format!("{name} stops when it is {}: {message}", around.name);
+                    trial.ran.not_tried.push(why);
+                    has_stopped = true;
+                }
+                continue;
             }
             was_seen = true;
             if around.has_space {

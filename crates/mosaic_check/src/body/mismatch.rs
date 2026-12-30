@@ -681,6 +681,7 @@ impl<'a> Body<'_, 'a> {
                 let new = format!("{number}{fraction}");
                 replace(diagnostic, FixStatus::Likely, format!("write `{new}`"), new)
             }
+            (Ty::Dim(Dim::Deg), Ty::Float) => as_number(diagnostic, &object, span),
             (Ty::Dim(_), Ty::Float | Ty::Int(IntTy::I32)) => {
                 let unit = unit_word(base);
                 let number = format!("{object} / {unit}");
@@ -941,6 +942,24 @@ pub(super) fn as_angle(diagnostic: Diagnostic, span: Span, text: &str) -> Diagno
             span,
             radians,
         )
+}
+
+/// The number of an angle, which can be that of its degrees or of its radians. Whoever calls `asin` as in other languages means the second.
+pub(super) fn as_number(diagnostic: Diagnostic, object: &str, span: Span) -> Diagnostic {
+    let mut ways = [
+        ("take the number of degrees", format!("{object} / 1deg")),
+        ("take the number of radians", format!("{object}.radians()")),
+    ];
+    if [".asin()", ".acos()", ".atan()", ".atan2("]
+        .iter()
+        .any(|name| object.contains(name))
+    {
+        ways.reverse();
+    }
+    let [first, second] = ways;
+    diagnostic
+        .fix(FixStatus::Likely, first.0, span, first.1)
+        .fix(FixStatus::Likely, second.0, span, second.1)
 }
 
 /// Says how to get the radians of an angle where a number is wanted.
