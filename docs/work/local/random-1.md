@@ -1,7 +1,7 @@
 # Random programs on the common state
 
 Status: working
-Updated: 2026-12-30 09:47 UTC
+Updated: 2026-12-30 11:56 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was found needs
 
 ## Done
@@ -15,6 +15,9 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 - **Files on pages.** `files.remove` right after `files.append` to the same file could come first, and then the file was there again afterwards: the order was only kept once both had found the folder. Now it is that in which the program asks.
 - **What a service moves in a test.** A test that changed a service itself, and then looked at a view, saw a page before its frame: `hover` for what had moved away from under the mouse came too late. Now the page comes to rest first, as in the interpreter.
 - **Rows of lists in the pages of Node.** The stand-in for a browser didn't know the height that a `layout` gives itself, so all rows of a `RowList` lay on each other.
+- **Items of a list that a handler still has.** A page changed a list of lists in place although a handler in a `for` still held the old item, so the click after it went on with a changed value. Now a block shares the item that its handlers read. Blocks whose handlers read none stay as they were.
+- **A `layout` in a `layout`, in tests in a browser.** The inner one stayed as it was arranged for the narrow width at which it had been measured, so a button in a row of a `RowList` with `chosen` was gone. In Node, the stand-in didn't know either how wide a `layout` wants to be.
+- **`focus.to`, arrows and gamepads on pages.** Chromium puts what gets the focus in the middle if it couldn't be seen. The specification says that each `Scroll` moves as little as needed, and now it does. Tab in a browser is still the browser's own.
 - **The interpreter in comparisons** had only `print` and `storage`, so each program stopped there that asks for the full screen or anything else of the system. Now it has what `mosaic test` has.
 - **Page tests of the runtime.** `event`, `layer`, `extern`, `order` and `platform` failed before any of this. All were mistakes of the tests: expected answers from before a change, a stage that kept what a stopped program had put off, and a second program that ended the task of the first. `scenarios` lacked two scenarios of the specification, `secrets` wanted a warning that only programs in development give, and `event` forgot that Safari's gestures are left alone where fingers touch the screen.
 
@@ -22,6 +25,8 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 
 - All page tests of the runtime (`node tests/run.mjs`), each in both variants: right.
 - Old open numbers. `ui` 300116, 80889 and 200163 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
+
+- Unfinished programs, on 7b6831b48. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days, so these two parts only get a smaller range. What was found is below. `1660`, `1888` and a chunk that broke off from 4000 on only took too long because the computer was busy: alone, each takes 2 s.
 
 ## Questions
 
@@ -36,3 +41,14 @@ None.
   func one() -> int needs { } = 1
   func a() { let a: Three = [[1].fold(0, (_, _) => one()), 9, 0] }
   ```
+- **Checker, a wrong type in the inner form of a right program** (`unfinished` 1584, on 7b6831b48 and ae6c0fe17): `invalid IR: a place of type int[3] is recorded as List<int>`. Only the check that random programs do says it, and the program itself runs right. Without the `swap` it is right as well.
+
+  ```mosaic
+  func main() {
+    var three: int[3] = [3, 1, 2]
+    three.swap(0, 2)
+    let texts: string[3] = three.map(n => "$n!")
+    print(texts.join(" "))
+  }
+  ```
+- **`mosaic_fuzz`, unfinished programs:** `floor_char_boundary` in `src/unfinished/mod.rs` is newer than the oldest Rust that the workspace names (1.90), so clippy gives three notes (`incompatible_msrv`).
