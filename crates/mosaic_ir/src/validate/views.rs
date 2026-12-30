@@ -738,13 +738,14 @@ impl<'a> Validator<'a> {
             EventId::Click
             | EventId::DoubleClick
             | EventId::LongPress
-            | EventId::ContextMenu
-            | EventId::PointerDown
+            | EventId::ContextMenu => named("Pointer") || named("Hit"),
+            EventId::PointerDown
             | EventId::PointerMove
             | EventId::PointerUp
             | EventId::PointerCancel => named("Pointer"),
             EventId::Hover => params == [TypeTable::BOOL],
-            EventId::Drag => named("Drag"),
+            EventId::Drag => named("Drag") || named("Drag3D"),
+            EventId::WheelZoom => params == [TypeTable::FLOAT],
             EventId::Wheel => named("Wheel"),
             EventId::Key | EventId::KeyUp => named("Key"),
             EventId::Resize => named("Size"),

@@ -1,9 +1,8 @@
 //! Flat views and things in space: one of them where the other belongs, and what calls of things don't take.
 
-use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::visit::each_expr;
-use mosaic_ir::{CellKind, Code, Expr, ExprKind, StyleCond, Ty, ViewKind};
+use mosaic_ir::{CellKind, Code, Expr, ExprKind, Ty, ViewKind};
 use mosaic_syntax::ast::{self, ArgKind, Ident, MemberKind};
 
 use super::super::Body;
@@ -59,7 +58,11 @@ enum Instead {
 }
 
 /// The same for lights, before the others.
-const LIGHTS: [(&[&str], Instead); 4] = [
+const LIGHTS: [(&[&str], Instead); 5] = [
+    (
+        &["label", "role", "hint", "hidden", "focusable", "disabled", "inert", "cursor"],
+        Instead::Says("a light isn't a thing that somebody could reach"),
+    ),
     (&["shadow", "casts_shadow"], Instead::Name("shadows")),
     (
         &["target", "direction", "to", "toward"],
@@ -165,19 +168,8 @@ const INSTEAD: [(&[&str], Instead); 18] = [
         ),
     ),
     (
-        &[
-            "label",
-            "role",
-            "hint",
-            "hidden",
-            "focusable",
-            "disabled",
-            "cursor",
-            "tooltip",
-        ],
-        Instead::Says(
-            "people reach only the whole scene. The `label` of the `Scene3D` says what is in it",
-        ),
+        &["tooltip", "text", "caption"],
+        Instead::Says("a `Pin` in it shows flat views at its place, such as a `Text`"),
     ),
 ];
 
@@ -572,7 +564,9 @@ impl<'a> Body<'_, 'a> {
             name.span,
             format!("`{of}` is a thing in space, which has no event `{text}`"),
         );
-        let own = sig.events.iter().map(|e| e.sig.name.as_str());
+        let every = self.c.every_of(sig);
+        let own = sig.events.iter().chain(&every.events);
+        let own = own.map(|e| e.sig.name.as_str());
         let diagnostic = if let Some(better) = similar(text.as_str(), own) {
             diagnostic.fix(
                 FixStatus::Likely,
@@ -588,56 +582,5 @@ impl<'a> Body<'_, 'a> {
             diagnostic
         };
         self.report(diagnostic);
-    }
-
-    /// Reports `semantics(…)` in a component that is a thing.
-    pub(super) fn no_meaning_of_thing(&mut self, args: &'a [ast::Arg]) {
-        for arg in args {
-            if let ArgKind::Value { value, .. } = &arg.kind {
-                self.code(|b| b.quietly_expr(value));
-            }
-        }
-        let Some(first) = args.first() else {
-            return;
-        };
-        let (comp, _) = self.here();
-        let name = self.c.program.comps[comp].name;
-        self.report(
-            Diagnostic::error(
-                "space.argument",
-                first.span,
-                format!("`{name}` is a thing in space, which nobody reaches by itself"),
-            )
-            .note("the `label` of the `Scene3D` that it is in says what is in it"),
-        );
-    }
-
-    /// Reports a rule for a thing that asks for the pointer or the focus.
-    pub(super) fn no_state_of_thing(&mut self, sig: &ViewSig, cond: &StyleCond, at: Span) {
-        let Some(asked) = asked(cond) else {
-            return;
-        };
-        self.report(
-            Diagnostic::error(
-                "space.argument",
-                at,
-                format!(
-                    "`{}` is a thing in space, which is never `{}`",
-                    sig.sig.name,
-                    asked.name()
-                ),
-            )
-            .note("the `Scene3D` that it is in can be, and a `state` can keep it for its things"),
-        );
-    }
-}
-
-/// What a condition asks about the pointer or the focus.
-fn asked(cond: &StyleCond) -> Option<Interaction> {
-    match cond {
-        StyleCond::Interaction(asked) => Some(*asked),
-        StyleCond::Not(one) => asked(one),
-        StyleCond::All(all) | StyleCond::Any(all) => all.iter().find_map(asked),
-        _ => None,
     }
 }

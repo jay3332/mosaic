@@ -164,9 +164,12 @@ fn role(scene: &Scene, node: NodeId) -> Role {
         _ if scene.listens(node, EventId::Click) => Role::Button,
         Some(NodeKind::Text) if level(scene, node) != 0 => Role::Heading,
         Some(NodeKind::Text) if !paragraph(scene, node).is_empty() => Role::Text,
-        Some(NodeKind::Image | NodeKind::Icon | NodeKind::SceneView) if is_labelled() => {
-            Role::Image
-        }
+        Some(NodeKind::Image | NodeKind::Icon) if is_labelled() => Role::Image,
+        // A picture, unless something in it can be read by itself.
+        Some(kind) if in_space(kind) && is_labelled() => match has_items(scene, node) {
+            true => Role::Group,
+            false => Role::Image,
+        },
         Some(
             NodeKind::Text
             | NodeKind::Span
@@ -177,6 +180,20 @@ fn role(scene: &Scene, node: NodeId) -> Role {
         _ if is_labelled() => Role::Group,
         _ => Role::None,
     }
+}
+
+/// Whether it is a scene in space, or something in one without a box of its own.
+fn in_space(kind: NodeKind) -> bool {
+    kind == NodeKind::SceneView || kind.is_thing() && !kind.is_laid_out_alone()
+}
+
+/// Whether something in a view is there for screen readers.
+fn has_items(scene: &Scene, node: NodeId) -> bool {
+    let is_out = |node| yes(&scene.prop(node, PropId::Hidden)) || yes(&scene.prop(node, PropId::Inert));
+    let children = scene.children(node);
+    children.into_iter().any(|child| {
+        !is_out(child) && (role(scene, child) != Role::None || has_items(scene, child))
+    })
 }
 
 fn level(scene: &Scene, node: NodeId) -> i32 {

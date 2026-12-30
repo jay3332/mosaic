@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use mosaic_abi::NodeKind;
 use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::{
     BinaryOp, CellKind, Code, CompId, Component, Const, Expr, ExprKind, Local, LocalId, StyleCond,
@@ -31,6 +32,12 @@ impl Checker<'_> {
             ViewTarget::Gesture(_) => nothing(),
             ViewTarget::Comp(comp) if self.is_light(comp) => {
                 let names = ["at", "animate", "enter", "exit", "id"];
+                only(&self.every(ViewKind::Thing), &names)
+            }
+            ViewTarget::Node(NodeKind::Pin) => {
+                let names = [
+                    "at", "opacity", "animate", "enter", "exit", "id", "hidden", "inert",
+                ];
                 only(&self.every(ViewKind::Thing), &names)
             }
             _ => self.every(sig.shows()),

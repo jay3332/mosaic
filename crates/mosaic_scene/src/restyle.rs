@@ -440,7 +440,10 @@ impl Scene {
             bottom,
             start: if self.rtl { right } else { left },
         });
-        if pads == (0.0, 0.0) && layer.is_none() && covered.is_none() {
+        let room = node
+            .is_pin()
+            .then(|| (node.kind, crate::space::room_of_pin(node)));
+        if pads == (0.0, 0.0) && layer.is_none() && covered.is_none() && room.is_none() {
             if self.nodes[ix]
                 .own
                 .as_ref()
@@ -453,6 +456,13 @@ impl Scene {
             return;
         }
         let mut style = adjusted(&base, pads, layer);
+        if let Some((kind, room)) = room {
+            (style.max_width, style.max_height) = (room.width, room.height);
+            if kind == mosaic_abi::NodeKind::Backdrop {
+                style.width = Extent::Px(room.width);
+                style.height = Extent::Px(room.height);
+            }
+        }
         if let Some(covered) = covered {
             style.pad.top += covered.top;
             style.pad.end += covered.end;

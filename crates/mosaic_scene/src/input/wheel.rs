@@ -1,13 +1,13 @@
 //! Everything that scrolls: wheels, fingers, keys, and views that have to be seen.
 
-use mosaic_abi::{Axis, EventId, NodeKind};
+use mosaic_abi::{Axis, EventId, NodeKind, PropId, Tristate};
 use mosaic_layout::Rect;
 use mosaic_paint::Rect as PxRect;
 
 use super::hit::Path;
 use super::{minus, plus};
 use crate::geometry::When;
-use crate::{EventData, Host, Key, Modifiers, NamedKey, NodeId, Point, Scene, edit, motion};
+use crate::{EventData, Host, Key, Modifiers, NamedKey, NodeId, Point, Scene, Value, edit, motion};
 
 /// How far an arrow key scrolls, in px.
 const LINE: f32 = 40.0;
@@ -79,6 +79,24 @@ impl Scene {
                 };
                 host.event(self, id, EventId::Wheel, &data);
                 return true;
+            }
+            if !off && self.nodes[ix].listens(EventId::WheelZoom) {
+                let has_key = modifiers.control || modifiers.meta;
+                let zooms = match self.value(ix, PropId::WheelZooms) {
+                    Value::Enum(case) => Tristate::from_u8(case),
+                    _ => None,
+                };
+                if zooms == Some(Tristate::On) || has_key && zooms == Some(Tristate::Off) {
+                    // Two fingers that come together on a trackpad are such a wheel with small steps.
+                    let share = if precise && modifiers.control {
+                        0.02
+                    } else {
+                        0.002
+                    };
+                    let times = (-delta.y * share).clamp(-2.0, 2.0).exp2();
+                    host.event(self, id, EventId::WheelZoom, &EventData::Zoom(times));
+                    return true;
+                }
             }
             if self.is_text_input(ix) && edit::can_scroll(self, ix, by) {
                 motion::hold(self, ix);
@@ -327,6 +345,17 @@ impl Scene {
             false => Point::new(by, 0.0),
         };
         self.can_go_on(ix, by).then_some(by)
+    }
+
+    /// Whether something around a view can scroll up or down, so that a finger there may mean that.
+    #[cfg(feature = "space")]
+    pub(crate) fn is_in_scroll(&self, ix: u32) -> bool {
+        let mut around = std::iter::successors(self.nodes.parent(ix), |&at| self.nodes.parent(at));
+        let (up, down) = (Point::new(0.0, -1.0), Point::new(0.0, 1.0));
+        around.any(|at| {
+            self.nodes[at].kind == NodeKind::Scroll
+                && (self.can_scroll_from(at, Point::default(), down) || self.can_scroll(at, up))
+        })
     }
 
     // Seeing what has the focus.

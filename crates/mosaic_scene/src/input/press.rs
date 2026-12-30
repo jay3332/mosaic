@@ -9,6 +9,7 @@ use mosaic_abi::{EventId, Interaction};
 use super::hit::Path;
 use super::track::Track;
 use super::{Moment, distance, minus, plus};
+use crate::space::Taken;
 use crate::{
     Button, Drag, DragPhase, EventData, Host, NodeId, Point, Pointer, PointerKind, Scene, edit,
 };
@@ -56,6 +57,8 @@ struct Dragged {
     start: Point,
     /// Where the pointer was at the last report, in the window.
     last: Point,
+    /// For a thing in space.
+    thing: Option<Taken>,
 }
 
 /// A press that isn't over.
@@ -538,7 +541,7 @@ impl Scene {
         let Some((_, ix)) = self.first(press, event) else {
             return false;
         };
-        let data = EventData::Pointer(self.seen_by(press, ix));
+        let data = self.heard(ix, self.seen_by(press, ix), press.path.met);
         self.raise(ix, event, data);
         true
     }
@@ -714,6 +717,7 @@ impl Scene {
             view,
             start: self.position_in(ix, press.start),
             last: press.now.position,
+            thing: self.take_thing(ix, press.path.met),
         };
         self.input.presses[at].drag = Some(drag);
         self.tell_drag(at, DragPhase::Started, host);
@@ -742,6 +746,12 @@ impl Scene {
             size: self.size_of(ix),
             claimed: press.claim == Some(Claim::Drag(drag.view)),
         };
+        if let Some(taken) = &drag.thing {
+            let moved = minus(at, press.start);
+            let seen = self.seen_by(press, ix);
+            let data = self.dragged_thing(ix, taken, data, (at, moved), seen)?;
+            return Some((ix, data));
+        }
         Some((ix, EventData::Drag(data)))
     }
 

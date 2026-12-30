@@ -60,7 +60,7 @@ impl<I: Copy + Eq> Layout<I> {
                     continue;
                 }
                 match tree.kind(child) {
-                    NodeKind::Layer => cache.set(Flags::LAYER),
+                    kind if kind.is_laid_out_alone() => cache.set(Flags::LAYER),
                     kind if is_leaf(kind) => leaf_content(tree, child, kind),
                     _ => self.order.push((child, false)),
                 }

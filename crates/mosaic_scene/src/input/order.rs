@@ -176,7 +176,7 @@ impl Scene {
     }
 
     /// Those of some views that are there, in the order of the tree.
-    pub(super) fn in_tree_order(&self, from: u32, views: &[u32]) -> Vec<u32> {
+    pub(crate) fn in_tree_order(&self, from: u32, views: &[u32]) -> Vec<u32> {
         let mut found = Vec::with_capacity(views.len());
         let mut work = vec![from];
         while let Some(ix) = work.pop() {

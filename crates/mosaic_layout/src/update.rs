@@ -1,6 +1,6 @@
 //! Bringing a tree up to date with as little work as possible.
 
-use mosaic_abi::{Align, Extent, NodeKind};
+use mosaic_abi::{Align, Extent};
 
 use crate::{
     Rect, Size, Tree, Widths,
@@ -131,7 +131,7 @@ impl<I: Copy + Eq> Layout<I> {
 
     /// Brings the boxes of all nodes up to date and returns the nodes whose box changed, including new nodes.
     ///
-    /// `roots` holds the root view and every [`NodeKind::Layer`] in the tree. The root view is laid out as the only child of a column as large as the
+    /// `roots` holds the root view and all in the tree that are [laid out alone](mosaic_abi::NodeKind::is_laid_out_alone). The root view is laid out as the only child of a column as large as the
     /// window. A layer hugs its content within the size of the window; [`crate::place_layer`] says where it goes.
     pub fn update<T: Tree<Id = I>>(
         &mut self,
@@ -255,7 +255,7 @@ impl<I: Copy + Eq> Layout<I> {
                 self.order.extend(
                     tree.children(id)
                         .iter()
-                        .filter(|&&child| tree.kind(child) != NodeKind::Layer)
+                        .filter(|&&child| !tree.kind(child).is_laid_out_alone())
                         .map(|&child| (child, false)),
                 );
             }
@@ -268,7 +268,7 @@ impl<I: Copy + Eq> Layout<I> {
         for &root in roots {
             let cache = tree.cache(root);
             cache.set(Flags::ROOT);
-            if tree.kind(root) == NodeKind::Layer {
+            if tree.kind(root).is_laid_out_alone() {
                 cache.set(Flags::LAYER);
             }
             if cache.around.replace(0) != 0 {
@@ -299,7 +299,7 @@ impl<I: Copy + Eq> Layout<I> {
                     break;
                 }
                 match tree.parent(at) {
-                    Some(parent) if tree.kind(at) != NodeKind::Layer => at = parent,
+                    Some(parent) if !tree.kind(at).is_laid_out_alone() => at = parent,
                     _ => {
                         attached = false;
                         break;

@@ -14,6 +14,8 @@ use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_paint::Pixmap;
 use mosaic_scene::Size;
 
+/// What people do with things.
+const REACH: &str = include_str!("space/reach.mos");
 const CHART: &str = include_str!("space/chart.mos");
 /// The first page of a product, from the design.
 const LANDING: &str = include_str!("space/landing.mos");
@@ -93,6 +95,25 @@ fn a_chart_looks_the_same_every_time() {
 #[test]
 fn a_landing_page_looks_the_same_every_time() {
     looks_the_same("landing.mos", LANDING, ["landing.png"]);
+}
+
+/// Presses, keys, drags and flat views at places in space.
+#[test]
+fn things_can_be_reached() {
+    let project = Project::single("reach.mos", REACH);
+    let program = compile(&project, OptLevel::Release);
+    let report = run_tests(
+        &program,
+        project.sources(),
+        &TestOptions::default(),
+        &mut |_| (),
+    );
+    assert_eq!(report.results.len(), 5);
+    let wrong: Vec<_> = (report.results.iter())
+        .filter(|result| !matches!(result.outcome, Outcome::Passed))
+        .map(|result| format!("{}: {:?}", result.name, result.outcome))
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Runs the test in a program, which compares these pictures.

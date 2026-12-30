@@ -739,6 +739,10 @@ fn learn_one(scope: &Rc<Scope>, recorder: &mut Recorder) {
 }
 
 /// What came with an event, for people.
+fn in_space([x, y, z]: [f32; 3]) -> String {
+    format!("{x}, {y}, {z}")
+}
+
 fn describe(data: &EventData) -> String {
     match data {
         EventData::None | EventData::Pointer(_) => String::new(),
@@ -758,6 +762,12 @@ fn describe(data: &EventData) -> String {
         EventData::Drop(items) => format!("{} items", items.len()),
         EventData::Carried(_) => "what a view carries".to_owned(),
         EventData::Text(text) => format!("{text:?}"),
+        EventData::Hit(hit) => format!("at {}", in_space(hit.at)),
+        EventData::SpaceDrag(drag) => {
+            let offset = drag.pointer.offset;
+            format!("{:?} by {}, {}", drag.pointer.phase, offset.x, offset.y)
+        }
+        EventData::Zoom(times) => format!("{times} times"),
         EventData::Seen(seen) => format!("{} x {}", seen.size.width, seen.size.height),
     }
 }

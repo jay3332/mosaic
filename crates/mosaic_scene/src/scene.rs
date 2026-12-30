@@ -571,7 +571,7 @@ impl Scene {
             // Nothing that layout knew about it helps in the new place.
             node.cache = NodeCache::default();
             node.shown = Rect::default();
-            if node.is_thing() {
+            if node.is_boxless() {
                 node.cache = NodeCache::hidden();
                 node.is_painted();
             }
@@ -599,6 +599,7 @@ impl Scene {
             if matches!(node.kind, NodeKind::Layer | NodeKind::Scroll)
                 || node.any(Flags::STICKY.and(Flags::BACKDROP))
                 || node.lazy().is_some()
+                || node.is_pin()
             {
                 special.push(ix);
             }
@@ -687,6 +688,9 @@ impl Scene {
         add(&mut self.backdrops, backdrop);
         if kind == NodeKind::Layer {
             self.list_layer(ix);
+        }
+        if self.nodes[ix].is_pin() {
+            self.pin_came(ix);
         }
     }
 
@@ -854,6 +858,7 @@ impl Scene {
             stuck: node.stuck(),
             scrolled: node.scroll().map_or((0, 0), |s| s.pixels(scale)),
             layer: match (node.layer(), node.lift()) {
+                _ if node.is_pin() => (crate::space::pin_at(node), true),
                 (Some(layer), _) => (layer.at, layer.open),
                 (None, Some(lift)) => (lift.at, true),
                 (None, None) => (Point::default(), true),
@@ -868,6 +873,7 @@ impl Scene {
         Geometry {
             nodes: &self.nodes,
             old: &self.old,
+            spaces: self.spaces.as_ref(),
             scale: self.window.scale,
             grid: self.grid,
             still: NIL,

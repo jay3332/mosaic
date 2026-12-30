@@ -13,6 +13,7 @@ use mosaic_3d::{Background, Painter, Quality, Scene};
 use mosaic_abi::Shot;
 
 use crate::camera::Sight;
+use crate::shown::{Shown, Things};
 
 /// As many pixels as a picture of something that moves has at most.
 const FEW: f32 = 300_000.0;
@@ -54,6 +55,7 @@ pub(crate) struct Job {
     /// The number of the scene.
     pub number: u32,
     pub scene: Scene,
+    pub things: Arc<Things>,
     pub sight: Sight,
     pub background: Background,
     pub shot: Shot,
@@ -67,12 +69,14 @@ pub(crate) struct Done {
     pub number: u32,
     pub size: [u32; 2],
     pub pixels: Vec<u32>,
+    pub shown: Shown,
 }
 
 impl Job {
     pub fn new(
         number: u32,
         scene: Scene,
+        things: Arc<Things>,
         sight: Sight,
         background: Background,
         shot: Shot,
@@ -80,6 +84,7 @@ impl Job {
         Self {
             number,
             scene,
+            things,
             sight,
             background,
             shot,
@@ -230,6 +235,7 @@ fn paint(
         number,
         size,
         pixels,
+        shown: Shown::new(job.scene.clone(), job.things.clone(), &job.sight, &job.shot),
     })
 }
 

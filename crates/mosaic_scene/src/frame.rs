@@ -48,6 +48,12 @@ impl Scene {
         self.arrange(host);
         input::land(self);
         self.draw_canvases(host);
+        if self.in_space(Step::Place) {
+            // Layers go with the pins that they are attached to, and others can be under the pointer.
+            self.layers_stale |= !self.layers.is_empty();
+            self.arrange(host);
+            input::places_changed(self);
+        }
         self.want_larger(host);
         edit::finish(self);
         input::update_bars(self);
@@ -296,6 +302,7 @@ impl Scene {
                 .iter()
                 .filter(|&&ix| nodes[ix].has(Flags::ATTACHED)),
         );
+        self.pins_to_lay_out(&mut roots);
         let ran = RefCell::default();
         let view = View {
             nodes: &self.nodes,
@@ -370,6 +377,9 @@ impl Scene {
         }
         if matches!(kind, NodeKind::Canvas | NodeKind::SceneView) {
             self.mark_redraw_if_resized(ix);
+        }
+        if self.nodes[ix].is_pin() {
+            self.replace_pins(ix);
         }
         let node = &self.nodes[ix];
         let is_watched = node

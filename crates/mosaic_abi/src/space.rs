@@ -47,6 +47,65 @@ pub trait Space {
         let _ = take;
         false
     }
+
+    // These are about the picture that [`Self::paint`] or [`Self::finished`] gave last, whatever the things have become since. Points of it
+    // count from its top left corner, in the pixels that were asked for. Who can't say that has nothing
+    // that could be pressed.
+
+    /// The first thing in a scene that a point of the picture shows and that counts.
+    fn meet(&mut self, scene: u32, point: [f32; 2], counts: &dyn Fn(u32) -> bool) -> Option<Met> {
+        let _ = (scene, point, counts);
+        None
+    }
+    /// From where a point of the picture is seen and in which direction, as the place and the direction count in a scene or a thing.
+    fn ray(&mut self, scene: u32, point: [f32; 2], within: u32) -> Option<([f32; 3], [f32; 3])> {
+        let _ = (scene, point, within);
+        None
+    }
+    /// A place in the scene and the direction in which a surface looks there, as they count in a thing.
+    fn within(
+        &mut self,
+        thing: u32,
+        at: [f32; 3],
+        normal: [f32; 3],
+    ) -> Option<([f32; 3], [f32; 3])> {
+        let _ = (thing, at, normal);
+        None
+    }
+    /// The box in the picture around a thing with everything in it: left, top, right and bottom. Nothing if it can't be seen.
+    fn area(&mut self, thing: u32) -> Option<[f32; 4]> {
+        let _ = thing;
+        None
+    }
+    /// Where the `at` of a thing is.
+    fn spot(&mut self, thing: u32) -> Option<Spot> {
+        let _ = thing;
+        None
+    }
+}
+
+/// A surface at a point of a picture.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Met {
+    /// The thing that has it.
+    pub number: u32,
+    /// Where that is in the scene.
+    pub at: [f32; 3],
+    /// Where the surface looks to there. It has the length 1.
+    pub normal: [f32; 3],
+}
+
+/// Where the `at` of a thing is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Spot {
+    /// In the scene.
+    pub place: [f32; 3],
+    /// The direction to the camera, with the length 1.
+    pub toward: [f32; 3],
+    /// In the picture: from the left, from the top, and how far ahead of the camera. Nothing if it is behind the camera.
+    pub seen: Option<[f32; 3]>,
+    /// Nothing is before it that one can't see through.
+    pub is_free: bool,
 }
 
 /// A picture that lies on a mesh.

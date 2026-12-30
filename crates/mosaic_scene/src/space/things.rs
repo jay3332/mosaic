@@ -1,16 +1,19 @@
 //! What a window with scenes in space has, and what it does for them.
 
+use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
 
 use mosaic_abi::{EventId, NodeKind, Pixels, PropId, Shot, Space};
 use mosaic_paint::{Image, Pixmap};
 
 use super::Step;
+use super::pins::{Over, PinNode};
 use crate::motion::{Leg, Numbers};
 use crate::node::{Content, Flags, Node};
 use crate::picture::Shows;
 use crate::sheet::Group;
-use crate::{EventData, ImageRef, NodeId, Picture, Scene, Seen, Value};
+use crate::text::string;
+use crate::{EventData, ImageRef, NodeId, Picture, Scene, Seen, Str, Value};
 
 /// The most pixels of a picture. That of a larger scene has these and is painted larger.
 const MOST_PIXELS: f32 = 16_000_000.0;
@@ -22,11 +25,40 @@ const LONGEST: f64 = 4096.0;
 pub(crate) type Spaces = Box<Kept>;
 
 pub(crate) struct Kept {
-    keeper: Box<dyn Space>,
+    keeper: RefCell<Box<dyn Space>>,
+    /// The nodes with the numbers that the keeper gave.
+    nodes: Vec<Option<NodeId>>,
     /// Scenes and things that have other things in them than the keeper knows, or in another order.
     arranged: Vec<NodeId>,
     /// Scenes that are painted beside the program.
     painting: Vec<NodeId>,
+    /// All scenes, and the pins in the window.
+    pub(super) scenes: Vec<NodeId>,
+    pub(super) pins: Vec<NodeId>,
+    /// Scenes whose pins may have to be somewhere else.
+    pub(super) unplaced: Vec<NodeId>,
+    /// What had the focus when they were placed last, and whether it showed that.
+    pub(super) focused: Option<(NodeId, bool)>,
+}
+
+impl Kept {
+    /// Nobody may hold on to it while the program runs.
+    pub fn keeper(&self) -> RefMut<'_, Box<dyn Space>> {
+        self.keeper.borrow_mut()
+    }
+
+    /// The scene or the thing that has a number now.
+    pub fn node(&self, number: u32) -> Option<NodeId> {
+        *self.nodes.get(number as usize)?
+    }
+
+    fn name(&mut self, number: u32, node: Option<NodeId>) {
+        let at = number as usize;
+        if at >= self.nodes.len() {
+            self.nodes.resize(at + 1, None);
+        }
+        self.nodes[at] = node;
+    }
 }
 
 /// What a scene or a thing in it has as a node.
@@ -38,6 +70,8 @@ pub(crate) struct ThingNode {
     /// The picture on it, and what the keeper calls the one that it has.
     pub picture: ImageRef,
     given: Option<u64>,
+    /// Where it is in the window, if it has flat views.
+    pub pin: Option<Box<PinNode>>,
     /// What it shows now, without what comes and goes.
     shown: Vec<(PropId, Rc<[f32]>)>,
 }
@@ -52,9 +86,19 @@ pub(crate) struct SpaceNode {
     told: Option<Seen>,
     /// Something in it changed since the last picture that isn't an endless motion.
     is_urgent: bool,
+    /// What it shows over the picture.
+    pub(super) over: Over,
+    /// The `id` of the thing that the camera goes along with, and what the keeper calls that.
+    follow: Str,
+    followed: Option<u32>,
 }
 
 impl SpaceNode {
+    /// What its picture is like.
+    pub fn shot(&self) -> Option<&Shot> {
+        self.shot.as_ref()
+    }
+
     /// What it shows, once it was painted.
     pub fn picture(&self) -> Option<&Picture> {
         self.picture.as_ref()
@@ -65,6 +109,15 @@ impl Node {
     /// Whether it is a thing in a scene. Those have a place in space, and none in the window.
     pub fn is_thing(&self) -> bool {
         self.kind.is_thing()
+    }
+
+    /// What the keeper calls a scene or a thing.
+    pub fn number(&self) -> Option<u32> {
+        match &self.content {
+            Content::Space(space) => Some(space.thing.number),
+            Content::Thing(thing) => Some(thing.number),
+            _ => None,
+        }
     }
 
     /// The picture on a thing.
@@ -94,7 +147,7 @@ impl Node {
         }
     }
 
-    fn space(&mut self) -> Option<&mut SpaceNode> {
+    pub(super) fn space(&mut self) -> Option<&mut SpaceNode> {
         match &mut self.content {
             Content::Space(space) => Some(space),
             _ => None,
@@ -108,9 +161,14 @@ impl Scene {
     pub fn use_space(&mut self, new: fn() -> Box<dyn Space>) {
         self.spaces.get_or_insert_with(|| {
             Box::new(Kept {
-                keeper: new(),
+                keeper: RefCell::new(new()),
+                nodes: Vec::new(),
                 arranged: Vec::new(),
                 painting: Vec::new(),
+                scenes: Vec::new(),
+                pins: Vec::new(),
+                unplaced: Vec::new(),
+                focused: None,
             })
         });
     }
@@ -135,6 +193,7 @@ fn run(scene: &mut Scene, step: Step) -> bool {
         Step::Gone(ix) => gone(scene, ix),
         Step::Tell => return tell(scene),
         Step::Fetch => return fetch(scene),
+        Step::Place => return scene.place_pins(),
         Step::Paint(ix) => return paint(scene, ix),
     }
     .is_some()
@@ -146,13 +205,26 @@ fn made(scene: &mut Scene, ix: u32) -> Option<()> {
     if !is_scene && !kind.is_thing() {
         return None;
     }
+    let id = scene.nodes.id(ix);
+    let spaces = scene.spaces.as_mut()?;
+    let number = spaces.keeper.get_mut().add(kind);
+    spaces.name(number, Some(id));
     let thing = ThingNode {
-        number: scene.spaces.as_mut()?.keeper.add(kind),
+        number,
         is_listed: false,
         picture: ImageRef(0),
         given: None,
+        pin: kind.is_laid_out_alone().then(|| {
+            Box::new(PinNode {
+                fade: 1.0,
+                ..PinNode::default()
+            })
+        }),
         shown: Vec::new(),
     };
+    if is_scene {
+        scene.spaces.as_mut()?.scenes.push(id);
+    }
     let node = &mut scene.nodes[ix];
     if is_scene {
         node.set(Flags::REDRAW);
@@ -162,6 +234,9 @@ fn made(scene: &mut Scene, ix: u32) -> Option<()> {
             picture: None,
             told: None,
             is_urgent: true,
+            over: Over::default(),
+            follow: Str::default(),
+            followed: None,
         }));
     } else {
         node.content = Content::Thing(Box::new(thing));
@@ -170,8 +245,14 @@ fn made(scene: &mut Scene, ix: u32) -> Option<()> {
 }
 
 fn gone(scene: &mut Scene, ix: u32) -> Option<()> {
+    let id = scene.nodes.id(ix);
     let number = scene.nodes[ix].thing()?.number;
-    scene.spaces.as_mut()?.keeper.remove(number);
+    let spaces = scene.spaces.as_mut()?;
+    spaces.keeper.get_mut().remove(number);
+    spaces.name(number, None);
+    for list in [&mut spaces.scenes, &mut spaces.pins, &mut spaces.unplaced] {
+        list.retain(|other| *other != id);
+    }
     Some(())
 }
 
@@ -206,6 +287,7 @@ fn describe(scene: &mut Scene, ix: u32) -> Option<()> {
     scene.nodes[ix].thing()?.shown.clone_from(&values);
     values.clear();
     let mut picture = ImageRef(0);
+    let mut follow = Str::default();
     // The strongest value of a property comes last.
     scene.build(ix, Group::Content, |_, prop, value| {
         if prop == PropId::Picture {
@@ -215,11 +297,18 @@ fn describe(scene: &mut Scene, ix: u32) -> Option<()> {
             };
             return;
         }
+        if prop == PropId::Follow {
+            follow = string(value);
+            return;
+        }
         values.retain(|(other, _)| *other != prop);
         if let Value::Numbers(numbers) = value {
             values.push((prop, numbers.clone()));
         }
     });
+    if let Some(space) = scene.nodes[ix].space() {
+        space.follow = follow;
+    }
     let thing = scene.nodes[ix].thing()?;
     thing.shown = values;
     let old = std::mem::replace(&mut thing.picture, picture);
@@ -255,7 +344,12 @@ fn cover(scene: &mut Scene, ix: u32) -> Option<()> {
         height: image.height(),
         pixels: image.pixmap().pixels(),
     });
-    scene.spaces.as_mut()?.keeper.cover(number, pixels);
+    scene
+        .spaces
+        .as_mut()?
+        .keeper
+        .get_mut()
+        .cover(number, pixels);
     scene.nodes[ix].thing()?.given = new;
     mark(scene, ix, true);
     Some(())
@@ -264,6 +358,10 @@ fn cover(scene: &mut Scene, ix: u32) -> Option<()> {
 /// Tells the keeper what it shows, with what comes and goes.
 fn tell_keeper(scene: &mut Scene, ix: u32, is_urgent: bool) -> Option<()> {
     let node = &mut scene.nodes[ix];
+    let followed = match &node.content {
+        Content::Space(space) => space.followed.map(|number| [number as f32]),
+        _ => None,
+    };
     let extra = node.extra().copied().unwrap_or_default();
     let (scale, opacity) = (
         [node.look.scale * extra.scale],
@@ -279,8 +377,9 @@ fn tell_keeper(scene: &mut Scene, ix: u32, is_urgent: bool) -> Option<()> {
         }
         all.push((PropId::Turn, &turn));
     }
+    all.extend(followed.iter().map(|number| (PropId::Follow, &number[..])));
     all.extend([(PropId::Scale, &scale[..]), (PropId::Opacity, &opacity)]);
-    let keeper = &mut scene.spaces.as_mut()?.keeper;
+    let keeper = scene.spaces.as_mut()?.keeper.get_mut();
     keeper.describe(thing.number, &all);
     mark(scene, ix, is_urgent);
     Some(())
@@ -314,7 +413,7 @@ pub(crate) fn between(
     };
     let (from, to) = (numbers(from, to)?, numbers(to, from)?);
     let kind = scene.nodes[ix].kind;
-    let keeper = &scene.spaces.as_ref()?.keeper;
+    let keeper = scene.spaces.as_ref()?.keeper();
     let mut found = Vec::new();
     keeper.between(kind, prop, &from, &to, &mut |one| found.push(one));
     let is_fine = |one: &mosaic_abi::Between| one.from.is_finite() && one.to.is_finite();
@@ -363,6 +462,7 @@ fn resized(scene: &mut Scene, ix: u32) -> Option<()> {
     if scene.nodes[ix].space()?.shot != Some(new) {
         scene.mark_redraw(ix);
     }
+    scene.give_pins_room(ix);
     Some(())
 }
 
@@ -384,9 +484,40 @@ fn arrange(scene: &mut Scene) {
             .collect();
         if let Some(thing) = scene.nodes[ix].thing() {
             thing.is_listed = false;
-            spaces.keeper.arrange(thing.number, &inside);
+            spaces.keeper.get_mut().arrange(thing.number, &inside);
         }
     }
+    for id in spaces.scenes.clone() {
+        if let Some(ix) = scene.nodes.find_any(id) {
+            find_followed(scene, ix);
+        }
+    }
+}
+
+/// Finds the thing that the camera of a scene goes along with.
+fn find_followed(scene: &mut Scene, ix: u32) -> Option<()> {
+    let Content::Space(space) = &scene.nodes[ix].content else {
+        return None;
+    };
+    let (follow, before) = (space.follow.clone(), space.followed);
+    let mut found = None;
+    if !follow.is_empty() {
+        let mut work = scene.nodes.children(ix).to_vec();
+        while let Some(at) = work.pop() {
+            if string(&scene.value(at, PropId::Id)) == follow {
+                found = scene.nodes[at].number();
+                break;
+            }
+            if scene.nodes[at].is_boxless() {
+                work.extend_from_slice(scene.nodes.children(at));
+            }
+        }
+    }
+    if found != before {
+        scene.nodes[ix].space()?.followed = found;
+        tell_keeper(scene, ix, true)?;
+    }
+    Some(())
 }
 
 /// Whether a scene in `Scene::redraw` still has to be painted.
@@ -404,12 +535,14 @@ fn tell(scene: &mut Scene) -> bool {
             continue;
         }
         let size = scene.drawing_size(ix);
+        let in_scroll = scene.is_in_scroll(ix);
         let (Some(space), Some(spaces)) = (scene.nodes[ix].space(), &mut scene.spaces) else {
             continue;
         };
         let seen = Seen {
             size,
-            around: spaces.keeper.around(space.thing.number),
+            around: spaces.keeper.get_mut().around(space.thing.number),
+            in_scroll,
         };
         if space.told.replace(seen) != Some(seen) {
             scene.raise(ix, EventId::Measure, EventData::Seen(seen));
@@ -432,7 +565,7 @@ fn paint(scene: &mut Scene, ix: u32) -> bool {
     space.shot = Some(shot);
     let number = space.thing.number;
     let has_room = shows && shot.width > 0 && shot.height > 0;
-    if has_room && spaces.keeper.ask(number, &shot, is_calm) {
+    if has_room && spaces.keeper.get_mut().ask(number, &shot, is_calm) {
         // Until it comes, there is the one from before.
         let id = scene.nodes.id(ix);
         if !spaces.painting.contains(&id) {
@@ -442,10 +575,14 @@ fn paint(scene: &mut Scene, ix: u32) -> bool {
     }
     space.picture = has_room.then(|| {
         let mut pixels = Pixmap::new(shot.width, shot.height);
-        spaces.keeper.paint(number, &shot, pixels.pixels_mut());
+        spaces
+            .keeper
+            .get_mut()
+            .paint(number, &shot, pixels.pixels_mut());
         Picture::new(Image::new(pixels))
     });
     scene.mark_paint(ix, Flags::REPAINT);
+    scene.replace_pins(ix);
     true
 }
 
@@ -461,7 +598,7 @@ fn fetch(scene: &mut Scene) -> bool {
         return false;
     };
     let mut found = Vec::new();
-    let more = (spaces.keeper).finished(&mut |number, [width, height], from| {
+    let more = (spaces.keeper.get_mut()).finished(&mut |number, [width, height], from| {
         let mut pixels = Pixmap::new(width, height);
         pixels.pixels_mut().copy_from_slice(from);
         found.push((number, Picture::new(Image::new(pixels))));
@@ -483,6 +620,7 @@ fn fetch(scene: &mut Scene) -> bool {
         if let Some(at) = found.iter().position(|(other, _)| *other == number) {
             space.picture = shows.then(|| found.swap_remove(at).1);
             scene.mark_paint(ix, Flags::REPAINT);
+            scene.replace_pins(ix);
         }
     }
     has_new
