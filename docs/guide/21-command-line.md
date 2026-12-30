@@ -138,7 +138,19 @@ It takes as many lines as it needs, not the whole window, and stays there when t
 A view that only shows something has no answer, so `cli.show` gets no type for one:
 
 ```mosaic
-if !await cli.show(close => Report(lines, on done => close())) {
+import std.cli.{cli}
+
+component Report {
+  property lines: List<string>
+  event done()
+  Column {
+    for line in lines { Text(line) }
+    Button("Close", on click => done())
+  }
+}
+
+async func report(lines: List<string>) needs { cli } {
+  if await cli.show(close => Report(lines, on done => close())) { return }
   for line in lines { cli.print(line) }
 }
 ```
