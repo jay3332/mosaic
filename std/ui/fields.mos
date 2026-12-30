@@ -462,8 +462,23 @@ export component Checkbox {
   }
 }
 
+/// Whether a finger feels a short tap of the phone at a few moments: when it turns a `Switch`, brings a `Slider` to one of its ends, or has moved a
+/// `PullToRefresh` or a `SwipeRow` so far that letting go does something. That is how the phones' own controls do it, and people can switch
+/// it off in the settings of the phone. A mouse, keys and assistive technology never do it, and pages don't.
+///
+/// `provide control_taps = false` in the `app` leaves them all out, for example in a game that has taps of its own.
+export context control_taps: bool = true
+
+/// Whether these taps are there at all. Browsers have none like those of a phone, only a motor that runs for some milliseconds.
+func may_tap() -> bool needs { control_taps, system } = control_taps && system.platform() != "web"
+
+/// A tap for what somebody has just done with a control, if it was a finger. Only for the library.
+export func tap_for(kind: PointerKind, tap: Tap) needs { control_taps, haptics, system } {
+  if may_tap() && kind is .touch { haptics.tap(tap) }
+}
+
 /// Something that turns on or off at once, such as a setting. In a `RowGroup` it is a row by itself, as high as a `ListRow` and pressed
-/// anywhere, so nothing has to be around it.
+/// anywhere, so nothing has to be around it. On a phone, the finger that turns it feels a tap: see [control_taps].
 export component Switch {
   /// What is on or off, beside it. A press on the words counts, too.
   property label: Words
@@ -475,9 +490,14 @@ export component Switch {
   property hide_label: bool = false
   /// It was pressed. This is the other value.
   event change(value: bool)
-  consume in_row_group
+  consume in_row_group, control_taps, haptics, system
   state over = false
   state held = false
+
+  func turn(p: Pointer) {
+    change(!value)
+    tap_for(p.kind, .selection)
+  }
 
   if in_row_group && !hide_label {
     ListRow(
@@ -497,7 +517,7 @@ export component Switch {
       on pointer_down => held = true,
       on pointer_up => held = false,
       on pointer_cancel => held = false,
-      on click => change(!value),
+      on click(p) => turn(p),
     ) { SwitchTrack(on: value, over: over, held: held) }
   } else {
     Row(
@@ -515,7 +535,7 @@ export component Switch {
       on pointer_down => held = true,
       on pointer_up => held = false,
       on pointer_cancel => held = false,
-      on click => change(!value),
+      on click(p) => turn(p),
     ) {
       if !hide_label {
         FieldWords(
@@ -795,6 +815,8 @@ extend Duration: Steppable {
 /// A number chosen by position: a `float`, an `int`, a `px`, or a `Duration`, which is counted in seconds.
 ///
 /// `Slider(label: "Position", high: 48min, value: bind at)`
+///
+/// On a phone, a finger feels a tap when it has brought it to one of its ends, and none on the way: see [control_taps].
 export component Slider<T: Steppable> {
   /// What the value is, above it.
   property label: Words
@@ -812,9 +834,14 @@ export component Slider<T: Steppable> {
   property hide_label: bool = false
   /// It was moved. While somebody pulls it, this comes again and again.
   event change(value: T)
+  consume control_taps, haptics, system
   state held = false
   /// It has the focus, and was last used with a key.
   state by_key = false
+  /// What pulls it.
+  state puller: PointerKind = .mouse
+  /// Where that has brought it. The value itself may follow later.
+  state pulled_to = 0.0
 
   computed least = low.as_float()
   computed most = high.as_float()
@@ -823,14 +850,28 @@ export component Slider<T: Steppable> {
   /// Round, and never lower than the line of a terminal.
   computed thumb_height = max(control.thumb, 16px)
 
+  func nearest(v: float) -> float {
+    let near = v.clamp(least, most)
+    return if pace > 0.0 {
+      (least + float(((near - least) / pace).round()) * pace).clamp(least, most)
+    } else {
+      near
+    }
+  }
   /// Goes to the nearest value that is possible.
   func put(v: float) {
-    var near = v.clamp(least, most)
-    if pace > 0.0 {
-      near = (least + float(((near - least) / pace).round()) * pace).clamp(least, most)
-    }
-    let next = T.from_float(near)
+    let next = T.from_float(nearest(v))
     if next.as_float() != value.as_float() { change(next) }
+  }
+  /// The same for something that pulls it.
+  func pull(v: float, phase: DragPhase) {
+    if may_tap() {
+      if phase is .started { pulled_to = value.as_float() }
+      let to = nearest(v)
+      if to != pulled_to && (to <= least || to >= most) { tap_for(puller, .impact) }
+      pulled_to = to
+    }
+    put(v)
   }
   func move(by: float) {
     put(value.as_float() + by * if pace > 0.0 { pace } else { (most - least) / 100.0 })
@@ -865,16 +906,20 @@ export component Slider<T: Steppable> {
       when disabled { set cursor = .not_allowed },
       on focus => by_key = !held,
       on blur => by_key = false,
+      on pointer_down(p) {
+        if may_tap() { puller = p.kind }
+      },
       // The middle of the thumb travels from half of it after the start to half of it before the end.
       on drag(d) {
         held = d.phase is .started | .moved
         by_key = false
-        put(
+        pull(
           least
             + (most - least) * ((d.position.x - control.thumb / 2.0) / max(
               d.size.width - control.thumb,
               1px,
             )),
+          d.phase,
         )
       },
       on increment => move(1.0),

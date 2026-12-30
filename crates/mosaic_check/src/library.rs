@@ -450,7 +450,7 @@ const ELSEWHERE: [(&str, &str, &str); 44] = [
 const RENAMED: [(&str, &str, &str); 1] = [("markdown", "File", "Document")];
 
 /// What only the library itself needs, although its file exports it.
-const INSIDE: [&str; 8] = [
+const INSIDE: [&str; 9] = [
     "CoveringWindow",
     "RegexPlace",
     "RegexPlain",
@@ -458,6 +458,7 @@ const INSIDE: [&str; 8] = [
     "RegexScan",
     "RegexStep",
     "WindowCover",
+    "tap_for",
     "window_covers",
 ];
 
