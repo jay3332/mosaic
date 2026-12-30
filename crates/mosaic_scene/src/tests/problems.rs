@@ -863,6 +863,9 @@ fn what_stands_out_and_lies_on_something() {
     for (name, views) in free {
         assert_eq!(on(views), None, "{name}");
     }
+    // A field that takes what is typed can lie over the rows of an editor. All in a box have the same place.
+    let one = view(NodeKind::Box).size(200.0, 100.0);
+    assert_eq!(on(vec![one.with([low(), button().called("Keys")])]), None);
     // A color behind it is a picture for it.
     let ground = block(200.0, 100.0, white);
     let both = view(NodeKind::Box).size(200.0, 100.0);

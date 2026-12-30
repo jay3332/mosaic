@@ -322,7 +322,7 @@ fn lies_on(
             })
         };
         let met = areas.iter().filter(|(_, area)| is_met(area));
-        let mut met = met.filter(|(child, _)| !is_placed_between(sight, *child, at));
+        let mut met = met.filter(|(child, _)| !is_meant(sight, *child, at));
         met.next().map(|(child, _)| (*child, at))
     })
 }
@@ -337,8 +337,9 @@ fn words_and_uses(sight: &Sight<'_>, n: usize) -> Vec<IRect> {
     lines.chain(own).map(|r| sight.visible_box(n, &r)).collect()
 }
 
-/// Whether one of two views, or something around only one of them, has a position of its own.
-fn is_placed_between(sight: &Sight<'_>, a: usize, b: usize) -> bool {
+/// Whether two views are meant to be on top of each other: they are in different children of a `Box`, or one of them, or something around only that, has
+/// a position of its own.
+fn is_meant(sight: &Sight<'_>, a: usize, b: usize) -> bool {
     let is_placed = |at: usize| {
         let node = sight.node(at);
         let (by, part) = (&node.look.offset, &node.look.offset_part);
@@ -352,7 +353,11 @@ fn is_placed_between(sight: &Sight<'_>, a: usize, b: usize) -> bool {
             .take_while(|&at| !(at..sight.all[at].end).contains(&other))
             .any(is_placed)
     };
-    only_around(a, b) || only_around(b, a)
+    let mut around = sight.around(a);
+    let both = around.find(|&at| (at..sight.all[at].end).contains(&b));
+    both.is_some_and(|at| sight.node(at).kind == NodeKind::Box)
+        || only_around(a, b)
+        || only_around(b, a)
 }
 
 /// Whether a view has no height because the program says so, for itself or for all that is in it or around it. Whatever is in it stands
