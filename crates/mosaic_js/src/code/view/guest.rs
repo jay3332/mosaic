@@ -20,22 +20,7 @@ use crate::parts::{Element, Parts};
 /// What parts of pages can't have yet, with everything of the runtime that programs only ask for because of it. It would go wrong, because it is about the
 /// whole page.
 pub(crate) const LATER: &[(&str, &[&str])] = &[
-    (
-        "`Layer`",
-        &[
-            "LAYER",
-            "openEither",
-            "openLayer",
-            "openModal",
-            "setModal",
-            "orderLayers",
-            "placeLayers",
-            "onPointed",
-            "onClickOutside",
-        ],
-    ),
     ("`tooltip`", &["hint", "hintNear", "onHint"]),
-    ("`focus.back`", &["BACK", "focusBack"]),
     ("`live`", &["announce"]),
     ("`window.announce`", &["sayText"]),
     // It would be the page of somebody else that fills the screen.
@@ -129,12 +114,17 @@ impl Gen<'_> {
             settings.push(("_end", end));
         }
         let mut page = Vec::new();
-        for (listener, event, function) in [
-            (Listener::Release, "blur", "onWindowLeft"),
-            (Listener::Sideways, "keydown", "stopSideways"),
+        // The last ones before others: a page may keep these events to itself, and so do layers.
+        for (listener, event, function, is_first) in [
+            (Listener::Release, "blur", "onWindowLeft", false),
+            (Listener::Layers, "resize", "placeLayers", false),
+            (Listener::Sideways, "keydown", "stopSideways", true),
+            (Listener::Outside, "pointerdown", "onPointed", true),
+            (Listener::Outside, "click", "onClickOutside", true),
         ] {
             if self.views.listeners.contains(&listener) {
-                let one = vec![js::Expr::str(event), self.of_runtime(function)];
+                let mut one = vec![js::Expr::str(event), self.of_runtime(function)];
+                one.extend(is_first.then_some(js::Expr::Bool(true)));
                 page.push(js::Expr::Array(one));
             }
         }
@@ -392,7 +382,7 @@ mod tests {
     fn what_touches_the_page_is_known() {
         // Whole modules that parts can't ask for, and the one that is made for them.
         const APART: &[&str] = &[
-            "again", "apart", "carry", "effect", "hands", "layer", "part", "router",
+            "again", "apart", "carry", "effect", "hands", "part", "router",
         ];
         const WORDS: &[&str] = &[
             "document.addEventListener('",
@@ -424,6 +414,7 @@ mod tests {
         }
         found.sort_unstable();
         let known = [
+            "addWall",
             "announce",
             "caretBox",
             "deepFocus",
@@ -448,7 +439,12 @@ mod tests {
             "mayLocate",
             "noteMouse",
             "offsetFor",
+            "onClickOutside",
+            "onHint",
             "onKeyDown",
+            "openLayer",
+            "orderLayers",
+            "placeLayer",
             "playNow",
             "pressForPad",
             "restCamera",

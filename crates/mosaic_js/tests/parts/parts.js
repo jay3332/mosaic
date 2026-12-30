@@ -9,9 +9,9 @@ const hostile = `* { all: unset; transition: all 9s !important; animation: none 
 html { font: italic 40px/3 serif; letter-spacing: 9px; word-spacing: 9px; color: red; text-align: right; text-transform: uppercase; white-space: nowrap; cursor: wait; direction: rtl; text-indent: 40px; hyphens: auto; quotes: none; tab-size: 1;
   word-break: break-all; text-shadow: 2px 2px red; font-variant: small-caps; -webkit-text-stroke: 1px red; user-select: none; visibility: visible; background: white }
 m-body, .m, .root, .a, .C { display: none !important }`;
-const page = (style, body) => `<!doctype html><meta charset=utf-8><style>body { margin: 0; background: white; height: 600px } ${style}
+const page = (style, body) => `${style.includes('no doctype') ? '' : '<!doctype html>'}<meta charset=utf-8><style>body { margin: 0; background: white; height: 600px } ${style}
 books-review, book-list { display: block; position: absolute; left: 20px; top: 20px; width: 500px } #field { position: absolute; left: 20px; top: 500px }</style><body>${body}<input id=field>
-<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>${body.includes('<books-radio') ? '<script type=module src=/radio.js></script>' : ''}`;
+<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>${[['<books-radio', 'radio'], ['<books-ask', 'layers']].map(([tag, name]) => body.includes(tag) ? `<script type=module src=/${name}.js></script>` : '').join('')}`;
 const review = '<books-review id=one title=Emma stars=4></books-review>';
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://x'), name = url.pathname.slice(1);
@@ -172,6 +172,61 @@ const checks = {
     same(await p.evaluate(() => [tape.isConnected, two.isConnected]), [false, true]);
     await p.evaluate(() => { document.body.append(kept) }), await p.waitForFunction(() => /play/.test(kept.shadowRoot.textContent));
     same(await p.evaluate(() => tape.paused), true), await button.click(), await p.waitForFunction(() => !tape.paused);
+  },
+  /** What is modal covers the window, whatever is around its element, and the page hears nothing of what happens there. */
+  async layers(open) {
+    for (const style of ['', hostile, '/* no doctype */']) {
+      const p = await open(`<input id=before><div style="position: absolute; left: 300px; top: 100px; width: 60px; height: 20px; overflow: hidden; transform: scale(1); contain: paint" id=card><books-ask id=one></books-ask></div>
+        <books-ask id=two style="position: absolute; left: 20px; top: 300px"></books-ask><div id=place></div>`, style + ' body { height: 3000px }');
+      await p.evaluate(() => {
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'wheel', 'keydown', 'keyup']) document.addEventListener(type, e => heard.push([type, e.target.id, e.key].join(' ')));
+        document.addEventListener('keydown', e => heard.push('first ' + e.key), true);
+        for (const el of [one, two]) el.addEventListener('answer', e => { heard.push(`${el.id} ${e.detail}`), el.open = false });
+        before.focus();
+      });
+      const show = (...ids) => p.evaluate(ids => { for (const id of ids) window[id].open = true }, ids), taken = () => p.evaluate(() => heard.splice(0));
+      const at = () => p.evaluate(() => [document.activeElement.id, document.activeElement.shadowRoot?.activeElement.id]), corners = () => p.evaluate(() => [[1, 1], [790, 590]].map(([x, y]) => document.elementFromPoint(x, y)?.id));
+      await show('one'), await p.waitForFunction(() => one.shadowRoot.activeElement);
+      const { x, y, width, height } = await p.locator('#one #box').boundingBox();
+      same([await at(), await corners(), Math.round(x + width / 2), Math.round(y + height / 2)], [['one', 'yes'], ['one', 'one'], 400, 300]);
+      await p.keyboard.press('Tab'), same(await at(), ['one', 'no']), await p.keyboard.press('Tab'), same(await at(), ['one', 'yes']), await taken();
+      await p.mouse.move(790, 590), await p.mouse.wheel(0, 500), await p.waitForTimeout(200), same([await p.evaluate(() => scrollY), await taken()], [0, []]);
+      await p.mouse.click(790, 590), await p.waitForFunction(() => document.activeElement === before), same(await taken(), ['one false']);
+      await show('one'), await p.keyboard.press('Escape'), await p.waitForFunction(() => document.activeElement === before), same(await taken(), ['one false']);
+      await show('one'), await p.locator('#one #yes').click(), await p.waitForFunction(() => document.activeElement === before), same(await taken(), ['one true']);
+      // The one that came last is in front, and the way back is the same.
+      await show('one', 'two'), await p.waitForFunction(() => two.shadowRoot.activeElement), same(await corners(), ['two', 'two']);
+      await p.keyboard.press('Escape'), await p.waitForFunction(() => one.shadowRoot.activeElement), same([await taken(), await at(), await corners()], [['two false'], ['one', 'yes'], ['one', 'one']]);
+      // The browser closes what is moved.
+      await p.evaluate(() => { place.append(one) }), await p.waitForFunction(() => one.shadowRoot.activeElement), same([await at(), await corners()], [['one', 'yes'], ['one', 'one']]);
+      await p.keyboard.press('Escape'), await p.waitForFunction(() => document.activeElement === before), same(await taken(), ['one false']);
+      // Its own button, which the page hears. After that, the page can be used and scrolls as before.
+      await p.locator('#two #ask').click(), await p.waitForFunction(() => two.shadowRoot.activeElement?.id === 'yes'), await taken(), await p.keyboard.press('Escape');
+      await p.waitForFunction(() => two.shadowRoot.activeElement?.id === 'ask'), same(await taken(), ['two false']);
+      await p.mouse.move(790, 590), await p.mouse.wheel(0, 500), await p.waitForFunction(() => scrollY > 0), same(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
+    }
+  },
+  /** What the page shows in front of a layer is used like everything else, and what isn't modal leaves the page alone. */
+  async beside(open) {
+    const p = await open(`<books-ask id=ask></books-ask><books-info id=info style="position: absolute; left: 20px; top: 100px; width: 100px"></books-info><books-search id=search style="position: absolute; left: 20px; top: 300px"></books-search>
+      <dialog id=own><button id=ok>OK</button></dialog><button id=opens style="position: absolute; left: 400px; top: 20px">Open</button><input id=other style="position: absolute; left: 400px; top: 60px">`);
+    await p.evaluate(() => {
+      ask.addEventListener('answer', e => heard.push('answer ' + e.detail)), info.addEventListener('shut', () => { heard.push('shut'), info.open = false });
+      ok.onclick = () => { heard.push('ok'), own.close() }, opens.onclick = () => { heard.push('opens'), info.open = true }, document.addEventListener('keydown', e => heard.push(e.key));
+    });
+    const taken = () => p.evaluate(() => heard.splice(0)), at = () => p.evaluate(() => document.activeElement.id);
+    await p.evaluate(() => { ask.open = true }), await p.evaluate(() => { own.showModal() }), same(await at(), 'ok');
+    await p.locator('#ok').click(), same(await taken(), ['ok']);
+    await p.evaluate(() => { own.showModal() }), await p.keyboard.press('Escape'), await p.waitForFunction(() => !own.open), same(await taken(), ['Escape']);
+    await p.evaluate(() => { ask.open = false });
+    // Escape is for what is open, although the focus is still where it was.
+    await p.locator('#opens').click(), await p.locator('#info #more').waitFor(), same(await taken(), ['opens']);
+    await p.keyboard.press('Escape'), await p.locator('#info #more').waitFor({ state: 'detached' }), same([await taken(), await at()], [['shut'], 'opens']);
+    // A press beside it closes it, and is one on the page all the same, which keeps the focus.
+    await p.locator('#opens').click(), await p.locator('#info #more').waitFor(), await p.locator('#other').click(), await p.locator('#info #more').waitFor({ state: 'detached' });
+    same([await taken(), await at()], [['opens', 'shut'], 'other']);
+    // `focus.back` goes to the page, too.
+    await p.locator('#search input').focus(), await p.keyboard.press('Escape'), await p.waitForFunction(() => document.activeElement === other);
   },
   /** An index that comes from outside is looked at. Then the program has stopped, and the page goes on. */
   async stops(open) {

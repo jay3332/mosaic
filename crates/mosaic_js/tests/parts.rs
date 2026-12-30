@@ -12,7 +12,8 @@ use mosaic_js::parts::Parts;
 use mosaic_js::{Entry, Missing, Options, Output, generate};
 
 const BOOKS: &str = include_str!("parts/books.mos");
-/// Another package in the same page.
+/// Two more packages in the same page.
+const LAYERS: &str = include_str!("parts/layers.mos");
 const RADIO: &str = "import std.ui.{Button}
 export component Radio {
   consume player
@@ -149,9 +150,11 @@ fn works_in_a_page_of_somebody_else() {
         for file in &output.files {
             std::fs::write(folder.join(&file.path), &file.text).expect("a file for a test");
         }
-        let (radio, _) = build(RADIO, is_dev).expect("it can be built");
-        let radio = radio.text("index.js").expect("a script");
-        std::fs::write(folder.join("radio.js"), radio).expect("a file for a test");
+        for (name, source) in [("radio.js", RADIO), ("layers.js", LAYERS)] {
+            let (output, _) = build(source, is_dev).expect("it can be built");
+            let script = output.text("index.js").expect("a script");
+            std::fs::write(folder.join(name), script).expect("a file for a test");
+        }
         common::node(&folder, script, &[]);
     }
 }
@@ -258,7 +261,6 @@ fn what_parts_cant_have_yet() {
         ))
     };
     for (inside, line, words) in [
-        ("  Layer(anchor: .window) { Text(\"a\") }", 3, "`Layer`"),
         (
             "  Button(on click => open = false) { \"a\" Tooltip(\"b\") }",
             3,
@@ -267,7 +269,7 @@ fn what_parts_cant_have_yet() {
         (
             "  if open { Dialog(title: \"a\", on close => open = false) { Text(\"b\") } }",
             3,
-            "`Layer`",
+            "`tooltip`",
         ),
         (
             "  Column {\n  if open { Text(\"b\", live: .polite) }\n  Button(on click => open = !open) { \"a\" }\n  }",

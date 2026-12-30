@@ -99,6 +99,23 @@ const WORDS: &[(&str, &str)] = &[
     ("p._from.target", "p._target"),
     ("document.dir ===", "guests._way ==="),
     ("_dark: isDark()", "_dark: guests._dark"),
+    ("document.body.append(wall)", "appendWall(el, wall)"),
+    (
+        "clientHeight: h } = document.documentElement",
+        "clientHeight: h } = seenBox()",
+    ),
+    (
+        "pointed._target = e.target",
+        "pointed._target = e.composedPath()[0]",
+    ),
+    (
+        "document.elementFromPoint?.(e.clientX, e.clientY) || e.target",
+        "atPoint(e.clientX, e.clientY) || e.composedPath()[0]",
+    ),
+    (
+        "focusables([el])[0] === el",
+        "(isOfPage(el) || focusables([el])[0] === el)",
+    ),
 ];
 
 /// Functions of the runtime that only work with a part.

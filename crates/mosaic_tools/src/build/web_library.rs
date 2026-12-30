@@ -181,8 +181,6 @@ fn way_out(what: &str) -> Option<&'static str> {
         Some(
             "a view that is always there can have it, and one that comes later can't, such as the `error` of a `TextField`",
         )
-    } else if is("`Layer`") {
-        Some("the page can show it instead: send an event when it is time")
     } else if is("`router`") || is("the place of a message") {
         Some("the page has the address: send it an event with the place")
     } else {

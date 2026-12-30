@@ -52,7 +52,7 @@ const properties = [
 ];
 let begins = 0;
 startParts({
-  _about: 'books 1.0.0', _css: ':host { display: block } #more { color: #000 } .root[data-dark="1"] #more { color: #fff }',
+  _about: 'books 1.0.0', _css: ':host { display: block } .L { position: fixed; margin: 0 } [popover]:not(:popover-open) { display: none } #more { color: #000 } .root[data-dark="1"] #more { color: #fff }',
   _begin: () => {
     begins++;
     for (const [type, f] of [['click', m.onClick], ['pointerdown', m.onPointerDown], ['pointermove', m.onPointerMove], ['pointerup', m.onPointerUp], ['pointercancel', m.onPointerCancel],
@@ -317,6 +317,47 @@ test('a text that a service reads ends with the last part that has to do with it
   }
 });
 
+/** `property open: bool`, a button, and while it is `open` a layer with a button, which asks to be closed with `event shut`. */
+const layered = (tag, isModal) => define(tag, (up, [open], send) => {
+  const o = child(up), n = o._n = template('<div><button id=own>Own</button><!></div>')();
+  const r = m.spot(o, n.lastChild, undefined, [b => {
+    const el = b._n = template(`<${isModal ? 'dialog' : 'div popover=manual'} class=L id=layer><button id=in>In</button></${isModal ? 'dialog' : 'div'}>`)();
+    m[isModal ? 'openModal' : 'openLayer'](b, el, { _anchor: isModal ? 0 : 7, _gap: 4, _dismiss: () => send('shut', null) });
+  }]);
+  o._p = now => changed(o, open !== (open = now) ? 1 : 0);
+  (o._u = d => m.choose(r, open ? 0 : 1, d))(-1);
+  return o;
+}, () => [false], [{ _name: 'open', _attribute: 'open', _kind: 1, _take: m.takeBool, _type: 'a `bool`' }], []);
+
+test('layers: the page and its focus', async () => {
+  guests._page.push(['resize', m.placeLayers], ['pointerdown', m.onPointed, true], ['click', m.onClickOutside, true]);
+  layered('books-modal', true), layered('books-beside', false);
+  const el = stage('<input id=page><books-modal></books-modal><books-beside></books-beside><div popover=manual id=above style="inset: 0; margin: 0; width: 800px; height: 600px; border: 0; padding: 0"><input id=field></div>'), [page, modal, beside, above] = el.children;
+  for (const at of [modal, beside]) at.addEventListener('shut', () => { log.push('shut ' + at.localName), at.open = false });
+  const open = async at => { at.open = true, await pause(0) }, hears = () => guests._hears.length, focus = () => m.focusOfPage().id;
+  page.focus(), taken(), await open(modal), same([focus(), document.adoptedStyleSheets.length], ['in', 1]);
+  // Nothing behind it gets the focus, unless the page insists.
+  page.focus(), same(focus(), 'in');
+  const insist = e => { if (e.target !== page) page.focus() };
+  document.addEventListener('focusin', insist), page.focus(), same(focus(), 'page'), document.removeEventListener('focusin', insist);
+  // What the page shows above it has the focus and the keys.
+  above.showPopover(), above.firstChild.focus(), same(focus(), 'field'), await input('press', 'Escape'), same(taken(), []);
+  above.hidePopover(), page.focus(), same(focus(), 'in');
+  // Without a focus, Tab stays in the layer.
+  m.focusOfPage().blur(), same(focus(), ''), await input('press', 'Tab'), same(focus(), 'in');
+  const before = hears();
+  await input('press', 'Escape'), await pause(0), same([taken(), focus(), document.adoptedStyleSheets.length], [['shut books-modal'], 'page', 0]);
+  await open(modal), modal.open = false, await pause(0), same(hears(), before);
+  // Taken out while it is open.
+  await open(modal), modal.remove(), await pause(0), same([focus(), document.adoptedStyleSheets.length, m.layers.length], ['page', 0, 0]);
+  // One that isn't modal leaves the page alone. The keys in it aren't those of the page, and a layer that goes doesn't take the focus from it.
+  const heard = [], hear = e => heard.push(e.key);
+  document.addEventListener('keydown', hear);
+  await open(beside), same(focus(), 'page'), inside(beside, '#in').focus(), await input('press', 'ArrowDown'), same(heard.splice(0), []);
+  page.focus(), await input('press', 'ArrowDown'), same(heard.splice(0), ['ArrowDown']), await input('click', ...middle(page)), await pause(0), same([taken(), focus()], [['shut books-beside'], 'page']);
+  document.removeEventListener('keydown', hear), el.remove(), await pause(0), taken(), guests._page.length = 0;
+});
+
 test('nothing stays behind', async () => {
   const el = stage(), run = async times => {
     for (let i = 0; i < times; i++) {
@@ -338,17 +379,19 @@ test('a stop ends all of them, and each says so', async () => {
   let ended;
   startParts({ _end: problem => { ended = problem } });
   define('books-stop', up => {
-    const o = child(up), n = o._n = template('<button>Stop</button>')();
-    n._click = () => m.stop('list.index', '7 is outside of a list with 5 items');
+    const o = child(up);
+    o._n = template('<p>Stop</p>')();
     return o;
   }, () => [], [], []);
-  const el = stage('<books-stop></books-stop><books-review title="a"></books-review>'), [a, b] = el.children;
+  const el = stage('<books-stop></books-stop><books-review title="a"></books-review><books-modal open></books-modal>'), [a, b, modal] = el.children;
   for (const el of [a, b]) el.addEventListener('error', e => log.push(`${el.localName} ${e.detail.code}: ${e.detail.message}`));
-  taken(), globalThis.expectedErrors = 1, inside(a, 'button').click();
+  taken(), globalThis.expectedErrors = 1, setTimeout(() => m.turn(m.stop, 'list.index', '7 is outside of a list with 5 items')), await pause(20);
   same([taken(), ended.$code], [['books-stop list.index: 7 is outside of a list with 5 items', 'books-review list.index: 7 is outside of a list with 5 items'], 'list.index']);
+  // Nobody could close a layer, and nothing of the page would be reached.
+  same([inside(modal, ':popover-open'), document.adoptedStyleSheets.length, document.elementFromPoint(790, 590)?.localName !== 'books-modal'], [null, 0, true]);
   // What was shown stays, and what comes later stays empty.
   b.stars = 8, await pause(0), same(inside(b, '#more').textContent, '1 and 0');
   const late = make('books-review', el => { el.title = 'late', el.addEventListener('error', e => log.push('late ' + e.detail.code)) });
   el.append(late), same([taken(), late.shadowRoot], [['late list.index'], null]);
-  a.remove(), late.remove(), await pause(0);
+  a.remove(), modal.remove(), late.remove(), await pause(0);
 });

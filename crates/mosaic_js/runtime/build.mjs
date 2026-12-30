@@ -19,7 +19,7 @@ export const source = (name, used) => {
   }).join('\n').replace(/export const ALL = \d/, 'export const ALL = ' + flags);
   if (!used.includes('GUEST') || name === 'part') return text;
   // Imports may come twice, but not with the same names.
-  const known = /import \{([^}]*)\} from '.\/part.js'/.exec(text)?.[1] ?? '', more = ['activeHere', 'atPoint', 'everywhere', 'hear', 'goesTo', 'guests', 'watchRoots'].filter(name => !known.includes(name));
+  const known = /import \{([^}]*)\} from '.\/part.js'/.exec(text)?.[1] ?? '', more = ['activeHere', 'atPoint', 'everywhere', 'hear', 'goesTo', 'guests', 'isOfPage', 'seenBox', 'watchRoots'].filter(name => !known.includes(name));
   return `import { ${more} } from './part.js'; ` + words.reduce((text, [from, to]) => text.replaceAll(from, to), text);
 };
 /** Gives properties short names, the most used first. */

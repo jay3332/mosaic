@@ -287,7 +287,7 @@ impl<'p> Gen<'p> {
             let args = vec![js::Expr::str("keydown"), self.of_runtime("onRepeat")];
             out.push(Stmt::expr(self.call("on", args, Span::default())));
         }
-        if found.contains(&Listener::Outside) {
+        if found.contains(&Listener::Outside) && !is_part {
             for (event, function) in [("pointerdown", "onPointed"), ("click", "onClickOutside")] {
                 let function = self.of_runtime(function);
                 let args = vec![js::Expr::str(event), function, js::Expr::Bool(true)];

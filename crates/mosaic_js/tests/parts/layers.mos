@@ -1,0 +1,61 @@
+import std.ui.{Button, Popover}
+
+/// A question in front of everything. The page opens it, or the button in here.
+export component Ask {
+  property open: bool = false
+  event answer(yes: bool)
+  state asks = false
+  func say(yes: bool) {
+    asks = false
+    answer(yes)
+  }
+  Box(id: "all") {
+    Button(on click => asks = true, id: "ask") { "Ask" }
+    if open || asks {
+      Layer(
+        role: .dialog,
+        label: "Really?",
+        anchor: .window,
+        modal: true,
+        scrim: color.scrim,
+        width: 200px,
+        on dismiss => say(false),
+      ) {
+        Column(id: "box", pad: space.xl, gap: space.sm, background: color.surface) {
+          Button(on click => say(true), id: "yes") { "Yes" }
+          Button(on click => say(false), id: "no") { "No" }
+        }
+      }
+    }
+  }
+}
+
+/// More about something, beside it. The page goes on being used.
+export component Info {
+  property open: bool = false
+  event shut()
+  Box(id: "all") {
+    Text("Info")
+    if open {
+      Popover(on close => shut()) { Button(on click => shut(), id: "more") { "More" } }
+    }
+  }
+}
+
+/// Escape leads back to where somebody was before.
+export component Search {
+  consume focus
+  state text = ""
+  Box(
+    id: "all",
+    on key(k) {
+      if k.named is .escape {
+        focus.back()
+        return true
+      }
+      return false
+    },
+  ) {
+    TextInput(label: "Search", value: bind text, id: "text")
+  }
+}
