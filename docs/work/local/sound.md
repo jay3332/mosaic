@@ -29,7 +29,7 @@ Sections 15 and 22 of [additions](../../design/additions.md), on `local/sound`.
 - A recording has 24 000 samples a second, because every system gives them without a conversion of ours, and a voice has no more.
 - A recording has the data in the `Media`, so nobody has to give an address back.
 - A recorded run of a program (`mosaic log` and tools around it) has silence in place of what was said.
-- `MOS_INTERFACE` is 49. No event was added.
+- `MOS_INTERFACE` is 57, since `local/menus` has 56. No event was added.
 - Programs for Android get the permission for the network now also for sockets, and for recordings that don't come with the program. Before, only `http` counted.
 
 ## For the merge with `local/location`
@@ -48,7 +48,8 @@ Sections 15 and 22 of [additions](../../design/additions.md), on `local/sound`.
 
 - Models above 1 MB were refused where the bytes of a file are read (`crates/mosaic_check/src/assets/reading.rs`). Repaired.
 
-- `mosaic_play` doesn't compile for WebAssembly: `crates/mosaic_tools/src/stage/logged.rs` uses `mosaic_tui`, which isn't there on pages. It came with `mosaic log` and is in `joined`. Not touched. CI will say so.
+- `mosaic_play` didn't compile for WebAssembly, because the lines of `mosaic log` (`stage/logged.rs`) ask `mosaic_tui` for the time of day. A page has no running program to ask, and nothing there used them, so they are left out as `build` and `run` are. The command of `ci.yml` passes.
+- `crates/mosaic_c/tests/golden/views.c` wasn't written anew on `local/menus`, where the examples of `std/ui` got three themes called `Twice`. Themes that a program doesn't use have no table, only a name.
 - Tests in native programs waited for ever for news that perhaps never comes. No service could show it before, since sockets fail in tests. Repaired in `crates/mosaic_rt/src/testing`.
 
 ## How it was tested
@@ -73,7 +74,8 @@ A program with one button and a text, as a release build:
 
 ## What isn't verified
 
-- Windows, macOS, iOS and Android: all of it is compiled, never run. That is WASAPI, CoreAudio and AAudio in both directions, `SystemMediaTransportControls`, `MPNowPlayingInfoCenter`, `MediaSession`, and all questions for the permission.
+- The tests of `mosaic_media` ran on a Mac and on Windows at GitHub. They play into memory and decode AAC with the system. **No output and no microphone was opened there.**
+- Windows, macOS, iOS and Android: what talks to devices is compiled, never run. That is WASAPI, CoreAudio and AAudio in both directions, `SystemMediaTransportControls`, `MPNowPlayingInfoCenter`, `MediaSession`, and all questions for the permission.
 - MPRIS (media keys on Linux) from a built program: compiled, not run, because it needs a program with a window.
 - No sound of this work was heard by a person, and no real microphone was opened. Loudness and clicks were only measured.
 - Safari and Firefox: not tried. Safari records MP4 and Chromium WebM; both are read by the browser that has made them.
