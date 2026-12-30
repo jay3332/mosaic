@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: has `all-next` at `17b856c1d` with all imports. The last Tool that passed is 52783182077 on `56e351962`, before that merge. Next a Tool of this state, and then the tests
-Updated: 2026-12-30 18:01 UTC
+Status: ready for `local/all-next`, with `all-next` at `8f481b16b`. Before `main`, `mosaic_gpu` with Mesa, all of `mosaic_cranelift` and `mosaic_check` once more
+Updated: 2026-12-30 21:57 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -22,7 +22,7 @@ By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imp
 
 ## Expected texts that change
 
-`UPDATE=1` has to write them anew. For `tests/cases/*.txt` of `mosaic_check` each difference was read, by running the programs with the command:
+They are written anew. For `tests/cases/*.txt` of `mosaic_check` each difference was read, by running the programs with the command:
 
 | Files | What is different |
 |---|---|
@@ -108,17 +108,22 @@ The run wrote four expected texts, which were read: five fixes bring the import 
 
 **With the command of Tool 52783182077** (`56e351962`, with `all-next` at `cc402cfa2`): `check` and `test` pass for the same packages, examples and files, with `private_user.mos` as the only exception, and so do the programs of the guide (132), the tutorials (17) and the skills (38) and `spec/check_grammar.py`. `fmt --check` found `std/ui/overlays.mos`, which is formatted since. Then `six-together` came in at `48714cafe`, which needed no import and has no new name.
 
-**Not run:** the tests of all other crates.
+**With the command of Tool 52808666891** (`377a3a3a1`, with `all-next` at `9bc950ce7`): the packages, examples and library tests pass but `private_user.mos`, and so do the programs of the guide (136), the tutorials (17) and the skills (38).
 
-**To run:**
+**The groups of tests**, with `update=true`:
 
-1. `mosaic_interp` and `mosaic_lsp` for the seven repairs, and `mosaic_check` again after the last merge
-2. `mosaic_js`, `mosaic_c` with `update=true`: generated code. When `files` is in, the page tests of the runtime run with `mosaic_js`
-3. `mosaic_tools`, `mosaic_cli` with `update=true`: `docs`, `new`, `why`, `diff`
-4. `mosaic_prove`, `mosaic_play`, `mosaic_fuzz` with the rules about mistakes, `mosaic_syntax`, `mosaic_ir`
-5. The model in `spec/model`, the playground, the editors, `mosaic_mcp`, and the site with its pictures
+| Crates | Run | State | Result |
+|---|---|---|---|
+| `mosaic_tools`, `mosaic_cli` | 52829157853 | `629e0c3e7` | Passes, no expected text changes |
+| `mosaic_prove`, `mosaic_check`, `mosaic_interp`, `mosaic_lsp` | 52834615917 | `74c0a418a` | Passes, no expected text changes |
+| `mosaic_js`, `mosaic_fuzz` with `js` and `c` | 52836417998 | `f11b1ebd9` | Passes, no expected text changes; the page tests of `run.mjs` too |
+| `mosaic_c` | 52839719812 | `fa451f20c` | Passes, no expected text changes |
+| `mosaic_mcp` | 52840695995 | `fa451f20c` | Passes |
+| `mosaic_bind`, `mosaic_package`, `mosaic_play`, `mosaic_preview`, `mosaic_shader`, `mosaic_spirv` | 52832653999 | `0ec77d054` | Pass |
+| `mosaic_gpu` | 52832653999 | `0ec77d054` | Eight tests are red with SwiftShader, which Try has without Mesa's driver. `docs/work/stopped.md` names two of them. For the six others the cause isn't shown |
+| `mosaic_cranelift`, `mosaic_low`, without `functions_of`, `tests_of` and `programs_of` | 52845053734 | `fa451f20c` | One failure, `small::stops`, which `all-next` has too and has repaired since |
 
-At the end one *Whole* instead of single groups, if nothing else needs it then. The main agent is asked before.
+**Not run:** the six long tests of `mosaic_cranelift`. With them GitHub lost the machine (52832742850). Also not run after `f11b1ebd9`: the unit tests of `imports_for` in `mosaic_check`. Another machine runs these and `mosaic_gpu` with Mesa before the switch goes to `main`. A *Whole* wasn't started.
 
 ### Suggestions of the language server
 
