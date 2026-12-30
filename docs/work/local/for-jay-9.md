@@ -1,7 +1,7 @@
 # From the ninth machine: what needs a decision, and what changes for programs
 
 Status: working
-Updated: 2026-12-30 03:41 UTC
+Updated: 2026-12-30 05:42 UTC
 Paths: none
 
 Each question has the answer that is built now or that I recommend. If you write nothing, it stays like that.
@@ -29,15 +29,18 @@ Each question has the answer that is built now or that I recommend. If you write
 11. In a `TimeField`, Down opens the list and Up does nothing. *Now: so.*
 12. May a range in a `DateRangeField` go over days that can't be chosen? Should opening one `SwipeRow` close the others? Should each `Popover` close when Tab leads out of it? *Now: yes, no, no.*
 13. May a `Bar` lose its flexible field and its middle? *Now: they stay.*
+14. Phones that tap, speech, gamepads, location, `secrets` and messages with buttons have been tried with stand-ins and emulators, never on a device. Could you try `examples` on your phone once a build is there? *Until then the documentation says so.*
+15. On Windows and Linux, `secrets` protects from other people and from a stolen disk, but not from other programs of the same person. *Recommended: keep it and say it in the guide, as now.*
+16. After `secrets.set`, `print` shows the text on a page, and `•••` everywhere else. *Now: an exception for pages in the specification.*
 
 **Web**
 
-14. Web components: always a shadow root (*yes*), may the page change colors inside (*not at first*), does dark mode follow the page or the system (*the page*), which React (*19 and newer*), does the frame stay in the guide (*as the second way*). The first step is being built with these answers.
-15. On pages, labels of keys follow the visitor's system. *Now: yes.*
+17. Web components: always a shadow root (*yes*), may the page change colors inside (*not at first*), does dark mode follow the page or the system (*the page*), which React (*19 and newer*), does the frame stay in the guide (*as the second way*). The first step is being built with these answers.
+18. On pages, labels of keys follow the visitor's system. *Now: yes.*
 
 **Examples**
 
-16. Programs that rebuild others keep the pale colors of the original, although some are too weak to read well (`glow`: 16 of 25 findings). *Now: they keep them.*
+19. Programs that rebuild others keep the pale colors of the original, although some are too weak to read well (`glow`: 16 of 25 findings). *Now: they keep them.*
 
 ## What programs have to change
 
@@ -58,6 +61,7 @@ Each question has the answer that is built now or that I recommend. If you write
 | `location`, `microphone` and `camera` in `[publish.permissions]` of `mosaic.toml` | `location_reason` and so on in the `app` (`local/location`, being built) |
 | A program's own `files` service had `move(from, to)` | Its `move` needs `overwrite: bool = false` too |
 | An address with any scheme led to its place, if a package had registered it by hand | Only those in the setting `schemes` do |
+| `mosaic render`, `tree` and `try` showed a program for terminals in a window | They show it in cells, so its pictures change (`local/newcomer-4`) |
 | A program could always be started twice | On Linux and Windows, one with `schemes` is there once. `once = false` gives back what was before |
 
 ## Branches
