@@ -449,6 +449,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
         &[
             "Scroll.position",
             "router.position",
+            "location",
             "View.align_self",
             "View.offset_x",
         ],
