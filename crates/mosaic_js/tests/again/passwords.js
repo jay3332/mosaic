@@ -14,6 +14,8 @@ const server = http.createServer((request, response) => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 400, height: 400 } });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  const errors = [];
+  page.on('console', message => message.type() === 'error' && errors.push(message.text()));
   const field = name => page.getByLabel(name, { exact: true });
   for (const [word, isHidden] of [['hunter2', true], ['a"\\b', true], ['da', true], ['', false]]) {
     await field('Name').fill('Ada');
@@ -29,10 +31,14 @@ const server = http.createServer((request, response) => {
     assert.ok(kept.includes('Ada'), kept);
     // A short one may still stand inside of another text.
     if (isHidden) assert.ok(!kept.includes(word.length < 4 ? `"${inside}"` : inside), kept);
+    // Each page has a `defer` that stops with the password in its message.
+    assert.strictEqual(JSON.parse(kept).stops.length, 1, kept);
     await page.waitForFunction(() => !window.isOld && document.querySelector('input'));
     assert.strictEqual(await field('Name').inputValue(), 'Ada');
     assert.strictEqual(await field('Password').inputValue(), '', 'the password starts again');
   }
+  assert.strictEqual(errors.filter(text => text.includes('a field for passwords')).length, 2, errors.join('\n'));
+  assert.ok(!errors.join().includes('hunter2'), errors.join('\n'));
   await browser.close();
   server.close();
 })().catch(error => { console.error(error); process.exit(1) });

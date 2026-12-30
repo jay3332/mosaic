@@ -337,6 +337,12 @@ impl Trap {
         self
     }
 
+    /// The same for another reason.
+    pub(crate) fn with_code(mut self, code: Code) -> Self {
+        self.0.code = code;
+        self
+    }
+
     /// The same with other words.
     pub(crate) fn with_message(mut self, message: String) -> Self {
         self.0.message = message;

@@ -257,6 +257,9 @@ impl Preview {
         self.around.trace.forget_pictures();
         let has_other_fonts = self.fonts.replace(fonts.clone()) != fonts;
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
+        for trap in &restored.stops {
+            source::late_stop(&self.sources, trap, &self.missing);
+        }
         let usual = has_other_fonts.then(|| (self.around.fonts)());
         if let Some(fonts) = usual.filter(|fonts| fonts.as_cells().is_none()) {
             self.set_fonts(fonts);

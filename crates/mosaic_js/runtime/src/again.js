@@ -1,5 +1,6 @@
 // What a page keeps while its program is written: `mosaic run` loads it anew, and the state that still has a place goes on. Only pages of that command have it.
-import { top, run } from './tree.js';
+import { top, run, now } from './tree.js';
+import { cancel } from './task.js';
 import { stopped } from './stop.js';
 import { decode } from './json.js';
 
@@ -87,8 +88,9 @@ export const nodeInPlace = ([name, steps, kind], all) => {
 };
 
 /**
- * Whether a state has what somebody has typed into a field for passwords, also while the field shows it. The storage of a page is no place for that: it stays
- * there if the page never comes back. Something shorter than four characters is in too many other values, so only a text that is no more than that counts.
+ * Whether a state or a message has what somebody has typed into a field for passwords, also while the field shows it. The storage of a page is no place for
+ * that: it stays there if the page never comes back. Something shorter than four characters is in too many other values, so only a text that is no more than
+ * that counts.
  */
 export const hasPassword = (value, text) => {
   const fields = document.querySelectorAll('input[type=password], input[autocomplete$=-password]'), all = [JSON.stringify(value), text ?? ''];
@@ -98,8 +100,38 @@ export const hasPassword = (value, text) => {
   });
 };
 
-/** Writes down what there is, but no passwords: their states start again. */
-export const writeState = () => {
+/**
+ * Ends all code, as if everything was removed: tasks are cancelled, `disappear` is told, and `defer`s run. So the state has nothing of what was under way. The
+ * instances stay, because the state is theirs. Gives why something has stopped here, which keeps nothing else from ending.
+ */
+export const endCode = () => {
+  const stops = [];
+  const attempt = f => {
+    // After a stop, no `defer` would do anything.
+    stopped._by = undefined;
+    try { f() } catch (error) { stops.push(error.message) }
+  };
+  // What a task waits for ends first. If that stops, its own `defer`s run all the same.
+  const end = t => { attempt(() => cancel(t)), attempt(() => t._steps.return()) };   //?TASKS
+  // There are no turns any more.
+  now._busy = 1;
+  now._clock = undefined;                                                   //?TASKS
+  now._timed = false;                                                       //?TIME
+  // The services are in front, and are still there for the others.
+  for (const one of top._in.slice().reverse()) {
+    const all = [], look = o => { o._path = -1, o._in?.slice().reverse().forEach(look), all.push(o) };
+    look(one);
+    for (const o of all) {
+      while (o._tasks?.length) end(o._tasks.at(-1));                        //?TASKS
+      if (o._gone) for (let i = o._gone.length; i--;) attempt(o._gone[i]);  //?GONE
+      while (o._parked?.length) end(o._parked.pop());                       //?PARK
+    }
+  }
+  return stops;
+};
+
+/** Writes down what there is, but no passwords: their states start again. The messages say why code has stopped when it was ended, for the next page. */
+export const writeState = messages => {
   const cells = {}, all = allInstances();
   for (const o of all.values()) if (o._states?.length) {
     const own = {};
@@ -109,6 +141,7 @@ export const writeState = () => {
     } catch { /* It starts again. */ }
     (cells[statePath(o)] ||= []).push(own);
   }
+  const stops = messages.map(why => hasPassword(why) ? 'a `defer` or `disappear` has stopped, and its message has what stands in a field for passwords' : why);
   const scrolled = [...document.querySelectorAll('*')].filter(node => node.scrollTop || node.scrollLeft)
     .map(node => [placeInPage(node, all), node.scrollLeft, node.scrollTop]);
   const node = document.activeElement;
@@ -119,7 +152,7 @@ export const writeState = () => {
   for (const limit of [Infinity, 1e5, 1e3]) try {
     const fits = ([, cell]) => limit === Infinity || JSON.stringify(cell).length < limit;
     for (const path in cells) cells[path] = cells[path].map(own => Object.fromEntries(Object.entries(own).filter(fits)));
-    return sessionStorage.setItem(stateKey, JSON.stringify({ cells, scrolled, focus }));
+    return sessionStorage.setItem(stateKey, JSON.stringify({ cells, scrolled, focus, stops }));
   } catch { /* Once more, with less. */ }
 };
 
@@ -130,7 +163,8 @@ export const runAgain = (make, into) => {
     old = JSON.parse(sessionStorage.getItem(stateKey));
     sessionStorage.removeItem(stateKey);
   } catch { /* There is no storage, or somebody else has written there. */ }
-  addEventListener('mosaic:leave', writeState);
+  addEventListener('mosaic:leave', () => writeState(endCode()));
+  old?.stops?.forEach(why => console.error('When the page before the change ended:', why));
   stateBefore._cells = old?.cells;
   try {
     run(make, into);
