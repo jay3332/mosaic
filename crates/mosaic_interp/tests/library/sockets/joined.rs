@@ -23,7 +23,8 @@ pub fn socket_rules() -> String {
         text.push('\n');
     }
     assert!(text.contains("import std.tasks"));
-    text = text + "\n" + &rules;
+    text.push('\n');
+    text += &rules;
     // Files of the library know names that a program imports.
     let imports = mosaic_check::imports_for(&text);
     text + "\n" + &imports
