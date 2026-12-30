@@ -23,6 +23,9 @@ use super::{fields, sideways, spacing, walk};
 use crate::answer::Failure;
 use crate::stage::{Play, Ready, Stage, Subject};
 
+#[cfg(test)]
+mod tests;
+
 /// The stack of a thread. A stage lets a program use half of it.
 const STACK: usize = 64 << 20;
 
@@ -78,6 +81,11 @@ struct Job {
 
 /// Looks at all subjects of these programs. The answer has a list for each, in the order of [`all_around`].
 pub(super) fn look_at(all: &[Ready], about: About, step: &Step) -> Vec<Vec<Look>> {
+    let threads = thread::available_parallelism().map_or(1, usize::from);
+    look_with(all, about, step, threads.min(THREADS))
+}
+
+fn look_with(all: &[Ready], about: About, step: &Step, threads: usize) -> Vec<Vec<Look>> {
     let count = all_around(about.is_in_cells).len();
     let mut jobs = Vec::new();
     let mut left = Vec::new();
@@ -147,8 +155,7 @@ pub(super) fn look_at(all: &[Ready], about: About, step: &Step) -> Vec<Vec<Look>
             }
         }
     };
-    let threads = thread::available_parallelism().map_or(1, usize::from);
-    let threads = threads.min(THREADS).min(jobs.len());
+    let threads = threads.min(jobs.len());
     if threads < 2 {
         work();
     } else {
