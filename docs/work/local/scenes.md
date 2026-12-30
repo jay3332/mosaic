@@ -1,7 +1,7 @@
 # Things in space, in the joined state
 
 Status: working
-Updated: 2026-12-30 03:21 UTC
+Updated: 2026-12-30 03:46 UTC
 Paths: `std/ui/scene3d.mos`, `crates/mosaic_space`, `crates/mosaic_scene/src/space`, `crates/mosaic_abi/src/space.rs`, `crates/mosaic_check/src/body/view/space.rs`, chapter 21
 
 By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.md) step by step. Steps 1 and 2 were made on 24 and 25 December and stood on branches of their own.
@@ -42,6 +42,8 @@ By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.m
 | 1920 by 1080 | 53 ms, with fewer pixels | 2.4 ms |
 
 `cargo run -p mosaic_space --features gpu --example speed`, one run on Linux with a large card from NVIDIA, built for development, which slows down the processor more than the card.
+
+  A finished program for Linux with one ball has 4.0 MB. One that shows only a box has 3.0 MB, and one with `backdrop_blur`, which has the renderer for cards as well, 3.2 MB.
 
 - **Step 8**, for native programs and libraries:
   - `mosaic build` makes programs with scenes and models. The feature `space` of `mosaic_rt` has the renderer, and only programs with a scene, or with `ModelData.read`, get it.
