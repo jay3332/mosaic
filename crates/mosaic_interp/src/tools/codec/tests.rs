@@ -196,6 +196,7 @@ fn answers_can_be_read_again() {
         Outside::Random(0.123_456_789),
         Outside::Started(Err(stop)),
         Outside::Stored(None),
+        Outside::Left(i32::MAX),
         Outside::Picture(picture),
         Outside::Picture(drawing),
         Outside::Picture(numbers),
