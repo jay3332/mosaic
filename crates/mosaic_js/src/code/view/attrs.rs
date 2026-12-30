@@ -121,6 +121,15 @@ impl<'p> Gen<'p> {
         if of.element.is_stop {
             elements[inner].set("tabindex", "0");
         }
+        if node.kind == NodeKind::Scroll
+            && super::special::can_be_sideways(&of.style)
+            && element::constant(&of.style, PropId::Focusable).and_then(element::boolean)
+                == Some(false)
+            && let Some(scroller) = css.form.scroller()
+        {
+            // Browsers make a stop of what can be scrolled, unless it says this.
+            elements[scroller].set("tabindex", "-1");
+        }
         let content = css.form.content();
         // `theme:` counts for the view itself too, but its own argument is one of what is around it.
         let around: Around = (self.frame().owner, self.frame().theme_bits);

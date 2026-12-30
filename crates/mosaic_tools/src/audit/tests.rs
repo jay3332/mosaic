@@ -567,6 +567,8 @@ fn what_scrolls_sideways_has_a_name() {
         &format!("Scroll(axis: .horizontal) {{ Box(role: .group, label: \"Plan\") {{ {wide} }} }}"),
         "Table(label: \"Prices\", rows: [1], key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n\")], least_width: 2000px)",
         "Table(label: \"Prices\", rows: (0..<300).map(n => n), key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n\")], least_width: 2000px)",
+        // It says that it is no stop.
+        &format!("Scroll(axis: .horizontal, focusable: false) {{ {wide} }}"),
         // Tab goes to what is in it.
         &format!("Scroll(axis: .horizontal) {{ {wide}\n Button(\"Go\", on click {{}}) }}"),
         // Nothing to scroll.

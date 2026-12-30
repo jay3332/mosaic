@@ -320,16 +320,19 @@ export const onScrollKey = e => {
  * Tests of programs have no such stops.
  */
 export const stopSideways = e => {
-  if (!e.isTrusted || e.key && e.key !== 'Tab') return;
+  if (e.key && e.key !== 'Tab') return;
   document.querySelectorAll('.Sx').forEach(el => {
-    const is = el.scrollWidth > el.clientWidth && !el.querySelector(FOCUSABLE), up = el.parentNode;
     // Another `tabindex` is one that the program wants.
-    if (el._stop || !el.hasAttribute('tabindex')) (el._stop = is) ? el.tabIndex = 0 : el.removeAttribute('tabindex');
-    if (!is) return;
+    if (!el._goesSideways && el.hasAttribute('tabindex')) return;
+    el._goesSideways = el.scrollWidth > el.clientWidth && !el.querySelector(FOCUSABLE);
+    if (!el._goesSideways) return el.removeAttribute('tabindex');
+    el.tabIndex = 0;
     // What is around it often cuts off a ring that is outside.
     el.style.outlineOffset = '-2px';
-    const named = up.matches('.scroll') ? up : el, name = !named.role && (named.ariaLabel || el.querySelector('[role=table]')?.ariaLabel);
-    if (name) el.role = 'group', el.ariaLabel = name;
+    // A table in it, or the rows of one around it.
+    const inner = el.querySelector('[role=table],[role=row]'), up = el.parentNode, named = up.matches('.scroll') ? up : el;
+    const name = !named.role && (named.ariaLabel || inner?.closest('[role=table]')?.ariaLabel);
+    if (name) el.role = inner?.role === 'row' ? 'rowgroup' : 'group', el.ariaLabel = name;
   });
 };
 

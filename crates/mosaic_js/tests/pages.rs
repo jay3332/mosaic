@@ -552,6 +552,12 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
         assert!(html.contains("app.js"), "{html}");
         assert!(stops(&html).is_empty(), "{view}: {html}");
     }
+    // The titles of a long table go along with its rows, so browsers are told to leave them out.
+    let long = table.replace("[1, 2, 3]", "(0..<300).map(n => n)");
+    let html = only(&format!("component Main {{ {long} }}"));
+    let mut left_out = tags(&html, "div");
+    left_out.retain(|tag| tag.contains("tabindex=-1"));
+    assert_eq!(left_out.len(), 1, "{html}");
 }
 
 /// A redirect is a page without a script, so it isn't what asks for one.
