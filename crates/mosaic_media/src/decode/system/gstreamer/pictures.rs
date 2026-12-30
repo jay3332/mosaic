@@ -4,7 +4,9 @@ use std::ffi::CStr;
 use std::ptr::null_mut;
 use std::time::Duration;
 
-use super::{Core, Error, Input, Map, NONE, Object, Pipe, Pulled, source_for};
+use super::{Core, Error, Map, NONE, Object, Pipe, Pulled};
+#[cfg(feature = "picture")]
+use super::{Input, source_for};
 use crate::picture::Frames;
 use crate::picture::convert::{Colors, Matrix, Plane, Planes};
 

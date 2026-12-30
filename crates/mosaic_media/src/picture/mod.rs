@@ -16,6 +16,7 @@ use crate::decode::Error;
 use convert::Planes;
 
 /// The most pixels of a picture: a file can't ask for any amount of memory.
+#[cfg(feature = "picture")]
 pub(crate) const MOST_PIXELS: usize = 4096 * 2304;
 
 /// A picture as painters have it: red in the lowest byte of each pixel, then green, blue and 255, row by row from the top.
