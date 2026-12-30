@@ -274,12 +274,7 @@ func case_maps() -> string needs {} {
 func case_all_are_closed() -> string needs {} = "${still_open()}"
 "#;
     let (project, program) = build("pairs", source, ("pairs.h", PAIRS_H));
-    let ends = vec![
-        value("12 2 60"),
-        value("21"),
-        value("33 4"),
-        value("0"),
-    ];
+    let ends = vec![value("12 2 60"), value("21"), value("33 4"), value("0")];
     let library = [File {
         name: "pairs.c".into(),
         text: PAIRS_C.replace(

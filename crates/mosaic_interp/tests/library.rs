@@ -1530,7 +1530,11 @@ fn the_pointer_in_a_component() {
 
 #[test]
 fn views_that_move_under_the_pointer() {
-    check("hover_moved.mos", include_str!("library/hover_moved.mos"), "");
+    check(
+        "hover_moved.mos",
+        include_str!("library/hover_moved.mos"),
+        "",
+    );
 }
 
 #[test]
