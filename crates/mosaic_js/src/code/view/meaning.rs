@@ -89,9 +89,12 @@ impl<'p> Gen<'p> {
             }
             self.once(stmts);
         }
+        // `tabindex=-1` leaves a view out for Tab only. One that can't have the focus at all has no such attribute.
+        let needs_focusable = host.element.needs_focusable();
         // Whether it can have the focus, if that changes and it has a `tab_index`, which comes last.
         let mut focusable = None;
         let mut is_left_out = false;
+        let mut can_lose_focus = false;
         for prop in [
             P::Id,
             P::Role,
@@ -151,8 +154,21 @@ impl<'p> Gen<'p> {
                         js::Expr::binary(Binary::Else, value, js::Expr::int(0))
                     }
                 };
-                let value = js::Expr::cond(can, at, js::Expr::int(-1));
+                let value = if needs_focusable {
+                    // As a text, since the number 0 would be no value.
+                    let at = match at {
+                        js::Expr::Num(at) => js::Expr::str(&at.to_string()),
+                        at => js::Expr::binary(Binary::Add, at, js::Expr::str("")),
+                    };
+                    js::Expr::cond(can, at, js::Expr::Null)
+                } else {
+                    js::Expr::cond(can, at, js::Expr::int(-1))
+                };
+                can_lose_focus = needs_focusable;
                 found = Found::Computed { stmts, value, bits };
+            }
+            if prop == P::Focusable && matches!(found, Found::Computed { .. }) {
+                can_lose_focus = needs_focusable;
             }
             let ty = self.type_of(style, layer, prop);
             let is_bool = ty.is_some_and(|ty| matches!(self.types.get(ty), Ty::Bool));
@@ -188,6 +204,7 @@ impl<'p> Gen<'p> {
                 P::Hidden => dom("aria-hidden", "ariaHidden"),
                 P::Inert => dom("inert", "inert"),
                 P::Level => dom("aria-level", "ariaLevel"),
+                _ if can_lose_focus => plain("tabindex"),
                 _ => dom("tabindex", "tabIndex"),
             };
             // ARIA has a role of its own for entries of a menu that can be checked. In others it doesn't allow the attribute.
@@ -225,6 +242,7 @@ impl<'p> Gen<'p> {
                         let value = js::Expr::binary(Binary::Else, value, js::Expr::int(0));
                         words(&["", "polite", "assertive"]).index(value)
                     }
+                    P::Focusable if can_lose_focus => or_null(value, "0"),
                     P::Focusable => js::Expr::cond(value, js::Expr::int(0), js::Expr::int(-1)),
                     _ => value,
                 }
@@ -316,6 +334,9 @@ impl<'p> Gen<'p> {
                 let o = self.owner();
                 self.once(vec![Stmt::expr(js::Expr::assign(n.member("_by"), o))]);
             }
+        }
+        if can_lose_focus {
+            self.uses(runtime::Part::UNFOCUS);
         }
         if host.kind == NodeKind::Icon
             && let Some(html) = &mut html
@@ -428,6 +449,7 @@ impl<'p> Gen<'p> {
             },
             P::Focusable if yes => Some("0".to_owned()),
             // A control isn't a stop then.
+            P::Focusable if element.needs_focusable() => None,
             P::Focusable => element.can_have_focus().then(|| "-1".to_owned()),
             _ => match value {
                 js::Expr::Str(text) if text.as_str().is_empty() => None,

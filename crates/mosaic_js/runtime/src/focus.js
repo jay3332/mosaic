@@ -39,7 +39,9 @@ export const onFocusIn = e => {
 /** When the window loses the keyboard, the view keeps it. */
 export const onFocusOut = e => {
   if (placing._moves) return;                                                                                       //?LAYER
-  // In a turn, it is because the view was removed.
+  // One that can't have it any longer keeps it until the end of the turn, which may lead it on: Chrome tells at once that `tabindex` is gone.
+  if (now._busy && e.target.isConnected && !e.target.matches(FOCUSABLE)) return;                                      //?UNFOCUS
+  // Otherwise it is because the view was removed, in a turn.
   if (!e.relatedTarget && document.activeElement !== e.target) setFocused(undefined, now._busy);
 };
 /** At the end of a turn: a view that is gone or disabled has no focus, though not every browser tells. */
@@ -47,6 +49,7 @@ export const checkFocus = () => {
   const [el] = focusing._nodes;
   if (el && (!isHere(el) || isDisabled(el)
     || isBehind(el)                                                                                                 //?LAYER
+    || !el.matches(FOCUSABLE)                                                                                       //?UNFOCUS
   )) setFocused(undefined, true), el.blur();
 };
 

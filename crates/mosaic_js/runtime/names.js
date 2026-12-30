@@ -79,6 +79,7 @@ export const parts = {
   TYPING: '`focus.is_typing`',
   FULL: '`window.full_screen`',
   BACK: '`focus.back()`',
+  UNFOCUS: '`focusable` that changes, on what is no control otherwise',
   TITLE: '`page` with a `title` (`titled`)',
   STATE: '`self.hovered`, `self.pressed`, `self.focused` (`statesOf`)',
   CUT: 'loops in works that several workers can do together (`mayCut`)',

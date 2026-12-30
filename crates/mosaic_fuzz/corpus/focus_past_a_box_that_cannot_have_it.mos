@@ -1,0 +1,32 @@
+// A box can only have the focus while it is `focusable`. Otherwise `focus.to` leads to what is in it, and a box that stops being so loses the focus. What is around a view with the focus is `focused`, too.
+component Cell {
+  consume focus
+  state is_open = true
+  state can = true
+  Column(on key(key) {
+    if key.named == .f2 { can = !can }
+    if key.named == .enter && can {
+      can = false
+      focus.to("cell")
+      return true
+    }
+  }) {
+    Box(id: "cell", role: .cell, focusable: can, label: "cell", on focus => print("in"), on blur => print("out")) {
+      Button(on click => print("click")) { "Edit" }
+    }
+    Box(id: "other", role: .group, focusable: can, tab_index: 0, label: "other") { "text" }
+  }
+}
+
+func place(view: TestView<Cell.Event>) -> string {
+  let all = view.find_all(.cell).concat(view.find_all(.group)).concat(view.find_all(.button))
+  return all.filter(v => v.focused).map(v => v.label).join(" ")
+}
+
+test "cell" {
+  let view = render Cell()
+  for key in [NamedKey.tab, .enter, .f2, .tab, .f2, .tab] {
+    view.press(key)
+    print("${key.name} ${place(view)}")
+  }
+}
