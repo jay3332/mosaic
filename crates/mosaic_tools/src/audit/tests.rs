@@ -190,7 +190,11 @@ export component App {
 fn findings(number: &str, views: &str) -> Vec<String> {
     let main =
         format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");
-    let workspace = open(&main);
+    findings_in(&main, number)
+}
+
+fn findings_in(main: &str, number: &str) -> Vec<String> {
+    let workspace = open(main);
     let audit = audit(&workspace, "", false).unwrap();
     assert_eq!(audit.not_tried, Vec::<String>::new());
     let row = audit.rows.iter().find(|row| row.criterion.number == number);
@@ -790,11 +794,18 @@ fn what_scrolls_sideways_has_a_name() {
         &format!("Scroll(axis: .horizontal, focusable: false) {{ {wide} }}"),
         // Tab goes to what is in it.
         &format!("Scroll(axis: .horizontal) {{ {wide}\n Button(\"Go\", on click {{}}) }}"),
+        // Its strip has the name that it was given.
+        "Carousel(\"Rooms\", item_width: 340px) { for i in 0..<6 { Card { Text(\"$i\") } } }",
         // Nothing to scroll.
         "Scroll(axis: .horizontal) { Text(\"a\") }",
     ] {
         none(&of(views));
     }
+    // A component without a program, as in a library, can be for pages too.
+    let alone = format!(
+        "export component Plan {{ Column(width: .fill) {{ Scroll(axis: .horizontal) {{ {wide} }} }} }}\n"
+    );
+    assert_eq!(findings_in(&alone, "4.1.2").len(), 1);
 }
 
 /// The numbers come first, then level A, then the rest. What one change solves is said once, however often it was seen.

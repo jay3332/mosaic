@@ -27,10 +27,10 @@ pub(super) fn add(dom: &mut Dom, page: Id) {
         dom.set_attribute(id, "tabindex", Some("0"));
         // What is around it often cuts off a ring that is outside.
         dom.set_style(id, "outline-offset", "-2px");
-        let has_role = dom.attribute(id, "role").is_some();
-        if dom.attribute(id, "aria-label").is_some() && has_role {
+        if says_its_name(dom, outer(dom, id).unwrap_or(id)) {
             continue;
         }
+        let has_role = dom.attribute(id, "role").is_some();
         let around = nearest_role(dom, id);
         let table = around
             .as_ref()
@@ -79,17 +79,27 @@ fn is_hidden(dom: &Dom, id: Id) -> bool {
         || dom.attribute(id, "aria-hidden").as_deref() == Some("true")
 }
 
+/// The first element of the view, if it has two.
+fn outer(dom: &Dom, id: Id) -> Option<Id> {
+    dom.parent(id).filter(|outer| {
+        let classes = dom.classes(*outer);
+        classes.iter().any(|class| class == "scroll")
+    })
+}
+
+/// Whether it has a name, and a meaning with which a screen reader says it.
+fn says_its_name(dom: &Dom, id: Id) -> bool {
+    let has_meaning = dom.attribute(id, "role").is_some() || dom.name(id) != Some("div");
+    has_meaning && dom.attribute(id, "aria-label").is_some()
+}
+
 /// Its own name, that of the element around it if the view has two, or that of the only thing in it, such as a table.
 fn name_of(dom: &Dom, id: Id) -> Option<String> {
     let name = |id: Id| {
         dom.attribute(id, "aria-label")
             .filter(|name| !name.is_empty())
     };
-    let outer = dom.parent(id).filter(|outer| {
-        let classes = dom.classes(*outer);
-        classes.iter().any(|class| class == "scroll")
-    });
-    if let Some(name) = name(id).or_else(|| outer.and_then(name)) {
+    if let Some(name) = name(id).or_else(|| outer(dom, id).and_then(name)) {
         return Some(name);
     }
     let mut at = id;
@@ -150,6 +160,13 @@ mod tests {
                 "<div class=scroll aria-label=Plan><div class=Sx><p>1</p><p>2</p></div></div>",
                 format!(
                     "<div class=scroll aria-label=Plan><div {stop} role=group aria-label=Plan {ring}><p>1</p><p>2</p></div></div>"
+                ),
+            ),
+            // The view says its name already.
+            (
+                "<section class=scroll aria-label=Plan><div class=Sx><p>1</p><p>2</p></div></section>",
+                format!(
+                    "<section class=scroll aria-label=Plan><div {stop} {ring}><p>1</p><p>2</p></div></section>"
                 ),
             ),
             // Without a name there is no role either.

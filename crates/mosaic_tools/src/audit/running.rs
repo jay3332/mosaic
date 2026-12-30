@@ -78,7 +78,7 @@ struct Trial {
     ran: Ran,
     /// Whether it runs on phones, where nothing but the size of the text makes it larger.
     is_for_phones: bool,
-    /// Pages have stops that no other target has.
+    /// Pages have stops that no other target has. Components without a program can be for pages, too.
     is_for_web: bool,
     tried: Tried,
     /// What doesn't fit in a state without larger text and without more space, and where.
@@ -178,7 +178,7 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
             ..Ran::default()
         },
         is_for_phones: is_for(workspace, &["ios", "android"]),
-        is_for_web: is_for(workspace, &["web"]),
+        is_for_web: workspace.checked().program.app.is_none() || is_for(workspace, &["web"]),
         ..Trial::default()
     };
     // A terminal has cells: 40 of them are 320 px, and it decides by itself how large its letters are and what is between them.
@@ -299,7 +299,7 @@ pub(super) fn is_in_cells(workspace: &Workspace) -> bool {
     stage::is_only_in_cells(&workspace.checked().program)
 }
 
-/// Whether the program is made for one of these targets. A component alone may be for anything.
+/// Whether there is a program, and it is made for one of these targets.
 fn is_for(workspace: &Workspace, names: &[&str]) -> bool {
     let app = &workspace.checked().program.app;
     app.as_ref().is_some_and(|app| {
