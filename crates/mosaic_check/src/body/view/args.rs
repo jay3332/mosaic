@@ -624,8 +624,11 @@ impl<'a> Body<'_, 'a> {
         };
         if close.is_none()
             && let Some(found) = foreign_where(text, Place::Argument, has)
-            && !is_about_another(found.write, found.hint)
         {
+            if is_about_another(found.write, found.hint) {
+                self.report(diagnostic.note(what_it_has(sig)));
+                return;
+            }
             // What it is called in other components says nothing about this one.
             let may_have = |name: &str| {
                 let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');

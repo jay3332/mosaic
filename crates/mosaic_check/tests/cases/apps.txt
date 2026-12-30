@@ -128,7 +128,7 @@ app Small {
   window Main { Home() }
 }
 >> app.setting 3:3 `text_size`: an app has no setting `text_size`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`
 >>   fix (likely): use `text_scale`: 3:3 `text_size` -> `text_scale`
 
 ## targets that don't exist

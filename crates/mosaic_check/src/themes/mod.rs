@@ -345,8 +345,15 @@ impl<'a> Checker<'a> {
     /// The name of a theme in an expression.
     pub fn theme_named(&mut self, id: OtherId, span: Span) -> Option<Expr> {
         let theme = *self.themes.by_item.get(&id)?;
-        self.themes.named.entry(theme).or_insert(span);
+        self.names_theme(theme, span);
         self.theme_value_of(theme, span)
+    }
+
+    /// Notes that a theme can be in force where the program says so. The library names some in its own tests, and no program has these.
+    fn names_theme(&mut self, theme: ThemeId, span: Span) {
+        if !self.project.is_std(span.file) {
+            self.themes.named.entry(theme).or_insert(span);
+        }
     }
 
     fn theme_value_of(&mut self, theme: ThemeId, span: Span) -> Option<Expr> {
@@ -365,7 +372,7 @@ impl<'a> Checker<'a> {
             return None;
         };
         let form = self.theme_form(ThemeId(number as u32), dark);
-        self.themes.named.entry(form).or_insert(span);
+        self.names_theme(form, span);
         self.theme_value_of(form, span)
     }
 

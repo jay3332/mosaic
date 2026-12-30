@@ -1166,7 +1166,6 @@ component Main {
 >> event.unknown 8:48 `caret_change`: neither `TextInput` nor views in general have an event `caret_change`
 >>   fix (certain): use `selection_change`: 8:48 `caret_change` -> `selection_change`
 >> component.unknown_argument 9:68 `selection`: `NumberField` has no property `selection`
->>   note: here it is written as `value: bind chosen`
->>   note: `bind` reads a `state` and changes it: `value: bind chosen`.
+>>   note: it has `label`, `value`, `low`, `high`, `step`, `hint`, `error`, `hide_label`, and the arguments that every view takes, such as `width` and `pad`
 >> component.unknown_argument 10:16 `selection`: `Text` has no property `selection`
 >>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
