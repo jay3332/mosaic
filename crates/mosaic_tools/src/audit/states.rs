@@ -14,7 +14,7 @@ use mosaic_base::Span;
 use mosaic_base::progress::Step;
 use mosaic_interp::Code;
 use mosaic_interp::tools::Snapshot;
-use mosaic_scene::{NodeId, Point, PointerAction, Problem, ProblemKind, Scene};
+use mosaic_scene::{FocusPast, NodeId, Point, PointerAction, Problem, ProblemKind, Scene};
 
 use super::appearing::{self, Tried};
 use super::running::{Around, Seen, all_around, is_lost, name, place};
@@ -67,6 +67,7 @@ pub(super) struct Look {
 #[derive(Clone, Copy)]
 pub(super) struct About {
     pub is_in_cells: bool,
+    /// Pages have stops that no other target has. Components without a program can be for pages, too.
     pub is_for_web: bool,
 }
 
@@ -516,6 +517,8 @@ struct OneWindow {
     views: String,
     /// The place of the view that has the focus among them.
     focus: Option<usize>,
+    /// Tab goes on from where the focus has been.
+    past: FocusPast,
     /// How far things are scrolled, in their order.
     scrolled: Vec<Point>,
     pointer: Option<Point>,
@@ -535,6 +538,7 @@ impl Shown {
                 number,
                 views: scene.dump(scene.root()),
                 focus: all.iter().position(|node| Some(*node) == focused),
+                past: scene.focus_past(),
                 scrolled: scrolls(scene).into_iter().map(|(_, at)| at).collect(),
                 pointer: scene.pointer(),
             });
@@ -585,6 +589,7 @@ impl Shown {
                 };
                 appearing::point(session, action, window.pointer.unwrap_or_default());
             }
+            session.scene().set_focus_past(window.past.clone());
         }
         session.use_window(now);
     }
