@@ -1,10 +1,10 @@
 # After the windows
 
 Status: working
-Updated: 2026-12-30 15:48 UTC
+Updated: 2026-12-30 16:03 UTC
 Paths: `crates/mosaic_shell/src/apple/macos/`, `crates/mosaic_media/src/apple.rs`, `crates/mosaic_bundle/src/macos/ios.rs`, `crates/mosaic_tools/src/stage/`, `crates/mosaic_rt/android/java/dev/mosaic/`
 
-`local/seven-together` (`d8521546c`) with `local/all-next` (`9064f38a6`), and three small things on top.
+`local/seven-together` (`d8521546c`) with `local/all-next` (`9064f38a6`), and three small things on top. Then `local/six-together` (`48714cafe`) and `local/video` (`27ff85cfd`).
 
 ## The merge
 
@@ -26,6 +26,8 @@ Git didn't see these:
 - `Devices.java` has to be known in `dex.rs` (`JavaPart::Devices`), in `library.rs`, in `uses.rs` (`camera.` and `microphone.`), in `services/android.rs` (`DEVICES`) and among the taken names in `mosaic_c/src/views/java.rs`.
 - `microphone.` no longer brings `Media.java`: only players use it.
 - A test of all-next calls `Uses::of` with `false`, which is `None` now.
+
+`local/six-together` and `local/video` had no conflicts. Video changed no file here: seven-together had all of it already, also `e9d835362`, which repairs the line in `mosaic_rt` for Rust 1.100.1.
 
 ## Done
 
