@@ -101,7 +101,10 @@ fn a_person_types_a_password() {
 fn a_password_with_a_selection() {
     let done = "  event done(word: string)\n";
     let program = PROGRAM
-        .replace(done, &format!("{done}  state chosen: TextRange? = none\n"))
+        .replace(
+            done,
+            &format!("{done}  state chosen: TextRange? = TextRange()\n"),
+        )
         .replace(".password, ", ".password, selection: bind chosen, ");
     assert_eq!(program.matches("chosen").count(), 2);
     let folder = Folder::new("secret-selection", &program);

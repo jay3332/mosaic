@@ -1,7 +1,7 @@
 # The selection of a TextInput
 
 Status: working
-Updated: 2026-12-30 03:43 UTC
+Updated: 2026-12-30 03:58 UTC
 Paths: `crates/mosaic_interp/src/runtime/secrets`, `crates/mosaic_tools/src/why`, `crates/mosaic_scene/src/{edit,layer.rs,access,input}`, `crates/mosaic_abi`, `crates/mosaic_check/src/body/view`, `crates/mosaic_js/runtime/src/{field,layer}.js`, `crates/mosaic_rt/src`, `std/ui/{views,fields}.mos`
 
 Step 6 of `docs/design/typing.md`: `selection` and `on selection_change` for `TextInput`, `TextField`, `TextArea` and `SearchField`, `enter_submits` as an argument of `TextInput`, `Layer(anchor: .caret)`, undo, redo and copy that go on, and the option that a field is on for assistive technology.
@@ -47,7 +47,13 @@ In C, a host that gets `Change` with a selection runs the handlers for `Selectio
 
 ## How it was tested
 
-Not yet. It is in `local/all-together` now, whose build is also the one for this part.
+With the command of Tool run 52673281990 (`local/all-together`, 91b688199):
+
+- `mosaic test`: `selections.mos` (10 tests), `editing.mos` (38), `shortcuts.mos` (24), `mentions.mos` (3), `chat.mos` (2), and `circles.mos` (3) of `chip-focus`.
+- The guide: 118 programs in 30 chapters, no problems.
+- Sizes, `app.js` and `index.html` in bytes. `s2`, `s3` and `size1` are as before this part: 3436 and 2189, 14098 and 3853, 14428 and 4664. `s4`, a button with a command, has 9860 and 2391. Before that, `three-together` (5958b8571) had 9845: the 15 bytes are the check for Control alone in `onCommandKey`, and none are from here.
+
+The Rust tests, the tests on pages and those of C haven't been read yet.
 
 Read again after that merge: what is typed into a password field with a `selection` came to tools as it was, because such a field tells its text in another way than the one that hides it (`EventData::Edited`). It is hidden now, and so is where its caret is. `shown/tests/live/secrets.rs` has a test.
 
@@ -65,6 +71,8 @@ Read again after that merge: what is typed into a password field with a `selecti
 | `explore` | types nothing that a person typed, and only an example and tests use it | the same |
 | `mosaic test` | a failed test tells the texts of its own source | the same |
 
+Trying it showed that numbers told the length, too. `try` had two lines for each key, `selection_change(…)` and `change(•••)`. They are one of each now. `why --updates` had `8 views` and named the handler eight times for eight letters, also without a `selection`. It has each once now, for actions that type a password. `mosaic profile` still counts the runs of code: that is what it is for, and `docs/design/tools.md` says so.
+
 The two in bold were seen with a command from before this part. The tests for all of this are `a_selection_in_a_password` and `a_stop_that_tells_a_password` in `stage/trying/tests/secrets.rs`. Neither they nor the change has been compiled yet.
 
 ## Questions
@@ -77,3 +85,5 @@ The two in bold were seen with a command from before this part. The tests for al
 *Limits on pages.* While something is composed, the caret of the input method within it isn't known. A caret that the program moves far away isn't scrolled into sight by every browser. A test on pages can't undo, and Shift with arrows selects nothing there: use `view.select`.
 
 ## For others
+
+- `crates/mosaic_interp/tests/library/pasting.mos` (from `paste-pictures`) is run by no test: `tests/library.rs` doesn't name it. `mosaic test` finds five errors in it, such as a `Button` without `on click`, `none` in a text, and values given to `clipboard.picture` and `clipboard.allowed`.

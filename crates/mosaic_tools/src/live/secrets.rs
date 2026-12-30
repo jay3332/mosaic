@@ -1,6 +1,8 @@
 //! What is typed into a field for a password stays in the program: tools hear `•••`, wherever it has gone from there. See
 //! [`Secrets`](mosaic_interp::tools::Secrets).
 
+use std::collections::HashSet;
+
 use mosaic_interp::tools::{Action, Given, HIDDEN, Session};
 use mosaic_live::{Changed, Difference, Moment, Sent};
 use mosaic_scene::{NamedKey, NodeId};
@@ -56,7 +58,7 @@ pub fn hide(session: &Session, moment: &mut Moment) {
         .changed
         .iter_mut()
         .for_each(|one| changed(one, &hide));
-    moment.sent.iter_mut().for_each(|one| sent(one, &hide));
+    sent(&mut moment.sent, &hide);
     let happened = moment.happened.iter_mut();
     happened.for_each(|happened| hide(&mut happened.what));
     for line in &mut moment.log {
@@ -68,7 +70,7 @@ pub fn hide(session: &Session, moment: &mut Moment) {
         }
         line.why.iter_mut().for_each(hide);
         line.changed.iter_mut().for_each(|one| changed(one, &hide));
-        line.sent.iter_mut().for_each(|one| sent(one, &hide));
+        sent(&mut line.sent, &hide);
     }
     if let Some(stop) = &mut moment.stop {
         hide(&mut stop.message);
@@ -93,14 +95,21 @@ fn changed(changed: &mut Changed, hide: &dyn Fn(&mut String)) {
     }
 }
 
-fn sent(sent: &mut Sent, hide: &dyn Fn(&mut String)) {
-    hide(&mut sent.name);
-    hide(&mut sent.path);
-    hide(&mut sent.event);
-    if sent.event.contains(HIDDEN) {
-        // One for each key, so this would say how long it is.
-        sent.before = 0;
+fn sent(all: &mut Vec<Sent>, hide: &dyn Fn(&mut String)) {
+    for sent in &mut *all {
+        hide(&mut sent.name);
+        hide(&mut sent.path);
+        hide(&mut sent.event);
     }
+    // One for each key, so their number would say how long it is. A field with a `selection` sends two in turn.
+    let mut known = HashSet::new();
+    all.retain_mut(|sent| {
+        if !sent.event.contains(HIDDEN) {
+            return true;
+        }
+        sent.before = 0;
+        known.insert((sent.path.clone(), sent.event.clone()))
+    });
 }
 
 /// How an action is written without what is typed or set by it. Nothing for one that does neither.
