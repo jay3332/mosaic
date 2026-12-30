@@ -1,13 +1,13 @@
 //! Windows: `ISpVoice` of SAPI, which plays what it says. The bindings have no interfaces for it, so the tables are here, as far as they are needed.
 //!
-//! The newer voices, which people add with a language, are in a list of their own. They speak here too.
+//! The newer voices, which people add with a language, are in a list of their own. Many languages are only there. They speak here too.
 
 use std::ffi::c_void;
 use std::ops::Deref;
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::S_OK;
-use windows_sys::Win32::Globalization::LocaleNameToLCID;
+use windows_sys::Win32::Globalization::LCIDToLocaleName;
 use windows_sys::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize,
@@ -21,10 +21,10 @@ const VOICE_ID: GUID = GUID::from_u128(0x6c44df74_72b9_4992_a1ec_ef996e0422d4);
 const CATEGORY: GUID = GUID::from_u128(0xa910187f_0c7a_45ac_92cc_59edafb77b53);
 const CATEGORY_ID: GUID = GUID::from_u128(0x2d3d3845_39af_4850_bbf9_40b49780011d);
 
-/// Where the system lists voices.
+/// Where the system lists voices, the newer ones first.
 const LISTS: [&str; 2] = [
-    r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices",
     r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices",
+    r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices",
 ];
 
 /// `speak` comes back at once.
@@ -101,6 +101,15 @@ struct Key {
     others: [Unused; 5],
 }
 
+/// The beginning of `ISpObjectToken`, which is a voice here.
+#[repr(C)]
+#[allow(dead_code, reason = "all methods have their place")]
+struct Token {
+    key: Key,
+    set_id: Unused,
+    id: unsafe extern "system" fn(This, *mut *mut u16) -> HRESULT,
+}
+
 /// `ISpObjectTokenCategory`
 #[repr(C)]
 #[allow(dead_code, reason = "all methods have their place")]
@@ -109,6 +118,8 @@ struct Category {
     set_id: unsafe extern "system" fn(This, *const u16, i32) -> HRESULT,
     ids: [Unused; 2],
     all: unsafe extern "system" fn(This, *const u16, *const u16, *mut *mut c_void) -> HRESULT,
+    choose: Unused,
+    chosen: unsafe extern "system" fn(This, *mut *mut u16) -> HRESULT,
 }
 
 /// `IEnumSpObjectTokens`
@@ -153,69 +164,86 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-/// The language of a name such as `de-AT`, or 0.
-fn number_of(language: &str) -> u32 {
-    // SAFETY: the name ends with a 0.
-    match unsafe { LocaleNameToLCID(wide(language).as_ptr(), 0) } {
-        // It has a name, but no number.
-        0x1000 => 0,
-        number => number & 0xffff,
+/// Takes over a text that a function has written to a pointer.
+///
+/// # Safety
+/// If the result is a success, the pointer must be null or a text that ends with a 0 and belongs to us.
+unsafe fn text_from(result: HRESULT, text: *mut u16) -> Option<String> {
+    if result < 0 || text.is_null() {
+        return None;
     }
-}
-
-/// The part of the number of a language that all of its regions have.
-const MAIN: u32 = 0x3ff;
-
-/// The languages of a voice: `409;9`, in hexadecimal.
-fn languages_of(voice: &Com<Key>) -> Vec<u32> {
-    // SAFETY: the object lives, the names end with a 0, and the text belongs to us.
-    let text = unsafe {
-        let mut key = null_mut();
-        let result = (voice.open)(voice.this(), wide("Attributes").as_ptr(), &mut key);
-        let Some(key) = Com::<Key>::from(result, key) else {
-            return Vec::new();
-        };
-        let mut text = null_mut();
-        if (key.text)(key.this(), wide("Language").as_ptr(), &mut text) < 0 || text.is_null() {
-            return Vec::new();
-        }
+    // SAFETY: the caller promises it.
+    unsafe {
         let length = (0..).take_while(|at| *text.add(*at) != 0).count();
         let own = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
         CoTaskMemFree(text.cast());
-        own
-    };
+        Some(own)
+    }
+}
+
+/// The languages in what a voice says about itself, such as `en-US` for `409;9`.
+///
+/// The number without a region, 9, says less: Croatian and Serbian have the same.
+fn languages_in(text: &str) -> Vec<String> {
     let numbers = text.split(';');
     numbers
         .filter_map(|number| u32::from_str_radix(number.trim(), 16).ok())
+        .filter(|number| number & 0x3ff != 0 && number >> 10 != 0)
+        .filter_map(|number| {
+            let mut name = [0; 85];
+            // SAFETY: there is as much room as the function is told.
+            let length = unsafe { LCIDToLocaleName(number, name.as_mut_ptr(), 85, 0) };
+            // The 0 at the end counts.
+            let length = usize::try_from(length).ok()?.checked_sub(1)?;
+            Some(String::from_utf16_lossy(&name[..length]))
+        })
         .collect()
 }
 
-fn voices() -> Vec<Com<Key>> {
-    let mut all = Vec::new();
-    for list in LISTS {
-        // SAFETY: the tables are those of the interfaces, the names end with a 0, and tokens begin with the table of a key.
-        unsafe {
-            let Some(category) = Com::<Category>::new(&CATEGORY, &CATEGORY_ID) else {
-                continue;
-            };
-            if (category.set_id)(category.this(), wide(list).as_ptr(), 0) < 0 {
-                continue;
-            }
-            let mut tokens = null_mut();
-            let result = (category.all)(category.this(), null(), null(), &mut tokens);
-            let Some(tokens) = Com::<Tokens>::from(result, tokens) else {
-                continue;
-            };
-            let mut count = 0;
-            (tokens.count)(tokens.this(), &mut count);
-            for at in 0..count {
-                let mut token = null_mut();
-                let result = (tokens.item)(tokens.this(), at, &mut token);
-                all.extend(Com::from(result, token));
-            }
+fn languages_of(voice: &Com<Token>) -> Vec<String> {
+    // SAFETY: the object lives, the names end with a 0, and the text belongs to us.
+    let text = unsafe {
+        let mut key = null_mut();
+        let result = (voice.key.open)(voice.this(), wide("Attributes").as_ptr(), &mut key);
+        Com::<Key>::from(result, key).and_then(|key| {
+            let mut text = null_mut();
+            let result = (key.text)(key.this(), wide("Language").as_ptr(), &mut text);
+            text_from(result, text)
+        })
+    };
+    languages_in(&text.unwrap_or_default())
+}
+
+/// The voices of a list. The one that the person has chosen there comes first.
+fn voices(list: &str) -> Option<Vec<Com<Token>>> {
+    // SAFETY: the tables are those of the interfaces, the names end with a 0, and the texts belong to us.
+    unsafe {
+        let category = Com::<Category>::new(&CATEGORY, &CATEGORY_ID)?;
+        if (category.set_id)(category.this(), wide(list).as_ptr(), 0) < 0 {
+            return None;
         }
+        let mut tokens = null_mut();
+        let result = (category.all)(category.this(), null(), null(), &mut tokens);
+        let tokens = Com::<Tokens>::from(result, tokens)?;
+        let mut count = 0;
+        (tokens.count)(tokens.this(), &mut count);
+        let mut voices: Vec<Com<Token>> = Vec::new();
+        for at in 0..count {
+            let mut token = null_mut();
+            let result = (tokens.item)(tokens.this(), at, &mut token);
+            voices.extend(Com::from(result, token));
+        }
+        let mut chosen = null_mut();
+        let result = (category.chosen)(category.this(), &mut chosen);
+        if let Some(chosen) = text_from(result, chosen) {
+            voices.sort_by_cached_key(|voice| {
+                let mut id = null_mut();
+                let result = (voice.id)(voice.this(), &mut id);
+                !text_from(result, id).is_some_and(|id| id.eq_ignore_ascii_case(&chosen))
+            });
+        }
+        Some(voices)
     }
-    all
 }
 
 /// COM on this thread, until it is dropped.
@@ -243,41 +271,39 @@ pub(crate) fn speak(text: &str, language: &str, stop: &Stop) -> Spoken {
     let Some(speaker) = (unsafe { Com::<Speaker>::new(&VOICE, &VOICE_ID) }) else {
         return Spoken::Unsupported;
     };
-    let mut all = voices();
+    let all: Vec<_> = LISTS.into_iter().filter_map(voices).flatten().collect();
     if all.is_empty() {
         return Spoken::Unsupported;
     }
-    // The one that the person has chosen comes first.
-    // SAFETY: the object lives, and tokens begin with the table of a key.
-    all.splice(0..0, unsafe {
-        let mut own = null_mut();
-        let result = (speaker.voice)(speaker.this(), &mut own);
-        Com::from(result, own)
-    });
-    let wanted = match number_of(language) {
-        0 => number_of(&tags::main_part(language)),
-        number => number,
-    };
-    if wanted == 0 {
-        return Spoken::NoVoice;
+    let mut known = Vec::new();
+    for voice in &all {
+        known.extend(languages_of(voice).into_iter().map(|tag| (voice, tag)));
     }
-    let known: Vec<_> = all.iter().map(languages_of).collect();
-    let is_same = |numbers: &Vec<u32>| numbers.contains(&wanted);
-    let is_near = |numbers: &Vec<u32>| numbers.iter().any(|n| n & MAIN == wanted & MAIN);
-    let at = known.iter().position(is_same);
-    let Some(at) = at.or_else(|| known.iter().position(is_near)) else {
-        return Spoken::NoVoice;
-    };
     let text = wide(text);
-    // SAFETY: the objects live, and the text until the voice has copied it, which it does before it comes back.
+    let mut otherwise = Spoken::NoVoice;
+    loop {
+        let Some(at) = tags::best(language, known.iter().map(|(_, tag)| tag.as_str())) else {
+            return otherwise;
+        };
+        let (voice, _) = known.remove(at);
+        // SAFETY: the objects live, and the text until the voice has copied it, which it does before it comes back.
+        let speaks = unsafe {
+            (speaker.set_voice)(speaker.this(), voice.this()) >= 0
+                && (speaker.speak)(
+                    speaker.this(),
+                    text.as_ptr(),
+                    ASYNC | IS_NOT_XML,
+                    null_mut(),
+                ) >= 0
+        };
+        if speaks {
+            break;
+        }
+        // A voice can be in a list and not work. Another one of the language may.
+        otherwise = Spoken::Failed;
+    }
+    // SAFETY: the object lives, and there is room for its status.
     unsafe {
-        if (speaker.set_voice)(speaker.this(), all[at].this()) < 0 {
-            return Spoken::Failed;
-        }
-        let how = ASYNC | IS_NOT_XML;
-        if (speaker.speak)(speaker.this(), text.as_ptr(), how, null_mut()) < 0 {
-            return Spoken::Failed;
-        }
         loop {
             match (speaker.wait)(speaker.this(), PAUSE.as_millis() as u32) {
                 S_OK => break,
@@ -301,12 +327,38 @@ pub(crate) fn speak(text: &str, language: &str, stop: &Stop) -> Spoken {
 
 #[cfg(test)]
 mod tests {
-    use super::number_of;
+    use std::io::Write;
+
+    use super::*;
 
     #[test]
-    fn languages_have_numbers() {
-        assert_eq!(number_of("en-US"), 0x409);
-        assert_eq!(number_of("de-AT") & super::MAIN, 7);
-        assert_eq!(number_of("no language at all"), 0);
+    fn languages_have_names() {
+        assert_eq!(languages_in("409;9"), ["en-US"]);
+        assert_eq!(languages_in("C07"), ["de-AT"]);
+        assert_eq!(languages_in("809; 40c"), ["en-GB", "fr-FR"]);
+        assert!(languages_in("1000;0;;x").is_empty());
+        // Both have the number 1a without their region.
+        assert_eq!(languages_in("41a;1a"), ["hr-HR"]);
+        assert_eq!(tags::best("hr", ["sr-Latn-RS"].into_iter()), None);
+    }
+
+    /// Which voices there are is different on every computer. This writes their languages into the log, past what `cargo test` keeps to itself.
+    #[test]
+    fn the_voices_of_this_computer_are_listed() {
+        let _ready = Ready::new().expect("COM");
+        // SAFETY: the table is that of the interface.
+        let speaker = unsafe { Com::<Speaker>::new(&VOICE, &VOICE_ID) };
+        for list in LISTS {
+            let mut line = format!("voices in {list}:");
+            for voice in voices(list).unwrap_or_default() {
+                // SAFETY: the objects live.
+                let is_taken = speaker.as_ref().is_some_and(|speaker| unsafe {
+                    (speaker.set_voice)(speaker.this(), voice.this()) >= 0
+                });
+                line += &format!(" {:?}", languages_of(&voice));
+                line += if is_taken { "" } else { " (not taken)" };
+            }
+            let _ = writeln!(std::io::stderr(), "{line}");
+        }
     }
 }

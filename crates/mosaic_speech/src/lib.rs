@@ -109,6 +109,7 @@ pub fn finish() {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::sync::mpsc::channel;
 
     use super::*;
@@ -147,7 +148,8 @@ mod tests {
             let _ = tell.send(spoken);
         });
         let spoken = told.recv_timeout(Duration::from_secs(60));
-        println!("the voice of this computer: {spoken:?}");
+        // Past what `cargo test` keeps to itself.
+        let _ = writeln!(std::io::stderr(), "the voice of this computer: {spoken:?}");
         assert!(spoken.is_ok());
         drop(voice);
         finish();

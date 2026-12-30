@@ -1,9 +1,12 @@
 //! Which voice fits a language.
 
-/// `de` of `de-AT`, in lower case. Some systems write `de_AT`.
+/// `de` of `de-AT`, in lower case. Some systems write `de_AT`. `no` is the older name of `nb`, which voices have.
 pub(crate) fn main_part(tag: &str) -> String {
     let main = tag.split(['-', '_']).next().unwrap_or("");
-    main.to_ascii_lowercase()
+    match main.to_ascii_lowercase() {
+        main if main == "no" => "nb".into(),
+        main => main,
+    }
 }
 
 fn is_same(a: &str, b: &str) -> bool {
@@ -31,6 +34,7 @@ mod tests {
         assert_eq!(of("de-AT", &["en-US", "de-DE"]), Some(1));
         assert_eq!(of("en-us", &["en_GB", "en_US"]), Some(1));
         assert_eq!(of("fr", &["en-US", "de-DE"]), None);
+        assert_eq!(of("no", &["da-DK", "nb-NO"]), Some(1));
         // Low German isn't German.
         assert_eq!(of("nds", &["nd", "de"]), None);
     }

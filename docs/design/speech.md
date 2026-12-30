@@ -47,12 +47,12 @@ export enum SpeechError {
 | --- | --- | --- | --- |
 | macOS, iOS | `AVSpeechSynthesizer` | `voiceWithLanguage:` has none | |
 | Android | `TextToSpeech` | `setLanguage` says so | `.unsupported` without an engine |
-| Windows | SAPI's `ISpVoice`, with the voices of `Speech_OneCore` too | none of them has the language | `.unsupported` without voices |
+| Windows | SAPI's `ISpVoice`, with the voices of `Speech_OneCore` and the older ones | neither list has the language | `.unsupported` without voices |
 | Linux, BSD | speech-dispatcher, over its socket | its list has none | `.unsupported` when it isn't installed |
 | Pages | `speechSynthesis` | `getVoices` has some, but none for it | `.refused` before the first press, with a line in the log |
 | Chips | | | an error when the program is built, as for `http` |
 
-- **Windows** has the newer `Windows.Media.SpeechSynthesis`, which only makes a recording: playing it takes a media player and four kinds of waiting. `ISpVoice` speaks by itself, and can use the same voices, whose list is in another place of the registry.
+- **Windows** has the newer `Windows.Media.SpeechSynthesis`, which only makes a recording: playing it takes a media player and four kinds of waiting. `ISpVoice` speaks by itself, and can use the same voices. Its usual list only has the older ones, and many languages are only in the newer list, `Speech_OneCore`. So that one is asked first, with the voice in front that the person has chosen there. `SetId` and `EnumTokens` are documented for lists in general, but Microsoft promises nothing about this one. A voice of it that doesn't start is passed over for the next of the same language.
 - **Linux** needs no library. speech-dispatcher speaks a protocol of lines, SSIP, on a socket in `$XDG_RUNTIME_DIR`. If nobody listens there, it is started as its own library does it, with `speech-dispatcher --spawn`.
 - **Browsers** end long texts early, or never say that they are over. So a page gives them single sentences, and gives up with `.failed` when a voice doesn't begin within ten seconds. Android takes at most 4,000 characters at once, and gets parts as well.
 
@@ -75,4 +75,6 @@ test "a second press stops the voice" {
 
 **What it costs.** Programs without it don't get one byte more. The voices are in a crate of their own, `mosaic_speech`, which the interpreter shares with native programs. It links nothing: Apple's framework is opened with the first word.
 
-**Left out.** Speed, pitch and the choice of a voice: people set all three in their system, for all programs. Speed could come as `speed: 0.7` for those who learn a language. Which word is being read, to mark it: not all voices tell it. A text with pauses and stresses (SSML). Writing down what somebody says, which needs the microphone and a permission, and gets a service of its own.
+**Left out on purpose.** Speed, pitch and the choice of a voice: people set all three in their system, for all programs. That also holds for `speed: 0.7` in a program for those who learn a language, the one good example for it: they can make the voice slower in the system.
+
+**Left out for now.** Which word is being read, to mark it: not all voices tell it. A text with pauses and stresses (SSML). Writing down what somebody says, which needs the microphone and a permission, and gets a service of its own.

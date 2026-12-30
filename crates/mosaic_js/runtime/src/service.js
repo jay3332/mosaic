@@ -402,7 +402,7 @@ export function* readAloud(text, language) {
   const voices = globalThis.speechSynthesis;
   if (!voices) return 1;
   const how = navigator.userActivation?.hasBeenActive === false ? 2 : yield wait(done => {
-    const said = [], main = tag => tag.split(/[-_]/)[0].toLowerCase(),
+    const said = [], main = tag => tag.split(/[-_]/)[0].toLowerCase().replace(/^no$/, 'nb'),
       fits = voice => 2 * (voice.lang.replace('_', '-').toLowerCase() === language.toLowerCase()) + voice.default,
       stop = () => { isOver = true, clearInterval(clock), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel() },
       end = how => { isOver || (stop(), done(how)) },
