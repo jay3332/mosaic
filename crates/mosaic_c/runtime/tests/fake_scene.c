@@ -933,6 +933,9 @@ bool mos_http_is_there(int32_t line) { MOS_UNUSED(line); return false; }
 void mos_http_hear(mos_op *op, int32_t line, double timeout) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(timeout); }
 void mos_http_close(int32_t line) { MOS_UNUSED(line); }
 int32_t mos_http_left(int32_t line) { MOS_UNUSED(line); return 0; }
+void mos_secrets_get(mos_op *op, mos_str name) { MOS_UNUSED(op), MOS_UNUSED(name); }
+void mos_secrets_set(mos_op *op, mos_str name, mos_str value) { MOS_UNUSED(op), MOS_UNUSED(name), MOS_UNUSED(value); }
+void mos_secrets_remove(mos_op *op, mos_str name) { MOS_UNUSED(op), MOS_UNUSED(name); }
 void mos_socket_open(mos_op *op, int32_t line, mos_str url, mos_strs protocols) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(protocols), printf("  socket: %.*s\n", FAKE_TEXT(url)); }
 void mos_socket_receive(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
 void mos_socket_send(mos_op *op, int32_t line, mos_str text) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(text); }

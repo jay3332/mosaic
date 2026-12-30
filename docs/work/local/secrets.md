@@ -1,26 +1,35 @@
 # Secrets in the place of the system
 
 Status: working
-Updated: 2026-12-30 03:46 UTC
-Paths: `docs/design/secrets.md`
+Updated: 2026-12-30 04:06 UTC
+Paths: `std/core/secrets.mos`, `crates/mosaic_secrets`, `crates/mosaic_rt/src/services/{secrets,keystore}.rs`, `crates/mosaic_rt/src/stop.rs`, `crates/mosaic_interp/src/runtime/secrets.rs`, `docs/design/secrets.md`
 
 The service `secrets`: small texts, such as the token of somebody who has signed in, where the system keeps its own. [The design](../../design/secrets.md).
 
 ## Done
 
-- The design. Nothing is built.
+- `std.secrets` with `get`, `set` and `remove`, and `TestSecrets` in `std.test`.
+- `mosaic_secrets` has the place of each system, one file for each: the keychain, the Secret Service, a file that Windows encrypts. `mosaic_rt` brings the one of Android along. `mosaic run` uses the same code, under a name of its own.
+- What `set` and `get` have is hidden in all tools, in `print` and in the message of a stop, with the code that hides typed passwords. It moved to `mosaic_secrets`.
+- Pages say `.unsupported`, and why in one line while they are developed.
+- `MOS_INTERFACE` 55.
+- `mosaic run` keeps no state of a page any more that has what stands in a field for passwords.
+- A section in the guide next to `storage`, and in the specification.
 
 ## How it was tested
 
-Not yet. What the design expects without documentation is listed there under *To be tried*.
+No run yet.
+
+## Not confirmed
+
+- Everything on a real phone, and every dialog of a system: nobody has answered one.
+- KWallet and KeePassXC.
+- What the design lists under *To be tried*.
 
 ## Questions
 
-- **Windows:** a file encrypted with `CryptProtectData` and not the Credential Manager, because that one takes 2560 bytes at most. The person doesn't find it in the settings of Windows then.
-- **macOS:** the file-based keychain, because the newer one needs a provisioning profile, which our packages don't have.
-- A fourth error, `.failed(message)`, for a full disk and the like, beside `refused`, `locked` and `unsupported`.
-- Texts only; bytes go in as `base64()`.
+None.
 
 ## For others
 
-- A page that is shown by `mosaic run` keeps its state in `sessionStorage` while it is loaded anew (`runtime/src/again.js`). I saw nothing there that leaves out a state with a typed password. Not tried.
+- In a page of `mosaic run`, a password that was typed and is no longer in its field isn't known to `again.js`. A state that still has it is kept in `sessionStorage` until the page is there again.

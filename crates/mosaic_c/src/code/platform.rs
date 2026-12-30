@@ -102,6 +102,9 @@ const LATER: &[(&str, &str, &str)] = &[
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
+    ("vault.get", "mos_secrets_get", "mos_secret_told"),
+    ("vault.remove", "mos_secrets_remove", "mos_secret_told"),
+    ("vault.set", "mos_secrets_set", "mos_secret_told"),
     ("window.closing", "mos_window_closing", "uint8_t"),
     ("window.keep_awake", "mos_window_keep_awake", "uint8_t"),
     (

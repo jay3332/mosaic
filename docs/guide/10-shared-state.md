@@ -135,6 +135,60 @@ export component App {
 
 `watch` is for things *outside* of the program's own values: keeping, sending, playing a sound. If you want to use it to set another state, a `computed` is almost always better.
 
+## Secrets
+
+`storage` is a plain file, and every program of the same person can read it. A token that a server has given to somebody who has signed in belongs where the system keeps its own passwords. That is what `secrets` is for:
+
+```mosaic
+import std.secrets.{SecretError, secrets}
+
+service account {
+  consume secrets
+  state token: string? = none
+  state problem: SecretError? = none
+
+  async func start() {
+    match await secrets.get("token") {
+      case ok(found) => token = found
+      case error(why) => problem = why
+    }
+  }
+
+  async func signed_in(new: string) {
+    token = new
+    if let .error(why) = await secrets.set("token", new) { problem = why }
+  }
+
+  async func sign_out() {
+    token = none
+    let _ = await secrets.remove("token")
+  }
+}
+
+export component App {
+  consume account
+  mount { await account.start() }
+  Column(pad: space.xl, gap: space.md) {
+    if account.token == none {
+      Button("Sign in", on click => account.signed_in("a token of the server"))
+    } else {
+      Text("You are signed in.")
+      Button("Sign out", on click => account.sign_out())
+    }
+    if account.problem != none { Text("You will have to sign in again next time.") }
+  }
+}
+```
+
+- `get`, `set` and `remove` wait, because the system may ask the person first. All three can fail. `.unsupported` says that there is no safe place, `.locked` that somebody has to unlock it, and `.refused` that the person said no. `.failed(message)` is anything else.
+- **Nothing is written elsewhere** when it fails, and the old text is still there. So say that people have to sign in again next time, as above.
+- It is the keychain on macOS and iOS, the keystore on Android, the keyring of the desktop on Linux, and a file on Windows that only this person can decrypt. On Windows and Linux, other programs of the same person can still get at it. It is safe from other people, and from whoever finds the disk.
+- **A page has no such place**, because every script in it can read whatever the page can. There it is always `.unsupported`. Let your server answer the sign-in with a cookie that has `HttpOnly`, `Secure` and `SameSite`: the browser sends it along, and no script sees it.
+- `mosaic try`, `mosaic why`, `print` and the message of a program that stops show `•••` in its place, also inside of another text such as `"Bearer $token"`. That holds from four characters on, and for shorter ones only where they stand alone. What you compute from it isn't hidden.
+- Names aren't secret, so no address of a person belongs into one. For bytes there is `data.base64()`.
+
+In a test, it is empty and works. `TestSecrets(fails: .unsupported)` of `std.test` is a computer without a place for secrets.
+
 ## Take it back
 
 `History<T>` is a value that can go back to what it was. Call `step()` before a change, and `undo()` brings back what was there:
@@ -208,6 +262,7 @@ test "what was removed comes back" {
 | `random` | Chance, and names for new things |
 | `http` | Talking to servers |
 | `storage`, `files` | Keeping things |
+| `secrets`, from `std.secrets` | Keeping a [token](#secrets), where the system keeps its own |
 | `clipboard`, `share`, `notifications` | What their names say |
 | `router`, `window`, `focus` | Where in the program you are |
 | `system`, `log` | On what it runs; notes for you |

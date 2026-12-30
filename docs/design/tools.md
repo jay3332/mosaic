@@ -208,9 +208,10 @@ Board
 
 What is selected in such a field would say how long it is, and there the place decides: a state, a property or a part of a struct is told as `•••` if the program hands it to the `selection` of a field for passwords, also through components, computed values and services. So is each `TextRange` in an event of a component with such a field in it.
 
-Four things stay open:
+These things are to know:
 
 - Four letters and more are hidden everywhere. Shorter ones are in too many words, so they are only hidden where they are a value by themselves: `"123"`, `pin=123`.
+- What the program gives to the service `secrets`, or gets from it, is hidden in the same way, with a little more care for short texts: see [secrets.md](secrets.md#nobody-else-hears-of-it).
 - What a program makes of a password, such as its length, a hash or capitals, is told. So is what `mosaic render` paints: a dot for each letter, and the text itself while its button shows it.
 - A `selection` that a handler takes apart, or puts into a state that no field gets, is told: `on selection_change(range) => place = range.end`.
 - A tool that knows a password can find out that it is the right one: what it types elsewhere is hidden then, too.

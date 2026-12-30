@@ -1,6 +1,6 @@
 # Secrets
 
-**This is designed, and not built.**
+**This is built**, as far as [the report](../work/local/secrets.md) says. What nobody has tried on a real system stands there, too.
 
 A program that signs in gets a token and wants it again at the next start. `storage` is the wrong place: it is a plain file, and every program of the same person can read it. `secrets` puts small texts where the system keeps its own.
 
@@ -34,12 +34,13 @@ service account {
 
 | `SecretError` | When | What a program does |
 | --- | --- | --- |
-| `.unsupported` | There is no such place here: pages, a Linux system without a Secret Service, devices | Asks for the password at each start, and says so |
+| `.unsupported` | There is no such place here: pages, and a Linux system without a Secret Service. For a device, `mosaic build` says it | Asks for the password at each start, and says so |
 | `.locked` | There is one, but a person has to unlock it, and can't be asked here | Asks to unlock it, and tries again |
 | `.refused` | The person or the system said no | Goes on without it. Asking again at once only annoys |
 | `.failed(message)` | Anything else, such as a full disk or a file that can't be read any more. Never has the secret in it | Shows the message |
 
 - **Asynchronous**, because the system may show a dialog and wait for a person. What one program starts is done in its order, so a `get` after a `set` finds the new text.
+- **All or nothing.** A `set` that fails leaves the text before as it was. The keychain and the Secret Service change one item in one step. Where we keep a file, the new one is written beside the old one, and takes its name when it is whole and on the disk.
 - **Texts only.** Bytes go in as `data.base64()`, and `Bytes.from_base64` brings them back. A second pair of functions would say nothing new.
 - **Names are not secret.** Every system keeps them readable. So no address of a person belongs in one.
 - **Whose they are.** They belong to the `id` of the `app`, as the folder of `storage` does. `mosaic run` keeps them under a name of its own, so developing never touches what the installed program has. `mosaic try`, `mosaic test`, `live` and the prover have them in memory only.
@@ -83,7 +84,9 @@ The guide says the third column too: on Windows and Linux, `secrets` is better t
 - The session is `plain`: "The plain algorithm does no encryption whatsoever." The other one keeps a secret from somebody who listens on the bus of the session. That is a program of the same person, and it can ask the service itself. It would be cryptography of our own, against nobody.
 - The attributes of an item "are not part of the secret", hence the rule about names.
 
-**Android.** An AES key in the [Keystore](https://developer.android.com/privacy-and-security/keystore), used by the system's `Cipher` with GCM. "Key material never enters the application process." The key never leaves the device, so the file is in [`getNoBackupFilesDir`](https://developer.android.com/identity/data/autobackup): restored elsewhere, nobody could read it. If the key is gone, `get` says `.failed` and the next `set` begins a new file. Any other failure leaves the file as it is. Android 6 is enough, which is our oldest one. All of it runs on another thread, as Android asks for.
+**Android.** An AES key in the [Keystore](https://developer.android.com/privacy-and-security/keystore), used by the system's `Cipher` with GCM. "Key material never enters the application process." The key never leaves the device, so the file is in [`getNoBackupFilesDir`](https://developer.android.com/identity/data/autobackup): restored elsewhere, nobody could read it. It is asked for from Rust, so that no package has Java for it that doesn't need it. Android 6 is enough, which is our oldest one. All of it runs on another thread, as Android asks for.
+
+**The file on Windows and Android** has all secrets of the program, with their names, and is encrypted as a whole. It is read for each call and changed under a lock, because a program may run twice. If the system can't decrypt it any more, as after a password that somebody else has set, `get` says `.failed`. The next `set` begins a new file, and the old one stays beside it as `secrets.old`: otherwise the program could never keep anything again. Any other failure leaves the file as it is.
 
 **From far away.** Where the system would have to ask and may not, as for a Mac over SSH, it says [`errSecInteractionNotAllowed`](https://developer.apple.com/documentation/security/errsecinteractionnotallowed), which is `.locked`. On Windows, a file that can't be decrypted there is `.failed`.
 
@@ -98,11 +101,24 @@ A secret must not stand in what a program prints, in a recording of `mosaic try`
 **The simpler way is there already.** What is typed into a field for passwords is hidden [by what it is, and not by where it is](../../crates/mosaic_interp/src/runtime/secrets.rs): the runtime remembers the text and takes it out of everything that leaves the program, also as a part of another text, in quotes, in JSON and in an address. `get` and `set` tell it their text, before anybody else has it. So a program writes nothing, and what the token went into is covered too.
 
 - **The interpreter** adds them to the same list, which already goes on when the program changes while it runs.
-- **Native programs** have no such list yet. The code moves to where both can use it, and `print`, `log` and the message of a stop go through it. That is linked only into programs with `secrets`.
+- **Native programs** use the same code, from `mosaic_secrets`, for `print`, warnings and the message of a stop. It is linked only into programs with `secrets`. The others have one question more there, whether somebody has set something that hides.
+- **What a program of the command line writes with `cli`** is its result and not a note, so it is as the program wants it.
+- **Recordings** have the word `text` in place of the text, so one that is read from a file goes on with `•••`.
 - **Pages** never have a secret. So nothing of it can be in the state that a page keeps in `sessionStorage` while it is developed.
 - **Files and `storage`** aren't filtered: what a program writes there it has decided to write.
 
-*Limits.* What a program computes from a secret is another text: its Base64, its hash, its halves, its length. Under four characters, a secret is only hidden where it stands by itself. After 2000 texts the oldest is forgotten, and typed keys count; those of `secrets` get a list of their own, so that typing never pushes one out.
+*Short ones.* Who hides by content and is given `a` would replace every `a`. So it depends on the length:
+
+| Characters | Hidden |
+| --- | --- |
+| 8 and more | Everywhere, also in the middle of a word |
+| 4 to 7 | Where no letter or digit is next to it: `it is true`, but not `untrue` |
+| 1 to 3 | Only where it is a value by itself: the whole text, in quotes, or after `=`, as in `pin=12` |
+| 0 | Nothing is there to hide |
+
+A token is longer than all of these. A pin of four digits is hidden in `code 1234`, and so is another number that happens to be the same.
+
+*Limits.* What a program computes from a secret is another text: its Base64, its hash, its halves, its length. After 2000 texts the oldest is forgotten, and typed keys count; those of `secrets` get a list of their own, so that typing never pushes one out.
 
 ## In a test
 
@@ -117,11 +133,11 @@ test "says that nobody stays signed in" {
 }
 ```
 
-`TestSecrets(["token": "abc"], fails: none)` has `values`, and `fail(why)` for later, as `TestStorage` does. A test without it gets one that is empty. The values of a test are made up, but failures of tests are printed and end in the logs of others. So they are hidden there like real ones, but not in what an `expect` compares.
+`TestSecrets(kept: ["token": "abc"], fails: none)` has `values`, and `fail(why)` for later, as `TestStorage` does. A test without it gets a place that is empty and works. What a test puts into a `TestSecrets` is made up, so it isn't hidden: a failure that says `•••` in place of `abc` helps nobody.
 
 ## What it costs
 
-A program without `secrets` has no code of it on any system, and a page not one byte. On Linux it needs the session bus from the first call on, on Windows one more function of the system, on macOS and iOS the framework `Security`. `MOS_INTERFACE` 55.
+A program without `secrets` has no code of it on any system but the question named above, and a page not one byte. On Linux it needs the session bus from the first call on, on Windows one more function of the system, on macOS and iOS the framework `Security`. `MOS_INTERFACE` 55.
 
 ## To be tried
 

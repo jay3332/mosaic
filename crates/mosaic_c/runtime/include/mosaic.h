@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 47 // changes whenever something here changes
+#define MOS_INTERFACE 55 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -525,6 +525,15 @@ void mos_socket_send(mos_op *op, int32_t line, mos_str text);                   
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data);            // nothing, when it has left
 void mos_socket_close(int32_t line);
 void mos_socket_online(mos_op *op); // nothing, when the network is back
+
+// Texts that the system keeps for this program alone.
+typedef struct MOS_ALIASES mos_secret_told {
+  uint8_t what; // done, text, nothing, unsupported, locked, refused, failed
+  mos_str text; // the secret, or why it has failed
+} mos_secret_told;
+void mos_secrets_get(mos_op *op, mos_str name);                // mos_secret_told
+void mos_secrets_set(mos_op *op, mos_str name, mos_str value); // mos_secret_told
+void mos_secrets_remove(mos_op *op, mos_str name);             // mos_secret_told
 
 // Pictures as files and as pixels: four bytes each, red, green, blue and alpha, not multiplied.
 typedef struct MOS_ALIASES mos_converted {

@@ -837,8 +837,10 @@ fn sockets() {
 
 #[test]
 fn secrets() {
+    check("secrets.mos", include_str!("library/secrets.mos"), "");
+    let source = include_str!("library/secrets_printed.mos");
     let printed = "Bearer •••, pin tok\ntok_of_a_test";
-    check("secrets.mos", include_str!("library/secrets.mos"), printed);
+    check("secrets_printed.mos", source, printed);
 }
 
 #[test]

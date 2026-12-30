@@ -15,11 +15,12 @@ import { share } from './value.js';
  */
 export const inside = {
   _kept: new Map, _files: new Map, _copied: undefined, _picture: undefined, _done: [], _works: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
-  _waits: [], _times: new Map, _folders: new Set, _follow: new Set,
+  _waits: [], _times: new Map, _folders: new Set, _follow: new Set, _secrets: new Map,
 };
 /** As it is when a test begins. */
 export const emptyInside = () => {
   inside._kept = new Map;
+  inside._secrets = new Map;
   inside._files = new Map;
   inside._times = new Map;
   inside._folders = new Set;
@@ -75,6 +76,19 @@ export const standIn = take => task({}, { next: value => (take(value), { value: 
 export const testGet = key => inside._kept.get(key);
 export const testSet = (key, value) => { inside._kept.set(key, value) };
 export const testRemove = key => { inside._kept.delete(key) };
+/** What the library's `Told` is: 0 done, 1 a text, 2 nothing. */
+export function* testSecret(name) {
+  const text = inside._secrets.get(name);
+  return yield later({ $what: text === undefined ? 2 : 1, $text: text ?? '' });
+}
+export function* testKeepSecret(name, text) {
+  inside._secrets.set(name, text);
+  return yield later({ $what: 0, $text: '' });
+}
+export function* testForgetSecret(name) {
+  inside._secrets.delete(name);
+  return yield later({ $what: 0, $text: '' });
+}
 
 export const pathOf = path => {
   const steps = [];

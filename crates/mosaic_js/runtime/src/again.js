@@ -86,12 +86,27 @@ export const nodeInPlace = ([name, steps, kind], all) => {
   return node?.localName === kind ? node : undefined;
 };
 
-/** Writes down what there is. */
+/**
+ * Whether a state has what somebody has typed into a field for passwords, also while the field shows it. The storage of a page is no place for that: it stays
+ * there if the page never comes back. Something shorter than four characters is in too many other values, so only a text that is no more than that counts.
+ */
+export const hasPassword = (value, text) => {
+  const fields = document.querySelectorAll('input[type=password], input[autocomplete$=-password]'), all = [JSON.stringify(value), text ?? ''];
+  return [...fields].some(({ value: word }) => {
+    const quoted = JSON.stringify(word), part = word.length < 4 ? quoted : quoted.slice(1, -1);
+    return word && all.some(json => json.includes(part));
+  });
+};
+
+/** Writes down what there is, but no passwords: their states start again. */
 export const writeState = () => {
   const cells = {}, all = allInstances();
   for (const o of all.values()) if (o._states?.length) {
     const own = {};
-    for (const [name, type, shape, now, text] of o._states) try { own[name] = [type, shape, writeValue(now()), text?.()] } catch { /* It starts again. */ }
+    for (const [name, type, shape, now, text] of o._states) try {
+      const cell = [type, shape, writeValue(now()), text?.()];
+      if (!hasPassword(cell[2], cell[3])) own[name] = cell;
+    } catch { /* It starts again. */ }
     (cells[statePath(o)] ||= []).push(own);
   }
   const scrolled = [...document.querySelectorAll('*')].filter(node => node.scrollTop || node.scrollLeft)

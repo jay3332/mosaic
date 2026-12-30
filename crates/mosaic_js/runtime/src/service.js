@@ -392,6 +392,12 @@ export const byPlace = (a, b) => {
 export const openUrl = url => { if (isExternal(url)) open(url, '_blank', 'noopener') };
 /** Goes on in a turn after this one. */
 export function* nextTurn() { yield wait(queueMicrotask) }
+/** `vault` of the library's `secrets`: whatever a page can read, every script in it can, so there is no place. By the numbers of its `What`, 3 is unsupported. */
+export function* noVault() {
+  console.warn('secrets.unsupported: a page has no place that only it can read, so nothing is kept. Let the server answer with a cookie that has `HttpOnly`');   //?DEV
+  yield* nextTurn();
+  return { $what: 3, $text: '' };
+}
 /** Tasks that wait with `window.closing()`. In a page they never go on: the browser asks the person, in its own words, as long as there is one. */
 export const staying = new Set;
 export const askBefore = e => { e.preventDefault(), e.returnValue = true };
