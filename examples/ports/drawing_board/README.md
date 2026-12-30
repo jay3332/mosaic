@@ -90,6 +90,7 @@ Different:
 - **Space and drag moves the board**, but nothing tells when a key is let go. Space counts as held until 0.7 seconds after its last repeat.
 - **Shift, Control and Alt work with the next movement** of the pointer, and not at once, for the same reason.
 - **Two fingers move the board as far as they move**, and what is between them stays there. In the original it moves twice as far, which makes up for events that are lost there.
+- While the keyboard is used, a thin ring inside the edge of the window shows that the board has the focus.
 - A wheel zooms to where the pointer was seen last, as the wheel doesn't tell where it is.
 - The corners have the cursor for moving, because there is none for the diagonals.
 - The points of a line start to move after 2 pixels, so that a click doesn't move them.
