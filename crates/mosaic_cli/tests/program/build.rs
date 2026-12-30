@@ -141,7 +141,11 @@ fn can_be_installed_with_an_icon() {
 #[test]
 fn an_installed_page_can_open_addresses_and_files() {
     let main = |settings: &str| {
-        let types = if settings.contains("FileType") { "FileType, " } else { "" };
+        let types = if settings.contains("FileType") {
+            "FileType, "
+        } else {
+            ""
+        };
         format!(
             "app Tea {{\n{settings}  window Main {{ Teas() }}\n}}\n\
              component Teas {{\n  consume arrivals\n  state count = 0\n  mount {{ while true {{ let files = await arrivals.opened(); count += files.count }} }}\n  Text(\"$count\")\n}}\nimport std.app.{{{types}arrivals}}\n"

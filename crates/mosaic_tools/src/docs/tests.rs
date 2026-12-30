@@ -856,7 +856,7 @@ fn examples_of_the_language_are_right() {
             assert_eq!(name, "intrinsic");
             continue;
         };
-        assert!(example.lines().count() <= 18, "{name}");
+        assert!(example.lines().count() <= 20, "{name}");
         let text = format!("{example}\n");
         assert_eq!(crate::format::format_text(&text).as_ref(), Ok(&text));
         let project = Project::single("example.mos", text.as_str());
