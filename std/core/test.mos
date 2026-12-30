@@ -191,7 +191,7 @@ export extend Found {
   intrinsic computed selected: bool
   /// Whether it can't be used, also because of a view around it.
   intrinsic computed disabled: bool
-  /// Whether it has the keyboard focus.
+  /// Whether it or something in it has the keyboard focus.
   intrinsic computed focused: bool
   /// Its box, where it is without what moves.
   intrinsic computed bounds: Rect

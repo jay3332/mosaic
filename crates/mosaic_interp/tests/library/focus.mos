@@ -260,3 +260,33 @@ test "what the program does while a layer goes counts too" {
   clock.advance(1s)
   expect view.find(.button, "Other").focused
 }
+
+component Tile {
+  property tab_index: int
+  consume focus
+  state is_whole = false
+  Column {
+    Button(on click => focus.to("tile")) { "Go" }
+    Button(on click => is_whole = !is_whole) { "Turn" }
+    Box(id: "tile", focusable: is_whole, tab_index: tab_index, role: .group, label: "Tile") {
+      Button(on click {}) { "Inside" }
+    }
+  }
+}
+
+/// What isn't a control and isn't `focusable` at the moment gives the focus to what is in it. `focused` is also about what is in a view.
+test "a view that can have the focus only at times" {
+  for tab_index in [0, 1] {
+    let view = render Tile(tab_index: tab_index)
+    let who = () => (view.find(.group, "Tile").focused, view.find(.button, "Inside").focused)
+    view.find(.button, "Go").click()
+    expect who() == (true, true)
+    view.find(.button, "Turn").click()
+    expect who() == (false, false)
+    view.find(.button, "Go").click()
+    expect who() == (true, false)
+    view.find(.button, "Turn").click()
+    view.find(.button, "Go").click()
+    expect who() == (true, true)
+  }
+}
