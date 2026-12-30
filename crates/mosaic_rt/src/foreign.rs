@@ -88,8 +88,8 @@ impl Calls {
 
 /// Tells the core where the stack of this new thread ends, for functions of the program that call each other.
 fn know_the_stack() {
-    // SAFETY: only this thread reads it.
-    unsafe { crate::core::mos_stack_ends(crate::stop::stack_end_of(FOREIGN_STACK)) };
+    // SAFETY: this is the first call of the thread.
+    unsafe { crate::core::mos_thread_begins(crate::stop::stack_end_of(FOREIGN_STACK)) };
 }
 
 /// Runs a call on another thread, or here if the system gives no more threads.
