@@ -692,7 +692,7 @@ impl Platform for System {
             self.requests.remove(&id);
             return Some((id, answer));
         }
-        let (id, news) = self.silence.as_mut()?.next()?;
+        let (id, news) = self.silence.as_mut()?.next_news()?;
         Some((id, Answer::Tape(news)))
     }
 
