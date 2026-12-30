@@ -88,8 +88,14 @@ impl<'p> Plan<'p> {
             .collect();
         (facts.iter_mut().zip(picks))
             .map(|(facts, picks)| {
-                let is_new = picks && !std::mem::replace(&mut facts.takes_focus, true);
-                u8::from(picks) + u8::from(is_new)
+                if !picks {
+                    return 0;
+                }
+                match std::mem::replace(&mut facts.takes_focus, true) {
+                    false => 2,
+                    true if facts.always_takes_focus() => 1,
+                    true => 3,
+                }
             })
             .collect()
     }

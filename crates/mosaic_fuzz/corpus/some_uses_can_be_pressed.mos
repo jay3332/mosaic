@@ -1,0 +1,55 @@
+// Only one use of `Line` can be pressed. The other one can have the keyboard because it can be carried, and pages forgot that.
+
+struct Thing { name: string }
+
+component Line {
+  property name: string
+  state text = ""
+  Row(role: .list_item) { TextInput(text, label: "in $name", on change(now) => text = now) }
+}
+
+component App {
+  consume focus
+  state is_fixed = false
+  Column(on drop(it: Thing) => print("got ${it.name}")) {
+    Line("a", label: "a", on click => print("pressed"))
+    Line("b", label: "b", id: "b", carry: if is_fixed { none } else { Thing("b") }, on focus => print("b has it"), on blur => print("b loses it"))
+    Line("c", label: "c", id: "c", carry: if is_fixed { none } else { Thing("c") }, on click => print("c"))
+    Button(on click => focus.to("b")) { "to b" }
+    Button(on click => focus.to("c")) { "to c" }
+    Button(on click => is_fixed = !is_fixed) { "fix" }
+  }
+}
+
+test "script" {
+  let view = render App()
+  for name in ["to b", "to c", "fix", "to b", "to c", "fix", "to b", "to c"] {
+    view.find(.button, name).click()
+    print("$name:")
+    for found in view.find_all(.list_item) { if found.focused { print("  row ${found.label}") } }
+    for found in view.find_all(.text_field) { if found.focused { print("  field ${found.label}") } }
+  }
+}
+
+// prints "b has it"
+// prints "to b:"
+// prints "  row b"
+// prints "b loses it"
+// prints "to c:"
+// prints "  row c"
+// prints "fix:"
+// prints "b has it"
+// prints "to b:"
+// prints "  row b"
+// prints "  field in b"
+// prints "b loses it"
+// prints "to c:"
+// prints "  row c"
+// prints "fix:"
+// prints "b has it"
+// prints "to b:"
+// prints "  row b"
+// prints "b loses it"
+// prints "to c:"
+// prints "  row c"
+// ends

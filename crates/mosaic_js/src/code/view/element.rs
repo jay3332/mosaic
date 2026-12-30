@@ -233,6 +233,11 @@ impl Facts {
         }
     }
 
+    /// Whether it can have the focus wherever its component is used, also without an `href`.
+    pub fn always_takes_focus(&self) -> bool {
+        self.takes_text || self.is_stop || self.clicks
+    }
+
     fn is_pressed(&self) -> bool {
         use EventId as E;
         [
@@ -283,7 +288,7 @@ pub(in crate::code) struct Element {
     pub has_leaving: bool,
     /// It is a text that has no letters at times, and is a line high all the same.
     pub can_be_empty: bool,
-    /// Keys pick up something here: 1, or 2 if it only has the focus for that.
+    /// Keys pick up something here: 1, 2 if it only has the focus for that, or 3 if only some uses of its component let it have the focus.
     pub picks: u8,
     is_pressed: bool,
 }

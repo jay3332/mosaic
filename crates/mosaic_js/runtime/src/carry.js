@@ -28,7 +28,7 @@ export const carrying = {
 
 // What generated code says.
 
-/** A view with `carry`. Gives a function for its value. `type` is a number that is the same for equal types, and `stops` that keys pick it up, because there is no grip in it: 1, or 2 if it only has the focus for that. */
+/** A view with `carry`. Gives a function for its value. `type` is a number that is the same for equal types, and `stops` that keys pick it up, because there is no grip in it: 1, 2 if it only has the focus for that, or 3 if only some uses of its component let it have the focus. */
 export const carries = (el, type, stops, motion) => {
   const own = { _type: type, _value: undefined }, tab = el.getAttribute('tabindex') || 0;
   (el._carries ||= []).push(own);
@@ -38,8 +38,14 @@ export const carries = (el, type, stops, motion) => {
   if (stops) el.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
   return value => {
     own._value = value;
-    if (stops > 1) carriedBy(el) ? el.tabIndex = tab : el.removeAttribute('tabindex');
+    letPick(el, stops, !!carriedBy(el), tab);
   };
+};
+/** Lets it have the focus or not, because keys pick something up there or don't any more. */
+const letPick = (el, stops, is, tab) => {
+  if (stops < 2 || stops > 2 && (is ? el.hasAttribute('tabindex') : !el._picks || el._click)) return;
+  el._picks = is;
+  is ? el.tabIndex = tab : el.removeAttribute('tabindex');
 };
 /** What a view carries now, `{ _type, _value }`. What a call gives to a component counts before what that says itself. */
 export const carriedBy = el => el._carries?.findLast(own => own._value !== undefined);
@@ -52,7 +58,7 @@ export const takes = (el, what, before, f, asks) => {
 export const setGrip = (el, is, stops) => {
   el._grip = is;
   el.classList.toggle('grip', is);
-  if (stops > 1) is ? el.tabIndex = 0 : el.removeAttribute('tabindex');
+  letPick(el, stops, is, 0);
 };
 /** A `for` whose items may carry something. `sure` has `[what, before, whether they do]` for the types that targets of the program take. */
 export const noteItems = (r, sure) => {
