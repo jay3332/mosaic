@@ -1,7 +1,9 @@
 //! Commands that change dependencies: `add`, `remove` and `update`. Those of `mosaic_tools` try repositories.
 
-use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::process::Command;
+use std::{fs, thread};
 
 use mosaic_base::json::Json;
 
@@ -247,6 +249,52 @@ fn a_list_as_files() {
     let lock = folder.read("small/mosaic.lock");
     run("other", &["check", "small"]).ended(0);
     assert_eq!(folder.read("small/mosaic.lock"), lock);
+}
+
+/// Whoever searches, adds or builds learns what to do when the server of a list has a problem.
+#[test]
+fn a_list_from_a_broken_server() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut part = [0];
+                if stream.read_exact(&mut part).is_err() {
+                    break;
+                }
+                head.extend(part);
+            }
+            let _ = stream.write_all(b"HTTP/1.1 503 No\r\nConnection: close\r\n\r\n");
+        }
+    });
+    let folder = folder();
+    let run = |words: &[&str]| {
+        let mut command = folder.command(words);
+        command
+            .env("MOSAIC_CACHE", folder.path().join("empty"))
+            .env("MOSAIC_PACKAGES", &address);
+        Ran::of(command.output().expect("the program starts"))
+    };
+    for words in [
+        &["search", "charts"][..],
+        &["add", "charts", "--in", "small"],
+    ] {
+        let text = run(words).ended(3);
+        assert!(text.contains("has the answer 503"), "{text}");
+        assert!(text.contains("Try it again in some minutes"), "{text}");
+    }
+    let gone = "file:///nowhere/charts";
+    let lines = format!("\n[dependencies]\ncharts = {{ git = \"{gone}\", version = \"1.0\" }}\n");
+    folder.write("small/mosaic.toml", &format!("{MANIFEST}{lines}"));
+    let json = run(&["check", "small", "--json"]).json(1);
+    let text = json.to_string();
+    assert!(
+        text.contains("The list of packages didn't have it either"),
+        "{text}"
+    );
+    assert!(text.contains("Try it again in some minutes"), "{text}");
 }
 
 /// The command for a list has a help of its own, and isn't in the one for everybody.
