@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use mosaic_3d::{
-    Background, Cover, Edge, Environment, Light, Look, Material, Mesh, Parts, Picture, Pictures,
-    Place, Shape, Textures, Vec3, vec3,
+    Background, Cover, Edge, Environment, Light, Line, Look, Material, Mesh, Parts, Picture,
+    Pictures, Place, Shape, Textures, Vec3, vec3,
 };
 
 use mosaic_abi::{Between, NodeKind, Pixels, PropId};
@@ -328,6 +328,21 @@ pub(crate) fn light(mut n: Numbers, mut color: Numbers, way: Vec3) -> Light {
     }
 }
 
+/// What a line looks like, whose color is that of its material.
+pub(crate) fn line(mut n: Numbers, mut color: Numbers) -> Line {
+    let width = n.length();
+    let count = n.next().max(0.0) as usize;
+    let (color, opacity) = color.color();
+    Line {
+        // A place whose numbers aren't all there isn't one.
+        points: (n.0.as_chunks::<3>().0.iter().take(count))
+            .map(|&place| Vec3::from(place))
+            .collect(),
+        color: [color.x, color.y, color.z, opacity],
+        width,
+    }
+}
+
 /// See [`mosaic_abi::Space::between`]. Nothing if all of them are the same.
 pub(crate) fn between(kind: NodeKind, prop: PropId, from: &[f32], to: &[f32]) -> Vec<Between> {
     use mosaic_abi::Kept as K;
@@ -375,6 +390,12 @@ pub(crate) fn between(kind: NodeKind, prop: PropId, from: &[f32], to: &[f32]) ->
                 _ => 0,
             };
             for at in 1..=count {
+                add(at, K::Plain, from[at], to[at]);
+            }
+        }
+        // All but the number of places, which is the same.
+        PropId::Path if same_length => {
+            for at in (0..to.len()).filter(|at| *at != 1) {
                 add(at, K::Plain, from[at], to[at]);
             }
         }

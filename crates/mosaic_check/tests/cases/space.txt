@@ -497,6 +497,59 @@ component A {
 >> space.argument 11:31 `target`: `Light` has no property `target`
 >>   fix (likely): use `look_at`: 11:31 `target` -> `look_at`
 
+## lines go along points and nobody reaches them
+import scene3d.{Line, Mesh, Scene3D}
+component A {
+  property route: List<float3>
+  state pressed = 0
+  Scene3D(label: "A route") {
+    Line(points: route, color: color.text)
+    Line(points: [.zero, float3(0, 1, 0)], color: color.accent, width: 3px, at: float3(1, 0, 0), id: "up", animate: motion.quick)
+    Line(from: .zero, to: float3(0, 1, 0), color: color.text)
+    Line(points: route, material: color.text, thickness: 2px)
+    Line(points: route, color: color.text, opacity: 50%, turn: 40deg)
+    Line(points: route, color: color.text, label: "Up", on click => pressed += 1)
+    Line(points: route, color: color.text) { Mesh(.sphere(radius: 1)) }
+  }
+}
+>> warning style.literal 6:32 `color.text`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.danger`, which is `#cc2827`
+>>   fix (likely): use `color.danger`: 6:32 `color.text` -> `color.danger`
+>>   fix (likely): say that it is meant to be the same in every theme: 6:32 `` -> `raw `
+>> space.argument 8:10 `from`: `Line` has no property `from`
+>>   note: `points: [a, b]` is a line from `a` to `b`
+>> space.argument 8:23 `to`: `Line` has no property `to`
+>>   note: `points: [a, b]` is a line from `a` to `b`
+>> warning style.literal 8:51 `color.text`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.danger`, which is `#cc2827`
+>>   fix (likely): use `color.danger`: 8:51 `color.text` -> `color.danger`
+>>   fix (likely): say that it is meant to be the same in every theme: 8:51 `` -> `raw `
+>> space.argument 9:25 `material`: `Line` has no property `material`
+>>   fix (likely): use `color`: 9:25 `material` -> `color`
+>> space.argument 9:44 `thickness`: `Line` has no property `thickness`
+>>   fix (likely): use `width`: 9:44 `thickness` -> `width`
+>> warning style.literal 10:32 `color.text`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.danger`, which is `#cc2827`
+>>   fix (likely): use `color.danger`: 10:32 `color.text` -> `color.danger`
+>>   fix (likely): say that it is meant to be the same in every theme: 10:32 `` -> `raw `
+>> space.argument 10:41 `opacity`: `Line` is a thing in space, which has no `opacity`
+>>   note: its `color` can have an opacity
+>> space.argument 10:55 `turn`: `Line` has no property `turn`
+>>   note: its `points` say where it goes, and a `Group` around it can be turned
+>> warning style.literal 11:32 `color.text`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.danger`, which is `#cc2827`
+>>   fix (likely): use `color.danger`: 11:32 `color.text` -> `color.danger`
+>>   fix (likely): say that it is meant to be the same in every theme: 11:32 `` -> `raw `
+>> space.argument 11:41 `label`: `Line` is a thing in space, which has no `label`
+>>   note: a line isn't a thing that somebody could reach: presses go through it
+>> space.argument 11:57 `click`: `Line` is a thing in space, which has no event `click`
+>>   note: the `Scene3D` that it is in has `on click`, for all of the picture
+>> warning style.literal 12:32 `color.text`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.danger`, which is `#cc2827`
+>>   fix (likely): use `color.danger`: 12:32 `color.text` -> `color.danger`
+>>   fix (likely): say that it is meant to be the same in every theme: 12:32 `` -> `raw `
+>> component.no_children 12:41 `{`: `Line` has no property `children`, so nothing can stand in it
+
 ## a shape of triangles and one with places
 import scene3d.{Mesh, Scene3D, Shape}
 const roof = Shape.triangles([float3(0, 0, 0), float3(1, 0, 0), float3(0, 1, 0)], [0, 1, 2])

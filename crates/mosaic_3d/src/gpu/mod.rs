@@ -570,7 +570,7 @@ impl GpuPainter {
         view: &View,
         target: Texture,
     ) -> Result<(), Error> {
-        scene.update();
+        scene.prepare(view);
         let mut view = *view;
         let info = device.info();
         view.quality.shadows = view.quality.shadows.min(info.max_texture);

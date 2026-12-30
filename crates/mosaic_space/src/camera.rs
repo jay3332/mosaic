@@ -71,7 +71,8 @@ impl Sight {
             turn,
             scale: Vec3::ONE,
         };
-        let view = View::new(width, height, Camera { place, lens });
+        let mut view = View::new(width, height, Camera { place, lens });
+        view.scale = shot.scale;
         Some(Larger { view, left, top })
     }
 }
@@ -124,6 +125,7 @@ mod tests {
             width,
             height,
             room,
+            scale: 1.0,
         }
     }
 

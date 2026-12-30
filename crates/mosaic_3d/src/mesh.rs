@@ -392,6 +392,11 @@ impl Mesh {
         Ok(Self::from_whole(parts))
     }
 
+    /// Without triangles.
+    pub(crate) fn nothing() -> Self {
+        Self::from_whole(Parts::default())
+    }
+
     /// From parts that fit together and have normals.
     fn from_whole(parts: Parts) -> Self {
         let whole = |v: f32| (v.clamp(0.0, 1.0) * f32::from(Vertex::FULL) + 0.5) as u16;
