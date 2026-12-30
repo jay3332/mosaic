@@ -298,7 +298,9 @@ fn compare(name: &str, original: &Program, known: &Instances, inputs: u64, part:
                 if matches!(&found.end, End::Stop(message, _) if message.starts_with("program.too_deep: "))
                     && !matches!(wanted, End::Stop(code, _) if code == "program.too_deep")
                 {
-                    of_func.1.push(format!("{shown}\n  too deep, and wanted {wanted:?}"));
+                    of_func
+                        .1
+                        .push(format!("{shown}\n  too deep, and wanted {wanted:?}"));
                     continue;
                 }
                 let is_same = found.printed == *prints

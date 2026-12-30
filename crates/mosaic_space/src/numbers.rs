@@ -25,6 +25,11 @@ impl Numbers<'_> {
         all.get(self.next() as usize).copied().unwrap_or("")
     }
 
+    /// How many items a list has that comes next. There are never more than numbers.
+    pub fn count(&mut self) -> usize {
+        (self.next().max(0.0) as usize).min(self.0.len())
+    }
+
     /// A length. There is nothing smaller than nothing.
     pub fn length(&mut self) -> f32 {
         self.next().max(0.0)

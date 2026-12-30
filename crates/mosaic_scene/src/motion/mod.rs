@@ -34,9 +34,13 @@ mod values;
 use mosaic_abi::PropId;
 
 use crate::node::{Extra, Flags, Nodes};
+use crate::space::Step;
 use crate::{Motion, NodeId, Point, Scene, Value};
 
 pub use moments::Shown;
+
+pub(crate) use flight::Leg;
+pub(crate) use mix::Numbers;
 
 pub(crate) use comings::{layer_stays_open, leave, start_enters, start_exits};
 pub(crate) use places::{bring_back, is_on_its_way, stop_shift};
@@ -405,6 +409,9 @@ impl Scene {
         self.mark_paint(ix, Flags::MOVED);
         // Something in it may have a layer attached.
         self.layers_stale |= !self.layers.is_empty();
+        if self.nodes[ix].is_thing() {
+            self.in_space(Step::Moved(ix));
+        }
     }
 
     /// The value of a property that says how a node comes, goes or is linked.

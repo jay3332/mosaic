@@ -3,15 +3,16 @@
 //! [`shown`] stands between the value that styles ask for and the one that is used. Each value that moves has a
 //! [`Track`], which is there until [`shown`] was asked after its end: then the value is the one that styles ask for.
 
-use mosaic_abi::{Extent, Part, PropId};
+use mosaic_abi::{Extent, Kept, Part, PropId};
 use mosaic_layout::LayoutStyle;
 
 use super::curve::Moment;
 use super::flight::{Flight, Leg};
-use super::mix::{join, pair, rounding};
+use super::mix::{Numbers, join, pair, place, rounding};
 use crate::look::{Fill, Look, color, set_layout};
 use crate::node::{Flags, Node, dirty};
 use crate::sheet::Group;
+use crate::space;
 use crate::{Motion, Scene, Value};
 
 /// A value that moves.
@@ -25,6 +26,8 @@ pub(crate) struct Track {
     /// What kind of value it is on the way.
     like: Value,
     legs: Vec<Leg>,
+    /// Where each of them stands, if it is about a thing in space.
+    spots: Box<[(u32, Kept)]>,
     flight: Flight,
     /// It goes to a size that only layout knows.
     open: bool,
@@ -37,7 +40,10 @@ impl Track {
     fn value(&self, now: f64) -> Value {
         let moment = self.flight.moment(now);
         let numbers = self.legs.iter().map(|leg| self.number(leg, &moment));
-        join(self.prop, &self.like, numbers)
+        match self.spots.is_empty() {
+            true => join(self.prop, &self.like, numbers),
+            false => place(&self.like, &self.spots, numbers),
+        }
     }
 
     /// How much of the usual time a motion to `goal` takes that starts now in place of this one. One that turns back has less of the
@@ -88,6 +94,7 @@ fn current(node: &Node, prop: PropId) -> Value {
     match Group::of(prop) {
         Group::Layout => layout_value(node.base_layout(), prop),
         Group::Look => look_value(&node.look, prop),
+        Group::Content => node.thing_value(prop),
         _ => Value::Color(node.inherited.color),
     }
 }
@@ -105,6 +112,7 @@ fn resolved(scene: &mut Scene, ix: u32, prop: PropId, target: &Value) -> Value {
             look.set(prop, target);
             look_value(&look, prop)
         }
+        Group::Content => target.clone(),
         _ if matches!(target, Value::Unset) => {
             let node = &scene.nodes[ix];
             let Some(parent) = scene.nodes.parent(ix) else {
@@ -279,8 +287,14 @@ fn start(
     let node = &scene.nodes[ix];
     let before = before.and_then(|at| super::moving(scene, ix)?.tracks.get(at));
     let shown = before.map_or_else(|| current(node, prop), |before| before.value(now));
+    let mut spots = Box::default();
     let (like, mut legs, open) = match pair(&shown, &goal) {
         Some((like, legs)) => (like, legs, false),
+        None if Group::of(prop) == Group::Content => {
+            let found: Numbers = space::between(scene, ix, prop, &shown, &goal)?;
+            spots = found.spots;
+            (found.like, found.legs, false)
+        }
         None => {
             // Sizes of different kinds: from the one that it has to the one that it gets.
             let (Value::Extent(shown), Value::Extent(_)) = (&shown, &goal) else {
@@ -300,7 +314,8 @@ fn start(
         let px = |value: &Value| matches!(value, Value::Extent(Extent::Px(_)));
         !open || px(&before.like)
     };
-    if let Some(before) = before.filter(same_kind) {
+    let same_spots = |before: &&Track| before.spots == spots;
+    if let Some(before) = before.filter(same_kind).filter(same_spots) {
         let moment = before.flight.moment(now);
         let near = rounding(&like);
         for (leg, old) in legs.iter_mut().zip(&before.legs) {
@@ -340,6 +355,7 @@ fn start(
         follows,
         like,
         legs,
+        spots,
         flight,
         open,
         back,
