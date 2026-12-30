@@ -213,6 +213,8 @@ impl Program {
     pub fn go_on(&mut self, now: f64) {
         let runtime = self.session.runtime();
         while let Some((id, answer)) = runtime.platform().finished() {
+            // Each has a time of its own: many in a row can take seconds, and nobody has looked at the clock while the program waited.
+            runtime.pass_time(mosaic_tui::now());
             runtime.finished(id, answer);
         }
         runtime.wake(now);
