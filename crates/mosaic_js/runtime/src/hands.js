@@ -186,6 +186,15 @@ export const atRest = look => {
   all.forEach(([a, at]) => { a.currentTime = at });
   return seen;
 };
+/**
+ * No event of a test makes a view `:hover` or `:active` in a browser. So styles ask for `data-hover` and `data-active` there, which `markUnder` sets on what
+ * these would be true for.
+ */
+const marked = selector => selector.replace(/:(hover|active)(?![\w-])/g, '[data-$1]');
+const markUnder = (name, target) => {
+  document.querySelectorAll(`[${name}]`).forEach(n => n.contains(target) || n.removeAttribute(name));
+  for (let n = target; n?.setAttribute; n = n.parentNode) if (!n.hasAttribute(name)) n.setAttribute(name, '');
+};
 /** Media queries can't be told what a test has said about the device, so they get another condition: one that is always true, or never. */
 export const followMedia = () => {
   const said = [[/\(prefers-reduced-motion:\s*([\w-]+)\)/g, 'reduce', surroundings._less], [/\(hover:\s*([\w-]+)\)/g, 'hover', surroundings._hovers]];
@@ -197,6 +206,7 @@ export const followMedia = () => {
           : all.replace(query, (_, want) => want === yes === holds ? '(min-width:0)' : '(max-width:0)'), rule._media);
         if (rule.media.mediaText !== text) rule.media.mediaText = text;
       }
+      if (document.elementFromPoint && rule.selectorText && marked(rule.selectorText) !== rule.selectorText) rule.selectorText = marked(rule.selectorText);
       if (rule.cssRules) look(rule.cssRules);
     }
   };
@@ -212,6 +222,10 @@ export const prepareTest = () => {
     const said = query === '(prefers-reduced-motion:reduce)' ? surroundings._less : query === '(hover:hover)' ? surroundings._hovers : undefined;
     return said === undefined ? matchMedia(query) : { matches: said, addEventListener() {} };
   };
+  if (document.elementFromPoint) {
+    const { matches } = Element.prototype;
+    Element.prototype.matches = function (selector) { return matches.call(this, marked(selector)) };
+  }
   const still = ['', ' *', ' ::before', ' ::after'].map(part => '[data-still]' + part);
   document.head.insertAdjacentHTML('beforeend', `<style>html,body,${still}{transition:none!important;animation:none!important}</style>`);
   // What the browser tells later was told at once, by `rest`, `scrollWith` and `holdMotion`.
@@ -560,6 +574,11 @@ export const dispatch = (target, Kind, type, more) => {
   const e = new Kind(type, { bubbles: true, cancelable: true, composed: true, view: globalThis.window, ...more });
   // The speed of a pointer goes by the clock of the test.
   Object.defineProperty(e, 'timeStamp', { value: hands._time });
+  if (document.elementFromPoint) {
+    if (type === 'pointerover') markUnder('data-hover', target);
+    if (type === 'pointerdown') markUnder('data-active', target);
+    if (type === 'pointerup' || type === 'pointercancel') markUnder('data-active', null);
+  }
   return target.dispatchEvent(e);
 };
 /** The mouse: `at` is `[x, y, element]`. */
