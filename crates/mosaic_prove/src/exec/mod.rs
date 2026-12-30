@@ -518,6 +518,9 @@ impl<'p> Machine<'p> {
                 if let Some(index) = self.language_index(func, &args) {
                     return (index, None);
                 }
+                if let Some(list) = self.enumerated(func, &args) {
+                    return (list, None);
+                }
                 body
             }
             FuncBody::Kernel(kernel) => {

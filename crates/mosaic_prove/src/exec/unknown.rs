@@ -461,6 +461,7 @@ impl Machine<'_> {
             exists,
             loose,
             items: Default::default(),
+            numbered: None,
             laws: Default::default(),
         });
         if loose.is_none() {
@@ -491,18 +492,41 @@ impl Machine<'_> {
         if let Some((_, item)) = list.items.borrow().iter().find(|(i, _)| i == at) {
             return item.clone();
         }
-        let path = format!("{}{}", list.path, self.position(at));
-        let inside = at.ge(0) & at.lt(&list.count);
-        let item = self.later(
-            path.into(),
-            list.item,
-            list.exists.clone() & inside,
-            list.loose,
-            false,
-        );
+        let item = if let Some(of) = &list.numbered {
+            let item = self.item_of(of, at);
+            Value::Parts(vec![Value::Num(at.clone()), item].into())
+        } else {
+            let path = format!("{}{}", list.path, self.position(at));
+            let inside = at.ge(0) & at.lt(&list.count);
+            let exists = list.exists.clone() & inside;
+            self.later(path.into(), list.item, exists, list.loose, false)
+        };
         list.items.borrow_mut().push((at.clone(), item.clone()));
         self.obey_laws(list, at, &item);
         item
+    }
+
+    /// What `List.enumerated` gives for a list with any number of items. Its loop would forget which items they are. No other member of a list can
+    /// have this name.
+    pub(super) fn enumerated(&mut self, func: &Func, args: &[Value]) -> Option<Value> {
+        let name = func.name.as_str();
+        let is_it = name == "List.enumerated" || name.starts_with("List.enumerated<");
+        let (true, [list], Ty::List(item)) = (is_it, args, self.program.types.get(func.ret)) else {
+            return None;
+        };
+        let Value::List(List::Unknown(of)) = self.settle(list) else {
+            return None;
+        };
+        Some(Value::List(List::Unknown(Rc::new(UnknownList {
+            count: of.count.clone(),
+            item: *item,
+            path: format!("{}.enumerated()", of.path).into(),
+            exists: of.exists.clone(),
+            loose: of.loose,
+            items: Default::default(),
+            numbered: Some(of),
+            laws: Default::default(),
+        }))))
     }
 
     /// How many items a list has.
