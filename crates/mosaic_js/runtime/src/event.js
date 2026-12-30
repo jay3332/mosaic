@@ -286,8 +286,14 @@ export const onPointerOver = e => {
 export const onPointerOut = e => { e.relatedTarget || setHovered([]) };
 
 // Browsers say what a mouse is on when it moves or something scrolls. When views move under one that stays, Chrome says nothing until it moves again. So after a
-// frame in which something may have moved, this looks, and sends the events that a browser would.
-export const mouseNow = { _on: false, _last: undefined, _el: undefined, _asked: false };
+// frame in which something may have moved, this looks, and sends the events that a browser would. `_looks`: how many frames one after the other found something else.
+export const mouseNow = { _on: false, _last: undefined, _el: undefined, _asked: false, _looks: 0, _left: undefined };
+/** Whether what is under the mouse now is worth telling. A view that moves away when it is hovered would come and go forever, so after three times it is left as it is. */
+export const isNews = (now, el, old) => {
+  if (el === old) now._looks = 0;
+  else if (el !== now._left) now._left = now._looks === 3 ? el : undefined, now._looks = now._left ? 0 : now._looks + 1;
+  return el !== old && el !== now._left;
+};
 /** For each `pointerover`. The first one of a mouse begins it. */
 export const noteMouse = e => {
   if (e.pointerType === 'touch') return;
@@ -297,7 +303,7 @@ export const noteMouse = e => {
   const ask = () => {
     if (mouseNow._last && !mouseNow._asked) mouseNow._asked = true, requestAnimationFrame(lookUnder);
   };
-  document.addEventListener('pointermove', e => { if (mouseNow._last?.pointerId === e.pointerId) mouseNow._last = e }, true);
+  document.addEventListener('pointermove', e => { if (mouseNow._last?.pointerId === e.pointerId) mouseNow._last = e, mouseNow._looks = 0, mouseNow._left = undefined }, true);
   document.addEventListener('pointerout', e => { if (!e.relatedTarget && e.pointerType !== 'touch') mouseNow._last = mouseNow._el = undefined }, true);
   new MutationObserver(ask).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   ['transitionend', 'animationend', 'load'].forEach(type => document.addEventListener(type, ask, true));
@@ -309,7 +315,7 @@ export const lookUnder = () => {
   // A claimed press keeps what is hovered.
   if (!last || press._of.get(last.pointerId)?._owner) return;
   const { clientX, clientY, pointerId, pointerType, isPrimary } = last, el = document.elementFromPoint(clientX, clientY);
-  if (!el || el === old) return;
+  if (!el || !isNews(mouseNow, el, old)) return;
   const send = (to, type, relatedTarget) => to.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, clientX, clientY, pointerId, pointerType, isPrimary, relatedTarget }));
   if (old.isConnected) send(old, 'pointerout', el);
   send(el, 'pointerover', old.isConnected ? old : null);

@@ -10,7 +10,7 @@ import { placeNodes } from './block.js';
 import { carryAlong, carrying } from './carry.js';
 import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple, press } from './event.js';
+import { canScroll, isDisabled, isLink, isMirrored, isNews, nearest, isApple, press } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers, placing } from './layer.js';
 import { lookOver, setSight, sight, surroundings } from './env.js';
@@ -18,8 +18,9 @@ import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
 import { titleIn } from './service.js';
 
-/** `_view`: the window that a test looks at. `_over`: what the mouse is on, and `_at` where it is. `_time`: how much time has passed, in ms. */
-export const hands = { _view: undefined, _over: undefined, _at: undefined, _time: 0 };
+/** `_view`: the window that a test looks at. `_over`: what the mouse is on, and `_at` where it is. `_looks`, `_left`: see `isNews`. `_time`: how much time has
+ * passed, in ms. */
+export const hands = { _view: undefined, _over: undefined, _at: undefined, _looks: 0, _left: undefined, _time: 0 };
 
 /** Names of the std's `Role`, by number. */
 export const ROLES = [
@@ -539,9 +540,10 @@ export const goOnto = at => {
 export const lookUnderMouse = () => {
   if (!hands._at || press._of.get(1)?._owner) return false;
   const [x, y] = hands._at, el = document.elementFromPoint ? document.elementFromPoint(x, y) : document.elementNearPoint(x, y);
-  return !!el && goOnto([x, y, el]);
+  return !!el && isNews(hands, el, hands._over) && goOnto([x, y, el]);
 };
 export const moveTo = (at, more) => {
+  hands._looks = 0, hands._left = undefined;
   goOnto(at);
   mouse('pointermove', at, { button: -1, ...more });
   rest();

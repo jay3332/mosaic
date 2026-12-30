@@ -855,7 +855,7 @@ fn case(seed: u64) -> Result<usize, String> {
 /// Something from another program was held at the edge of a long list when everything should come to rest.
 #[test]
 fn a_drag_at_an_edge_ends_before_the_rest() {
-    if let Err(what) = case(106) {
+    if let Err(what) = case(22774) {
         panic!("{what}");
     }
 }
