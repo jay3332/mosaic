@@ -9,7 +9,7 @@ repository.workspace = true
 
 [dependencies]
 mosaic_abi.workspace = true
-mosaic_3d = { path = "../mosaic_3d", default-features = false }
+mosaic_3d = { path = "../mosaic_3d", default-features = false, features = ["gltf"] }
 
 [lints]
 workspace = true

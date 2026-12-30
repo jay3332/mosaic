@@ -92,6 +92,7 @@ impl Group {
             | P::Shape
             | P::Material
             | P::Beam => Self::Content,
+            P::Room | P::Playing | P::Poses | P::Tints | P::Materials | P::Called => Self::Content,
             P::Middle | P::Distance | P::Parallel | P::Environment => Self::Content,
             _ => Self::Meaning,
         }

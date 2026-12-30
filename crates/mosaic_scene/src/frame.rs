@@ -39,6 +39,7 @@ impl Scene {
         self.in_frame = true;
         self.deliver(host);
         motion::advance(self, now);
+        self.in_space(Step::Play);
         edit::advance(self, now);
         if host.wake_at().is_some_and(|at| at <= now) {
             host.settle(self, now);

@@ -229,7 +229,7 @@ pub(crate) fn called(wanted: Wanted) -> String {
         return "markdown.files".to_owned();
     }
     let member = match wanted {
-        Wanted::Picture | Wanted::Icon | Wanted::Texts => "",
+        Wanted::Picture | Wanted::Model | Wanted::Icon | Wanted::Texts => "",
         Wanted::Text => ".text",
         Wanted::Bytes => ".bytes",
         Wanted::Names => ".names",
@@ -252,7 +252,7 @@ pub(crate) fn read(
         Wanted::Text => Ok(ExprKind::Const(Const::Str(place.read_text()?))),
         Wanted::Bytes => Ok(ExprKind::Const(Const::Bytes(place.read_bytes()?.into()))),
         // These need the checker, which says itself what is wrong in them.
-        Wanted::Value | Wanted::Texts => match place.problem() {
+        Wanted::Value | Wanted::Texts | Wanted::Model => match place.problem() {
             Some(problem) => Err(Box::new(problem)),
             None => Ok(ExprKind::Error),
         },

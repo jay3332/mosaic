@@ -20,13 +20,15 @@ mod things;
 pub(crate) use hits::{Meeting, Taken, box_of_thing};
 #[cfg(not(feature = "space"))]
 pub(crate) use nothing::{
-    Meeting, SpaceNode, Spaces, Taken, ThingNode, between, box_of_thing, flat_in, pin_at,
-    pose_of_pin, ring, room_of_pin, waits_for_picture,
+    Meeting, SpaceNode, Spaces, Taken, ThingNode, between, box_of_thing, flat_in, next_step,
+    pin_at, played, pose_of_pin, ring, room_of_pin, waits_for_picture,
 };
 #[cfg(feature = "space")]
 pub(crate) use pins::{flat_in, pin_at, pose_of_pin, ring, room_of_pin};
 #[cfg(feature = "space")]
-pub(crate) use things::{SpaceNode, Spaces, ThingNode, between, waits_for_picture};
+pub(crate) use things::{
+    SpaceNode, Spaces, ThingNode, between, next_step, played, waits_for_picture,
+};
 
 /// What there is to do for scenes. Most of it is about one node.
 #[derive(Clone, Copy)]
@@ -56,4 +58,6 @@ pub(crate) enum Step {
     Place,
     /// All presses are over.
     LetGo,
+    /// Time went by, for clips of models.
+    Play,
 }

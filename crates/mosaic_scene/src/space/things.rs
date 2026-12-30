@@ -3,7 +3,7 @@
 use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, NodeKind, Pixels, PropId, Shot, Space};
+use mosaic_abi::{EventId, File, NodeKind, Pixels, PropId, Shot, Space};
 use mosaic_paint::{Image, Pixmap};
 
 use super::Step;
@@ -20,6 +20,9 @@ const MOST_PIXELS: f32 = 16_000_000.0;
 
 /// The most pixels to a side of a picture on a thing.
 const LONGEST: f64 = 4096.0;
+
+/// The time from one picture of a clip to the next, in seconds.
+const STEP: f64 = 1.0 / 30.0;
 
 /// What a window has once it shows a scene in space.
 pub(crate) type Spaces = Box<Kept>;
@@ -39,6 +42,9 @@ pub(crate) struct Kept {
     pub(super) unplaced: Vec<NodeId>,
     /// Scenes in which something changed during a press, which the program hears of when it is over.
     untold: Vec<NodeId>,
+    /// Models with a clip, and when it went on last.
+    playing: Vec<NodeId>,
+    played: f64,
     /// What had the focus when they were placed last, and whether it showed that.
     pub(super) focused: Option<(NodeId, bool)>,
 }
@@ -171,6 +177,8 @@ impl Scene {
                 pins: Vec::new(),
                 unplaced: Vec::new(),
                 untold: Vec::new(),
+                playing: Vec::new(),
+                played: f64::NEG_INFINITY,
                 focused: None,
             })
         });
@@ -209,6 +217,7 @@ fn run(scene: &mut Scene, step: Step) -> bool {
             }
             return true;
         }
+        Step::Play => return play(scene),
         Step::Paint(ix) => return paint(scene, ix),
     }
     .is_some()
@@ -270,6 +279,7 @@ fn gone(scene: &mut Scene, ix: u32) -> Option<()> {
         &mut spaces.pins,
         &mut spaces.unplaced,
         &mut spaces.untold,
+        &mut spaces.playing,
     ] {
         list.retain(|other| *other != id);
     }
@@ -329,6 +339,17 @@ fn describe(scene: &mut Scene, ix: u32) -> Option<()> {
     if let Some(space) = scene.nodes[ix].space() {
         space.follow = follow;
     }
+    if scene.nodes[ix].kind == NodeKind::Figure {
+        // How much there is of it, how many letters its name has, and those.
+        let clip = values.iter().find(|(prop, _)| *prop == PropId::Playing);
+        let has_clip = clip.is_some_and(|(_, clip)| clip.get(1).is_some_and(|count| *count > 0.0));
+        let id = scene.nodes.id(ix);
+        let playing = &mut scene.spaces.as_mut()?.playing;
+        playing.retain(|other| *other != id);
+        if has_clip {
+            playing.push(id);
+        }
+    }
     let thing = scene.nodes[ix].thing()?;
     thing.shown = values;
     let old = std::mem::replace(&mut thing.picture, picture);
@@ -346,6 +367,21 @@ fn describe(scene: &mut Scene, ix: u32) -> Option<()> {
 fn cover(scene: &mut Scene, ix: u32) -> Option<()> {
     let thing = scene.nodes[ix].thing()?;
     let (number, given, picture) = (thing.number, thing.given, thing.picture);
+    if scene.nodes[ix].kind == NodeKind::Figure {
+        // The model from before stays until the new one is there.
+        let found = scene.pictures.shown(ix, picture);
+        let file =
+            found.and_then(|(_, picture)| Some((picture.image.id(), picture.model.clone()?)));
+        let new = file.as_ref().map(|(id, _)| *id);
+        if new != given {
+            let file = file.as_ref().map(|(id, bytes)| File { id: *id, bytes });
+            let mut keeper = scene.spaces.as_mut()?.keeper.get_mut();
+            keeper.load(number, file);
+            scene.nodes[ix].thing()?.given = new;
+            mark(scene, ix, true);
+        }
+        return Some(());
+    }
     let shown = scene.pictures.shown(ix, picture);
     let image = shown.map(|(_, picture)| {
         let own = &picture.image;
@@ -613,6 +649,47 @@ fn paint(scene: &mut Scene, ix: u32) -> bool {
     scene.mark_paint(ix, Flags::REPAINT);
     scene.replace_pins(ix);
     true
+}
+
+/// Lets the clips of models go on that somebody sees.
+fn play(scene: &mut Scene) -> bool {
+    let now = scene.now;
+    let seen: Vec<NodeId> = played(scene).collect();
+    let Some(spaces) = scene.spaces.as_mut() else {
+        return false;
+    };
+    // Frames can come a little earlier than they were asked for.
+    if seen.is_empty() || now < spaces.played + STEP * 0.9 {
+        return false;
+    }
+    spaces.played = now;
+    for id in seen {
+        let Some(ix) = scene.there(id) else { continue };
+        let (Some(number), Some(spaces)) = (scene.nodes[ix].number(), scene.spaces.as_mut()) else {
+            continue;
+        };
+        spaces.keeper.get_mut().play(number, now);
+        mark(scene, ix, true);
+    }
+    true
+}
+
+/// The models with a clip that runs and that somebody sees.
+pub(crate) fn played(scene: &Scene) -> impl Iterator<Item = NodeId> + '_ {
+    let runs = !scene.motion.still && !scene.reduced_motion;
+    let spaces = scene.spaces.as_ref().filter(|_| runs);
+    let all = spaces.into_iter().flat_map(|spaces| &spaces.playing);
+    all.copied().filter(|id| {
+        let ix = scene.there(*id);
+        ix.is_some_and(|ix| scene.may_be_seen(ix))
+    })
+}
+
+/// When the next picture of a clip is due.
+pub(crate) fn next_step(scene: &Scene) -> Option<f64> {
+    let last = scene.spaces.as_ref()?.played;
+    let plays = played(scene).next().is_some();
+    plays.then(|| (last + STEP).max(scene.now))
 }
 
 /// Whether another picture will be finished.

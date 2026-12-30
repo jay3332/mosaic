@@ -1,5 +1,5 @@
 //! `asset("logo.png")`, `asset.text("notes.md")`, `asset.bytes("form.pdf")`, `asset.names("chapters")` and `asset.value<Menu>("menu.toml")`, and the
-//! folder of `markdown.files<Post>("posts")`
+//! folder of `markdown.files<Post>("posts")`. `asset("chair.glb")` is in `model.rs`.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::json::{JsonForm, JsonForms};
@@ -9,7 +9,7 @@ use mosaic_syntax::ast;
 use super::infer::{Called, Given};
 use super::{Body, Ret};
 use crate::assets::data::{self, Format};
-use crate::assets::{Wanted, Written, path_in, shipped};
+use crate::assets::{Wanted, Written, is_model, path_in, shipped};
 use crate::checker::{Checker, Mention};
 use crate::decl::{ModuleId, Structural, TypeParams};
 use crate::members::Env;
@@ -36,8 +36,8 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn asset(
         &mut self,
         func: FuncId,
-        wanted: Wanted,
-        called: Called,
+        mut wanted: Wanted,
+        mut called: Called,
         given: Given<'a>,
     ) -> Expr {
         let span = given.span;
@@ -54,6 +54,18 @@ impl<'a> Body<'_, 'a> {
         while let ast::ExprKind::Paren(inner) | ast::ExprKind::Raw(inner) = &written.kind {
             written = inner;
         }
+        // What it ends with says what it is, also if the rest is computed.
+        let last = match &written.kind {
+            ast::ExprKind::Str(parts) => parts.last(),
+            _ => None,
+        };
+        if wanted == Wanted::Picture
+            && let Some(ast::StrPart::Text(last)) = last
+            && is_model(&format!("a{last}"))
+            && let Some(ty) = self.model_type()
+        {
+            (wanted, called.ret) = (Wanted::Model, ty);
+        }
         let path = match &written.kind {
             ast::ExprKind::Str(parts) => match &parts[..] {
                 [] => Some(""),
@@ -63,7 +75,9 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         };
         let Some(path) = path else {
-            if wanted.has_type() && !self.can_be_in_a_file(called.type_args[0], given.head()) {
+            if matches!(wanted, Wanted::Value | Wanted::Texts)
+                && !self.can_be_in_a_file(called.type_args[0], given.head())
+            {
                 return wrong;
             }
             return self.computed_asset(func, wanted, called, given.span, written.span);
@@ -97,6 +111,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn typed_asset(&mut self, place: Written<'_>, ty: TyId, call: Span) -> Option<Expr> {
         match place.wanted {
             Wanted::Texts => self.texts_in(place, ty, call),
+            Wanted::Model => self.model_of_file(place, ty, call),
             _ => self.value_of_file(place, ty, call),
         }
     }

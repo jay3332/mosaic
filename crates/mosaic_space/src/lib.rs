@@ -7,21 +7,25 @@
 
 mod beside;
 mod camera;
+mod figure;
 mod made;
 mod numbers;
 mod shown;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::thread;
 
 use mosaic_3d::{
-    Cover, Environment, Id, Light, Material, Matrix, Mesh, Painter, Place, Scene, Thing, Turn,
-    Vec3, vec3,
+    Bounds, Cover, Environment, Id, Light, Material, Matrix, Mesh, Model, Painter, Part, Place,
+    Scene, Stand, Thing, Turn, Vec3, vec3,
 };
-use mosaic_abi::{Align, Around, Between, Met, NodeKind, Pixels, PropId, Shot, Spot, Take};
+use mosaic_abi::{Align, Around, Between, File, Met, NodeKind, Pixels, PropId, Shot, Spot, Take};
 
 use beside::{Beside, Job};
 use camera::Sight;
+use figure::Figure;
 use made::{Film, Form, Kept, Surroundings, WHITE};
 use numbers::Numbers;
 use shown::{Shown as Picture, Things};
@@ -38,10 +42,21 @@ pub struct Space {
     materials: Kept<Material>,
     lights: Kept<Environment>,
     pictures: Kept<Film>,
+    /// Models by the numbers of their files.
+    models: Kept<Model>,
+    loading: Vec<Loading>,
     painter: Painter,
     beside: Option<Beside>,
     /// How many were ever made.
     made: u64,
+}
+
+/// A model that another thread reads.
+struct Loading {
+    /// The number of its file.
+    file: u64,
+    /// Gets it, or nothing if it can't be read.
+    from: Receiver<Option<Arc<Model>>>,
 }
 
 /// A scene or a thing. A scene is at the origin.
@@ -70,6 +85,9 @@ struct One {
 enum Shown {
     Mesh(Form, Arc<Material>),
     Light(Light),
+    Figure(Box<Figure>),
+    /// The part of the figure around it that has this name.
+    Limb(String),
 }
 
 /// What a scene has besides its things.
@@ -89,6 +107,8 @@ struct World {
     /// What the renderer calls them, and the last picture.
     things: Arc<Things>,
     shown: Option<Picture>,
+    /// What the last picture that was asked for is like.
+    asked: Option<Shot>,
 }
 
 impl World {
@@ -105,6 +125,7 @@ impl World {
             around: None,
             things: Arc::default(),
             shown: None,
+            asked: None,
         }
     }
 }
@@ -136,7 +157,13 @@ impl Space {
     }
 
     /// The scene that something is in, or that it is.
-    fn world(&mut self, mut number: u32) -> Option<&mut World> {
+    fn world(&mut self, number: u32) -> Option<&mut World> {
+        let scene = self.scene_of(number)?;
+        self.worlds.get_mut(&scene)
+    }
+
+    /// The number of this scene, or of what is outermost as long as that is in none.
+    fn scene_of(&mut self, mut number: u32) -> Option<u32> {
         // While things change places, two of them can be in each other for a moment. So this has to end by itself.
         for _ in 0..self.ones.len() {
             match self.one(number)?.around {
@@ -144,7 +171,7 @@ impl Space {
                 None => break,
             }
         }
-        self.worlds.get_mut(&number)
+        Some(number)
     }
 
     /// The last picture of the scene that something is in.
@@ -188,11 +215,13 @@ impl Space {
                 object: None,
                 matrix: Matrix::IDENTITY,
                 origin: Vec3::ZERO,
+                figure: None,
             };
             follow(&mut open, one, parent);
         }
         let mut things = Things::default();
         let mut corners = Vec::new();
+        let mut figures: Vec<Seen> = Vec::new();
         let (mut count, mut has_new) = (0, false);
         while let Some((number, parent)) = open.pop() {
             let one = self.ones.get_mut(number as usize).and_then(Option::as_mut);
@@ -201,14 +230,24 @@ impl Space {
             };
             count += 1;
             has_new |= one.object.is_none();
+            // A part of a model is where the file has it.
+            let limb = match (&one.shown, parent.figure) {
+                (Some(Shown::Limb(name)), Some(at)) => figures[at].limb(name),
+                _ => None,
+            };
             let mut place = one.place;
-            place.at += parent.origin - place.turn.apply(one.origin * place.scale);
+            if limb.is_none() {
+                place.at += parent.origin - place.turn.apply(one.origin * place.scale);
+            }
             let is_changed = std::mem::take(&mut one.changed);
+            let is_new = again || one.object.is_none();
             let object = match one.object {
                 Some(object) if !again => {
                     world.scene.set_place(object, place);
                     if is_changed {
-                        world.scene.set_thing(object, one.thing());
+                        if !matches!(one.shown, Some(Shown::Figure(_))) {
+                            world.scene.set_thing(object, one.thing());
+                        }
                         one.look(&mut world.scene, object);
                     }
                     object
@@ -227,7 +266,42 @@ impl Space {
             };
             one.object = Some(object);
             things.add(number, one.made, object, one.origin);
-            let matrix = parent.matrix * place.matrix();
+            let mut matrix = parent.matrix * place.matrix();
+            let mut inner = parent.figure;
+            if let (Some((node, rest)), Some(at)) = (limb, parent.figure) {
+                figures[at].parts.push(Part {
+                    node,
+                    object,
+                    place,
+                });
+                matrix = figures[at].matrix * rest * place.matrix();
+            }
+            if let Some(Shown::Figure(figure)) = &one.shown {
+                inner = Some(figures.len());
+                figures.push(Seen {
+                    number,
+                    object,
+                    matrix,
+                    model: figure.model.clone(),
+                    rest: None,
+                    parts: Vec::new(),
+                    is_changed: is_changed || is_new,
+                });
+                let [low, high] = figure.room;
+                let sides = |i: usize| {
+                    let side =
+                        |bit: usize, low: f32, high: f32| if i & bit == 0 { low } else { high };
+                    vec3(
+                        side(1, low.x, high.x),
+                        side(2, low.y, high.y),
+                        side(4, low.z, high.z),
+                    )
+                };
+                if low != high {
+                    let places = (0..8).map(|i| matrix.point(sides(i)));
+                    corners.extend(places.filter(|c| c.is_finite()));
+                }
+            }
             // Lights, and floors that aren't seen, don't have to be in the picture.
             if let Some(Shown::Mesh(form, material)) = &one.shown
                 && material.cover != Cover::Shadow
@@ -241,14 +315,124 @@ impl Space {
                 object: Some(object),
                 matrix,
                 origin: one.origin,
+                figure: inner,
             };
             follow(&mut open, one, here);
+        }
+        for seen in figures {
+            let one = self.ones[seen.number as usize].as_mut();
+            let Some(Some(Shown::Figure(figure))) = one.map(|one| &mut one.shown) else {
+                continue;
+            };
+            if !seen.is_changed && figure.parts == seen.parts {
+                continue;
+            }
+            figure.parts.clone_from(&seen.parts);
+            // What is in one that isn't there yet would stand at the wrong places.
+            world.scene.set_visible(seen.object, seen.model.is_some());
+            let thing = seen.model.map_or(Thing::Group, |model| {
+                let stand = Stand {
+                    playing: figure.playing(),
+                    materials: figure.dress().to_vec(),
+                    parts: seen.parts,
+                };
+                Thing::Model(model, stand)
+            });
+            world.scene.set_thing(seen.object, thing);
         }
         let is_same = !has_new && count == world.count;
         world.count = count;
         world.things = Arc::new(things);
         world.around = Some(camera::around(&corners, world.around.filter(|_| is_same)));
         Some(world)
+    }
+}
+
+impl Loading {
+    /// Nothing if there can't be another thread, or if it isn't there anymore.
+    fn begin(file: File<'_>) -> Option<Self> {
+        let (to, from) = channel();
+        let bytes: Vec<u8> = file.bytes.into();
+        let thread = thread::Builder::new().name("model".into());
+        let work = move || {
+            // Nobody may want it anymore.
+            let _ = to.send(figure::read(&bytes).map(Arc::new));
+        };
+        thread.spawn(work).ok()?;
+        Some(Self {
+            file: file.id,
+            from,
+        })
+    }
+}
+
+/// What a file or a picture with a number is kept under.
+fn key_of(id: u64) -> Box<[u32]> {
+    Box::new([id as u32, (id >> 32) as u32])
+}
+
+impl Space {
+    /// Puts models where they belong that are loaded by now, and gives the scenes that they are in. `waits` for all of them.
+    fn take_loaded(&mut self, waits: bool) -> Vec<u32> {
+        let mut loaded = Vec::new();
+        self.loading.retain(|one| {
+            let found = match waits {
+                true => one.from.recv().unwrap_or(None),
+                false => match one.from.try_recv() {
+                    Err(TryRecvError::Empty) => return true,
+                    found => found.unwrap_or(None),
+                },
+            };
+            loaded.push((one.file, found));
+            false
+        });
+        let mut scenes = Vec::new();
+        for (file, model) in loaded {
+            if let Some(model) = &model {
+                self.models.by_key(key_of(file), || model.clone());
+            }
+            for number in 0..self.ones.len() as u32 {
+                let Some(Some(one)) = self.ones.get_mut(number as usize) else {
+                    continue;
+                };
+                let Some(Shown::Figure(figure)) = &mut one.shown else {
+                    continue;
+                };
+                if figure.file != Some(file) {
+                    continue;
+                }
+                figure.wear(model.clone(), &mut self.materials);
+                one.changed = true;
+                if let Some(scene) = self.scene_of(number)
+                    && let Some(world) = self.worlds.get_mut(&scene)
+                {
+                    world.changed = true;
+                    if !scenes.contains(&scene) {
+                        scenes.push(scene);
+                    }
+                }
+            }
+        }
+        scenes
+    }
+
+    /// Whether a scene can be painted: the models that it begins with come together.
+    fn is_ready(&mut self, scene: u32) -> bool {
+        if self.loading.is_empty() || self.worlds.get(&scene).is_none_or(|w| w.shown.is_some()) {
+            return true;
+        }
+        let waits = |space: &Self, number: u32| {
+            let one = space.ones[number as usize].as_ref();
+            let Some(Some(Shown::Figure(figure))) = one.map(|one| &one.shown) else {
+                return false;
+            };
+            space
+                .loading
+                .iter()
+                .any(|one| figure.file == Some(one.file))
+        };
+        (0..self.ones.len() as u32)
+            .all(|number| !waits(self, number) || self.scene_of(number) != Some(scene))
     }
 }
 
@@ -261,6 +445,33 @@ struct Parent {
     matrix: Matrix,
     /// From where their places count.
     origin: Vec3,
+    /// The place in the list of figures of the innermost one that they are in.
+    figure: Option<usize>,
+}
+
+/// A figure, while everything gets its place.
+struct Seen {
+    number: u32,
+    object: Id,
+    matrix: Matrix,
+    model: Option<Arc<Model>>,
+    /// Where its nodes are while nothing moves, once somebody asks.
+    rest: Option<Vec<Matrix>>,
+    parts: Vec<Part>,
+    is_changed: bool,
+}
+
+impl Seen {
+    /// The number of the node with this name, and where it is at rest. Nothing if there is none, or if something else is it already.
+    fn limb(&mut self, name: &str) -> Option<(u32, Matrix)> {
+        let model = self.model.as_ref()?;
+        let node = model.node(name)?;
+        if self.parts.iter().any(|part| part.node == node) {
+            return None;
+        }
+        let rest = self.rest.get_or_insert_with(|| model.places(&[]));
+        Some((node, *rest.get(node as usize)?))
+    }
 }
 
 impl One {
@@ -274,7 +485,8 @@ impl One {
                 Thing::Mesh(form.mesh.clone(), material)
             }
             Some(Shown::Light(light)) => Thing::Light(*light),
-            None => Thing::Group,
+            // The renderer gets a model once everything in it has its place.
+            Some(Shown::Figure(_) | Shown::Limb(_)) | None => Thing::Group,
         }
     }
 
@@ -292,11 +504,14 @@ impl One {
 /// The point of the box around a shape that `origin` names, with the start at the left. It is in the middle in each
 /// direction that the name leaves out.
 fn origin(align: Option<Align>, form: &Form) -> Vec3 {
-    use Align::{Bottom, BottomEnd, BottomStart, End, Start, Top, TopEnd, TopStart};
     if align.is_none() && form.is_placed {
         return Vec3::ZERO;
     }
-    let bounds = form.mesh.bounds().transformed(&form.own.matrix());
+    point_of(align, &form.mesh.bounds().transformed(&form.own.matrix()))
+}
+
+fn point_of(align: Option<Align>, bounds: &Bounds) -> Vec3 {
+    use Align::{Bottom, BottomEnd, BottomStart, End, Start, Top, TopEnd, TopStart};
     let (small, middle, large) = (bounds.min, bounds.center(), bounds.max);
     let x = match align {
         Some(Start | TopStart | BottomStart) => small.x,
@@ -408,6 +623,17 @@ impl mosaic_abi::Space for Space {
             let color = value(PropId::Material).unwrap_or(Numbers(&WHITE));
             let light = made::light(beam, color, place_of(PropId::Middle) - one.place.at);
             (Some(Shown::Light(light)), Vec3::ZERO)
+        } else if value(PropId::Room).is_some() {
+            let mut figure = match one.shown.take() {
+                Some(Shown::Figure(figure)) => figure,
+                _ => Box::default(),
+            };
+            figure.describe(value, &mut self.materials);
+            let [min, max] = figure.room;
+            let origin = align.map_or(Vec3::ZERO, |_| point_of(align, &Bounds { min, max }));
+            (Some(Shown::Figure(figure)), origin)
+        } else if let Some(mut name) = value(PropId::Called) {
+            (Some(Shown::Limb(name.name())), Vec3::ZERO)
         } else {
             (None, Vec3::ZERO)
         };
@@ -419,9 +645,8 @@ impl mosaic_abi::Space for Space {
 
     fn cover(&mut self, number: u32, picture: Option<Pixels<'_>>) {
         let picture = picture.and_then(|picture| {
-            let key = Box::new([picture.id as u32, (picture.id >> 32) as u32]);
             let mut is_fine = true;
-            let made = self.pictures.by_key(key, || {
+            let made = self.pictures.by_key(key_of(picture.id), || {
                 let made = made::film(&picture);
                 is_fine = made.is_some();
                 Arc::new(made.unwrap_or_default())
@@ -435,6 +660,50 @@ impl mosaic_abi::Space for Space {
         one.changed = true;
         if let Some(world) = self.world(number) {
             world.changed = true;
+        }
+    }
+
+    fn load(&mut self, number: u32, file: Option<File<'_>>) {
+        let Some(Some(one)) = self.ones.get_mut(number as usize) else {
+            return;
+        };
+        let figure = one
+            .shown
+            .get_or_insert_with(|| Shown::Figure(Box::default()));
+        let Shown::Figure(figure) = figure else {
+            return;
+        };
+        figure.file = file.map(|file| file.id);
+        let model = file.and_then(|file| {
+            let key = key_of(file.id);
+            if let Some(known) = self.models.known(&key) {
+                return Some(known);
+            }
+            if self.beside.is_none() {
+                let made = Arc::new(figure::read(file.bytes)?);
+                return Some(self.models.by_key(key, || made));
+            }
+            if self.loading.iter().all(|other| other.file != file.id) {
+                self.loading.extend(Loading::begin(file));
+            }
+            None
+        });
+        figure.wear(model, &mut self.materials);
+        one.changed = true;
+        if let Some(world) = self.world(number) {
+            world.changed = true;
+        }
+    }
+
+    fn play(&mut self, number: u32, now: f64) {
+        if let Some(one) = self.one(number)
+            && let Some(Shown::Figure(figure)) = &mut one.shown
+        {
+            figure.play(now);
+            one.changed = true;
+            if let Some(world) = self.world(number) {
+                world.changed = true;
+            }
         }
     }
 
@@ -462,6 +731,8 @@ impl mosaic_abi::Space for Space {
         if width == 0 || to.len() != width * shot.height as usize {
             return;
         }
+        // Who paints here waits for everything.
+        self.take_loaded(true);
         // Its memory is kept for the next picture.
         let mut painter = std::mem::take(&mut self.painter);
         let sight = self.sight(scene).unwrap_or_default();
@@ -485,9 +756,15 @@ impl mosaic_abi::Space for Space {
         let Some(beside) = self.beside.take_if(|beside| beside.is_there()) else {
             return false;
         };
+        let is_ready = self.is_ready(scene);
         if let Some(sight) = self.sight(scene)
             && let Some(world) = self.worlds.get_mut(&scene)
         {
+            world.asked = Some(*shot);
+            if !is_ready {
+                self.beside = Some(beside);
+                return true;
+            }
             world.scene.update();
             let (copy, background) = (world.scene.clone(), world.light.background);
             let things = world.things.clone();
@@ -502,14 +779,19 @@ impl mosaic_abi::Space for Space {
         let Some(beside) = self.beside.as_ref().filter(|beside| beside.is_there()) else {
             return false;
         };
-        let (all, more) = beside.finished();
+        let (all, mut more) = beside.finished();
         for done in all {
             take(done.number, done.size, &done.pixels);
             if let Some(world) = self.worlds.get_mut(&done.number) {
                 world.shown = Some(done.shown);
             }
         }
-        more
+        for scene in self.take_loaded(false) {
+            if let Some(shot) = self.worlds.get(&scene).and_then(|world| world.asked) {
+                more |= self.ask(scene, &shot, false);
+            }
+        }
+        more || !self.loading.is_empty()
     }
 
     fn meet(&mut self, scene: u32, point: [f32; 2], counts: &dyn Fn(u32) -> bool) -> Option<Met> {

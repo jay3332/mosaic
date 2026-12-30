@@ -66,6 +66,9 @@ fn write(file: &Path, content: &[u8]) -> Result<()> {
 
 /// The picture in a file, if it is one of a known kind.
 pub fn decode_picture(file: &[u8]) -> Option<Picture> {
+    if file.starts_with(b"glTF") {
+        return Some(Picture::of_model(file.into()));
+    }
     let mut picture = Picture::new(image(file, None)?);
     if Format::detect(file) == Some(Format::Svg) {
         picture.drawing = Some(file.into());
