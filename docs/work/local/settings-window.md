@@ -1,7 +1,7 @@
 # A window for settings
 
 Status: ready
-Updated: 2026-12-30 13:19 UTC
+Updated: 2026-12-30 15:30 UTC
 Paths: docs/design/menus.md (step 4), docs/guide/12-screens.md, spec/src/chapters/20-apps.typ, crates/mosaic_check, crates/mosaic_interp, crates/mosaic_preview, crates/mosaic_c, crates/mosaic_rt, crates/mosaic_tools, std/core/services.mos, std/ui/overlays.mos, examples/pomodoro.mos
 
 Step 4 of [menus](../../design/menus.md#windows-that-open-later): a window of an `app` that isn't there at the start, opens when it is asked for, and closes without ending the program. `local/six-together` is in here.
@@ -69,5 +69,5 @@ Nobody has opened a second window of a built program on any system. Nothing of t
 
 ## For others
 
-- `MOS_INTERFACE` was planned as 58. The common state has 63 meanwhile, and so has this branch.
+- `MOS_INTERFACE` was planned as 58. The common state has 63 meanwhile, and so has this branch. `local/seven-together` has 65.
 - `INSIDE` in `mosaic_check/src/library.rs` now also keeps names out of `mosaic docs`, so `tap_for` and the parts of `Regex` have no page either.
