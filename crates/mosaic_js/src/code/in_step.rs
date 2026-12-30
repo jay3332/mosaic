@@ -70,9 +70,10 @@ fn is_start(program: &Program, e: &Expr) -> bool {
     if decl.name.as_str() != "ScrollPosition" {
         return false;
     }
-    let goal = decl.fields.iter().zip(parts);
-    let goal = goal.filter(|(field, _)| field.name.as_str() == "goal");
-    goal.into_iter().any(|(field, value)| {
+    decl.fields.iter().zip(parts).any(|(field, value)| {
+        if field.name.as_str() != "goal" {
+            return false;
+        }
         let (Ty::Enum(of, _), ExprKind::Variant(case, _)) =
             (program.types.get(field.ty), &value.kind)
         else {
