@@ -1,6 +1,6 @@
 # The system tells when a file changes
-Status: working
-Updated: 2026-12-29 22:34 UTC
+Status: ready
+Updated: 2026-12-30 00:50 UTC
 Paths: `crates/mosaic_watch` (new), `crates/mosaic_tools/src/watch.rs`, `Orders` in `crates/mosaic_preview/src/source.rs`, one line in `docs/design/architecture.md`
 
 Point 2 of [the report of `race`](https://github.com/jay3332/mosaic/blob/local/race/docs/work/local/race.md#for-others): `mosaic run` and `mosaic check --watch` looked at all files again and again, with a pause that is 50 times as long as a look. So they began up to a second and a half after a file was saved with 1,000 files, up to 7 seconds with 5,000, and they used the processor while nothing happened.
@@ -35,6 +35,9 @@ On Windows (run 52625788315): all 26 of `mosaic_watch` and all of `watch` pass. 
 - A program for a device couldn't be linked for this computer (2).
 - A test wrote a file with a name that Windows doesn't allow (1).
 - Two builds at the same time that need the same compiled file stopped with "Access is denied" (found by the next run).
+- What a linked program doesn't use was looked for all the same, because that linker reports missing names before it leaves out unused code.
+
+With these, all of `mosaic_tools` passes on Windows (run 52639174641).
 
 **A limit of macOS.** It puts what has happened to a file into one message, also what was some time before. So only a new file, or one that wasn't written for a while, is known to be open. A program that writes one again in pieces, with pauses of more than 30 ms, causes a build that comes too early, and another one when the file is complete. Without this branch that is so on macOS for all files.
 
