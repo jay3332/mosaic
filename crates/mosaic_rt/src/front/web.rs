@@ -152,6 +152,33 @@ struct Page {
     files: RefCell<Vec<Entry>>,
 }
 
+/// What the page says about the place of the device.
+enum Heard {
+    Allowed(Result<(), NoLocation>),
+    Located(Result<Place, NoLocation>),
+}
+
+/// Follows what the program wants to know about that place, after something that the page has said.
+type Finder = fn(Option<Heard>);
+
+/// Only programs that can ask for it have the code.
+static FINDER: Main<Cell<Option<Finder>>> = Main::new(Cell::new(None));
+
+/// The program has `location`.
+pub(crate) fn may_locate() {
+    FINDER.set(Some(|heard| {
+        match heard {
+            Some(Heard::Allowed(answer)) => services::location::answered(answer),
+            Some(Heard::Located(found)) => services::location::found(found),
+            None => {}
+        }
+        services::location::follow(
+            |_, _| page!(ask_location()),
+            |exact| page!(locate(exact.map_or(0, |exact| 1 + u32::from(exact)))),
+        );
+    }));
+}
+
 static PAGE: Main<std::cell::LazyCell<Page>> = Main::new(std::cell::LazyCell::new(Page::default));
 
 fn wait_for(what: Waiting) -> u32 {
@@ -347,10 +374,9 @@ fn after() {
     if PAGE.is_awake.replace(wanted) != wanted {
         page!(keep_awake(wanted));
     }
-    services::location::follow(
-        |_, _| page!(ask_location()),
-        |exact| page!(locate(exact.map_or(0, |exact| 1 + u32::from(exact)))),
-    );
+    if let Some(find) = FINDER.get() {
+        find(None);
+    }
     let now = page!(now());
     let is_due = PAGE.next.get().is_some_and(|next| next <= now);
     let mut turns = PAGE.turns.borrow_mut();
@@ -803,7 +829,9 @@ fn no_location(why: u32) -> Option<NoLocation> {
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_may_locate(why: u32) {
     event(|| {
-        services::location::answered(no_location(why).map_or(Ok(()), Err));
+        if let Some(find) = FINDER.get() {
+            find(Some(Heard::Allowed(no_location(why).map_or(Ok(()), Err))));
+        }
         true
     });
 }
@@ -816,8 +844,8 @@ extern "C" fn mos_page_located(why: u32, latitude: f64, longitude: f64, accuracy
             Some(why) => Some(Err(why)),
             None => Place::checked(latitude, longitude, accuracy, at).map(Ok),
         };
-        if let Some(found) = found {
-            services::location::found(found);
+        if let (Some(find), Some(found)) = (FINDER.get(), found) {
+            find(Some(Heard::Located(found)));
         }
         true
     });

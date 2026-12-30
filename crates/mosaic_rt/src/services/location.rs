@@ -68,6 +68,8 @@ pub unsafe extern "C" fn mos_location_allowed(op: *mut Op, is_exact: bool, reaso
     }
     #[cfg(feature = "desktop")]
     crate::front::desktop::may_locate();
+    #[cfg(target_family = "wasm")]
+    crate::front::web::may_locate();
     // SAFETY: the caller promises it.
     let reason = unsafe { borrow(reason) }.to_owned();
     let ticket = with(|rt| rt.ops.add(op));
