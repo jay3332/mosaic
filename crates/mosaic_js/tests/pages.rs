@@ -411,10 +411,11 @@ fn a_text_that_needs_the_day_leaves_out_only_its_place() {
     assert!(!output.empty.is_empty());
     assert!(!shows(&page(&output, "app.js")));
 
-    // A page with an empty place shows nothing else that comes later, such as what a component shows when it knows its width.
+    // A page with an empty place shows nothing else that comes later, such as what a component shows when it knows its width. In a
+    // column with a padding that isn't the width of the window.
     let wide = "component Wide { Row(width: .fill) { if self.width < 90px { Text(\"Narrow\") }\n Text(\"Beside\") } }";
     let output = build(&format!(
-        "{wide}\ncomponent Main {{\n consume clock\n Column(width: .fill, height: .fill) {{ Text(\"Above\")\n Wide()\n Text(clock.today.text(.full), max_lines: 1) }}\n}}\n{APP}"
+        "{wide}\ncomponent Main {{\n consume clock\n Column(width: .fill, height: .fill, pad: 8px) {{ Text(\"Above\")\n Wide()\n Text(clock.today.text(.full), max_lines: 1) }}\n}}\n{APP}"
     ));
     let html = page(&output, "index.html");
     assert!(output.empty.is_empty(), "{:?}", output.empty);
@@ -423,7 +424,7 @@ fn a_text_that_needs_the_day_leaves_out_only_its_place() {
     // The same goes for a page that knows the day too late to show it.
     let late = "component Late {\n consume clock\n state day = clock.today\n Row(width: .fill) { if self.width < 90px { Text(day.text(.short)) }\n Text(\"Beside\", on click => day = day.plus_days(1)) } }";
     let output = build(&format!(
-        "{late}\ncomponent Main {{ Column(width: .fill, height: .fill) {{ Text(\"Above\")\n Late() }} }}\n{APP}"
+        "{late}\ncomponent Main {{ Column(width: .fill, height: .fill, pad: 8px) {{ Text(\"Above\")\n Late() }} }}\n{APP}"
     ));
     let html = page(&output, "index.html");
     assert!(output.empty.is_empty(), "{:?}", output.empty);
@@ -431,7 +432,7 @@ fn a_text_that_needs_the_day_leaves_out_only_its_place() {
 
     // Nobody asks for the time or measures here.
     let output = build(&format!(
-        "component Main {{ state n = 0\n Column {{ Text(\"$n\"); Button(on click => n += 1) {{ \"More\" }} }} }}\n{APP}"
+        "component Main {{ state n = 0\n Column {{ Text(\"$n\"); Button(on click => n += 1) {{ \"More\" }} }} }}\n{APP}\nimport std.ui.{{Button}}"
     ));
     assert!(output.empty.is_empty() && !shows(&page(&output, "app.js")));
 }
