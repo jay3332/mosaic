@@ -13,13 +13,13 @@ pub(super) const UNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_00000
 /// Says that an object may be called on any thread.
 pub(super) const AGILE: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
 
-/// A `TypedEventHandler`.
+/// A `TypedEventHandler`, or another one with two arguments.
 #[repr(C)]
 struct Handler {
     methods: &'static Methods,
     references: AtomicU32,
     id: GUID,
-    call: Box<dyn Fn(*mut c_void) + Send + Sync>,
+    call: Box<dyn Fn(*mut c_void, *mut c_void) + Send + Sync>,
 }
 
 #[repr(C)]
@@ -37,11 +37,11 @@ static METHODS: Methods = Methods {
     invoke,
 };
 
-/// A handler with this id, which is made from those of the types that it is for. `call` gets what the event brings along, null or an object that lives
-/// until the end of the call.
+/// A handler with this id, which is made from those of the types that it is for. `call` gets both arguments: whom it is about and
+/// what the event brings along. Objects among them live until the end of the call, and can be null.
 pub(super) fn handler(
     id: u128,
-    call: impl Fn(*mut c_void) + Send + Sync + 'static,
+    call: impl Fn(*mut c_void, *mut c_void) + Send + Sync + 'static,
 ) -> Com<IUnknown_Vtbl> {
     let new = Box::into_raw(Box::new(Handler {
         methods: &METHODS,
@@ -104,10 +104,10 @@ unsafe extern "system" fn release(object: *mut c_void) -> u32 {
 
 unsafe extern "system" fn invoke(
     object: *mut c_void,
-    _sender: *mut c_void,
+    sender: *mut c_void,
     more: *mut c_void,
 ) -> HRESULT {
     // SAFETY: a valid object.
-    (unsafe { this(object) }.call)(more);
+    (unsafe { this(object) }.call)(sender, more);
     S_OK
 }

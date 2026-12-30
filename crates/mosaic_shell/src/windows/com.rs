@@ -183,7 +183,6 @@ macro_rules! interfaces {
 }
 
 interfaces! {
-    IAsyncInfo: 0x00000036_0000_0000_c000_000000000046;
     IGeolocator: 0xa9c3bf62_4524_4989_8aa9_de019d2e551f;
     IGeolocatorStatics: 0x9a8e7571_2df5_4591_9f87_eb5fd894e9b7;
     IPositionChangedEventArgs: 0x37859ce5_9d1e_46c5_bf3b_6ad8cac1a093;
@@ -333,20 +332,12 @@ pub(super) struct IToastDismissedEventArgs {
     pub Reason: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
 }
 
-#[repr(C)]
-#[allow(non_snake_case)]
-pub(super) struct IAsyncInfo {
-    base: IInspectable,
-    Id: Unused,
-    pub Status: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
-}
-
 /// Its id says what the result is, so nobody asks for it by that.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub(super) struct IAsyncOperation {
     base: IInspectable,
-    SetCompleted: Unused,
+    pub SetCompleted: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
     Completed: Unused,
     pub GetResults: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
 }
