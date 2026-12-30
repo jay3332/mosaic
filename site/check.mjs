@@ -24,6 +24,9 @@ const packed = file => gzipSync(readFileSync(join(out, file)), { level: 9 }).len
 const pages = [...files].filter(f => f.endsWith('.html'));
 const ids = new Map();
 const links = [];
+/** The names of types that a module of the library has too, with those modules: `reference/markdown.File` beside `reference/File`. */
+const shared = new Map();
+for (const [, module, name] of pages.map(f => /^reference\/([\w.]+)\.(\p{Lu}\w*)\.html$/u.exec(f)).filter(Boolean)) if (files.has(`reference/${name}.html`)) shared.set(name, [...(shared.get(name) ?? []), module]);
 
 const VOID = new Set('area base br col embed hr img input link meta source track wbr'.split(' '));
 const OPTIONAL = new Set(['html', 'head', 'body']);
@@ -57,6 +60,8 @@ for (const file of pages) {
   }
   if (open.length && !open.every(tag => OPTIONAL.has(tag))) report(file, `not closed: ${open.join(' › ')}`);
   ids.set(file, own);
+  // Bars and lists of pages have the name that a page has as its title.
+  if (shared.size) meanings(file, text.replace(/<(nav|dialog)\b[^]*?<\/\1>/g, ''));
   if ((source.match(/<h1\b/g) ?? []).length !== 1) report(file, 'a page has one <h1>');
   if (!/<title>[^<]+<\/title>/.test(source)) report(file, 'there is no title');
   if (!/<meta name=description content="[^"]{10,}"/.test(source)) report(file, 'there is no description');
@@ -88,6 +93,38 @@ for (const { file, href, loads } of links) {
   if (target === 'play/index.html' && !files.has(target)) continue;
   if (!files.has(target)) report(file, `${href} leads nowhere`);
   else if (url.hash && target.endsWith('.html') && !ids.get(target).has(decodeURIComponent(url.hash.slice(1)))) report(file, `${href}: that page has no such place`);
+}
+
+/** Links from a name that two types have must lead to the one that the text means. Where the text doesn't say it, a person has to. */
+function meanings(file, source) {
+  const bare = module => module.replace(/^std\./, '');
+  const plain = html => unescape(html.replace(/<[^>]*>/g, ''));
+  const programs = [...source.matchAll(/<pre\b[^>]*>([^]*?)<\/pre>/g)].map(m => ({ start: m.index, end: m.index + m[0].length, text: plain(m[1]) }));
+  const imports = (text, name) => [...text.matchAll(/^\s*import ([\w.]+)\.\{([^}]*)\}/gm)].filter(m => m[2].split(',').some(n => n.trim() === name)).map(m => bare(m[1]));
+  for (const link of source.matchAll(/<a\b[^>]*?href=(?:"([^"]*)"|([^\s>]+))[^>]*>([^]*?)<\/a>/g)) {
+    const [, module, name] = /^(?:([\w.]+)\.)?(\w+)$/.exec(plain(link[3]).trim()) ?? [];
+    const target = /(?:^|\/)(?:([a-z][\w.]*)\.)?(\w+)$/.exec((link[1] ?? link[2]).replace(/#.*/, ''));
+    if (!shared.has(name) || target?.[2] !== name) continue;
+    const modules = shared.get(name).map(bare);
+    const leads = target[1] ? bare(target[1]) : '';
+    const program = programs.find(p => p.start < link.index && link.index < p.end);
+    const front = module ?? /([\w.]+)\.$/.exec(plain(source.slice(program?.start ?? link.index, link.index)))?.[1];
+    const page = /^reference\/(?:([\w.]+)\.)?\w+\.html$/.exec(file);
+    const here = front ? [bare(front)] : program ? imports(program.text, name) : [];
+    const all = here.length ? here : [...new Set(programs.flatMap(p => imports(p.text, name)))];
+    const says = `${name} leads to ${leads ? `that of ${leads}` : 'the one that needs no import'}`;
+    if (all.length > 1) report(file, `${says}, but the page has it from ${all.join(' and from ')}`);
+    else if (all.length) {
+      const means = modules.includes(all[0]) ? all[0] : '';
+      if (means !== leads) report(file, `${says}, and the text means that of ${all[0]}`);
+    } else if (page) {
+      const means = modules.includes(bare(page[1] ?? '')) ? bare(page[1]) : '';
+      if (means !== leads) report(file, `${says}, and the page is about ${page[1] ? `something in ${page[1]}` : 'what is known without an import'}`);
+    } else {
+      const near = modules.find(m => programs.some(p => new RegExp(`^\\s*import (?:std\\.)?${m}\\b|\\b${m}\\.\\w`, 'm').test(p.text)));
+      if (near || leads) report(file, `${says}, and nothing says which one is meant: import it in a program of the page`);
+    }
+  }
 }
 
 const css = packed('style.css');

@@ -891,6 +891,21 @@ fn memory_is_given_back_at_once() {
     if !gpu.info().software || common::resident() == 0 {
         return common::left_out("only software has everything in the memory of the process");
     }
+    // The tests beside it take memory of the same process at the same time, so it is measured in one of its own.
+    if std::env::var_os("MOSAIC_TEST_ALONE").is_none() {
+        let (_, module) = module_path!().split_once("::").expect("a module");
+        let name = format!("{module}::memory_is_given_back_at_once");
+        let alone = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env("MOSAIC_TEST_ALONE", "1")
+            .output()
+            .unwrap();
+        let said = [alone.stdout, alone.stderr].map(|s| String::from_utf8_lossy(&s).into_owned());
+        // With another name, no test would run, and that is fine for the process.
+        let has_run = said[0].contains("1 passed");
+        assert!(alone.status.success() && has_run, "{}", said.concat());
+        return;
+    }
     const PART: u32 = 1 << 20;
     const PARTS: u32 = 160;
     gpu.with_renderer(|r| {
