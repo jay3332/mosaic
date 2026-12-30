@@ -14,7 +14,7 @@ Paths: std/ui/charts.mos, crates/mosaic_tools/src/audit, crates/mosaic_scene/src
    - `darkroom`: "Save" was 14 px out of a window of 320 px. One of its tests still expected what a stand-in for files did before.
    - `commander`: rows were 16 px high in a window, also with text at 200 %. They are 24 px there now.
    - `orca`: the names of the devices were outside of a window of 320 px.
-   - `glow`: the check mark was wider than its cell.
+   - `glow`: the check mark was wider than its cell, and texts were cut off where their letters stand further apart.
    - `drawing_board`: at 320 px and 200 % the hint lay on the words of welcome.
 
 ## False findings that are repaired in the audit, each with a test
