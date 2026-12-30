@@ -77,6 +77,7 @@ fn from_end(text: &Str, distance: usize) -> Selection {
 /// Tells the program about a new text, and gets the one it wants. `None` if the field is gone.
 fn ask(scene: &mut Scene, ix: u32, new: &Str, host: &mut dyn Host) -> Option<Str> {
     let id = scene.nodes.id(ix);
+    scene.note_secret(ix, new);
     // What happened before comes first. It can change the text too.
     if scene.deliver(host) {
         if scene.nodes.find(id) != Some(ix) {

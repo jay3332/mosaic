@@ -45,7 +45,7 @@ struct Handle {
 
 /// The handles of the window.
 #[derive(Default)]
-pub(super) struct Handles {
+pub(crate) struct Handles {
     /// The last thing that selected was a finger.
     pub by_touch: bool,
     shown: [Option<Handle>; 2],

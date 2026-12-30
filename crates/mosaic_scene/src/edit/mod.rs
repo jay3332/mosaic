@@ -34,12 +34,11 @@ use crate::{Host, Key, NodeId, Point, Pointer, Scene, Str, TextInputState};
 
 pub(crate) use cells::{paint as paint_cells, selected_color};
 pub(crate) use field::InputNode;
-pub(crate) use handles::paint as paint_handles;
+pub(crate) use handles::{Handles, paint as paint_handles};
 pub(crate) use paint::{paint, paint_selected};
 
 use caret::Blink;
 use field::prepare;
-use handles::Handles;
 use moves::Selection;
 use pointer::Dragging;
 use texts::Marked;
@@ -66,6 +65,16 @@ pub(crate) struct EditState {
 }
 
 impl EditState {
+    /// Takes the handles of what is selected away.
+    pub fn take_handles(&mut self) -> Handles {
+        std::mem::take(&mut self.handles)
+    }
+
+    /// Gives them back.
+    pub fn put_handles(&mut self, handles: Handles) {
+        self.handles = handles;
+    }
+
     /// Whether something has to be done when a node leaves the tree.
     pub fn watches(&self, ix: u32) -> bool {
         self.active == Some(ix) || self.marked.as_ref().is_some_and(|m| m.is_in(ix))
@@ -74,6 +83,13 @@ impl EditState {
 
 /// Called when the values of a `TextInput` may have changed.
 pub(crate) fn update(scene: &mut Scene, ix: u32) {
+    take_values(scene, ix);
+    if let Some(input) = field::field(scene, ix) {
+        scene.note_secret(ix, &input.value);
+    }
+}
+
+fn take_values(scene: &mut Scene, ix: u32) {
     let mut new = InputNode::default();
     scene.each_value(ix, Group::Content, |prop, value| match prop {
         PropId::Value => new.value = string(value),

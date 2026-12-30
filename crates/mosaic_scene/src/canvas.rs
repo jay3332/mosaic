@@ -15,6 +15,7 @@ use crate::look::text_style;
 use crate::picture::Pictures;
 use crate::pixels::Pixels;
 use crate::place::{Place, both, union};
+use crate::secret::Keep;
 use crate::text::{Ink, TextPainter};
 use crate::{Font, ImageRef, Paint, Point, Size, Str, fill};
 
@@ -83,7 +84,7 @@ enum Step {
 
 /// A line of text in a drawing.
 #[derive(Debug)]
-struct Label {
+pub(crate) struct Label {
     text: Str,
     font: Rc<Font>,
     /// Where its first line starts, after alignment.
@@ -101,6 +102,9 @@ impl PartialEq for Label {
             && self.color == other.color
     }
 }
+
+/// Labels that others have taken the place of, with the numbers of their steps.
+pub(crate) type Labels = Vec<(usize, Box<Label>)>;
 
 /// What a `Canvas` node shows.
 #[derive(Debug, Default, PartialEq)]
@@ -579,6 +583,36 @@ fn around(center: Point, radius: f32) -> PxRect {
 }
 
 impl Drawing {
+    /// Puts other texts in place of those that nobody else may read. Gives what was there, if there was such a thing.
+    pub fn cover(&mut self, secrets: &dyn Keep, fonts: &mut FontDb) -> Option<Labels> {
+        let mut before = Labels::new();
+        for (at, step) in self.steps.iter_mut().enumerate() {
+            let Step::Text(label) = step else { continue };
+            let Some(text) = secrets.cover(&label.text) else {
+                continue;
+            };
+            let mut paragraph = Paragraph::plain(&text, text_style(&label.font, fonts));
+            let width = paragraph.natural_width(fonts);
+            paragraph.layout(fonts, width);
+            let new = Label {
+                text: text.into(),
+                font: label.font.clone(),
+                at: label.at,
+                color: label.color,
+                paragraph,
+            };
+            before.push((at, std::mem::replace(label, Box::new(new))));
+        }
+        (!before.is_empty()).then_some(before)
+    }
+
+    /// Puts back what [`cover`](Self::cover) gave.
+    pub fn uncover(&mut self, before: Labels) {
+        for (at, label) in before {
+            self.steps[at] = Step::Text(label);
+        }
+    }
+
     /// Makes sure that the next drawing counts as another one, because letters look different now.
     pub fn outdate(&mut self) {
         self.size.width = f32::NAN;

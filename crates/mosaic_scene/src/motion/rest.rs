@@ -14,6 +14,7 @@ use crate::look::{Look, set_layout};
 use crate::node::{Extra, Flags};
 use crate::restyle::adjusted;
 use crate::scroll::ScrollNode;
+use crate::secret::Covered;
 use crate::sheet::Group;
 use crate::tree::View;
 use crate::{Host, Point, Scene, Size};
@@ -32,6 +33,7 @@ struct Before {
     stuck: Vec<(u32, Point)>,
     layers: Vec<(u32, Point, bool, Limits)>,
     closed: Vec<u32>,
+    covered: Covered,
 }
 
 struct Scrolled {
@@ -67,14 +69,19 @@ impl Scene {
     /// already, scrolls where they come to rest, and what repeats at its start. Conditions about widths stay as they are
     /// at the moment.
     ///
-    /// Call it between frames. It takes the time of two layouts if something moves. `look` may paint, which changes
+    /// What nobody else may read isn't there either, after [`keep_secrets`](Self::keep_secrets).
+    ///
+    /// Call it between frames. It takes the time of two layouts if something moves or is covered. `look` may paint, which changes
     /// nothing that a person sees, and must do nothing else to the scene.
     pub fn at_rest<R>(&mut self, host: &mut dyn Host, look: impl FnOnce(&mut Self) -> R) -> R {
-        if self.motion.active.is_empty() {
+        let covered = self.cover();
+        if self.motion.active.is_empty() && covered.is_empty() {
             return look(self);
         }
         let mut before = Before::default();
         let mut changed = self.stop_moving(&mut before);
+        changed.extend(covered.changed().map(|ix| (ix, false)));
+        before.covered = covered;
         let mut all = Changed::new();
         for _ in 0..MOST_ROUNDS {
             self.lay_out(&changed, host);
@@ -303,6 +310,7 @@ impl Scene {
 impl Before {
     /// Layout has to run after that. What was changed more than once gets its first value last.
     fn put_back(self, scene: &mut Scene) {
+        scene.uncover(self.covered);
         for (ix, at, flipped, limits) in self.layers.into_iter().rev() {
             if let Some(layer) = scene.nodes[ix].layer_mut() {
                 (layer.at, layer.flipped, layer.limits) = (at, flipped, limits);

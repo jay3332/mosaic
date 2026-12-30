@@ -296,7 +296,7 @@ impl Scene {
         access::changed(self, ix);
     }
 
-    fn update_paragraph(&mut self, ix: u32) {
+    pub(crate) fn update_paragraph(&mut self, ix: u32) {
         // Taken out so that its spans can be read at the same time.
         let mut content = std::mem::take(&mut self.nodes[ix].content);
         if let Content::Text(text) = &mut content {

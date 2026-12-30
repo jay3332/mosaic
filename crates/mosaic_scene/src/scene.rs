@@ -1,6 +1,7 @@
 //! The scene: what programs call.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use mosaic_abi::{Address, EventId, Interaction, NodeKind, PropId};
 use mosaic_layout::{Layout, NodeCache, Rect};
@@ -18,6 +19,7 @@ use crate::motion::MotionState;
 use crate::node::{Content, Flags, NIL, Nodes, Watcher, bit, dirty};
 use crate::picture::Pictures;
 use crate::place::Grid;
+use crate::secret::Keep;
 use crate::sheet::{Sheets, StyleId};
 use crate::theme::Theme;
 use crate::{
@@ -121,6 +123,8 @@ pub struct Scene {
     pub(crate) edit: EditState,
     pub(crate) motion: MotionState,
     pub(crate) access: access::AccessState,
+    /// What nobody else may read, if somebody else can look at this.
+    pub(crate) secrets: Option<Rc<dyn Keep>>,
 
     // Memory that is used again.
     pub(crate) work: Vec<u32>,
@@ -189,6 +193,7 @@ impl Scene {
             edit: EditState::default(),
             motion: MotionState::default(),
             access: access::AccessState::default(),
+            secrets: None,
             work: Vec::new(),
             moved: Vec::new(),
             values: Vec::new(),
