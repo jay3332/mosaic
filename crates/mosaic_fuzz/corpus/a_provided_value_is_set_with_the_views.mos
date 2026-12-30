@@ -1,0 +1,79 @@
+// What a `provide` gives is like a property: it changes when the views are updated, and not in the middle of a handler. So a proof holds for it, too.
+type Small = int where self < 3
+
+context level: int = 0
+context small: Small = 0
+
+component App {
+  state x = 1
+  Column {
+    provide level = x {
+      Child(name: "a", x: x, on poke => x += 1)
+    }
+    if x < 3 {
+      provide small = x {
+        Child(name: "b", x: x, on poke => x = 100)
+      }
+    }
+  }
+}
+
+component Child {
+  property name: string
+  property x: int
+  event poke()
+  consume level, small
+  computed twice = level * 2
+  watch small => print("$name small $small")
+  Button(on click {
+    poke()
+    print("$x $level $twice $small")
+  }) { "$name $level $small" }
+}
+
+component Loads {
+  property name: string
+  property children: View
+  consume seen, shop
+  async func work() -> int {
+    print("$name starts $seen")
+    shop.open()
+    print("$name ends $seen")
+    return 1
+  }
+  async computed made = work()
+  Column {
+    provide seen = shop.is_open { children }
+  }
+}
+
+context seen: bool = false
+
+service shop {
+  state is_open = false
+  func open() { is_open = true }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "a 1 0").click()
+  print(view.find_all(.button).map(b => b.label).join(" | "))
+  view.find(.button, "b 0 2").click()
+  print(view.find_all(.button).map(b => b.label).join(" | "))
+  let loads = render Loads(name: "outer") { Loads(name: "inner") { "text" } }
+  print(loads.text)
+}
+
+// prints "1 1 2 0"
+// prints "b small 2"
+// prints "a 2 0 | b 0 2"
+// prints "2 0 0 2"
+// prints "a 100 0"
+// prints "outer starts false"
+// prints "outer ends false"
+// prints "inner starts false"
+// prints "inner ends false"
+// prints "inner starts true"
+// prints "inner ends true"
+// prints "text"
+// ends

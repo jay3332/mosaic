@@ -345,11 +345,6 @@ pub(crate) struct Plan<'p> {
     /// ask for it if they need it: `if shop.stock > 0 { shop.price_of_each }`. It isn't computed for them. In `heard` is which they have heard of
     /// since it was computed last.
     pub may_stop: u32,
-    /// Values that are provided by the instance itself, by position: the bit that says that they have to be computed, which is also the one in
-    /// `dirty` for one that has changed. Those that depend on a `let` which the views set aren't here: the views compute them too.
-    pub gives: BTreeMap<u32, u32>,
-    /// What each of these depends on.
-    pub gives_from: BTreeMap<u32, BTreeSet<Source>>,
     /// Names of the events.
     pub events: Vec<String>,
     /// Instances need the size of their root.
@@ -359,14 +354,6 @@ pub(crate) struct Plan<'p> {
     /// The cells for `self.hovered` and its like, and what each asks about the root view.
     pub states: Vec<(CellId, Interaction)>,
     pub problems: Vec<Problem>,
-}
-
-/// A value that an instance computes when it is needed, and keeps.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Remembered {
-    Cell(CellId),
-    /// What a `provide` at this position gives.
-    Given(u32),
 }
 
 impl<'p> Plan<'p> {
@@ -406,29 +393,24 @@ impl<'p> Plan<'p> {
             .fold(0, |all, bit| all | bit)
     }
 
-    /// The bits of the computed cells and provided values that depend on a source.
+    /// The bits of the computed cells that depend on a source.
     pub fn stales(&self, source: Source) -> u32 {
         let cells = (self.from.iter())
             .filter(|(_, from)| from.contains(&source))
             .filter_map(|(cell, _)| self.stale.get(cell));
-        let given = (self.gives_from.iter())
-            .filter(|(_, from)| from.contains(&source))
-            .filter_map(|(pos, _)| self.gives.get(pos));
-        cells.chain(given).fold(0, |all, bit| all | bit)
+        cells.fold(0, |all, bit| all | bit)
     }
 
-    /// Every bit of computed cells and provided values.
+    /// Every bit of computed cells.
     pub fn all_stale(&self) -> u32 {
-        (self.stale.values().chain(self.gives.values())).fold(0, |all, bit| all | bit)
+        self.stale.values().fold(0, |all, bit| all | bit)
     }
 
-    /// The cells and provided values that have this bit of `stale`, if they are several. There are only so many bits.
-    fn sharing(&self, bit: u32) -> Vec<Remembered> {
-        let cells = (self.stale.iter()).map(|(cell, b)| (Remembered::Cell(*cell), *b));
-        let given = (self.gives.iter()).map(|(pos, b)| (Remembered::Given(*pos), *b));
-        let found: Vec<_> = (cells.chain(given))
-            .filter(|(_, b)| *b == bit)
-            .map(|(of, _)| of)
+    /// The cells that have this bit of `stale`, if they are several. There are only so many bits.
+    fn sharing(&self, bit: u32) -> Vec<CellId> {
+        let found: Vec<_> = (self.stale.iter())
+            .filter(|(_, b)| **b == bit)
+            .map(|(cell, _)| *cell)
             .collect();
         if found.len() > 1 { found } else { Vec::new() }
     }
@@ -439,7 +421,7 @@ impl<'p> Plan<'p> {
     }
 
     /// The mark of one that shares its bit: whoever finds the bit set takes it away and marks all of them.
-    pub fn mark_of(&self, of: Remembered, bit: u32) -> Option<String> {
+    pub fn mark_of(&self, of: CellId, bit: u32) -> Option<String> {
         let at = self.sharing(bit).iter().position(|o| *o == of)?;
         Some(format!("self->is_old[{at}]"))
     }
