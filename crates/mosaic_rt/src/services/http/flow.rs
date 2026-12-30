@@ -260,7 +260,8 @@ mod tests {
 
     use super::*;
 
-    const HEAD: &str = "HTTP/1.1 200 OK\r\nX-A: 1\r\nConnection: close\r\n\r\n";
+    /// With a type, because Apple's systems keep the first bytes back without one.
+    const HEAD: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nX-A: 1\r\nConnection: close\r\n\r\n";
 
     /// Reads the head of a request.
     fn asked(stream: &mut TcpStream) -> String {
@@ -419,7 +420,7 @@ mod tests {
         let (address, server) = server(|mut stream| {
             write(
                 &mut stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nhello",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 10\r\nConnection: close\r\n\r\nhello",
             );
         });
         let mut asks = Asks::new(&address, 10_000.0);

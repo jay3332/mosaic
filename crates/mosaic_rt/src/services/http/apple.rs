@@ -1,4 +1,6 @@
 //! HTTP on Apple systems, with `NSURLSession`.
+//!
+//! If an answer has no `Content-Type`, the system keeps its first bytes back until it can tell what they are. Nothing is known of the answer until then.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -165,6 +167,10 @@ fn problem(error: &NSError) -> HttpProblem {
         -1001 => HttpProblem::Timeout,
         // No server with this name, nobody there, the connection broke, no network.
         -1009 | -1006..=-1003 => HttpProblem::Offline,
+        // No right to read a file. Only an answer leads to one, and the system doesn't ask us before it refuses. In the words of `led_on`.
+        -1102 => HttpProblem::Failed(
+            "the server leads to an address that isn't one of the web".to_owned(),
+        ),
         _ => HttpProblem::Failed(error.localizedDescription().to_string()),
     }
 }
@@ -253,7 +259,11 @@ pub(super) fn send(call: &Call, taker: &mut dyn Taker) -> Result<(), HttpProblem
                         taker.head(reply);
                         true
                     }
-                    Ok(News::Part(bytes)) => taker.part(&bytes),
+                    // The system joins what has come while nobody took it.
+                    Ok(News::Part(bytes)) => {
+                        let mut pieces = bytes.chunks(64 << 10);
+                        pieces.all(|piece| taker.part(piece))
+                    }
                     Ok(News::End(Some(problem))) => return Err(problem),
                     Ok(News::End(None)) if has_head => return Ok(()),
                     Ok(News::End(None)) | Err(RecvTimeoutError::Disconnected) => {
