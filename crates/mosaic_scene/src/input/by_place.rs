@@ -1,6 +1,8 @@
-//! Keys that a gamepad stands for. They do what those of a keyboard do, and an arrow that nothing uses goes to the nearest view on that side.
+//! Keys that a gamepad stands for. They do what those of a keyboard do, but an arrow that nothing uses goes to the nearest view on that side, and scrolls
+//! if there is none.
 
-use crate::{Host, Input, Key, NamedKey, NodeId, Point, Scene, Size};
+use super::keys::is_arrow;
+use crate::{Host, Input, Key, Modifiers, NamedKey, NodeId, Point, Scene, Size};
 
 /// A stretch from where it begins to where it ends.
 type Stretch = (f32, f32);
@@ -45,17 +47,37 @@ fn distance(from: (Point, Size), to: (Point, Size), arrow: NamedKey) -> Option<f
     })
 }
 
+/// The keys by the numbers that `std/core/gamepad.mos` has for them, each with whether Shift is held.
+const KEYS: [(NamedKey, bool); 8] = [
+    (NamedKey::Up, false),
+    (NamedKey::Down, false),
+    (NamedKey::Left, false),
+    (NamedKey::Right, false),
+    (NamedKey::Enter, false),
+    (NamedKey::Escape, false),
+    (NamedKey::Tab, false),
+    (NamedKey::Tab, true),
+];
+
 impl Scene {
-    /// Presses a key for a gamepad and lets it go. True if a handler or something in the scene has used it, or if the focus went somewhere else.
+    /// Presses a key for a gamepad, by its number in the library, and lets it go. True if a handler or something in the scene has used it, if the focus
+    /// went somewhere else, or if it scrolls.
     pub fn press_for_pad(
         &mut self,
         time: f64,
-        named: NamedKey,
+        number: usize,
         repeated: bool,
         host: &mut dyn Host,
     ) -> bool {
+        let Some(&(named, shift)) = KEYS.get(number) else {
+            return false;
+        };
         let key = Key {
             named,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
             repeated,
             ..Key::default()
         };
@@ -63,18 +85,24 @@ impl Scene {
             time,
             key: key.clone(),
         };
+        self.input.for_pad = true;
         let is_used = self.input(input, host);
+        self.input.for_pad = false;
         if self.holds_keys() {
-            self.input(Input::KeyUp { time, key }, host);
+            let up = Input::KeyUp {
+                time,
+                key: key.clone(),
+            };
+            self.input(up, host);
         }
-        is_used || self.go_to_the_next(named)
+        is_used || self.go_to_the_next(named) || self.scroll_by_key(&key)
     }
 
     /// Gives the focus to the nearest view that Tab can go to on the side of an arrow, and to the first one if nothing has it.
     fn go_to_the_next(&mut self, arrow: NamedKey) -> bool {
         let stops = self.tab_stops();
         let to: Option<NodeId> = match self.focused().and_then(|node| self.rect(node)) {
-            None if matches!(arrow, NamedKey::Enter | NamedKey::Escape) => None,
+            None if !is_arrow(arrow) => None,
             None => stops.first().copied(),
             Some(from) => {
                 let places = stops.iter();

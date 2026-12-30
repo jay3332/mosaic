@@ -50,6 +50,8 @@ pub(super) struct Operation {
     pub task: Rc<Task>,
     /// It is told when something changes, and nobody knows whether that happens.
     pub listens: bool,
+    /// It waits for what happens to a gamepad.
+    pub hears_pads: bool,
 }
 
 /// So many calls wait for each other at most, as far as anybody is told.

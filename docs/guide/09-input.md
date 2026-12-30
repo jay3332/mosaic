@@ -399,7 +399,7 @@ export component Films {
 }
 ```
 
-The cross and the left stick go from view to view, the lowest of the four buttons presses, and the right one goes back. This doesn't come by itself, because in a game the same button jumps. A game calls `as_keys` in its menu, and it ends when the menu goes away.
+The cross and the left stick go from view to view, the lowest of the four buttons presses, and the right one goes back. The shoulder buttons are Tab and Shift+Tab, which lead past a slider or a list that uses the arrows itself. This doesn't come by itself, because in a game the same button jumps. A game calls `as_keys` in its menu, and it ends when the menu goes away.
 
 A game asks how the gamepad is held, once for each picture:
 
@@ -429,7 +429,7 @@ export component Ship {
 - `await gamepad.listen(press => …)` in a `mount` hears each press, for a program that isn't a game.
 - `gamepad.problem` says why there are none: `.unsupported` in a terminal, and `.refused` if the system doesn't let the program read them, as on Linux for somebody who isn't at the computer itself. A browser shows a gamepad only after somebody has pressed a button of it, so ask for that.
 - `gamepad.rumble(strong: 1, time: 300ms)` shakes those that can. `pad.can_rumble` says which ones, and on a Mac and an iPhone there are none so far.
-- In a test, `TestGamepad` is one: `pad.press(.south)`, `pad.tilt(left: float2(1, 0))`, `pad.connect("DualSense", kind: .playstation)`.
+- In a test, `TestGamepad` is one: `pad.press(.south)`, `pad.tilt(left: float2(1, 0))`, `pad.connect("DualSense", kind: .playstation)`. `mosaic try` presses a button with `pad south`.
 
 ## For everybody
 

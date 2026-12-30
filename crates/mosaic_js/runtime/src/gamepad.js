@@ -91,7 +91,7 @@ export const shakePad = (number, strong, weak, ms) => {
 };
 
 /** By the numbers that the library has for them. */
-export const PAD_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape'];
+export const PAD_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Tab', 'Tab'];
 /** The nearest of some elements on the side of an arrow. What is aside of the way counts twice, and of those that are equally far it is the one in the middle: `distance` in the scene's `by_place.rs`. */
 export const nearestOnSide = (list, from, key) => {
   const sidesOf = el => {
@@ -108,17 +108,18 @@ export const nearestOnSide = (list, from, key) => {
 };
 /**
  * Presses a key where the focus is and lets it go. True if something has used it. Browsers do nothing by themselves for a key that a program makes, so this does:
- * it follows links, presses buttons, and an arrow that nobody uses goes to the nearest view on that side in `roots`, or scrolls.
+ * it follows links, presses buttons, goes on with Tab, and an arrow that nobody uses goes to the nearest view on that side in `roots`, or scrolls.
  */
 export const pressForPad = (key, repeated, roots) => {
   const at = () => document.activeElement || document.body, el = at(), name = PAD_KEYS[key];
-  const send = (type, repeat) => at().dispatchEvent(new KeyboardEvent(type, { key: name, code: name, repeat, bubbles: true, cancelable: true, composed: true }));
+  const send = (type, repeat) => at().dispatchEvent(new KeyboardEvent(type, { key: name, code: name, shiftKey: key === 7, repeat, bubbles: true, cancelable: true, composed: true }));
   const isUsed = !send('keydown', repeated);
   let does = isUsed;
   if (!isUsed && key === 4 && el === at() && /^(a|button)$/.test(el.localName)) does = true, repeated || el.click();
   send('keyup', false);
-  if (does || key > 3) return does;
-  const stops = stopsIn(roots), next = el === document.body ? stops[0] : nearestOnSide(stops.filter(stop => stop !== el), el, key);
+  if (does || key === 4 || key === 5) return does;
+  const stops = stopsIn(roots), i = stops.indexOf(el);
+  const next = key === 6 ? stops[(i + 1) % stops.length] : key === 7 ? stops.at(Math.max(i, 0) - 1) : el === document.body ? stops[0] : nearestOnSide(stops.filter(stop => stop !== el), el, key);
   if (next) return next.focus({ focusVisible: true }), true;
   const [scroll, step] = scrollFor(name) || [];
   scroll?.scrollBy(step);

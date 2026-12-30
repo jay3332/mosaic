@@ -80,6 +80,8 @@ pub(crate) struct InputState {
     bars: bars::Shown,
     /// A press was the last thing that somebody did, and no key came after it: what gets the focus doesn't show it then.
     by_press: bool,
+    /// The key comes from a gamepad.
+    for_pad: bool,
 }
 
 /// A pointer at a time.

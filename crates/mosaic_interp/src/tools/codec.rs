@@ -256,6 +256,7 @@ fn action(action: &Action) -> Json {
             };
             list(["shortcut".into(), key.as_str().into()])
         }
+        Action::Pad(name) => list(["pad".into(), name.as_str().into()]),
         Action::Drag(target, by) => list(["drag".into(), self::target(target), point(*by)]),
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Paste(target, handed) => list([
@@ -308,6 +309,7 @@ fn read_action(json: &Json) -> Option<Action> {
             modifiers: read_modifiers(held)?,
         }),
         ("shortcut", [key]) => Action::shortcut(&string(key)?),
+        ("pad", [name]) => Action::Pad(string(name)?),
         ("drag", [target, by]) => Action::Drag(read_target(target)?, read_point(by)?),
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("paste", [target, handed]) => {

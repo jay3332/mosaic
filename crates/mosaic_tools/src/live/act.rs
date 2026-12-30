@@ -59,6 +59,7 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
             command: true,
             ..mosaic_live::Keys::default()
         }),
+        Action::Pad(name) => Act::Pad(name.clone()),
         Action::Drag(_, far) => Act::Drag {
             view: view?,
             by: by(far),
@@ -165,6 +166,7 @@ fn action_of(act: &Act) -> Result<Action, String> {
                 ..plain
             })
         }
+        Act::Pad(name) => Action::Pad(name.clone()),
         Act::Drag { view, by } => Action::Drag(on(view)?, far(by)),
         Act::Scroll { view, by } => Action::Scroll(on(view)?, far(by)),
         Act::Paste { view, what } => Action::Paste(maybe(view)?, handed(what)),
@@ -273,7 +275,7 @@ mod tests {
         let text = "click \"Save\"; double_click #a; context_menu #a; hover button \"x\"; focus \"a\"; type \"b\"; \
                     type #a \"b\"; press enter; press shift+a; press control+alt+page_down; press \"+\"; \
                     shortcut s; drag \"a\" 10,20; scroll \"a\" 30; paste \"b\"; paste #a \"b\"; \
-                    drop #a \"b\"; select all; select #a 3,1; resize 390x844; back; set count 5";
+                    drop #a \"b\"; select all; select #a 3,1; resize 390x844; back; pad south; set count 5";
         let number = 1 << 32 | 7;
         let view = Target::View(NodeId::from_u64(number).expect("a view can have it"));
         for action in Action::parse_all(text).expect("these are actions") {

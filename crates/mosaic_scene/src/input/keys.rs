@@ -22,6 +22,13 @@ fn is_same(a: &Key, b: &Key) -> bool {
     a.named == b.named && a.base == b.base
 }
 
+pub(super) fn is_arrow(named: NamedKey) -> bool {
+    matches!(
+        named,
+        NamedKey::Up | NamedKey::Down | NamedKey::Left | NamedKey::Right
+    )
+}
+
 impl Scene {
     /// The layer in front that Escape closes, and that gets keys if nothing has the focus: a modal one, or one with a
     /// handler for `dismiss`, so never a tooltip.
@@ -86,7 +93,9 @@ impl Scene {
         {
             return true;
         }
-        if edit::key(self, text_input, key, host) {
+        // Somebody with a gamepad types nothing and couldn't leave a field, so an arrow leads away from it, and scrolls only if nothing is there.
+        let leads_away = self.input.for_pad && is_arrow(key.named);
+        if !leads_away && edit::key(self, text_input, key, host) {
             return true;
         }
         if text_input.is_none() && edit::pastes(key, self.system) && self.hears_paste() {
@@ -104,7 +113,7 @@ impl Scene {
         if is_for_menu && self.open_menu(mods, host) || plain && self.plain_key(key, host) {
             return true;
         }
-        self.offer_to_commands(key, host) || plain && self.scroll_by_key(key)
+        self.offer_to_commands(key, host) || plain && !leads_away && self.scroll_by_key(key)
     }
 
     /// Offers a key to handlers from the inside out until one uses it.
