@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 12:41 UTC
+Updated: 2026-12-30 12:42 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -79,3 +79,13 @@ The two merge with one conflict, the list of parts in `mosaic_js/src/runtime.rs`
 | `mosaic_js --test left_out` | 13 passed. `fields_of_events_that_nobody_reads` fails, since its program has two root views | In a `Column` on `local/six-together` f6997b941, but not on `local/web-parts-1` |
 | `mosaic_tools --lib` | 438 passed. `a_test_that_only_fits_a_wide_window` fails: nothing is told of the test that stops | The test expects something else since f6997b941: that it passes in a narrow window |
 
+## `local/six-together` 2c3cf397e
+
+| What | Result |
+| --- | --- |
+| `mosaic_c --test golden` | 2 passed, `small_programs` fails with the two files below |
+| `mosaic_js`, all tests, in Chromium | 240 passed, 1 failed: `fields_of_events_that_nobody_reads`, repaired in e0fb65cd9 |
+| `mosaic_scene`, `mosaic_check`, `mosaic_cli` | Not through yet |
+
+- `values.c` is written anew in cb8e39e54, which `local/six-together` and `local/for-main` have.
+- `views.c` **is still the old one on both.** The program has 24 themes now and not 4, one set for each of 6 sizes of text. That is meant so, since 28a9e7935. The file on `local/video` (79de8dfb9) is written anew, but it has the films of that branch in it, so it doesn't fit the others.
