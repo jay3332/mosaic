@@ -578,7 +578,7 @@ impl Words<'_, '_> {
             }
             if reason.span != span && !self.sources.slice(reason.span).is_empty() {
                 let label = match reason.why {
-                    Why::TooHard => "it takes too long to decide it for this view".to_owned(),
+                    Why::TooHard => "this is what takes too long to decide".to_owned(),
                     _ => why.clone(),
                 };
                 diagnostic = diagnostic.label(reason.span, label);

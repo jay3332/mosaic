@@ -85,8 +85,8 @@ pub(crate) struct Explored<'p> {
     pub(super) proof_steps: usize,
     /// Outcomes by options and turn.
     known: HashMap<(Vec<u8>, usize), Vec<usize>>,
-    /// The solver gave up somewhere.
-    is_too_hard: bool,
+    /// The turn at which the solver gave up first.
+    hard_at: Option<Span>,
 }
 
 /// There are too many classes.
@@ -178,7 +178,7 @@ impl<'p> Explored<'p> {
             may_stop: Vec::new(),
             proof_steps: 0,
             known: HashMap::new(),
-            is_too_hard: false,
+            hard_at: None,
         }
     }
 
@@ -256,8 +256,8 @@ impl<'p> Explored<'p> {
                 }
             }
         }
-        if self.is_too_hard {
-            self.leave_open(Span::default(), Why::TooHard);
+        if let Some(span) = self.hard_at {
+            self.leave_open(span, Why::TooHard);
         }
         self.m().g.cx.at_most(u64::MAX);
         Ok(())
@@ -342,16 +342,16 @@ impl<'p> Explored<'p> {
                 Outcome::Sat(model) => model,
                 Outcome::Unsat(_) => break,
                 Outcome::Unknown(_) => {
-                    self.give_up();
+                    self.give_up(turn);
                     break;
                 }
             };
             if found.len() == MOST_OUTCOMES {
-                self.give_up();
+                self.give_up(turn);
                 break;
             }
             let Some(outcome) = self.outcome_in(&model, turn, options) else {
-                self.give_up();
+                self.give_up(turn);
                 break;
             };
             let other = !self.has_outcome(turn, &outcome);
@@ -401,8 +401,8 @@ impl<'p> Explored<'p> {
     }
 
     /// Not everything will be known. What is left is only good for finding examples, so it may take less time.
-    fn give_up(&mut self) {
-        self.is_too_hard = true;
+    fn give_up(&mut self, turn: usize) {
+        self.hard_at.get_or_insert(self.turns.all[turn].span);
         self.m().g.cx.at_most(MOST_STEPS);
     }
 
