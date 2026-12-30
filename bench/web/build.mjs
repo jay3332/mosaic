@@ -31,7 +31,7 @@ const starter = (path, code) => ({
   load: id => id === path ? code : null,
 });
 const withBabel = config => async (code, filename) =>
-  (await babel.transformAsync(code, { filename, babelrc: false, configFile: false, parserOpts: { plugins: ['jsx'] }, ...config })).code;
+  (await babel.transformAsync(code, { filename, cwd: here, babelrc: false, configFile: false, parserOpts: { plugins: ['jsx'] }, ...config })).code;
 
 const main = `document.getElementById('main')`;
 const variants = {
