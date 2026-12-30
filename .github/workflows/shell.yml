@@ -228,6 +228,13 @@ jobs:
           # What development builds have.
           cargo run -p mosaic_bundle --example dex -- all.dex
       - run: $(command -v python3 || command -v python) -u crates/mosaic_cli/tests/examples/only_used.py ${{ matrix.system }} only-used ${{ inputs.look && '--look' || '' }}
+      - if: matrix.system == 'macos' && !cancelled()
+        name: What packages say about their programs, and a program that calls C
+        run: |
+          cargo test -p mosaic_media --lib apple::tests
+          cargo test -p mosaic_bundle --lib
+          cargo test -p mosaic_tools --lib -- build::uses stage::trying
+          cargo test -p mosaic_cli --test program -- --ignored knows_its_stack_after_a_call_of_c
       # Other linkers make programs for Windows here than there, and leave out less. No store asks about it, so this only says what is there.
       - if: matrix.system == 'linux' && !cancelled()
         run: python3 -u crates/mosaic_cli/tests/examples/only_used.py windows only-used --look

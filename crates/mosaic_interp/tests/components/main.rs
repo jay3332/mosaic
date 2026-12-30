@@ -9,7 +9,7 @@ mod theme;
 use std::path::Path;
 use std::rc::Rc;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, load};
 use mosaic_interp::Options;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Session, Setup};
@@ -19,7 +19,9 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 20] = [
+const KNOWN: [(&str, &str); 21] = [
+    // Alone it is as wide as the window, and then four by three is more than the height of it.
+    ("CameraView", "Image image \"Label\" reaches 160px"),
     // The rows of a table and the entries of a side panel touch the edge of what scrolls them.
     ("App", "Scroll with \"Name\" cuts off the focus ring"),
     ("App", "Scroll with \"Overview\" cuts off the focus ring"),
@@ -219,8 +221,10 @@ fn examples() {
     let (mut count, mut wrong) = (0, Vec::new());
     for file in files {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
-        let project = Project::single(&name, std::fs::read_to_string(&file).unwrap());
-        let shown = show(&project, &|path| path == name);
+        // Its pictures and sounds lie beside it.
+        let shown = show(&load(&file).project, &|path| {
+            path.ends_with(&format!("examples/{name}"))
+        });
         count += shown.0;
         wrong.extend(shown.1);
     }

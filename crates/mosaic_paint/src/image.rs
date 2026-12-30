@@ -15,6 +15,7 @@ pub struct Image {
     id: u64,
     pixmap: Pixmap,
     opaque: bool,
+    live: Option<u64>,
     half: OnceLock<Box<Image>>,
     parts: Mutex<Parts>,
 }
@@ -36,9 +37,32 @@ impl Image {
             id: unique(),
             pixmap,
             opaque,
+            live: None,
             half: OnceLock::new(),
             parts: Mutex::default(),
         }
+    }
+
+    /// One of many that come after each other in the same place, such as those of a video, and that have this number together. Every pixel must be opaque.
+    pub fn live(number: u64, pixmap: Pixmap) -> Self {
+        Self {
+            id: unique(),
+            pixmap,
+            opaque: true,
+            live: Some(number),
+            half: OnceLock::new(),
+            parts: Mutex::default(),
+        }
+    }
+
+    /// The number of [`Self::live`]. A renderer can put the copy of the next one where it has that of the one before.
+    pub fn live_number(&self) -> Option<u64> {
+        self.live
+    }
+
+    /// Gives the pixels back.
+    pub fn into_pixmap(self) -> Pixmap {
+        self.pixmap
     }
 
     /// A number that no other picture in this program ever has. Renderers use it to recognize pictures they have a copy
@@ -78,6 +102,7 @@ impl Image {
                     id: unique(),
                     pixmap: halve(&image.pixmap),
                     opaque: image.opaque,
+                    live: image.live,
                     half: OnceLock::new(),
                     parts: Mutex::default(),
                 })

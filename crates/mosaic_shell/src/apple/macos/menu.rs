@@ -8,7 +8,7 @@ use objc2::sel;
 use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::{MainThreadMarker, NSProcessInfo, NSString};
 
-use crate::{MenuEntry, MenuItem, MenuKeys};
+use crate::{MenuEntry, MenuItem, MenuKeys, WindowId};
 
 /// What is done in fields, in the order of the menu, each with what does it and its letter. A line is after the second and the last but one. A capital
 /// letter wants Shift. The system adds dictation and emoji below.
@@ -31,6 +31,8 @@ struct Own {
     items: Vec<(Retained<NSMenu>, Retained<NSMenuItem>)>,
     /// The keys of all that can be chosen, as the system writes them.
     keys: Vec<(String, NSEventModifierFlags)>,
+    /// Whose menus they are.
+    window: Option<WindowId>,
 }
 
 thread_local! {
@@ -43,8 +45,9 @@ const HELD: usize = NSEventModifierFlags::NSEventModifierFlagCommand.0
     | NSEventModifierFlags::NSEventModifierFlagOption.0
     | NSEventModifierFlags::NSEventModifierFlagControl.0;
 
-/// Whether an event has the keys of something in the program's own menus.
-pub(super) fn has_keys(event: &NSEvent) -> bool {
+/// Whether this window hears the keys of an event itself, although they are in a menu: they are for editing, or the menus are its own. The bar has to
+/// take those of another window's menus.
+pub(super) fn has_keys(event: &NSEvent, window: Option<WindowId>) -> bool {
     if !super::is_key_down(event) {
         return false;
     }
@@ -55,7 +58,7 @@ pub(super) fn has_keys(event: &NSEvent) -> bool {
         let is_it = |(key, flags): &(String, NSEventModifierFlags)| {
             *key == text && flags.0 == held.0 & HELD
         };
-        own.keys.iter().any(is_it)
+        own.window == window && own.keys.iter().any(is_it)
             || EDITING
                 .iter()
                 .map(|(.., letter)| keys_of(*letter))
@@ -99,7 +102,12 @@ fn editing(
 }
 
 /// Puts the program's menus in the place of those from before.
-pub(super) fn set(mtm: MainThreadMarker, app: &NSApplication, entries: &[MenuEntry]) {
+pub(super) fn set(
+    mtm: MainThreadMarker,
+    app: &NSApplication,
+    entries: &[MenuEntry],
+    window: Option<WindowId>,
+) {
     // SAFETY: the menus are those that `create` has made, and only used here, on the main thread.
     let parts = unsafe {
         let bar = app.mainMenu();
@@ -112,7 +120,10 @@ pub(super) fn set(mtm: MainThreadMarker, app: &NSApplication, entries: &[MenuEnt
     let Some((bar, program)) = parts else {
         return;
     };
-    let mut own = Own::default();
+    let mut own = Own {
+        window,
+        ..Own::default()
+    };
     // The menus that are open in the list, each with what is in front of its next entry.
     let mut open = vec![(bar.clone(), 1)];
     let add =
@@ -330,7 +341,7 @@ pub(super) fn create(mtm: MainThreadMarker, app: &NSApplication, name: &str) {
         bar.addItem(&item);
     }
     app.setMainMenu(Some(&bar));
-    set(mtm, app, &[]);
+    set(mtm, app, &[], None);
     // SAFETY: both menus are in the bar.
     unsafe {
         app.setServicesMenu(Some(&services));

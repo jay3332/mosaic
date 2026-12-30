@@ -259,7 +259,11 @@ impl<'p> Plan<'p> {
         }
         plan.connect();
         plan.dropped = plan.find_dropped();
-        plan.decide_elements();
+        // In a test nothing moves.
+        plan.decide_elements(&match options.entry {
+            crate::Entry::Tests => HashSet::new(),
+            _ => super::live::found(program),
+        });
         plan.write_styles(options, &wanted);
         plan
     }

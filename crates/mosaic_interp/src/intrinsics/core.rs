@@ -47,6 +47,11 @@ fn claim(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
 }
 
 fn now(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
+    Ok(Value::structure([Value::Float(time(cx))]))
+}
+
+/// The milliseconds of `clock.now()`.
+pub(super) fn time(cx: &mut Cx<'_>) -> f64 {
     let clock = cx.runtime.test_clock(cx.scope);
     let time = cx.runtime.time_of(clock.as_ref());
     let epoch = if clock.is_some() {
@@ -54,7 +59,7 @@ fn now(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
     } else {
         cx.platform().epoch()
     };
-    Ok(Value::structure([Value::Float(epoch + time)]))
+    epoch + time
 }
 
 fn sleep(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait, Trap> {

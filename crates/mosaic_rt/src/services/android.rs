@@ -90,6 +90,8 @@ pub(super) fn java<R>(call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Opti
 /// A class that only some programs have in their package. `mosaic_bundle` has the list, and `Uses` in `mosaic_tools` says who needs which.
 struct Part(&'static str, OnceLock<Global<JClass<'static>>>);
 
+#[cfg(any(feature = "microphone", feature = "camera"))]
+static ASKING: Part = Part("Asking", OnceLock::new());
 static MESSAGES: Part = Part("Messages", OnceLock::new());
 static VOICE: Part = Part("Voice", OnceLock::new());
 static WEB: Part = Part("Web", OnceLock::new());
@@ -139,6 +141,45 @@ pub(crate) fn ask() -> bool {
         .java(|env, class| {
             env.call_static_method(class, jni_str!("ask"), jni_sig!(() -> jboolean), &[])?
                 .z()
+        })
+        .unwrap_or(false)
+}
+
+/// Whether the program may use the microphone. It asks the person and waits for the answer. Somebody who has said no once reads the `reason` before.
+#[cfg(feature = "microphone")]
+pub(crate) fn ask_to_record(reason: &str) -> bool {
+    ask_with_reason(jni_str!("askToRecord"), reason)
+}
+
+/// The same for the camera.
+#[cfg(feature = "camera")]
+pub(crate) fn ask_to_see(reason: &str) -> bool {
+    ask_with_reason(jni_str!("askToSee"), reason)
+}
+
+/// By how many quarters the screen is turned, as `Surface` counts them.
+#[cfg(feature = "camera")]
+pub(crate) fn turned() -> u8 {
+    ASKING
+        .java(|env, class| {
+            env.call_static_method(class, jni_str!("turned"), jni_sig!(() -> jint), &[])?
+                .i()
+        })
+        .map_or(0, |quarters| (quarters & 3) as u8)
+}
+
+#[cfg(any(feature = "microphone", feature = "camera"))]
+fn ask_with_reason(method: &jni::strings::JNIStr, reason: &str) -> bool {
+    ASKING
+        .java(|env, class| {
+            let reason = env.new_string(reason)?;
+            env.call_static_method(
+                class,
+                method,
+                jni_sig!((reason: JString) -> jboolean),
+                &[(&reason).into()],
+            )?
+            .z()
         })
         .unwrap_or(false)
 }

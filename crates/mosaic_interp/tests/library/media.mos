@@ -1,0 +1,117 @@
+import std.media.{Media, Playing, player, sounds}
+import std.test.{TestClock, TestPlayer, TestSounds}
+
+const coin = Media("coin.wav", length: 400ms)
+const song = Media("song.mp3", title: "Needle", by: "Ana Lind", length: 3s)
+const talk = Media("talk.mp3", length: 2s)
+const radio = Media.url("https://radio.example/news.mp3")
+
+component Game {
+  consume sounds
+  state last: Playing? = none
+  Column {
+    Button("Take the coin", on click => last = sounds.play(coin, volume: 50%, side: -1.0))
+    Button("Enough", on click => last?.stop(fade: 200ms))
+    Button("Softer", on click => sounds.set_volume(30%))
+    Text("${sounds.volume}")
+  }
+}
+
+component Radio {
+  consume player
+  state is_over = false
+  Column {
+    Button("Play", on click => player.play_all([song, talk]))
+    Button("Radio", on click => player.play(radio))
+    Button("Wait", on click {
+      await player.finished()
+      is_over = true
+    })
+    Button("Again and again", on click => player.set_repeat(.all))
+    Button("Twice as fast", on click => player.set_speed(2.0))
+    Button("Pause", on click => player.pause())
+    Text("${player.media?.address ?? "nothing"} ${if player.playing { "plays" } else { "rests" }} at ${player.position}, ${player.progress}")
+    Text(if player.waiting { "waits" } else if player.ended { "ended" } else { "" })
+    Text(if is_over { "It is over" } else { "It isn't over" })
+    if let problem = player.problem { Text(problem.message) }
+  }
+}
+
+test "a coin rings" {
+  let sounds = TestSounds()
+  let view = render Game() with { sounds }
+  view.find(.button, "Take the coin").click()
+  view.find(.button, "Enough").click()
+  view.find(.button, "Softer").click()
+  expect sounds.played == [coin] && sounds.volume == 30%
+}
+
+test "sounds need nothing in a test" {
+  let view = render Game()
+  view.find(.button, "Take the coin").click()
+  view.find(.button, "Enough").click()
+  expect view.text.contains("Take the coin")
+}
+
+test "songs go by the clock" {
+  let clock = TestClock()
+  let view = render Radio() with { clock }
+  expect view.text.contains("nothing rests at 0ms, 0%")
+  view.find(.button, "Play").click()
+  clock.advance(1500ms)
+  expect view.text.contains("song.mp3 plays at 1500ms, 50%")
+  clock.advance(1500ms)
+  expect view.text.contains("talk.mp3 plays at 0ms, 0%")
+  clock.advance(500ms)
+  expect view.text.contains("talk.mp3 plays at 500ms, 25%")
+  view.find(.button, "Pause").click()
+  clock.advance(5s)
+  expect view.text.contains("talk.mp3 rests at 500ms, 25%")
+  view.find(.button, "Play").click()
+  clock.advance(5s)
+  expect view.text.contains("talk.mp3 rests at 2000ms, 100%") && view.text.contains("ended")
+}
+
+test "faster, and from the beginning again" {
+  let clock = TestClock()
+  let view = render Radio() with { clock }
+  view.find(.button, "Twice as fast").click()
+  view.find(.button, "Again and again").click()
+  view.find(.button, "Play").click()
+  clock.advance(1s)
+  expect view.text.contains("song.mp3 plays at 2000ms")
+  clock.advance(1500ms)
+  expect view.text.contains("song.mp3 plays at 0ms")
+}
+
+test "waits until it is over" {
+  let clock = TestClock()
+  let view = render Radio() with { clock }
+  view.find(.button, "Play").click()
+  view.find(.button, "Wait").click()
+  clock.advance(2s)
+  view.find(.button, "Pause").click()
+  expect view.text.contains("It isn't over")
+  view.find(.button, "Radio").click()
+  expect view.text.contains("It is over")
+}
+
+test "says when there is no connection" {
+  let player = TestPlayer(fails: .offline)
+  let view = render Radio() with { player }
+  view.find(.button, "Radio").click()
+  expect view.text.contains("No connection") && !player.playing && player.problem == .offline
+}
+
+test "takes some time to begin" {
+  let clock = TestClock()
+  let view = render Radio() with { clock, player: TestPlayer(waits: 800ms) }
+  view.find(.button, "Radio").click()
+  expect view.text.contains("waits")
+  clock.advance(700ms)
+  expect view.text.contains("plays at 0ms, 0%\nwaits")
+  clock.advance(100ms)
+  // Nobody knows how long it is, so it is 1min.
+  clock.advance(15s)
+  expect view.text.contains("https://radio.example/news.mp3 plays at 15000ms, 25%")
+}

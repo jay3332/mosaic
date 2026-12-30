@@ -6,6 +6,8 @@
 mod common;
 #[path = "../../mosaic_interp/tests/library/sockets/joined.rs"]
 mod joined;
+#[path = "../../mosaic_interp/tests/library/media/joined.rs"]
+mod media;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -87,6 +89,11 @@ const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/states.mos",
     "crates/mosaic_interp/tests/library/background.mos",
     "crates/mosaic_interp/tests/library/arrivals.mos",
+    "crates/mosaic_interp/tests/library/media.mos",
+    "crates/mosaic_interp/tests/library/microphone.mos",
+    "crates/mosaic_interp/tests/library/player_bar.mos",
+    "crates/mosaic_interp/tests/library/video.mos",
+    "crates/mosaic_interp/tests/library/camera.mos",
     "crates/mosaic_interp/tests/library/location.mos",
     "crates/mosaic_interp/tests/library/secrets.mos",
     "crates/mosaic_interp/tests/library/secrets_printed.mos",
@@ -137,6 +144,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/full.mos",
     "crates/mosaic_interp/tests/library/full_each.mos",
     "crates/mosaic_interp/tests/library/awake.mos",
+    "crates/mosaic_interp/tests/library/more_windows.mos",
     "crates/mosaic_interp/tests/library/felt.mos",
     "crates/mosaic_interp/tests/library/spoken.mos",
     "crates/mosaic_interp/tests/library/later.mos",
@@ -216,8 +224,10 @@ const OF_THE_LIBRARY: &[&str] = &[
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
+    "examples/memos.mos",
     "examples/mentions.mos",
     "examples/pomodoro.mos",
+    "examples/receipts.mos",
     "examples/settings.mos",
     "examples/sketch.mos",
     "examples/apps/calendar",
@@ -294,7 +304,16 @@ fn test_blocks() {
 /// The rules of sockets, with connections that the tests play.
 #[test]
 fn socket_rules() {
-    let path = joined::socket_rules_file();
+    rules(&joined::socket_rules_file());
+}
+
+/// The rules of players and sounds, with recordings that the tests play.
+#[test]
+fn media_rules() {
+    rules(&media::media_rules_file());
+}
+
+fn rules(path: &std::path::Path) {
     let path = path.to_str().expect("a path that is a text");
     let mut wrong = differences(path, true, run_tests_in_node, &[]);
     if common::has_browser() {
@@ -1037,14 +1056,15 @@ fn first_screens() {
 fn a_page_has_only_what_it_asks_for() {
     let (kind, full) = ("e._kind = ", "setContext(keeping");
     for (path, asks) in [
-        // Its text field asks what pressed it.
+        // Their fields ask what pressed them.
         ("examples/todo.mos", [true, false]),
-        ("examples/pomodoro.mos", [false, false]),
+        ("examples/pomodoro.mos", [true, false]),
+        ("examples/counter.mos", [false, false]),
         ("crates/mosaic_js/tests/programs/asks.mos", [true, true]),
     ] {
         let app = build(path, &Entry::App, true);
         let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
-        let keeps = path != "examples/pomodoro.mos";
+        let keeps = path != "examples/counter.mos";
         assert_eq!(script.contains("localStorage"), keeps, "{path}");
         assert_eq!(
             [kind, full].map(|part| script.contains(part)),

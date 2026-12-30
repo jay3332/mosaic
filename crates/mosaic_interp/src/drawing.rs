@@ -49,6 +49,7 @@ impl Hash for Key {
     fn hash<H: Hasher>(&self, state: &mut H) {
         match &*self.0 {
             Image::Url(text) | Image::Asset(text) => text.hash(state),
+            Image::Live(line) => line.hash(state),
             Image::Bytes(bytes) => bytes.to_bytes().hash(state),
             Image::Pixels(width, colors) => (width, colors.to_bytes()).hash(state),
             Image::Values(width, values) => {
@@ -65,7 +66,7 @@ fn size_of(image: &Image) -> Option<usize> {
         Image::Pixels(_, colors) => Some(colors.len() + 256),
         // Those here, and what is painted.
         Image::Values(_, values) => Some(values.len() * (std::mem::size_of::<Value>() + 8) + 256),
-        Image::Url(_) | Image::Bytes(_) | Image::Asset(_) => None,
+        Image::Url(_) | Image::Bytes(_) | Image::Asset(_) | Image::Live(_) => None,
     }
 }
 

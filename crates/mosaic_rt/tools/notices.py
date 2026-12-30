@@ -38,6 +38,7 @@ SETS = [
     ["svg", "runtime"],
     ["kernels"],
     ["space"],
+    ["sound"],
     ["desktop"],
     ["desktop", "x11"],
     ["desktop", "wayland"],

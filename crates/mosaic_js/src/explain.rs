@@ -325,6 +325,12 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
+            name: "sound, video, the microphone and the camera",
+            parts: &[LIVE],
+            modules: &["sound", "microphone", "video", "camera"],
+            ..NO_USE
+        },
+        Use {
             name: "foreign code",
             word: "`extern js`",
             modules: &["extern"],
