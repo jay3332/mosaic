@@ -1,7 +1,7 @@
 # What comes with the pointer closes with Escape
 
 Status: working
-Updated: 2026-12-30 09:49 UTC
+Updated: 2026-12-30 10:03 UTC
 Paths: std/ui/charts.mos, crates/mosaic_tools/src/audit, crates/mosaic_scene/src/dump/contrast.rs, crates/mosaic_scene/src/paint.rs, examples
 
 ## Done
@@ -35,11 +35,11 @@ Paths: std/ui/charts.mos, crates/mosaic_tools/src/audit, crates/mosaic_scene/src
 - No run of the tests in Rust, and none of the whole library, has been made for this branch.
 - The last four of these, and their tests, have never been built. The one build of this branch was made before them.
 
-## Questions
+## Decided
 
-- The checkbox in the corner of a picture tile (`std/ui/lists.mos`) covers a bit of the picture while the pointer is there, and Escape doesn't hide it. A layer would take the first Escape from a dialog around it. Not changed, and the audit doesn't report it, because it has no text.
-- `glow` and `orca` have the colors of the originals, and some have too little contrast. Shall ports keep such colors?
-- `drawing_board`, `orca` and `glow`: nothing shows that the whole board, grid or page has the focus (2.4.7). `drawing_board` says why in a comment. A ring around the whole window would be the simple way.
+- The checkbox on a picture tile stays as it is. The docs of `TileList` say that it covers a corner.
+- `glow` and `orca` keep the colors of the originals. Texts below 4.5:1 have the nearest color of the same hue that has enough, or a darker ground where the ground is what people know, as behind "Glow". The READMEs say so. In a terminal, `glow` has the original's colors, because nobody knows the ground there.
+- `FocusInside` is new in the library, a template for a view that fills the window: a thin ring inside its edge while `focus_visible`. `drawing_board`, `orca` and `glow` use it. As everywhere, a view with `autofocus` has the ring from the start, until something is pressed with the pointer. In a terminal nothing is shown. It was only tried as a copy in each of the three, because no command has it yet.
 
 ## Left out
 

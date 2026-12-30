@@ -32,7 +32,7 @@ use crate::store::{Store, Work, folder_name, same_repository};
 use crate::toml::{self, Value};
 use crate::tree::check_name;
 use crate::version::Version;
-use crate::web::Host;
+use crate::web::{Host, LOOK};
 
 type Get<T> = Result<T, Problem>;
 
@@ -323,8 +323,10 @@ impl Store {
             // Many servers for repositories answer such a question with a page.
             Some(Err(why)) => why,
             Some(Ok(None)) => {
-                let why = format!("it has no `{}`, and isn't a repository", site::STATE);
-                Problem::Files(why)
+                let state = site::STATE;
+                Problem::Files(format!(
+                    "it has no `{state}`, and isn't a repository. {LOOK}"
+                ))
             }
             None => return self.fetch_commit(url, all, note),
         };

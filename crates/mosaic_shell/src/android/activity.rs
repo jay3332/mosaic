@@ -29,6 +29,17 @@ impl Activity {
             .ok()
     }
 
+    /// The same with one of the classes that only some programs have in their package.
+    fn part<R>(&self, name: &str, call: impl FnOnce(&mut Env, &JObject) -> Result<R>) -> Option<R> {
+        self.with(|env, this| {
+            let name = env.new_string(name)?;
+            let signature = jni_sig!((name: JString) -> dev.mosaic.Part);
+            let arguments = [(&name).into()];
+            let part = env.call_method(this, jni_str!("part"), signature, &arguments)?;
+            call(env, &part.l()?)
+        })
+    }
+
     fn simple(&self, name: &JNIStr) {
         self.with(|env, this| {
             env.call_method(this, name, jni_sig!(() -> void), &[])
@@ -65,11 +76,11 @@ impl Activity {
 
     /// The answer comes as a call. False if there will be none.
     pub(super) fn ask_location(&self, exact: bool, reason: &str) -> bool {
-        self.with(|env, this| {
+        self.part("Position", |env, position| {
             let reason = env.new_string(reason)?;
             env.call_method(
-                this,
-                jni_str!("askLocation"),
+                position,
+                jni_str!("ask"),
                 jni_sig!((exact: jboolean, reason: JString) -> void),
                 &[exact.into(), (&reason).into()],
             )
@@ -80,9 +91,9 @@ impl Activity {
 
     /// Places come as calls. False if there will be none.
     pub(super) fn locate(&self, exact: Option<bool>) -> bool {
-        self.with(|env, this| {
+        self.part("Position", |env, position| {
             env.call_method(
-                this,
+                position,
                 jni_str!("locate"),
                 jni_sig!((on: jboolean, exact: jboolean) -> void),
                 &[exact.is_some().into(), (exact == Some(true)).into()],
@@ -231,7 +242,7 @@ impl Activity {
 
     /// What happens to it comes as calls. False if there will be none.
     pub(super) fn show_notification(&self, number: i32, new: &Notification) -> bool {
-        self.with(|env, this| {
+        self.part("Notes", |env, notes| {
             let title = env.new_string(&new.title)?;
             let text = env.new_string(&new.text)?;
             let actions = strings(env, &new.actions)?;
@@ -246,7 +257,7 @@ impl Activity {
                 (&actions).into(),
                 (&place).into(),
             ];
-            env.call_method(this, jni_str!("showNotification"), signature, &arguments)
+            env.call_method(notes, jni_str!("show"), signature, &arguments)
                 .map(drop)
         })
         .is_some()
@@ -260,7 +271,7 @@ impl Activity {
         time: i64,
         new: &Notification,
     ) -> bool {
-        self.with(|env, this| {
+        self.part("Notes", |env, notes| {
             let name = env.new_string(name)?;
             let title = env.new_string(&new.title)?;
             let text = env.new_string(&new.text)?;
@@ -276,17 +287,17 @@ impl Activity {
                 (&text).into(),
                 (&place).into(),
             ];
-            env.call_method(this, jni_str!("planNotification"), signature, &arguments)
+            env.call_method(notes, jni_str!("plan"), signature, &arguments)
                 .map(drop)
         })
         .is_some()
     }
 
     pub(super) fn withdraw_planned(&self, name: &str) {
-        self.with(|env, this| {
+        self.part("Notes", |env, notes| {
             let name = env.new_string(name)?;
             env.call_method(
-                this,
+                notes,
                 jni_str!("withdrawPlanned"),
                 jni_sig!((name: JString) -> void),
                 &[(&name).into()],
@@ -296,10 +307,10 @@ impl Activity {
     }
 
     pub(super) fn withdraw_notification(&self, number: i32) {
-        self.with(|env, this| {
+        self.part("Notes", |env, notes| {
             env.call_method(
-                this,
-                jni_str!("withdrawNotification"),
+                notes,
+                jni_str!("withdraw"),
                 jni_sig!((number: jint) -> void),
                 &[number.into()],
             )

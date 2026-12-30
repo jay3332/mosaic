@@ -8,6 +8,7 @@ mod half;
 mod hvgl;
 mod info;
 mod outline;
+mod painted;
 mod system;
 mod tracking;
 
@@ -20,7 +21,11 @@ pub(crate) use half::{Half, Ink};
 use hvgl::Hvgl;
 pub use info::{FaceInfo, FontFace};
 pub use outline::OutlineSink;
+use painted::Painted;
+pub use painted::{PaintedSign, SignPainter};
 use tracking::Tracking;
+
+use crate::{paragraph::Char, shape::Glyph, style::TextStyle};
 
 use read_fonts::{
     TableProvider,
@@ -222,6 +227,8 @@ pub struct Font {
     halt: OnceLock<half::Halt>,
     /// It stands for the font of a terminal: every character is its own glyph.
     is_terminal: bool,
+    /// It stands for signs that something else paints.
+    painted: Option<Box<Painted>>,
 }
 
 /// True if the font has rules for where marks go.
@@ -405,6 +412,7 @@ impl Font {
             signs: setup.signs,
             halt: OnceLock::new(),
             is_terminal: false,
+            painted: None,
             model: Some(model),
         }
     }
@@ -426,6 +434,33 @@ impl Font {
             is_terminal: true,
             ..Self::none()
         }
+    }
+
+    /// Stands for signs that something else paints.
+    pub(crate) fn painted(painter: SignPainter) -> Self {
+        Self {
+            painted: Some(Box::new(Painted::new(painter))),
+            ..Self::none()
+        }
+    }
+
+    /// Turns characters into glyphs, if they are painted by something else.
+    pub(crate) fn shape_painted(
+        &mut self,
+        chars: &[Char],
+        range: std::ops::Range<usize>,
+        style: &TextStyle,
+        rtl: bool,
+        out: &mut Vec<Glyph>,
+    ) {
+        if let Some(painted) = &mut self.painted {
+            painted.shape(chars, range, style, rtl, out);
+        }
+    }
+
+    /// The picture of a glyph that something else paints, for text of a size in px. The color is for a sign that has none of its own.
+    pub fn paint_sign(&self, glyph: u32, size: f32, color: u32) -> Option<PaintedSign> {
+        self.painted.as_ref()?.paint(glyph, size, color)
     }
 
     /// Stands in when there is no font: every glyph is an empty box.
@@ -457,6 +492,7 @@ impl Font {
             signs: Signs::Plain,
             halt: OnceLock::new(),
             is_terminal: false,
+            painted: None,
         }
     }
 
@@ -527,7 +563,10 @@ impl Font {
                 let em = units / f32::from(m.units_per_em());
                 Spacing::of(self, size).advance(em)
             }
-            None => size * 0.6,
+            None => {
+                let painted = self.painted.as_ref();
+                size * painted.and_then(|p| p.width(glyph)).unwrap_or(0.6)
+            }
         }
     }
 
@@ -602,6 +641,7 @@ impl Font {
             {
                 GlyphFormat::Bitmap
             }
+            None if self.painted.is_some() => GlyphFormat::Bitmap,
             _ => GlyphFormat::Outline,
         }
     }

@@ -99,7 +99,7 @@ try {
   await key("x", 88, "x");
   await key("Backspace", 8);
   await send("Input.imeSetComposition", { text: "Grü", selectionStart: 3, selectionEnd: 3 });
-  await send("Input.insertText", { text: "Grüße 👋🏽" });
+  await send("Input.insertText", { text: "Grüße" });
   await key("Enter", 13, "\r");
   await click(40, 260); // the checkbox of the first
   await click(400, 580); // nothing is there, so nothing has the focus
@@ -128,6 +128,30 @@ try {
   writeFileSync(`${picture}.web.png`, Buffer.from((await send("Page.captureScreenshot")).data, "base64"));
   console.log("different from the native picture:", difference);
   assert(difference.most <= 2, "the picture is the same as the native one");
+  // The native program has no font with emoji, and the browser paints them for this one. If it has none either, there is nothing to see.
+  const skin = `(context) => {
+    const { data } = context.getImageData(0, 0, context.canvas.width, context.canvas.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) count += data[i] > data[i + 2] + 40;
+    return count;
+  }`;
+  const canvas = "document.querySelector('canvas').getContext('2d')";
+  const own = await ask(`(() => {
+    const context = document.createElement("canvas").getContext("2d");
+    context.font = "100px sans-serif";
+    context.fillText("👋🏽", 0, 100);
+    return (${skin})(context);
+  })()`);
+  const without = await ask(`(${skin})(${canvas})`);
+  await click(300, 135);
+  await until("the text field again", "document.activeElement.tagName === 'TEXTAREA'");
+  await send("Input.insertText", { text: "👋🏽" });
+  await key("Enter", 13, "\r");
+  await click(400, 580);
+  await sleep(1000);
+  const painted = (await ask(`(${skin})(${canvas})`)) - without;
+  console.log("pixels of an emoji:", painted, "and in the browser itself:", own);
+  assert(own === 0 || painted > 20, "the browser paints emoji for the program");
   // The keyboard goes back to the page when the program has no text field any more, and it can be ended.
   assert.equal(await ask("document.activeElement.tagName"), "CANVAS");
   await ask("window.end()");

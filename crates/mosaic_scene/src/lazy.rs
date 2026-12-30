@@ -48,6 +48,8 @@ pub(crate) struct LazyNode {
     /// What could be seen when the program put others in the place of the anchor: how far each was from the start of the
     /// first item, and how high it is. If most of them went the same way, the anchor is one of them.
     seen: Vec<(NodeId, f32, f32)>,
+    /// All of it is above what is seen, so the scroll holds on to something else.
+    is_passed: bool,
     /// `away` has to be found out again, because items have other numbers.
     is_renumbered: bool,
     /// Space between items.
@@ -587,6 +589,17 @@ impl Scene {
         node.has(Flags::ATTACHED) && !node.has(Flags::LEAVING) && node.lazy().is_some()
     }
 
+    /// Notes which containers are above everything that is seen. Before layout.
+    pub(crate) fn note_passed(&mut self) {
+        for at in 0..self.lazies.len() {
+            let ix = self.lazies[at];
+            let is_passed = self.is_lazy(ix) && self.is_above_held(ix);
+            if let Some(lazy) = self.nodes[ix].lazy_mut() {
+                lazy.is_passed = is_passed;
+            }
+        }
+    }
+
     /// Learns the heights of items after layout, and scrolls so that what is visible stays where it is.
     pub(crate) fn learn_heights(&mut self) {
         for at in 0..self.lazies.len() {
@@ -715,10 +728,9 @@ impl Scene {
                 // Whole, so that replacing one by a real height moves nothing by a part of a pixel.
                 lazy.heights.estimate = (sum.0 / sum.1 as f32).round();
             }
-            if let Some(anchor) = anchor {
-                shift += lazy.moved(anchor);
-            } else {
-                shift = 0.0;
+            match anchor {
+                Some(anchor) if !lazy.is_passed => shift += lazy.moved(anchor),
+                _ => shift = 0.0,
             }
         }
         self.nodes[ix].content = content;

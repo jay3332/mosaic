@@ -74,6 +74,7 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | [`examples/`](examples) | Programs, from a counter to a mail client |
 | [`skills/`](skills) | What a coding agent should read first |
 | [`editors/`](editors) | Highlighting and editor support |
+| [`packages-list/`](packages-list) | What belongs into the repository with the list of packages |
 | [`crates/`](crates) | The compiler and the runtimes. [`architecture.md`](docs/design/architecture.md) says what is where |
 | [`bench/`](bench) | Measurements against other tools, with their method |
 | [`docs/work/`](docs/work) | Who works on what at the moment |

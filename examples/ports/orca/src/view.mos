@@ -23,7 +23,10 @@ export draw Program(tiles: List<Tile?>, columns: int, corner: (int, int), palett
       let rect = Rect(cell.width * x, cell.height * y, cell.width, cell.height)
       if let ground = palette.ground(found.style) { canvas.fill_rect(rect, ground) }
       let foot = Point(rect.x + cell.width / 2, rect.y + cell.height * 0.77)
-      canvas.text("${found.glyph}", foot, font, palette.ink(found.style), align: .center)
+      // The points of the grid stay faint, so that the letters stand out.
+      let is_point = found.style is .plain && (found.glyph == '.' || found.glyph == '+')
+      let ink = if is_point { palette.f_low } else { palette.ink(found.style) }
+      canvas.text("${found.glyph}", foot, font, ink, align: .center)
     }
   }
 }
@@ -85,7 +88,7 @@ component Line {
       "${entry.letter}",
       width: cell.width,
       font: letters(cell),
-      color: palette.f_low,
+      color: palette.f_low.readable_on([palette.b_high]),
       background: palette.b_high,
       text_align: .center,
     )

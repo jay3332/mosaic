@@ -204,7 +204,7 @@ export const fire = () => {
 };
 /**
  * Tasks that wait with `until`, those that have waited longest first, as `[task, holds, isTest]`. The code of a test runs outside of turns, and isn't asked in
- * one: what it waits for can be about views. What it starts without waiting is as in the program.
+ * one: what it waits for can be about views. What it spawns is as in the program, and sees the views as they were updated last.
  */
 export const waitingFor = [];
 /** `until(holds)` of `std.tasks`, when it doesn't hold yet. */

@@ -158,8 +158,10 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         assert_eq!(unpack(&cache).unwrap(), folder);
         assert!(is_whole());
-        // Nothing else stays behind.
-        assert_eq!(std::fs::read_dir(&place).unwrap().count(), 1);
+        // Nothing else stays behind but the file that says who uses the folder.
+        let files = std::fs::read_dir(&place).unwrap().flatten();
+        let others = files.filter(|file| file.file_name() != super::super::cache::USED);
+        assert_eq!(others.count(), 1);
         std::fs::remove_dir_all(&place).unwrap();
     }
 

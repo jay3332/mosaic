@@ -534,9 +534,7 @@ impl Runtime {
             self.focus_finds_nothing(&id);
             return;
         };
-        if let Some(target) = first_focusable(scene, found) {
-            scene.focus(Some(target), false);
-        }
+        scene.focus(Some(found), false);
     }
 
     /// `mosaic check` says it only about an `id` that is written out.
@@ -596,15 +594,4 @@ fn look(
     } else {
         item.scopes(&mut |inner| nodes_named_by(instance, inner, gives_id, found));
     }
-}
-
-/// The node itself, or the first one in it that can have the focus.
-fn first_focusable(scene: &mosaic_scene::Scene, node: NodeId) -> Option<NodeId> {
-    if crate::testing::can_focus(scene, node) {
-        return Some(node);
-    }
-    let children: Vec<NodeId> = scene.children(node).collect();
-    children
-        .into_iter()
-        .find_map(|child| first_focusable(scene, child))
 }
