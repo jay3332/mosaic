@@ -237,7 +237,7 @@ export component Main {
     Column(role: .group, label: "Status", clip: true) {
       let (first, second) = client.fields()
       let columns = client.grid.0
-      Row {
+      Flow {
         Status(fields: first, columns: columns, palette: client.palette, cell: cell)
         if client.orca.frame < 250 {
           Device("< ${input.device}", palette: client.palette, cell: cell)
@@ -257,7 +257,7 @@ export component Main {
           on change(text) => client.set_prompt(text),
         )
       } else {
-        Row {
+        Flow {
           Status(fields: second, columns: columns, palette: client.palette, cell: cell)
           if messages != "" || client.orca.frame < 250 {
             Device(
