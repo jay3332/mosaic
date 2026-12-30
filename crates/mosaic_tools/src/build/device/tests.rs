@@ -119,6 +119,10 @@ fn views(stage: &mut Stage) -> Vec<Normal> {
         let place = scene
             .rect(node)
             .map(|(at, size)| [at.x, at.y, size.width, size.height]);
+        // The stage says that it is a page, and `WholeWords` has words there that are 0px high. A device measures instead.
+        if kind == "Text" && place.is_some_and(|[.., height]| height == 0.0) {
+            continue;
+        }
         all.push((depth, kind, place));
         let inside: Vec<_> = scene.children(node).collect();
         open.extend(inside.into_iter().rev().map(|child| (child, depth + 1)));

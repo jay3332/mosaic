@@ -712,6 +712,13 @@ export component Page {
   /// What stands on it, from top to bottom.
   property children: View
   computed is_narrow = self.width < 600px
+  /// The room at the sides of the page.
+  computed side = if is_narrow { space.lg } else { space.xl }
+  // The arrow itself begins where the content begins, and the room around it reaches out.
+  computed reach = if back == none { 0px } else { space.md }
+
+  // Brings the title and the buttons to one middle, whichever is higher. At most a quarter of a cell, where lines are cells.
+  computed drop = min((font.title.line - control.height) / 2.0, 4px)
 
   Column(align: .center, width: .fill) {
     Column(
@@ -722,69 +729,48 @@ export component Page {
       gap: space.xl,
       when is_narrow { set pad_y = space.xl },
     ) {
-      PageHead(title: title, subtitle: subtitle, back: back, actions: actions, is_narrow: is_narrow)
-      Column(pad_x: if is_narrow { space.lg } else { space.xl }, gap: space.xl) { children }
-    }
-  }
-}
-
-component PageHead {
-  property title: Words
-  property subtitle: Words
-  property back: (() -> void)?
-  property actions: View?
-  property is_narrow: bool
-  /// The room at the sides of the page.
-  computed side = if is_narrow { space.lg } else { space.xl }
-  // The arrow itself begins where the content begins, and the room around it reaches out.
-  computed reach = if back == none { 0px } else { space.md }
-  computed longest = font.title.longest_word(title)
-
-  // Brings the title and the buttons to one middle, whichever is higher. At most a quarter of a cell, where lines are cells.
-  computed drop = min((font.title.line - control.height) / 2.0, 4px)
-
-  Flow(
-    width: .fill,
-    pad_start: side - reach,
-    pad_end: side,
-    gap: space.lg - reach,
-    line_gap: space.lg,
-    justify: .between,
-    align: .start,
-  ) {
-    // It needs as much as the longest word, or all there is, where a longer word breaks. Buttons that leave less go below.
-    Box(fill: true, max_width: self.width - 2 * side + reach, align: .top_start) {
-      // And at least this.
-      Box(width: if back == none {
-        max(120px, longest)
-      } else {
-        max(204px, control.height + space.sm + longest)
-      })
-      Column(
+      Flow(
         width: .fill,
-        gap: space.xs,
-        pad_top: max(-drop, 0px),
-        pad_start: if back == none { 0px } else { control.height + space.sm },
+        pad_start: side - reach,
+        pad_end: side,
+        gap: space.lg - reach,
+        line_gap: space.lg,
+        justify: .between,
+        align: .start,
       ) {
-        Heading(title, level: 1)
-        if subtitle != "" { Text(subtitle, color: color.text_muted) }
-      }
-      if let go = back {
-        Box(pad_top: max(drop, 0px)) {
-          IconButton(icon: .arrow_back, label: "Back", on click => go())
+        // It needs as much as the longest word, or all there is, where a longer word breaks. Buttons that leave less go below.
+        Box(fill: true, max_width: 100%, align: .top_start) {
+          // And at least this.
+          Box(width: if back == none { 120px } else { 204px })
+          Column(
+            max_width: 100%,
+            gap: space.xs,
+            pad_top: max(-drop, 0px),
+            pad_start: if back == none { 0px } else { control.height + space.sm },
+          ) {
+            Heading(title, level: 1)
+            if subtitle != "" { Text(subtitle, color: color.text_muted) }
+          }
+          if let go = back {
+            Box(pad_top: max(drop, 0px)) {
+              IconButton(icon: .arrow_back, label: "Back", on click => go())
+            }
+          }
+        }
+        if let buttons = actions {
+          // Below the title they begin where the content begins.
+          Row(width: .hug, pad_start: reach, pad_top: max(drop, 0px), gap: space.sm) { buttons }
         }
       }
-    }
-    if let buttons = actions {
-      // Below the title they begin where the content begins.
-      Row(width: .hug, pad_start: reach, pad_top: max(drop, 0px), gap: space.sm) { buttons }
+      Column(pad_x: side, gap: space.xl) { children }
     }
   }
 }
 
 /// A part of a page with a title, and `space.lg` between its children.
 export component Section {
-  /// The name of the part, which is a heading.
+  /// The name of the part, which is a heading. Beside other things it keeps its words whole, but a word that is wider than 240px can break.
+  /// What must not break, such as an amount, belongs into a `Stat` or a `Text`.
   property title: Words
   /// More about it, below the title.
   property text: Words = ""
@@ -795,7 +781,6 @@ export component Section {
   /// What stands in it, from top to bottom.
   property children: View
   consume in_side_panel
-  computed longest = (if level < 3 { font.heading } else { font.subheading }).longest_word(title)
 
   if in_side_panel {
     Column(gap: space.xxs, pad_top: space.lg) {
@@ -820,9 +805,11 @@ export component Section {
     Column(gap: if level < 3 { space.md } else { space.sm }, pad_top: space.sm) {
       Flow(width: .fill, gap: space.sm, justify: .between, align: .end) {
         // Buttons that leave less than the longest word go below. 240px is what a small phone has in a card.
-        Column(fill: true, min_width: longest.clamp(120px, 240px), gap: space.xxs) {
-          Heading(title, level: level)
-          if text != "" { Text(text, font: font.small, color: color.text_muted) }
+        WholeWords(title, face: if level < 3 { font.heading } else { font.subheading }, most: 240px, fill: true) {
+          Column(min_width: 120px, gap: space.xxs) {
+            Heading(title, level: level)
+            if text != "" { Text(text, font: font.small, color: color.text_muted) }
+          }
         }
         if let buttons = actions {
           Row(width: .hug, gap: space.sm) { buttons }

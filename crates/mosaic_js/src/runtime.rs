@@ -36,8 +36,8 @@ macro_rules! parts {
     };
 }
 parts! {
-    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP SOMETIMES FIELD
-    SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LIVE LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV AGAIN TESTED GUEST
+    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT FRESH KEYS ENTER EXIT COLLAPSE MOTIONS DEEP PLACES SPRING STAGE SHARED SHOW LAYER STACK MODAL DISMISS POINTER FOCUS GROUP SOMETIMES FIELD
+    SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LIVE LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT SEVERAL HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV AGAIN TESTED GUEST
 }
 
 // Each has a bit in `Parts`.
@@ -48,8 +48,8 @@ const FOLLOW: &[(Part, &[Part])] = {
     use Part::*;
     &[
         (PARK, &[MOUNT, TASKS]),
-        (EXIT, &[ENTER, AFTER, STAGE]),
-        (DEEP, &[EXIT]),
+        (EXIT, &[ENTER, AFTER]),
+        (DEEP, &[EXIT, STAGE]),
         (THEME, &[SCOPE]),
         (PROBLEM, &[SCOPE]),
         (TYPING, &[SCOPE, FOCUS]),
@@ -57,6 +57,9 @@ const FOLLOW: &[(Part, &[Part])] = {
         (BACK, &[FOCUS]),
         (PLACES, &[ENTER, AFTER, STAGE]),
         (LAYER, &[FIRST, UNDO, AFTER, SHOW]),
+        (MODAL, &[LAYER, DISMISS]),
+        (DISMISS, &[STACK]),
+        (STACK, &[LAYER]),
         (SHARED, &[UNDO, AFTER, SHOW]),
         (SIZE, &[FIRST]),
         (STATE, &[UNDO]),
@@ -74,6 +77,8 @@ const FOLLOW: &[(Part, &[Part])] = {
         (WATCH, &[SETTLE, LOOP]),
         (ASYNC, &[SETTLE, LOOP, TASKS]),
         (OFF, &[SETTLE, LOOP]),
+        // Views from before the change can depend on something.
+        (AGAIN, &[FRESH]),
         (TASKS, &[LOOP, ENDS]),
         (GONE, &[LOOP, ENDS]),
         (UNTIL, &[TASKS]),
@@ -183,6 +188,7 @@ const NEEDS: &[(&str, Part)] = {
         ("turnTime", TIME),
         ("memo", MEMO),
         ("view", SLOT),
+        ("refresh", FRESH),
         ("viewWith", SLOT),
         ("eachKeyed", KEYS),
         ("eachVarying", KEYS),
@@ -200,6 +206,12 @@ const NEEDS: &[(&str, Part)] = {
         ("statesOf", STATE),
         ("readInt", LONG),
         ("readInt64", LONG),
+        ("transitionOf", COLLAPSE),
+        ("transitionOf", MOTIONS),
+        ("motionsOf", SPRING),
+        ("orderLayers", STACK),
+        ("openModal", MODAL),
+        ("openEither", MODAL),
         ("carries", CARRY),
         ("takes", CARRY),
         ("setGrip", CARRY),
@@ -245,6 +257,10 @@ impl Parts {
                     self.follow(*part);
                 }
             }
+        }
+        // In a shadow root, `layer.js` finds what had the focus in another way, in the lines of both.
+        if self.has(Part::GUEST) && self.has(Part::LAYER) {
+            self.follow(Part::STACK);
         }
     }
 
@@ -505,7 +521,7 @@ impl Visit for Used<'_> {
     }
 }
 
-/// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field of an event.
+/// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field.
 fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
     let mut kept = String::with_capacity(text.len());
     for line in text.lines() {
@@ -514,7 +530,12 @@ fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String 
         let part = part
             .filter(|part| part.starts_with('$') || part.bytes().all(|b| b.is_ascii_uppercase()));
         if part.is_none_or(|part| match part.starts_with('$') {
-            true => reads(part),
+            // Fields of the std begin with it themselves.
+            true => reads(if part.starts_with("$_") {
+                &part[1..]
+            } else {
+                part
+            }),
             false => parts.has_name(part),
         }) {
             kept.push_str(line);
@@ -564,6 +585,21 @@ mod tests {
             .map(|(from, to)| format!("[{from:?}, {to:?}],"));
         let there = words.lines().map(str::trim).filter(|line| !line.is_empty());
         assert_eq!(there.collect::<Vec<_>>(), here.collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn layers_in_a_shadow_root_know_their_order() {
+        for order in [[Part::GUEST, Part::LAYER], [Part::LAYER, Part::GUEST]] {
+            let mut parts = Parts::default();
+            order.into_iter().for_each(|part| parts.add(part));
+            assert!(parts.has(Part::STACK));
+        }
+        let mut parts = Parts::default();
+        parts.add(Part::LAYER);
+        assert!(!parts.has(Part::STACK));
+        parts = Parts::default();
+        parts.add(Part::GUEST);
+        assert!(!parts.has(Part::LAYER) && !parts.has(Part::STACK));
     }
 
     /// A part that nothing asks for is missing in every program, although the tests of the runtime itself are right.

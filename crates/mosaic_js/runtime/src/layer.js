@@ -28,33 +28,35 @@ export const placeAll = () => {
  * removed together with it.
  */
 export const openLayer = (o, el, at, shown, hidden) => {
-  let back;
+  let back;                                                                                       //?STACK
   el._layer = at;
-  at._point = pointed._at;
+  at._point = pointed._at;                                      //?POINTER
   now._first.push([0, () => {
     if (!el.isConnected) return;
-    back = document.activeElement;
+    back = document.activeElement;                                                                //?STACK
     if (back === document.body) back = focusOfPage();             //?GUEST
     if (at._wall) appendWall(el, at._wall);                       //?GUEST
     // Layers inside of it were ready before it, and are in front of it.
-    const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];
-    [el, ...inside].forEach((n, i) => { n._layer._nr = numbers[i] });
+    const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];   //?STACK
+    [el, ...inside].forEach((n, i) => { n._layer._nr = numbers[i] });                             //?STACK
     layers.push(el);
-    orderLayers();
+    orderLayers();                                                                                //?STACK
+    if (!at._shown) el.showPopover();
     shown?.();
     placeLayer(el);
     (placing._sizes ||= new ResizeObserver(placeLayers)).observe(el);
     if (!placing._runs) placeAll();
   }]);
   undo(o, () => {
-    const i = layers.indexOf(el), focus = document.activeElement;
+    const focus = document.activeElement;                                                         //?STACK
+    const i = layers.indexOf(el);
     if (i < 0) return;
     layers.splice(i, 1);
     placing._sizes.unobserve(el);
     hidden?.();
     holdPage();                                                   //?GUEST
     if (focus === document.body && focusOfPage() !== focus) return;   //?GUEST
-    if (back?.isConnected && (el.contains(focus) || focus === document.body)) back.focus({ preventScroll: true });
+    if (back?.isConnected && (el.contains(focus) || focus === document.body)) back.focus({ preventScroll: true });   //?STACK
   });
 };
 /**
@@ -75,7 +77,9 @@ export const orderLayers = changed => {
   late.forEach(el => {
     nodes(el).forEach(n => n.showPopover());
     // The browser moves the focus into a dialog each time. Only the first time is meant, and not behind another one.
-    if (!el._layer._shown && !isBehind(document.activeElement)) focus = document.activeElement;
+    let isMeant = !el._layer._shown;
+    isMeant &&= !isBehind(document.activeElement);                                                //?MODAL
+    if (isMeant) focus = document.activeElement;
     el._layer._shown = true;
   });
   if (!placing._moves) return;
@@ -216,7 +220,7 @@ export const onClickOutside = e => {
 /** Puts layers where they belong: at the end of a turn, when the window or their size changes, and before each frame if they are beside something. */
 export const placeLayers = () => layers.forEach(placeLayer);
 export const placeLayer = el => {
-  const { _anchor: anchor, _gap: gap, _point: point } = el._layer, { clientWidth: w, clientHeight: h } = document.documentElement, set = (name, value) => {
+  const { _anchor: anchor, _gap: gap } = el._layer, { clientWidth: w, clientHeight: h } = document.documentElement, set = (name, value) => {
     if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
   };
   let { left, right, top, bottom, width, height } = el.parentNode.getBoundingClientRect(), flipped = false;
@@ -226,7 +230,7 @@ export const placeLayer = el => {
   set('--aw', beside ? width + 'px' : '');
   set('--ah', beside ? height + 'px' : '');
   const [wide, tall] = sizeOf(el), mirrored = isMirrored(el.parentNode);
-  if (anchor === 14) left = right = point.x, top = bottom = point.y;
+  if (anchor === 14) left = right = el._layer._point.x, top = bottom = el._layer._point.y;                              //?POINTER
   if (mirrored) [left, right] = [w - right, w - left];
   // Along an axis, `from` and `to` are the edges of the parent. In the window: middle, start, end. With the parent: start, end, center. Beside it: after, before.
   const place = (how, from, to, length, limit) => {

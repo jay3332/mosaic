@@ -2,6 +2,7 @@
 
 mod common;
 
+use mosaic_base::Symbol;
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -27,7 +28,11 @@ fn build_with(source: &str, icon: Option<&str>) -> Output {
     if let Some(app) = &mut checked.program.app {
         app.icon = icon.map(str::to_owned);
     }
-    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let web = MonoOptions {
+        target: Some(Symbol::new("web")),
+        ..MonoOptions::app()
+    };
+    let program = mono_with(checked.program, &web).expect("a program that ends");
     let program = opt(program, &OptOptions::release(Default::default()));
     let options = Options::release(Entry::App);
     generate(&program, Some(project.sources()), &options)
@@ -796,4 +801,92 @@ fn a_page_hears_of_what_browsers_open_only_with_the_settings() {
     // Without an icon, nobody can install it.
     let source = app("  schemes = [\"tea\"]\n");
     assert_eq!(build(&source).text("app.js"), None);
+}
+
+/// Controls of the library whose words stay whole in narrow places. The browser finds how wide that is, so nothing waits for the script.
+#[test]
+fn controls_are_there_before_the_script() {
+    for (view, words) in [
+        (
+            "Checkbox(\"Send me the plan\", value: bind on)",
+            "Send me the plan",
+        ),
+        (
+            "RadioGroup(label: \"City\", options: [\"Oslo\", \"Rome\"], name: c => c, value: bind city)",
+            "Rome",
+        ),
+        (
+            "Slider(label: \"Guests\", value: bind guests, low: 1, high: 9)",
+            "Guests",
+        ),
+        (
+            "Stat(\"Visitors\", value: \"1,204\", change: \"+12%\")",
+            "1,204",
+        ),
+        (
+            "Section(\"Costs\", actions: Link(\"All\", href: \"https://example.com\")) { \"Nothing spent yet\" }",
+            "Costs",
+        ),
+        (
+            "Page(title: \"Settings\", back: () => {}) { \"Nothing to set\" }",
+            "Settings",
+        ),
+        (
+            "MenuButton(\"Sort\") { MenuItem(\"By name\", keys: Shortcut(\"n\"), on click => on = true) }",
+            "Sort",
+        ),
+    ] {
+        let source = format!(
+            "component Main {{\n state on = false\n state city = \"Oslo\"\n state guests = 2\n Column {{ {view} }}\n}}\n{APP}\n"
+        );
+        let output = build(&source);
+        assert!(output.empty.is_empty(), "{view}: {:?}", output.empty);
+        assert!(page(&output, "index.html").contains(words), "{view}");
+        // And no script that measures a text comes along.
+        if let Some(script) = output.text("app.js") {
+            assert!(!script.contains("loadingdone"), "{view}");
+        }
+    }
+}
+
+/// A text that a program measures itself still needs a browser.
+#[test]
+fn a_measured_text_waits_for_the_script() {
+    let source = format!(
+        "component Main {{ Text(\"Oslo\", min_width: font.body.longest_word(\"Oslo\")) }}\n{APP}\n"
+    );
+    let output = build(&source);
+    assert!(!output.empty.is_empty());
+    let script = output.text("app.js").expect("a script");
+    assert!(script.contains("loadingdone"));
+}
+
+/// Who copies a title doesn't get the words that keep its place wide enough.
+#[test]
+fn text_that_nobody_sees_is_not_copied() {
+    for (opacity, is_kept_out) in [("0%", true), ("50%", false)] {
+        let html = only(&format!(
+            "component Main {{ Column {{\n Text(\"a\", opacity: {opacity})\n Text(\"b\")\n}} }}"
+        ));
+        assert_eq!(
+            html.contains("-webkit-user-select:none"),
+            is_kept_out,
+            "{html}"
+        );
+    }
+}
+
+/// Colors of the theme are known for a light device and for a dark one, and so is what is mixed from them.
+#[test]
+fn mixed_colors_need_no_script() {
+    for view in [
+        "Row(background: (if on { color.accent_soft } else { color.fill }).covered(color.hover), on click => on = !on) { \"Photos\" }",
+        "Tree(label: \"Folders\", items: [TreeItem(\"photos\", \"Photos\")], on select(id) => on = !on)",
+    ] {
+        let output = build(&format!(
+            "component Main {{\n state on = false\n Column {{ {view} }}\n}}\n{APP}\n"
+        ));
+        assert!(output.empty.is_empty(), "{view}: {:?}", output.empty);
+        assert!(page(&output, "index.html").contains("Photos"), "{view}");
+    }
 }

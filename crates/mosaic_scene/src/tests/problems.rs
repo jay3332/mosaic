@@ -1370,6 +1370,29 @@ InviteRow 390x76 pad 16 gap 12
     assert_eq!(named, expected);
 }
 
+/// A text that is only there to measure words is noise. One that lacks any of the three signs is not.
+#[test]
+fn dumps_leave_out_what_only_measures() {
+    let mut world = World::new(390.0, 200.0);
+    let words = |words: &str, height, opacity, is_hidden| {
+        text(words)
+            .size(40.0, height)
+            .f(PropId::Opacity, opacity)
+            .p(PropId::Hidden, Value::Bool(is_hidden))
+    };
+    let node = world.add(column().with([
+        words("measures", 0.0, 0.0, true),
+        words("heard", 0.0, 0.0, false),
+        words("seen", 0.0, 1.0, true),
+        words("fades", 20.0, 0.0, true),
+    ]));
+    world.frame();
+    let dump = world.scene.dump(node);
+    let has = |words: &str| dump.contains(words);
+    assert!(!has("measures"), "{dump}");
+    assert!(has("heard") && has("seen") && has("fades"), "{dump}");
+}
+
 /// The same scene gives the same text, however it came about.
 #[test]
 fn dumps_do_not_depend_on_the_past() {
