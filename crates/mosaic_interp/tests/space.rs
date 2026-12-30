@@ -19,6 +19,8 @@ const REACH: &str = include_str!("space/reach.mos");
 const RAIN: &str = include_str!("space/rain.mos");
 const TOWER: &str = include_str!("space/tower.mos");
 const MODEL: &str = include_str!("space/model.mos");
+const PRODUCT: &str = include_str!("space/product.mos");
+const PREVIEW: &str = include_str!("space/preview.mos");
 const CHART: &str = include_str!("space/chart.mos");
 /// The first page of a product, from the design.
 const LANDING: &str = include_str!("space/landing.mos");
@@ -129,17 +131,23 @@ fn with_chair(name: &str, source: &str) -> (Project, PathBuf) {
     (project, folder)
 }
 
-/// Models from files: their clips, poses, colors and parts.
+/// Models from files: their clips, poses, colors and parts. The other two programs are in the design.
 #[test]
 fn models_do_what_the_program_says() {
-    let (project, folder) = with_chair("models", MODEL);
-    let program = compile(&project, OptLevel::Release);
-    let options = TestOptions {
-        assets: HashMap::from([("chair.glb".to_owned(), folder.join("chair.glb"))]),
-        ..TestOptions::default()
-    };
-    let report = run_tests(&program, project.sources(), &options, &mut |_| ());
-    all_passed(&report, 5);
+    for (name, source, count) in [
+        ("model", MODEL, 6),
+        ("product", PRODUCT, 1),
+        ("preview", PREVIEW, 2),
+    ] {
+        let (project, folder) = with_chair(name, source);
+        let program = compile(&project, OptLevel::Release);
+        let options = TestOptions {
+            assets: HashMap::from([("chair.glb".to_owned(), folder.join("chair.glb"))]),
+            ..TestOptions::default()
+        };
+        let report = run_tests(&program, project.sources(), &options, &mut |_| ());
+        all_passed(&report, count);
+    }
 }
 
 /// A clip goes on by itself, and fades into the next one. Colors and materials are found by their names.

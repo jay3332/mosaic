@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use mosaic_3d::{Cover, Material, Model, Part, Playing, Vec3};
+use mosaic_3d::{About, Cover, Material, Model, Part, Playing, Vec3};
 use mosaic_abi::PropId;
+use mosaic_base::{json::Json, obj};
 
 use crate::made::{self, Kept};
 use crate::numbers::Numbers;
@@ -14,6 +15,34 @@ const LARGEST: usize = 256_000_000;
 /// Reads a file. Nothing if it isn't a model: the checker says so for those that come with a program, and `ModelData.read` for others.
 pub(crate) fn read(file: &[u8]) -> Option<Model> {
     Model::from_glb(file, LARGEST).ok()
+}
+
+/// What `ModelData.read` needs of a file, as JSON: an `AboutModel` of `scene3d`.
+pub fn about(file: &[u8]) -> String {
+    let about = match About::of(file, LARGEST) {
+        Ok(about) => about,
+        Err(why) => return obj! { "problem" => why.to_string() }.to_string(),
+    };
+    // The shortest number that means the same, as in the constants that the checker makes.
+    let exact = |v: f32| v.to_string().parse().unwrap_or(f64::from(v));
+    let clips = about.clips.into_iter().map(|(name, seconds)| {
+        let ms = (f64::from(seconds) * 1e6).round() / 1e3;
+        obj! { "name" => name, "ms" => ms }
+    });
+    let is_there = about.bounds.min.is_finite() && about.bounds.max.is_finite();
+    let corner = |place: Vec3| -> Json {
+        let place = if is_there { place.array() } else { [0.0; 3] };
+        place.map(exact).to_vec().into()
+    };
+    obj! {
+        "clips" => clips.collect::<Vec<_>>(),
+        "materials" => about.materials,
+        "parts" => about.parts,
+        "triangles" => about.triangles as f64,
+        "low" => corner(about.bounds.min),
+        "high" => corner(about.bounds.max),
+    }
+    .to_string()
 }
 
 /// A clip that runs again and again.
