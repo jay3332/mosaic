@@ -24,6 +24,7 @@ pub(crate) mod facts;
 mod inline;
 mod intrinsic;
 mod json;
+mod languages_of_code;
 pub mod paths;
 mod rows;
 mod shape;
@@ -147,6 +148,10 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
             // Small functions are in place of their calls after the first round. The new kernels need one too.
             if round == 0 && rows::join(&mut program, options.versions) {
                 effects::compute(&mut program);
+                last += 1;
+            }
+            // By now the texts of files are constants. What only the colors needed goes one part after the other.
+            if round == 0 && languages_of_code::leave_out(&mut program) {
                 last += 1;
             }
             round += 1;

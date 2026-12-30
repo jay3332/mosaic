@@ -209,6 +209,11 @@ pub struct Lang {
     pub enums: Vec<(Symbol, EnumId)>,
 }
 
+impl Lang {
+    /// What all blocks of a text in Markdown get. It is in [`Self::structs`] only if a program uses it.
+    pub const MARKDOWN_STYLE: &str = "MarkdownStyle";
+}
+
 /// A module-level constant.
 #[derive(Clone, Debug)]
 pub struct Global {

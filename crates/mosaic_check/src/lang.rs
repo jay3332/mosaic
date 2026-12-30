@@ -253,9 +253,17 @@ impl Checker<'_> {
         drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();
         lang.order = lang.enums.get(&Symbol::new("Order")).copied();
+        let style = Symbol::new(mosaic_ir::Lang::MARKDOWN_STYLE);
+        let mut modules = self.modules.iter();
+        let look = modules.find(|module| module.is_std && module.path == "ui.markdown_look");
+        let style_of_texts = look.and_then(|module| match module.names.get(&style)?.def {
+            Def::Type(TypeDef::Struct(id)) => Some((style, id)),
+            _ => None,
+        });
         // Every declaration of the library that a runtime may ask for, in a fixed order.
         let mut enums: Vec<_> = lang.enums.iter().map(|(n, id)| (*n, *id)).collect();
         let mut structs: Vec<_> = lang.structs.iter().map(|(n, id)| (*n, *id)).collect();
+        structs.extend(style_of_texts);
         enums.sort_by_key(|(_, id)| *id);
         structs.sort_by_key(|(_, id)| *id);
         self.program.lang = mosaic_ir::Lang { structs, enums };

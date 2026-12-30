@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Components that something outside of the program gives properties to.
-fn open_comps(program: &Program) -> BitSet {
+pub(super) fn open_comps(program: &Program) -> BitSet {
     let own = program
         .comps
         .iter_enumerated()
