@@ -54,7 +54,7 @@ pub(super) fn fits(o: &Options) -> Result<bool, String> {
             start.elapsed()
         );
         // To make it once more takes a while.
-        if o.words.len() > 2 {
+        if o.words.get(2).is_some_and(|name| !name.is_empty()) {
             let facts = prover.case(id, &[], 1).machine.g.cx.solver.facts().len();
             print!(", {facts} facts");
         }
