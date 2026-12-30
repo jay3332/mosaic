@@ -38,6 +38,12 @@ impl Drop for Handle {
     }
 }
 
+pub(crate) fn note(what: std::fmt::Arguments) {
+    static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+    let at = START.elapsed().as_millis();
+    eprintln!("NOTE {at} {:?} {what}", std::thread::current().id());
+}
+
 fn problem() -> News {
     // SAFETY: always possible.
     match unsafe { GetLastError() } {
@@ -198,6 +204,7 @@ fn connect(call: &Call) -> Result<Socket, News> {
             );
             check(added)?;
         }
+        note(format_args!("before the request"));
         check(WinHttpSendRequest(
             request.0,
             ptr::null(),
@@ -207,7 +214,9 @@ fn connect(call: &Call) -> Result<Socket, News> {
             0,
             0,
         ))?;
+        note(format_args!("sent the request"));
         check(WinHttpReceiveResponse(request.0, ptr::null_mut()))?;
+        note(format_args!("has the answer"));
         let (mut status, mut size) = (0_u32, size_of::<u32>() as u32);
         check(WinHttpQueryHeaders(
             request.0,
@@ -265,12 +274,15 @@ fn talk(socket: Arc<Socket>, shared: &Arc<Shared>, leaving: Leaving) {
         // SAFETY: the handle is open, and there are so many bytes.
         let sent =
             unsafe { WinHttpWebSocketSend(socket.socket.0, kind, bytes.as_ptr().cast(), length) };
+        note(format_args!("sent {length}: {sent}"));
         if sent == 0 {
             shared.answer(key, News::Done);
         }
     }
+    note(format_args!("closes"));
     // SAFETY: the handle is open. A reason is optional. If the connection is broken, this only fails.
     unsafe { WinHttpWebSocketShutdown(socket.socket.0, 1000, ptr::null(), 0) };
+    note(format_args!("closed"));
     drop(leaving);
     // Until the server has closed too. Then its thread lets go of the socket.
     let end = Instant::now() + Duration::from_secs(1);
@@ -305,6 +317,7 @@ fn listen(socket: &Socket, shared: &Shared) -> Option<News> {
                 &raw mut kind,
             )
         };
+        if count != 1 && count > 5 || count == 0 || result != 0 { note(format_args!("received {count} kind {kind}: {result}")); }
         let is_closing = shared.state().is_closing;
         if result != 0 {
             return (!is_closing).then(|| News::Closed(BROKEN, String::new()));
