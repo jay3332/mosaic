@@ -2,7 +2,7 @@
 import { isPng } from './bytes.js';
 import { setContext } from './env.js';
 import { isExternal, isInternal } from './router.js';
-import { stopped } from './stop.js';
+import { resting, stopped } from './stop.js';
 import { wait } from './task.js';
 import { fromBytes, toBytes } from './text.js';
 import { top, turn } from './tree.js';
@@ -449,10 +449,14 @@ export function* readAloud(text, language) {
   const how = navigator.userActivation?.hasBeenActive === false ? 2 : yield wait(done => {
     const said = [], main = tag => tag.split(/[-_]/)[0].toLowerCase().replace(/^no$/, 'nb'),
       fits = voice => 2 * (voice.lang.replace('_', '-').toLowerCase() === language.toLowerCase()) + voice.default,
-      stop = () => { isOver = true, clearInterval(clock), ends.forEach(type => removeEventListener(type, leave)), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel() },
+      stop = () => {
+        isOver = true, clearInterval(clock), ends.forEach(type => removeEventListener(type, leave)), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel();
+        readings.delete(end);                                         //?GUEST
+      },
       end = how => { isOver || (stop(), done(how)) },
       ends = ['pagehide', 'error', 'unhandledrejection'], leave = e => { (e.type === 'pagehide' || stopped._by) && end(0) },
       begin = () => {
+        if (resting._speech) return end(0);                           //?GUEST
         const all = voices.getVoices();
         // Some browsers only load them when somebody asks.
         if (said.length || !all.length && !seconds) return;
@@ -469,6 +473,7 @@ export function* readAloud(text, language) {
         for (const one of said) voices.speak(one);
       };
     let isOver = false, hasBegun = false, seconds = 0;
+    readings.add(end);                                                //?GUEST
     const clock = setInterval(() => {
       seconds++;
       said.length ? (hasBegun ? voices.speaking || voices.pending : seconds <= 10) || end(hasBegun ? 0 : 4) : begin();
@@ -480,6 +485,13 @@ export function* readAloud(text, language) {
   if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");
   return how;
 }
+/** What ends each text that is being read, in parts. */
+export const readings = new Set;
+/** For a part, see `resting`. */
+export const restSpeech = rests => {
+  resting._speech = rests;
+  if (rests) [...readings].forEach(end => end(0));
+};
 /** Goes on in a turn after this one. */
 export function* nextTurn() { yield wait(queueMicrotask) }
 /** `vault` of the library's `secrets`: whatever a page can read, every script in it can, so there is no place. By the numbers of its `What`, 3 is unsupported. */

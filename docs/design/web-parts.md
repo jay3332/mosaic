@@ -249,7 +249,7 @@ The services of a bundle are made once, when the first part needs them, and belo
 | `http` | works. An address that begins with `/` is one of the page. Routes of the `app` that are files aren't there |
 | `storage` | works, with the name of the package before each key |
 | `files` | refused in step 1. It needs the same name in front of each path |
-| `player`, `sounds`, `microphone`, `camera` | work. They belong to the program, which goes on without an element, so they rest while no element is in the page that uses them: a player is paused, the rest ends. The keys for media are given back too |
+| `player`, `sounds`, `microphone`, `camera`, `speech` | work. They belong to the program, which goes on without an element, so they rest while no element is in the page that uses them: a player is paused, the rest ends. The keys for media are given back too |
 | `focus`, `window` | work. `window.close()` does nothing |
 | `router` | not without one from outside: ``export.service`: `Shelf` uses `router`, and a part has no address of its own`` |
 

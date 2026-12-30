@@ -159,7 +159,12 @@ fn works_in_a_page_of_somebody_else() {
 /// What goes on without a view ends with the last element that has to do with it, also if that only has it through something else.
 #[test]
 fn what_is_heard_ends_with_its_elements() {
-    let source = "import std.ui.{Button}
+    let source = "import std.speech.{speech}
+import std.ui.{Button}
+service reader {
+  consume speech
+  async func read() { await speech.say(\"a\") }
+}
 service jukebox {
   consume sounds
   func ring() { sounds.play(Media.url(\"/a.wav\")) }
@@ -169,6 +174,7 @@ export component Loud { Play() }
 export component Rings { consume jukebox Button(on click => jukebox.ring()) { \"a\" } }
 export component Sees { consume camera mount { await camera.follow() } Text(\"a\") }
 export component Hears { consume microphone Button(on click => await microphone.record()) { \"a\" } }
+export component Speaks { consume reader Button(on click => await reader.read()) { \"a\" } }
 export component Quiet { Text(\"a\") }
 ";
     let (output, _) = build(source, true).expect("it can be built");
@@ -178,6 +184,7 @@ export component Quiet { Text(\"a\") }
         ("books-rings", "[], [restSounds])"),
         ("books-sees", "[], [restCamera])"),
         ("books-hears", "[], [restMicrophone])"),
+        ("books-speaks", "[], [restSpeech])"),
         ("books-quiet", "[], [])"),
     ] {
         let of = script

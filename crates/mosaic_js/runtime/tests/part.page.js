@@ -296,6 +296,27 @@ test('nothing is heard, and nobody listens, without a part that has to do with i
   m.closeTape(1), el.remove(), await pause(0), taken();
 });
 
+test('a text that a service reads ends with the last part that has to do with it', async () => {
+  const said = [], cancelled = [], ends = [], voices = Object.assign(new EventTarget, { getVoices: () => [{ lang: 'en-US', default: true }], speak: one => said.push(one.text), cancel: () => cancelled.push(said.length) });
+  Object.defineProperty(globalThis, 'speechSynthesis', { configurable: true, value: voices });
+  Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive: true } });
+  const { SpeechSynthesisUtterance: real } = globalThis;
+  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } };
+  define('books-speech', up => { const o = child(up); o._n = template('<p>Speech</p>')(); return o }, () => [], [], [], [m.restSpeech]);
+  const el = stage('<books-speech></books-speech><books-speech></books-speech>'), [a, b] = el.children;
+  // As a service does it, which has no part.
+  const read = text => m.turn(() => start(m.top, function* () { ends.push(yield* m.readAloud(text, 'en')) }()));
+  try {
+    read('Long'), await pause(5), a.remove(), await pause(5), same([said, cancelled, ends], [['Long'], [], []]);
+    b.remove(), await pause(5), same([cancelled, ends, m.readings.size], [[1], [0], 0]);
+    // What the page itself reads goes on.
+    read('Later'), await pause(5), same([said, cancelled, ends, m.readings.size], [['Long'], [1], [0, 0], 0]);
+    el.append(b), read('Again'), await pause(5), same([said, ends], [['Long', 'Again'], [0, 0]]);
+  } finally {
+    el.remove(), await pause(5), delete globalThis.speechSynthesis, delete navigator.userActivation, globalThis.SpeechSynthesisUtterance = real;
+  }
+});
+
 test('nothing stays behind', async () => {
   const el = stage(), run = async times => {
     for (let i = 0; i < times; i++) {

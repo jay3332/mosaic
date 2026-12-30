@@ -92,6 +92,7 @@ const RESTS: &[(&str, &str)] = &[
     ("sounds", "restSounds"),
     ("microphone", "restMicrophone"),
     ("camera", "restCamera"),
+    ("speech", "restSpeech"),
 ];
 
 impl Gen<'_> {
