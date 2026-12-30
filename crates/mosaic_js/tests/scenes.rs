@@ -169,15 +169,36 @@ fn act(session: &mut Session, step: &str) {
     assert_eq!(session.stopped(), None, "{step}");
 }
 
-/// How many pixels differ by more than `most` in some channel, and one of them.
-fn differences(shown: &Pixmap, wanted: &Pixmap, most: u8) -> (usize, Option<(i32, i32)>) {
+/// How many pixels differ by more than `most` in some channel, and one of them. With `near`, they may also be anything between what is wanted there and up to
+/// that far away, as edges are that lie a bit beside.
+fn differences(
+    shown: &Pixmap,
+    wanted: &Pixmap,
+    most: u8,
+    near: i32,
+) -> (usize, Option<(i32, i32)>) {
     let size = |of: &Pixmap| (of.width() as i32, of.height() as i32);
     assert_eq!(size(shown), size(wanted));
     let (width, height) = size(wanted);
     let all = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
     let mut off = all.filter(|(x, y)| {
-        let [a, b] = [shown, wanted].map(|of| of.get(*x, *y).to_le_bytes());
-        a.iter().zip(b).any(|(a, b)| a.abs_diff(b) > most)
+        let is_off = |around: i32| {
+            let rows = (y - around).max(0)..(y + around + 1).min(height);
+            let columns = (x - around).max(0)..(x + around + 1).min(width);
+            let around = rows.flat_map(|y| columns.clone().map(move |x| (x, y)));
+            let (mut least, mut largest) = ([255; 4], [0; 4]);
+            for (x, y) in around {
+                let pixel = wanted.get(x, y).to_le_bytes();
+                least = std::array::from_fn(|i| pixel[i].min(least[i]));
+                largest = std::array::from_fn(|i| pixel[i].max(largest[i]));
+            }
+            let pixel = shown.get(*x, *y).to_le_bytes();
+            (0..4).any(|i| {
+                pixel[i] < least[i].saturating_sub(most)
+                    || pixel[i] > largest[i].saturating_add(most)
+            })
+        };
+        is_off(0) && (near == 0 || is_off(near))
     });
     let first = off.next();
     (usize::from(first.is_some()) + off.count(), first)
@@ -214,11 +235,11 @@ fn differ(path: &str, size: (f32, f32), steps: &[&str], ways: &[(bool, &str)]) -
             wrong.push(format!("{by}: {problems}"));
         }
         assert_eq!(found.len(), wanted.len());
-        let (most, room) = if by == "soft" { (3, 0) } else { (40, 200) };
+        let (most, near, room) = if by == "soft" { (3, 0, 0) } else { (40, 1, 40) };
         for (i, (found, wanted)) in found.iter().zip(&wanted).enumerate() {
             let shown = common::from_base64(found.as_str().expect("a text"));
             let shown = png::decode(&shown).unwrap_or_else(|_| panic!("a picture"));
-            let (off, first) = differences(&shown, wanted, most);
+            let (off, first) = differences(&shown, wanted, most, near);
             let step = i.checked_sub(1).map_or("the start", |i| steps[i]);
             for (kind, picture) in [(by, &shown), ("wanted", wanted)] {
                 let file = app.folder.join(format!("{i}_{kind}.png"));
