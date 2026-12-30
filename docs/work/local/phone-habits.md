@@ -1,7 +1,7 @@
 # What people expect on phones
 
 Status: working
-Updated: 2026-12-30 07:32 UTC
+Updated: 2026-12-30 07:55 UTC
 Paths: crates/mosaic_abi/src/text_size.rs, crates/mosaic_check/src/apps/app.rs, crates/mosaic_ir/src/opt.rs, crates/mosaic_rt/src/front/swipe.rs, std/ui/pickers.mos, std/core/services.mos
 
 Three answers to questions 1, 3 and 5 of [iphone.md](iphone.md), before the owner has answered. Each is one commit that can be taken back alone.
@@ -28,6 +28,8 @@ Three answers to questions 1, 3 and 5 of [iphone.md](iphone.md), before the owne
 ## Looked at
 
 With a finished `mosaic`, at 390 x 844 and double size: the examples `album`, `chat`, `files`, `mentions`, `pomodoro`, `settings`, `sketch` and `todo`, the ports `compass`, `conduit`, `jetsnack`, `syncups` and `uptime`, and the apps `notes`, `player` and `stack`. Nothing is cut off. In `sketch`, undo and redo stay on the screen now. Words break in the middle in `compass` ("Alaska"), `conduit` ("Commonplace") and `uptime` ("ECONNREFUSED"). The sheet of `Select` in the usual and in double size: choosing, "Clear", Escape, and where the focus is afterwards.
+
+`mosaic prove` in the usual size and in all sizes, for `calendar`, `commander`, `player`, `stack`, `compass`, `syncups` and the stars of the tutorial: it says the same about each of their components. `Main` of `stack`, `MeetingCard` and `SyncUpCard` aren't decided in either, as the list in `crates/mosaic_prove/tests/library.rs` says. The other examples and the library haven't been tried in this way.
 
 ## Not run
 
