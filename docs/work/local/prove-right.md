@@ -1,7 +1,7 @@
 # The prover: a wrong answer, slow answers, and the orders table
 
 Status: working
-Updated: 2026-12-30 15:13 UTC
+Updated: 2026-12-30 17:08 UTC
 Paths: crates/mosaic_{prove,fuzz,tools,check}, std/ui, examples/apps/orders, site/shots, site/files/shots
 
 `mosaic prove` said `refuted` for a button that fits, because its text was given by a `given`. Two pages took 14 s and 93 s to be "unknown". Both are repaired. On the way a worse mistake came up: **what was proved could be wrong with larger text**, because fonts never grew in proofs. That is repaired, too.
@@ -22,7 +22,7 @@ Paths: crates/mosaic_{prove,fuzz,tools,check}, std/ui, examples/apps/orders, sit
 | After `for (i, x) in list.enumerated()` it no longer knew that functions in the items come from outside, so `TableLine` stayed unknown | It knows which items they are |
 | It stopped after four findings without a word, and such a component counted as answered | It says "stopped after 4 findings", and the component counts as not answered |
 | `card_pad` could be negative, which no card is | Its type is `CardPad`, which isn't |
-| All six sizes of text in one question were too hard for some components, such as `RadioGroup<…>`: "it takes too long to decide" | If that happens, each size is asked by itself, and only one of these questions is in memory at a time. What is proved in one question costs what it did. An example says `system.text_scale`. Statements about states aren't asked again |
+| All six sizes of text in one question were too hard for some components, such as `RadioGroup<…>`: "it takes too long to decide". In others, such as `Tabs<Source>`, a case mixed what holds at one size with what holds at another | Where the answer is "unknown" for one of these reasons, each size is asked by itself, the largest first, up to the first one without an answer. Only one of them is in memory at a time. A component with more than 8,000 facts isn't asked again, because it takes longer to describe than to decide. An example says `system.text_scale`. Statements about states and the warning about an overflow aren't asked again. **At sizes other than the usual one, something that sticks out may therefore be reported as "unknown"** |
 | `"to $name" == ""` made the prover ask itself the same without end, until the stack was full. Mine, and never on `main` | Every text begins with the empty one, and that is no longer cut off |
 | A `Tooltip` with 8 lines of text at 200 % was higher than a window of 256 px | It has 7 lines at most |
 | No example had a large table with fields | `examples/apps/orders`: 2000 orders, with a sum, a search, a choice of several, undo and redo. The header of the price stands above its field. It is in the tests for pages and in `site/shots/shots.json`. The site and the test of the prover find it by its folder. The README names no single example, so nothing is new there |
@@ -46,7 +46,7 @@ On this machine, which was busy, with the commands of `six-5` and of the build a
 
 The two times before are from a run under a profiler, so a part of the difference may be its cost. The nine examples were measured once each, while others were running.
 
-The orders table: no problems in `check`, 5 tests, `audit` with 0 of 55 criteria failed, 21 for a person and 2 statements proved. The pictures were made with `mosaic render` in the sizes of `paint.py` and written as WebP with ImageMagick, since the painter of the site can't be built here. The steps in `shots.json` weren't run with it.
+The orders table: no problems in `check`, 6 tests, `audit` with 0 of 55 criteria failed, 21 for a person and 2 statements proved. The pictures were made with `mosaic render` in the sizes of `paint.py` and written as WebP with ImageMagick, since the painter of the site can't be built here. The steps in `shots.json` weren't run with it.
 
 ## Not confirmed
 
@@ -76,10 +76,10 @@ The library with that build, asked with `mosaic-fuzz fits`:
 
 This isn't the number that `ANSWERED` is about, which is taken over all examples.
 
-Decided, and to come as a commit of its own after the Try: a program without an `app` is proved for all six sizes of text as well, since any app can use a package or a component of the library.
+Decided, and to come as a branch of its own, `local/prove-packages`: a program without an `app` is proved for all six sizes of text as well, since any app can use a package or a component of the library.
 
 ## For others
 
 - In the dark theme, a checked box in a row that is chosen has a contrast of 2.9:1 to the row, and 1.87:1 under the pointer. `mosaic render` says so; `mosaic audit` found nothing.
-- **The audit of `examples/apps/orders` fails on purpose** until `local/keys-rest` is in `six-together`: its last test ends with a chosen row, whose box has an outline of 1.87:1. The new colors are there. Nothing is to be repaired in the example.
+- Three components of the library were proved before and weren't with larger text. `Tooltip`, which `TurnButton` shows, was too high at 200 %, and has 7 lines at most now. `BadgeInRoom` was too narrow from 130 % on, and its width follows the font now. `TimeCells` is 322 px wide in 320 px at 200 %, but only when it is asked by itself: the `Popover` around it leaves it 336 px.
 - **Breaking:** `card_pad` is a `CardPad?` and no longer a `px?`. `provide card_pad = 16px` stays as it is. A length that is worked out or comes from the theme goes in with `CardPad.from(space.lg)`. The message of the checker says so.
