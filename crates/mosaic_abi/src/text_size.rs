@@ -1,6 +1,6 @@
 //! The size of text that a person has chosen for all programs.
 //!
-//! Programs whose `app` says `text_scale = system.text_scale` follow it in steps, because native programs have the values of their themes for each of them
+//! Programs follow it in steps, unless their `app` says `text_scale = 1`, because native programs have the values of their themes for each of them
 //! written down. The interpreter takes the same steps, so that a program looks the same in both.
 
 /// How much larger text is in each step. The first one is the usual size.
@@ -19,6 +19,12 @@ pub fn sized(length: f64, step: u8) -> f64 {
         None | Some(1.0) => length,
         Some(scale) => ((length * scale * 2.0 + 0.5) as i64) as f64 / 2.0,
     }
+}
+
+/// Whether the system of a target tells programs a size of text. Browsers make everything larger by themselves, a terminal has one size, and macOS and
+/// chips have no such setting.
+pub fn has_text_sizes(target: &str) -> bool {
+    !matches!(target, "web" | "terminal" | "macos" | "device")
 }
 
 /// Whether a token follows the size of text: the fonts, and the sizes of controls, which have text in them.

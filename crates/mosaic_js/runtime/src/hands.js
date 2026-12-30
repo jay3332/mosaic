@@ -10,7 +10,7 @@ import { placeNodes } from './block.js';
 import { carryAlong, carrying } from './carry.js';
 import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, isLink, isMirrored, isNews, nearest, isApple, press } from './event.js';
+import { canScroll, chain, isDisabled, isLink, isMirrored, isNews, nearest, isApple, press } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { selectIn } from './field.js';
 import { pressForPad } from './gamepad.js';
@@ -487,7 +487,8 @@ export const valueOf = el => describe(viewOf(el))._value;
 export const isChecked = el => describe(viewOf(el))._checked === 'true';
 export const isSelected = el => describe(viewOf(el))._selected;
 export const isOff = el => !!isDisabled(viewOf(el));
-export const isFocused = el => viewOf(el) === document.activeElement;
+/** As the condition `focused`: it or something in it has the focus. */
+export const isFocused = el => (viewOf(el), chain(document.activeElement).includes(el));
 export const boundsOf = el => {
   if (!isShown(viewOf(el))) stop('test.gone', "this view isn't shown, so it has no bounds");
   return atRest(() => rectOf(el));

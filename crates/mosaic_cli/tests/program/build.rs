@@ -674,12 +674,14 @@ fn says_what_a_table_could_do_without() {
     let ask = ["build", "-t", "web", "--explain-size"];
     let ran = Folder::package(&main("")).run(&ask);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    // A line can end anywhere.
+    let said = ran.out.split_whitespace().collect::<Vec<_>>().join(" ");
     for part in [
         "What could be left out",
         "`Table` in src/main.mos:8:5",
         "`lazy: false` takes it out",
     ] {
-        assert!(ran.out.contains(part), "{part}: {}", ran.out);
+        assert!(said.contains(part), "{part}: {}", ran.out);
     }
     let ran = Folder::package(&main(", lazy: false")).run(&ask);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);

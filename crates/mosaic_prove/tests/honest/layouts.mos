@@ -223,5 +223,6 @@ export component Stops {
 app Demo {
   id = "demo.mosaic.example"
   title = "Demo"
+  text_scale = 1
   window Main { Beside(title: "a") }
 }

@@ -96,3 +96,14 @@ test "following ends when it isn't found at all" {
   expect view.text.contains("wasn't found")
   expect !device.is_wanted
 }
+
+test "how far one place is from another" {
+  let from = (latitude: float, longitude: float) => Place(latitude, longitude, 10.0, at: Instant(0.0))
+  let stockholm = from(59.33, 18.07)
+  expect stockholm.distance(stockholm) == 0.0
+  expect (stockholm.distance(from(59.86, 17.64)) / 1000.0).round() == 64
+  expect (from(48.8566, 2.3522).distance(from(-33.8688, 151.2093)) / 1000.0).round() == 16961
+  // Where east meets west, and from pole to pole.
+  expect from(0.0, 179.5).distance(from(0.0, -179.5)).round() == 111195
+  expect from(90.0, 0.0).distance(from(-90.0, 0.0)).round() == 20015114
+}
