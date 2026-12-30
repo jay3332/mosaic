@@ -1,8 +1,8 @@
 # Random programs on the common state
 
 Status: working
-Updated: 2026-12-30 13:21 UTC
-Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was found needs
+Updated: 2026-12-30 15:16 UTC
+Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_c, and what a mistake that was found needs
 
 ## Done
 
@@ -27,12 +27,32 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 - **What can't have the focus any more, in the pages of Node.** The stand-in for a browser sent no `blur` when the `tabindex` went away. The repair in `focus.js` waits for that, so such a view kept the focus in tests in Node.
 - **The interpreter in comparisons** had only `print` and `storage`, so each program stopped there that asks for the full screen or anything else of the system. Now it has what `mosaic test` has.
 - **Page tests of the runtime.** `event`, `layer`, `extern`, `order` and `platform` failed before any of this. All were mistakes of the tests: expected answers from before a change, a stage that kept what a stopped program had put off, and a second program that ended the task of the first. `scenarios` lacked two scenarios of the specification, `secrets` wanted a warning that only programs in development give, and `event` forgot that Safari's gestures are left alone where fingers touch the screen.
+- **A view whose `href` leads nowhere, once more** (`ui` 84701). A page gave it the focus if another use of its component can be pressed.
+- **The selection of a field** (`ui` 84426). A place in the middle of a character, what a range takes, the dots of a password and Shift with an arrow gave other places in the scene, in C and on pages. Now a place inside of a character stands in front of it, a range takes all of it, a password counts its dots, and Shift moves the end with the caret.
+- **`provide` in native programs** (`ui` 84765). `consume` gave the new value in the middle of a handler, though the interpreter and pages set it when the views are updated, so a proof that holds there didn't hold in C. Now it is set with the views everywhere, and the C got shorter. This settles the question in `joined.md` about a `watch` on a context.
+- **The check of the optimizer** told of mistakes that were none, after an input was folded away (`ui` 84157) and for a computed value that a call writes.
+- **Random programs:** the subject of a `match` got the wrong type where it isn't an optional any more (`nested` 975305), and layouts and grids had become rare because of the new parts.
+
+Mistakes in the scene, found with random scenes (`anything_at_any_time`). The numbers are those of `MOSAIC_FROM`:
+
+- A limit that is no length, such as a part of what is around, didn't count again once a stronger style with a length was gone (2881).
+- Not painted again: a text when the picture behind a part of it came (9688); what the ring around a part of a text covers beyond the box of the text (5530, 6273, 9838, 10705); the ring of a link when its text goes away (37161), and when the color of the ring changes (54208); the selection in a field that goes away while the window doesn't have the keyboard (62378); what an endless shadow covers under a turned view (21529); in a terminal, what fills something thinner than a cell (3229).
+- The ring of a view in front of a `Scroll` moved along with what was scrolled under it (56068).
+- The drawing of a `Canvas` that goes away was moved to its corner when the fonts changed (37650).
+- A list stayed pulled by up to 1 px beyond its end after a tap, and by more after a press on its scroll bar (69170).
+- A field told twice that it lost the focus if its program moved it when it was asked for a command (25711).
+
+False alarms of these tests are gone too (1e300 as a time, motions slower than anyone waits for, opacity -0, scrolls from right to left, states while pictures are asked for).
 
 ## How it was tested
 
-- All page tests of the runtime (`node tests/run.mjs`), each in both variants: right.
-- Old open numbers. `ui` 300116, 80889 and 200163 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
+- Random programs since the first commit here, with the interpreter as the measure. All that differed is above or below, and is right now where it was ours:
+  - `ui` on pages (`page`, `page-dev` in Node, `page-chromium`): 83500 to 85429, 87000 to 87129.
+  - `ui` in C (`native`, `native-gcc`, `native-dev`): 84580 to 85299. 85300 to 85599 and 88000 to 88069 were cut off by a time limit, without a finding until then.
+  - `nested` with all parts: 975200 to 976899. `pure`: 975160 to 977059.
 
+- Random scenes: 0 to 93,000 of `MOSAIC_FROM`, 3000 at a time. All pass on the final state. **The next free number is 93000.** The size of text that a person chooses is a setting of the program, so scenes don't cover it.
+- Old open numbers. `ui` 300116, 80889 and 200163 and `pure` 951541 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
 - Unfinished programs (`hunt unfinished`), with the checker of dfe7cefc2. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days. So 0 to 1,000,000 only ran with `together,format`, the checker with many files at once and the formatter, at about 350 in a second. **The editor's server and `mosaic check` have not been tried with more than the first 8000.** What was found is below: one kind of overflow, one panic, one wrong type. `1660`, `1888`, 13 groups of the long run (the first at `71664`, which takes 0.1 seconds alone) and a chunk that broke off from 4000 on only took too long because the computer was busy; I tried the first of each again, not all 13.
 
 ## Questions
