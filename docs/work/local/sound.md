@@ -1,8 +1,14 @@
 # Sound
 
-Status: working
-Updated: 2026-12-30 05:17 UTC
+Status: stopped
+Updated: 2026-12-30 06:48 UTC
 Paths: std/core/media.mos, std/ui/player.mos, crates/mosaic_media/src/{about,deck}.rs, crates/mosaic_media/src/record, crates/mosaic_media/tools/pretend.py, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_js/runtime/src/{sound,microphone}.js, crates/mosaic_rt/src/services/{tape,microphone}.rs, crates/mosaic_c/src/whole/sound.rs, crates/mosaic_tools/src/run/system/tape.rs, examples/memos.mos
+
+## Where it stopped, 2026-12-30 06:48 UTC
+
+Finished but for the last round of tests. `local/menus` up to its repairs for iPads is taken in, the workspace compiles, and clippy is clean. The six failures of the run on Linux are repaired (2e4cb1127), and the golden file for views in C is written anew. **Next:** a run of `try.yml` on Linux and macOS, then the merge into `local/menus`, which takes `MOS_INTERFACE` 57 or higher.
+
+Whoever goes on: read [the handover](https://github.com/jay3332/mosaic/blob/local/menus/docs/work/local/handover.md) first.
 
 Sections 15 and 22 of [additions](../../design/additions.md), on `local/sound`.
 
