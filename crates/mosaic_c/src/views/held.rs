@@ -134,14 +134,20 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         if self.is_instance() {
             for (to, field) in &plan.links {
-                if let LinkTo::Service(service) = to
-                    && (cx.services.implementations(cx.program, *service).iter())
-                        .any(|comp| cx.circles.has_comp(*comp))
-                {
-                    t.line(&format!(
-                        "mos_see(v, &self->{field}->inst.frame, mos_frame_visit);"
-                    ));
-                }
+                let kept = match to {
+                    LinkTo::Service(service)
+                        if (cx.services.implementations(cx.program, *service).iter())
+                            .any(|comp| cx.circles.has_comp(*comp)) =>
+                    {
+                        format!("&self->{field}->inst.frame")
+                    }
+                    // Null outside of everything that provides it.
+                    LinkTo::Context(context) if cx.circles.has_context(*context) => {
+                        format!("self->{field}->owner")
+                    }
+                    _ => continue,
+                };
+                t.line(&format!("mos_see(v, {kept}, mos_frame_visit);"));
             }
         }
         if frame.kind == FrameKind::Shown {
