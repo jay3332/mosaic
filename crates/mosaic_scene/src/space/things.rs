@@ -4,11 +4,12 @@ use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
 
 use mosaic_abi::{EventId, File, NodeKind, Pixels, PropId, Shot, Space};
+use mosaic_motion::Leg;
 use mosaic_paint::{Image, Pixmap};
 
 use super::Step;
 use super::pins::{Over, PinNode};
-use crate::motion::{Leg, Numbers};
+use crate::motion::Numbers;
 use crate::node::{Content, Flags, Node};
 use crate::picture::Shows;
 use crate::sheet::Group;

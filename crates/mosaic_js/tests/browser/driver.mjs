@@ -1,7 +1,8 @@
 // Drives Firefox, WebKit and Safari with WebDriver, which all of them have: real input, and what each engine itself says to assistive technology.
 // `launch()` gives a browser whose pages have the part of Playwright's interface that the scripts here use. `MOSAIC_ENGINE` says which one, and without it, it is Playwright's Chromium.
 // Each needs its driver in the PATH: `geckodriver` with `firefox`, `WebKitWebDriver` with the MiniBrowser of WebKitGTK and a display (`xvfb-run`), or `safaridriver`,
-// which has to be allowed once with `safaridriver --enable`.
+// which has to be allowed once with `safaridriver --enable`. With `MOSAIC_PLAYWRIGHT=1` it is Playwright's own Firefox or WebKit, which needs no driver, and with
+// `window` one that isn't headless: on Linux, Firefox has WebGL only there.
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -156,7 +157,8 @@ const pageOf = async ({ get, post, resize }, { viewport: { width, height } }) =>
 
 /** A browser with one page at a time. `about` is its name and version. */
 export const launch = async () => {
-  if (engine === 'chromium') return createRequire(import.meta.url)('playwright').chromium.launch();
+  const own = process.env.MOSAIC_PLAYWRIGHT;
+  if (engine === 'chromium' || own) return createRequire(import.meta.url)('playwright')[engine].launch({ headless: own !== 'window' });
   const driver = await drive(engine);
   return { about: driver.about, newPage: options => pageOf(driver, options), close: driver.end };
 };

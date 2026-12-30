@@ -37,7 +37,8 @@ export const open = async (browser, address, options) => {
   const page = await browser.newPage(options), problems = [];
   await page.route(url => /^(http|ws)/.test(url.protocol) && !url.href.startsWith(address), route => route.abort());
   page.on('console', message => {
-    if (/^(error|warning)$/.test(message.type())) problems.push(`${message.type()}: ${message.text()}`);
+    // Firefox's own remarks about scripts and WebGL are none of the program.
+    if (/^(error|warning)$/.test(message.type()) && !message.text().startsWith('[JavaScript Warning:')) problems.push(`${message.type()}: ${message.text()}`);
   });
   page.on('pageerror', error => problems.push(String(error.stack || error).replaceAll(address, '').split('\n').slice(0, 6).join('\n    ')));
   return { page, problems };

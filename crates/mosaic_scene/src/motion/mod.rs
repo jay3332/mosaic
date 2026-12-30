@@ -37,7 +37,6 @@ use crate::{Motion, NodeId, Point, Scene, Value};
 pub use moments::Shown;
 
 pub(crate) use mix::Numbers;
-pub(crate) use mosaic_motion::Leg;
 
 pub(crate) use comings::{layer_stays_open, leave, start_enters, start_exits};
 pub(crate) use places::{bring_back, is_on_its_way, stop_shift};

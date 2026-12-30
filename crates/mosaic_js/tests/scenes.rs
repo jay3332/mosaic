@@ -524,7 +524,11 @@ component App {{
             }
             4 => {
                 self.tabs = 2;
-                let [dx, dy] = [0; 2].map(|_| self.below(80) as i64 - 40);
+                let [mut dx, mut dy] = [0; 2].map(|_| self.below(80) as i64 - 40);
+                // Playwright's Firefox tells nothing of a mouse outside of the window, nor that it is released there.
+                if common::is_other_engine() {
+                    (dx, dy) = (dx.max(1 - x as i64), dy.max(1 - y as i64));
+                }
                 format!("drag {x} {y} {dx} {dy}")
             }
             5 => format!("hover {x} {y}"),

@@ -64,9 +64,17 @@ On Linux, in Chromium, with the state of `six-together` from 48714cafe.
 - By hand, before the last merge: a scene gets a new size with its window, and has the same picture after the browser took the context away and gave it back.
 - An installed `mosaic`: with the four files from `tools/libraries.py` beside it, and without Cargo and Python, it builds pages with exactly these files.
 - Two builds of the module at the same time took the module of each other, and `soft.wasm` was the one with WebGL. Each choice of features has a folder of its own now. Four at once, twice, were right.
-- `cargo fmt --check` and `clippy -D warnings` for all crates that changed.
+- `cargo fmt --check` and `clippy -D warnings` for all crates that changed, with Rust 1.101 and with 1.100.1, which GitHub has.
 
-**Nobody has tried** Firefox, Safari, a phone, a real graphics card, or a screen reader. How smooth many scenes are wasn't measured. No release was packed. No run on GitHub was started: `whole.yml` with the parts `web`, `command`, `tools`, `interp` and `native` would be good, after the change to workflows below.
+### Other browsers
+
+`MOSAIC_ENGINE=firefox MOSAIC_PLAYWRIGHT=window` takes Playwright's own Firefox now, and `webkit` its WebKit. Neither needs a driver.
+
+- **Firefox 162**: the 11 scripted tests of `mosaic_js --test scenes` and 60 random programs (seeds 0 to 59) passed, with the same limits as Chromium, with WebGL and without. On Linux it has WebGL 2 only with a window, so it ran under `xvfb-run`, with Mesa painting in software. Random drags stay in the window there: Playwright's Firefox tells a page nothing of a mouse outside of it, nor that it is released, also a page without Mosaic. So a drag out of the window wasn't tried in Firefox.
+- **`tower`, `product` and `rain`** look the same in the interpreter, Chromium and Firefox. I looked at all three, with WebGL and without. In the parts without words, no pixel of what the processor paints differs by more than 16 % of a color, nor does one of Firefox with WebGL. In Chromium with WebGL, up to 29 do, at edges. Words have another font in browsers.
+- **WebKit** doesn't start here. Its build without a window lacks `libenchant-2.so.2`, `libepoxy.so.0`, `libevent-2.1.so.7`, `libharfbuzz-icu.so.0`, `libhyphen.so.0`, `libmanette-0.2.so.0`, and of GStreamer `allocators`, `app`, `audio`, `codecparsers`, `fft`, `gl`, `pbutils`, `tag` and `video`. In Ubuntu 24.04 these are the packages `libenchant-2-2 libepoxy0 libevent-2.1-7t64 libharfbuzz-icu0 libhyphen0 libmanette-0.2-0 libgstreamer-plugins-base1.0-0 libgstreamer-gl1.0-0 libgstreamer-plugins-bad1.0-0`. `playwright install --with-deps webkit` on GitHub has them.
+
+**Nobody has tried** Safari or another WebKit, a phone, a real graphics card, or a screen reader. How smooth many scenes are wasn't measured. No release was packed. No run on GitHub was started: `whole.yml` with the parts `web`, `command`, `tools`, `interp` and `native` would be good, after the change to workflows below.
 
 ## Questions
 
@@ -75,7 +83,71 @@ None that hold this up. Whether pictures far from the screen should be given bac
 ## For others
 
 - `texts_of_numbers_and_dates` in `mosaic_tools/src/build/device/tests.rs:406` failed once with "text file busy", when it started the program that it had just written. It passed alone and the next time.
-- `crates/mosaic_rt/tools/build.py` may have the mistake with two builds at the same time as well: all choices of features have one folder, and only builds of the same library wait for each other. I haven't tried it.
+- **Repaired in `crates/mosaic_rt/tools/build.py`** (fc454f6ac, applies to 3ba2de91e by itself): two builds at the same time could take the library of each other. With two real builds of `command-line,kernels` and `images,terminal,kernels`, one got the wrong library in 11 of 20 rounds, and both ended well. Cargo puts all of them at the same path, and the script copied it after Cargo's lock had ended. The locks in `mosaic_c` are only for the same library. It happens when Cargo has both compiled already and the folder of `mosaic` doesn't have them. The script has a lock of its own now: 80 rounds were right. The new test is in `mosaic_rt/tests/build.rs`. On Windows, the lock is another one, which nobody has tried.
+- `mosaic_gpu/web/gl.js` asks for `WEBGL_debug_renderer_info`. Firefox writes into its console that this is old, for everybody who opens a page with a scene.
 - `cargo clippy -p mosaic_play --features web` alone finds `file` and `has_app` unused. With `show`, it doesn't.
-- `mosaic_space`, `mosaic_motion` and `mosaic_stage` aren't in the lists of crates in the workflows.
-- `.github/workflows/tool.yml` calls `tools/libraries.py`, which needs `rustup target add wasm32-unknown-unknown` now. So do the parts `web` and `command` of `whole.yml`. I haven't changed them.
+- The workflows need the patch below. I haven't changed them.
+
+### Patch for the workflows
+
+For `local/next-main` at f4c29449f, where `git apply` takes it. It was never run on GitHub.
+
+- `tool.yml`: `tools/libraries.py` stops without the target, so no package would be made.
+- `whole.yml`: `Web` fails without it, and `Command` leaves the test of a page with a scene out. `build.yml` does, too.
+- `ci.yml`: three crates that no list has, and what is only compiled for pages. Their tests ran only on Linux with x86-64 so far.
+- `try.yml`: the same for branches that ask for `mosaic_js` or `mosaic_cli`.
+- `pages.yml` needs nothing now, because nothing on the site has a scene. If something gets one, the line `rustup target add wasm32-unknown-unknown` in *Make the playground* has to come before `node site/build.mjs --data`.
+
+```diff
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -56,2 +56,4 @@ jobs:
+       - run: rustup component add rust-src
++      # For what paints scenes on pages.
++      - run: rustup target add wasm32-unknown-unknown
+       - run: cargo build -p mosaic_cli
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -25,3 +25,3 @@ env:
+   # The parts that are finished. The others join as they are, until this can be `--workspace`.
+-  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_compute -p mosaic_3d -p mosaic_locale -p mosaic_media
++  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_compute -p mosaic_3d -p mosaic_space -p mosaic_motion -p mosaic_stage -p mosaic_locale -p mosaic_media
+ 
+@@ -40,2 +40,4 @@ jobs:
+       - run: cargo check -p mosaic_play --target wasm32-unknown-unknown --features show,web
++      # The same for what paints scenes on pages.
++      - run: cargo check -p mosaic_stage --lib --target wasm32-unknown-unknown --no-default-features --features card,models
+ 
+diff --git a/.github/workflows/tool.yml b/.github/workflows/tool.yml
+--- a/.github/workflows/tool.yml
++++ b/.github/workflows/tool.yml
+@@ -64,3 +64,3 @@ jobs:
+       - if: inputs.systems == 'all' || github.ref == 'refs/heads/main'
+-        run: rustup component add rust-src && apt-get update -q && apt-get install -qy python3 && python3 tools/libraries.py target/release/lib/mosaic
++        run: rustup component add rust-src && rustup target add wasm32-unknown-unknown && apt-get update -q && apt-get install -qy python3 && python3 tools/libraries.py target/release/lib/mosaic
+       - run: mkdir -p target/release/lib && tar -czf mosaic-linux-x64.tar.gz -C target/release mosaic lib -C "$PWD" LICENSE
+@@ -94,2 +94,3 @@ jobs:
+           rustup component add rust-src
++          rustup target add wasm32-unknown-unknown
+           if ! command -v python3 > /dev/null; then apt-get update -q && apt-get install -qy python3; fi
+diff --git a/.github/workflows/try.yml b/.github/workflows/try.yml
+--- a/.github/workflows/try.yml
++++ b/.github/workflows/try.yml
+@@ -97,2 +97,5 @@ jobs:
+           echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
++      # For what paints scenes on pages.
++      - if: contains(env.PARTS, 'mosaic_js') || contains(env.PARTS, 'mosaic_cli')
++        run: rustup target add wasm32-unknown-unknown
+       - if: inputs.update
+diff --git a/.github/workflows/whole.yml b/.github/workflows/whole.yml
+--- a/.github/workflows/whole.yml
++++ b/.github/workflows/whole.yml
+@@ -59,2 +59,5 @@ jobs:
+       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld tmux ${{ matrix.packages }}
++      # For what paints scenes on pages.
++      - if: matrix.name == 'Web' || matrix.name == 'Command'
++        run: rustup target add wasm32-unknown-unknown
+       # The bundler for tests of the generated code.
+```
