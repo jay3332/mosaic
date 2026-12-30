@@ -219,13 +219,14 @@ impl<'a> Docs<'a> {
         areas
     }
 
-    /// The themes with their tokens. Those of the library that only change others are left out.
+    /// The themes with their tokens. Those of the library that only change `Base` are left out.
     fn themes(&self) -> Vec<&'a Declaration> {
         let mut themes = Vec::new();
         for page in &self.library.pages {
             let is_theme = |d: &&Declaration| d.kind == Kind::Theme;
             let found = page.declarations.iter().filter(is_theme);
-            themes.extend(found.filter(|theme| page.package.is_some() || theme.of.is_none()));
+            let has_own = |theme: &&Declaration| theme.of.as_deref().is_none_or(|of| of == "Plain");
+            themes.extend(found.filter(|theme| page.package.is_some() || has_own(theme)));
         }
         themes
     }
@@ -246,7 +247,8 @@ impl<'a> Docs<'a> {
             out.push_str(&table(&rows, style, 2));
         }
         out.push_str(&format!(
-            "\n{} shows how one is made\n",
+            "\nthose of Base come with {}, and with everything else of std.ui\n{} shows how one is made\n",
+            style.name("import std.ui.{Base}"),
             style.name("mosaic docs color.accent")
         ));
         out

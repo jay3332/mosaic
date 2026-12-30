@@ -622,9 +622,9 @@ fn what_containers_take_is_found_by_its_name() {
         page.contains("\nenum Justify\n") && page.contains("\n  between"),
         "{page}"
     );
-    assert!(text(&library, "Justify").starts_with("enum Justify\n"));
+    assert!(text(&library, "Justify").starts_with("import std.style.{Justify}\n\nenum Justify\n"));
     // A component is meant before an argument.
-    assert!(text(&library, "text").starts_with("component Text\n"));
+    assert!(text(&library, "text").starts_with("known without an import\n\ncomponent Text\n"));
     // `View` has words for everything, and is the answer to nothing.
     for question in ["center a view", "open a link", "grid with three columns"] {
         assert_ne!(names(&library, question)[0], "View", "{question}");
@@ -663,15 +663,18 @@ fn common_words_have_a_short_answer() {
 fn code_in_a_description_is_a_block() {
     let project = Project::new();
     let library = Library::new(&project);
-    let code = "const name: Regex = Regex.of(\"(\\\\w+), (\\\\w+)\")\nimport std.regex.{Regex}\n";
+    let import = "import std.regex.{Regex}\n";
+    let code = "const name: Regex = Regex.of(\"(\\\\w+), (\\\\w+)\")\n";
     let page = text(&library, "Regex.replace_each");
     assert!(
-        page.contains(&format!(".\n\n  {code}\n  func turned(")),
+        page.contains(&format!(".\n\n  {import}\n  {code}\n  func turned(")),
         "{page}"
     );
     let page = text(&library, "Regex");
     assert!(
-        page.contains(&format!(".\n\n      {code}\n      func turned(")),
+        page.contains(&format!(
+            ".\n\n      {import}\n      {code}\n      func turned("
+        )),
         "{page}"
     );
     assert!(!page.contains("```") && !page.contains(" \n"), "{page}");
@@ -682,7 +685,10 @@ fn a_component_has_everything_about_it() {
     let project = Project::new();
     let library = Library::new(&project);
     let page = text(&library, "Button");
-    assert!(page.starts_with("component Button\n"), "{page}");
+    assert!(
+        page.starts_with("import std.ui.{Button}\n\ncomponent Button\n"),
+        "{page}"
+    );
     for part in [
         "busy: bool = false",
         "Shows a spinner in place of the icon",
@@ -707,7 +713,7 @@ fn things_in_space_say_what_to_import_and_what_all_of_them_take() {
     let library = Library::new(&project);
     let page = text(&library, "Mesh");
     assert!(
-        page.starts_with("component Mesh in std.scene3d\n"),
+        page.starts_with("import std.scene3d.{Mesh}\n\ncomponent Mesh in std.scene3d\n"),
         "{page}"
     );
     assert!(page.contains("mosaic docs ScenePart"), "{page}");
@@ -720,7 +726,7 @@ fn things_in_space_say_what_to_import_and_what_all_of_them_take() {
     // The scene itself has a box in the window.
     let scene = text(&library, "Scene3D");
     assert!(
-        scene.starts_with("component Scene3D in std.scene3d\n"),
+        scene.starts_with("import std.scene3d.{Scene3D}\n\ncomponent Scene3D in std.scene3d\n"),
         "{scene}"
     );
     assert!(scene.contains("mosaic docs View"), "{scene}");
@@ -760,7 +766,10 @@ fn a_word_of_the_language_has_an_explanation_and_an_example() {
         page.starts_with("draw built into the language\nPaints what views can't show"),
         "{page}"
     );
-    assert!(page.contains("\nfor example\n  draw Ring("), "{page}");
+    assert!(
+        page.contains("\nfor example\n  import std.drawing.{Canvas, Size, Stroke}\n\n  draw Ring("),
+        "{page}"
+    );
     for (question, expected) in [
         ("while", "while, break, continue"),
         ("Codable", "Codable"),
@@ -792,7 +801,7 @@ fn a_word_of_the_language_has_an_explanation_and_an_example() {
     let get = |path: &str| json.at(path).and_then(Json::as_str);
     assert_eq!(get("shown.0.name"), Some("draw"));
     assert_eq!(get("shown.0.kind"), Some("word"));
-    assert!(get("shown.0.example.text").is_some_and(|text| text.starts_with("draw Ring(")));
+    assert!(get("shown.0.example.text").is_some_and(|text| text.contains("\n\ndraw Ring(")));
 }
 
 /// The specification lists all words. What isn't one of them must not be explained as if it were.

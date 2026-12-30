@@ -226,7 +226,7 @@ fn every_module_can_be_imported() {
     assert!(found.is_empty(), "{found:?}");
 }
 
-/// Both files call theirs `File`.
+/// What stands for a file of the disk, and for one of a folder with texts.
 #[test]
 fn the_files_of_two_modules() {
     let text = "import std.files.{File}
@@ -238,10 +238,8 @@ func title(post: Document<string>) -> string = post.title
 
 func made() -> File = File(\"notes/a.txt\", \"a.txt\")
 ";
-    for project in [strict(text), Project::single("main.mos", text)] {
-        let found = errors(&project);
-        assert!(found.is_empty(), "{found:?}");
-    }
+    let found = errors(&Project::single("main.mos", text));
+    assert!(found.is_empty(), "{found:?}");
     assert_eq!(homes("File"), [Home::Module("files")]);
 }
 

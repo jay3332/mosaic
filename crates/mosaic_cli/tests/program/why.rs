@@ -176,7 +176,7 @@ fn what_is_wrong() {
             &["why", "App", "#Milk", "width", "now"],
             "`now` is one word too many",
         ),
-        (&["why", "src/main.mos:99"], "has only 14 lines"),
+        (&["why", "src/main.mos:99"], "has only 15 lines"),
         (
             &[
                 "why",

@@ -450,7 +450,7 @@ fn finds_what_somebody_asks_about() {
     for (view, property, expected) in [
         ("#tow", "", "nothing has the id `tow`"),
         ("#two", "colour", "Is it `color`?"),
-        ("999", "", "`cards.mos` has only 35 lines"),
+        ("999", "", "`cards.mos` has only 36 lines"),
         ("7", "", "App makes no view at cards.mos:7:3"),
     ] {
         let message = asked(view, property, &around).expect_err("it is wrong");

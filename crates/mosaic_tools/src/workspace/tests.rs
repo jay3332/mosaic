@@ -269,7 +269,7 @@ fn files_with_data_are_mended() {
 #[test]
 fn folders_of_texts_are_mended_and_followed() {
     let folder = TestFolder::package(
-        "import markdown\nexport struct Post { order: int = 0 }\nexport const posts = markdown.files<Post>(\"posts\")\n",
+        "import std.markdown\nexport struct Post { order: int = 0 }\nexport const posts = markdown.files<Post>(\"posts\")\n",
     );
     folder.write(
         "posts/a.md",

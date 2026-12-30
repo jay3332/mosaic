@@ -14,7 +14,7 @@ component Note {
 component Shop {
   state day: Date? = none
   Card {
-    DateField("Day", bind day)
+    DateField("Day", value: bind day)
     Button("Buy", use Primary, on click => {})
   }
 }

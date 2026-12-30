@@ -285,7 +285,7 @@ component List {
     Button(\"Go\", on click {})
   }
 }
-import std.ui.{Button}
+import std.ui.{Button, Card}
 ";
     let one = |from: &str, to: &str| lines(thing(&after(main, from, to), "List"));
     assert_eq!(
@@ -571,7 +571,7 @@ fn another_text_that_does_the_same() {
     folder.write(
         "src/main.mos",
         CARDS.replace(
-            &CARDS[CARDS.find("component Mark").expect("it is there")..],
+            "component Mark { Box(width: 20px, height: 20px, background: color.accent) }\n",
             "",
         ),
     );

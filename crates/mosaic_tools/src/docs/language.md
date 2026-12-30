@@ -160,11 +160,7 @@ component Save {
 
 ## import, as, export
 
-A file is a module. `export` shows something to others, together with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. Known without an import are the basic types, `List Map Set Result Load View TextPart`, `min max run print panic asset`, `Border Font Transition`, and the plain views `Row Column Box Grid Flow Scroll Spacer Text Span TextInput Image Icon Layer Router`. Everything else of the library is in a module that begins with `std.`: `std.ui` (every component with a design, themes, `toasts`), `std.style`, `std.drawing` (`Canvas`, `Point`, `Size`), `std.input` (`Key`, `Pointer`), `std.time` (`Date`, `Instant`), `std.http`, `std.files`, `std.binary` (`Bytes`), `std.num` (`clamp`), `std.text`, `std.threads`, `std.json`, `std.url`, `std.regex`, `std.locale`, `std.app`, `std.test` (`TestClock`), `std.markdown`, `std.code`, `std.icons`.
-
-**Don't look modules up and don't guess them: write the names, then run `mosaic fix`. It writes the import lines.**
-
-Without an import: services after `consume clock` or `needs { http }`, templates of an imported component (`Button(use Primary)`), members, and names behind a dot such as `.star`. `space.md`, `color.accent` and the other tokens come with any import from `std.ui`, or with `import std.ui.{Base}`. A theme made from the library's look says `theme Mine: Base`.
+A file is a module. `export` shows something to others, with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. Basic types and plain views such as `Row` and `Text` need no import. All else of the library is in modules such as `std.ui` and `std.time`: write the names, and `mosaic fix` adds the imports.
 
 ```mosaic
 export struct Song { title: string }
