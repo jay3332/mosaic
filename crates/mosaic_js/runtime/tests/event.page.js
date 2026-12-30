@@ -657,7 +657,7 @@ test('texts that are only said', async () => {
     }
   });
   const next = async () => { await pause(150); return heard.splice(0) };
-  const stage = page('<p>Mail</p><button id=b>Send</button>', () => {}), button = stage.querySelector('#b');
+  const stage = page('<div><p>Mail</p><button id=b>Send</button></div>', () => {}), button = stage.querySelector('#b');
   watcher.observe(document.body, { childList: true, subtree: true });
   same(m.sayText('3 results', false), true), same(await next(), ['polite: 3 results']);
   // The same text again, also twice in one round.
