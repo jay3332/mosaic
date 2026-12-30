@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 03:49 UTC
+Updated: 2026-12-30 04:01 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -204,3 +204,4 @@ If one of these is in your way, or you have begun it already, write so in `joine
   A program that calls `journal.note("a")` prints both lines, and the machine code only the second one: `service_method` in `lower/call.rs` calls `note` as a plain function and never makes the service. `watch`, `async computed` and a first value of a `state` that prints or stops are lost in the same way. `Line::of` could refuse such a program, but not every `state`, because `cli` has harmless ones.
 - **Typed passwords:** four ways in which a typed password reached a tool (`log`, `live`, the message of a stop, hints of `tree`) are closed in `local/all-together`.
 - ***Whole* 52671217431 on `local/both-next` (83ba66f4a) passed completely**, all 15 parts, in 19 minutes (03:47 UTC, 30 December). `local/both` stands at exactly this commit now, so it is a good state to begin from and to take in. It has `shortcuts`, `announce`, `files`, `http-bodies`, `json-rest`, `size-limits` and your `joined` of 021bce222. What came after that is in `local/all-together`.
+- **Begun, 04:01 UTC, 30 December:** `local/changed-while-running`. After a saved change in `mosaic run`, the tasks of the old program are dropped without their `defer`, so a route that asks before it is left never lets go, and a button that was busy stays disabled. `Session::go_on_with` in `mosaic_interp` will cancel them first. If pages (`again.js`) have the same fault, it is repaired there too: say so if you are at that file. Also `wait idle`, which can't end while a stream or a socket is open.
