@@ -89,7 +89,7 @@ pub use view::{Meaning, ViewId};
 pub use web::{Choice, Count};
 pub use when::What;
 
-pub(crate) use motion::{is_animation, motion_script};
+pub(crate) use motion::{can_spring, is_animation, motion_script};
 pub(crate) use text::number;
 pub(crate) use theme::named_token;
 

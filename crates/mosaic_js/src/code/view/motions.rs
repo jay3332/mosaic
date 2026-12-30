@@ -9,7 +9,7 @@ use super::element::has;
 use super::events::Listener;
 use super::plan::{NodeIx, UseIx};
 use crate::code::Gen;
-use crate::css::{Played, ViewCss, is_animation, may_go_with_parent};
+use crate::css::{Played, ViewCss, can_spring, is_animation, may_go_with_parent};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Stmt, read, scope};
 use crate::runtime::Part as Of;
@@ -40,7 +40,9 @@ impl<'p> Gen<'p> {
                 "_exit" => self.uses(Of::EXIT),
                 _ if self.is_beside_changes(node, call) => self.uses(Of::PLACES),
                 // The style sheet does all the rest, but only the script can go on with the speed of a spring.
-                _ if !may_spring(played.as_ref()) && !self.plan().is_shared(node) => continue,
+                _ if !self.may_spring(layer, played.as_ref()) && !self.plan().is_shared(node) => {
+                    continue;
+                }
                 _ => {}
             }
             moves |= name == "_motion";
@@ -53,7 +55,7 @@ impl<'p> Gen<'p> {
             let to = Self::member(n.clone(), name);
             match played {
                 Played::Script { text, with_parent } => {
-                    if name == "_motion" && may_spring(Some(played)) {
+                    if name == "_motion" && self.may_spring(layer, Some(played)) {
                         self.hears(Listener::Springs);
                     }
                     let value = self.played(text, name);
@@ -78,7 +80,9 @@ impl<'p> Gen<'p> {
                             self.call("transitionOf", vec![value, usual], Span::default())
                         }
                         None => {
-                            self.hears(Listener::Springs);
+                            if self.may_spring(layer, Some(played)) {
+                                self.hears(Listener::Springs);
+                            }
                             self.call("motionsOf", vec![value], Span::default())
                         }
                     };
@@ -289,9 +293,16 @@ impl<'p> Gen<'p> {
         self.constant_item(var, e);
         var.into()
     }
-}
 
-/// Whether a motion can be a spring. Those that the program computes, or that have conditions, can be anything.
-fn may_spring(played: Option<&Played>) -> bool {
-    !matches!(played, Some(Played::Script { text, .. }) if !text.contains("_spring:["))
+    /// Whether a motion can be a spring. One with conditions can be anything.
+    fn may_spring(&self, layer: &Layer<'p>, played: Option<&Played>) -> bool {
+        match played {
+            Some(Played::Script { text, .. }) => text.contains("_spring:["),
+            Some(Played::Slot(slot)) => match self.slot(layer, *slot).0.source {
+                Source::Code { expr, .. } => can_spring(expr),
+                Source::SelfWidth(_) => true,
+            },
+            None => true,
+        }
+    }
 }
