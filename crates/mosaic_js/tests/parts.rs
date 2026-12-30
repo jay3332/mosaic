@@ -49,7 +49,8 @@ fn build(source: &str, is_dev: bool) -> Result<(Output, String), No> {
         roots: paths.clone(),
         ..MonoOptions::app()
     };
-    let program = mono_with(checked.program, &only).expect("a program that ends");
+    let mut program = mono_with(checked.program, &only).expect("a program that ends");
+    program.usual.contrast_themes = Some(0);
     let sources = Some(project.sources());
     let parts = Parts::of(&program, sources, ("books", "1.0.0"), &paths).map_err(No::Wrong)?;
     let types = parts.types().to_owned();

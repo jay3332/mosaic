@@ -974,6 +974,13 @@ fn makes_elements_for_pages() {
     assert!(types.contains("step?: number"), "{types}");
     let place = folder.path().join("dist/my-counter/lib-web");
     assert!(!place.join("index.html").exists(), "there is no page");
+    // People get more contrast, also if the package has an app, whose windows aren't there.
+    assert!(script.contains("prefers-contrast:more"), "{script}");
+    let both = format!("{LIBRARY}\napp Small {{\n  window Main {{ Counter() }}\n}}\n");
+    folder.write("my-counter.mos", &both);
+    let ran = folder.run(&["build", "my-counter.mos", "--lib", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(read("index.js").contains("prefers-contrast:more"));
 }
 
 /// What a part of another page can't have yet is an error with its place, and nothing is written.

@@ -67,6 +67,8 @@ pub fn build(
     let paths: Vec<Symbol> = (found.components.iter())
         .map(|comp| program.comps[*comp].path)
         .collect();
+    // The person can want more contrast here as in an app.
+    program.usual.contrast_themes = Some(0);
     let mut optimize = options.optimize.as_deref().map(level).unwrap_or_default();
     if let Some(app) = &mut program.app {
         if app.fidelity == Fidelity::Exact {

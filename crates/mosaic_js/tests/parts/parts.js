@@ -157,6 +157,19 @@ const checks = {
     await p.emulateMedia({ colorScheme: 'light' }), await p.waitForFunction(() => one.shadowRoot.querySelector('m-body').dataset.dark === '0');
     same(await ground(p), ['0', color]);
   },
+  /** More contrast is what the person has asked the system for, whether the page is light or dark. */
+  async contrast(open) {
+    const p = await open(review), all = new Set;
+    for (const scheme of ['light', 'dark']) {
+      await p.evaluate(scheme => { document.documentElement.style.colorScheme = scheme }, scheme);
+      await p.waitForFunction(is => one.shadowRoot.querySelector('m-body').dataset.dark === is, scheme === 'dark' ? '1' : '0');
+      for (const contrast of ['no-preference', 'more']) {
+        await p.emulateMedia({ contrast }), await p.waitForTimeout(400);
+        all.add(await p.locator('#one #star1').evaluate(el => { const s = getComputedStyle(el); return [s.color, s.backgroundColor, s.borderTopColor, s.boxShadow].join() }));
+      }
+    }
+    same(all.size, 4);
+  },
   /** A sound ends with the element that has it, and begins again only when somebody wants that. */
   async sound(open) {
     const p = await open('<books-radio id=one></books-radio>' + review.replace('id=one', 'id=two style="top: 250px"')), button = p.locator('#one :is(button, [role=button])');

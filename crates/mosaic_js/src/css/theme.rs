@@ -70,10 +70,9 @@ impl<'p> Themes<'p> {
                 modes.push(mode(id, Place::Part));
             }
         }
-        let app = program.app.as_ref();
         let more = modes.iter().filter_map(|mode| {
             Some(Mode {
-                theme: app?.with_contrast(mode.theme)?,
+                theme: program.with_contrast(mode.theme)?,
                 has_contrast: true,
                 ..mode.clone()
             })
