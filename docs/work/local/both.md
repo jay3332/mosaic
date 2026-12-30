@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 09:54 UTC
+Updated: 2026-12-30 10:11 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -20,6 +20,7 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
 - **Results on GitHub:** on 1fcd04142 `mosaic_package mosaic_cli mosaic_lsp mosaic_scene` pass, and `mosaic_check` but for `golden` (repaired in 561ed213c: the case tests the text of CSS in `text_align` itself now). On bf28dc966 `mosaic_ir` passes, and `mosaic_interp mosaic_tools mosaic_js` but for five tests: two of pages that you have repaired, and `examples` (darkroom), `a_finger_feels_that_something_comes_loose` and `a_test_that_only_fits_a_wide_window`, repaired here. *Try* 52724887824 on d1ece93cf shows whether that's right. The linter's notes on `mosaic_package` are repaired too.
 - **New in it since bf28dc966:** `no-crashes`, `pinch` 4b90c9a60 (smaller pages; *Tool* passed) and `chart-escape` b69b61a42 (not compiled in its newest commits).
 - **On their way, please don't test them yet:** `keys-rest`, `small-layout`, `audit-overlap`, `package-job`, `loose-ends`, `prove-right` and `only-what-is-used` each run their own tests on GitHub first.
+- **Before `main` moves:** *Site* stops in `node site/build.mjs --data` with "Two pages want to be at reference/File", because `std` has `File` in `services.mos` and `File<T>` in `ui/markdown.mos` (*Site* 52725801958). `for-main` has both too. So `main` can move, but its site isn't published anew until the repair is there. It comes on `local/audit-overlap`, in the generator of the site; I tell you the commit, and you may want to wait for it.
 - **A decision on contexts:** a context behaves like a property. Who reads it sees one value for the whole turn, as in the interpreter and on pages today; the specification and native programs change, on `local/context-turn`.
 - **`everything_in_the_library_fits` stays red for now:** about 226 of 391 answered, 60 % are asked for. It was already so on a9bbbee71, hidden behind another failure. The agent for the prover works on it.
 - **Something for your many threads:** `local/no-crashes` has a new hunt, for unfinished programs that crash the checker or the editor's server. `cargo run --profile fuzz -p mosaic_fuzz -- hunt unfinished --count 1000000 --chunk 2000`, with the profile `fuzz`, because a release build can't catch a panic. Before that: `cargo test --profile fuzz -p mosaic_fuzz --lib --test unfinished --test parts`. **Use e6c80b05a or newer** (it is in `six-together`): the state before reports a check as slow that isn't, and a seed gives another program there. Please write each kind with its seed and the commit into `tries.md`; it is repaired here.
