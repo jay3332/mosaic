@@ -295,7 +295,7 @@ impl Machine<'_> {
             (P::MinHeight, &mut style.min_height, given.min_height),
             (P::MaxHeight, &mut style.max_height, given.max_height),
         ] {
-            if set(prop) {
+            if set(prop) || set(super::style::size_of(prop)) {
                 *own = given;
             }
         }
@@ -333,9 +333,8 @@ pub fn any_style(cx: &mut Cx, why: LooseId) -> Style {
         ];
         one_of(cx, why, all)
     };
-    let limit = |cx: &mut Cx, size: &mut dyn FnMut(&mut Cx) -> Term| Limit {
-        set: cx.loose_truth(why),
-        value: size(cx),
+    let limit = |cx: &mut Cx, size: &mut dyn FnMut(&mut Cx) -> Term| {
+        Limit::length(cx.loose_truth(why), size(cx))
     };
     let aligns = || {
         let all = (0u8..).map_while(Align::from_u8).map(Some);

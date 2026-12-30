@@ -6,9 +6,9 @@ mod arena;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use arena::{Arena, Choices, Words, random_tree_by_size};
+use arena::{Arena, Choices, Words, add_parts, random_tree_by_size};
 use mosaic_abi::{Extent, NodeKind};
-use mosaic_layout::{LayoutStyle, Size, Tree};
+use mosaic_layout::{LayoutStyle, Limit, Size, Tree};
 use mosaic_prove::boxes::{
     self, Cases, Content, Ext, Geometry, Lines, NodeId, Sides, Style, TextBox,
 };
@@ -17,6 +17,18 @@ use mosaic_solver::{Formula, Outcome, Rational, Term};
 
 fn number(v: f32) -> Term {
     Rational::from_f64(f64::from(v)).unwrap().into()
+}
+
+fn width_limit(limit: mosaic_layout::Limit) -> boxes::Limit {
+    let mut all = boxes::Limit::always(number(limit.as_part().unwrap_or(0.0)));
+    if limit.is_hug() {
+        all.hug = Formula::TRUE;
+    } else if limit.as_part().is_some() {
+        all.part = Formula::TRUE;
+    } else {
+        return self::limit(limit.length());
+    }
+    all
 }
 
 fn limit(v: f32) -> boxes::Limit {
@@ -47,8 +59,8 @@ fn style(s: &LayoutStyle) -> Style {
     Style {
         width: Cases::one(extent(s.width)),
         height: Cases::one(extent(s.height)),
-        min_width: limit(s.min_width.length()),
-        max_width: limit(s.max_width.length()),
+        min_width: width_limit(s.min_width),
+        max_width: width_limit(s.max_width),
         min_height: limit(s.min_height.length()),
         max_height: limit(s.max_height.length()),
         fill: number(s.fill),
@@ -340,10 +352,23 @@ fn check(tree: &Arena, window: Size, symbolic: bool, seed: u64) -> Result<(), St
 }
 
 fn run(seeds: std::ops::Range<u64>, choices: Choices, symbolic: bool) {
+    run_trees(seeds, choices, symbolic, false);
+}
+
+/// With `parts`, some limits of widths are a part of the space, or as large as the content.
+fn run_trees(seeds: std::ops::Range<u64>, choices: Choices, symbolic: bool, parts: bool) {
     let mut failures = Vec::new();
     let count = seeds.end - seeds.start;
     for seed in seeds {
         let mut tree = random_tree_by_size(seed, choices);
+        if parts {
+            add_parts(&mut tree, seed);
+            for style in tree.nodes.iter_mut().map(|node| &mut node.style) {
+                // The prover takes such limits of heights for anything.
+                style.min_height = Limit::px(style.min_height.length());
+                style.max_height = Limit::px(style.max_height.length());
+            }
+        }
         for (at, node) in tree.nodes.iter_mut().enumerate() {
             let is_even = (seed + at as u64).is_multiple_of(2);
             node.style.beside = node.kind == Some(NodeKind::Layer) && is_even;
@@ -389,6 +414,30 @@ fn known_trees_are_contained() {
         grids: false,
     };
     run(seeds(1500), choices, false);
+}
+
+#[test]
+fn trees_with_limits_in_percent_are_contained() {
+    let choices = Choices {
+        depth: 5,
+        nodes: 24,
+        programs: true,
+        layers: true,
+        grids: true,
+    };
+    run_trees(seeds(1500), choices, false, true);
+}
+
+#[test]
+fn limits_in_percent_with_unknown_texts_and_window_are_contained() {
+    let choices = Choices {
+        depth: 4,
+        nodes: 12,
+        programs: true,
+        layers: true,
+        grids: false,
+    };
+    run_trees(seeds(600), choices, true, true);
 }
 
 #[test]
