@@ -135,7 +135,7 @@ pub(super) fn of_frame(scene: &Scene, program: &Program) -> Result<(), String> {
             check!(node.has(Flags::STICKY) == sticky, "{ix} sticks: {sticky}");
         }
         if let Some(scroll) = node.scroll() {
-            let clamped = scroll.clamped(scroll.offset, scene.rtl);
+            let clamped = scroll.clamped(scroll.offset, node.is_rtl());
             check!(clamped == scroll.offset, "{ix} is scrolled to {scroll:?}");
         }
     }

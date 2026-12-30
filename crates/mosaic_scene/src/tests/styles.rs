@@ -1,9 +1,11 @@
 //! Where the values of properties come from, and what a change of one leads to.
 
+use std::rc::Rc;
+
 use mosaic_abi::{Extent, Interaction, NodeKind, PropId, TextAlign, Tristate};
 
 use super::{Spec, World, block, column, px, row, text, view};
-use crate::{Cond, Input, NodeId, Point, Size, StyleDef, StyleRule, StyleValue, Value};
+use crate::{Cond, Input, Motion, NodeId, Point, Size, StyleDef, StyleRule, StyleValue, Value};
 
 const RED: u32 = 0xff00_00ff;
 const GREEN: u32 = 0x00ff_00ff;
@@ -391,6 +393,31 @@ fn a_limit_is_a_length_or_something_else() {
             world.check();
             assert_eq!(world.at(limited)[2], width, "{length}");
         }
+    }
+    // A stronger style takes the length away, and what isn't a length counts again.
+    let at_once = Motion::Curve {
+        duration: 0.0,
+        points: [0.0, 0.0, 1.0, 1.0],
+        delay: 0.0,
+    };
+    for motion in [Value::Unset, Value::Motion(Rc::new(at_once))] {
+        let mut world = World::new(200.0, 100.0);
+        let part = Value::Extent(Extent::Ratio(0.5));
+        let limits = wide()
+            .f(PropId::MaxWidth, 40.0)
+            .p(PropId::MaxWidthSize, part)
+            .p(PropId::Animate, motion);
+        let node = world.add(column().with([limits]));
+        world.check();
+        let limited = world.child(node, 0);
+        assert_eq!(world.at(limited)[2], 40.0);
+        let none = world.scene.define_style(StyleDef {
+            base: vec![(PropId::MaxWidth, StyleValue::Const(Value::Unset))],
+            ..StyleDef::default()
+        });
+        world.scene.add_layer(limited, none);
+        world.check();
+        assert_eq!(world.at(limited)[2], 100.0);
     }
     let mut world = World::new(200.0, 100.0);
     let hugs = column()

@@ -6,7 +6,7 @@ use mosaic_abi::{Extent, Interaction, NodeKind, PropId, Sticky, Tristate};
 use mosaic_layout::{Edges, LayoutStyle, Limit};
 
 use crate::layer::Limits;
-use crate::look::{Inherited, Look, case, set_layout, yes};
+use crate::look::{Inherited, Look, case, is_other_limit, set_layout, yes};
 use crate::node::{Content, Flags, NIL, Node, bit, dirty};
 use crate::picture::{Shows, pictures_of};
 use crate::sheet::{Group, Holding, Rule, Stack};
@@ -389,16 +389,33 @@ impl Scene {
             let stack = self.sheets.stack_mut(node.stack);
             stack.shared_layout(node.theme, node.rules, |stack| {
                 let mut style = LayoutStyle::default();
+                let mut others = Vec::new();
                 for e in stack.applying(Group::Layout, &holding) {
-                    set_layout(&mut style, e.prop, e.source.read(slots, tokens));
+                    let value = e.source.read(slots, tokens);
+                    if is_other_limit(e.prop) {
+                        others.push((e.prop, value));
+                    } else {
+                        set_layout(&mut style, e.prop, value);
+                    }
+                }
+                for (prop, value) in others {
+                    set_layout(&mut style, prop, value);
                 }
                 style
             })
         } else {
             let mut style = LayoutStyle::default();
+            let mut others = Vec::new();
             self.build(ix, Group::Layout, |_, prop, value| {
-                set_layout(&mut style, prop, value);
+                if is_other_limit(prop) {
+                    others.push((prop, value.clone()));
+                } else {
+                    set_layout(&mut style, prop, value);
+                }
             });
+            for (prop, value) in &others {
+                set_layout(&mut style, *prop, value);
+            }
             Rc::new(style)
         };
         let style = self.fit_cells(ix, style);
