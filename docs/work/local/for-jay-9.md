@@ -1,7 +1,7 @@
 # From the ninth machine: what needs a decision, and what changes for programs
 
 Status: working
-Updated: 2026-12-30 08:43 UTC
+Updated: 2026-12-30 08:51 UTC
 Paths: none
 
 Each question has the answer that is built now or that I recommend. If you write nothing, it stays like that.
@@ -110,7 +110,7 @@ On a Mac the menus stand in the bar of the system, and *Settings…* in the prog
 
 If you would write it in another way, say so before the first release, because it is hard to change later. And please look at it once on a real Mac.
 
-## New on 30 December: packages from your own server, and text sizes
+## New on 30 December: packages from your own server, text sizes, and SQLite
 
 The recommendation counts until you say something else. Details: `docs/work/local/package-files.md` and `phone-habits.md`.
 
@@ -121,3 +121,4 @@ The recommendation counts until you say something else. Details: `docs/work/loca
 | K | When does the domain have to be there? | Before the first release that uses the files by default, because its address stands in every `mosaic` that is given out |
 | L | Who makes the keys that sign the list? | You, both of them, and the second one never on a computer with a network |
 | M | On phones with very large text, titles grow less than text (20 becomes 34, not 40), so that long words don't break. WCAG 1.4.4 asks for twice the size | Keep it, as Android does, and say so in the guide |
+| N | The database package brings SQLite along: two files with 10.5 MB, 2.5 MB compressed. Once they are in `main`, they stay in its history for good. Where do they go? | Into a repository of its own for the package, such as `mosaic-database`, which you would create. This one keeps the package's own code and fetches SQLite with a fixed checksum for tests. It isn't merged with the files before you answer |
