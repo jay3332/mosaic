@@ -481,11 +481,11 @@ export component CardButton {
     checked: if let on = active { on } else { .unset },
     when hovered && !disabled {
       set background = color.surface_raised.covered(color.hover)
-      set border = Border(color.line_strong.faded(50%))
+      set border = Border(color.line_strong.faded(if look.high_contrast { 100% } else { 50% }))
     },
     when pressed && !disabled {
       set background = color.surface_raised.covered(color.press)
-      set border = Border(color.line_strong.faded(50%))
+      set border = Border(color.line_strong.faded(if look.high_contrast { 100% } else { 50% }))
       set shadow = .off
     },
     // 2px in all, so that nothing in it moves.

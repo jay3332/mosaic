@@ -451,6 +451,7 @@ fn structs_are_the_same_in_c() {
         travelled,
         right_to_left,
         size_themes,
+        contrast_themes,
         step_back,
         films
     );

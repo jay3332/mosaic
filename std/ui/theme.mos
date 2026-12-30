@@ -41,6 +41,9 @@ export theme Base {
     code_font: string = "system_mono"
     /// Dark backgrounds with light text.
     dark: bool = false
+    /// Stronger lines and colors, for people who ask their system for more contrast: words stand out 7 to 1, and edges 4.5 to 1. It is on by
+    /// itself where they do. A theme can say what else is different then, with `if look.high_contrast { … } else { … }`.
+    high_contrast: bool = false
     /// Lines where room is enough to tell things apart: between the rows of a list or a table, and under tabs.
     ruled: bool = true
   }
@@ -55,24 +58,32 @@ export theme Base {
     /// Main text.
     text: Color = if look.dark { neutral(0.95, 0.006) } else { neutral(0.215, 0.015) }
     /// Less important text.
-    text_muted: Color = if look.dark { neutral(0.735, 0.015) } else { neutral(0.485, 0.018) }
+    text_muted: Color =
+      if look.dark { neutral(stronger(0.735, 0.86), 0.015) } else { neutral(stronger(0.485, 0.36), 0.018) }
     /// Links and highlighted text.
     text_accent: Color =
       like_accent(
         if look.dark { plain(0.77, 0.93) } else { plain(0.49, 0.25) },
         if look.dark { 0.13 } else { 0.19 },
-      ).readable_on([color.surface, color.surface_raised, color.surface_sunken])
+      ).readable_on([color.surface, color.surface_raised, color.surface_sunken], least: stronger(4.5, 7.0))
     /// Hairlines between things.
-    line: Color = if look.dark { neutral(0.29, 0.012) } else { neutral(0.915, 0.006) }
+    line: Color = if look.high_contrast {
+      color.line_strong
+    } else if look.dark {
+      neutral(0.29, 0.012)
+    } else {
+      neutral(0.915, 0.006)
+    }
     /// Outlines that show where a control is. They stand out at least 3 to 1 on every surface, on `accent_soft` and on `fill`.
-    line_strong: Color = if look.dark { neutral(0.58, 0.015) } else { neutral(0.605, 0.015) }
+    line_strong: Color =
+      if look.dark { neutral(stronger(0.58, 0.74), 0.015) } else { neutral(stronger(0.605, 0.46), 0.015) }
     /// The edge of a box, a circle or a switch that is off. It is `line_strong`, as far away as it has to be to stand out 3 to 1 in every row, also
     /// in one that is chosen, under the pointer or pressed.
-    mark: Color = color.line_strong.readable_on(row_grounds(), least: 3.0)
+    mark: Color = color.line_strong.readable_on(row_grounds(), least: stronger(3.0, 4.5))
     /// The edge of one that is on: `accent`, in the same way.
-    mark_on: Color = color.accent.readable_on(row_grounds(), least: 3.0)
+    mark_on: Color = color.accent.readable_on(row_grounds(), least: stronger(3.0, 4.5))
     /// A quiet ground that shows on every surface, for tracks, wells and marks. It lets through what is behind it.
-    fill: Color = color.text.faded(if look.dark { 10% } else { 6% })
+    fill: Color = color.text.faded(stronger(1.0, 1.5) * if look.dark { 10% } else { 6% })
     /// What is left of a track, behind the filled part of a `Progress` or a `Slider`.
     track: Color = color.line_strong.faded(40%)
     /// The filled part of a track: `accent`, as far away from `track` as it has to be to stand out 3 to 1.
@@ -80,11 +91,15 @@ export theme Base {
       [color.surface, color.surface_raised, color.surface_sunken, color.accent_soft].map(
         back => back.covered(color.track),
       ),
-      least: 3.0,
+      least: stronger(3.0, 4.5),
     )
 
     /// The main action, and what is switched on. Without `vividness` it is close to the text, since a middle gray looks disabled.
-    accent: Color = if look.dark { tone(plain(0.55, 0.93), 0.18) } else { tone(plain(0.545, 0.25), 0.19) }
+    accent: Color = if look.dark {
+      tone(plain(stronger(0.55, 0.80), 0.93), 0.18)
+    } else {
+      tone(plain(stronger(0.545, 0.40), 0.25), 0.19)
+    }
     /// Text and icons on `accent`.
     on_accent: Color = color.accent.readable()
     /// `accent` under the pointer, a little further away from the text on it, which stays as it is.
@@ -97,12 +112,18 @@ export theme Base {
     on_accent_soft: Color = on_soft(color.accent.hue, vividness: strength()).readable_on([color.accent_soft])
 
     /// The chosen one of a few things next to each other, in a well of `fill`.
-    chosen: Color = if look.dark { neutral(0.38, 0.014) } else { color.surface_raised }
+    chosen: Color = if look.high_contrast {
+      color.accent
+    } else if look.dark {
+      neutral(0.38, 0.014)
+    } else {
+      color.surface_raised
+    }
     /// Text and icons on `chosen`.
-    on_chosen: Color = color.text
+    on_chosen: Color = if look.high_contrast { color.chosen.readable() } else { color.text }
 
     /// The background of what destroys something, and marks of failures. Words on the page are easier to read in `text_danger`.
-    danger: Color = oklch(0.55, 0.20, 27.0)
+    danger: Color = oklch(stronger(0.55, if look.dark { 0.78 } else { 0.42 }), 0.20, 27.0)
     /// Text and icons on `danger`.
     on_danger: Color = color.danger.readable()
     /// `danger` under the pointer.
@@ -114,10 +135,18 @@ export theme Base {
     /// Text and icons on `danger_soft`.
     on_danger_soft: Color = on_soft(27.0)
     /// Problems in text on a surface.
-    text_danger: Color = if look.dark { oklch(0.76, 0.13, 27.0) } else { oklch(0.50, 0.19, 27.0) }
+    text_danger: Color = if look.dark {
+      oklch(stronger(0.76, 0.84), 0.13, 27.0)
+    } else {
+      oklch(stronger(0.50, 0.38), 0.19, 27.0)
+    }
 
     /// Things that went well.
-    success: Color = if look.dark { oklch(0.70, 0.16, 152.0) } else { oklch(0.52, 0.14, 152.0) }
+    success: Color = if look.dark {
+      oklch(stronger(0.70, 0.78), 0.16, 152.0)
+    } else {
+      oklch(stronger(0.52, 0.42), 0.14, 152.0)
+    }
     /// Text and icons on `success`.
     on_success: Color = color.success.readable()
     /// A quiet background for good news.
@@ -125,10 +154,14 @@ export theme Base {
     /// Text and icons on `success_soft`.
     on_success_soft: Color = on_soft(152.0)
     /// Good news in text on a surface.
-    text_success: Color = if look.dark { oklch(0.78, 0.14, 152.0) } else { oklch(0.46, 0.12, 152.0) }
+    text_success: Color = if look.dark {
+      oklch(stronger(0.78, 0.84), 0.14, 152.0)
+    } else {
+      oklch(stronger(0.46, 0.38), 0.12, 152.0)
+    }
 
     /// Things to look at before they go wrong.
-    warning: Color = if look.dark { oklch(0.82, 0.16, 80.0) } else { oklch(0.67, 0.16, 62.0) }
+    warning: Color = if look.dark { oklch(0.82, 0.16, 80.0) } else { oklch(stronger(0.67, 0.45), 0.16, 62.0) }
     /// Text and icons on `warning`.
     on_warning: Color = color.warning.readable()
     /// A quiet background for a warning.
@@ -136,18 +169,22 @@ export theme Base {
     /// Text and icons on `warning_soft`.
     on_warning_soft: Color = on_soft(80.0)
     /// Warnings in text on a surface.
-    text_warning: Color = if look.dark { oklch(0.82, 0.13, 80.0) } else { oklch(0.48, 0.11, 70.0) }
+    text_warning: Color = if look.dark {
+      oklch(stronger(0.82, 0.85), 0.13, 80.0)
+    } else {
+      oklch(stronger(0.48, 0.40), 0.11, 70.0)
+    }
 
     /// The ring around what has the keyboard focus.
     focus: Color =
-      like_accent(if look.dark { 0.72 } else { 0.58 }, if look.dark { 0.15 } else { 0.19 }).readable_on(
-        [color.surface, color.surface_raised, color.surface_sunken],
-        least: 3.0,
-      )
+      like_accent(
+        if look.dark { stronger(0.72, 0.80) } else { stronger(0.58, 0.42) },
+        if look.dark { 0.15 } else { 0.19 },
+      ).readable_on([color.surface, color.surface_raised, color.surface_sunken], least: stronger(3.0, 4.5))
     /// The ring of what touches an edge that would cut it off. None, because `shadow.focus` draws it inside.
     focus_edge: Color = .clear
     /// Behind selected text.
-    selection: Color = color.accent.faded(if look.dark { 45% } else { 25% })
+    selection: Color = color.accent.faded(if look.dark { 38% * stronger(1.0, 0.65) } else { 25% })
     /// Laid over anything under the pointer.
     hover: Color = color.text.faded(if look.dark { 8% } else { 5% })
     /// Laid over anything being pressed.
@@ -298,6 +335,8 @@ export theme Base {
     page: Motion = ease_in_out(320ms)
   }
 
+  /// `more` where people want more contrast.
+  func stronger(usual: float, more: float) -> float = if look.high_contrast { more } else { usual }
   func neutral(lightness: float, chroma: float) -> Color = oklch(lightness, chroma * look.tint, look.hue)
   func tone(lightness: float, chroma: float) -> Color =
     oklch(lightness, chroma * look.vividness, look.accent_hue)
@@ -313,11 +352,10 @@ export theme Base {
   }
   /// The color of a part of a program, whose hue is as far as this from that of the accent.
   func part(beside: float, lightness: float, chroma: float) -> Color =
-    oklch(lightness, chroma * look.vividness, (family() + beside + 360.0) % 360.0).readable_on([
-      color.surface,
-      color.surface_raised,
-      color.surface_sunken,
-    ])
+    oklch(lightness, chroma * look.vividness, (family() + beside + 360.0) % 360.0).readable_on(
+      [color.surface, color.surface_raised, color.surface_sunken],
+      least: stronger(4.5, 7.0),
+    )
   /// `back` a little further away from the text that stands on it.
   func away(back: Color, from: Color) -> Color =
     if from.lightness > back.lightness { back.darker(0.05) } else { back.lighter(0.05) }
@@ -587,12 +625,25 @@ component Shades {
     ("text_danger", color.text_danger),
     ("text_success", color.text_success),
     ("text_warning", color.text_warning),
+    ("success", color.success),
+    ("warning", color.warning),
+    ("danger_soft", color.danger_soft),
+    ("success_soft", color.success_soft),
+    ("warning_soft", color.warning_soft),
+    ("selection", color.selection),
     ("on_accent", color.on_accent),
     ("on_accent_soft", color.on_accent_soft),
     ("on_chosen", color.on_chosen),
     ("on_danger", color.on_danger),
+    ("on_success", color.on_success),
+    ("on_warning", color.on_warning),
+    ("on_danger_soft", color.on_danger_soft),
+    ("on_success_soft", color.on_success_soft),
+    ("on_warning_soft", color.on_warning_soft),
   ]
-  Text(colors.map(one => "${one.0} ${one.1.hex()}").join("\n"))
+  Scroll {
+    Text(colors.map(one => "${one.0} ${one.1.hex()}").join("\n"))
+  }
 }
 
 /// Which parts of controls and which words can't be seen well enough, by what `Shades` shows.
@@ -631,6 +682,12 @@ func weak_colors(shades: string, words: float, parts: float) -> List<string> {
     low("on_accent_soft", all("accent_soft"), words),
     low("on_chosen", all("chosen"), words),
     low("on_danger", all("danger"), words),
+    low("on_success", all("success"), words),
+    low("on_warning", all("warning"), words),
+    low("on_danger_soft", all("danger_soft"), words),
+    low("on_success_soft", all("success_soft"), words),
+    low("on_warning_soft", all("warning_soft"), words),
+    low("text", surfaces.map(back => back.covered(of("selection"))), words),
   ].flat_map(some => some)
 }
 
@@ -649,12 +706,41 @@ theme Stone: Base {
 }
 
 test "controls and words can be seen on whatever they stand, in light and dark" {
-  let weak = (shades: string) => weak_colors(shades, words: 4.5, parts: 3.0)
-  for dark in [false, true] {
-    expect weak((render Shades() with { dark: dark }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: Violet }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: Leaf }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: Sand }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: Stone }).text) == []
+  for theme in [Base, Base.dark, Violet, Violet.dark, Leaf, Leaf.dark, Sand, Sand.dark, Stone, Stone.dark] {
+    expect weak_colors((render Shades() with { theme: theme }).text, words: 4.5, parts: 3.0) == []
+  }
+}
+
+/// What people get who want more contrast.
+theme Strong: Base {
+  look { high_contrast = true }
+}
+theme StrongViolet: Violet {
+  look { high_contrast = true }
+}
+theme StrongLeaf: Leaf {
+  look { high_contrast = true }
+}
+theme StrongSand: Sand {
+  look { high_contrast = true }
+}
+theme StrongStone: Stone {
+  look { high_contrast = true }
+}
+
+test "with more contrast, words stand out 7 to 1 and controls 4.5 to 1" {
+  for theme in [
+    Strong,
+    Strong.dark,
+    StrongViolet,
+    StrongViolet.dark,
+    StrongLeaf,
+    StrongLeaf.dark,
+    StrongSand,
+    StrongSand.dark,
+    StrongStone,
+    StrongStone.dark,
+  ] {
+    expect weak_colors((render Shades() with { theme: theme }).text, words: 7.0, parts: 4.5) == []
   }
 }

@@ -212,8 +212,23 @@ impl<'p> Gen<'p> {
             props.push(Prop::Named(Name::new("_dark"), js::Expr::Bool(is_dark)));
             for token in &tokens {
                 let name = self.token_name(*token);
-                let value = &self.program.themes[ThemeId(id)].values[*token];
-                let (_, value) = self.apart(|g| g.outside(|g| g.fixed(value)));
+                let program = self.program;
+                let value = &program.themes[ThemeId(id)].values[*token];
+                let (_, mut usual) = self.apart(|g| g.outside(|g| g.fixed(value)));
+                let app = program.app.as_ref();
+                let more = app.and_then(|app| app.with_contrast(ThemeId(id)));
+                let more = more.map(|theme| &program.themes[theme].values[*token]);
+                if let Some(more) = more.filter(|more| {
+                    mosaic_ir::style::Constant::new(more) != mosaic_ir::style::Constant::new(value)
+                }) {
+                    // shortcut: code sees the choice of the person as it was when the page began, until somebody changes it while a page with a drawing is open.
+                    let (_, more) = self.apart(|g| g.outside(|g| g.fixed(more)));
+                    let query = vec![js::Expr::str("(prefers-contrast:more)")];
+                    let asks =
+                        js::Expr::call(js::Expr::global("matchMedia"), query, Span::default());
+                    usual = js::Expr::cond(asks.member("matches"), more, usual);
+                }
+                let value = usual;
                 props.push(Prop::Named(Name::new(name), value));
             }
             items.push(Item {

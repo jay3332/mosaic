@@ -33,6 +33,8 @@ pub(crate) enum Fact {
     DarkDevice,
     /// The person asked for less motion.
     ReducedMotion,
+    /// The person asked for more contrast.
+    MoreContrast,
     /// The width of the window is in this range.
     Window(Widths),
     /// The width of the nearest element with this number that can be asked is in this range.
@@ -61,6 +63,7 @@ impl Fact {
             Self::CanHover
                 | Self::DarkDevice
                 | Self::ReducedMotion
+                | Self::MoreContrast
                 | Self::Window(_)
                 | Self::Page(_)
                 | Self::Around(_)
@@ -677,6 +680,8 @@ fn topic(term: &Term) -> Topics {
         Fact::CanHover => (4, 0),
         Fact::DarkDevice => (5, 0),
         Fact::ReducedMotion => (6, 0),
+        // With `ReducedMotion`: it is asked seldom.
+        Fact::MoreContrast => (6, 0),
         Fact::Page(_) => (7, 0),
         Fact::Around(_) => (8, 0),
         Fact::State(_) => (9, 0),

@@ -22,7 +22,7 @@ use mosaic_ir::{
     View,
 };
 
-use super::element::{Element, case, constant, has};
+use super::element::{Element, boolean, case, constant, has};
 use crate::Options;
 use crate::css::{self, Choice, Count, Css, Meaning, ViewCss, ViewId};
 pub(in crate::code) use beside::Beside;
@@ -651,6 +651,24 @@ impl<'p> Plan<'p> {
             }
             if of.layer.events.contains(EventId::Drag) {
                 sheet.element("drag");
+            }
+            let stays = |style: &Style| {
+                let is_set = |prop| {
+                    has(style, prop)
+                        && constant(style, prop)
+                            .is_none_or(|e| case(e) != Some(0) && boolean(e) != Some(false))
+                };
+                is_set(PropId::Selected)
+                    || of.element.tag == "button"
+                        && of.element.role.is_none()
+                        && is_set(PropId::Checked)
+            };
+            let mut calls = of
+                .calls
+                .iter()
+                .filter_map(|id| self.uses[*id].outer.as_ref());
+            if stays(&of.style) || calls.any(|(_, style)| stays(style)) {
+                sheet.element("chosen");
             }
             // Keys that carry something have its places announced.
             if of.element.picks > 0 {

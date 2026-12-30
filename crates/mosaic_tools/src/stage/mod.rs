@@ -282,6 +282,7 @@ impl Stage {
                 can_hover: !around.touch,
                 // `larger_text` makes it larger, also in programs that don't follow the person.
                 text_size: 0,
+                high_contrast: false,
             });
             // From its own ones, and not from those that are larger already.
             if !self.session.setup().tokens.is_empty() {

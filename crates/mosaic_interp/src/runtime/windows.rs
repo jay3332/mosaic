@@ -102,6 +102,8 @@ pub struct Look {
     pub dark: bool,
     /// Less motion is preferred.
     pub reduced_motion: bool,
+    /// More contrast is preferred. Terminals have colors of their own.
+    pub high_contrast: bool,
     /// Whether the layout runs from right to left. `None` leaves that to the language of the program that is shown.
     pub rtl: Option<bool>,
     /// The main pointer can be over something without pressing it, as a mouse can and a finger can't.
@@ -115,6 +117,7 @@ impl Default for Look {
         Self {
             dark: false,
             reduced_motion: false,
+            high_contrast: false,
             rtl: None,
             can_hover: true,
             text_size: 0,
@@ -561,7 +564,8 @@ impl Runtime {
 
     /// The person prefers something else now, for all windows.
     pub fn set_look(&mut self, look: Look) {
-        let is_text_as_before = self.look.text_size == look.text_size;
+        let is_step_as_before =
+            (self.look.text_size, self.look.high_contrast) == (look.text_size, look.high_contrast);
         let rtl = self.is_right_to_left(look);
         // The language of the system can be another one now.
         let is_same = |window: &Window| window.around.rtl == rtl;
@@ -581,7 +585,7 @@ impl Runtime {
                 scene.set_reduced_motion(look.reduced_motion);
                 scene.set_can_hover(look.can_hover);
                 scene.set_rtl(rtl);
-                if was_dark != look.dark || !is_text_as_before {
+                if was_dark != look.dark || !is_step_as_before {
                     rt.show_theme(window)?;
                     rt.show_parts(window)?;
                     rt.theme_has_moved(window);

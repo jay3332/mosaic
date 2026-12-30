@@ -36,6 +36,7 @@ wait MS                 lets time pass
 finish                  waits for files, pictures and servers
 resize 800x600@2        px and the pixels in each of them
 dark on|off
+contrast on|off         whether the user wants more contrast
 text_size 1.5           how large the user wants texts and controls; 1 is the usual size
 picture FILE            writes the window as a PNG file
 close                   what the button of the window does; the program may want to ask before that
@@ -119,6 +120,9 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
         "close" => window.close(),
         "resize" => window.resize(size_of(rest).ok_or("resize 800x600@2")?),
         "dark" => window.change_appearance(|appearance| appearance.dark = rest != "off"),
+        "contrast" => {
+            window.change_appearance(|appearance| appearance.high_contrast = rest != "off");
+        }
         "text_size" => {
             let scale = rest.parse().map_err(|_| "how large?")?;
             let text_size = mosaic_abi::text_step(scale);
