@@ -1,5 +1,6 @@
 package dev.mosaic;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -27,12 +28,16 @@ final class Notes extends BroadcastReceiver {
     private static final int CLICKED = 2;
     private static final int CLOSED = 3;
     private static final int ACTION = 4;
+    private static final int PLANNED = -1;
+    private static final int UNPLANNED = -2;
 
     private static final String PERMISSION = "android.permission.POST_NOTIFICATIONS";
     private static final String CHANNEL = "mosaic";
     /** The action of the intents that say what the user did, and the scheme of their addresses: {@code mosaic-notification:run/number/event}. */
     private static final String USED = "dev.mosaic.NOTIFICATION";
     private static final String SCHEME = "mosaic-notification";
+    /** The scheme of the addresses of those at a time: {@code mosaic-planned:name}. They are also their tags. */
+    private static final String LATER = "mosaic-planned";
     /** So that it isn't the answer to another question. */
     private static final int QUESTION = 0x6e6f;
 
@@ -72,11 +77,7 @@ final class Notes extends BroadcastReceiver {
 
     void show(int number, String title, String text, String[] actions) {
         forget(number);
-        if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) {
-            waiting.add(new Object[] {number, title, text, actions});
-            if (waiting.size() == 1) {
-                activity.requestPermissions(new String[] {PERMISSION}, QUESTION);
-            }
+        if (mustAsk(new Object[] {number, title, text, actions})) {
             return;
         }
         if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) {
@@ -86,6 +87,91 @@ final class Notes extends BroadcastReceiver {
         manager.notify(run, number, build(number, title, text, actions));
         open.add(number);
         activity.notification(number, SHOWN);
+    }
+
+    /** Keeps this one until the user has decided. False if nobody has to be asked. */
+    private boolean mustAsk(Object[] one) {
+        if (Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        waiting.add(one);
+        if (waiting.size() == 1) {
+            activity.requestPermissions(new String[] {PERMISSION}, QUESTION);
+        }
+        return true;
+    }
+
+    /**
+     * Has the system start {@link Alarm} at a time, in ms since 1970, also when the program has ended by then. The user may allow it only after a
+     * while.
+     */
+    void plan(int number, String name, long time, String title, String text) {
+        withdrawPlanned(name);
+        Intent intent = alarm(name).putExtra("title", title).putExtra("text", text);
+        if (activity.getPackageManager().queryBroadcastReceivers(intent, 0).isEmpty()) {
+            activity.notification(number, UNPLANNED);
+            return;
+        }
+        if (mustAsk(new Object[] {number, name, time, title, text})) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) {
+            activity.notification(number, REFUSED);
+            return;
+        }
+        if (time <= System.currentTimeMillis()) {
+            new Alarm().onReceive(activity, intent);
+        } else {
+            int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+            // To the minute it would need a permission that stores only give to clocks and calendars.
+            alarms().setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, PendingIntent.getBroadcast(activity, 0, intent, flags));
+        }
+        activity.notification(number, PLANNED);
+    }
+
+    void withdrawPlanned(String name) {
+        for (int i = waiting.size() - 1; i >= 0; i--) {
+            Object[] one = waiting.get(i);
+            if (one[0] != null && name.equals(one[1]) && one.length == 5) {
+                activity.notification((Integer) one[0], REFUSED);
+                one[0] = null;
+            }
+        }
+        int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_NO_CREATE;
+        PendingIntent planned = PendingIntent.getBroadcast(activity, 0, alarm(name), flags);
+        if (planned != null) {
+            alarms().cancel(planned);
+            planned.cancel();
+        }
+        manager.cancel(alarm(name).getDataString(), 0);
+    }
+
+    private AlarmManager alarms() {
+        return (AlarmManager) activity.getSystemService(Context.ALARM_SERVICE);
+    }
+
+    private Intent alarm(String name) {
+        return new Intent(activity, Alarm.class).setData(Uri.fromParts(LATER, name, null));
+    }
+
+    /**
+     * Shows one at its time. The manifest needs it, or else nothing can be planned:
+     *
+     * <pre>{@code
+     * <receiver android:name="dev.mosaic.Notes$Alarm" android:exported="false" />
+     * }</pre>
+     */
+    public static final class Alarm extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            Notification.Builder builder = begin(context, intent.getStringExtra("title"), intent.getStringExtra("text"));
+            Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            if (open != null) {
+                builder.setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
+            }
+            NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            manager.notify(intent.getDataString(), 0, builder.build());
+        }
     }
 
     void withdraw(int number) {
@@ -115,7 +201,9 @@ final class Notes extends BroadcastReceiver {
             if (one[0] == null) {
                 continue;
             }
-            if (allowed) {
+            if (allowed && one.length == 5) {
+                plan((Integer) one[0], (String) one[1], (Long) one[2], (String) one[3], (String) one[4]);
+            } else if (allowed) {
                 show((Integer) one[0], (String) one[1], (String) one[2], (String[]) one[3]);
             } else {
                 activity.notification((Integer) one[0], REFUSED);
@@ -125,12 +213,13 @@ final class Notes extends BroadcastReceiver {
     }
 
     @SuppressWarnings("deprecation") // The replacements are newer than some of the systems that this runs on.
-    private Notification build(int number, String title, String text, String[] actions) {
-        Notification.Builder builder = new Notification.Builder(activity);
+    private static Notification.Builder begin(Context context, String title, String text) {
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        Notification.Builder builder = new Notification.Builder(context);
         if (Build.VERSION.SDK_INT >= 26) {
             try {
                 Class<?> channel = Class.forName("android.app.NotificationChannel");
-                CharSequence name = activity.getApplicationInfo().loadLabel(activity.getPackageManager());
+                CharSequence name = context.getApplicationInfo().loadLabel(context.getPackageManager());
                 Object made = channel.getConstructor(String.class, CharSequence.class, int.class).newInstance(CHANNEL, name, 3);
                 NotificationManager.class.getMethod("createNotificationChannel", channel).invoke(manager, made);
                 Notification.Builder.class.getMethod("setChannelId", String.class).invoke(builder, CHANNEL);
@@ -138,10 +227,15 @@ final class Notes extends BroadcastReceiver {
                 throw new IllegalStateException(e);
             }
         }
-        int icon = activity.getApplicationInfo().icon;
+        int icon = context.getApplicationInfo().icon;
         builder.setContentTitle(title).setContentText(text).setAutoCancel(true).setShowWhen(true);
         builder.setStyle(new Notification.BigTextStyle().bigText(text));
-        builder.setSmallIcon(icon != 0 ? icon : android.R.drawable.ic_dialog_info);
+        return builder.setSmallIcon(icon != 0 ? icon : android.R.drawable.ic_dialog_info);
+    }
+
+    @SuppressWarnings("deprecation")
+    private Notification build(int number, String title, String text, String[] actions) {
+        Notification.Builder builder = begin(activity, title, text);
         builder.setContentIntent(toActivity(number, CLICKED));
         for (int i = 0; i < actions.length; i++) {
             builder.addAction(0, actions[i], toActivity(number, ACTION + i));

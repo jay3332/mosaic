@@ -1,5 +1,7 @@
 //! What goes in and out: raw input from a window, and events for the program.
 
+use mosaic_abi::Around;
+
 use crate::{NodeId, Str};
 
 /// A point or a movement in px.
@@ -189,6 +191,8 @@ pub enum Input {
     LeaveFocus,
     /// The window can be seen again, or it can't: it is minimized, or in a tab or a program in the background. One behind another window can be seen.
     WindowShown(bool),
+    /// The window fills the screen now, or it doesn't any more.
+    WindowFull(bool),
     /// The size of the window or how many device pixels a px has changed.
     Resize {
         /// The new size in px.
@@ -294,13 +298,23 @@ pub enum NamedKey {
 pub enum DropItem {
     /// Text.
     Text(Str),
-    /// A file.
-    File {
-        /// Its name.
-        name: Str,
-        /// Its content.
-        data: std::rc::Rc<[u8]>,
-    },
+    /// A file or a folder. Nobody has looked into it.
+    File(FileEntry),
+}
+
+/// A `File` of the library.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileEntry {
+    /// Where it is, for whoever reads it.
+    pub path: Str,
+    /// The last part of the path.
+    pub name: Str,
+    /// How many bytes are in it.
+    pub size: u64,
+    /// When it was changed last, in ms since 1970.
+    pub changed: Option<f64>,
+    /// Whether it is a folder.
+    pub is_folder: bool,
 }
 
 /// What assistive technology can do to a node.
@@ -366,6 +380,17 @@ pub enum EventData {
     Carried(Carried),
     /// `change`
     Text(Str),
+    /// `measure`
+    Seen(Seen),
+}
+
+/// How much room a scene in space has, and how much of its own space the things in it take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    /// Its box without border and padding.
+    pub size: Size,
+    /// An upright cylinder with everything in it.
+    pub around: Around,
 }
 
 /// A view was let go where its value can go.

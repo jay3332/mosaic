@@ -151,6 +151,8 @@ pub(crate) struct Checker<'a> {
     pub views: Map<OtherId, Arc<ViewSig>>,
     /// Everything with instances, as in [`Program::comps`].
     pub comps: IndexVec<CompId, CompInfo<'a>>,
+    /// Which kind of view each component shows, as far as its root says so.
+    pub view_kinds: Map<CompId, mosaic_ir::ViewKind>,
     pub tokens: Tokens<'a>,
     pub themes: Themes<'a>,
     pub templates: Templates<'a>,
@@ -361,6 +363,7 @@ impl<'a> Checker<'a> {
             others: IndexVec::new(),
             views: Map::default(),
             comps: IndexVec::new(),
+            view_kinds: Map::default(),
             tokens: Tokens::default(),
             themes: Themes::default(),
             templates: Templates::default(),

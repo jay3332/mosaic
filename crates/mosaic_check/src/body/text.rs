@@ -142,6 +142,10 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return;
         }
+        if let Some(instead) = self.sent_instead(ty, TypeTable::STR, at) {
+            self.report(instead.say(diagnostic));
+            return;
+        }
         let has_name = matches!(self.c.kind(ty), Ty::Enum(id, _) if self.c.is_plain_enum(*id));
         if has_name {
             let title = "use the name of the case";

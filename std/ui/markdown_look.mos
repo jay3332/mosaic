@@ -212,7 +212,7 @@ component Done {
   property done: bool
   property style: MarkdownStyle
   /// Not larger than the words, whose margin it stands in.
-  computed size = min(16px, style.face.size)
+  computed size = min(control.icon, style.face.size)
   computed ground = if let ink = style.ink { ink.faded(25%) } else { color.accent }
   Box(
     align: .start,

@@ -4,6 +4,7 @@ mod again;
 mod carry;
 mod cells;
 mod changes;
+mod commands;
 mod convert;
 mod cycles;
 mod drive;
@@ -51,7 +52,7 @@ use crate::drawing::Images;
 use crate::exec::TICKS;
 use crate::instance::{Level, Scope};
 use crate::plan::{Plans, ProvidePlan};
-use crate::platform::Platform;
+use crate::platform::{OperationId, Platform};
 use crate::stack::Stack;
 use crate::task::Task;
 use crate::views::NodeView;
@@ -173,7 +174,9 @@ pub struct Runtime {
     held: Vec<Rc<Task>>,
     /// Those that keep a window open with `window.closing`, with its number, in the order in which they began to wait.
     closing: Vec<(Rc<Task>, u32)>,
-    /// How many of them have gone on since the turn began to settle.
+    /// Wishes for a full screen, or for its end, that have no answer yet: which operation it is, and the window.
+    filling: Vec<(OperationId, u32, bool)>,
+    /// How many of those in `closing` have gone on since the turn began to settle.
     let_go: u32,
     wanted_focus: Option<(FocusWish, Option<Rc<Scope>>)>,
 
@@ -427,6 +430,7 @@ impl Runtime {
             ready_outside: VecDeque::new(),
             held: Vec::new(),
             closing: Vec::new(),
+            filling: Vec::new(),
             let_go: 0,
             wanted_focus: None,
             time: 0.0,

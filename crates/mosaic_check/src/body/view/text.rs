@@ -2,6 +2,7 @@
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_ir::ViewKind;
 use mosaic_syntax::ast::ArgKind;
 
 use super::super::Body;
@@ -10,7 +11,7 @@ use crate::comps::{ViewSig, ViewTarget};
 use crate::text::list_of_names;
 
 /// What a `Span` can have besides its own properties.
-const SPAN: [&str; 4] = ["color", "font", "href", "click"];
+const SPAN: [&str; 6] = ["color", "font", "background", "radius", "href", "click"];
 
 impl<'a> Body<'_, 'a> {
     /// Reports what stands in a `Text` and doesn't belong there, and what belongs only there.
@@ -85,7 +86,7 @@ impl<'a> Body<'_, 'a> {
                 ArgKind::On(handler) => handler.event,
                 _ => continue,
             };
-            let every = self.c.every_view();
+            let every = self.c.every(ViewKind::Flat);
             let is_known = every.prop(name.name).is_some() || every.event(name.name).is_some();
             if !is_known || sig.prop(name.name).is_some() || SPAN.iter().any(|n| name.name == **n) {
                 continue;
@@ -94,6 +95,8 @@ impl<'a> Body<'_, 'a> {
                 "text",
                 "color",
                 "font",
+                "background",
+                "radius",
                 "underline",
                 "strikethrough",
                 "href",

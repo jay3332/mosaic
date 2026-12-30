@@ -57,6 +57,7 @@ pub(super) struct Told {
     count: usize,
     focus: u64,
     said: *const c_char,
+    aside: *const c_char,
 }
 
 /// The items, and the texts that they lead to.
@@ -67,18 +68,20 @@ pub(super) struct Tree {
     texts: Vec<CString>,
     focus: u64,
     said: Option<CString>,
+    aside: Option<CString>,
 }
 
 impl Tree {
     /// The tree, if it is another one than the last time.
     pub fn update(scene: &mut Scene) -> Option<Self> {
-        let said = scene.access_update()?.said;
+        let update = scene.access_update()?;
         let from = scene.access_told()?;
         let mut tree = Self {
             items: Vec::with_capacity(from.items.len()),
             texts: Vec::new(),
             focus: from.focus.to_u64(),
-            said: said.map(|said| c_string(&said)),
+            said: update.said.map(|said| c_string(&said)),
+            aside: update.aside.map(|aside| c_string(&aside)),
         };
         for item in &from.items {
             tree.add(item);
@@ -89,14 +92,17 @@ impl Tree {
     /// Nothing is read out twice.
     pub fn was_told(&mut self) {
         self.said = None;
+        self.aside = None;
     }
 
     pub fn told(&self) -> Told {
+        let text = |text: &Option<CString>| text.as_ref().map_or(ptr::null(), |text| text.as_ptr());
         Told {
             items: self.items.as_ptr(),
             count: self.items.len(),
             focus: self.focus,
-            said: self.said.as_ref().map_or(ptr::null(), |said| said.as_ptr()),
+            said: text(&self.said),
+            aside: text(&self.aside),
         }
     }
 

@@ -8,7 +8,7 @@ use std::process::Command;
 
 use mosaic_c::driver::Links;
 use mosaic_c::whole::{self, Error, Front, Library, Whole};
-use mosaic_c::{Exports, Linked, Options, Target};
+use mosaic_c::{Class, Exports, Linked, Options, Target};
 use mosaic_check::{Checked, Project, check, exports};
 use mosaic_ir::Optimize;
 
@@ -26,6 +26,7 @@ fn checked(name: &str, text: &str) -> (Project, Checked, Exports) {
         comps: found.components,
         funcs: found.functions,
         has_windows: false,
+        java: None,
     };
     (project, checked, exports)
 }
@@ -45,15 +46,29 @@ fn run(command: &mut Command) -> String {
 }
 
 fn build(linked: Linked, sanitize: bool) -> PathBuf {
-    let (project, checked, exports) = checked("music", MUSIC);
+    build_for(linked, sanitize, None).0
+}
+
+/// With the classes for Java if this is the folder with `jni.h`.
+fn build_for(linked: Linked, sanitize: bool, jni: Option<&Path>) -> (PathBuf, Vec<Class>) {
+    let (project, checked, mut exports) = checked("music", MUSIC);
+    exports.java = jni.map(|_| "mosaic.music".to_owned());
     let options = Options {
         sanitize,
         check_core: sanitize,
         library: Some(linked),
         ..Options::release(Target::host(), Optimize::Balanced)
     };
-    let folder =
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("library_{linked:?}_{sanitize}"));
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(match jni {
+        Some(_) => "library_java".to_owned(),
+        None => format!("library_{linked:?}_{sanitize}"),
+    });
+    let links = Links {
+        include: jni.map_or_else(Vec::new, |folder| {
+            vec![folder.to_owned(), folder.join("linux")]
+        }),
+        ..Links::NONE
+    };
     let file = folder.join(match linked {
         Linked::Static => "libmusic.a",
         Linked::Shared => "libmusic.so",
@@ -69,13 +84,13 @@ fn build(linked: Linked, sanitize: bool) -> PathBuf {
             .map_or(Library::Source(&root), Library::File),
         extra: &[],
         link: &[],
-        links: &Links::default(),
+        links: &links,
         cache: &Path::new(env!("CARGO_TARGET_TMPDIR")).join("library_cache"),
         program: &file,
     };
-    whole::build_library(checked.program, project.sources(), &whole, &exports)
+    let built = whole::build_library(checked.program, project.sources(), &whole, &exports)
         .expect("it is built");
-    file
+    (file, built.classes)
 }
 
 /// Builds the program in C and compares what it says.
@@ -138,6 +153,70 @@ fn only_the_header_is_seen() {
     run(Command::new(&to).env("LD_LIBRARY_PATH", library.parent().unwrap()));
 }
 
+/// The classes of a library for Android and the C behind them, with the Java of this computer. `library/java` has what takes the place of the two classes that
+/// need Android.
+#[test]
+#[ignore = "builds the library with the windows, which takes minutes, and needs the JDK of `JAVA_HOME`"]
+fn a_program_in_java() {
+    let java = PathBuf::from(std::env::var_os("JAVA_HOME").expect("`JAVA_HOME` is a JDK"));
+    let (library, classes) = build_for(Linked::Shared, false, Some(&java.join("include")));
+    let folder = library.with_file_name("java");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut files = Vec::new();
+    let mut write = |name: &str, text: &str| {
+        let file = folder.join(format!("{name}.java"));
+        std::fs::write(&file, text).unwrap();
+        files.push(file);
+    };
+    for class in classes {
+        write(&class.name, &class.text);
+    }
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let ours = here.join("../mosaic_bundle/android/java/mosaic/library");
+    for (from, name) in [
+        (ours.clone(), "Native"),
+        (ours, "Struct"),
+        (here.join("tests/library/java"), "Loop"),
+        (here.join("tests/library/java"), "MosaicView"),
+        (here.join("tests/library/java"), "Use"),
+        (here.join("tests/library/java/android"), "Context"),
+        (here.join("tests/library/java/android"), "AttributeSet"),
+    ] {
+        let text = std::fs::read_to_string(from.join(format!("{name}.java"))).unwrap();
+        let text = text.replace("package mosaic.library;", "package mosaic.music;");
+        write(name, &text.replace("(\"library\")", "(\"music\")"));
+    }
+    // Small, because it is a small program.
+    let small = [
+        "-Xmx256m",
+        "-XX:ReservedCodeCacheSize=48m",
+        "-XX:CompressedClassSpaceSize=48m",
+    ];
+    let made = folder.join("made");
+    run(Command::new(java.join("bin/javac"))
+        .args(small.map(|option| format!("-J{option}")))
+        .args([
+            "--release",
+            "8",
+            "-Xlint:all,-options,-serial",
+            "-Werror",
+            "-d",
+        ])
+        .arg(&made)
+        .args(&files));
+    let said = run(Command::new(java.join("bin/java"))
+        .args(small)
+        // Makes sure that the C keeps to the rules of Java.
+        .args(["-Xcheck:jni", "-cp"])
+        .arg(&made)
+        .arg(format!(
+            "-Djava.library.path={}",
+            library.parent().unwrap().display()
+        ))
+        .arg("mosaic.music.Use"));
+    assert_eq!(said, include_str!("library/java/use.txt"));
+}
+
 /// What the build of a library with this text says.
 fn wrong(text: &str) -> String {
     let (project, checked, exports) = checked("music", text);
@@ -173,13 +252,14 @@ fn what_c_has_nothing_like() {
     );
 }
 
+const SMALL: &str = "export struct Point { x: float, y: float }\nexport enum Size { case small, case very_large }\nexport func turned(p: Point) -> Point = Point(x: -p.y, y: p.x)\nexport func all() -> List<int> = [1]\n\
+        export component Card {\n  property title: string\n  property class: string? = title\n  property size: Size = .small\n  property tags: List<string> = []\n  property width: float? = none\n  property children: View\n  event close(at: Point)\n\
+        Column(on click => close(Point(x: 1, y: 2))) { \n    Text(class ?? \"\")\n    if size == .small || width != none { Text(\"${tags.count}\") }\n    children\n  }\n}\n";
+
 /// Properties with defaults, with one that depends on another; a view property is left out.
 #[test]
 fn the_header_of_a_small_library() {
-    let text = "export struct Point { x: float, y: float }\nexport enum Size { case small, case very_large }\nexport func turned(p: Point) -> Point = Point(x: -p.y, y: p.x)\nexport func all() -> List<int> = [1]\n\
-        export component Card {\n  property title: string\n  property class: string? = title\n  property size: Size = .small\n  property tags: List<string> = []\n  property width: float? = none\n  property children: View\n  event close(at: Point)\n\
-        Column(on click => close(Point(x: 1, y: 2))) { \n    Text(class ?? \"\")\n    if size == .small || width != none { Text(\"${tags.count}\") }\n    children\n  }\n}\n";
-    let (project, checked, exports) = checked("small", text);
+    let (project, checked, exports) = checked("small", SMALL);
     let options = Options {
         library: Some(Linked::Shared),
         ..Options::release(Target::host(), Optimize::Balanced)
@@ -236,4 +316,45 @@ small_point small_turned(small_point p);
 "
     );
     assert!(!header.contains("mosaic_run"), "it has no windows");
+}
+
+/// The same library for Android.
+#[test]
+fn the_classes_of_a_small_library() {
+    let (project, checked, mut exports) = checked("small", SMALL);
+    exports.java = Some("mosaic.small".to_owned());
+    let options = Options {
+        library: Some(Linked::Shared),
+        ..Options::release(Target::host(), Optimize::Balanced)
+    };
+    let output =
+        whole::translate_library(checked.program, project.sources(), &options, &exports).unwrap();
+    let header = output.header.unwrap();
+    assert!(header.symbols.contains(&"JNI_OnLoad".to_owned()));
+    let java = header.java.unwrap();
+    let mut all = String::new();
+    for class in &java.classes {
+        all += &format!("// {}.java\n{}\n", class.name, class.text);
+    }
+    assert_eq!(all, include_str!("library/small.java.txt"));
+    let own = &java.glue[java.glue.find("static inline small_point").unwrap()..];
+    assert_eq!(own, include_str!("library/small.c.txt"));
+}
+
+#[test]
+fn two_classes_with_one_name() {
+    let text = "export struct CardView { x: float }\nexport component Card {\n  property at: CardView\n  Text(\"${at.x}\")\n}\n";
+    let (project, checked, mut exports) = checked("small", text);
+    exports.java = Some("mosaic.small".to_owned());
+    let options = Options {
+        library: Some(Linked::Shared),
+        ..Options::release(Target::host(), Optimize::Balanced)
+    };
+    match whole::translate_library(checked.program, project.sources(), &options, &exports) {
+        Err(Error::Program(found)) => assert_eq!(
+            found.message,
+            "two classes of the library are called `CardView` in Java"
+        ),
+        other => panic!("{other:?}"),
+    }
 }

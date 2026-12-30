@@ -336,7 +336,7 @@ impl<'a> Body<'_, 'a> {
             )
         };
         out.retain(is_member);
-        if self.has_facts() {
+        if self.has_facts() && self.without_facts().is_none() {
             if !self.is_without_size() {
                 out.extend(["width", "height"].map(|name| fact(name, TypeTable::PX)));
             }

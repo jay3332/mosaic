@@ -244,14 +244,14 @@ Words used in the tables:
 | `Text` without `max_width`, unless its width is in px or `%`, or the height gives it. With `fill`, whatever its width is | `tx` | |
 | `Box`, and a child [doesn't fill](#what-a-view-says-about-its-content) x | `ox` | |
 | `Box`, and a child doesn't fill y | `oy` | |
-| Fills x or has `fill`, in a `Box` with `ox` | | `--nx:` `min_width`, `--xx:` `max_width`, those that are set |
+| Fills x or has `fill`, in a `Box` with `ox` | | `--nx:` `min_width`, `--xx:` `max_width`, those that are set, without a `min_width` in `%` and a `max_width` of `.hug` |
 | Fills y or has `fill`, in a `Box` with `oy` | | `--ny:` `min_height`, `--xy:` `max_height`, those that are set |
 | `fill` | `fl` | `--fl:` the weight |
 | `Image` or `Icon` | `pic` | |
 | `Image` that covers | `cover` | |
 | `Icon` | `icon` | `--icon:` its size, or more [with `by`](#pictures-of-two-elements) |
 | `Image` without `aspect`, height is px and not more than the frame, and neither is `min_height` | | `min-height:` the frame |
-| `min_width`, `max_width`, `min_height`, `max_height` | | The CSS properties of the same names |
+| `min_width`, `max_width`, `min_height`, `max_height` | | The CSS properties of the same names. A percentage stays one, and `.hug` is `fit-content`. In a `layout`, percentages are left out |
 | `align_self` | `as`; `am` for `.start` and `.end`; `ab` for `.baseline`; `ac` for `.start`, `.center`, `.end` and `.baseline` | `--ax` and `--ay`: the words of the [alignment](#alignment), `--ay` as in a `Row`. With `.baseline` and a height in `%`, `--ay: start` |
 | `column_span: n` above 1 | `sp` | `--span: n` |
 | `column_span: .all`, unless the grid has one column | `sp` | `--col: 1 / -1` |
@@ -428,6 +428,7 @@ Lines have these rules besides:
 |---|---|
 | `wrap: .balance` | `text-wrap: balance` |
 | `wrap: .off`, of a `Text` or a `Span` | `white-space: pre` |
+| `background` of a `Span` with a `radius`, or that isn't one color | `box-decoration-break: clone` besides, so that each line has a whole background with all of its corners |
 | `raise: 6px` of a `Span` | `position: relative; bottom: 6px`. `vertical-align` would make the line higher |
 | `font` of a `Span` whose `line` is not higher than that of the text | `line-height: 0`, after `font` |
 | `font` of a `Span` whose `line` is higher | nothing more |
@@ -513,7 +514,7 @@ A `Layer` is a container like `Column` with other sizes. Whatever it is written 
 
 - What fills in a layer beside a view is as wide as the layer, and the layer as wide as its content asks. `.pointer` is beside a view too.
 - `align` is `align-items:` across, as for a `Column`. Padding, borders and minimums are as for other views.
-- `max_width: 480px` is `max-width: min(100% - var(--gx), 480px)`, and `max_height` the same with `--gy`.
+- `max_width: 480px` is `max-width: min(100% - var(--gx), 480px)`, and `max_height` the same with `--gy`. A limit in `%` is a part of `--aw` or `--ah`, and `.hug` is `fit-content` alone.
 - `gap` is not a CSS property here. For the anchors in the window it is the space that stays free at the edges, and the layer gets smaller with it. These two are values that the program sets, not the script that places the layer:
 
 | `anchor` | `--gx` | `--gy` |

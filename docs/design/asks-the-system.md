@@ -174,7 +174,7 @@ A test keeps this so: `hello` has the same operations and calls none of these fu
 
 1. **`system.accent`, `system.text_scale` and the two settings** (medium): `mosaic_check`, the themes in `mosaic_ir`, the interpreter; then pages, where `accent` is `none` and `text_scale` is 1; then native programs. First, because every program of the library gains from it.
 2. **`on sleep`, `on wake`, `on leave`** (small): beside `on stop` everywhere. Pages have `visibilitychange` and `pagehide`.
-3. **`notifications.ask` and `withdraw`** (medium): pages can do it only with a service worker, so there it is `refused` until one is there.
+3. **`notifications.ask`** with buttons (medium; `withdraw(id)` is built, with `schedule`): pages can do it only with a service worker, so there it is `refused` until one is there.
 4. **`clipboard.write`, `forms`, `read`** (small): pages have `ClipboardItem`.
 5. **`middle_button`** (small): the shell and the fields.
 

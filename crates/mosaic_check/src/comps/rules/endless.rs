@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, PatternVar,
-    Program, ServiceId, Ty, TypeTable, View,
+    Program, ServiceId, Ty, View, ViewKind,
 };
 
 use super::walk::blocks_of;
@@ -286,7 +286,7 @@ impl Checker<'_> {
                     Ty::Func { ret, .. } => *ret,
                     _ => comp.cells[prop.cell].ty,
                 };
-                if shows == TypeTable::VIEW {
+                if ViewKind::of(shows).is_some() {
                     always.of(Of::Default(id, prop.cell));
                 }
             }

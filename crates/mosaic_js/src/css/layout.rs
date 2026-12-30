@@ -2,11 +2,11 @@
 
 use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky, TextWrap};
 
-use super::form::{Form, has_plain_height};
+use super::form::{Form, has_plain_height, has_width_in_px};
 use super::length::Length;
 use super::rules::{BORDER_WIDTHS, Classes};
 use super::slot::{Format, Part, Test};
-use super::state::{Columns, Inside, Size, State, plain};
+use super::state::{Columns, Inside, Limit, Size, State, plain};
 
 type C = Classes;
 
@@ -410,7 +410,12 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
         size => size,
     };
     let (width, height) = (size(PropId::Width), size(PropId::Height));
-    let limit = |prop| state.limit(prop);
+    let limit = |prop| match state.limit(prop) {
+        Some(Limit::Part(..)) if state.place.parent.has(C::REL) => None,
+        limit => limit,
+    };
+    // A ratio goes by no other limits.
+    let px = |prop| state.limit_in_px(prop);
     let given_aspect = state.is_positive(PropId::Aspect);
     let has_ratio = has_ratio(kind, state);
     let [frame_x, frame_y] = frame(kind, state);
@@ -432,7 +437,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
             look.add(C::W.with(C::WR));
             let in_cell = state.place.parent.has(C::CELLS);
             if !image || given_aspect {
-                let (most, least) = (limit(PropId::MaxHeight), limit(PropId::MinHeight));
+                let (most, least) = (px(PropId::MaxHeight), px(PropId::MinHeight));
                 let height = limited(h.clone(), most, least, frame_y.clone());
                 let width = if given_aspect {
                     height.times(aspect(state))
@@ -464,14 +469,14 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     }
 
     let icon_width = match &width {
-        _ if !icon || filled || !height.is_own() => None,
+        _ if !icon || filled || !height.is_own() || !has_width_in_px(state) => None,
         Size::Px(width) => Some(width.clone()),
         width if width.is_own() => Some(Length::sum([LINE, frame_x.clone()])),
         _ => None,
     };
     if let Some(width) = icon_width {
         look.add(C::H);
-        let (most, least) = (limit(PropId::MaxWidth), limit(PropId::MinWidth));
+        let (most, least) = (px(PropId::MaxWidth), px(PropId::MinWidth));
         let width = limited(width, most, least, frame_x.clone());
         let height = if given_aspect {
             width.over(aspect(state))
@@ -485,7 +490,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     look.add(C::S.when(state.inside.cut_short));
     if kind == NodeKind::TextInput && state.flag(PropId::Multiline) {
         let line = Length::sum([LINE, frame_y]);
-        let most = limit(PropId::MaxHeight);
+        let most = limit(PropId::MaxHeight).and_then(Limit::in_function);
         look.set_length("--line", &Length::min([line].into_iter().chain(most)));
     }
     let breaks = kind == NodeKind::Text && (filled || !look.classes.has(C::W));
@@ -512,7 +517,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
             _ => limit(prop),
         };
         if let Some(limit) = limit {
-            look.set_length(name, &limit);
+            look.set(name, limit.text());
         }
     }
     let parent = state.place.parent;
@@ -523,8 +528,17 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     ];
     for (_, names) in along.into_iter().filter(|(is_so, _)| *is_so) {
         for (name, prop) in names {
-            if let Some(limit) = limit(prop) {
-                look.set(name, inner_text(&limit));
+            // A least size in percent has no say in how large the box is, and what fills it is as large as that anyway.
+            let is_least = matches!(prop, PropId::MinWidth | PropId::MinHeight);
+            match limit(prop) {
+                Some(Limit::Part(..)) if is_least => {}
+                Some(Limit::Hug) if is_least => look.set(name, "fit-content"),
+                Some(limit) => {
+                    if let Some(length) = limit.in_function() {
+                        look.set(name, inner_text(&length));
+                    }
+                }
+                None => {}
             }
         }
     }
@@ -547,7 +561,7 @@ fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
             look.add(C::BY);
             let [x, y] = frame(NodeKind::Icon, state);
             // Limits of the height count for the natural width too.
-            let limit = |prop| state.limit(prop);
+            let limit = |prop| state.limit_in_px(prop);
             let (most, least) = (limit(PropId::MaxHeight), limit(PropId::MinHeight));
             if state.is_positive(PropId::Aspect) {
                 let by = |width| Length::sum([width, x.clone()]).over(aspect(state));
@@ -566,7 +580,7 @@ fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
         }
         // One that fills a row gives way, unless a limit in px takes the place of the one in percent.
         let fills_row = in_row && (filled || matches!(width, Size::Fill(_)));
-        if fills_row && state.limit(PropId::MaxWidth).is_some() {
+        if fills_row && state.limit_in_px(PropId::MaxWidth).is_some() {
             look.set("--least", "var(--icon)");
         }
     }
@@ -574,18 +588,20 @@ fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
 }
 
 /// `min_height` of an image with this height. If nothing is left inside of the frame, only that keeps Safari from making it larger.
-fn least_height(state: &State<'_, '_>, height: &Length) -> Option<Length> {
+fn least_height(state: &State<'_, '_>, height: &Length) -> Option<Limit> {
     let least = state.limit(PropId::MinHeight);
     let [_, frame] = frame(NodeKind::Image, state);
-    if frame.is_zero() {
+    if frame.is_zero() || least == Some(Limit::Hug) {
         return least;
     }
+    let least = least.and_then(Limit::in_function);
     let px = least.as_ref().map_or(Some(0.0), Length::known);
-    match (height.known(), px, frame.known()) {
+    let least = match (height.known(), px, frame.known()) {
         (Some(height), Some(px), Some(whole)) if height.max(px) > whole => least,
         (Some(_), Some(_), Some(_)) => Some(frame),
         _ => Some(Length::max(least.into_iter().chain([frame]))),
-    }
+    };
+    least.map(Limit::Length)
 }
 
 /// Where others say how large a `Box` is, `!important` rules for what fills it look at these limits.
@@ -735,7 +751,7 @@ fn layer(state: &State<'_, '_>) -> Look {
 
     let (width, height) = (state.size(PropId::Width), state.size(PropId::Height));
     let has_aspect = state.is_positive(PropId::Aspect);
-    let limit = |prop| state.limit(prop);
+    let limit = |prop| state.limit_in_px(prop);
     match (&width, &height) {
         (Size::Auto | Size::Hug, Size::Px(h)) if has_aspect => {
             look.add(C::W);
@@ -776,8 +792,17 @@ fn layer(state: &State<'_, '_>) -> Look {
         _ => {}
     }
     for (name, prop) in LIMITS {
-        let Some(limit) = limit(prop) else {
-            continue;
+        let is_wide = matches!(prop, PropId::MinWidth | PropId::MaxWidth);
+        let limit = match state.limit(prop) {
+            Some(Limit::Length(length)) => length,
+            Some(Limit::Part(_, part)) => {
+                part_of(if is_wide { "var(--aw)" } else { "var(--ah)" }, &part)
+            }
+            Some(Limit::Hug) => {
+                look.set(name, "fit-content");
+                continue;
+            }
+            None => continue,
         };
         let free = match prop {
             PropId::MaxWidth => "100% - var(--gx)",
@@ -829,7 +854,9 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
     let baseline = align == Some(Align::Baseline);
     let gaps = |look: &mut Look, has_lines: bool| {
         let gap = state.text(PropId::Gap, Format::Px);
-        let line = has_lines.then(|| state.limit(PropId::LineGap)).flatten();
+        let line = has_lines
+            .then(|| state.limit_in_px(PropId::LineGap))
+            .flatten();
         let line = line.map(|gap| gap.text()).or_else(|| gap.clone());
         if let Some(line) = line {
             look.set("row-gap", line);

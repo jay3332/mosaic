@@ -237,7 +237,7 @@ impl Hidden {
                         }
                     }
                     // Tools hear of them.
-                    Wish::Title(..) | Wish::Open(_) => {}
+                    Wish::Title(..) | Wish::Open(_) | Wish::Sleep(_) => {}
                     Wish::Copy(text) => self.clipboard = Some(Str::new(&text)),
                     Wish::Paste(id) => {
                         self.shown

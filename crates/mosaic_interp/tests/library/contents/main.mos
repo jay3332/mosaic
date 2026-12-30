@@ -39,6 +39,15 @@ const shelf = asset.value<Map<string, Article>>("shelf.toml")
 
 func decoded() -> List<Article> = json.decode<List<Article>>(asset.text("articles.json")).value ?? []
 
+/// What the struct doesn't know is kept, as by `json.decode`.
+struct Named { title: Title; rest: json.Rest }
+const named: List<Named> = asset.value("articles.json")
+const table: Named = asset.value("settings.toml")
+
+func named_is_same() -> bool = json.decode<List<Named>>(asset.text("articles.json")) == .ok(named)
+func named_text() -> string = json.encode(named)
+func table_text() -> string = json.encode(table)
+
 func is_same() -> bool = articles == decoded()
 func same_text() -> bool = json.encode(articles) == json.encode(decoded())
 func in_a_table() -> bool = settings == articles[1]
@@ -79,6 +88,12 @@ test "values and defaults" {
   expect second.letter == 'é' && second.color == #00ff00 && second.day == Date(2026, 12, 25)
   expect articles[2].price == 0.0 && articles[3].kind == .pair(1, 2)
   expect articles[2].kind == .mixed(with: "rice", share: 0.5)
+}
+
+test "what a struct doesn't know" {
+  expect named_is_same()
+  expect named[0].rest.values["price"] != none && named[0].rest.values["title"] == none
+  expect table.rest.values.count > 3
 }
 
 test "it can be changed like any other value" {

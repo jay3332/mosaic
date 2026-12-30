@@ -4,7 +4,9 @@ use std::sync::LazyLock;
 
 use mosaic_base::source::without_ending;
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span, Symbol};
-use mosaic_ir::{Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable};
+use mosaic_ir::{
+    Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable, ViewKind,
+};
 use mosaic_syntax::ast::{self, Ident, Item, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -363,14 +365,19 @@ impl<'a> Checker<'a> {
             | ItemKind::Platform(ast::Platform { name, .. }) => {
                 let def = self.define(item, *name, DefinitionKind::Component);
                 let other = self.other(module, item, def);
-                if self.modules[module].is_std && name.name.as_str() == "View" {
-                    // The name means the type of views.
-                    if let Def::Other(id) = other {
-                        self.lang.every_view = Some(id);
+                let mut kinds = ViewKind::ALL.into_iter();
+                let kind = kinds.find(|kind| kind.name() == name.name.as_str());
+                match (kind.filter(|_| self.modules[module].is_std), other) {
+                    // The name means the type of such views, which everybody knows for flat ones.
+                    (Some(kind), Def::Other(id)) => {
+                        self.lang.every[kind as usize] = Some(id);
+                        if kind == ViewKind::Flat {
+                            return;
+                        }
+                        (*name, Def::Type(TypeDef::Plain(kind.ty())))
                     }
-                    return;
+                    _ => (*name, other),
                 }
-                (*name, other)
             }
             ItemKind::Service(ast::Service { name, .. })
             | ItemKind::Template(ast::Template { name, .. })
@@ -572,6 +579,11 @@ impl<'a> Checker<'a> {
             Def::Type(TypeDef::Enum(id)) => self.enums[id].def,
             Def::Type(TypeDef::Alias(id)) => self.aliases[id].def,
             Def::Type(TypeDef::Opaque(id)) => self.opaque_decls[id].def,
+            Def::Type(TypeDef::Plain(ty)) => {
+                // Those that no file declares have none.
+                let kind = ViewKind::of(ty).filter(|kind| *kind != ViewKind::Flat)?;
+                self.others[self.lang.every[kind as usize]?].def
+            }
             Def::Type(_) => return None,
             Def::Trait(id) => self.traits[id].as_ref()?.def,
             Def::Func(id) => self.funcs[id].def?,

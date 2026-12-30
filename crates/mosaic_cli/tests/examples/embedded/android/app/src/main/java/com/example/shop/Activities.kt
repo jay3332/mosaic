@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import mosaic.books.ReviewView
 
 class ComposeActivity : ComponentActivity() {
   override fun onCreate(state: Bundle?) {
@@ -37,14 +38,14 @@ class ViewsActivity : Activity() {
     val review = findViewById<ReviewView>(R.id.review)
     fun show(stars: Int) {
       told.text = "$stars stars"
-      review.show("Emma", stars)
+      review.title("Emma").stars(stars)
     }
-    review.onRate = { show(it) }
+    review.onRate { show(it) }
     show(2)
   }
 
   override fun onDestroy() {
-    findViewById<ReviewView>(R.id.review).destroy()
+    findViewById<ReviewView>(R.id.review).close()
     super.onDestroy()
   }
 }

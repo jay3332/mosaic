@@ -394,7 +394,11 @@ impl<'p> Turns<'p> {
                 }
             }
             for (event, span) in events {
-                if !matches!(event, EventId::Appear | EventId::Disappear) {
+                // The last one asks something, and nobody hears of it.
+                if !matches!(
+                    event,
+                    EventId::Appear | EventId::Disappear | EventId::HasShortcut
+                ) {
                     self.event(NodeId(index as u32), event, span, &gestures);
                 }
             }
@@ -425,10 +429,26 @@ impl<'p> Turns<'p> {
                 t.handle(*func, scope.as_ref(), &mut inputs);
             }
         });
+        if event == EventId::Shortcut && self.did_nothing() {
+            // A component that can have a command, and has none here.
+            self.all.pop();
+            return;
+        }
         let usable = self.usable(node);
         let turn = self.all.last_mut().expect("just made");
         turn.inputs = inputs;
         turn.usable = usable;
+    }
+
+    /// Whether the last turn changes nothing and asks for nothing.
+    fn did_nothing(&self) -> bool {
+        let program = self.case.machine.program;
+        self.all.last().is_some_and(|turn| {
+            turn.acts.is_empty()
+                && turn.outside.is_empty()
+                && is_false(&turn.stops)
+                && turn.after.is_untouched(program)
+        })
     }
 
     /// When a person surely gets to a node, with the pointer, the keyboard or assistive technology.
@@ -450,7 +470,10 @@ impl<'p> Turns<'p> {
     pub fn can_get(&mut self, node: NodeId, event: EventId) -> Formula {
         use EventId::*;
         let there = self.case.machine.g.there(node);
-        let is_for_one = matches!(event, Click | Change | Submit | Increment | Decrement);
+        let is_for_one = matches!(
+            event,
+            Click | Change | Submit | Increment | Decrement | Shortcut
+        );
         if !is_for_one || self.has_companions() {
             // Who gets it was decided before others got something, which may have changed that.
             return there;

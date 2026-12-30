@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Compares the layout engine with chapter 11 of the specification, as `layout.py` transcribes it, on random trees.
 
-    python3 spec/model/check_layout.py [FIRST [COUNT [grids]]]
+    python3 spec/model/check_layout.py [FIRST [COUNT [grids] [limits]]]
 
-With `grids`, half of the containers are a `Grid`.
+With `grids`, half of the containers are a `Grid`. With `limits`, some limits are a percentage or the size of the content.
 Prints the smallest tree whose boxes differ and what each side says about it.
 """
 

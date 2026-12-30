@@ -365,7 +365,7 @@ impl<'a> Locale<'a> {
 
     /// Reads a number as people write it: `1.234,5` in German is `1234.5`. Marks between thousands may be missing, but where they
     /// are they must be right. If it can't be anything else, a point or comma is the start of the fraction, whatever the language
-    /// says, because many keyboards have only one of them beside the digits.
+    /// says, because many keyboards have only one of them beside the digits. `1.234,5` is `1234.5` in English, too.
     pub fn read_number(&self, text: &str) -> Option<String> {
         let (point, group) = (self.field(b'n', 0), self.field(b'n', 1));
         let zero = self.field(b'n', 4).chars().next().unwrap_or('0');
@@ -389,6 +389,21 @@ impl<'a> Locale<'a> {
                 '.' | ',' | '٫' => plain.push('.'),
                 _ => return None,
             }
+        }
+        // `1.234.567,89` in English: one comma behind a point, or several points, are the marks of others, who use them the other way round.
+        let commas = plain.matches(',').count();
+        let is_swapped = match (plain.find('.'), plain.find(',')) {
+            (Some(point), Some(comma)) => commas == 1 && point < comma,
+            (Some(_), None) => plain.matches('.').count() > 1,
+            _ => false,
+        };
+        if is_swapped {
+            let swap = |c: char| match c {
+                '.' => ',',
+                ',' => '.',
+                c => c,
+            };
+            plain = plain.chars().map(swap).collect();
         }
         // A mark that has other than three digits behind it can't be one between thousands.
         if !plain.contains('.')
@@ -521,6 +536,8 @@ mod tests {
             ("1 234 567", "1234567"),
             (",5", "0.5"),
             ("+3", "3"),
+            ("1,234.5", "1234.5"),
+            ("1,234,567", "1234567"),
         ] {
             assert_eq!(read(text).as_deref(), Some(number), "{text}");
         }
@@ -536,5 +553,7 @@ mod tests {
         );
         assert_eq!(hi.read_number("12,345,678"), None);
         assert_eq!(hi.read_number("12,5").as_deref(), Some("12.5"));
+        assert_eq!(hi.read_number("12.345,60").as_deref(), Some("12345.60"));
+        assert_eq!(hi.read_number("24.12.2026"), None);
     }
 }

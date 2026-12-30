@@ -70,6 +70,8 @@ pub struct Fixes {
     pub applied: Vec<Applied>,
     /// Every file that is different now.
     pub changed: Vec<Changed>,
+    /// How many fixes of warnings weren't made because their files still have errors.
+    pub waiting: usize,
 }
 
 /// Makes every fix that is certain, or with `likely` also the best of those that are guesses, and changes the files.
@@ -82,6 +84,7 @@ pub fn fix(workspace: &mut Workspace, likely: bool) -> Result<Fixes, Failure> {
             save(changed)?;
         }
         all.applied.extend(fixes.applied);
+        all.waiting = fixes.waiting;
         let is_manifest = |changed: &Changed| !is_code(&changed.path);
         let again = fixes.changed.iter().any(is_manifest);
         for new in fixes.changed {
@@ -124,6 +127,7 @@ pub fn fix_in_memory(workspace: &mut Workspace, likely: bool) -> Fixes {
             break;
         }
     }
+    let waiting = state.waiting(workspace);
     let changed = state.changed.into_iter().filter_map(|(file, before)| {
         let source = workspace.sources().file(file);
         let after = state.data.get(&file).unwrap_or(&source.text);
@@ -136,7 +140,11 @@ pub fn fix_in_memory(workspace: &mut Workspace, likely: bool) -> Fixes {
         })
     });
     let changed = changed.collect();
-    Fixes { applied, changed }
+    Fixes {
+        applied,
+        changed,
+        waiting,
+    }
 }
 
 /// Writes a file, unless somebody else has changed it in the meantime.
@@ -285,6 +293,34 @@ impl State {
         applied
     }
 
+    /// The best fix for a problem that can be made, and hasn't been in vain already.
+    fn fresh<'a>(&self, workspace: &Workspace, d: &'a Diagnostic) -> Option<&'a Fix> {
+        let is_known = self.useless.iter().any(|useless| useless.is(d));
+        let is_fresh = |fix: &&Fix| {
+            let can_edit = |edit: &Edit| {
+                let file = edit.span.file;
+                workspace.can_edit(file) && !self.manifests.contains(&file)
+            };
+            let is_useless =
+                is_known && self.useless.iter().any(|u| u.is(d) && u.title == fix.title);
+            (self.likely || fix.status != FixStatus::Likely)
+                && !is_useless
+                && !fix.edits.is_empty()
+                && fix.edits.iter().all(can_edit)
+        };
+        d.fixes.iter().find(is_fresh)
+    }
+
+    /// How many warnings could be fixed if their files had no errors.
+    fn waiting(&self, workspace: &Workspace) -> usize {
+        let errors = workspace.diagnostics().filter(|d| d.is_error());
+        let has_errors: HashSet<FileId> = errors.map(|d| d.span.file).collect();
+        let waits = |d: &&Diagnostic| {
+            !d.is_error() && has_errors.contains(&d.span.file) && self.fresh(workspace, d).is_some()
+        };
+        workspace.diagnostics().filter(waits).count()
+    }
+
     /// The problems that can be fixed, the most basic ones first.
     fn choose(&self, workspace: &Workspace) -> Vec<Chosen> {
         let view = View {
@@ -300,20 +336,7 @@ impl State {
             .collect();
         let mut chosen = Vec::new();
         for d in &report.problems {
-            let is_known = self.useless.iter().any(|useless| useless.is(d));
-            let is_fresh = |fix: &&Fix| {
-                let can_edit = |edit: &Edit| {
-                    let file = edit.span.file;
-                    workspace.can_edit(file) && !self.manifests.contains(&file)
-                };
-                let is_useless =
-                    is_known && self.useless.iter().any(|u| u.is(d) && u.title == fix.title);
-                (self.likely || fix.status != FixStatus::Likely)
-                    && !is_useless
-                    && !fix.edits.is_empty()
-                    && fix.edits.iter().all(can_edit)
-            };
-            if let Some(fix) = d.fixes.iter().find(is_fresh) {
+            if let Some(fix) = self.fresh(workspace, d) {
                 chosen.push((d.is_error(), d.span, d.code, fix));
             }
         }
@@ -684,6 +707,15 @@ impl Answer for FixReport<'_> {
         if done == 0 || !self.rest.problems.is_empty() {
             out.push_str(&self.rest.text(style));
         }
+        if self.fixes.waiting > 0 {
+            let waiting = match self.fixes.waiting {
+                1 => "1 fix waits".to_owned(),
+                more => format!("{} fixes wait", thousands(more)),
+            };
+            out.push_str(&format!(
+                "{waiting} for the errors to be corrected. Then run `mosaic fix` again\n"
+            ));
+        }
         out
     }
 
@@ -704,6 +736,11 @@ impl Answer for FixReport<'_> {
             && let Json::Obj(fields) = &mut answer
         {
             fields.push(("fixed_omitted".into(), self.omitted().into()));
+        }
+        if self.fixes.waiting > 0
+            && let Json::Obj(fields) = &mut answer
+        {
+            fields.push(("waiting".into(), self.fixes.waiting.into()));
         }
         if let (Json::Obj(fields), Json::Obj(rest)) = (&mut answer, self.rest.json()) {
             fields.extend(rest.into_iter().filter(|(key, _)| key != "ok"));

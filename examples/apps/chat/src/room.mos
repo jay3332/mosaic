@@ -324,7 +324,7 @@ test "shows the newest messages, and older ones when scrolled up" {
 service OneMessage for http {
   async func send(request: Request) -> Result<Response, HttpError> {
     let page = MessagePage([Message("1", from: "Ben", text: "See you there", sent: 0)], more: false)
-    return .ok(Response(status: 200, headers: [:], body: json.encode(page)))
+    return .ok(Response(status: 200, body: .json(page)))
   }
 }
 

@@ -340,6 +340,7 @@ pub fn translate_library(
         comps,
         funcs: crate::exports::take(&mut program),
         has_windows: exports.has_windows,
+        java: exports.java.clone(),
     };
     let output = written(&program, sources, options, Roots::library_of(exports));
     if let Some(wrong) = output
@@ -372,22 +373,40 @@ pub fn build_library(
         ..exports.clone()
     };
     let output = translate_library(program, sources, whole.options, &exports)?;
-    let built = link(&output, whole)?;
-    if let Some(header) = &output.header {
+    let header = output.header.as_ref();
+    let mut extra = whole.extra.to_vec();
+    if let Some(header) = header
+        && let Some(java) = &header.java
+    {
+        extra.push(File {
+            name: "java.c".to_owned(),
+            text: format!("{}{}", header.text, java.glue),
+        });
+    }
+    let whole = &Whole {
+        extra: &extra,
+        ..whole.clone()
+    };
+    let mut built = link(&output, whole)?;
+    if let Some(header) = header {
         let path = whole.program.with_file_name(format!("{}.h", header.name));
-        let needs = library::needs(whole.options.target.system, false)
-            .collect::<Vec<_>>()
-            .join(" ");
+        built.needs = library::needs(whole.options.target.system, false)
+            .map(str::to_owned)
+            .collect();
         let text = match whole.options.library {
             Some(Linked::Static) => {
                 format!(
-                    "// A program that has it inside is linked with this too: {needs}\n{}",
+                    "// A program that has it inside is linked with this too: {}\n{}",
+                    built.needs.join(" "),
                     header.text
                 )
             }
             _ => header.text.clone(),
         };
         std::fs::write(&path, text).map_err(|e| driver::Error::file(&path, &e))?;
+        built.classes = (header.java.iter())
+            .flat_map(|java| java.classes.clone())
+            .collect();
     }
     Ok(built)
 }
@@ -463,8 +482,7 @@ pub fn link_with(output: &Output, whole: &Whole, compiler: &Compiler) -> Result<
         target,
         level,
         whole.fronts,
-        has_card,
-        has_kernels,
+        (has_card, has_kernels),
         whole.options,
         whole.cache,
     )?;

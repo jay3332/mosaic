@@ -73,6 +73,24 @@ When arguments don't fit on one line, `mosaic fmt` gives each its own. A line ha
 
 `fill: true` means: take the space that is left. The picture is 72 pixels wide, so the column of texts gets the rest. [Chapter 7](07-layout.md) says exactly who gets how much.
 
+## Parts of a text
+
+Text with braces holds strings and `Span`s, which have a color, a font, a link or a background of their own. They flow together as one text and break into lines like one:
+
+```mosaic
+component Found {
+  Text {
+    "The "
+    Span("dispossessed", background: color.selection, radius: radius.xs)
+    " return, says "
+    Span("Le Guin", font: font.body.semibold)
+    "."
+  }
+}
+```
+
+A background is only as high as the letters, and each line has its own piece of it.
+
 ## Units
 
 Numbers for sizes have a unit. `72px` is a length, `50%` a part of something, `300ms` a time, `90deg` an angle. They are different kinds of things, and Mosaic doesn't let you mix them up: `width: 72` is a mistake, and so is `72px + 300ms`. What makes sense works: `2 * 72px` is `144px`.

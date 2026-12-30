@@ -114,6 +114,24 @@ impl Iterator for Glyphs<'_> {
 }
 
 impl Paragraph {
+    /// Where the letters of each span are on a line, from left to right: the number of the span, the left edge and the width without spaces that hang
+    /// past the end, and the baseline. A span can be there more than once, where a line is read in both directions.
+    pub fn stretches(&self, line: usize) -> impl Iterator<Item = (usize, f32, f32, f32)> {
+        let mut runs = self.runs(line).peekable();
+        std::iter::from_fn(move || {
+            let first = runs.next()?;
+            let (x, mut width) = first.ink;
+            // Letters that another font has, such as smileys, are a run of their own.
+            let goes_on = |run: &GlyphRun<'_>, end: f32| {
+                run.span == first.span && (run.ink.0 - end).abs() < 0.01
+            };
+            while let Some(run) = runs.next_if(|run| goes_on(run, x + width)) {
+                width = run.ink.0 + run.ink.1 - x;
+            }
+            Some((first.span, x, width, first.y))
+        })
+    }
+
     /// What to paint for a line, from left to right.
     pub fn runs(&self, line: usize) -> impl Iterator<Item = GlyphRun<'_>> {
         let line = self.lines.get(line).copied();

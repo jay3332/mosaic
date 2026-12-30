@@ -3,8 +3,13 @@
 
 import pieces.{Ink, Style}
 
-export const cell_width = 8px
-export const cell_height = 16px
+/// A cell is 8px wide and 16px high, and larger for people who read large text.
+export func cell_width() -> px = font.code.line / 2
+export func cell_height() -> px = font.code.line
+/// A line with buttons is higher in a window, where a finger or a mouse has to hit them.
+export func bar_height() -> px = max(cell_height(), control.target)
+/// Above and below the letters in it.
+export func bar_pad() -> px = (bar_height() - cell_height()) / 2
 
 /// All colors, on a dark or a light background.
 export struct Palette {
@@ -91,7 +96,7 @@ export struct Palette {
 }
 
 /// Letters of such fonts are 0.6 as wide as they are high. With this size they fill the cells, in a window as well.
-func in_cells(family: string) -> Font = Font(family, size: 40px / 3, line: cell_height)
+func in_cells(family: string) -> Font = Font(family, size: 40px / 3, line: 16px)
 
 /// For windows.
 export theme Glow {

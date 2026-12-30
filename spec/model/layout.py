@@ -37,14 +37,31 @@ class View:
         v.hidden = False
         v.box = (0, 0, 0, 0)
         v.w = None
-    def limit_x(v, w):
-        if v.max_width is not None: w = min(w, v.max_width)
-        if v.min_width is not None: w = max(w, v.min_width)
+    def limit_x(v, w, S, NL):
+        """S is the space, or NATURAL or LEAST, where percentages are unset."""
+        M, m = limit_width(v.max_width, S, NL), limit_width(v.min_width, S, NL)
+        if M is not None: w = min(w, M)
+        if m is not None: w = max(w, m)
         return max(w, v.frame_x)
-    def limit_y(v, h):
-        if v.max_height is not None: h = min(h, v.max_height)
-        if v.min_height is not None: h = max(h, v.min_height)
+    def limit_y(v, h, S=None, lengths=False):
+        """S is what percentages are a part of, or None where they aren't used."""
+        M, m = limit_height(v, v.max_height, S, lengths), limit_height(v, v.min_height, S, lengths)
+        if M is not None: h = min(h, M)
+        if m is not None: h = max(h, m)
         return max(h, v.frame_y)
+
+NATURAL, LEAST = "natural", "least"
+def limit_width(a, S, NL):
+    if not isinstance(a, list): return a
+    if a[0] == "%": return None if S in (NATURAL, LEAST) else a[1] * S
+    n, l = NL
+    return n if S == NATURAL else l if S == LEAST else min(n, max(l, S))
+def limit_height(v, a, S=None, lengths=False):
+    if not isinstance(a, list): return a
+    if lengths: return None
+    if a[0] == "%": return None if S is None else a[1] * S
+    return H(v)
+def a_length(a): return None if isinstance(a, list) else a
 
 def main_axis(v):
     if v.kind in ("Row", "Flow") or (v.kind == "Scroll" and v.axis == "h"): return "h"
@@ -106,7 +123,7 @@ def asks(v, main):
     if v.kind == "Image" and v.uses_height and not v.d["aspect"] > 0 and Y[0] in ("auto", "hug"): Y = ["fr", 1]
     if ratio(v):
         if X[0] in ("auto", "hug") and own[0] == "px" and (v.kind != "Image" or Y == own) and not v.uses_width:
-            X = ["px", wide(v, v.limit_y(own[1]))]
+            X = ["px", wide(v, v.limit_y(own[1], lengths=True))]
         if Y[0] in ("auto", "hug"): Y = ["width"]
     if v.kind == "Icon" and X[0] in ("auto", "hug"): X = ["px", N(v, X, Y, covers, main)]
     if v.kind == "Image" and Y[0] in ("fr", "%"):
@@ -153,14 +170,14 @@ def NL(v, X, Y, covers, main):
     if v.uses_width: return content_widths(v)
     if covers: return v.inset_x, v.inset_x
     n, l = content_widths(v)
-    if v.kind == "Image" and ratio(v) and Y[0] == "px": n = wide(v, v.limit_y(Y[1]))
-    gives = X[0] == "%" or (X[0] == "fr" and main != "h") or v.max_width is None
+    if v.kind == "Image" and ratio(v) and Y[0] == "px": n = wide(v, v.limit_y(Y[1], lengths=True))
+    gives = X[0] == "%" or (X[0] == "fr" and main != "h") or a_length(v.max_width) is None
     picture = v.kind in ("Image", "Icon")
     if picture and not gives: l = n
     if Y[0] == "width":
         def lim(a):
-            if v.max_height is not None: a = min(a, wide(v, v.max_height))
-            return max(a, wide(v, max(v.min_height or 0, v.frame_y)))
+            if a_length(v.max_height) is not None: a = min(a, wide(v, v.max_height))
+            return max(a, wide(v, max(a_length(v.min_height) or 0, v.frame_y)))
         n = lim(n)
         if not (picture and gives): l = lim(l)
     return n, l
@@ -170,16 +187,18 @@ def counts(c, p):
     main = main_axis(p)
     X, Y, covers = asks(c, main)
     n, l = NL(c, X, Y, covers, main)
-    if X[0] == "px": a = b = c.limit_x(X[1])
-    else: a, b = c.limit_x(n), c.limit_x(l)
-    if p.kind == "Box": b = cell_least(c, X, b)
-    if p.kind == "Box" and X[0] == "fr" and others(p, 0): a = b = c.limit_x(0)
+    w = (X[1], X[1]) if X[0] == "px" else (n, l)
+    if p.kind == "Box" and X[0] == "fr" and others(p, 0): w = (0, 0)
+    a, b = c.limit_x(w[0], NATURAL, (n, l)), c.limit_x(w[1], LEAST, (n, l))
+    if p.kind == "Box" and not (X[0] == "fr" and others(p, 0)): b = cell_least(c, X, b, l)
     if p.kind == "Scroll" and c.min_width is None:
         if (p.axis == "h" and X[0] == "fr") or (p.axis == "b" and X[0] not in ("px", "%")): a = n
     return a, b
-def cell_least(c, X, b):
-    if X[0] != "px" and (c.min_width is not None or c.kind in ("Image", "Icon")): return max(c.min_width or 0, c.frame_x)
+def cell_least(c, X, b, l):
+    if X[0] != "px" and (c.min_width is not None or c.kind in ("Image", "Icon")): return max(least_set(c, l), c.frame_x)
     return b
+def least_content(c): return NL(c, *asks(c, "cell"), "cell")[1]
+def least_set(c, l): return limit_width(c.min_width, LEAST, (l, l)) or 0
 
 def bends(c, p): return asks(c, main_axis(p))[1][0] in ("auto", "hug", "fr")
 def passes_height_on(v):
@@ -224,12 +243,12 @@ def clamp(i, s): return max(min(s, i["M"]), i["m"])
 def line_item(c, S, scroll):
     X, Y, covers = asks(c, "h")
     n, l = NL(c, X, Y, covers, "h")
-    M = INF if c.max_width is None else c.max_width
+    M = INF if c.max_width is None else limit_width(c.max_width, S, (n, l))
     if c.kind in ("Image", "Text") and c.max_width is None and not scroll and X[0] not in ("px", "%"): M = S
     t = X[0]
     m = 0 if t in ("px", "%") or c.kind in ("Image", "Icon") else min(l, M)
     if scroll and t == "fr": m = n
-    if c.min_width is not None: m = c.min_width
+    if c.min_width is not None: m = limit_width(c.min_width, S, (n, l))
     b = X[1] if t == "px" else X[1] * S if t == "%" else 0 if t == "fr" else n
     return dict(b=b, e=c.frame_x, m=m, M=M, g=X[1] if t == "fr" else 0, shrinks=t not in ("px", "%") and not scroll)
 
@@ -244,7 +263,7 @@ def width_alone(c, S, stretched, main):
     elif X[0] == "fr" or (X[0] == "auto" and stretched): w = S
     elif c.kind == "Text": w = min(n, S)
     else: w = min(n, max(l, S))
-    return c.limit_x(w)
+    return c.limit_x(w, S, (n, l))
 
 def give_width(v, w):
     v.w = w
@@ -278,9 +297,9 @@ def give_width(v, w):
             x = width_alone(c, S, st, main_axis(v))
             X, Y, covers = asks(c, main_axis(v))
             if k == "Scroll" and v.axis == "b" and X[0] not in ("px", "%"):
-                n = NL(c, X, Y, covers, "v")[0]
+                n, l = NL(c, X, Y, covers, "v")
                 if c.min_width is None: x = max(x, n)
-                elif c.kind in ("Image", "Icon") and X[0] != "fr" and not (X[0] == "auto" and st): x = c.limit_x(n)
+                elif c.kind in ("Image", "Icon") and X[0] != "fr" and not (X[0] == "auto" and st): x = c.limit_x(n, S, (n, l))
             give_width(c, x)
 
 # Heights
@@ -321,9 +340,9 @@ def natural_height(v):
         return max((own(c) for c in cs if not c.hidden), default=0) if v.unbounded else h
     if k == "Icon": return v.d["picture"][1]
     return 0
-def own(c):
+def own(c, S=None):
     Y = asks(c, main_axis(c.parent))[1]
-    return c.limit_y(Y[1] if Y[0] == "px" else H(c))
+    return c.limit_y(Y[1] if Y[0] == "px" else H(c), S)
 def upright(c, p):
     Y = asks(c, main_axis(p))[1]
     if Y[0] == "fr": return "stretched"
@@ -345,7 +364,7 @@ def line_height(p, cs, S):
             b = own_baseline(c)
             A, B = max(A, b), max(B, own(c) - b)
         else:
-            h = max(h, c.limit_y(Y[1] * S) if Y[0] == "%" and S is not None else own(c))
+            h = max(h, c.limit_y(Y[1] * S, S) if Y[0] == "%" and S is not None else own(c, S))
     return max(h, A + B), A
 def spread(j, f, k):
     if f <= 0 or k == 0 or j == "Start": return 0, 0
@@ -389,9 +408,10 @@ def arrange(v, h, given):
             x = a
             for c in line:
                 Y, place = asks(c, "h")[1], upright(c, v)
-                if place == "stretched": ch, g = c.limit_y(lh), True
-                elif Y[0] == "%" and given: ch, g = c.limit_y(Y[1] * S), True
-                else: ch, g = own(c), given_by_itself(c)
+                part_of = S if given else None
+                if place == "stretched": ch, g = c.limit_y(lh, part_of), True
+                elif Y[0] == "%" and given: ch, g = c.limit_y(Y[1] * S, S), True
+                else: ch, g = own(c, part_of), given_by_itself(c)
                 if place == "baseline": y = A - own_baseline(c)
                 else:
                     free = max(0, lh - ch) if k == "Scroll" else lh - ch
@@ -405,7 +425,9 @@ def arrange(v, h, given):
         items = []
         for c in cs:
             Y, _ = asks(c, "v")[1:]
-            M = INF if c.max_height is None else c.max_height
+            part_of = S if given else None
+            M = limit_height(c, c.max_height, part_of)
+            if M is None: M = INF
             short = cut_short(c) and k != "Scroll"
             q = 0 if short or c.kind == "Icon" else min(H(c), M)
             if short and c.d["one_line"] is not None and not c.uses_height: q = min(c.d["one_line"] + c.inset_y, M)
@@ -415,7 +437,8 @@ def arrange(v, h, given):
             elif t in ("%", "width"): b, m, g, s = H(c), 0, 0, False
             elif t in ("auto", "hug"): b, m, g, s = H(c), q, 0, short
             else: b, m, g, s = 0 if given else H(c), q, Y[1], k != "Scroll"
-            if c.min_height is not None: m = c.min_height
+            least = limit_height(c, c.min_height, part_of)
+            if least is not None: m = least
             items.append(dict(b=b, e=c.frame_y, m=m, M=M, g=g, shrinks=s))
         gaps = v.gap * max(0, len(cs) - 1)
         hs = share(S - gaps, items)
@@ -446,9 +469,9 @@ def arrange(v, h, given):
 
 def cell(c, p, at, move, put):
     Y, place = asks(c, "cell")[1], upright(c, p)
-    if Y[0] == "%": ch, g = c.limit_y(Y[1] * at[3]), True
-    elif place == "stretched": ch, g = c.limit_y(at[3]), True
-    else: ch, g = own(c), given_by_itself(c)
+    if Y[0] == "%": ch, g = c.limit_y(Y[1] * at[3], at[3]), True
+    elif place == "stretched": ch, g = c.limit_y(at[3], at[3]), True
+    else: ch, g = own(c, at[3]), given_by_itself(c)
     a, b = side(c, p), ALIGN[c.align_self or p.align][1]
     if p.kind == "Box" and (c.align_self or p.align) in ("Start", "End"): b = "middle"
     x = {"middle": (at[2] - c.w) / 2, "end": at[2] - c.w}.get(a, 0)
@@ -521,12 +544,12 @@ def grid_columns(v, S):
     for c in v.children:
         X = asks(c, "cell")[0]
         n, l = counts(c, v)
-        needs.append((c.col, c.cols, (l if X[0] == "px" else max(c.min_width or 0, c.frame_x), l, n)))
+        needs.append((c.col, c.cols, (l if X[0] == "px" else max(least_set(c, least_content(c)), c.frame_x), l, n)))
     return size_tracks(tracks, needs, v.gap, S)
 def grid_content(v):
     sizes, content = grid_columns(v, None)
     L = all_of(sizes, v.gap)
-    if fits(v): L = max([L] + [cell_least(c, asks(c, "cell")[0], counts(c, v)[1]) for c in v.children])
+    if fits(v): L = max([L] + [cell_least(c, asks(c, "cell")[0], counts(c, v)[1], least_content(c)) for c in v.children])
     return content, L
 def grid_rows(v, S):
     n = max((c.row + c.rows for c in v.children), default=0)
@@ -537,7 +560,7 @@ def grid_rows(v, S):
     for c in v.children:
         Y = asks(c, "cell")[1]
         a = own(c) + v.moves[c]
-        needs.append((c.row, c.rows, (a if Y[0] == "px" else max(c.min_height or 0, c.frame_y) + v.moves[c], a, a)))
+        needs.append((c.row, c.rows, (a if Y[0] == "px" else max(limit_height(c, c.min_height) or 0, c.frame_y) + v.moves[c], a, a)))
     return size_tracks(tracks, needs, v.line_gap, S)
 
 # Programs
@@ -546,7 +569,7 @@ def run(v, W, S):
     for c in cs: c.hidden = True
     def natural(c): return counts(c, v)[0]
     def measure(c, w=None):
-        give_width(c, c.limit_x(natural(c) if w is None else w))
+        give_width(c, c.limit_x(natural(c) if w is None else w, NATURAL, NL(c, *asks(c, "none"), "none")))
         return c.w, own(c)
     def place(c, x, y, w=None, h=None):
         a, b = measure(c, w)

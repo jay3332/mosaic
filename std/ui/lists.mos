@@ -496,7 +496,7 @@ export component TileList<T> {
   state by_one = false
   computed opens = selectable ?? (select != none)
   computed pressable = opens || chosen != none
-  computed narrowest = max(least, if chosen == none { 1px } else { 44px })
+  computed narrowest = max(least, if chosen == none { 1px } else { max(space.sm + control.target, 44px) })
   computed columns = if width > 0px { max(((width + gap) / (narrowest + gap)).floor(), 1) } else { 1 }
   computed some = if let keys_of = chosen { items.any(item => keys_of.contains(key(item))) } else { false }
   computed shown = some || touched || system.platform() is "ios" | "android"
@@ -664,7 +664,8 @@ component Tile {
       touch(p.kind is .touch)
       shift = p.modifiers.shift
       unseen = !seen
-      at_box = seen && p.position.x < 44px && p.position.y < 44px
+      let corner = max(space.sm + control.target, 44px)
+      at_box = seen && p.position.x < corner && p.position.y < corner
     },
     on click(p) {
       if opens && !at_box { open() } else { turn(p.modifiers.shift) }
@@ -1402,7 +1403,7 @@ export component Timeline {
   property items: List<TimelineItem>
   computed has_icons = items.any(i => i.icon != none)
   /// The marks are as wide as they are high, and stand in the middle of the first line.
-  computed mark = if has_icons { min(24px, control.height) } else { 12px }
+  computed mark = if has_icons { min(control.icon * 3 / 2, control.height) } else { control.icon * 3 / 4 }
 
   TimelineParts(role: .list, label: label, gap: space.md, line_gap: space.lg) {
     for (i, item) in items.enumerated() key i {
@@ -1440,9 +1441,9 @@ export component Timeline {
 
 component TimelineMark {
   property item: TimelineItem
-  /// How wide and high its place is. An icon needs 14px, and a dot 10px.
+  /// How wide and high its place is, unless the icon or the dot needs more.
   property place: px
-  computed side = max(place, if item.icon == none { 10px } else { 14px })
+  computed side = max(place, if item.icon == none { control.icon * 5 / 8 } else { control.icon * 7 / 8 })
   computed tint = match item.tone {
     case neutral => color.text_muted
     case accent => color.accent
@@ -1463,11 +1464,11 @@ component TimelineMark {
         case warning => color.on_warning_soft
         case danger => color.on_danger_soft
       },
-    ) { Icon(icon, size: 14px) }
+    ) { Icon(icon, size: control.icon * 7 / 8) }
   } else {
     Box(size: side, align: .center) {
       Box(
-        size: 10px,
+        size: control.icon * 5 / 8,
         radius: radius.full,
         background: if item.to_come { .clear } else { tint },
         border: if item.to_come { Border(color.line_strong, 2px) } else { .off },
@@ -1963,7 +1964,7 @@ component TableHead {
 
   func arrow() -> View = Icon(
     if sorted == .descending { .arrow_down } else { .arrow_up },
-    size: 12px,
+    size: control.icon * 3 / 4,
     opacity: if sorted != none { 100% } else if near { 50% } else { 0% },
   )
 }
@@ -2067,8 +2068,8 @@ export component Tree {
   computed rows: List<TreeRow> = visible(items, "", level: 1)
   /// Without anything to open, titles begin at the edge.
   computed has_folders = items.any(i => !i.children.is_empty)
-  /// How far the place of an arrow goes beyond the 16px of a level, at both sides. There is so much room at the edge of a row.
-  computed reach = if has_folders { ((control.target - 16px) / 2).clamp(0px, space.sm) } else { 0px }
+  /// How far the place of an arrow goes beyond the width of a level, at both sides. There is so much room at the edge of a row.
+  computed reach = if has_folders { ((control.target - control.icon) / 2).clamp(0px, space.sm) } else { 0px }
   computed after_arrow = if has_folders { max(space.xs - reach, 0px) } else { 0px }
 
   func visible(items: List<TreeItem>, parent: string, level: int) -> List<TreeRow> = items.flat_map(item => {
@@ -2187,7 +2188,7 @@ export component Tree {
         if has_folders {
           // Below the middle of each arrow that it belongs to, but not across the ground of a chosen one.
           for _ in 1..<row.level {
-            Box(width: 16px, height: .fill, pad_start: reach * 2, align: .center) {
+            Box(width: control.icon, height: .fill, pad_start: reach * 2, align: .center) {
               Box(
                 width: 1px,
                 height: .fill,
@@ -2195,7 +2196,7 @@ export component Tree {
               )
             }
           }
-          Box(width: 16px + reach * 2, height: .fill, align: .center) {
+          Box(width: control.icon + reach * 2, height: .fill, align: .center) {
             if is_folder {
               Box(
                 size: control.target,
@@ -2205,12 +2206,13 @@ export component Tree {
                 // The arrow keys do the same in the row.
                 tab_index: -1,
                 hidden: true,
+                focus_ring: color.focus_edge,
                 when hovered && !disabled { set background = color.hover },
                 on click => opened.toggle(item.id),
               ) {
                 Icon(
                   .chevron_forward,
-                  size: 14px,
+                  size: control.icon * 7 / 8,
                   rotate: if is_open { 90deg } else { 0deg },
                   animate: motion.quick,
                 )

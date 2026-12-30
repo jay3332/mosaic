@@ -204,14 +204,19 @@ fn gives(name: &str) -> Option<Gives> {
         | "cli.given"
         | "clipboard.read_text"
         | "decode"
+        | "files.alter"
+        | "files.append"
         | "files.choose"
-        | "files.list"
+        | "files.entries"
+        | "files.entry"
+        | "files.pick"
         | "files.read"
         | "files.read_bytes"
+        | "files.read_part"
         | "files.remove"
         | "files.write"
         | "files.write_bytes"
-        | "http.send"
+        | "http.exchange"
         | "json.decode"
         | "storage.get"
         | "string.from_bytes"
@@ -701,6 +706,9 @@ impl Visitor for Look<'_> {
             | NodeKind::Icon
             | NodeKind::Layer
             | NodeKind::Canvas
+            | NodeKind::SceneView
+            | NodeKind::Group
+            | NodeKind::Mesh
             | NodeKind::Custom => {}
         }
         walk_node(self, block, node);
@@ -796,9 +804,11 @@ mod tests {
         "Instant",
         "List",
         "Map",
+        "NotAwake",
         "Ratio",
         "Rect",
         "Result",
+        "Scheduled",
         "Set",
         "ShareResult",
         "Size",

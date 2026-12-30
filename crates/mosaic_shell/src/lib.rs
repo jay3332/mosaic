@@ -74,8 +74,8 @@ mod platform;
 pub use app::{App, PixelFormat, Shift, Target};
 pub use clipboard::{Content, Form, Offer};
 pub use event::{
-    Appearance, Button, Buttons, Drop, Event, Ime, Key, Notice, NotificationEvent, Pointer,
-    PointerKind, PointerPhase, RequestId, Wheel, WheelPhase, WheelUnit, WindowState,
+    Appearance, Button, Buttons, Drop, Event, Ime, Key, NotAwake, Notice, NotificationEvent,
+    Pointer, PointerKind, PointerPhase, RequestId, Wheel, WheelPhase, WheelUnit, WindowState,
 };
 pub use geometry::{Damage, Insets, Metrics, Point, PxRect, Rect, Size};
 pub use key::{Modifiers, NamedKey, Physical};

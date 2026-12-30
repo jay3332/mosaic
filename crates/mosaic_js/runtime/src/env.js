@@ -90,10 +90,10 @@ export const lookAround = () => {
   if (ownTheme._of) setContext(ownTheme, ownTheme._of[+around._dark]);   //?THEME
 };
 /**
- * Whether somebody can see the window, and whether it has the keyboard: `window.visible`, bit 1, and `window.active`, bit 2. With several windows, as in tests, it is
- * so for any of them, for services; `_all` has what each of them knows.
+ * Whether somebody can see the window, whether it has the keyboard, and whether it fills the screen: `window.visible`, bit 1, `window.active`, bit 2, and
+ * `window.full_screen`, bit 4. With several windows, as in tests, it is so for any of them, for services; `_all` has what each of them knows.
  */
-export const sight = { _on: false, _subs: undefined, _visible: true, _active: true, _all: [] };
+export const sight = { _on: false, _subs: undefined, _visible: true, _active: true, _full: false, _all: [] };
 /** What components of the window that `o` is in follow. */
 export const sightOf = o => o._scope._sight || lookOut();
 /** Gives `sight`, and starts to look after it. When a phone stops the page, the turn of `visibilitychange` ends before that. */
@@ -108,6 +108,8 @@ export const lookOut = () => {
     ['focus', 'blur'].forEach(type => addEventListener(type, e => {
       if (e.target === globalThis) hasKeys = type === 'focus', turn(look);
     }, true));
+    const fill = () => setFull(sight, !!document.fullscreenElement);           //?FULL
+    fill(), addEventListener('fullscreenchange', () => turn(fill));            //?FULL
   }
   return sight;
 };
@@ -116,6 +118,9 @@ export const setSight = (of, isShown, hasKeys) => {
   of._visible = isShown;
   of._active = isActive;
   notify(of, changed);
+};
+export const setFull = (of, on) => {
+  if (of._full !== on) of._full = on, notify(of, 4);
 };
 /** In a test, after something about one of its windows has changed. */
 export const lookOver = () => setSight(sight, sight._all.some(one => one._visible), sight._all.some(one => one._active));
@@ -201,4 +206,25 @@ export const announce = (el, urgent) => {
   const line = document.getElementById(id).appendChild(document.createElement('p'));
   setTimeout(() => line.textContent = el.textContent, 50);
   setTimeout(() => line.remove(), 5000);
+};
+/**
+ * `window.announce`: says something that isn't on the screen. Each text is an element of its own, so the same one is said again. It is chosen after the round where
+ * it stands: assistive technology hears nothing from outside of a modal view, and views come and go in the round that says something about them.
+ */
+export const sayText = (words, urgent) => {
+  setTimeout(() => {
+    const how = urgent ? 'assertive' : 'polite', place = document.activeElement?.closest('[aria-modal]:not([inert])') ?? document.body;
+    let voice = [...place.children].find(el => el._says === how);
+    if (!voice) {
+      voice = document.createElement('div');
+      voice._says = voice.ariaLive = how;
+      voice.style.cssText = 'position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)';
+      place.append(voice);
+    }
+    const line = voice.appendChild(document.createElement('p'));
+    // Its place may have gone away meanwhile.
+    setTimeout(() => line.isConnected && !line.closest('[inert]') ? line.textContent = words : sayText(words, urgent), 50);
+    setTimeout(() => line.remove(), 5000);
+  });
+  return true;
 };

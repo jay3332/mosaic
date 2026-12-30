@@ -18,7 +18,8 @@ export component TopBar {
   consume playground
   consume router
 
-  Row(
+  // On a narrow window with large text, the name goes into a line of its own
+  Flow(
     pad_x: if is_wide { 0px } else { space.lg },
     pad_top: if is_wide { 0px } else { space.lg },
     pad_bottom: space.sm,
@@ -39,7 +40,7 @@ export component TopBar {
       Tooltip("Start from scratch")
     }
     Text("SQLite Playground  //", font: font.heading)
-    DatabaseName(fill: true)
+    DatabaseName(fill: true, min_width: font.heading.size * 5)
     if is_wide {
       Button(use Plain, use Small, on click => playground.choose_file()) {
         "open file"
@@ -116,6 +117,7 @@ component DatabaseName {
       Row(
         role: .button,
         label: "Rename ${playground.database.name}",
+        min_width: 0px,
         gap: space.xs,
         pad_x: space.xs,
         radius: radius.sm,
@@ -140,7 +142,7 @@ export component CommandBar {
   computed is_off = !playground.can_run
   computed frame = if is_wide { Border.off } else { Border(color.accent) }
 
-  Row(gap: if is_wide { 0px } else { space.xs }) {
+  Flow(gap: if is_wide { 0px } else { space.xs }) {
     if is_wide {
       Button(use Plain, icon: .play, disabled: is_off, on click => playground.run()) {
         "run"

@@ -96,7 +96,7 @@ test "old addresses lead on" {
 /// What `http` finds at an address, and the status.
 async func found(address: string) -> string needs { http } {
   return match await http.get(address) {
-    case ok(answer) => "${answer.status} ${answer.body}"
+    case ok(answer) => "${answer.status} ${answer.text}"
     case error(_) => "nothing"
   }
 }

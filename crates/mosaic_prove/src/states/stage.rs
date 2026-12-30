@@ -57,6 +57,7 @@ pub(super) struct Given {
     /// Whether the window can be seen, and whether it has the keyboard.
     pub visible: bool,
     pub active: bool,
+    pub full_screen: bool,
 }
 
 /// A step as it is planned.
@@ -363,6 +364,11 @@ impl<'a> Run<'a> {
         if !given.visible || !given.active {
             return Err(Failed::Untried(
                 "it needs a window that nobody looks at".to_owned(),
+            ));
+        }
+        if given.full_screen {
+            return Err(Failed::Untried(
+                "it needs a window that fills the screen".to_owned(),
             ));
         }
         let program = &*stage.program;

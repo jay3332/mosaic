@@ -1,6 +1,6 @@
 # Other cores, large files, and data that never ends
 
-A window has 8 ms for each of its 120 pictures in a second. This document says how a program does work that takes longer, and how it reads and sends more than fits into memory. **Everything here is designed, and nothing is built.**
+A window has 8 ms for each of its 120 pictures in a second. This document says how a program does work that takes longer, and how it reads and sends more than fits into memory. **What is built says so in its chapter and in the [table of steps](#19-order-of-building).** Everything else is only designed.
 
 ```mosaic
 component Studio {
@@ -680,11 +680,19 @@ export struct File {
 | `choose_place` | `showSaveFilePicker` | `none`: offer `save_as` |
 | `changed` | looks once a second | doesn't end |
 
+**What is built** (step 5), and what is different:
+
+- `save_as` still takes `Bytes`: a `Body` is step 8. `Media.file` belongs to sound.
+- `read_part` opens the file each time. A loop with parts of 4 MB doesn't notice it.
+- On Android, `choose_folder` is always `none`. Chosen files are copies in the cache of the app, and what is written to `choose_place` goes to its place when the writing is done.
+- `remove` on the web only removes files, as on the other targets.
+- Folders have a time only where the system tells it, and in tests and on the web they have none.
+
 *Left out*: opening a file of last week again without asking (it needs marks that systems keep), and locking.
 
 ## 10 HTTP
 
-**Bodies are the same in both directions.**
+**Bodies are the same in both directions.** *Built, but for `.file`.*
 
 ```mosaic
 export enum Body {
@@ -706,10 +714,15 @@ let bytes = icon.bytes
 ```
 
 - `Request.body` and `Response.body` are a `Body`. `Response` has two computed values: `text`, in which wrong bytes are U+FFFD, and `bytes`. Its `headers` have a default now. In a test: `Response(status: 200, body: .text("[]"))`.
+- What a server has sent is `.empty` without bytes, `.text` if all bytes are UTF-8 without a mark in front, and otherwise `.bytes` with the `Content-Type` of the answer. Only the bytes decide, because servers often say something else. `Request` has `text` and `bytes`, too: a fake reads there what the program has sent.
 - `Content-Type` comes from the case, if the program doesn't set it: `.text` is `text/plain;charset=UTF-8`, `.bytes(data, type: "image/png")` says it, and without `type` it is `application/octet-stream`. (`files.save_as` takes the type from the ending of the name then.) In a form, `.bytes` gets the name of its field as the name of a file. A form of texts only goes as `application/x-www-form-urlencoded`, any other as `multipart/form-data`, as an HTML page does it. A form in a form gives `.failed("a form can't be inside of a form")`.
 - `HttpError.status(code, body: string)` stays, with the first 64 kB of the text.
+- A larger answer than `Request.max_size`, 100 MB if nothing else is said, is `.failed`. A few kB on the way can be many GB in memory. When `download` is there, it needs no such limit.
+- Redirects are followed in `services.mos`, too, by the rules of browsers, so that no system sends a method again without its body, or a secret to another server. Only pages leave it to `fetch`, which doesn't say where an answer leads.
 
-**In pieces, and with progress.** `send`, `get` and `post` take three functions, all optional:
+*How it is built:* `std/core/services.mos` makes the bytes and the `Content-Type`, and reads the answer. The runtimes know only `http.exchange`, which sends bytes and gets bytes with any status, so there is one form and one boundary for all of them.
+
+**In pieces, and with progress.** *Not built yet: from here to the end of the section.* `send`, `get` and `post` take three functions, all optional:
 
 ```mosaic
 /// How far it is. `total` is `none` if the server doesn't say it, and `share` too.
@@ -964,7 +977,7 @@ With `sources` in `mosaic.toml`, C is compiled for the web as well, to one WebAs
 | `extern.context` | "`sqlite3_trace` has no `void *` behind the function, so nobody knows whose `changed` is called". Help: "add it with a function of your own in `sources`" |
 | `extern.blocking` | Warning when building for the web: "`open` is called in a turn, so all of `sqlite3.h` runs beside the window's views and holds them up". Help: "make each call `async` or in the background" |
 | `type.mismatch` | For a text where a `Body` is expected: "a body says what it is". Fix: `.text(…)`. For `answer.body` where a text is expected: fix `answer.text`. For `Bytes` in `save_as`: fix `.bytes(…)` |
-| `type.pattern` for `file(name, data)` | "A `DropItem.file` has one part, a `File`". Help: "`await files.read_bytes(file.path)` reads it" |
+| `match.payload` for `file(name, data)` | "A `DropItem.file` has one part, a `File`". Help: "`await files.read_bytes(file.path)` reads it" |
 
 ## 16 What is appended
 
@@ -1023,7 +1036,7 @@ void mos_socket_next(mos_op *, uint64_t socket);
 void mos_socket_close(uint64_t socket, uint32_t code);
 ```
 
-`mos_request` gets a list of parts (text, bytes or path) in place of `body`, and `sent`, `received` and `part` as functions with a `void *`. `mos_response.body` becomes `mos_bytes`. `mos_work` for `async` foreign functions stays, and runs on the same threads.
+`mos_request` gets a list of parts (text, bytes or path) in place of `body`, and `sent`, `received` and `part` as functions with a `void *`. `mos_response.body` is a `mos_bytes`, and for now `mos_request.body` is one, too (*built*). `mos_work` for `async` foreign functions stays, and runs on the same threads.
 
 **`std`:** `core/services.mos` (`File`, `files`, `Body`, `Transfer`, `http`, `socket`), `core/test.mos` (`TestClock.work`, `TestFiles`, `TestHttp`, `TestSocket`), `ui/lists.mos` (`lazy`, `PagedList`, `PagedTable`). `files.list` goes.
 
@@ -1085,10 +1098,10 @@ Those that would find real mistakes, not those that show that it works.
 | 2 | **`in_background`, in place.** The special form with its three rules, all messages, `lambda.stale`, `ExprKind::Background`, rule 9, the interpreter in slices, `TestClock.work`. In C and JavaScript it runs in a turn of its own. From here on, programs can be written, and are right everywhere. *Built* | `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `mosaic_prove`, `mosaic_fuzz`, `std/core`, chapters 6 and 15, `skills/mosaic/references/state.md` | | medium |
 | 3 | `turn.long`, `list.copied` | `mosaic_interp`, `mosaic_c/runtime`, `mosaic_js/runtime`, `mosaic_cli`, `mosaic_mcp` | 2 | small |
 | 4 | C: 118, texts with U+FFFD, `count:`, `free:`, `out` for texts, handles that keep others open | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt` (`foreign.rs`), `editors/`, chapter 18 | | medium |
-| 5 | `File` and `files` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `mosaic_tui`, `examples/` | 1 | medium |
+| 5 | `File` and `files`. *Built* ([report](../work/local/files.md)) | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `mosaic_tui`, `examples/` | 1 | medium |
 | 6 | Long columns: `f64`, block sums, ranges, the height limit, the visible part; `lazy` for `RowList` and `Table` | `mosaic_abi`, `mosaic_scene`, `mosaic_rt`, `mosaic_js`, `mosaic_check` (ranges), `std/ui`, chapter 9 | additions 9 | medium |
 | 7 | `PagedList`, `PagedTable` | `std/ui`, `mosaic_abi` (rows for screen readers), `mosaic_shell` | 6 | small |
-| 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
+| 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body`. *Built*: `Body` in requests and answers. *Left*: `.file` (after 5), `sent`, `received` and `part` with `Transfer`, `download`, `lines`, `save_as` with a `Body`, and `timeout` as the longest silence | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
 | 9 | `Socket`. *Built*, see [socket.md](../work/local/socket.md); not on Android, and not tried on Windows and Apple's systems | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_socket`, `mosaic_js/runtime` | 1 | medium |
 | 10 | C: `keep`, `cancel:`, functions for C | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, chapter 18 | 4 | medium |
 | 11 | **Threads natively.** First on paper and measured: the notes of the way back, the table `mos_core`, C in the middle. Then the second version of code and core, arenas, `longjmp` | `mosaic_c` with its runtime, `mosaic_rt` (`look.rs`, `locale.rs`, `images.rs`), `mosaic_fuzz` | 2 | large |

@@ -13,7 +13,7 @@ mod kept;
 use std::rc::Rc;
 
 use mosaic_abi::{Align, EventId, Extent, Interaction, NodeKind};
-use mosaic_layout::{LayoutStyle, Rect};
+use mosaic_layout::{LayoutStyle, Limit, Rect};
 use mosaic_paint::{Affine, IRect, Point as PxPoint};
 
 use super::{distance, minus, plus};
@@ -635,7 +635,8 @@ impl Scene {
             NodeKind::Grid => (false, true),
             _ => (true, true),
         };
-        let least = |is_set: bool, own: f32, size: f32| if is_set { size } else { own };
+        let least =
+            |is_set: bool, own: Limit, size: f32| if is_set { Limit::px(size) } else { own };
         LayoutStyle {
             width: own.width,
             height: match around.kind {

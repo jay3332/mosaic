@@ -20,6 +20,9 @@ pub enum JsonForm {
     Date,
     /// A text such as `09:30:00`: `time_iso`, `parse_time`.
     Time,
+    /// `Rest`: an object with the names that its only field holds, a map from texts to `Json`. As a field of a struct, it can be more than that:
+    /// [`JsonForms::rest_of`].
+    Rest,
 }
 
 impl JsonForm {
@@ -29,7 +32,7 @@ impl JsonForm {
             Self::Instant => "expected a moment such as 2026-12-25T09:30:00.250Z",
             Self::Date => "expected a day such as 2026-12-25",
             Self::Time => "expected a time such as 09:30:00",
-            Self::Parts | Self::Any => "expected another value",
+            Self::Parts | Self::Any | Self::Rest => "expected another value",
         }
     }
 }
@@ -53,6 +56,7 @@ pub struct JsonForms {
     instant: Option<StructId>,
     date: Option<StructId>,
     time: Option<StructId>,
+    rest: Option<StructId>,
 }
 
 impl JsonForms {
@@ -72,6 +76,7 @@ impl JsonForms {
             instant: find("Instant"),
             date: find("Date"),
             time: find("Time"),
+            rest: find("Rest"),
         }
     }
 
@@ -90,6 +95,16 @@ impl JsonForms {
         !field.has_other_default || self.form(base(*inner)) == JsonForm::Any
     }
 
+    /// The field of a struct with the entries that no other field has, which stand beside those of the struct: the first one with the type `Rest`.
+    ///
+    /// The checker allows no second one. Where a field has the type of a type parameter it can't know, and then the others are fields as all are.
+    pub fn rest_of(&self, program: &Program, of: StructId) -> Option<usize> {
+        // Most programs have none.
+        self.rest?;
+        let mut fields = program.structs[of].fields.iter();
+        fields.position(|field| self.form(program.types.get(field.ty)) == JsonForm::Rest)
+    }
+
     /// How values of a type stand in JSON.
     pub fn form(&self, ty: &Ty) -> JsonForm {
         match ty {
@@ -98,6 +113,7 @@ impl JsonForms {
                 id if id == self.instant => JsonForm::Instant,
                 id if id == self.date => JsonForm::Date,
                 id if id == self.time => JsonForm::Time,
+                id if id == self.rest => JsonForm::Rest,
                 _ => JsonForm::Parts,
             },
             _ => JsonForm::Parts,

@@ -67,6 +67,11 @@ pub(crate) fn written(prop: PropId, value: &Value) -> String {
         Value::Image(image) if image.0 == 0 => "none".to_owned(),
         Value::Image(_) => "a picture".to_owned(),
         Value::Icon(icon) => format!("the icon `{}`", &*icon.name),
+        // Whatever a thing in space is given. Which field each of them is, only the library knows.
+        Value::Numbers(numbers) => {
+            let numbers: Vec<_> = numbers.iter().map(|one| number_of(*one)).collect();
+            format!("[{}]", numbers.join(", "))
+        }
     }
 }
 

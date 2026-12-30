@@ -605,7 +605,7 @@ impl<'a> Checker<'a> {
             _ => self.lookup(module, first.name),
         };
         let Some(mut entry) = found else {
-            self.unknown_name(*first, module, wanted, &[]);
+            self.unknown_name(*first, module, wanted, &[], None);
             return None;
         };
         if let Some(def) = self.definition_of(entry.def) {
