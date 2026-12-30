@@ -1,7 +1,7 @@
 # Scenes in pages
 
 Status: ready
-Updated: 2026-12-30 17:06 UTC
+Updated: 2026-12-30 17:59 UTC
 Paths: `crates/mosaic_stage` (new), `crates/mosaic_motion` (new, out of `mosaic_scene`), `crates/mosaic_js` (scenes only), `crates/mosaic_space`, `crates/mosaic_ir/src/scenes.rs`, `crates/mosaic_tools/src/build`, `crates/mosaic_c/src/whole/library.rs`, `tools/libraries.py`, `docs/design/space.md`
 
 The rest of step 8 of [space.md](../../design/space.md): `Scene3D` and all things in space for web pages. `MOS_INTERFACE` 62 was kept for this and isn't needed. Lines (`Line`) come from `local/scene-lines` and aren't built here.
