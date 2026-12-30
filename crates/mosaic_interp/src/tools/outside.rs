@@ -10,7 +10,7 @@ use mosaic_scene::{ImageRef, Picture, Size, Str};
 
 use crate::data::Data;
 use crate::foreign::Name;
-use crate::platform::{Answer, OperationId, PadAxes, Platform, Request, StorageProblem};
+use crate::platform::{Answer, OperationId, PadAxes, Platform, Request, StorageProblem, TapeCall};
 use crate::value::Image;
 use crate::{Code, Trap, Value};
 
@@ -137,6 +137,10 @@ impl Platform for Recorder {
 
     fn cancel(&mut self, id: OperationId) {
         self.inner.cancel(id);
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        self.inner.tape(call);
     }
 
     fn close_socket(&mut self, line: i32) {

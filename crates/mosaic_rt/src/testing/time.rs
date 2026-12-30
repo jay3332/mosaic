@@ -47,14 +47,15 @@ impl Clocks {
         }
     }
 
-    /// The first operation that the program waits for and that has nothing to do with time.
-    pub fn first_other(&mut self) -> Option<Ticket> {
+    /// The first operation that the program waits for and that has nothing to do with time. One that perhaps never ends counts when it has.
+    pub fn first_other(&mut self, has_come: impl Fn(Ticket) -> bool) -> Option<Ticket> {
         self.forget_dropped();
         let timed: HashSet<Ticket> = self.timers.iter().map(|timer| timer.ticket).collect();
         with(|rt| {
             let frames: HashSet<Ticket> = rt.ops.frames.iter().map(|wait| wait.ticket).collect();
             (rt.ops.all())
                 .filter(|ticket| !timed.contains(ticket) && !frames.contains(ticket))
+                .filter(|ticket| !rt.ops.is_listening(*ticket) || has_come(*ticket))
                 .min()
         })
     }

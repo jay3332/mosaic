@@ -66,6 +66,8 @@
 //! - `mosaic approve` needs what [`crate::test`] finds. Tests make a program of their own, because they need no subject.
 
 mod fonts;
+// A page has no running program to ask, and `mosaic_tui` isn't there.
+#[cfg(not(target_family = "wasm"))]
 mod logged;
 mod notes;
 mod offstage;
@@ -97,6 +99,7 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::Size;
 
 pub use fonts::OwnFonts;
+#[cfg(not(target_family = "wasm"))]
 pub use logged::Lines;
 pub use notes::Notes;
 pub(crate) use notes::stop_text;

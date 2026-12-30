@@ -133,6 +133,9 @@ impl Platform for World {
     fn store(&mut self, key: &str, value: Option<&Str>) {
         self.memory.store(key, value);
     }
+    fn tape(&mut self, call: mosaic_interp::platform::TapeCall) {
+        self.memory.tape(call);
+    }
     fn copy_text(&mut self, text: &str) -> bool {
         self.memory.copy_text(text)
     }

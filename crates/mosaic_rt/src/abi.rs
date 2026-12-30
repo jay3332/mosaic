@@ -900,6 +900,38 @@ pub struct SocketNews {
     pub data: *mut List<u8>,
 }
 
+/// `mos_tape_news`
+#[repr(C)]
+pub struct TapeNews {
+    /// A case of `What` of the library.
+    pub what: u8,
+    /// The recording that it is about.
+    pub number: i32,
+    /// A length or a place in ms.
+    pub place: f64,
+    /// The size of the picture of a video.
+    pub width: f64,
+    /// See `width`.
+    pub height: f64,
+    /// In words of the system.
+    pub text: TextRef,
+}
+
+/// `mos_heard`
+#[repr(C)]
+pub struct Heard {
+    /// A case of `Sense` of the library.
+    pub what: u8,
+    /// How loud it is, from 0 to 1.
+    pub level: f64,
+    /// How long it is, in ms.
+    pub place: f64,
+    /// All of it, as a WAV file.
+    pub data: *mut List<u8>,
+    /// In words of the system.
+    pub text: TextRef,
+}
+
 /// `mos_located`
 #[repr(C)]
 pub struct Located {

@@ -537,6 +537,40 @@ void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data);           
 void mos_socket_close(int32_t line);
 void mos_socket_online(mos_op *op); // nothing, when the network is back
 
+// Players of recordings, and short sounds. The program gives a number to each of them, and to each recording that a player gets.
+typedef struct MOS_ALIASES mos_tape_news {
+  uint8_t what; // `What` of the library
+  int32_t number;
+  double place, width, height;
+  mos_str text;
+} mos_tape_news;
+bool mos_tape_has_volume(void);
+void mos_tape_load(int32_t line, int32_t number, mos_str address, double place, bool runs);
+void mos_tape_follow(int32_t line, int32_t number, mos_str address);
+void mos_tape_run(int32_t line, bool runs);
+void mos_tape_move(int32_t line, double place);
+void mos_tape_adjust(int32_t line, double volume, double speed);
+void mos_tape_close(int32_t line);
+void mos_tape_next(mos_op *op, int32_t line);  // mos_tape_news
+void mos_tape_place(mos_op *op, int32_t line); // double
+void mos_tape_begin(int32_t sound, mos_str address, double volume, double speed, double side, double moment);
+void mos_tape_end(int32_t sound, double fade);
+void mos_tape_loudness(double volume);
+void mos_tape_hold(mos_str address, mos_bytes data); // what the next call with this address means
+void mos_tape_show(int32_t line, mos_str title, mos_str by, mos_str album, mos_image cover, double length, double place, double speed, bool runs, bool has_next); // `cover` can be null
+void mos_tape_show_nothing(int32_t line);
+
+// Recordings with the microphone. The program gives a number to each.
+typedef struct MOS_ALIASES mos_heard {
+  uint8_t what; // `Sense` of the library
+  double level, place;
+  mos_bytes data;
+  mos_str text;
+} mos_heard;
+void mos_microphone_open(int32_t number, double at_most, mos_str reason); // `reason` is empty where the system shows it
+void mos_microphone_close(int32_t number, bool keep);
+void mos_microphone_news(mos_op *op, int32_t number); // mos_heard
+
 // Gamepads, each with a number that stays the same while it is connected.
 typedef struct MOS_ALIASES mos_pad_news {
   uint8_t what; // came, gone, down, up, unsupported, refused

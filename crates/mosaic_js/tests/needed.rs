@@ -227,3 +227,23 @@ export component App {
         assert!(script.contains("-gradient("), "{paint}:\n{script}");
     }
 }
+
+/// Sound is in a page that plays, and the microphone in one that records.
+#[test]
+fn only_what_is_heard_has_sound() {
+    let page = |uses: &str, press: &str| {
+        let (_, script) = compile(&format!(
+            "import std.media.{{Media, microphone, player, sounds}}\n\
+             export component App {{\n  {uses}\n  state n = 0\n  Button(\"Press $n\", on click {{\n    n += 1\n    {press}\n  }})\n}}\n"
+        ));
+        ["AudioContext", "mediaSession", "getUserMedia"].map(|name| script.contains(name))
+    };
+    assert_eq!(page("", ""), [false; 3]);
+    let sound = "sounds.play(Media.url(\"/a.wav\"))";
+    assert_eq!(page("consume sounds", sound), [true, false, false]);
+    let music = "player.play(Media.url(\"/a.wav\"))";
+    assert_eq!(page("consume player", music), [false, true, false]);
+    let memo = "let _ = await microphone.record()";
+    // It decodes what the browser has recorded.
+    assert_eq!(page("consume microphone", memo), [true, false, true]);
+}

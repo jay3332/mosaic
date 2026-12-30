@@ -15,11 +15,13 @@ pub(crate) mod later;
 pub(crate) mod location;
 #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 pub(crate) mod messages;
+pub(crate) mod microphone;
 pub(crate) mod pictures;
 pub(crate) mod secrets;
 pub(crate) mod socket;
 mod speech;
 pub(crate) mod storage;
+pub(crate) mod tape;
 pub(crate) mod tell;
 #[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.
 pub(crate) mod watch;

@@ -129,7 +129,7 @@ pub const CRITERIA: &[Criterion] = &[
     aa("1.3.4", "Orientation", Library, &[]),
     aa("1.3.5", "Identify Input Purpose", Person, &[]),
     a("1.4.1", "Use of Color", Person, &[]),
-    a("1.4.2", "Audio Control", Person, &[]),
+    a("1.4.2", "Audio Control", Compiler, &["access.unasked_sound"]),
     aa("1.4.3", "Contrast (Minimum)", Compiler, &["access.contrast", "theme.contrast"]),
     aa("1.4.4", "Resize Text", Run, &[]),
     aa("1.4.5", "Images of Text", Person, &[]),

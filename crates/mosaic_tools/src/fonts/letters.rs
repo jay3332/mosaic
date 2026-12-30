@@ -225,11 +225,13 @@ fn gives(name: &str) -> Option<Gives> {
         | "http.hear"
         | "http.open"
         | "json.decode"
-        // With the name of the gamepad.
-        | "pad_port.next"
+        | "microphone.news"
         | "storage.get"
         | "window.menu_choice"
         | "string.from_bytes"
+        | "tape.news"
+        // With the name of the gamepad.
+        | "pad_port.next"
         | "vault.get"
         | "vault.remove"
         | "vault.set"

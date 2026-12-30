@@ -149,6 +149,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Map", "dictionary hash object table"),
     ("Markdown", "commonmark md richtext formatted chat html"),
     ("Material", "meshstandardmaterial pbr shiny glossy"),
+    ("Media", "audio sound music song video recording mp3"),
     ("Menu", "dropdown context right click actions"),
     ("MenuBar", "menubar file edit settings preferences desktop"),
     ("MenuButton", "dropdown kebab more"),
@@ -165,6 +166,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "PhotoViewer",
         "lightbox gallery slideshow carousel swipe zoom pinch image",
     ),
+    ("PlayerBar", "audio player controls music transport"),
     ("Popover", "popup flyout bubble"),
     (
         "Progress",
@@ -449,6 +451,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("match", "switch pattern"),
     (
+        "microphone",
+        "record voice audio mic getusermedia mediarecorder avaudiorecorder dictaphone",
+    ),
+    (
         "mount",
         "onmount lifecycle useeffect onappear disposableeffect initstate launchedeffect onmounted task",
     ),
@@ -488,7 +494,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     (
         "self.width",
-        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery orientation resize responsive screen window size",
+        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery query orientation resize responsive screen window size",
     ),
     (
         "service",

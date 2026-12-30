@@ -77,6 +77,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
             name: std::env::consts::OS,
             language,
             files_in: None,
+            is_silent: true,
             shows_messages: false,
             bell,
         },

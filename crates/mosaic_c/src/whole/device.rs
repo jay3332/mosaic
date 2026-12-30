@@ -64,7 +64,7 @@ pub fn translate_for_device(
             format!("it has one display, and this app has {windows} windows"),
         );
     }
-    let program = ready(program, &options, Some(Symbol::new("device")))?;
+    let (program, _) = ready(program, &options, Some(Symbol::new("device")))?;
     let output = written(&program, sources, &options, Roots::app_of(&program));
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));
