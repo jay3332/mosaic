@@ -119,6 +119,63 @@ There is no server for packages. The list is a repository, `github.com/jay3332/m
 
 `MOSAIC_PACKAGES` names another list: an address, or a folder. For a folder, `mosaic search` also tells what is wrong in its files and ends with code 1, so a list can check what is proposed with `MOSAIC_PACKAGES=. mosaic search`.
 
+A package has a repository of its own. One in a folder of a larger repository can't be added, and so can't be in the list: neither `mosaic.toml` nor the tags would say which folder is meant.
+
+#### For 1.0: a list and packages from a domain of Mosaic
+
+A design. Built is only what the last table says so of. Today a build needs GitHub, or wherever each author has their repository: if one is gone, nobody new can build the program. For 1.0, the list and the packages in it come from a domain of Mosaic, `packages.example` in this section. Reading needs no program there, only files over `https`, so any host can serve them, and a copy is as good as the original.
+
+| File | What it has | Changes |
+| --- | --- | --- |
+| `/list.json` | For each package: name, `about`, `words`, the address of its repository and the newest version. For `mosaic search` and the site | With each release |
+| `/charts/versions.json` | For each version: its number, the `hash` of its files, the size and SHA-256 of the archive, its dependencies, the tag and commit that it comes from, the day, and perhaps why it was withdrawn | Only grows, and a version can be withdrawn |
+| `/charts/2.1.0.tar.gz` | The [files of the version](../../spec/src/chapters/07-declarations.typ), with the same limits: 20,000 files, 256 MB, no links | Never |
+| `/state.json` | A number that grows with every change, the day, the SHA-256 of `list.json` and of every `versions.json`, and a signature | With each change |
+
+**In `mosaic.toml`** a package of the list has only a version, `charts = "2.1"`, which is an error today. What a version means stays: this one or a newer one that is compatible, and never one that nobody asked for. Dependencies stand in `versions.json`, so versions are chosen before any archive is fetched.
+
+**Who puts something there.** First, the list stays the repository `mosaic-packages`, and a job reads it. It visits the repositories in the list, makes an archive of each new tag, checks it with `mosaic check`, and adds it to the files. So an author does what they do today, and only publishing depends on GitHub. Later, `mosaic publish` sends an archive to a small service, for authors without a repository that everybody can read. It needs accounts, so it waits until somebody asks for it.
+
+**Names belong to somebody**: to whoever can push tags to the repository in the entry, and later to the accounts that these people name. Who comes first gets a name, but a pull request for one that pretends to be something else is refused. A name that is in the list never goes to somebody else, also when its package is given up, unless the owner hands it over. Then the first number of the next version has to grow, so nobody gets the code of another person with `mosaic update`. Names that differ only in `_` count as the same.
+
+**A version can't be changed and doesn't vanish.** If a tag moves, the job keeps the old archive and tells the author. An author can withdraw a version: `mosaic add` and `update` don't choose it any more and say why, and programs that have it in `mosaic.lock` go on building. Only what does harm, or what a court or the owner of the rights demands, is taken away. Its line in `versions.json` stays, with the reason, and its number is never given out again. All changes of the JSON files are commits in a public repository, so anybody can see whether an old line was changed.
+
+**What `mosaic` checks.** `state.json` is signed with a key that `mosaic` brings along, together with a second one for the day on which the first is lost. It names the hash of each other file, and `versions.json` that of the archive. So whoever controls the host, a copy or the network can keep something back, but can't change anything. A `state.json` with a smaller number than the last one is refused, and one that is older than 30 days is a warning.
+
+**`mosaic.lock`** gets entries with a `name` in place of `git` and `commit`:
+
+```toml
+format = 2
+
+[[package]]
+name = "charts"
+version = "2.1.0"
+hash = "sha256:…"
+```
+
+`hash` is made of the files and not of the archive, as it is now, so the same version has the same one from Git and from the domain. With the entry there, a build fetches only the archive, and needs neither the list nor a signature. `format = 2` stands only in a file with such an entry. A `mosaic` of today refuses it already, and says that it has to be updated. An entry from another list than the usual one has its address too, `list = "https://…"`.
+
+**A mirror** is a folder with the same files, copied by any means. `MOSAIC_PACKAGES=https://mirror.example/mosaic` reads it, and what is in it needs no trust, because of the signature. Companies can have a list of their own packages in the same form, with a key of their own in `mosaic.toml`: `[lists]`, `ours = { address = "https://…", key = "…" }`, and then `charts = { list = "ours", version = "2.1" }`. A name without `list` never means one of these, so nobody outside can take it over.
+
+**What stays the same.** `{ git = "https://…", version = "2.1" }` and `{ path = "…" }` work as they do now, for packages in no list, and `mosaic.lock` files with only these don't change. The domain is asked for nothing then. `mosaic add github.com/ana/charts` writes the address, also if the package is in the list, and `mosaic add charts` the name. A program can reach the same package both ways, by itself and through another package. Both mean one package if the entry in the list has this address, so its types are the same. A package in the list can only depend on others in the list: otherwise a build would need those repositories all the same.
+
+**A package in a folder of a repository** becomes possible in the list, because its file can say `folder = "packages/game"`, with tags such as `game-v1.0.0`. The archive has only this folder.
+
+| | Today |
+| --- | --- |
+| Another list, for a company or a test | Works: `MOSAIC_PACKAGES`, with an address of Git or a folder |
+| Work without a network, with the last list | Works, once it was fetched. Packages in the cache are never fetched again |
+| Hash of the files, the same on all systems, checked for each package | Works |
+| Limits for what a stranger's package can have | Work for commits. The same rules have to hold for archives |
+| A newer form of `mosaic.lock` is refused with a clear message | Works |
+| `charts = "2.1"` in `mosaic.toml`, `name` in `mosaic.lock` | Missing |
+| Files over `https` | Missing. Only `git` is used so far. `mosaic_socket` has what a program under `mosaic run` uses for `http`, and that can fetch them |
+| Reading archives, `state.json` and its signature | Missing |
+| An address in `MOSAIC_PACKAGES` that isn't Git's | Missing. `mosaic` can ask for `state.json` there first, and take the address for a repository if there is none |
+| The job, the domain, the key | Missing |
+
+It comes in this order: the job and the files, which can be tried on any host; then `mosaic search` and `add` from there; then the signature and `format = 2`, before the first program relies on it. 1,000 packages with 10 versions of 100 kB each are 1 GB, so this doesn't need more than a place for files. The name of the domain, who has the keys, and who decides about a name when two people want it are open.
+
 ## Seeing: `render` and `tree`
 
 `mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. A window that would be too small to read because of its height comes in columns, and what is empty below the lowest view is left out, with a word about it in the label. Missing properties get sample values made from their types and names. It uses the interpreter and the software renderer, so the result is the same on every machine.
