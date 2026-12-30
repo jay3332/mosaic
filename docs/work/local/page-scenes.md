@@ -48,6 +48,10 @@ A page without a scene has none of this: all golden files of `mosaic_js` are as 
 - A pin that sticks out of its scene is over what comes after the scene. In the interpreter, that is over the pin.
 - When somebody presses what already has the focus by a key, browsers go on to show the ring. That is so for all views.
 
+### Not built
+
+From the plan in [gpu.md](../../design/gpu.md): pictures of scenes far from the screen aren't given back, so each scene that was seen keeps its canvas. Scenes that were never in sight are empty on paper. The first picture isn't in the HTML: until the module is there, and without scripts, a scene has its size and its background.
+
 ## For others
 
 - `.github/workflows/tool.yml` calls `tools/libraries.py`, which needs `rustup target add wasm32-unknown-unknown` now. So do the parts `web` and `command` of `whole.yml`. I haven't changed them.

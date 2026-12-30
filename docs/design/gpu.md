@@ -222,7 +222,9 @@ A thread of `mosaic_rt`, "kernels", owns the card with a device of its own. It w
 
 **Natively** it is a feature of `mosaic_rt`, `space`, with another one for models. A program with a scene calls `mos_use_space()` first. `mosaic_c` writes a function for each type of the kind `Numbers`, which puts its fields into an array for `mos_set_numbers(node, property, numbers, count)`. The painter for the processor comes first, on a thread beside the program, and then the one for the card that paints the window, on the same device. With `opt-level = "s"` a scene takes 307 kB, models 218 more, and the card 164 more.
 
-**In pages** it is WebAssembly: 89 kB compressed, or 141 with models. The file comes with `mosaic`. A page loads it, with 3 kB of `gl.js`, when a scene is less than a screen away, and doesn't wait for it.
+**In pages, as it is built** (step 10, 30 December 2026, [page-scenes.md](../work/local/page-scenes.md)). The module has the tree of things and their motion too, so it takes 154 kB compressed, or 236 with models. A page loads it when the first scene comes into sight. Browsers without WebGL 2 get one that paints with the processor. Not built: giving back pictures that are far from the screen, painting all scenes before a page is printed, and the first picture in the page.
+
+**In pages, as it was planned,** it is WebAssembly: 89 kB compressed, or 141 with models. The file comes with `mosaic`. A page loads it, with 3 kB of `gl.js`, when a scene is less than a screen away, and doesn't wait for it.
 - One WebGL 2 context paints all scenes, and each has a `<canvas>` with a copy of its picture. One that is more than a screen away gives its picture back, so a long list of scenes needs hardly more memory than those that are seen.
 - Screen readers get an image with the label, or a group with hidden buttons for things that can be used, at the places of their pictures. Before a page is printed, all scenes are painted, with fewer pixels if they would take more than 100 MB together.
 - Until the renderer is there, the canvas has its size, its background and the label. Later the build paints the first picture with the interpreter, for a narrow and a wide window, light and dark. It is there without scripts too. Browsers without WebGL 2 get a third file with the painter for the processor.
@@ -262,8 +264,8 @@ Step 1 needs `in_background` in both generators, which `local/background-3` is b
 | 7 | **Built** natively. A list is sent once for many calls | `mosaic_rt/src/kernels.rs` 80; `chain.js` 30 | Cloud |
 | 8 | Pages are fast with lists of structs, on the processor and on the card | `mosaic_js` with its runtime, large: step 12 of `cores.md`, with structs | Cloud |
 | 9 | Native programs show scenes. Needs `local/space` | `mosaic_c/src/views/numbers.rs`, `mosaic_rt/src/space.rs` 280 new; `views/{nodes,style}.rs`, `whole/library.rs`, `mosaic_rt/src/{scene_api,convert,events}.rs`, `mosaic.h` 170 | Cloud |
-| 10 | Pages show them | `mosaic_space_web` (a new crate), `runtime/src/space.js`, `mosaic_js/src/code/view/numbers.rs` 570 new; `css/{form,layout,web}.rs`, `code/view/element.rs` 100; `mosaic_tools/src/build/web.rs` 60 | Ours, cloud, tools the seventh |
+| 10 | **Built**, with `mosaic_stage` and `runtime/src/scene.js`. Pages show them | `mosaic_space_web` (a new crate), `runtime/src/space.js`, `mosaic_js/src/code/view/numbers.rs` 570 new; `css/{form,layout,web}.rs`, `code/view/element.rs` 100; `mosaic_tools/src/build/web.rs` 60 | Ours, cloud, tools the seventh |
 | 11 | The card of the window paints them: step 6 of `space.md` | `mosaic_space`, `mosaic_gpu`, `mosaic_shell/src/gpu.rs` | Ours, Mac |
-| 12 | The first picture is in the page, and browsers without WebGL 2 have scenes | `build/web.rs`, `space.js`, `mosaic_js/src/first` 250 | The seventh, ours, cloud |
+| 12 | The first picture is in the page, and browsers without WebGL 2 have scenes (this part is **built** with 10) | `build/web.rs`, `space.js`, `mosaic_js/src/first` 250 | The seventh, ours, cloud |
 
 Later: loops that stay on the card as a whole (`ports/fluid` is the measure), kernels in CUDA, cards on Android, and models that the build has read already.
