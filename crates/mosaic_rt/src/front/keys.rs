@@ -79,6 +79,14 @@ pub(super) fn wheel(w: &shell::Wheel) -> Input {
     }
 }
 
+/// Escape alone, as somebody presses it who goes back with a finger.
+pub(super) fn escape() -> Key {
+    Key {
+        named: NamedKey::Escape,
+        ..Key::default()
+    }
+}
+
 /// None for keys that are only held with others, and those that an input method uses.
 fn named(key: shell::NamedKey) -> Option<NamedKey> {
     use shell::NamedKey as From;

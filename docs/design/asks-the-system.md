@@ -71,6 +71,24 @@ They follow the rules of [`on stop`](../../spec/src/chapters/14-execution.typ), 
 - `on leave` may not run: a phone ends programs in the background without a word, and a browser does so with pages. So whoever wants to lose nothing saves in `on sleep`, too. The warning `app.leave_alone` says that if the targets have phones or pages and only `on leave` is there.
 - Nothing can keep the system awake or stop a logout. `UnsavedChanges` asks before a window closes.
 
+## Going back on a phone
+
+**This is built.** Where a `Router` has a page before, people go back to it as on the phone that they hold, and no program says anything for that:
+
+| | How |
+| --- | --- |
+| Android | The button or the gesture of the system. First it closes what Escape closes, such as a dialog. Then the router goes back. At the first page the program closes, after `window.closing()` was asked |
+| iPhones and iPads | A finger that comes in from the edge where lines begin, which is the right one for Arabic. It does the same, except that nothing happens at the first page |
+| Pages | The browser does it |
+| Everywhere else | Nothing. There are `router.back()` and the arrow of a `Page` |
+
+- **It asks the router**, with `router.step_back()`, which whoever runs the program calls, as `push` for a link. So `router.leaving()` holds a page here, too.
+- **What is at the edge.** The finger has to begin within 24px of the edge, and move sideways by 10px before it moves as far up or down. A press there is still a press, and a `Scroll` still scrolls down. From then on the finger belongs to the way back, and what was under it hears that it is gone: a `SwipeRow`, a `Carousel` and a `Scroll` that goes sideways have the rest of their width, as in other programs of the phone. Where there is no page before, the edge is theirs, too.
+- **It goes back** after a third of the width, or when the finger is fast. Whoever moves it back again stays.
+- **The runtime does this**, and not a recognizer of UIKit. A recognizer would have to know beforehand whether a page is there, and takes the finger away from the scene in its own way. Here it is some lines that every computer can test.
+- **The page doesn't follow the finger yet.** `Router` has one page at a time, and the one before is made anew. For a picture of it under the finger, the scene would have to keep the last frame of each page.
+- **A view of Mosaic in another program** has no edge: there the other program goes back.
+
 ## Before a window closes
 
 **This is built.** Two functions that wait. While something waits in one of them, the window or the page stays, and what waits hears that somebody wanted to leave:

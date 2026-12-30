@@ -29,6 +29,7 @@ hover WHERE
 scroll WHERE DOWN       moves the content under the pointer by so many px
 type TEXT               into what has the focus
 open PLACE              a place in the program, such as /notes/7, as if a link to it was followed
+back                    what the button or the gesture of a phone does: closes what is open, or shows the place before
 choose FILE FILE        what the user takes the next time that the program asks for files
 key NAME                such as enter, escape, tab, shift+tab, control+a, x
 wait MS                 lets time pass
@@ -99,6 +100,11 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
         "open" => {
             if !window.open_place(rest) {
                 return Err("the program has no such places".to_owned());
+            }
+        }
+        "back" => {
+            if !window.step_back() {
+                return Err("there is nothing to go back to".to_owned());
             }
         }
         "choose" => {
