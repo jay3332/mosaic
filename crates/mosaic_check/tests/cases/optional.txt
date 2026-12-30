@@ -372,7 +372,8 @@ component Page {
 >> type.operator 10:10 `a + 1`: `+` doesn't work between an `int?` and a number
 >>   10:10 `a`: this can be `none`
 >>   9:6 `a == none`: this doesn't change the type of `a`
->>   note: `let a = a else { … }` leaves if there is none, and gives the value itself a name
+>>   note: a `let` can leave itself if there is none: `let a = … else { … }`
+>>   fix (likely): leave where the value gets its name: 8:19 `…` -> ` else `
 >> type.optional 12:57 `count`: this is a `string?`, which can be `none` and then has no `count`
 >>   12:33 `m.from != none`: this doesn't change the type of `m.from`
 >>   note: `if let from = m.from { … }` gives the value itself a name
