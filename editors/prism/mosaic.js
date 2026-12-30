@@ -51,6 +51,8 @@
       'property raw route service state struct template test theme trait type verify when') + '(?=[ \\t]+$)',
     'extern(?=[ \\t]+' + LOWER + '[ \\t]+$)',
     '(?<=(?:^|' + WORD + ')[ \\t]+)(?:close|cancel)(?=:[ \\t]+' + NAME + ')',
+    // `-> Bytes count: size free: "pack_free"`. After `out` a new text begins, and so `out count: int` has a name.
+    '(?<=[\\p{L}\\p{N}_?>)\\]][ \\t]+)(?:count(?=:[ \\t]+[\\p{L}_\\d(\\-])|free(?=:[ \\t]+$))',
     '(?<=^[ \\t]+)close(?=[ \\t]+' + NAME + '[ \\t]*(?:\\n|$))'
   ];
 

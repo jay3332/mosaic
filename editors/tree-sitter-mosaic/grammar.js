@@ -184,10 +184,37 @@ export default grammar({
       field('name', choice(alias($._member_name, $.identifier), $.type_identifier, $.operator_name)),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
-      optional(seq('->', field('return_type', $.type))),
-      optional($.needs_clause),
-      optional(choice(seq('=', field('body', $.expression)), field('body', $.block))),
+      choice(
+        seq(
+          optional(seq('->', field('return_type', $.type))),
+          optional($.needs_clause),
+          optional(choice(seq('=', field('body', $.expression)), field('body', $.block))),
+        ),
+        // A foreign one has no code, only a name in the other language.
+        seq(
+          '->',
+          field('return_type', $.type),
+          $._memory,
+          optional($.needs_clause),
+          optional(seq('=', field('body', $.expression))),
+        ),
+      ),
     ),
+    /** `count: size free: "pack_free"`: what a foreign function says about memory that it gives. */
+    _memory: $ => repeat1(choice(
+      seq('count', ':', field('count', $._amount)),
+      seq('free', ':', field('free', $.string)),
+    )),
+    /** No lambda, because the `=` behind it would be an assignment in there. */
+    _amount: $ => choice($._plain_expression, alias($._amount_math, $.binary_expression)),
+    _amount_math: $ => choice(...[
+      { strength: PREC.add, operators: ['+', '-'] },
+      { strength: PREC.multiply, operators: ['*', '/', '%'] },
+    ].map(({ strength, operators }) => prec.left(strength, seq(
+      field('left', $._amount),
+      field('operator', choice(...operators)),
+      field('right', $._amount),
+    )))),
     /** The sign of `func +(other: Money) -> Money`. */
     operator_name: _ => /[-+*\/%&|^!]/,
     parameters: $ => seq('(', commaSep($.parameter), ')'),
@@ -195,7 +222,7 @@ export default grammar({
       optional(choice('out', 'keep', 'mutating')),
       field('name', choice($._any_name, alias(choice('out', 'keep'), $.identifier))),
       $._type_annotation,
-      optional(seq('=', field('default', $.expression))),
+      optional(choice($._memory, seq('=', field('default', $.expression)))),
     ),
     needs_clause: $ => seq('needs', '{', commaSep($._lower_name), '}'),
 

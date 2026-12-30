@@ -156,6 +156,26 @@ enum Load<T> {
     .  punctuation.separator
     Instant  entity.name.type
     )  punctuation.definition.parameters.end
+  case sent(Bytes, type: string = "-", times: int = 1)
+    case  keyword.control.case
+    sent  variable.other.enummember
+    (  punctuation.definition.parameters.begin
+    Bytes  entity.name.type
+    ,  punctuation.separator
+    type  variable.parameter
+    :  punctuation.separator.type
+    string  support.type.primitive
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    -  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    ,  punctuation.separator
+    times  variable.parameter
+    :  punctuation.separator.type
+    int  support.type.primitive
+    =  keyword.operator.assignment
+    1  constant.numeric.decimal
+    )  punctuation.definition.parameters.end
   func reset() -> Load<T> = .idle
     func  storage.type.function
     reset  entity.name.function
@@ -915,6 +935,39 @@ extern c "sqlite3.h" link "sqlite3" {
     )  punctuation.definition.parameters.end
     ->  keyword.operator.arrow
     int32  support.type.primitive
+  func column_blob(row: Row, out problem: string? free: "free") -> Bytes? count: size(row) free: "pack_free"
+    func  storage.type.function
+    column_blob  entity.name.function
+    (  punctuation.definition.parameters.begin
+    row  variable.parameter
+    :  punctuation.separator.type
+    Row  entity.name.type
+    ,  punctuation.separator
+    out  storage.modifier.out
+    problem  variable.parameter
+    :  punctuation.separator.type
+    string  support.type.primitive
+    ?  keyword.operator.optional
+    free  keyword.other.memory
+    :  punctuation.separator
+    "  string.quoted.double punctuation.definition.string.begin
+    free  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    Bytes  entity.name.type
+    ?  keyword.operator.optional
+    count  keyword.other.memory
+    :  punctuation.separator
+    size  entity.name.function
+    (  punctuation.section.parens.begin
+    row  variable.other.readwrite
+    )  punctuation.section.parens.end
+    free  keyword.other.memory
+    :  punctuation.separator
+    "  string.quoted.double punctuation.definition.string.begin
+    pack_free  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
 }
     }  punctuation.section.block.end
 
