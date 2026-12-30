@@ -44,9 +44,12 @@ TOML
 cp Cargo.lock "$work/crate/"
 cargo build --manifest-path "$work/crate/Cargo.toml" --target "$arch-linux-android" --target-dir "${CARGO_TARGET_DIR:-target}/phone"
 cp "${CARGO_TARGET_DIR:-target}/phone/$arch-linux-android/debug/libprobe.so" "$work/probe/lib/$abi/"
-cat > "$work/probe/AndroidManifest.xml" <<'XML'
+# The version for which our packages say that they are made.
+target=$(sed -n 's/^const NEWEST: u32 = \([0-9]*\);$/\1/p' crates/mosaic_bundle/src/android/mod.rs)
+[ -n "$target" ] || { echo "crates/mosaic_bundle doesn't say which Android its packages are for"; exit 1; }
+sed "s/TARGET/$target/" > "$work/probe/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.mosaic.probe" android:versionCode="1" android:versionName="1.0">
-  <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
+  <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="TARGET" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <application android:label="Probe" android:debuggable="true" android:hasCode="true" android:extractNativeLibs="true">
     <activity android:name="dev.mosaic.MosaicActivity" android:exported="true" android:launchMode="singleTask"
