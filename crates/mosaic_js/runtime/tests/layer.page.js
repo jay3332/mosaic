@@ -314,7 +314,10 @@ test('hover_only', async () => {
   document.addEventListener('keydown', e => heard.push(e.key), { once: true });
   await input('move', ...middle(a)), await until(() => m.layers.length), await input('press', 'Escape'), await until(() => !m.layers.length), same(heard, []);
   await input('press', 'Escape'), await until(() => heard.length), await input('move', 700, 500);
-  await input('press', 'Tab'), await until(() => m.layers.length), same(document.activeElement.id, 'a'), a.blur(), await until(() => !m.layers.length);
+  await input('press', 'Tab'), await until(() => m.layers.length), same(document.activeElement.id, 'a');
+  // What comes under a mouse that rests leaves it there, until the mouse moves on.
+  stage.appendChild(document.createElement('div')).style.cssText = 'position:fixed;left:650px;top:450px;width:100px;height:100px';
+  await pause(100), same(m.layers.length, 1), await input('move', 400, 300), await until(() => !m.layers.length), a.blur();
 });
 test('hover_only: only for a focus that somebody moves', async () => {
   listen();
