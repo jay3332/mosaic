@@ -184,6 +184,7 @@ fn program(
     let assets = assets.collect();
     let options = MonoOptions {
         tests: true,
+        advice: true,
         ..MonoOptions::app()
     };
     let _step = progress::begin(What::Optimizing);

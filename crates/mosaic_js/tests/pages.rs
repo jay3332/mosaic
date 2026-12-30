@@ -11,6 +11,11 @@ const APP: &str = "app Small { title = \"Small\"\n window Main() { Main() } }";
 
 /// Builds something to ship.
 fn build(source: &str) -> Output {
+    build_with(source, None)
+}
+
+/// The same with an icon, which makes a page that can be installed. Nobody looks for the file here.
+fn build_with(source: &str, icon: Option<&str>) -> Output {
     let project = Project::single("small.mos", source.to_owned());
     let mut checked = mosaic_check::check(&project);
     let shown: String = (checked.diagnostics.iter())
@@ -19,6 +24,9 @@ fn build(source: &str) -> Output {
         .collect();
     assert!(checked.is_ok(), "{shown}\n{source}");
     mosaic_check::start(&project, &mut checked).expect("an app");
+    if let Some(app) = &mut checked.program.app {
+        app.icon = icon.map(str::to_owned);
+    }
     let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
     let program = opt(program, &OptOptions::release(Default::default()));
     let options = Options::release(Entry::App);
@@ -517,6 +525,43 @@ app Restaurant {
     }
 }
 
+/// In Safari, the keyboard gets only to what HTML says. A page with a script scrolls it for every key that nobody has used.
+#[test]
+fn what_goes_sideways_is_a_stop_only_without_a_script() {
+    let table = "Table(label: \"Prices\", rows: [1, 2, 3], key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n €\")])";
+    let wide = "Text(\"a\", width: 2000px)";
+    let stops = |html: &str| -> Vec<String> {
+        let mut found = tags(html, "div");
+        found.retain(|tag| tag.contains("tabindex=0"));
+        found
+    };
+    for (name, view) in [
+        (Some("Prices"), table.to_owned()),
+        (
+            Some("Plan"),
+            format!("Scroll(axis: .horizontal, label: \"Plan\") {{ {wide} }}"),
+        ),
+        (None, format!("Scroll(axis: .horizontal) {{ {wide} }}")),
+    ] {
+        let html = only(&format!("component Main {{ {view} }}"));
+        assert!(!html.contains("app.js"), "{html}");
+        let found = stops(&html);
+        assert_eq!(found.len(), 1, "{view}: {html}");
+        let has_name = name.is_some_and(|name| {
+            found[0].contains("role=group") && found[0].contains(&format!("aria-label={name}"))
+        });
+        assert_eq!(has_name, name.is_some(), "{view}: {}", found[0]);
+        assert_eq!(found[0].contains("role="), name.is_some(), "{}", found[0]);
+        assert!(found[0].contains("outline-offset:-2px"), "{}", found[0]);
+
+        let html = only(&format!(
+            "component Main {{ state n = 0\n Column {{\n Button(on click => n += 1) {{ \"$n\" }}\n {view}\n }} }}"
+        ));
+        assert!(html.contains("app.js"), "{html}");
+        assert!(stops(&html).is_empty(), "{view}: {html}");
+    }
+}
+
 /// A redirect is a page without a script, so it isn't what asks for one.
 #[test]
 fn a_redirect_is_no_reason_for_a_script() {
@@ -633,4 +678,37 @@ app Restaurant {
         ]
     );
     assert_eq!(output.broken[0].pages, ["/"]);
+}
+
+/// Only a program that browsers can open something with has the code for that, and it has a script for it on each of its pages.
+#[test]
+fn a_page_hears_of_what_browsers_open_only_with_the_settings() {
+    let app = |settings: &str| {
+        format!(
+            "component Home {{ Link(\"Tea\", href: \"/tea\") }}\ncomponent Tea {{ Text(\"Tea\") }}\n\
+             app Small {{\n  title = \"Small\"\n{settings}  route \"/\" => Home()\n  route \"/tea\" => Tea()\n}}\n"
+        )
+    };
+    let icon = Some("icon.svg");
+    let without = build_with(&app(""), icon);
+    assert_eq!(without.text("app.js"), None);
+    // Browsers have no name for this one.
+    let dotted = build_with(&app("  schemes = [\"com.example.tea\"]\n"), icon);
+    assert_eq!(dotted.files, without.files);
+    let with = build_with(&app("  schemes = [\"tea\", \"com.example.tea\"]\n"), icon);
+    let script = with.text("app.js").expect("a script");
+    assert!(script.contains("launchQueue"), "{script}");
+    assert!(script.contains("web+tea"), "{script}");
+    assert!(!script.contains("com.example.tea"), "{script}");
+    for path in ["index.html", "tea/index.html"] {
+        let html = page(&with, path);
+        assert!(html.contains("app.js"), "{path}: {html}");
+        // It shows the same at first.
+        assert!(html.contains("Tea"), "{path}: {html}");
+    }
+    let mut needs = with.needs.iter().map(|need| need.what.as_str());
+    assert!(needs.any(|what| what == "`schemes`"), "{:?}", with.needs);
+    // Without an icon, nobody can install it.
+    let source = app("  schemes = [\"tea\"]\n");
+    assert_eq!(build(&source).text("app.js"), None);
 }

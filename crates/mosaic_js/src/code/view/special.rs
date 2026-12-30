@@ -1,6 +1,6 @@
 //! What some kinds of views have besides what all have: fields, pictures, icons, scrolls and layers; and the argument `theme`.
 
-use mosaic_abi::{Anchor, EventId, NodeKind, PropId};
+use mosaic_abi::{Anchor, Axis, EventId, NodeKind, PropId};
 use mosaic_base::Span;
 use mosaic_ir::style::{Layer, Style};
 use mosaic_ir::visit::{Visitor, read as walk};
@@ -12,7 +12,7 @@ use super::element::{self, boolean, case, constant, has};
 use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
 use super::plan::UseIx;
-use crate::code::{Gen, Want};
+use crate::code::{Gen, Want, in_step};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
 use crate::js::{self, Name, Stmt, Var};
 use crate::runtime::Part as Of;
@@ -84,6 +84,15 @@ impl<'p> Gen<'p> {
             }
             NodeKind::Scroll => {
                 self.hears(Listener::Scrolls);
+                let axis = constant(style, PropId::Axis).and_then(case);
+                let can_be_sideways = axis.is_none_or(|axis| axis == Axis::Horizontal as u32);
+                if has(style, PropId::Axis)
+                    && can_be_sideways
+                    && self.options.entry != crate::Entry::Tests
+                {
+                    self.uses(Of::SIDEWAYS);
+                    self.hears(Listener::Sideways);
+                }
                 if constant(style, PropId::StickToEnd).and_then(boolean) == Some(true) {
                     let n = self.node_var(&host.scroller);
                     let stick = self.call("stickToEnd", vec![n], node.span);
@@ -100,11 +109,16 @@ impl<'p> Gen<'p> {
                         js::Expr::call(stick.into(), vec![value], Span::default())
                     });
                 }
-                self.position(node, style, layer, host);
-                if let Some(f) = self.handler_for(&node.handlers, EventId::Scroll) {
+                if let Some(state) = self.in_step(node) {
                     let n = self.node_var(&host.scroller);
-                    let on = self.call("onScroll", vec![n, f], node.span);
-                    self.once(vec![Stmt::expr(on)]);
+                    self.once(vec![Stmt::expr(js::Expr::call(state, vec![n], node.span))]);
+                } else {
+                    self.position(node, style, layer, host);
+                    if let Some(f) = self.handler_for(&node.handlers, EventId::Scroll) {
+                        let n = self.node_var(&host.scroller);
+                        let on = self.call("onScroll", vec![n, f], node.span);
+                        self.once(vec![Stmt::expr(on)]);
+                    }
                 }
                 if let Some(f) = self.handler_for(&node.handlers, EventId::Pull) {
                     let n = self.node_var(&host.scroller);
@@ -114,6 +128,13 @@ impl<'p> Gen<'p> {
             }
             _ => {}
         }
+    }
+
+    /// What keeps a `Scroll` in step with others, if that is all that its `position` is for.
+    fn in_step(&self, node: &Node) -> Option<js::Expr> {
+        let (cell, _) = in_step::bound(self.program, node)?;
+        let is_it = self.facts.in_step.contains(&(self.current_comp(), cell));
+        is_it.then(|| self.cells().read(cell))
     }
 
     /// `position` of a `Scroll`: its parts are one value.

@@ -328,6 +328,10 @@ export service http {
   ///   text = string.from_bytes(bytes) ?? text
   /// })
   /// ```
+  ///
+  /// Apple's systems keep the first 512 bytes of an answer without a `Content-Type`, or with `text/plain`, until they have all of them, to guess what it
+  /// is. `start` waits for them, too, and the time counts as silence. Nothing in a program can change that. A server that sends a little at a time should
+  /// name another type, such as `application/x-ndjson` or `application/octet-stream`, or send `X-Content-Type-Options: nosniff`.
   async func parts(
     request: Request,
     part: (Bytes) -> void,
@@ -357,7 +361,7 @@ export service http {
   /// ```
   ///
   /// `request.timeout` is the longest silence here, and not the time for all of it. `request.max_size` is how long a line can be: after a longer one,
-  /// the result is `.error(.failed(…))`. Bytes that aren't UTF-8 are U+FFFD.
+  /// the result is `.error(.failed(…))`. Bytes that aren't UTF-8 are U+FFFD. With `text/plain`, the first lines come late on Apple's systems: see `parts`.
   async func lines(request: Request, line: (string) -> void) -> Result<Response, HttpError> {
     let number = new_line()
     defer { hang_up(number) }

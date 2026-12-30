@@ -22,6 +22,7 @@ mod parts;
 #[cfg(feature = "quick")]
 mod quick;
 mod script;
+mod spare;
 mod uses;
 mod web;
 
@@ -40,6 +41,7 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::{Optimize, Program, first_scene};
 pub use parts::Part;
 pub use script::{About, Reason, TooLarge, Used};
+pub use spare::Spare;
 
 use crate::answer::{Answer, Exit, Failure};
 use crate::style::{Style, printable, table};

@@ -361,6 +361,9 @@ export function* shareWith(text, title, url) {
 
 /** `log.info` and `print` */
 export const print = message => console.log(message);
+/** What the library says to whoever writes the program, once. Only in development builds. */
+export const advised = new Set;
+export const advise = words => { advised.has(words) || (advised.add(words), console.warn(words)) };
 // `cli`. A page has no command line, so there are no arguments and no input, and what is written goes where `print` writes.
 export const noWords = () => [];
 export const notInLine = () => false;
