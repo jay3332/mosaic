@@ -46,6 +46,5 @@ test "script" {
 // prints "3 changed to 3"
 // prints "doubles 4"
 // prints "4 changed to 4"
-// prints "press"
-// prints "8"
+// prints "press\n8"
 // ends

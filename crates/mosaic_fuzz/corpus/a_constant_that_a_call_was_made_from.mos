@@ -26,6 +26,5 @@ test "script" {
 }
 
 // prints "n 5"
-// prints "no"
-// prints "now true"
+// prints "no\nnow true"
 // ends
