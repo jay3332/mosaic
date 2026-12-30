@@ -85,6 +85,7 @@ const USES: &[Use] = {
         Use {
             name: "tooltips",
             word: "`tooltip`",
+            parts: &[HINT],
             functions: &["hint", "hintNear", "onHint", "onHintKey", "isOnHint"],
             ..NO_USE
         },

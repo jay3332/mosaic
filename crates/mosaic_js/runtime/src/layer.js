@@ -33,8 +33,9 @@ export const openLayer = (o, el, at, shown, hidden) => {
   at._point = pointed._at;                                      //?POINTER
   now._first.push([0, () => {
     if (!el.isConnected) return;
-    // Nobody gets into a hint, so it never has a focus to give back. It goes when the focus is on its way to something else.
-    if (el.parentNode._hint?._in[0]?._n !== el) back = document.activeElement;                    //?STACK
+    back = document.activeElement;                                                                //?STACK
+    // Nobody gets into a hint, so it never has a focus to give back. It goes when the focus is on its way to something else.   //?HINT
+    if (el.parentNode._hint?._in[0]?._n === el) back = undefined;                                 //?HINT
     if (back === document.body) back = focusOfPage();             //?GUEST
     at._home = back;                                              //?GUEST
     if (at._wall) appendWall(el, at._wall);                       //?GUEST

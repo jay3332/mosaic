@@ -315,6 +315,24 @@ component Main {{
     }
 }
 
+/// A tooltip never has a focus to give back. Only a program with other layers has to tell them apart.
+#[test]
+fn tooltips_beside_other_layers() {
+    let tooltip = "IconButton(.x, label: \"a\", on click => open = !open)";
+    let layer = "if open { Layer(anchor: .below) { Text(\"b\") } }";
+    for (views, tells_apart) in [
+        (tooltip.to_owned(), false),
+        (layer.to_owned(), false),
+        (format!("{tooltip}\n{layer}"), true),
+    ] {
+        let output = build(&format!(
+            "component Main {{\n state open = false\n Column {{\n{views}\n}}\n}}"
+        ));
+        let script = output.text("app.js").expect("a script");
+        assert_eq!(script.contains("back = undefined"), tells_apart, "{views}");
+    }
+}
+
 /// A tooltip takes no keys and keeps nobody from anything, unlike a menu and a dialog.
 #[test]
 fn layers_that_take_nothing() {

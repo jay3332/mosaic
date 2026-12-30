@@ -274,6 +274,9 @@ impl<'p> Gen<'p> {
         if self.runtime.parts.has(Of::LAYER) && self.runtime.parts.has(Of::CARRY) {
             self.uses(Of::STACK);
         }
+        if self.runtime.parts.has(Of::STACK) && self.views.listeners.contains(&Listener::Hints) {
+            self.uses(Of::HINT);
+        }
         let mut out = Vec::new();
         let found: Vec<Listener> = self.views.listeners.iter().copied().collect();
         // Parts of a page only listen to the window while one is there.
