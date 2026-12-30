@@ -414,8 +414,8 @@ theme Pale: Base {
 import std.ui.{Base}
 >> theme.contrast 3:15 `#707070`: `color.text_muted` can't be read well on `color.surface`: the contrast is 1.29, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface`, `color.text_danger` on `color.surface` and 10 more
->>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#ededed`
->>   fix (likely): use `#ededed`: 3:15 `#707070` -> `#ededed`
+>>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#e3e3e3`
+>>   fix (likely): use `#e3e3e3`: 3:15 `#707070` -> `#e3e3e3`
 
 ## contrast with a see-through color
 theme Pale {

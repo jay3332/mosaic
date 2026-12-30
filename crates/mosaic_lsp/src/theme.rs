@@ -213,6 +213,9 @@ impl<'a> Look<'a> {
                         Value::Number(on) => {
                             self.of_number(on, name.name.as_str(), args, names, depth + 1)?
                         }
+                        Value::Colors(on) => {
+                            self.of_colors(&on, name.name.as_str(), args, names, depth + 1)?
+                        }
                         _ => return None,
                     },
                     _ => return None,
@@ -399,6 +402,48 @@ impl<'a> Look<'a> {
         }))
     }
 
+    /// A function of a list of colors.
+    fn of_colors(
+        &self,
+        on: &[u32],
+        name: &str,
+        args: &[Arg],
+        names: &Names,
+        depth: usize,
+    ) -> Option<Value> {
+        let found = match name {
+            "concat" => {
+                let Value::Colors(other) = self.arg(args, &["other"], 0, names, depth)? else {
+                    return None;
+                };
+                [on, &*other].concat()
+            }
+            "map" => {
+                let [arg] = args else { return None };
+                let ArgKind::Value { value, .. } = &arg.kind else {
+                    return None;
+                };
+                let ExprKind::Lambda(change) = &value.kind else {
+                    return None;
+                };
+                let [param] = change.params.as_slice() else {
+                    return None;
+                };
+                let mut inside = names.clone();
+                let of = |color: &u32| {
+                    inside.insert(param.name.name, Value::Color(*color));
+                    match self.value(&change.body, &inside, depth)? {
+                        Value::Color(color) => Some(color),
+                        _ => None,
+                    }
+                };
+                on.iter().map(of).collect::<Option<_>>()?
+            }
+            _ => return None,
+        };
+        Some(Value::Colors(found.into()))
+    }
+
     fn method(
         &self,
         on: u32,
@@ -422,6 +467,12 @@ impl<'a> Look<'a> {
             let opaque = color::oklch(lightness, color::chroma(on), color::hue(on), 1.0);
             faded(opaque, f64::from(on & 0xff) / 255.0)
         };
+        if name == "contrast" {
+            let Value::Color(other) = self.arg(args, &["other"], 0, names, depth)? else {
+                return None;
+            };
+            return Some(Value::Number(color::contrast(on, other)));
+        }
         let found = match name {
             "lighter" => lighter(number(&["amount"], 0)?),
             "darker" => lighter(-number(&["amount"], 0)?),
