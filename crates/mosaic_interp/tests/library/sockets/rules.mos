@@ -1,3 +1,7 @@
+import std.sockets.{Socket, socket}
+import std.test.{TestClock, TestRandom}
+import std.ui.{Button}
+
 /// Lines to a server that isn't there, that a test plays.
 service FakeLines for wire {
   /// What connecting gives. The last one is for all others too.

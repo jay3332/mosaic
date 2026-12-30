@@ -61,7 +61,7 @@ fn pictures_hide_factors_too() {
     let source = "export func it(at: Point, size: Size) -> Color {
         let x = (at.x / 1px).floor() + 8
         return #ffffff.faded(1% * (x.wrapping_mul(x) & 15))
-    }";
+    }\nimport std.drawing.{Point, Size}";
     let program = compile(source);
     let pixel =
         Pixel::new(&program, find(&program, "it"), OnStop::Magenta).expect("a card can do it");

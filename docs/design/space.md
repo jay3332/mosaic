@@ -369,6 +369,7 @@ test "the words can be read, and the shapes say nothing" {
 import std.scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
 import std.binary.{Bytes}
 import std.ui.{Button, DropZone, EmptyState, Select, Spinner}
+import std.files.{File}
 
 export component App {
   consume files

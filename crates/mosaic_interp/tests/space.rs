@@ -140,7 +140,9 @@ component App {
       Pin(at: float3(0.2, 0.3, 0.3)) { Box(size: 20px, background: #0000ff) }
     }
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Material, Mesh, Pin, Scene3D}"#;
     let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 200.0));
     let before = session.picture();
     assert_eq!(before.get(100, 100), RED);
@@ -199,7 +201,7 @@ fn looks_the_same<const N: usize>(name: &str, source: &str, names: [&str; N]) ->
 
 /// 94px for each length of 1, with the zero in the middle of 200px.
 const FRONT: &str = "
-const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
+const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)\nimport std.num.{float3}\nimport std.scene3d.{Camera}
 ";
 
 /// From where a color begins and where it ends in the middle row of a picture.
@@ -232,7 +234,10 @@ component App {
       Button(on click => x = 0.5) { "Move" }
     }
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Material, Mesh, Scene3D}
+import std.ui.{Button}"#;
     let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 300.0));
     let shown = |session: &mut Session| {
         let picture = session.picture();
@@ -298,7 +303,9 @@ component App {
     Pair()
     Box(theme: BaseDark) { Pair() }
   }
-}"#;
+}
+import std.scene3d.{Material, Mesh, Scene3D}
+import std.ui.{BaseDark}"#;
     let mut session = start(&format!("{FRONT}{source}"), Size::new(80.0, 80.0));
     let mut colors = |dark: bool| {
         let look = session.setup().look;
@@ -334,7 +341,9 @@ component App {
       Pair(first: plate(#ff0000), second: () => plate(#0000ff))
     }
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Material, Mesh, Scene3D, ScenePart, Group}"#;
     let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 300.0));
     let picture = session.picture();
     // Plates with sides of 47px, whose middles are 47px beside the middle.
@@ -357,7 +366,10 @@ component App {
     }
     Button(on click => count += 3) { "More" }
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Material, Mesh, Scene3D}
+import std.ui.{Button}"#;
     let mut session = start(source, Size::new(300.0, 300.0));
     let red = |session: &mut Session, name: &str| {
         let picture = session.picture();
@@ -383,7 +395,9 @@ component Tower {
   property floors: int
   Group { for i in 0..<floors { Mesh(.box(1, 1, 1), at: float3(0, i, 0), id: "floor $i") } }
 }
-component App { Scene3D("A tower", size: 200px) { Tower(floors: 2) } }"#;
+component App { Scene3D("A tower", size: 200px) { Tower(floors: 2) } }
+import std.num.{float3}
+import std.scene3d.{Group, Mesh, Scene3D}"#;
     let session = start(source, Size::new(200.0, 200.0));
     let tree = session.tree();
     let lines: Vec<&str> = tree.lines().map(str::trim).collect();
@@ -425,7 +439,10 @@ component App {
     }
     Button(on click => is_blue = true) { "Blue" }
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Environment, Light, Material, Mesh, Scene3D, ScenePart}
+import std.ui.{Button}"#;
     let mut session = start(&format!("{FRONT}{source}"), Size::new(280.0, 200.0));
     let picture = session.picture();
     keep("lights", &picture);
@@ -465,7 +482,10 @@ component App {
     }
     Button(on click => has_shadows = false) { "None" }
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Camera, Environment, Light, Material, Mesh, Scene3D}
+import std.ui.{Button}"#;
     let mut session = start(source, Size::new(200.0, 300.0));
     let row = |session: &mut Session, name: &str| {
         let picture = session.picture();
@@ -500,7 +520,9 @@ component App {
     Flat(.disc(0.8, hole: 0.4), tilt: -90deg)
     Flat(.triangles([float3(0, 0, 0), float3(0.8, 0, 0), float3(0, 0.8, 0)], [0, 1, 2, 0, 1, 7]))
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Material, Mesh, Scene3D, Shape}"#;
     let source = format!("import std.scene3d.{{Shape}}\n{FRONT}{source}");
     let mut session = start(&source, Size::new(600.0, 200.0));
     let picture = session.picture();
@@ -539,7 +561,10 @@ component App {
     }
     Button(on click => part = 0%) { "Fade" }
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Group, Material, Mesh, Scene3D}
+import std.ui.{Button}"#;
     let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 300.0));
     let shown = |session: &mut Session| {
         let picture = session.picture();
@@ -580,7 +605,11 @@ component App {
     }
     Button(on click => is_there = !is_there) { "Go" }
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Material, Mesh, Scene3D}
+import std.style.{Motions, linear}
+import std.ui.{Button}"#;
     let source = format!("{FRONT}{source}");
     let size = Size::new(200.0, 300.0);
     let colored = |[r, g, b, _]: [u8; 4]| g < 30 && r.max(b) > 100;
@@ -631,7 +660,10 @@ component App {
     }
     Button(on click => is_there = !is_there) { "Go" }
   }
-}"#;
+}
+import std.scene3d.{Material, Mesh, Scene3D}
+import std.style.{linear}
+import std.ui.{Button}"#;
     let mut session = start_with(&format!("{FRONT}{source}"), Size::new(200.0, 300.0), false);
     let there = |[r, g, _, _]: [u8; 4]| r > 200 && g < 250;
     assert_eq!(span(&mut session, 200, there), None);
@@ -670,7 +702,10 @@ component App {
       }
     }
   }
-}"#;
+}
+import std.scene3d.{Material, Mesh, Scene3D}
+import std.style.{linear}
+import std.ui.{Button}"#;
     let size = Size::new(200.0, 300.0);
     let mut session = start_with(&format!("{FRONT}{source}"), size, false);
     let wide = |session: &mut Session| {
@@ -708,7 +743,10 @@ component App {
     }
     Button(on click => is_there = !is_there) { "Go" }
   }
-}"#;
+}
+import std.scene3d.{Material, Mesh, Scene3D}
+import std.style.{linear}
+import std.ui.{Button}"#;
     let size = Size::new(200.0, 300.0);
     let mut session = start_with(&format!("{FRONT}{source}"), size, false);
     let red = |[r, g, _, _]: [u8; 4]| r > 200 && g < 100;
@@ -736,7 +774,9 @@ component App {
     }
     Button(on click => is_other = !is_other) { "Go" }
   }
-}"#;
+}
+import std.scene3d.{Material, Mesh, Scene3D}
+import std.ui.{Button}"#;
     let size = Size::new(200.0, 300.0);
     let mut session = start_with(&format!("{FRONT}{source}"), size, false);
     let corners = |session: &mut Session| {
@@ -765,7 +805,9 @@ component App {
       }
     }
   }
-}"#;
+}
+import std.scene3d.{Mesh, Scene3D}
+import std.style.{linear}"#;
     let mut session = start(source, Size::new(200.0, 300.0));
     let count = |session: &mut Session| {
         let tree = session.tree();
@@ -799,7 +841,10 @@ component App {
     Button(on click => turned = !turned) { "Turn" }
     Button(on click => is_in_front = !is_in_front) { "In front" }
   }
-}"#;
+}
+import std.num.{float3}
+import std.scene3d.{Material, Mesh, Pin, Scene3D}
+import std.ui.{Button}"#;
     let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 300.0));
     let middle = |session: &mut Session| session.picture().get(100, 100);
     assert_eq!(middle(&mut session), BLUE);

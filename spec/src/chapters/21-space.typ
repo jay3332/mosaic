@@ -26,6 +26,7 @@ Things accept the arguments and events in #sec("appendix-properties-things"), an
 #example[`Bar` is a thing, so it accepts `at` and `label`, though it declares neither.
 ```mosaic
 import std.scene3d.{Mesh, Scene3D}
+import std.num.{float3}
 
 component Bar {
   property high: float

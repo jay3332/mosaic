@@ -1,5 +1,11 @@
 //! What `files` does with folders and parts of files, in the world of a test and with a `TestFiles`.
 
+import std.binary.{Bytes}
+import std.files.{File, FileError}
+import std.test.{TestFiles}
+import std.time.{Instant}
+import std.ui.{Button}
+
 func text(part: Result<Bytes, FileError>) -> string = match part {
   case ok(data) => string.from_bytes(data) ?? "?"
   case error(e) => why(e)

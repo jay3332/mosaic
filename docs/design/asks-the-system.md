@@ -136,6 +136,8 @@ service notifications {
 **Being built** on `local/arriving`.
 
 ```mosaic
+import std.app.{FileType}
+
 app Todo {
   id = "com.example.todo"
   schemes = ["todo"]

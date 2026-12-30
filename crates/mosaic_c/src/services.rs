@@ -571,11 +571,11 @@ component Page { Text(\"a page\") }
 service Pretend for system {
   func platform() -> string = \"ios\"
   func language() -> string = \"en\"
-}
+}\nimport std.http.{Request}
 ";
         let asked = [("http", "send"), ("http", "get")];
         assert_eq!(are_functions(source, &asked), [true, true]);
-        let own = "app Example {\n  provide system = Pretend()\n  window Main { Page() }\n}\n";
+        let own = "app Example {\n  provide system = Pretend()\n  window Main { Page() }\n}\nimport std.ui.{Page}\n";
         assert_eq!(
             are_functions(&format!("{source}{own}"), &asked),
             [false, false]

@@ -4,7 +4,7 @@ import addresses.{is_web}
 import documents.{Document, is_listed, title_of}
 import ignored.{Ignored}
 import source.{Source, question_for, raw_address}
-import std.files.{FileError}
+import std.files.{File, FileError}
 import std.json
 
 /// Folders in folders in folders. A link back to a folder further up would never end otherwise.

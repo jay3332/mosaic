@@ -6,6 +6,11 @@ import output.{input, output}
 import palette.{Palette}
 import screen.{Tile, scrolled}
 import source.{file_name, patches, texts_of}
+import std.drawing.{Size}
+import std.input.{Drag, DropItem, Key}
+import std.json
+import std.test.{TestClock}
+import std.ui.{Base}
 import view.{Device, Guide, Program, Status, letters}
 
 /// For the frame that the system draws. All that is in the window has the colors of a `Palette`.

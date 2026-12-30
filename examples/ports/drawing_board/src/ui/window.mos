@@ -3,7 +3,7 @@
 import editor.camera.{Insets}
 import editor.commands_list.{Command}
 import elements.colors.{ink}
-import std.binary.{Bytes}
+import std.files.{File}
 import std.input.{DropItem, Key}
 import std.style.{Theme}
 import std.ui.{Button, Dialog, IconButton, Toasts, toasts}

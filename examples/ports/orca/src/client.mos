@@ -6,7 +6,7 @@ import io.{Io}
 import orca.{Orca}
 import palette.{Palette}
 import source.{patches}
-import std.input.{DropItem, History}
+import std.input.{History}
 import std.json
 
 const last_frame = 9999999

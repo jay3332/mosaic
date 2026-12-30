@@ -95,7 +95,7 @@ export component Towers {
     assert self.descendants.count == 3
     assert no_dead_ends(self)
   }
-}
+}\nimport std.num.{float3}\nimport std.test.{fits, no_dead_ends}\nimport std.ui.{Button}
 ";
     let mut workspace = Workspace::in_memory("app");
     workspace.set_modules(&[("a.mos", code)]);

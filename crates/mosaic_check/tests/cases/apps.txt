@@ -493,6 +493,7 @@ app Todo {
   file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]
   route "/" => Home()
 }
+import std.app.{FileType}
 >> warning app.files_unasked 3:16 `[FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]`: the system opens these files with the program, and the program never asks for them
 >>   note: `await arrivals.opened()` gives them
 >>   note: `await arrivals.opened()` gives them
@@ -503,6 +504,7 @@ app Todo {
   file_types = [FileType("To-do list", endings: [".todo"], mime: "application/x-todo")]
   route "/" => Home()
 }
+import std.app.{FileType}
 >> app.setting 3:16 `[FileType("To-do list", endings: [".todo"], mime: "application/x-todo")]`: an ending is written without the dot, unlike ".todo"
 >>   note: for example `FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)`
 

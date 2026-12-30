@@ -142,6 +142,8 @@ If a call stops, the code, the message and the place are those of the reference.
 `impl gpu` has no body. It says that a graphics card may compute the kernel for many sets of values, with code that an implementation of the language makes from the reference.
 
 ```mosaic
+import std.threads.{in_background}
+
 kernel light(red: uint8, green: uint8, blue: uint8) -> int {
   reference = (int(red) * 77 + int(green) * 151 + int(blue) * 28) >> 8
   impl gpu

@@ -28,6 +28,8 @@ component Editor {
   }
 }
 component Own { Box(size: 40px, label: "own") }
+import std.input.{Command, Shortcut}
+import std.ui.{Button, IconButton, Menu, MenuItem}
 
 ## what isn't a command
 component Main {
@@ -42,6 +44,8 @@ component Main {
     Row(command: add, command: add) { "f" }
   }
 }
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
 >> type.mismatch 5:26 `"add"`: this is a `string`, and a `Command?` is expected
 >> type.mismatch 6:26 `() =>`: this is a function, and a `Command` is expected
 >> type.mismatch 7:19 `add`: this is a `Command`, and a `List<Command>` is expected
@@ -63,6 +67,8 @@ component Main {
     MenuItem(command: add)
   }
 }
+import std.input.{Command}
+import std.ui.{Button, IconButton, MenuItem}
 >> event.unhandled 4:5 `Button`: nothing here handles the event `click` of `Button`
 >>   buttons.mos `click`: declared here
 >>   fix (likely): handle it: 4:12 `` -> `on click { }`
@@ -121,6 +127,8 @@ component Main {
     for tool in all key tool.title { Button(tool.title, on click => tool.run()) }
   }
 }
+import std.input.{Command}
+import std.ui.{Button}
 >> warning command.run 9:17 `on click => add.run()`: this view doesn't know that it has a command
 >>   note: give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes
 >>   fix (likely): give the view the command: 9:17 `on click => add.run()` -> `command: add`
@@ -165,6 +173,8 @@ component Main {
     }
   }
 }
+import std.input.{Command, Shortcut}
+import std.ui.{Button, Menu, MenuItem}
 >> warning command.unheard 14:29 `add`: “Add” is only in a menu, so its keys do nothing while that is closed
 >>   note: add `commands: [add]` to the view around
 >>   fix (likely): let its keys be heard at any time: 8:9 `` -> `(commands: [add])`
@@ -187,6 +197,8 @@ component Wrap {
   property children: View
   Column { title; children }
 }
+import std.input.{Command, Shortcut}
+import std.ui.{Button, Menu, MenuItem}
 >> warning command.unheard 7:74 `add`: “Add” is only in a menu, so its keys do nothing while that is closed
 >>   note: add `commands: [add]` to the view around
 >>   fix (likely): let its keys be heard at any time: 4:20 `` -> `, commands: [add]`
@@ -203,6 +215,7 @@ component Main {
     Row(commands: [Command("Unknown", keys: if is_mac { Shortcut("j") } else { Shortcut("k") }, run: () => print("6")), first]) { "c" }
   }
 }
+import std.input.{Command, Shortcut}
 >> shortcut.twice 6:28 `second`: “First” has these keys already, and comes first
 >>   note: only its other keys do “Second” here
 >> shortcut.twice 8:89 `Command("Too", keys: Shortcut.key(.f5), run: () => print("5"))`: “In place” has these keys already, and comes first
@@ -226,6 +239,8 @@ app Counter {
   targets { web }
   window Main(title: "Counter") { Main() }
 }
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
 >> warning shortcut.browser 3:39 `Shortcut("n")`: in a browser, Ctrl+N opens another window before the program hears it
 >>   note: give the command other `keys`. These can be in its `more_keys`, for where they are free
 >> warning shortcut.browser 4:41 `Shortcut("q")`: on a Mac, ⌘Q quits the program before it hears it
@@ -244,6 +259,8 @@ component Main {
   Button(command: add) { "$count" }
 }
 app Counter { window Main(title: "Counter") { Main() } }
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
 
 ## a command beside something that is dragged
 component Main {
@@ -251,3 +268,4 @@ component Main {
   computed on = Command("On", keys: Shortcut.key(.f6), run: () => at += 8px)
   Box(size: 40px, offset_x: at, focusable: true, commands: [on], on drag(d) => at += d.delta.x)
 }
+import std.input.{Command, Shortcut}

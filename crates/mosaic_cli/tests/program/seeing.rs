@@ -68,7 +68,7 @@ made up: name = \"Ana de Vries\"";
 /// Things have no box in the window, so a line says which they are and what is in them.
 #[test]
 fn a_tree_has_things_in_space() {
-    let program = "import std.scene3d.{Group, Mesh, Scene3D}\n\nexport component Tower {\n  Scene3D(\"A tower\", height: 200px) {\n    Group(at: float3(0, 1, 0)) {\n      for i in 0..<2 { Mesh(.box(1, 1, 1), id: \"floor $i\") }\n    }\n  }\n}\n";
+    let program = "import std.scene3d.{Group, Mesh, Scene3D}\n\nexport component Tower {\n  Scene3D(\"A tower\", height: 200px) {\n    Group(at: float3(0, 1, 0)) {\n      for i in 0..<2 { Mesh(.box(1, 1, 1), id: \"floor $i\") }\n    }\n  }\n}\nimport std.num.{float3}\n";
     let folder = Folder::package(program);
     let text = folder.run(&["tree", "Tower"]).ended(0);
     let expected = "\

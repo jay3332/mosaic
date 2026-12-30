@@ -773,6 +773,7 @@ component A {
     }
   }
 }
+import std.ui.{Button}
 >> warning watch.stops_itself 16:77 `unsent.remove(at: 0)`: this changes `unsent`, which starts this `watch` again and stops what it still does
 >>   16:10 `await http.post("https://example.com", body: .text(text))`: the run that has made the change stops here
 >>   note: change `unsent` as the last thing, or watch another state, such as a number that goes up when there is something to do
@@ -901,6 +902,7 @@ component Page {
 async func names_of(folder: string) -> Result<List<string>, FileError> needs { files } {
   return match await files.entries(folder) { case ok(all) => .ok(all.map(file => file.name)), case error(e) => .error(e) }
 }
+import std.files.{FileError}
 >> type.not_iterable 1:82 `all`: `for` can't go through a `Load<List<string>, string>`
 >>   note: it is loading, loaded or failed: `match all { case loading => …, case ready(all) => …, case failed(e) => … }` handles each of them
 >> type.not_iterable 7:17 `names`: `for` can't go through a `Load<List<string>, FileError>`

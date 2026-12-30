@@ -4,8 +4,7 @@ import main.{Main}
 import parser.{parse}
 import std.binary.{Bytes}
 import std.drawing.{Point}
-import std.files.{FileError}
-import std.input.{DropItem}
+import std.files.{File, FileError}
 import std.test.{TestClipboard}
 import view.{JsonView}
 

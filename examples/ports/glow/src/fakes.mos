@@ -1,8 +1,7 @@
 //! A disk and a web in memory, for tests and for trying the program without a folder.
 
-import std.files.{FileError}
+import std.files.{File, FileError}
 import std.http.{HttpError, Request, Response}
-import std.input.{DropItem}
 
 /// Files by their paths. A folder is there when a file in it is.
 export service FakeFiles for files {

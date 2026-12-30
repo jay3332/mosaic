@@ -668,12 +668,12 @@ fn says_what_cant_show_things_in_space() {
 
 #[test]
 fn libraries_have_nothing_in_space() {
-    let ball = "export component Ball {\n  Mesh(.sphere(1))\n}\n";
+    let ball = "export component Ball {\n  Mesh(.sphere(1))\n}\nimport std.scene3d.{Mesh}\n";
     let folder = Folder::package(&format!("import std.scene3d.{{Mesh}}\n\n{ball}"));
     let ran = folder.run(&["build", "--lib"]);
     assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
     assert!(ran.err.contains("exports nothing"), "{}", ran.err);
-    let shown = "export component Shown {\n  Scene3D(\"A ball\") { Ball() }\n}\n";
+    let shown = "export component Shown {\n  Scene3D(\"A ball\") { Ball() }\n}\nimport std.scene3d.{Scene3D}\n";
     folder.write(
         "src/main.mos",
         format!("import std.scene3d.{{Mesh, Scene3D}}\n\n{ball}{shown}"),

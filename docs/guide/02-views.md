@@ -86,6 +86,8 @@ When arguments don't fit on one line, `mosaic fmt` gives each its own. A line ha
 Text with braces holds strings and `Span`s, which have a color, a font, a link or a background of their own. They flow together as one text and break into lines like one:
 
 ```mosaic
+import std.ui.{Base}
+
 component Found {
   Text {
     "The "

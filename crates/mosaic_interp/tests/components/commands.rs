@@ -67,6 +67,8 @@ fn an_icon_button_shows_the_keys() {
 component Buttons {
   IconButton(command: Command("Star", icon: .star, keys: Shortcut("j"), run: () => print("star")))
 }
+import std.input.{Command, Shortcut}
+import std.ui.{IconButton}
 "#;
     let mut session = start(source.to_owned());
     for action in Action::parse_all("hover button \"Star\"; wait 1s").expect("actions") {

@@ -96,6 +96,8 @@ app Greeter { run = main }
         "The system opens files with the app, and nothing asks for them",
         "`file_types` in the `app` says which files the system opens with it. `await arrivals.opened()` gives them, in a loop, because more can come while the app runs. Without that, a file opens the app and nothing else happens.",
         r#"
+import std.app.{FileType}
+
 component Editor { Text("Nothing is open") }
 
 app Todo {
@@ -104,6 +106,8 @@ app Todo {
 }
 "#,
         r#"
+import std.app.{FileType}
+
 component Editor {
   consume arrivals
   state name = "Nothing"

@@ -988,7 +988,7 @@ test "makes only the rows that can be seen, and the chosen one is among them" {
 //! A viewer for log files.
 
 import log.{Entry, read_log}
-import std.files.{FileError}
+import std.test.{TestFiles}
 import std.ui.{Base, Button, Heading, TextField}
 import viewer.{Viewer}
 

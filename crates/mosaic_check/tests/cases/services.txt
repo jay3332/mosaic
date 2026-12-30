@@ -39,6 +39,7 @@ component Saves {
     Button("Save", on click { await files.save("notes.txt", "text") })
   }
 }
+import std.ui.{Button}
 >> type.unknown_member 4:45 `save`: the service `files` has no member `save`
 >>   note: `files.save_as("notes.txt", text.to_bytes())` lets a person choose where it is saved, and `files.write(path, text)` writes into the folder of the app
 >> type.unknown_member 5:43 `save`: the service `files` has no member `save`
@@ -1326,7 +1327,7 @@ component App {
 >>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
 
 ## a socket is imported, and somebody has to provide it
-import std.sockets.{Socket, socket}
+import std.sockets.{Socket, socket, SocketError}
 component Room {
   consume socket
   Text("${socket.unsent}")
@@ -1365,6 +1366,7 @@ component A {
   mount { await load() }
   Text(text + said)
 }
+import std.json
 >> type.mismatch 9:14 `answer.body`: this is a `Body`, and a `string` is expected
 >>   fix (certain): use `text`: 9:21 `body` -> `text`
 >> type.not_describable 10:21 `answer.body`: a `Body` has no text
@@ -1397,6 +1399,8 @@ component A {
   }
   Text(words)
 }
+import std.http.{Request}
+import std.json
 >> type.mismatch 6:42 `json.encode(Order("Pen"))`: this is a `string`, and a `Body` is expected
 >>   fix (likely): use `.json(Order("Pen"))`: 6:42 `json.encode(Order("Pen"))` -> `.json(Order("Pen"))`
 >> type.mismatch 7:48 `words`: this is a `string`, and a `Body` is expected

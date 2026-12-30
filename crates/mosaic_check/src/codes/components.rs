@@ -1237,6 +1237,9 @@ component Game {
         "The view doesn't know that it has a command",
         "Every view takes a `command`. A click does it, and so do its keys. The view is `disabled` while the command is, and a press on it leaves the keyboard in the field where somebody types. A handler that only runs the command does the first of these.",
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
+
 component Bar {
   state count = 0
   computed add = Command("Add one", keys: Shortcut("j"), run: () => count += 1)
@@ -1244,6 +1247,9 @@ component Bar {
 }
 "#,
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
+
 component Bar {
   state count = 0
   computed add = Command("Add one", keys: Shortcut("j"), run: () => count += 1)
@@ -1256,6 +1262,9 @@ component Bar {
         "The keys of this command do nothing most of the time",
         "The keys of a command are heard while a view with it is there, and the entries of a menu are only there while it is open. With `commands` on a view that is always there, they are heard at any time.",
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button, Menu, MenuItem}
+
 component Bar {
   state count = 0
   state is_open = false
@@ -1269,6 +1278,9 @@ component Bar {
 }
 "#,
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button, Menu, MenuItem}
+
 component Bar {
   state count = 0
   state is_open = false
@@ -1287,6 +1299,8 @@ component Bar {
         "Two commands have the same keys",
         "Of the commands in one list, the first one that has a key gets it. So no key does another one with the same keys.",
         r#"
+import std.input.{Command, Shortcut}
+
 component Bar {
   state count = 0
   computed add = Command("Add one", keys: Shortcut("j"), run: () => count += 1)
@@ -1295,6 +1309,8 @@ component Bar {
 }
 "#,
         r#"
+import std.input.{Command, Shortcut}
+
 component Bar {
   state count = 0
   computed add = Command("Add one", keys: Shortcut("j"), run: () => count += 1)
@@ -1308,6 +1324,9 @@ component Bar {
         "Somebody else hears these keys first",
         "Browsers keep the keys for their windows and tabs, such as Ctrl+N, Ctrl+Shift+T and Ctrl+Tab, and on a Mac ⌘Q, ⌘H and ⌘M belong to the system. A program that has one of these as its target, by name in `targets`, needs other `keys` there. The old ones can stay in `more_keys`, for where they are free.",
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
+
 component Bar {
   state count = 0
   computed add = Command("New one", keys: Shortcut("n"), run: () => count += 1)
@@ -1320,6 +1339,9 @@ app Counter {
 }
 "#,
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
+
 component Bar {
   state count = 0
   computed add = Command("New one", keys: Shortcut("j"), more_keys: [Shortcut("n")], run: () => count += 1)

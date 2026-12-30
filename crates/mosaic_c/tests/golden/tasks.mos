@@ -1,5 +1,3 @@
-import std.http.{Request}
-
 struct Page { title: string, size: int }
 
 async func load(path: string) -> Result<Page, string> needs { files } {

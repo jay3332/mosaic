@@ -5,6 +5,7 @@ import file_names.{file_name, name_of_file}
 import song.{empty_song}
 import song_file.{song_from_midi, song_to_midi}
 import std.binary.{Bytes}
+import std.files.{File}
 import std.json
 import std.time.{Instant, ago}
 import std.ui.{toasts}

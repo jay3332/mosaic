@@ -61,7 +61,7 @@ fn shared(n: usize) -> String {
           }
         }
         component Main {
-          Scroll(width: .fill, height: .fill) {\n",
+          Scroll(width: .fill, height: .fill) {\nimport std.ui.{Base}\n",
     );
     (0..n).for_each(|i| writeln!(text, "Screen{i}(names: [\"a\", \"b\"])").expect("a text"));
     text.push_str("}\n}\n");

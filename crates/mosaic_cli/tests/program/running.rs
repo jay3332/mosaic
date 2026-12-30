@@ -287,7 +287,7 @@ export component App {
     Button(\"Log in\", on click { said = \"Welcome, $word\"; print(said); word = \"\" })
     Text(said)
   }
-}
+}\nimport std.ui.{Button, TextField}
 ";
     let folder = Folder::package(login);
     let mut program = Running::start(&folder, &[]);

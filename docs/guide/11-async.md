@@ -105,7 +105,6 @@ Show gray bars, a `Skeleton`, where something will be, and not a wheel in the mi
 To send is something that you *do*, so it belongs into a handler:
 
 ```mosaic
-import std.json
 import std.ui.{Button, TextArea, Toasts, toasts}
 
 struct Review { isbn: string, text: string }
@@ -198,6 +197,7 @@ Each letter changes `query`, so `search` is called again, and the call for the l
 ```mosaic
 import std.http.{Request}
 import std.test.{TestHttp}
+import std.ui.{Base}
 
 component Answer {
   property question: string
@@ -240,6 +240,7 @@ A chat, a shared board and the state of a machine need a server that speaks with
 ```mosaic
 import std.sockets.{Socket, socket}
 import std.test.{TestSocket}
+import std.ui.{Button}
 
 export component ChatPage {
   provide socket = Socket("wss://chat.example/rooms/5") { Room() }

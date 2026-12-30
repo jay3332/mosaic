@@ -224,6 +224,8 @@ On a phone, `window.visible` becomes false before the system stops your app. So 
 A game or a film also wants the whole screen, and a film that the screen doesn't go dark while nobody touches anything:
 
 ```mosaic
+import std.ui.{Button}
+
 export component Film {
   consume window
   state is_playing = false
@@ -302,6 +304,9 @@ export component App {
 Something that has a name, a button and a shortcut is a **command**. Write it once, and give it to the button. The button then has its text, runs it, hears its keys, and can't be pressed while the command is `disabled`:
 
 ```mosaic
+import std.input.{Command, Shortcut}
+import std.ui.{Button, TextField}
+
 export component Note {
   state text = ""
   state saved = ""

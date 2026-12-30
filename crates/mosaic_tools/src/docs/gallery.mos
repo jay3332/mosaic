@@ -3,6 +3,7 @@
 
 import std.input.{Command, DropItem, Shortcut}
 import std.markdown.{Markdown}
+import std.num.{float3}
 import std.scene3d.{Camera, Group, Light, Mesh, Pin, Scene3D}
 import std.style.{oklch}
 import std.time.{Date, DateRange, Time}

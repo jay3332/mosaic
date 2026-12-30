@@ -238,7 +238,7 @@ fn changes_have_the_line_breaks_of_the_file() {
 
 #[test]
 fn things_in_space_get_a_group_and_lose_it() {
-    let start = "import std.scene3d.{Mesh, Scene3D}\n\ncomponent A {\n  Scene3D(\"A ball\") {\n    Mesh(.sphere(1), at: float3(0, 1, 0), turn: 30deg)\n  }\n}\n";
+    let start = "import std.scene3d.{Mesh, Scene3D}\n\ncomponent A {\n  Scene3D(\"A ball\") {\n    Mesh(.sphere(1), at: float3(0, 1, 0), turn: 30deg)\n  }\n}\nimport std.num.{float3}\n";
     let mut session = Session::new(start);
     let found = actions(&mut session, "    Me‸sh", Some("refactor"));
     let titles: Vec<&str> = found.iter().map(|(title, _)| title.as_str()).collect();

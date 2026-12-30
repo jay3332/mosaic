@@ -62,7 +62,6 @@ What reaches a server is a service whose functions have no body, with an impleme
 
 ```mosaic
 import std.http.{HttpError}
-import std.json
 
 export struct NewAccount { email: string }
 

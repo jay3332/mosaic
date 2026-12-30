@@ -18,6 +18,7 @@ component Ball {
 "#,
         r#"
 import std.scene3d.{Mesh, Scene3D}
+import std.num.{float3}
 
 component Ball {
   Scene3D(label: "A ball") {

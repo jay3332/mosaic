@@ -3,7 +3,6 @@
 import api.{ChatError, DemoChats, HttpChats, Message, MessagePage, Room, chats, me}
 import std.drawing.{Point}
 import std.http.{HttpError, Request, Response}
-import std.json
 import std.style.{Corners}
 import std.test.{TestClock}
 import std.time.{Date, Time}

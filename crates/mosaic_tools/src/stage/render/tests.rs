@@ -30,7 +30,7 @@ component Plate {
   Scene3D(\"A plate\", camera: Camera(tilt: 0deg, shows: 1, parallel: true), size: 60px) {
     Mesh(.panel(1, 1), material: Material(#ff0000, lit: false))
   }
-}
+}\nimport std.ui.{Button}
 ";
 
 fn shots(what: &str, given: &[(&str, &str)]) -> Shots {

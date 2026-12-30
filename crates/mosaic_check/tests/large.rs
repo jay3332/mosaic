@@ -263,8 +263,7 @@ fn components_in_a_chain() {
     let chain = many(1000, |i| format!("component C{i} {{ C{}() }}\n", i + 1));
     let texts = "component C1000 { \"a\" }\ncomponent Page { C0() }";
     soon("components that show a text", &format!("{chain}{texts}"));
-    let things =
-        "component C1000 { Mesh(.sphere(1)) }\ncomponent Page { Scene3D(\"A ball\") { C0() } }";
+    let things = "component C1000 { Mesh(.sphere(1)) }\ncomponent Page { Scene3D(\"A ball\") { C0() } }\nimport std.scene3d.{Mesh, Scene3D}";
     let import = "import std.scene3d.{Mesh, Scene3D}\n";
     let things = format!("{import}{chain}{things}");
     soon("components that show a thing in space", &things);

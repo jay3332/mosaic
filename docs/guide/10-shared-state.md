@@ -189,6 +189,9 @@ export component App {
 `files` reads and writes files. A program finds them by their paths, or somebody chooses them:
 
 ```mosaic
+import std.test.{TestFiles}
+import std.ui.{Button, Callout}
+
 component OpenNote {
   event open(name: string, text: string)
   consume files

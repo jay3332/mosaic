@@ -309,6 +309,8 @@ struct Kept {
 /// The service `files` in memory, with files that are there at first and a person who chooses those of `chosen`. It has its times from `clock`.
 ///
 /// ```mosaic
+/// import std.test.{TestFiles}
+///
 /// test "shows how large it is" {
 ///   let files = TestFiles(["notes/a.txt": "Buy milk".to_bytes()], chosen: ["notes/a.txt"])
 ///   let view = render Sizes() with { files }
@@ -545,6 +547,8 @@ func end_of_line(data: Bytes, start: int, end: int) -> int {
 /// What is planned stays in `scheduled`, unless there is a clock that lets its time come:
 ///
 /// ```mosaic
+/// import std.test.{TestClock, TestNotifications}
+///
 /// test "tells when the tea is ready" {
 ///   let clock = TestClock()
 ///   let notifications = TestNotifications(until: clock.until)

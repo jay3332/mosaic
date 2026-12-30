@@ -1,5 +1,6 @@
 //! A file browser that is at home in a terminal, and works everywhere else too.
 
+import std.files.{File, FileError}
 import std.ui.{Callout, Skeleton}
 
 app Files {

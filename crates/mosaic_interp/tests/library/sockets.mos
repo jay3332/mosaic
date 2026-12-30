@@ -2,6 +2,7 @@
 
 import std.sockets.{SocketError, socket}
 import std.test.{TestSocket}
+import std.ui.{Button}
 
 /// Shows what comes, and has a button for everything else.
 component Room {

@@ -332,7 +332,7 @@ component Twice {
     Button(\"Save\", on click => n = 2)
     Text(\"$n\")
   }
-}
+}\nimport std.ui.{Button}
 ",
     )]);
     let text = refused(&small, "Twice", &[("after", "click button \"Save\"")]);
@@ -879,7 +879,7 @@ export component A {
     Rating(value: 3, on change {})
     Timeline(label: \"Parcel\", items: [TimelineItem(\"Sent\", icon: .check)])
   }
-}
+}\nimport std.ui.{Avatar, Badge, Breadcrumbs, Button, Callout, Checkbox, IconButton, MenuButton, MenuItem, Rating, Spinner, Steps, TextField, Timeline, TimelineItem}
 ";
     let small = workspace(&[("main.mos", source)]);
     let icons = |stage: &mut Stage| {

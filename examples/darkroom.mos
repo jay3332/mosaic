@@ -1,8 +1,12 @@
 //! A photo editor: everything that takes long runs beside the window, on all processors, and the photo follows the sliders as fast as it can.
 
+import std.binary.{Bytes}
+import std.drawing.{Canvas, Rect, Size}
 import std.paths.{stem}
 import std.style.{Pixels}
 import std.test.{TestFiles}
+import std.threads.{in_background}
+import std.ui.{Button, Slider, Spinner}
 
 /// A photo as light: three numbers for each pixel, for red, green and blue, from 0 to 1. Twice as much light is a number twice as large.
 struct Photo {
