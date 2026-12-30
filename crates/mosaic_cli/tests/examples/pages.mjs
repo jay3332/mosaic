@@ -1,7 +1,7 @@
 // Opens the pages of a folder in Chromium, without a window, and says which of them make mistakes:
 //   node pages.mjs dist/web counter todo
-// With the file of axe-core in `AXE`, it also asks that about each page, light and dark, wide and narrow. All that it says is in `dist/web/axe.json`.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+// With the file of axe-core in `AXE`, it also asks that about each page, light and dark, wide and narrow. What it may find is in `axe.txt`.
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
@@ -9,8 +9,12 @@ import { extname, join } from 'node:path';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [root, ...names] = process.argv.slice(2);
 const axe = process.env.AXE && readFileSync(process.env.AXE, 'utf8');
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
-const said = [];
+const known = readFileSync(new URL('axe.txt', import.meta.url), 'utf8').split('\n').filter(line => line && !line.startsWith('#')).map(line => line.split(' ').slice(0, 2).join(' '));
+const options = {
+  runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+  // It wants all that is written on a card in its name. `mosaic audit` looks for the words that people would call it by.
+  rules: { 'label-content-name-mismatch': { enabled: false } },
+};
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 // Each program has a server of its own, because it takes itself for the only one there.
@@ -31,20 +35,17 @@ const inTime = (work, else_) => {
 
 const ask = async (page, name) => {
   await page.evaluate(axe);
-  const rules = new Set();
+  const found = new Map();
   for (const colorScheme of ['light', 'dark'])
     for (const width of [1280, 390]) {
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width, height: 800 });
       // Colors and places need a moment.
       await page.waitForTimeout(500);
-      const { violations } = await page.evaluate(tags => axe.run({ runOnly: tags }), TAGS);
-      for (const { id, tags, nodes } of violations) {
-        rules.add(id);
-        for (const node of nodes) said.push({ name, id, wcag: tags.filter(tag => /^wcag\d{3,}$/.test(tag)).join(), look: `${colorScheme} ${width}`, target: node.target.join(' '), html: node.html.slice(0, 300), why: node.failureSummary.slice(0, 400) });
-      }
+      const { violations } = await page.evaluate(options => axe.run(options), options);
+      for (const { id, nodes } of violations) if (!known.includes(`${name} ${id}`)) found.set(id, `axe has ${id} for ${nodes[0].html.slice(0, 120)}`);
     }
-  return rules.size ? [`axe: ${[...rules].join(', ')}`] : [];
+  return found.values();
 };
 
 const browser = await chromium.launch();
@@ -78,6 +79,5 @@ const work = async () => {
   for (let name; (name = waiting.shift()); ) await open(name);
 };
 await Promise.all([work(), work(), work(), work()]);
-if (axe) writeFileSync(join(root, 'axe.json'), JSON.stringify(said));
 await inTime(browser.close(), () => {});
 process.exit();

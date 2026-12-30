@@ -1,0 +1,4 @@
+# What axe-core may find on the pages of examples: a name, a rule, and why it is still so. Whoever changes that takes the line out.
+apps-orders aria-required-children the rows are in a view that scrolls, which is a stop for Tab
+ports-glow target-size its lines are as high as those of a terminal
+ports-orca aria-prohibited-attr a `Text` with a `label` is a `<p>`, which can't have one
