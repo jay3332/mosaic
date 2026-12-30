@@ -5,6 +5,7 @@ mod question;
 mod samples;
 mod search;
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -58,9 +59,8 @@ const FIRST_ROUND: u64 = 300_000;
 /// All parts of a statement together that need more facts may take as many steps as this many that are too hard.
 const HARD_PARTS: u64 = 4;
 
-/// A question about a single size of text gets this part of the usual steps. It is asked where all sizes together were too hard, and is easy or
-/// too hard as well.
-const PART_FOR_A_SIZE: u64 = 4;
+/// How many steps of the solver take as long as to choose a fact for a question and to read it.
+const STEPS_TO_READ: u64 = 100;
 
 /// How often a component is made again because its conditions say more about what it gets: first how many items a list has, and then which.
 const MOST_ROUNDS: u32 = 2;
@@ -98,6 +98,8 @@ pub struct Prover<'p> {
     pub(crate) assumed: Assumed,
     /// Whoever asks only wants to know whether something is proved, so no run to a later state is looked for in which it is wrong.
     pub(crate) only_proofs: bool,
+    /// How many steps all questions together may still take, if they have a limit: see [`Prover::decide_by_size`]. To read facts counts, too.
+    left: Option<Rc<Cell<u64>>>,
     /// The languages that answers are about, by their places in the program.
     languages: Range<usize>,
     /// The sizes of text that they are about, steps of [`mosaic_abi::TEXT_SIZES`].
@@ -241,6 +243,7 @@ impl<'p> Prover<'p> {
             worked_out: Rc::default(),
             assumed: Assumed::default(),
             only_proofs: false,
+            left: None,
             languages: all_languages(program),
             sizes: text_sizes(program),
         }
@@ -255,6 +258,7 @@ impl<'p> Prover<'p> {
             worked_out: self.worked_out.clone(),
             assumed,
             only_proofs: self.only_proofs,
+            left: self.left.clone(),
             languages: self.languages.clone(),
             sizes: self.sizes.clone(),
         }
@@ -546,6 +550,8 @@ impl<'p> Prover<'p> {
         };
         if !is_too_hard
             || self.sizes.len() == 1
+            // A proof means little then.
+            || self.assumed.usual_texts
             || is_about_states(self.program, &statement.expr)
             || !shared.groups.iter().any(Group::grows)
         {
@@ -555,8 +561,9 @@ impl<'p> Prover<'p> {
         apart.unwrap_or(together)
     }
 
-    /// The same for one size of text after the other, where all of them in one question were too hard. Each has a machine of its own, and only
-    /// one is there at a time. The largest comes first: it is the one that most likely has an example, or isn't known either, which is `None`.
+    /// Proves the same for one size of text after the other, where all of them in one question were too hard. Each has a machine of its own, and
+    /// only one is there at a time. The largest comes first, as it is the hardest. `None` if there is no proof: to look for an example at each
+    /// size takes much longer.
     fn decide_by_size(
         &self,
         comp: CompId,
@@ -564,14 +571,13 @@ impl<'p> Prover<'p> {
         statement: &Code,
         shared: &Shared<'_, 'p>,
     ) -> Option<Verdict> {
+        let left = Rc::new(Cell::new(self.most_steps()));
         let mut all = Verdict::Proved(Stats::default());
         for size in self.sizes.clone().rev() {
             let prover = Self {
                 sizes: size..size + 1,
-                options: Options {
-                    steps: self.options.steps / PART_FOR_A_SIZE,
-                    ..self.options.clone()
-                },
+                only_proofs: true,
+                left: Some(left.clone()),
                 ..self.assuming(self.assumed)
             };
             let mut alone = Shared::new(shared.statements.iter().copied());
@@ -583,6 +589,11 @@ impl<'p> Prover<'p> {
             }
         }
         Some(all)
+    }
+
+    /// How many steps the solver may take for all parts of one statement together.
+    fn most_steps(&self) -> u64 {
+        self.options.steps.saturating_mul(HARD_PARTS)
     }
 
     /// Decides it for all languages and sizes of text of this prover.
@@ -639,7 +650,7 @@ impl<'p> Prover<'p> {
         let Verdict::Unknown(reasons) = &answer else {
             return answer;
         };
-        if !cases.iter().flatten().any(has_states) {
+        if self.left.is_some() || !cases.iter().flatten().any(has_states) {
             return answer;
         }
         // If nobody asked for it, one good reason for looking is needed: a state in which it is wrong.
@@ -700,6 +711,7 @@ impl<'p> Prover<'p> {
                         Verdict::Unknown(reasons)
                     })
                 }
+                Err(None) if self.left.is_some() => Verdict::Unknown(Vec::new()),
                 Err(None) => self.refute(comp, givens, statement, case, &asked),
             };
         }
@@ -721,9 +733,15 @@ impl<'p> Prover<'p> {
         let mut wrong = None;
         // Many small questions are easier than a large one. Each is asked with few facts first, and with all only if that isn't enough. Both
         // have their own time, and when that is over, nothing is asked about the parts that are left.
-        let most = self.options.steps.saturating_mul(HARD_PARTS);
+        let most = self.most_steps();
         let (mut read, mut taken) = (0, 0);
+        let start = work(cx);
         for part in parts_of(cx, &goal) {
+            let left = self.left.as_ref();
+            if left.is_some_and(|left| work(cx) - start >= left.get()) {
+                too_hard.push(part);
+                break;
+            }
             if read < FIRST_ROUND {
                 let before = cx.solver.facts_read();
                 let proof = cx.prove_near(&part);
@@ -755,6 +773,9 @@ impl<'p> Prover<'p> {
             if !too_hard.is_empty() && self.only_proofs {
                 break;
             }
+        }
+        if let Some(left) = &self.left {
+            left.set(left.get().saturating_sub(work(cx) - start));
         }
         let Some(model) = wrong else {
             return if too_hard.is_empty() {
@@ -824,6 +845,11 @@ fn parts_of(cx: &Cx, goal: &Formula) -> Vec<Formula> {
         }
     }
     parts
+}
+
+/// How much work the solver has had until now, in steps.
+fn work(cx: &Cx) -> u64 {
+    cx.solver.steps_taken() + cx.solver.facts_read() * STEPS_TO_READ
 }
 
 pub(crate) fn stats(cx: &Cx, steps: usize) -> Stats {
