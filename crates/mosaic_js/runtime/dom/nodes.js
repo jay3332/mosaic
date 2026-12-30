@@ -378,7 +378,8 @@ class Field extends Element {
   get hasRange() { return this.localName === 'textarea' || /^(text|search|url|tel|password)$/.test(this.type) }
   get selectionStart() { return this.hasRange ? this.range?.[0] ?? this.value.length : null }
   get selectionEnd() { return this.hasRange ? this.range?.[1] ?? this.value.length : null }
-  setSelectionRange(a, b) { this.range = [a, b].map(i => Math.min(Math.max(i, 0), this.value.length)) }
+  get selectionDirection() { return this.hasRange ? this.range?.[2] || 'forward' : null }
+  setSelectionRange(a, b, direction) { this.range = [...[a, b].map(i => Math.min(Math.max(i, 0), this.value.length)), direction] }
   select() { this.setSelectionRange(0, this.value.length) }
 }
 /** Drawings go nowhere. */

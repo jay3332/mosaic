@@ -557,9 +557,10 @@ impl<'w> Hands<'w> {
         Ok(())
     }
 
-    /// Selects in the field with the focus, in characters. The caret is at `to`.
+    /// Selects in the field with the focus, counted as in `TextRange`. The caret is at `to`.
     pub fn select(&mut self, from: u32, to: u32) -> Result<(), Trap> {
         self.window.act(&mut |scene, host, _| {
+            let [from, to] = [from, to].map(|at| scene.place_in_field(at));
             scene.input(Input::Select(from, to), host);
         })
     }

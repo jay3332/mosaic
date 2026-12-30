@@ -128,7 +128,7 @@ fn to_dots(text: &Str, index: usize) -> usize {
 }
 
 /// The opposite.
-fn from_dots(text: &Str, index: usize) -> usize {
+pub(super) fn from_dots(text: &Str, index: usize) -> usize {
     let mut graphemes = Graphemes::new();
     let starts = text
         .chars()
@@ -591,8 +591,13 @@ pub(super) fn select(scene: &mut Scene, ix: u32, to: Selection) {
 /// Selects from one position to another, or as close as possible.
 pub(super) fn select_between(scene: &mut Scene, ix: u32, from: usize, to: usize) {
     if let Some(input) = field(scene, ix) {
-        let text = input.text();
-        let to = Selection::new(after_cluster(text, from), after_cluster(text, to));
+        let count = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+        let range = TextRange {
+            start: count(from.min(to)),
+            end: count(from.max(to)),
+            caret_first: to < from,
+        };
+        let to = placed(input.text(), false, range);
         select(scene, ix, to);
     }
 }

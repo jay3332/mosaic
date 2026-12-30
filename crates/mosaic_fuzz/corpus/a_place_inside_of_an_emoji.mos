@@ -1,0 +1,59 @@
+// What people see as one character has several places in a text. A caret goes in front of it, and a selection takes all of it. A password counts its dots.
+component App {
+  state text = "a👍🏽bc"
+  state secret = "👍🏽xyz"
+  state in_text = TextRange.at(0)
+  state in_secret = TextRange.at(0)
+  Column {
+    TextInput(
+      text,
+      label: "text",
+      selection: in_text,
+      on selection_change(range) {
+        print("text ${range.start} ${range.end} ${range.caret_first}")
+        in_text = range
+      },
+      on change(next) {
+        print(next)
+        text = next
+      },
+    )
+    TextInput(
+      secret,
+      label: "secret", secure: true,
+      selection: in_secret,
+      on selection_change(range) {
+        print("secret ${range.start} ${range.end} ${range.caret_first}")
+        in_secret = range
+      },
+      on change(next) {
+        print(next)
+        secret = next
+      },
+    )
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.text_field, "text").focus()
+  view.select(2, 2)
+  view.select(2, 4)
+  view.select(2, 0)
+  view.type("q")
+  view.find(.text_field, "secret").focus()
+  view.select(1, 2)
+  view.type("q")
+  view.select(1, 0)
+}
+
+// prints "text 1 1 false"
+// prints "text 1 4 false"
+// prints "text 0 3 true"
+// prints "text 1 1 false"
+// prints "qbc"
+// prints "secret 1 2 false"
+// prints "secret 2 2 false"
+// prints "👍🏽qyz"
+// prints "secret 0 1 true"
+// ends

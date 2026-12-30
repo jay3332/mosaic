@@ -816,16 +816,19 @@ export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command)
     el.value = value.slice(0, a) + add + end;
     select(el.value.length - end.length);
     dispatch(el, globalThis.InputEvent, 'input', { inputType: add ? 'insertText' : 'deleteContentBackward', data: add || null });
-  }, before = () => graphemes(value.slice(0, from)).at(-1)?.length || 0, behind = () => graphemes(value.slice(to))[0]?.length || 0;
+  }, before = at => graphemes(value.slice(0, at)).at(-1)?.length || 0, behind = at => graphemes(value.slice(at))[0]?.length || 0;
+  // With Shift, only the end with the caret moves.
+  const [anchor, caret] = el.selectionDirection === 'backward' ? [to, from] : [from, to];
+  const go = at => shift && el.selectionStart !== null ? el.setSelectionRange(Math.min(anchor, at), Math.max(anchor, at), at < anchor ? 'backward' : 'forward') : select(at);
   const [a, b] = isAll ? [0, value.length] : [from, to];
   if (named === 1) el.localName === 'textarea' && change(a, b, '\n');
   else if (text && !alt) change(a, b, text);
-  else if (named === 5) change(a === b ? a - before() : a, b, '');
-  else if (named === 6) change(a, a === b ? b + behind() : b, '');
-  else if (named === 9) select(a === b ? a - before() : a);
-  else if (named === 10) select(a === b ? b + behind() : b);
-  else if (named === 7 || named === 11) select(0);
-  else if (named === 8 || named === 12) select(value.length);
+  else if (named === 5) change(a === b ? a - before(a) : a, b, '');
+  else if (named === 6) change(a, a === b ? b + behind(b) : b, '');
+  else if (named === 9) go(shift || a === b ? caret - before(caret) : a);
+  else if (named === 10) go(shift || a === b ? caret + behind(caret) : b);
+  else if (named === 7 || named === 11) go(0);
+  else if (named === 8 || named === 12) go(value.length);
 };
 /** Goes to the next view that can have the focus, or with `back` to the one before. */
 export const tab = back => {

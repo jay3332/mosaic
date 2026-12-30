@@ -419,6 +419,17 @@ impl Scene {
         }
     }
 
+    /// A place in the field with the focus as [`crate::Input::Select`] counts it, from one that a program names: that counts the dots of a password.
+    pub fn place_in_field(&self, place: u32) -> u32 {
+        match self.text_input().and_then(|ix| field::field(self, ix)) {
+            Some(input) if input.secure => {
+                let at = field::from_dots(input.text(), place as usize);
+                u32::try_from(at).unwrap_or(u32::MAX)
+            }
+            _ => place,
+        }
+    }
+
     /// Selects a part of a `TextInput` or of a `Text` with `selectable`, in characters. The caret is at `to`.
     pub fn select(&mut self, node: NodeId, from: usize, to: usize) {
         let Some(ix) = self.nodes.find(node).filter(|&ix| is_text(self, ix)) else {
