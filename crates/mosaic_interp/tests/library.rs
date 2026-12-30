@@ -810,6 +810,7 @@ fn services() {
 #[test]
 fn sound() {
     check("media.mos", include_str!("library/media.mos"), "");
+    check("microphone.mos", include_str!("library/microphone.mos"), "");
     check("player_bar.mos", include_str!("library/player_bar.mos"), "");
     check("media_rules.mos", &media::media_rules(), "");
 }

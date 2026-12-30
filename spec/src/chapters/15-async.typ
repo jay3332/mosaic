@@ -639,7 +639,7 @@ component Room {
 
 The module `std.media` has two services: `sounds` for short sounds that may overlap, and `player` for long recordings. Both are used without being provided. `Sounds` and `Player` implement them again, for a part of a program that wants its own, or with other properties.
 
-A `Media` is a recording: `address: string`, `title`, `by` and `album` with the default `""`, `cover: image?`, `length: Duration?` and `size: Size?`. `asset(path)` gives one for a file of the package (#sec("declarations-packages")), and `Media.url(address)` one with nothing but an address. Two with the same `address` are the same recording for a player.
+A `Media` is a recording: `address: string`, `title`, `by` and `album` with the default `""`, `cover: image?`, `length: Duration?`, `size: Size?` and `data: Bytes?`. `asset(path)` gives one for a file of the package (#sec("declarations-packages")), `Media.url(address)` one with nothing but an address, and `Media.bytes(data)` one of a file in memory, whose address is the same for equal data. Two with the same `address` are the same recording for a player.
 
 `sounds.play(sound, volume, speed, side, at)` begins a sound and gives a `Playing`. `playing.stop(fade)` ends it, also before it has begun.
 
@@ -697,6 +697,17 @@ component Deck {
   }
 }
 ```]
+
+== The microphone <async-microphone>
+
+The service `microphone` of `std.media` is used without being provided. `microphone.record(at_most: d)`, with 2min if nothing is said, gives a `Result<Media, MicrophoneError>`.
+
+- `record` cancels a recording that goes on, and every player that sounds and doesn't have `mix` pauses. Then `waiting` is `true` until the person has allowed it and the device has begun. After that `recording` is `true`.
+- After `at_most`, after `stop()`, or when the device goes, it gives `.ok` with what there is: a WAV file with one channel, 24000 samples in a second and 16 bits for each. Its `data` and its `length` are there.
+- `cancel()`, `stop()` while `waiting`, and a second `record` make it give `.error(.cancelled)`. If the task that waits is cancelled, the same happens.
+- `level` is how loud it was in the last 100ms: 0% for -60 dB and less, 100% for the loudest sample that there can be. `position` is how long the recording is. When nothing is recorded, `level` is 0%.
+- The device is open only while `waiting` or `recording`.
+- `MicrophoneError` is `.refused` if the person or the system says no, `.unsupported` where nothing can record, `.not_found` without a microphone, `.cancelled`, or `.failed(message)`. Each has a `message` for people.
 
 == Addresses <async-addresses>
 

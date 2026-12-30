@@ -156,6 +156,12 @@ fn answers_can_be_read_again() {
             text: "a".into(),
         }),
         Answer::Place(1500.25),
+        Answer::Microphone(Heard {
+            level: 0.5,
+            place: 20.0,
+            data: vec![0; 60],
+            ..Heard::new(Sense::Done)
+        }),
         Answer::Text(None),
         Answer::Text(Some(text("a"))),
         Answer::Foreign(Ok(Value::some(Value::Int(i64::MIN)))),

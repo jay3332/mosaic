@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, HttpFailure, OperationId, Platform, Request, Sharing, Silence, SocketCall,
+    Answer, FileFailure, Heard, HttpFailure, Sense, OperationId, Platform, Request, Sharing, Silence, SocketCall,
     SocketNews, TapeCall,
 };
 use mosaic_interp::{Str, Trap};
@@ -114,6 +114,8 @@ impl Platform for Outside {
                 return Ok(());
             }
             Request::PlaceOfTape(_) => Answer::Place(0.0),
+            // A page that shows an example asks nobody for a microphone.
+            Request::NewsOfMicrophone(_) => Answer::Microphone(Heard::new(Sense::Unsupported)),
             Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))

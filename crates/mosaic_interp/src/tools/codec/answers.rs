@@ -249,6 +249,9 @@ fn read_socket(json: &Json) -> Option<SocketNews> {
     })
 }
 
+/// What a recording has before its samples.
+const WAVE_HEAD: usize = 44;
+
 fn answer(answer: &Answer) -> Json {
     let one = |kind: &str, value: Json| list([kind.into(), value]);
     match answer {
@@ -307,7 +310,9 @@ fn answer(answer: &Answer) -> Json {
                 (heard.what as u32).into(),
                 num(heard.level),
                 num(heard.place),
-                hex(&heard.data).into(),
+                // Nobody who looks into a program hears what was said. The file stays as long.
+                hex(&heard.data[..heard.data.len().min(WAVE_HEAD)]).into(),
+                (heard.data.len() as u32).into(),
                 heard.text.as_str().into(),
             ]),
         ),
@@ -367,11 +372,15 @@ fn read_answer(json: &Json) -> Option<Answer> {
         },
         "place" => Answer::Place(read_num(value)?),
         "microphone" => match value.as_arr()? {
-            [what, level, place, data, text] => Answer::Microphone(Heard {
+            [what, level, place, head, size, text] => Answer::Microphone(Heard {
                 what: *Sense::ALL.get(usize::try_from(what.as_i64()?).ok()?)?,
                 level: read_num(level)?,
                 place: read_num(place)?,
-                data: from_hex(data.as_str()?)?,
+                data: {
+                    let mut data = from_hex(head.as_str()?)?;
+                    data.resize(usize::try_from(size.as_i64()?).ok()?, 0);
+                    data
+                },
                 text: string(text)?,
             }),
             _ => return None,

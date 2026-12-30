@@ -140,7 +140,7 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
 - `scene3d` is `ui/scene3d.mos` (#sec("space")). All of its items have to be imported, with `import scene3d` or `import scene3d.{Mesh, Scene3D}`.
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
-- `std.media` is `core/media.mos`, with `Media`, `PlayError`, `Replay`, and the services `sounds` and `player` with their implementations `Sounds` and `Player` (#sec("async-sound")).
+- `std.media` is `core/media.mos`, with `Media`, `PlayError`, `Replay`, `MicrophoneError`, and the services `sounds`, `player` and `microphone`, of which the first two have the implementations `Sounds` and `Player` (#sec("async-sound"), #sec("async-microphone")).
 - `std.sockets` is `core/sockets.mos`, with `Socket`, `SocketError` and the service `socket` (#sec("async-sockets")).
 - `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).
 - `std.binary`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.num` and `std.paths` are the files of these names in `core`, such as `core/csv.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.

@@ -1037,7 +1037,7 @@ component Memo {
       }
     },
   ) { if microphone.recording { "Stop" } else { "Record" } }
-  if microphone.recording { Meter(microphone.level, label: "Loudness") }
+  if microphone.recording { Progress(label: "Loudness", value: microphone.level) }
 }
 ```
 
@@ -1065,8 +1065,8 @@ component Memo {
 
 **Targets.** The rules are in `std/core/media.mos`, over the internal functions `microphone.open`, `microphone.close` and `microphone.news`. Pages: `getUserMedia` and a `MediaRecorder`, whose data the browser decodes to 24 000 samples, so no worklet is needed that a page's rules for scripts could refuse. Everything else: a side for input in `mosaic_media`: PulseAudio, PipeWire's own server for it, and ALSA; WASAPI; CoreAudio; AAudio.
 
-**Tests.** Nothing is recorded, and time is that of the `clock`: the recording is silence as long as `record` was waiting. `TestMicrophone(fails: .refused)`, or `TestMicrophone(loudness: 40%)` answers with that. In a preview and in the playground it is `.unsupported`.
+**Tests.** Nothing is recorded, and time is that of the `clock`: the recording is silence as long as `record` was waiting. `TestMicrophone(fails: .refused)`, or `TestMicrophone(loudness: 40%)` answers with that. In a picture of a program for its developer it is the same, and in the playground of the web site it is `.unsupported`. A native program without a window hears the WAV file that `MOSAIC_MICROPHONE` names, for tests.
 
-**Privacy.** The data of a recording stands in no log and in no recording of a program for its developer.
+**Privacy.** The data of a recording stands in no log. A recorded run of a program has silence of the same length in its place.
 
 **Rejected.** A stream of samples: nobody has asked for it, and it needs a thread of the program. The kind of file as an argument: then every server needs to know them all. `record` that gives a `Media?`: a person who has said no needs other words than one without a microphone. An app-wide permission service: the question belongs to the press that needs it.

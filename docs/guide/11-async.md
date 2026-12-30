@@ -271,6 +271,60 @@ test "the second song begins after the first" {
 - Begin only when somebody presses something. Browsers refuse everything else, and then `player.blocked` is `true`. People who use a screen reader can't hear it over sound that begins by itself.
 - [`examples/memos.mos`](../../examples/memos.mos) is a small program with recordings of its own.
 
+## Record something
+
+`microphone.record` asks for the permission, listens until `microphone.stop()`, and gives a `Media`, which `player` can play:
+
+```mosaic
+import std.media.{Media, microphone, player}
+import std.test.{TestMicrophone}
+
+component Memo {
+  consume microphone
+  consume player
+  state memo: Media? = none
+  state problem = ""
+  Row(gap: space.sm) {
+    if microphone.recording {
+      Progress(label: "Loudness", value: microphone.level)
+      Button("Stop", on click => microphone.stop())
+    } else {
+      Button(
+        "Record",
+        on click {
+          match await microphone.record(at_most: 1min) {
+            case ok(made) => memo = made
+            case error(why) => problem = "${why.message}"
+          }
+        },
+      )
+    }
+    if let memo = memo { Button("Listen", on click => player.play(memo)) }
+    Text(problem)
+  }
+}
+
+test "a memo can be heard" {
+  let clock = TestClock()
+  let view = render Memo() with { clock }
+  view.find(.button, "Record").click()
+  clock.advance(2s)
+  view.find(.button, "Stop").click()
+  expect view.has(.button, "Listen")
+}
+
+test "somebody doesn't want to be recorded" {
+  let view = render Memo() with { microphone: TestMicrophone(fails: .refused) }
+  view.find(.button, "Record").click()
+  expect view.text.contains("The microphone isn't allowed")
+}
+```
+
+- The microphone is only open while `record` waits. If the view goes away, it closes, and nothing is kept.
+- Show that you listen, and how loud it is: `microphone.level` goes from 0% to 100%.
+- A recording is a WAV file with 48 kB for each second. `memo.data` has it, for `files.save_as("memo.wav", data)` or to send it to a server.
+- Pages can record only with HTTPS, or on your own computer.
+
 ## What comes from outside
 
 A program can rely on what it has calculated itself. A file that somebody chose, an answer of a server and a text in a field can hold anything. Some of that would stop the program: a division of whole numbers by zero, a position that a list doesn't have, a sum that is larger than an `int`. So look at such values where they come in, and once:

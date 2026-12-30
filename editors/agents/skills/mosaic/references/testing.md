@@ -37,6 +37,7 @@ test "searches once after typing stops" {
 - `expect forall price in prices { price > 0 }`, `expect prices.all(price => price > 0)` and `.any(…)` name the item that breaks them, with its position. A loop with an `expect` in it doesn't.
 - A failing `expect` prints the whole tree with roles, names and places. `mosaic tree --test "its name"` and `mosaic render --test "its name"` show the end of any test, also of one that passes.
 - `import std.test.{TestSocket}`, `let server = TestSocket()`, `render Room() with { socket: server }`: then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000)` and `server.refuse(403)`. It needs no clock: after a break, it connects at `accept`.
+- Nothing is heard or recorded in a test. A recording plays by the `clock` for its `length` (1min if that isn't known), and `microphone.record` gives silence for as long as it waited. `with { clock }` and `clock.advance(3s)` are enough. `TestPlayer(fails: .offline)`, `TestSounds()` with `played`, and `TestMicrophone(fails: .refused)` or `TestMicrophone(loudness: 40%)` are in `std.test`.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:
 

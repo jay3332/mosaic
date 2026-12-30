@@ -1,6 +1,7 @@
-//! Tunes and what goes with them: a list, a bar with the controls, and a test in which time passes without a sound.
+//! A list of recordings, a bar that plays them, a button that makes new ones, and tests in which time passes without a sound.
 
-import std.media.{Media, PlayerBar, player}
+import std.media.{Media, MicrophoneError, PlayerBar, microphone, player}
+import std.test.{TestMicrophone}
 
 const tunes = [
   asset("tunes/rain.wav").with(title: "Rain on the window"),
@@ -12,7 +13,10 @@ export component App {
   state memos: List<Media> = tunes
 
   Column(width: .fill, height: .fill) {
-    Heading("Memos", pad: space.lg)
+    Row(gap: space.sm, pad: space.lg) {
+      Heading("Memos", fill: true)
+      RecordButton(on recorded(memo) => memos.push(memo.with(title: "Memo ${memos.count + 1}")))
+    }
     Scroll(fill: true) {
       Column(width: .fill, pad: Insets.xy(x: space.sm, y: 0px)) {
         for (at, memo) in memos.enumerated() key memo.address { MemoRow(memo, memos: memos, at: at) }
@@ -20,6 +24,29 @@ export component App {
     }
     Divider()
     Box(width: .fill, pad: space.md) { PlayerBar() }
+  }
+}
+
+component RecordButton {
+  event recorded(memo: Media)
+  consume microphone
+  state problem: MicrophoneError? = none
+
+  if microphone.recording {
+    Box(width: 80px) { Progress(label: "Loudness", value: microphone.level) }
+    Text(microphone.position.clock_text(), color: color.text_muted)
+    Button("Stop", icon: .square, on click => microphone.stop())
+  } else {
+    if let why = problem { Text(why.message, color: color.danger, live: .polite) }
+    Button("Record", icon: .mic, disabled: microphone.waiting, on click { await record() })
+  }
+
+  async func record() {
+    problem = none
+    match await microphone.record() {
+      case ok(memo) => recorded(memo)
+      case error(why) => problem = why
+    }
   }
 }
 
@@ -52,4 +79,22 @@ test "one tune follows the other" {
   expect view.has(.button, "Pause Up the steps")
   view.find(.group, "Player").find(.button, "Pause").click()
   expect view.has(.button, "Play Up the steps")
+}
+
+test "what somebody says is a memo" {
+  let clock = TestClock()
+  let view = render App() with { clock, microphone: TestMicrophone(loudness: 60%) }
+  view.find(.button, "Record").click()
+  clock.advance(3s)
+  expect view.text.contains("0:03")
+  view.find(.button, "Stop").click()
+  view.find(.button, "Play Memo 4").click()
+  clock.advance(1s)
+  expect view.find(.slider, "Position").value == "0:01 of 0:03"
+}
+
+test "somebody says no" {
+  let view = render App() with { microphone: TestMicrophone(fails: .refused) }
+  view.find(.button, "Record").click()
+  expect view.text.contains("The microphone isn't allowed")
 }

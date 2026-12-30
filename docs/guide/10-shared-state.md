@@ -148,6 +148,7 @@ export component App {
 | `system`, `log` | On what it runs; notes for you |
 | `socket`, from `std.sockets` | A server that [stays connected](11-async.md#stay-connected) |
 | `player` and `sounds`, from `std.media` | [Music and short sounds](11-async.md#play-something) |
+| `microphone`, from `std.media` | [What somebody says](11-async.md#record-something) |
 | `cli`, from `std.cli` | The words, the input and the output of a [program for the command line](21-command-line.md) |
 
 Some of these can fail, and say so:
