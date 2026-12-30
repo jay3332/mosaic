@@ -1380,6 +1380,7 @@ fn what_a_service_computes_can_stop() {
 fn what_nobody_reads_of_a_service_goes() {
     let mut b = Builder::new();
     let film = b.declare("tape.picture", &[("line", T::INT)], T::INT);
+    b.program.funcs[film].body = FuncBody::Intrinsic("tape.picture".into());
     let service = b.program.services.push(Service {
         name: "player".into(),
         span: Span::default(),
@@ -1410,7 +1411,8 @@ fn what_nobody_reads_of_a_service_goes() {
     });
     let page = b.component("Page");
     let read = b.cell(page, "place", T::INT, CellKind::Service(service, 2));
-    let shown = b.func("shown", &[("x", T::INT)], T::STR, |_| string("a place"));
+    let shown = b.declare("weekday_text", &[("x", T::INT)], T::STR);
+    b.program.funcs[shown].body = FuncBody::Intrinsic("weekday_text".into());
     let call = ExprKind::Call(shown, vec![], vec![cell(read, T::INT)]);
     let text = text_node(Code::constant(make(call, T::STR)));
     b.view(page, ROOT, View::Node(Box::new(text)));
@@ -1420,7 +1422,8 @@ fn what_nobody_reads_of_a_service_goes() {
         cells.map(|(name, _)| name.to_string()).collect()
     };
     let after = run(program.clone(), &release());
-    assert!(!names(&after).contains(&"picture".into()));
+    assert_eq!(names(&after), ["line", "place"]);
+    assert!(print::component(&after, page).contains("of player.place"));
     assert!(
         !after
             .funcs

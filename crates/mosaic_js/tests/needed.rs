@@ -259,7 +259,8 @@ fn only_what_is_seen_has_video() {
         ));
         let names = ["requestVideoFrameCallback", "getUserMedia", "mediaSession"];
         // An image that only has addresses stays an <img>.
-        let plain = script.contains("<img alt=\"A photo\"");
+        let before = script.split("alt=\"A photo\"").next().expect("a part");
+        let plain = (before.rsplit('<').next()).is_some_and(|tag| tag.starts_with("img "));
         (names.map(|name| script.contains(name)), plain)
     };
     let film = "player.play(Media.url(\"/a.mp4\"))";

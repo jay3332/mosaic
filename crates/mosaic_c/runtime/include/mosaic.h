@@ -575,12 +575,12 @@ void mos_microphone_close(int32_t number, bool keep);
 void mos_microphone_news(mos_op *op, int32_t number); // mos_heard
 
 // The camera. The program gives a number to each time that it is open, and one is open at most.
-typedef struct MOS_ALIASES mos_camera_state {
+typedef struct MOS_ALIASES mos_camera_sees {
   uint8_t what; // `Seen` of the library
   double width, height;
   bool is_front, has_back, has_front;
   mos_str text;
-} mos_camera_state;
+} mos_camera_sees;
 typedef struct MOS_ALIASES mos_shot {
   mos_bytes data; // empty if there is no photo
   double width, height;
@@ -588,7 +588,7 @@ typedef struct MOS_ALIASES mos_shot {
 } mos_shot;
 void mos_camera_start(int32_t number, bool front, mos_str reason); // `reason` is empty where the system shows it
 void mos_camera_stop(int32_t number);
-void mos_camera_news(mos_op *op, int32_t number);  // mos_camera_state
+void mos_camera_news(mos_op *op, int32_t number);  // mos_camera_sees
 mos_image mos_camera_sight(void);                  // like `mos_tape_picture`
 void mos_camera_shoot(mos_op *op, int32_t number); // mos_shot
 

@@ -1,6 +1,6 @@
 //! The camera, as `std/core/camera.mos` asks for it. [`mosaic_media`] has it, in programs that see something.
 
-use crate::abi::{CameraState, Image, Op, Shot, TextRef};
+use crate::abi::{CameraSees, Image, Op, Shot, TextRef};
 #[cfg(feature = "camera")]
 use crate::core::borrow;
 use crate::core::{give_bytes, give_new};
@@ -38,7 +38,7 @@ fn later(ticket: Ticket, give: impl FnOnce(*mut Op) + Send + 'static) {
 fn say(ticket: Ticket, what: u8, about: About, text: String) {
     later(ticket, move |op| {
         let (width, height) = about.size;
-        let state = CameraState {
+        let state = CameraSees {
             what,
             width: width.into(),
             height: height.into(),

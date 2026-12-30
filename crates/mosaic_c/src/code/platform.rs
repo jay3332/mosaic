@@ -77,6 +77,8 @@ const NOW: &[(&str, &str, Fx)] = &[
 
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
 const LATER: &[(&str, &str, &str)] = &[
+    ("camera.news", "mos_camera_news", "mos_camera_sees"),
+    ("camera.shoot", "mos_camera_shoot", "mos_shot"),
     ("cli.chunk", "mos_cli_chunk", "mos_str"),
     ("cli.screen", "mos_cli_screen", "bool"),
     (
@@ -112,14 +114,12 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_files_write_bytes",
         "mos_file_done",
     ),
-    ("camera.news", "mos_camera_news", "mos_camera_state"),
-    ("camera.shoot", "mos_camera_shoot", "mos_shot"),
     ("http.exchange", "mos_http_send", "mos_http_result"),
     ("http.hear", "mos_http_hear", "mos_http_part"),
     ("http.open", "mos_http_open", "mos_http_result"),
-    ("microphone.news", "mos_microphone_news", "mos_heard"),
     ("location.allowed", "mos_location_allowed", "int32_t"),
     ("location.measured", "mos_location_measured", "mos_located"),
+    ("microphone.news", "mos_microphone_news", "mos_heard"),
     ("next_turn", "mos_next_turn", "uint8_t"),
     (
         "notifications.question",
