@@ -490,6 +490,18 @@ export component CardButton {
   ) { children }
 }
 
+/// For a view that fills the window, or a large part of it, and takes the keys itself: a board, a grid, a page to read. While the keyboard is
+/// used, a thin ring inside its edge shows that it has the focus. A ring around it would be cut off.
+///
+/// `Box(use FocusInside, focusable: true, fill: true, label: "Board", on key(k) => press(k)) { … }`
+///
+/// It is behind what is in the view, so leave the edge free, or let the view itself have the background.
+export template FocusInside for View {
+  // A terminal would mark all of it, so nothing is shown there.
+  set focus_ring = .clear
+  when focus_visible { set shadow = shadow.focus }
+}
+
 /// Turns while something without a known length is going on. Takes the text color.
 export component Spinner {
   /// What is going on, for screen readers.
