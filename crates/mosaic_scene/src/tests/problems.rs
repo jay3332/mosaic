@@ -915,6 +915,33 @@ fn what_a_layer_covers_is_not_faint() {
     expect("pale", &mut page(pale, vec![layer(0xffff_ffff)]), &[]);
 }
 
+/// What is left of a word beside a panel is the edge of a letter in its shadow.
+#[test]
+fn a_word_that_a_panel_covers_is_not_faint() {
+    let shadow = ShadowLayer {
+        x: 0.0,
+        y: 0.0,
+        blur: 4.0,
+        spread: 200.0,
+        color: 0x0000_0080,
+        inset: false,
+    };
+    let page = |x: f32, color: u32| {
+        let word = text("Here and there").p(PropId::Color, Value::Color(color));
+        let panel = view(NodeKind::Box).size(100.0, 60.0).fill(0xffff_ffff);
+        let panel = panel.p(PropId::Shadow, Value::Shadow([shadow].into()));
+        // Both are in the same box, the panel in front.
+        let at = |x: f32, spec: Spec| column().f(PropId::PadStart, x).with([spec]);
+        let both = view(NodeKind::Box).size(260.0, 100.0);
+        plain([both.with([at(0.0, word), at(x, panel)])])
+    };
+    let weak = 0x7070_70ff;
+    expect("covered", &mut page(12.0, weak), &[]);
+    // One that covers nothing of it takes no reason away.
+    let found = [(Kind::Contrast, "Here and there")];
+    expect("beside", &mut page(150.0, weak), &found);
+}
+
 /// Small links in text are fine as long as nothing else is close.
 #[test]
 fn small_links() {
@@ -1043,6 +1070,32 @@ fn a_radio_button_with_an_icon_needs_no_outline() {
     expect("a faint icon", &mut radio(off, Some(0xe0e0_e0ff)), &both);
     // Here the icon may be the mark.
     expect("chosen", &mut radio(on, Some(LIGHT.ink)), &faint);
+}
+
+/// The same for one with a drawing, such as a line that is as thick as those it stands for.
+#[test]
+fn a_radio_button_with_a_drawing_needs_no_outline() {
+    for (color, expected) in [
+        (LIGHT.ink, &[][..]),
+        (0xe0e0_e0ff, &[(Kind::Contrast, "Thin")][..]),
+    ] {
+        let radio = view(NodeKind::Box).size(32.0, 32.0).fill(0xf4f4_f6ff);
+        let radio = radio.middle().is(Role::Radio).called("Thin");
+        let radio = radio.p(PropId::Checked, Value::Enum(Tristate::Off as u8));
+        let drawing = view(NodeKind::Canvas).size(20.0, 20.0);
+        let mut world = World::new(300.0, 300.0);
+        world.host.draw = Some(Box::new(move |_, canvas, _| {
+            let line = crate::Rect {
+                origin: Point::new(0.0, 9.0),
+                size: Size::new(20.0, 2.0),
+            };
+            canvas.fill_rect(line, &crate::Paint::Solid(color), 0.0);
+        }));
+        let spec = column().pad(20.0).fill(0xffff_ffff);
+        world.add(spec.with([radio.on(EventId::Click).with([drawing])]));
+        world.frame();
+        expect("a drawing", &mut world, expected);
+    }
 }
 
 #[test]
