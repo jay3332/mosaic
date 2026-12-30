@@ -70,6 +70,13 @@ export theme Base {
     fill: Color = color.text.faded(if look.dark { 10% } else { 6% })
     /// What is left of a track, behind the filled part of a `Progress` or a `Slider`.
     track: Color = color.line_strong.faded(40%)
+    /// The filled part of a track: `accent`, as far away from `track` as it has to be to stand out 3 to 1.
+    track_filled: Color = color.accent.readable_on(
+      [color.surface, color.surface_raised, color.surface_sunken, color.accent_soft].map(
+        back => back.covered(color.track),
+      ),
+      least: 3.0,
+    )
 
     /// The main action, and what is switched on. Without `vividness` it is close to the text, since a middle gray looks disabled.
     accent: Color = if look.dark { tone(plain(0.55, 0.93), 0.18) } else { tone(plain(0.545, 0.25), 0.19) }
@@ -562,6 +569,13 @@ component Contrasts {
     .concat(low("accent", color.accent, surfaces.concat(quiet), 3.0))
     .concat(low("danger", color.danger, surfaces, 3.0))
     .concat(low("focus", color.focus, surfaces.concat(quiet).concat(filled), 3.0))
+    // How full a `Progress` or a `Slider` is.
+    .concat(low(
+      "track_filled",
+      color.track_filled,
+      surfaces.concat(quiet).map(one => ("track on ${one.0}", one.1.covered(color.track))),
+      3.0,
+    ))
     // The check in a box, and the knob of a switch.
     .concat(low(
       "on_accent",

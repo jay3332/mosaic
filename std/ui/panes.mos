@@ -406,7 +406,7 @@ export component Carousel {
                 size: space.sm,
                 radius: radius.full,
                 animate: motion.quick,
-                background: if i == page { color.accent } else { color.track },
+                background: if i == page { color.track_filled } else { color.track },
               )
             }
           }
@@ -631,7 +631,7 @@ export component Steps {
           fill: true,
           height: 4px,
           radius: radius.xl,
-          background: if i <= current { color.accent } else { color.track },
+          background: if i <= current { color.track_filled } else { color.track },
           animate: motion.settle,
         )
       }

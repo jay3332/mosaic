@@ -1,7 +1,7 @@
 # The rest of the keyboard
 
 Status: working: written, the command isn't built yet and nothing in Rust is compiled
-Updated: 2026-12-30 09:01 UTC
+Updated: 2026-12-30 09:31 UTC
 Paths: crates/mosaic_scene/src/input, crates/mosaic_scene/src/access/walk.rs, crates/mosaic_js/runtime/src/focus.js, crates/mosaic_interp/src/tools, crates/mosaic_interp/src/runtime/drive.rs, crates/mosaic_live/src/words, crates/mosaic_tools/src/stage/trying, std/ui/theme.mos, std/ui/fields.mos
 
 What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.md) and [controls-together](controls-together.md).
@@ -13,11 +13,20 @@ What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.m
 - A button or switch that is on isn't where Tab begins in a group any more. That is only for what is chosen among several, such as a `Radio`.
 - **`CodeField`** keeps the keys that type and edit, and Enter. All others reach the commands. The guide lists them for all fields, under *Input*.
 - **Contrast:** `line_strong` has at least 3 on every surface, on `accent_soft` and on `fill`, in light and dark. `accent_soft` is darker in dark themes until `accent` has 3 on it: 3.1 in place of 2.9. A test in `std/ui/theme.mos` looks at all pairs in five themes, with 3 for the parts of controls and 4.5 for words.
+- **How full a `Slider` or a `Progress` is** could hardly be seen: `accent` had 1.9 to 2.2 against the rest of the track in the dark, and 2.7 to 2.9 in the light. The filled part has a color of its own now, `color.track_filled`: the nearest to `accent` with 3 against the track, on every surface and on `accent_soft`. The dots of a `Carousel` and the bars of `Steps` use it too. With the blue of `Base`, calculated:
+
+  | Contrast of | against | light | dark |
+  |---|---|---|---|
+  | the filled part | the track | 3.2 to 3.5 | 3.1 to 3.9 |
+  | the filled part | the surface | 5.1 to 5.6 | 5.7 to 6.5 |
+  | the knob, by its edge in the same color | the surface | 5.1 to 5.6 | 5.7 to 6.5 |
+
+  The knob itself is white. In the dark it has 10 against the track. In the light it has 1.6, so there its edge shows where it is.
 - **`mosaic try` holds keys and buttons:** `hold right; wait 1s; release right`, and `hold pad south` with `release pad south`. `gamepad.read()` sees the button and the trigger meanwhile. In a program that is running, what is still down at the end is let go.
 
 ## How it was tested
 
-- The contrasts were calculated outside of Mosaic, for 120 hues.
+- The contrasts were calculated outside of Mosaic, for 60 to 120 hues.
 
 ## Not confirmed
 
@@ -31,5 +40,5 @@ None.
 ## For others
 
 - **HTML pages:** browsers have a starting point for Tab of their own. When a dialog closes and what opened it is gone, they begin where the dialog was.
-- **Contrast that stays below 3:** `color.track`, the rest of a `Slider` or `Progress`, and `accent` on `fill` over `surface_raised` in the dark, which is 2.7. `accent` can't be lighter there as long as white words on it have 4.5. No control of the library puts one on the other.
+- **Contrast that stays below 3:** `color.track` against the surface, 1.5 to 1.7. The value shows without it, by the filled part and the knob, but where the track ends is only this easy to see. And `accent` on `fill` over `surface_raised` in the dark, which is 2.7. `accent` can't be lighter there as long as white words on it have 4.5. No control of the library puts one on the other.
 - The pictures of the site still have the old colors. `site/shots/tokens.json` has the new ones, calculated.
