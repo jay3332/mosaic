@@ -656,7 +656,7 @@ component Home {
   Column(align: .start) {
     Amount(label: \"1,234,567,890\", wide: 240px)
     Amount(label: \"1,234,567,890\", wide: 100px)
-    Amount(label: \"Two words\", wide: 240px)
+    Amount(label: \"Two words\", wide: 300px)
   }
 }
 component Amount {
