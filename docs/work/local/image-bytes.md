@@ -70,7 +70,7 @@ Not bounded: what a browser needs to draw patterns, masks and filters in one ano
 
 ## Left out
 
-**Pasting a picture.** Each system has another way: PNG over X11 and Wayland, `CF_DIB` on Windows, `NSPasteboard`, `UIPasteboard`, a content address on Android, and `clipboard.read()` in pages. The service would need a function such as `clipboard.read_image() -> Bytes?`. Dropped pictures work already: `File`, then `files.read_bytes`.
+**Pasting a picture.** It is in [paste-pictures](paste-pictures.md): `mosaic_shell` had the ways of all systems already.
 
 ## How it was tested
 
