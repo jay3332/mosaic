@@ -1252,6 +1252,8 @@ struct CurrencySign {
 ///
 /// It is one field for the keyboard and for screen readers. Don't clear it when a code was wrong: say so with `error`, and let people see what
 /// they typed.
+///
+/// It keeps the keys that type and edit, and Enter, also when they do nothing in it. Other keys, such as Ctrl+S and Escape, reach the program.
 export component CodeField {
   /// What code it is, above the field.
   property label: Words

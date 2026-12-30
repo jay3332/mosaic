@@ -1,0 +1,35 @@
+# The rest of the keyboard
+
+Status: working: written, the command isn't built yet and nothing in Rust is compiled
+Updated: 2026-12-30 09:01 UTC
+Paths: crates/mosaic_scene/src/input, crates/mosaic_scene/src/access/walk.rs, crates/mosaic_js/runtime/src/focus.js, crates/mosaic_interp/src/tools, crates/mosaic_interp/src/runtime/drive.rs, crates/mosaic_live/src/words, crates/mosaic_tools/src/stage/trying, std/ui/theme.mos, std/ui/fields.mos
+
+What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.md) and [controls-together](controls-together.md).
+
+## Done
+
+- **Tab goes on where the focus was last**, also after a program has cleared the focus, or a dialog has deleted what opened it. `focus.back()` and Tab use the same place.
+- **Rows and cells are one stop for Tab**, the same in tables, lists and trees. The arrows go from row to row and from cell to cell. F2, or Enter where the row itself does nothing with it, goes to the first control in it, and F2 again to the next one. Escape goes back to the row. A `Switch`, `Slider` or `Segments` in a cell has its own arrows then. The rules are in [additions](../../design/additions.md), point 22, in chapter 13 of the specification and in the guide under *Lists*.
+- A button or switch that is on isn't where Tab begins in a group any more. That is only for what is chosen among several, such as a `Radio`.
+- **`CodeField`** keeps the keys that type and edit, and Enter. All others reach the commands. The guide lists them for all fields, under *Input*.
+- **Contrast:** `line_strong` has at least 3 on every surface, on `accent_soft` and on `fill`, in light and dark. `accent_soft` is darker in dark themes until `accent` has 3 on it: 3.1 in place of 2.9. A test in `std/ui/theme.mos` looks at all pairs in five themes, with 3 for the parts of controls and 4.5 for words.
+- **`mosaic try` holds keys and buttons:** `hold right; wait 1s; release right`, and `hold pad south` with `release pad south`. `gamepad.read()` sees the button and the trigger meanwhile. In a program that is running, what is still down at the end is let go.
+
+## How it was tested
+
+- The contrasts were calculated outside of Mosaic, for 120 hues.
+
+## Not confirmed
+
+- **The tests in Rust are written, but nobody has compiled or run them**: `mosaic_scene` (`tests/input/focus.rs`, `random.rs`), `mosaic_interp` (`table_keys.mos`, `shortcuts.mos`, `codec/tests.rs`, `action.rs`), `mosaic_js` (`runtime/tests/event.page.js`), `mosaic_live`, `mosaic_tools` (`trying/tests`) and `mosaic_cli` (`trying.rs`).
+- What screen readers say about a row that is entered with F2.
+
+## Questions
+
+None.
+
+## For others
+
+- **HTML pages:** browsers have a starting point for Tab of their own. When a dialog closes and what opened it is gone, they begin where the dialog was.
+- **Contrast that stays below 3:** `color.track`, the rest of a `Slider` or `Progress`, and `accent` on `fill` over `surface_raised` in the dark, which is 2.7. `accent` can't be lighter there as long as white words on it have 4.5. No control of the library puts one on the other.
+- The pictures of the site still have the old colors. `site/shots/tokens.json` has the new ones, calculated.

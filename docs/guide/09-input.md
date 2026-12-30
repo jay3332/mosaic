@@ -353,6 +353,8 @@ A button in a list has the same shortcut in each row. So if the row itself can h
 
 A letter alone, such as `Shortcut.types("e")`, belongs in a row or a list that can have the focus. In `commands` around everything it runs wherever the focus is, and somebody who talks to the computer, or hits a key by mistake, does something without knowing it. For the whole window take `Shortcut("e")`, or let people turn the letters off.
 
+A field where people type, also a `CodeField`, keeps the keys that type and edit: letters, digits and signs, Space, Backspace and Delete, the arrows, Home and End, Ctrl+A, C, X, V, Z and Y, and Enter if something listens to `on submit`. So `Shortcut.types("e")` does nothing while somebody types, and a `CodeField` drops a letter that has no place in its code instead of giving it to a command. All other keys reach the commands: Ctrl+S, F5, Escape.
+
 A text field keeps to itself what is selected in it. A program that works on that, as with a button for bold text, asks for it with `selection`:
 
 ```mosaic
