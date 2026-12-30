@@ -362,7 +362,9 @@ impl CellPainter for Marks<'_> {
         let mut pixels = Pixmap::new(1, 1);
         let nothing = IRect::default();
         let mut painter = renderer.paint(&mut pixels, nothing);
-        self.mark("drawing", drawing.area, drawing.clip, 0);
+        if !drawing.drawing.bounds.is_empty() {
+            self.mark("drawing", drawing.area, drawing.clip, 0);
+        }
         drawing.paint(&mut painter, &mut |text| self.letters(text));
     }
 

@@ -1,7 +1,7 @@
 //! Scenes in a terminal.
 
 use mosaic_abi::{
-    Align, Axis, Blend, EventId, Extent, Justify, NodeKind, Overflow, PropId, TextAlign,
+    Align, Axis, Blend, EventId, Extent, Justify, NodeKind, Overflow, PropId, TextAlign, TextWrap,
 };
 use mosaic_paint::IRect;
 use mosaic_text::{Cells, FontDb};
@@ -33,7 +33,7 @@ fn terminal(columns: i32, lines: i32) -> World {
 }
 
 /// Notes what it is given.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Notes {
     boxes: Vec<(CellsBox, u32)>,
     borders: Vec<(IRect, CellsLines)>,
@@ -79,7 +79,7 @@ impl CellPainter for Notes {
     }
 
     fn tint(&mut self, tint: &CellsTint) {
-        self.tints.push(tint.area);
+        self.tints.push(tint.area.intersect(&tint.clip));
         self.order.push("tint".into());
     }
 
@@ -268,6 +268,42 @@ fn letters_of_no_size() {
     world.scene.remove(world.child(node, 0));
     let frame = world.frame();
     assert!(frame.damage.iter().any(|d| d.bottom >= 48), "{frame:?}");
+}
+
+/// What was painted goes away with its view, also where it isn't in the cells of that.
+#[test]
+fn what_is_beyond_its_cells_goes_too() {
+    let mut world = terminal(20, 6);
+    world.host.draw = Some(Box::new(|_, canvas, _| {
+        let line = crate::Rect::new(0.0, 1.0, 40.0, 4.0);
+        canvas.fill_rect(line, &Paint::Solid(BLUE), 0.0);
+    }));
+    // Of its one and a half lines, the second has the drawing.
+    let drawing = view(NodeKind::Canvas)
+        .f(PropId::Width, 40.0)
+        .p(PropId::Height, Value::Extent(Extent::Ratio(0.25)))
+        .f(PropId::PadTop, 16.0);
+    // Spaces at the end of a line have no room there.
+    let spaces = text(" \t\t ")
+        .p(PropId::Width, px(0.0))
+        .p(PropId::Wrap, Value::Enum(TextWrap::Off as u8))
+        .p(PropId::Selectable, Value::Bool(true));
+    let node = world.add(column().size(160.0, 96.0).with([drawing, spaces]));
+    let [drawing, spaces] = [0, 1].map(|n| world.child(node, n));
+    world.frame();
+    world.scene.select(spaces, 0, 4);
+    world.frame();
+    let second = look_at(&world, IRect::new(0, 16, 160, 16));
+    assert!(second.order.contains(&"drawing".into()), "{second:?}");
+    // A text without a width covers what its letters can reach, and no more than that is marked.
+    let tints = look_at(&world, world.scene.window.pixels()).tints;
+    assert!(
+        !tints.is_empty() && tints.iter().all(|t| t.right <= 3),
+        "{tints:?}"
+    );
+    world.scene.remove(drawing);
+    let damage = world.frame().damage;
+    assert!(damage.iter().any(|d| d.bottom > 16), "{damage:?}");
 }
 
 /// The part of a bar that is done says that it is as high as the bar.

@@ -640,7 +640,12 @@ impl<'a> CellWalk<'a> {
         self.behind_spans(node, text, at);
         if text.selected.0 < text.selected.1 {
             let range = text.selected.0 as usize..text.selected.1 as usize;
+            // Spaces at the end of a line can go on beyond what the text covers.
+            let [left, top, right, bottom] = text.block.extent();
+            let clip = self.clip;
+            self.clip = clip.intersect(&at.edges(left, top, right, bottom));
             self.select(&text.block, range, at, edit::selected_color(node));
+            self.clip = clip;
         }
         self.block(&text.block, at, |span| match looks.get(span) {
             Some((link, look)) => Letters {

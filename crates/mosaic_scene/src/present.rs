@@ -393,12 +393,13 @@ impl Scene {
             let by = RING.0.max(edge) + RING.1 + edge;
             all = union(&all, &own.inset(-by, -by, -by, -by));
         }
+        // What is in half of a cell can be in one next to those of the box.
+        let half = |cell: u8| match self.in_cells() {
+            true => f32::from(cell) / 2.0 + 1.0,
+            false => 0.0,
+        };
+        let (x, y) = (half(self.grid.x), half(self.grid.y));
         if self.in_cells() && self.nodes.is_bar(ix) {
-            // Its ends are parts of the cells that they are in, which can be next to those of the box.
-            let (x, y) = (
-                f32::from(self.grid.x) / 2.0 + 1.0,
-                f32::from(self.grid.y) / 2.0 + 1.0,
-            );
             all = union(&all, &own.inset(-x, -y, -x, -y));
         }
         match &node.content {
@@ -407,7 +408,8 @@ impl Scene {
             Content::Canvas(drawing) => {
                 let [top, _, _, left] = self.geometry().insets(node);
                 let area = drawing.bounds.translate(PxPoint::new(left, top));
-                all = union(&all, &area.inset(-edge, -edge, -edge, -edge));
+                let (x, y) = (x.max(edge), y.max(edge));
+                all = union(&all, &area.inset(-x, -y, -x, -y));
             }
             Content::Text(text) => {
                 let [top, right, _, left] = self.geometry().insets(node);
