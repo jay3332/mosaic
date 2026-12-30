@@ -138,7 +138,7 @@ test "says that nobody stays signed in" {
 
 ## What it costs
 
-A program without `secrets` has no code of it on any system but the question named above, and a page not one byte. On Linux it needs the session bus from the first call on, on Windows one more function of the system, on macOS and iOS the framework `Security`. `MOS_INTERFACE` 56, together with the other services.
+A program without `secrets` has no code of it on any system but the question named above, and a page not one byte. On Linux it needs the session bus from the first call on, on Windows one more function of the system, on macOS and iOS the framework `Security`, which is loaded then, so that no other program has its name. `MOS_INTERFACE` 56, together with the other services.
 
 ## To be tried
 

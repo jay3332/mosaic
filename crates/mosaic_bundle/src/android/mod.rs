@@ -16,7 +16,7 @@ pub use sign::Signing;
 use crate::program::Elf;
 use crate::tool::{Folder, run};
 use crate::zip::{Pack, Zip};
-use crate::{App, Arch, Error, Options, Package, Part, Permission, Program};
+use crate::{App, Arch, Error, JavaPart, Options, Package, Part, Permission, Program};
 use resources::Resources;
 use sign::Signer;
 use std::path::Path;
@@ -68,7 +68,7 @@ impl Contents {
         check_pages(programs)?;
         let dex = match &options.android_dex {
             Some(path) => std::fs::read(path).map_err(|e| Error::file(path, e))?,
-            None => dex::classes_dex()?,
+            None => dex::dex_for(app.java.as_deref())?,
         };
         let resources = Resources::new(app)?;
         let library = app.command.replace('-', "_");
@@ -245,11 +245,9 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
         }
     }
     all.push(activity);
-    if app
-        .permissions
-        .iter()
-        .any(|p| p.0 == Permission::Notifications)
-    {
+    let may_notify = (app.permissions.iter()).any(|p| p.0 == Permission::Notifications);
+    let parts = app.java.as_deref();
+    if may_notify && parts.is_none_or(|parts| parts.contains(&JavaPart::Notifications)) {
         // It shows a message at its time. `Notes.java` plans it.
         let alarm = Element::new("receiver")
             .with("name", "dev.mosaic.Notes$Alarm")
@@ -582,6 +580,12 @@ mod tests {
         let notifications = (Permission::Notifications, String::new());
         let has = in_manifest(|app| app.permissions = vec![notifications]);
         assert!(has("dev.mosaic.Notes$Alarm"));
+        // Without the class for it, nothing can be named.
+        let has = in_manifest(|app| {
+            app.permissions = vec![(Permission::Notifications, String::new())];
+            app.java = Some(Vec::new());
+        });
+        assert!(!has("dev.mosaic.Notes$Alarm") && has("android.permission.POST_NOTIFICATIONS"));
         assert!(!in_manifest(|_| ())("dev.mosaic.Notes$Alarm"));
     }
 

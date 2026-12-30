@@ -34,7 +34,7 @@ If there is space left along the main axis, `justify:` says where: `.end` moves 
 
 On web pages, two limits do something else than in a window. An `Image` with `max_height: 50%` gets narrower there and is seen whole, where a window cuts it at the top and the bottom. With a `width` in px it is cut in both. And in a view with `min_height: .hug` or `max_height: .hug`, a child with `height: 50%` is only as high as what is inside it.
 
-The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it.
+The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it. If several views fill, they share the space equally, or by weight: beside one with `fill: true`, one with `fill: 2fr` gets twice as much, so two thirds and one third.
 
 A usual screen: something fixed at the top, and below it something that takes the rest and scrolls.
 
@@ -58,7 +58,7 @@ export component App {
 ![A bar with the title on the left and two icons on the right, below it a list that goes on beyond the edge](screen.png)
 
 - The title fills, so the icons are pushed to the right end. `Spacer()` between two views does the same.
-- The `Scroll` fills what the bar leaves. If nothing limited its height, it would be as high as its content, and there would be nothing to scroll.
+- The `Scroll` fills what the bar leaves. If nothing limited its height, it would be as high as its content, and there would be nothing to scroll. When something above what is seen comes, goes or grows, the `Scroll` moves along, so nobody loses the line that they read. At its start it stays there.
 
 Another usual screen has one thing in the middle. Put a `Scroll` around that too:
 
@@ -81,6 +81,22 @@ export component App {
 ![A title, a field and a blue button in the middle of the window](in-the-middle.png)
 
 The `Box` is as high as the window, and higher if its content needs more. With the `Box` alone, the button would be below the edge of a low window, and nobody could get there.
+
+The same way, a footer lies at the bottom of the window while a page is short, and below everything when it is long:
+
+```mosaic
+export component App {
+  Scroll(height: .fill) {
+    Column(fill: true) {
+      Column(fill: true, pad: space.xl, gap: space.md) {
+        Heading("Books", level: 1)
+        Text("All that is lent, and to whom.")
+      }
+      Row(pad: space.lg, border_top: color.line) { Text("Made with care") }
+    }
+  }
+}
+```
 
 ## When space is short
 
@@ -270,6 +286,18 @@ export component App {
 
 `offset_x` and `offset_y` move a view without moving anything else. In `%` they are parts of the view's *own* size, and not of what it is in: with `offset_y: -50%` the label above would sit half on the edge of the picture, however large its text is. `Offset(-8px, 50%)` adds a length to a part. Menus and dialogs don't need this: they come to the front by themselves, as [chapter 12](12-screens.md) shows.
 
+Things in a row overlap when each stands in a `Box` that is narrower than itself. What is too wide sticks out at the end, and the next one covers that. A `gap` can't be below `0px`.
+
+```mosaic
+export component App {
+  Row(pad: space.xl) {
+    for name in ["Ana Ruiz", "Ben Okoro", "Mei Lin"] {
+      Box(width: 28px) { Avatar(name, diameter: 40px) }
+    }
+  }
+}
+```
+
 ## Why is it like that?
 
 When something isn't where you expected it, don't guess:
@@ -282,6 +310,7 @@ When something isn't where you expected it, don't guess:
 | Something is narrower than you want | It stands in a `Row`, or in something that hugs. Add `fill: true` |
 | Text pushes a button out | The text needs `fill: true`, and `overflow: .ellipsis` or `min_width: 0px` |
 | A `Scroll` doesn't scroll | It stands in another `Scroll`, in a `Grid` or in a `Flow`, which let it be as high as its content. Give it a `height` |
+| Views that fill are as wide as they should be, but a text in one wraps | The `Row` is only as wide as its content. For equal parts, each as wide as the widest, write `Grid(columns: 2, width: .hug)` |
 | Something is wider than you want | `Column` and `Box` stretch. Add `align: .start` to them, or `align_self: .start` to the child |
 | At some widths, something is missing or there twice | Two components ask for `self.width`. [One decides](#one-component-decides), and tells the other |
 

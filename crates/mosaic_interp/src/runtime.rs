@@ -217,6 +217,7 @@ pub struct Runtime {
     typed: VecDeque<(u64, Rc<Task>, usize, bool)>,
     /// The numbers of the gamepads that the program has heard of.
     pads: Vec<i32>,
+    pad_held: drive::PadHeld,
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, open::Operation>,
 
@@ -480,6 +481,7 @@ impl Runtime {
             timers: time::Timers::default(),
             known: VecDeque::new(),
             pads: Vec::new(),
+            pad_held: drive::PadHeld::default(),
             typed: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),

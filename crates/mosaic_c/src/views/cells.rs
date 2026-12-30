@@ -5,7 +5,7 @@ use std::fmt::Write;
 use mosaic_ir::{CellId, CellKind, CompId, CompKind};
 
 use super::inst::links_of;
-use super::plan::{How, Plan, Remembered, Source};
+use super::plan::{How, Plan, Source};
 use super::site::Site;
 use super::structs::DRESS;
 use super::text::{Text, not};
@@ -172,7 +172,7 @@ impl<'c, 'p> Views<'c, 'p> {
             };
             let from = plan.from.get(&cell).cloned().unwrap_or_default();
             let tells = plan.tells.get(&cell).map(|bit| bit | plan.any());
-            let mark = plan.mark_of(Remembered::Cell(cell), bit);
+            let mark = plan.mark_of(cell, bit);
             let clear = match &mark {
                 None => format!("self->inst.frame.stale &= ~(uint32_t){bit_name};"),
                 Some(mark) => format!("{mark} = false;"),

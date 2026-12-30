@@ -194,8 +194,6 @@ pub(crate) fn plan<'p>(
         from: BTreeMap::new(),
         tells: BTreeMap::new(),
         may_stop: 0,
-        gives: BTreeMap::new(),
-        gives_from: BTreeMap::new(),
         events: crate::types::layout::members(comp.events.iter().map(|e| e.name.as_str())),
         uses_size,
         sides,
@@ -359,19 +357,6 @@ fn number(cx: &Cx, plan: &mut Plan) {
         next = interface.len() + 1;
     }
     // Computed cells that are remembered. Few components have more of them than there are bits.
-    let mut provided = Vec::new();
-    super::codes::each_provided(&plan.frames[0].views, &mut |pos, code| {
-        provided.push((pos, reads::of(program, id, &code.expr)));
-    });
-    for (pos, reads) in provided {
-        // Whoever asks for it could do so before the views have set the `let`.
-        if reads.cells.intersects(&plan.comp.kept) {
-            continue;
-        }
-        plan.gives.insert(pos, bit(next));
-        plan.gives_from.insert(pos, plan.sources(&reads));
-        next += 1;
-    }
     for (cell, _) in plan.comp.cells.iter_enumerated() {
         if !matches!(plan.cells[cell].how, How::Computed | How::Given(_))
             || plan.stale.contains_key(&cell)
@@ -414,16 +399,14 @@ fn number(cx: &Cx, plan: &mut Plan) {
     if plan.comp.implements.is_some() {
         return;
     }
-    // What views look at. When there are too many, those that are looked at least often share a bit. Values that are provided have bits of their own,
-    // which must not mean anything else.
+    // What views look at. When there are too many, those that are looked at least often share a bit.
     let mut counts: BTreeMap<Source, usize> = BTreeMap::new();
     super::codes::each_shown(cx, plan, &mut |reads| {
         for source in plan.sources(reads) {
             *counts.entry(source).or_default() += 1;
         }
     });
-    let start = plan.gives.len();
-    let room = BITS as usize - start.min(16);
+    let room = BITS as usize;
     let mut order: Vec<(Source, usize)> = counts.into_iter().collect();
     if order.len() > room {
         order.sort_by_key(|(source, count)| (std::cmp::Reverse(*count), *source));
@@ -432,7 +415,7 @@ fn number(cx: &Cx, plan: &mut Plan) {
         order.extend(shared);
     }
     for (i, (source, _)) in order.into_iter().enumerate() {
-        plan.dirty.insert(source, bit(start + i));
+        plan.dirty.insert(source, bit(i));
     }
 }
 

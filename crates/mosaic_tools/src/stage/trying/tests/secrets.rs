@@ -87,6 +87,12 @@ fn a_password_that_is_typed_key_by_key() {
         text.contains("> press left\n") && text.contains("> press backspace\n"),
         "{text}"
     );
+    let (text, _) = after("focus \"Password\"; hold h; release h; hold left; release left");
+    assert!(
+        text.contains("> hold •••\n") && text.contains("> release •••\n"),
+        "{text}"
+    );
+    assert!(text.contains("> hold left\n"), "{text}");
 }
 
 #[test]

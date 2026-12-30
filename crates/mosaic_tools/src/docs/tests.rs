@@ -593,7 +593,9 @@ fn what_containers_take_is_found_by_its_name() {
     // The first shows what it is, and the others say how they differ.
     let page = text(&library, "gap");
     assert!(
-        page.starts_with("gap: px = 0px in component Row\nSpace between the children."),
+        page.starts_with(
+            "gap: px = 0px in component Row\nSpace between the children, never below `0px`."
+        ),
         "{page}"
     );
     assert_eq!(page.matches(" in component ").count(), 1, "{page}");

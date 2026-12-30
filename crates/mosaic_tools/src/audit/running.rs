@@ -80,8 +80,8 @@ struct Trial {
     is_for_phones: bool,
     /// Drawings that take too long, each once.
     unseen: Vec<Option<Span>>,
-    /// What doesn't fit in a state without larger text and without more space, and where.
-    unfit: Vec<(ProblemKind, Option<Span>)>,
+    /// What doesn't fit in a state without larger text and without more space, whether it lies on something else, and where.
+    unfit: Vec<(ProblemKind, bool, Option<Span>)>,
 }
 
 /// What is around a program while somebody looks.
@@ -183,7 +183,7 @@ fn everything_around() -> [Around; 6] {
 pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
     let about = About {
         is_in_cells: is_in_cells(workspace),
-        is_for_web: is_for(workspace, &["web"]),
+        is_for_web: workspace.checked().program.app.is_none() || is_for(workspace, &["web"]),
     };
     let mut trial = Trial {
         ran: Ran {
@@ -294,7 +294,7 @@ pub(super) fn is_in_cells(workspace: &Workspace) -> bool {
     stage::is_only_in_cells(&workspace.checked().program)
 }
 
-/// Whether the program is made for one of these targets. A component alone may be for anything.
+/// Whether there is a program, and it is made for one of these targets.
 fn is_for(workspace: &Workspace, names: &[&str]) -> bool {
     let app = &workspace.checked().program.app;
     app.as_ref().is_some_and(|app| {
@@ -345,7 +345,7 @@ fn judge_look(
         if trial.ran.is_in_cells && problem.kind == ProblemKind::Small {
             continue;
         }
-        let here = (problem.kind, span);
+        let here = (problem.kind, problem.over.is_some(), span);
         if around.is_only_about_room() {
             // It says nothing about these if it is so without them, or if it can still be read.
             if trial.unfit.contains(&here) || !is_lost {
@@ -398,7 +398,7 @@ fn keep(
 ) {
     let seen = format!("{}, {}", name(subject), around.name);
     for one in found {
-        let finding = Finding {
+        let mut finding = Finding {
             message: one.message,
             change: one.change,
             measured: one.measured,
@@ -420,6 +420,15 @@ fn keep(
             .is_some_and(|span| is_left_out(workspace, number, span))
         {
             continue;
+        }
+        // What is so in the usual size, too, is said once.
+        let is_known = |known: &Finding| known.measured.is_some() && is_same(known, &finding);
+        if number == "1.4.4"
+            && let Some(at) = ran.advice.iter().position(is_known)
+        {
+            let mut seen = ran.advice.remove(at).seen;
+            seen.append(&mut finding.seen);
+            finding.seen = seen;
         }
         let known = ran.findings.iter_mut();
         let known = known.filter(|(other, _)| *other == number);
@@ -509,6 +518,8 @@ fn criterion_of(problem: &Problem, around: &Around, is_for_phones: bool) -> Brea
             (true, false) => "1.4.10",
             (_, true) => "1.4.4",
             _ if around.has_space => "1.4.12",
+            // No criterion says that a text has to be readable in its usual size.
+            _ if problem.over.is_some() => return Breaks::NoCriterion,
             _ => return Breaks::Nothing,
         },
         _ => return Breaks::Nothing,
@@ -526,9 +537,11 @@ fn is_about_room(kind: ProblemKind) -> bool {
     )
 }
 
-/// Whether nobody can read or reach a part of something. What only stands out of its box can still be read, and so can a word in two lines.
+/// Whether nobody can read or reach a part of something. What only stands out of its box can still be read if nothing else is there, and so can a word
+/// in two lines.
 pub(super) fn is_lost(scene: &Scene, problem: &Problem) -> bool {
     match problem.kind {
+        _ if problem.over.is_some() => true,
         ProblemKind::CutText | ProblemKind::Overlap => true,
         ProblemKind::Outside => {
             let cuts = |node: NodeId| {

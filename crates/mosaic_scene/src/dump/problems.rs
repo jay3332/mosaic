@@ -24,7 +24,7 @@ pub struct Checks {
 /// What is wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub enum ProblemKind {
-    /// Something reaches out of what is around it, or out of the window.
+    /// Something reaches out of what is around it, or out of the window. [`Problem::over`] says whether it lies on something else there.
     Outside,
     /// Texts are on top of each other.
     Overlap,
@@ -79,6 +79,9 @@ pub struct Problem {
     pub node: NodeId,
     /// The other view that is part of it: what is reached out of, covered, or cuts.
     pub other: Option<NodeId>,
+    /// For [`Outside`](ProblemKind::Outside), a view that is already there where it reaches to, so that one of both can't be read or used. None if
+    /// that is meant, because one of them has a position of its own.
+    pub over: Option<NodeId>,
     /// What was measured: a contrast, or a length in px.
     pub found: f32,
     /// The least that it should be, or for [`Outside`](ProblemKind::Outside), [`Overlap`](ProblemKind::Overlap),
@@ -131,6 +134,7 @@ pub(super) struct Found {
     pub detail: Detail,
     pub at: usize,
     pub other: Option<usize>,
+    pub over: Option<usize>,
     pub found: f32,
     pub needed: f32,
     pub side: Option<Side>,
@@ -152,6 +156,7 @@ impl Found {
             detail: Detail::None,
             at,
             other: None,
+            over: None,
             found,
             needed,
             side: None,
@@ -178,6 +183,9 @@ impl Found {
     fn is_worse(&self, other: &Self) -> bool {
         match self.kind {
             ProblemKind::Small | ProblemKind::Contrast => self.found < other.found,
+            ProblemKind::Outside if self.over.is_some() != other.over.is_some() => {
+                self.over.is_some()
+            }
             _ => self.found > other.found,
         }
     }
@@ -265,6 +273,7 @@ impl Scene {
                     kind: found.kind,
                     node: found.span.map_or(id(found.at), |ix| self.nodes.id(ix)),
                     other: found.other.map(id),
+                    over: found.over.map(id),
                     found: found.found,
                     needed: found.needed,
                     more: found.more,
@@ -295,19 +304,25 @@ impl Scene {
 /// out of its card.
 fn forget_astray(sight: &Sight<'_>, found: &mut Vec<Found>) {
     let whole = |n: usize| sight.whole_box(n, &sight.own_box(n));
-    let left: Vec<usize> = found
+    let left: Vec<(usize, bool)> = found
         .iter()
         .filter(|found| found.kind == ProblemKind::Outside)
-        .map(|found| found.other.unwrap_or(found.at))
+        .map(|found| (found.other.unwrap_or(found.at), found.over.is_some()))
         .collect();
     found.retain(|found| {
         let follows = matches!(
             found.kind,
             ProblemKind::Contrast | ProblemKind::FocusRing | ProblemKind::Overlap
         );
-        let is_astray = |&around: &usize| {
-            (around + 1..sight.all[around].end).contains(&found.at)
-                && !whole(around).contains(&whole(found.at))
+        let is_out_of = |around: usize, at: usize| {
+            (around + 1..sight.all[around].end).contains(&at) && !whole(around).contains(&whole(at))
+        };
+        // The text below isn't wrong if one from above lies on it, and the other problem says so.
+        let is_astray = |&(around, lies_on): &(usize, bool)| {
+            let below = found
+                .other
+                .filter(|_| lies_on && found.kind == ProblemKind::Overlap);
+            is_out_of(around, found.at) || below.is_some_and(|at| is_out_of(around, at))
         };
         !follows || !left.iter().any(is_astray)
     });
@@ -382,19 +397,26 @@ fn words(sight: &Sight<'_>, found: &Found) -> (String, String) {
                 "" => "the edge".to_owned(),
                 side => format!("the {side} edge"),
             };
-            let _ = write!(out, "{me} reaches {by}px beyond {edge} of {other}.");
+            let _ = write!(out, "{me} reaches {by}px beyond {edge} of {other}");
+            if let Some(over) = found.over {
+                let _ = write!(out, " and lies on {}", called(sight, over));
+            }
+            out.push('.');
             let is_across = matches!(found.side, Some(Side::Left | Side::Right));
             let in_row = found
                 .other
                 .is_some_and(|n| sight.node(n).kind == NodeKind::Row);
             change.write_str(match node.kind {
-                NodeKind::Text if in_row => {
+                NodeKind::Text if in_row && is_across => {
                     "Give it `fill: true`, so that it gets the space that is left and wraps."
                 }
                 _ if is_across && in_row => {
                     "Let something in the row shrink with `fill` or `min_width: 0px`, or use a `Flow`."
                 }
                 _ if is_across => "Make it narrower, or use `max_width` instead of `width`.",
+                _ if found.over.is_some() => {
+                    "Use `min_height` instead of `height` around it, or put it into a `Scroll`."
+                }
                 _ => "Put it into a `Scroll`, or don't limit the height around it.",
             })
         }

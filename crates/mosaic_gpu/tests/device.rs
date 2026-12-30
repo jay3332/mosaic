@@ -893,8 +893,11 @@ fn memory_is_given_back_at_once() {
     }
     // The tests beside it take memory of the same process at the same time, so it is measured in one of its own.
     if std::env::var_os("MOSAIC_TEST_ALONE").is_none() {
-        let (_, module) = module_path!().split_once("::").expect("a module");
-        let name = format!("{module}::memory_is_given_back_at_once");
+        // This file is a program of its own, and also a module of the tests with Vulkan.
+        let name = match module_path!().split_once("::") {
+            Some((_, module)) => format!("{module}::memory_is_given_back_at_once"),
+            None => "memory_is_given_back_at_once".to_owned(),
+        };
         let alone = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &name, "--nocapture"])
             .env("MOSAIC_TEST_ALONE", "1")

@@ -3,8 +3,9 @@
 //! On macOS it is the one in a file, because the other one is only for apps with a provisioning profile. An app that has one can use that with
 //! `kSecUseDataProtectionKeychain` in [`Place::query`], which everything here goes through.
 
-use std::ffi::{c_long, c_uchar, c_void};
+use std::ffi::{CStr, c_char, c_int, c_long, c_uchar, c_void};
 use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
 
 use crate::{Ask, Owner, Told};
 
@@ -42,24 +43,84 @@ unsafe extern "C" {
     ) -> Ref;
 }
 
-#[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
-    static kSecClass: Ref;
-    static kSecClassGenericPassword: Ref;
-    static kSecAttrService: Ref;
-    static kSecAttrAccount: Ref;
-    static kSecAttrLabel: Ref;
-    static kSecValueData: Ref;
-    static kSecReturnData: Ref;
+    fn dlopen(path: *const c_char, how: c_int) -> *mut c_void;
+    fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+}
+
+const FRAMEWORK: &CStr = c"/System/Library/Frameworks/Security.framework/Security";
+
+/// What the framework has for this. It is loaded with the first question, so that no other program has its name, for which stores look.
+struct Keychain {
+    class: Ref,
+    generic_password: Ref,
+    service: Ref,
+    account: Ref,
+    label: Ref,
+    value_data: Ref,
+    return_data: Ref,
     #[cfg(target_os = "ios")]
-    static kSecAttrAccessible: Ref;
+    accessible: Ref,
     #[cfg(target_os = "ios")]
-    static kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly: Ref;
-    fn SecItemAdd(attributes: Ref, result: *mut Ref) -> Status;
-    fn SecItemCopyMatching(query: Ref, result: *mut Ref) -> Status;
-    fn SecItemUpdate(query: Ref, changes: Ref) -> Status;
-    fn SecItemDelete(query: Ref) -> Status;
-    fn SecCopyErrorMessageString(status: Status, reserved: *mut c_void) -> Ref;
+    after_first_unlock: Ref,
+    add: unsafe extern "C" fn(attributes: Ref, result: *mut Ref) -> Status,
+    find: unsafe extern "C" fn(query: Ref, result: *mut Ref) -> Status,
+    update: unsafe extern "C" fn(query: Ref, changes: Ref) -> Status,
+    delete: unsafe extern "C" fn(query: Ref) -> Status,
+    explain: unsafe extern "C" fn(status: Status, reserved: *mut c_void) -> Ref,
+}
+
+// SAFETY: it has constants and functions of the system, which every thread may use.
+unsafe impl Send for Keychain {}
+// SAFETY: as above.
+unsafe impl Sync for Keychain {}
+
+impl Keychain {
+    fn get() -> Option<&'static Self> {
+        static ONE: OnceLock<Option<Keychain>> = OnceLock::new();
+        // SAFETY: running the start of a framework of the system is what every program does that is linked with it.
+        ONE.get_or_init(|| unsafe { Self::load() }).as_ref()
+    }
+
+    unsafe fn load() -> Option<Self> {
+        const LAZY: c_int = 1;
+        /// # Safety
+        /// `T` is a pointer to what has this name.
+        unsafe fn named<T: Copy>(library: *mut c_void, name: &CStr) -> Option<T> {
+            const { assert!(size_of::<T>() == size_of::<*mut c_void>()) };
+            // SAFETY: it is a text of C, and the caller promises the rest.
+            unsafe {
+                let at = dlsym(library, name.as_ptr());
+                (!at.is_null()).then(|| std::mem::transmute_copy(&at))
+            }
+        }
+        // SAFETY: these are the types in the headers of the framework, which stays loaded.
+        unsafe {
+            let library = dlopen(FRAMEWORK.as_ptr(), LAZY);
+            if library.is_null() {
+                return None;
+            }
+            let constant = |name| named::<*const Ref>(library, name).map(|at| *at);
+            Some(Self {
+                class: constant(c"kSecClass")?,
+                generic_password: constant(c"kSecClassGenericPassword")?,
+                service: constant(c"kSecAttrService")?,
+                account: constant(c"kSecAttrAccount")?,
+                label: constant(c"kSecAttrLabel")?,
+                value_data: constant(c"kSecValueData")?,
+                return_data: constant(c"kSecReturnData")?,
+                #[cfg(target_os = "ios")]
+                accessible: constant(c"kSecAttrAccessible")?,
+                #[cfg(target_os = "ios")]
+                after_first_unlock: constant(c"kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly")?,
+                add: named(library, c"SecItemAdd")?,
+                find: named(library, c"SecItemCopyMatching")?,
+                update: named(library, c"SecItemUpdate")?,
+                delete: named(library, c"SecItemDelete")?,
+                explain: named(library, c"SecCopyErrorMessageString")?,
+            })
+        }
+    }
 }
 
 const UTF8: u32 = 0x0800_0100;
@@ -174,12 +235,15 @@ impl Place {
     }
 
     pub fn ask(&mut self, name: &str, ask: Ask) -> Told {
+        let Some(keychain) = Keychain::get() else {
+            return Told::Unsupported;
+        };
         match ask {
-            Ask::Get => self.get(name),
-            Ask::Set(text) => self.set(name, &text),
+            Ask::Get => self.get(keychain, name),
+            Ask::Set(text) => self.set(keychain, name, &text),
             Ask::Remove => {
                 // SAFETY: the query is there until it returns.
-                let status = unsafe { SecItemDelete(self.query(name).0.0) };
+                let status = unsafe { (keychain.delete)(self.query(keychain, name).0.0) };
                 match status {
                     DONE | NOT_FOUND => Told::Done,
                     status => problem(status),
@@ -189,24 +253,24 @@ impl Place {
     }
 
     /// Which one it is.
-    fn query(&self, name: &str) -> Dictionary {
+    fn query(&self, keychain: &Keychain, name: &str) -> Dictionary {
         let mut query = Dictionary::new();
         // SAFETY: all of these are constants, or live until the end of the block.
         unsafe {
-            query.set(kSecClass, kSecClassGenericPassword);
-            query.set(kSecAttrService, Own::text(&self.owner.id).0);
-            query.set(kSecAttrAccount, Own::text(name).0);
+            query.set(keychain.class, keychain.generic_password);
+            query.set(keychain.service, Own::text(&self.owner.id).0);
+            query.set(keychain.account, Own::text(name).0);
         }
         query
     }
 
-    fn get(&self, name: &str) -> Told {
-        let mut query = self.query(name);
+    fn get(&self, keychain: &Keychain, name: &str) -> Told {
+        let mut query = self.query(keychain, name);
         let mut found = null();
         // SAFETY: the query is there until it returns, and what is found belongs to us.
         let (status, found) = unsafe {
-            query.set(kSecReturnData, kCFBooleanTrue);
-            let status = SecItemCopyMatching(query.0.0, &raw mut found);
+            query.set(keychain.return_data, kCFBooleanTrue);
+            let status = (keychain.find)(query.0.0, &raw mut found);
             (status, Own(found))
         };
         match status {
@@ -216,16 +280,16 @@ impl Place {
         }
     }
 
-    fn set(&self, name: &str, text: &str) -> Told {
+    fn set(&self, keychain: &Keychain, name: &str, text: &str) -> Told {
         let data = Own::data(kept(text));
         // Twice, because the same program may run a second time and do the same.
         for _ in 0..2 {
-            match self.update(name, &data) {
+            match self.update(keychain, name, &data) {
                 NOT_FOUND => {}
                 DONE => return Told::Done,
                 status => return problem(status),
             }
-            match self.add(name, &data) {
+            match self.add(keychain, name, &data) {
                 DUPLICATE => {}
                 DONE => return Told::Done,
                 status => return problem(status),
@@ -234,28 +298,25 @@ impl Place {
         problem(DUPLICATE)
     }
 
-    fn update(&self, name: &str, data: &Own) -> Status {
+    fn update(&self, keychain: &Keychain, name: &str, data: &Own) -> Status {
         let mut changes = Dictionary::new();
         // SAFETY: both dictionaries are there until it returns.
         unsafe {
-            changes.set(kSecValueData, data.0);
-            SecItemUpdate(self.query(name).0.0, changes.0.0)
+            changes.set(keychain.value_data, data.0);
+            (keychain.update)(self.query(keychain, name).0.0, changes.0.0)
         }
     }
 
-    fn add(&self, name: &str, data: &Own) -> Status {
-        let mut item = self.query(name);
+    fn add(&self, keychain: &Keychain, name: &str, data: &Own) -> Status {
+        let mut item = self.query(keychain, name);
         let label = Own::text(&format!("{}: {name}", self.owner.name));
         // SAFETY: the dictionary is there until it returns, and nobody wants the item back.
         unsafe {
-            item.set(kSecAttrLabel, label.0);
-            item.set(kSecValueData, data.0);
+            item.set(keychain.label, label.0);
+            item.set(keychain.value_data, data.0);
             #[cfg(target_os = "ios")]
-            item.set(
-                kSecAttrAccessible,
-                kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            );
-            SecItemAdd(item.0.0, null_mut())
+            item.set(keychain.accessible, keychain.after_first_unlock);
+            (keychain.add)(item.0.0, null_mut())
         }
     }
 }
@@ -268,7 +329,8 @@ fn problem(status: Status) -> Told {
         status => {
             // SAFETY: both functions give something that belongs to us, or null.
             let text = unsafe {
-                let text = Own(SecCopyErrorMessageString(status, null_mut()));
+                let explained = Keychain::get().map(|all| (all.explain)(status, null_mut()));
+                let text = Own(explained.unwrap_or(null()));
                 match text.0.is_null() {
                     true => Vec::new(),
                     false => Own(CFStringCreateExternalRepresentation(
@@ -291,6 +353,11 @@ fn problem(status: Status) -> Told {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_framework_has_everything() {
+        assert!(Keychain::get().is_some());
+    }
 
     #[test]
     fn no_text_is_kept_as_nothing() {
