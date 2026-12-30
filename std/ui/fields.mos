@@ -341,7 +341,8 @@ component Mark {
   property children: View
   computed fill = if wrong { color.danger } else { color.accent }
   computed fill_strong = if wrong { color.danger_strong } else { color.accent_strong }
-  computed edge = if on { fill } else if wrong { color.text_danger } else { color.line_strong }
+  /// It shows where the mark is in every row, whatever is inside of it.
+  computed edge = if wrong { color.text_danger } else if on { color.mark_on } else { color.mark }
   /// The edge of a circle closes in to a dot.
   computed thickness = if on && round { control.icon * 5 / 16 } else { 1px }
   // Terminals draw a circle in one cell, and a square with something at both sides of its mark.
@@ -356,13 +357,13 @@ component Mark {
       radius: if round { radius.full } else { min(radius.xs, 5px) },
       animate: motion.quick,
       color: if wrong { color.on_danger } else { color.on_accent },
-      background: if !on { color.surface_raised } else if round { color.on_accent } else { fill },
+      background: if on && !round { fill } else { color.surface_raised },
       border: Border(edge, thickness),
-      when over && !disabled && on { set border = Border(fill_strong, thickness) },
+      when over && !disabled && on { set border = Border(edge.mix(color.text, 15%), thickness) },
       when over && !disabled && on && !round { set background = fill_strong },
       when over && !disabled && !on { set background = color.surface_raised.covered(color.hover) },
       when over && !disabled && !on && !wrong {
-        set border = Border(color.line_strong.mix(color.text_muted))
+        set border = Border(color.mark.mix(color.text_muted))
       },
     ) { children }
   }
@@ -567,6 +568,10 @@ component SwitchTrack {
     radius: radius.full,
     animate: motion.quick,
     background: if on { color.accent } else { color.line_strong },
+    // An edge that shows in every row, and takes none of the room.
+    shadow: Shadow([
+      ShadowLayer(0px, 0px, 0px, 1px, color: if on { color.mark_on } else { color.mark }, inset: true),
+    ]),
     when over && !disabled {
       set background = if on { color.accent_strong } else { color.line_strong.covered(color.hover) }
     },

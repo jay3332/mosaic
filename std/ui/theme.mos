@@ -66,6 +66,11 @@ export theme Base {
     line: Color = if look.dark { neutral(0.29, 0.012) } else { neutral(0.915, 0.006) }
     /// Outlines that show where a control is. They stand out at least 3 to 1 on every surface, on `accent_soft` and on `fill`.
     line_strong: Color = if look.dark { neutral(0.58, 0.015) } else { neutral(0.605, 0.015) }
+    /// The edge of a box, a circle or a switch that is off. It is `line_strong`, as far away as it has to be to stand out 3 to 1 in every row, also
+    /// in one that is chosen, under the pointer or pressed.
+    mark: Color = color.line_strong.readable_on(row_grounds(), least: 3.0)
+    /// The edge of one that is on: `accent`, in the same way.
+    mark_on: Color = color.accent.readable_on(row_grounds(), least: 3.0)
     /// A quiet ground that shows on every surface, for tracks, wells and marks. It lets through what is behind it.
     fill: Color = color.text.faded(if look.dark { 10% } else { 6% })
     /// What is left of a track, behind the filled part of a `Progress` or a `Slider`.
@@ -316,6 +321,14 @@ export theme Base {
   /// `back` a little further away from the text that stands on it.
   func away(back: Color, from: Color) -> Color =
     if from.lightness > back.lightness { back.darker(0.05) } else { back.lighter(0.05) }
+  /// Everything that can be behind a control in a row.
+  func row_grounds() -> List<Color> {
+    let surfaces = [color.surface, color.surface_raised, color.surface_sunken]
+    let still = surfaces.concat(surfaces.map(back => back.covered(color.fill))).concat([color.accent_soft])
+    return still
+      .concat(still.map(back => back.covered(color.hover)))
+      .concat(still.map(back => back.covered(color.press)))
+  }
   /// `back`, a little darker if a dark theme needs that for `front` to be seen on it.
   func behind(front: Color, back: Color) -> Color {
     if !look.dark || front.lightness <= back.lightness { return back }
@@ -564,6 +577,17 @@ component Contrasts {
     .filter(one => one.1.contrast(front) < least)
     .map(one => "$name on ${one.0}: ${one.1.contrast(front)}")
 
+  /// Rows as they are, under the pointer and pressed.
+  computed rows =
+    [("", Color.clear), (" under the pointer", color.hover), (" while pressed", color.press)].flat_map(
+      state =>
+        surfaces.concat(quiet).concat(filled).map(one => ("${one.0}${state.0}", one.1.covered(state.1))),
+    )
+  computed marks = low("mark", color.mark, rows, 3.0)
+    .concat(low("mark_on", color.mark_on, rows, 3.0))
+    // Of a box with a mistake.
+    .concat(low("text_danger", color.text_danger, rows, 3.0))
+
   computed parts = low("line_strong", color.line_strong, surfaces.concat(quiet).concat(filled), 3.0)
     .concat(low("text_danger", color.text_danger, surfaces.concat(quiet).concat(filled), 3.0))
     .concat(low("accent", color.accent, surfaces.concat(quiet), 3.0))
@@ -594,7 +618,7 @@ component Contrasts {
     .concat(low("on_chosen", color.on_chosen, [("chosen", color.chosen)], 4.5))
     .concat(low("on_danger", color.on_danger, [("danger", color.danger)], 4.5))
   Column {
-    for one in parts.concat(words) { Text(one) }
+    for one in parts.concat(marks).concat(words) { Text(one) }
   }
 }
 

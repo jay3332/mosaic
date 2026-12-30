@@ -1,7 +1,7 @@
 # The rest of the keyboard
 
 Status: working: the command is built and tried, the tests in Rust haven't run yet
-Updated: 2026-12-30 09:50 UTC
+Updated: 2026-12-30 10:07 UTC
 Paths: crates/mosaic_scene/src/input, crates/mosaic_scene/src/access/walk.rs, crates/mosaic_js/runtime/src/focus.js, crates/mosaic_interp/src/tools, crates/mosaic_interp/src/runtime/drive.rs, crates/mosaic_live/src/words, crates/mosaic_tools/src/stage/trying, std/ui/theme.mos, std/ui/fields.mos
 
 What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.md) and [controls-together](controls-together.md).
@@ -23,12 +23,25 @@ What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.m
   | the knob, by its edge in the same color | the surface | 5.1 to 5.6 | 5.7 to 6.5 |
 
   The knob itself is white. In the dark it has 10 against the track. In the light it has 1.6, so there its edge shows where it is.
+- **Checkboxes, radio buttons and switches in rows** have an edge with at least 3 in every state of the row, in light and dark. A checked box had 2.5 in the dark in a chosen row under the pointer, and 2.1 in a pressed one. There are two colors for these edges, `color.mark` for what is off and `color.mark_on` for what is on: the nearest to `line_strong` and `accent` with 3 on everything that a row can be. The box is still `accent` inside, with a white tick, and the dot of a radio button has the color of the surface. With the blue of `Base`, calculated as before and after, the least of the three surfaces:
+
+  | Row | on, light | on, dark | off, light | off, dark |
+  |---|---|---|---|---|
+  | as it is | 4.6, 4.6 | 3.5, 5.9 | 3.5, 4.2 | 4.0, 5.8 |
+  | under the pointer | 4.2, 4.2 | 2.8, 4.8 | 3.2, 3.8 | 3.3, 4.7 |
+  | pressed | 3.8, 3.8 | 2.4, 4.1 | 2.9, 3.4 | 2.8, 4.0 |
+  | chosen | 4.4, 4.4 | 3.1, 5.3 | 3.3, 3.9 | 3.6, 5.2 |
+  | chosen, under the pointer | 4.0, 4.0 | 2.5, 4.2 | 3.0, 3.6 | 2.9, 4.1 |
+  | chosen and pressed | 3.6, 3.6 | 2.1, 3.6 | 2.8, 3.2 | 2.5, 3.6 |
+
+  The test in `std/ui/theme.mos` has these pairs in its five themes, and rows with `fill` behind them.
 - **`mosaic try` holds keys and buttons:** `hold right; wait 1s; release right`, and `hold pad south` with `release pad south`. `gamepad.read()` sees the button and the trigger meanwhile. In a program that is running, what is still down at the end is let go.
 
 ## How it was tested
 
 - [Run 52722621301](https://github.com/jay3332/mosaic/actions/runs/52722621301) built the command for Linux at f574955ba. With it, in `mosaic try`: Tab, the arrows, Enter and Escape through a table with a `Switch`, `Segments` and a `Slider` in each row, and held keys and buttons of a gamepad. The tests of `focus.mos`, `shortcuts.mos` and `gamepad.mos` pass. In `table_keys.mos`, 18 of 19 do, and the last one led to the repair of `focus.to`, which came after this build.
 - Pictures of a `Slider`, `Progress` and `Steps`, and of the table, in light and dark.
+- The test of the contrasts passes with the command of that run, on a copy of the colors, and a picture shows the boxes, circles and switches in eight states of a row, in light and dark. The example `orders` was not tried again.
 - The contrasts were calculated outside of Mosaic, for 60 to 120 hues.
 
 ## Not confirmed
@@ -43,5 +56,6 @@ None.
 ## For others
 
 - **HTML pages:** browsers have a starting point for Tab of their own. When a dialog closes and what opened it is gone, they begin where the dialog was.
+- **`mosaic audit` doesn't report** a checkbox that can hardly be seen in a chosen row or under the pointer. `mosaic render` does. It was found in `examples/apps/orders` on `local/prove-right`.
 - **Contrast that stays below 3:** `color.track` against the surface, 1.5 to 1.7. The value shows without it, by the filled part and the knob, but where the track ends is only this easy to see. And `accent` on `fill` over `surface_raised` in the dark, which is 2.7. `accent` can't be lighter there as long as white words on it have 4.5. No control of the library puts one on the other.
 - The pictures of the site still have the old colors. `site/shots/tokens.json` has the new ones, calculated.
