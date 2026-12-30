@@ -27,6 +27,7 @@ pub fn media_rules() -> String {
                 }
                 Some((_, "bool")) => " = true",
                 Some((_, "Duration")) => " = 0ms",
+                Some((_, "image")) => " = nothing_to_see",
                 Some((_, "News")) => {
                     " {\n    await until(() => last < 0)\n    return News(.ready)\n  }"
                 }

@@ -263,8 +263,8 @@ pub const MODULES: [Public; 32] = [
     },
     Public {
         name: "media",
-        about: "Sound: short ones, and a player for long ones",
-        files: &["core.media", "ui.player"],
+        about: "Sound, video, the microphone and the camera",
+        files: &["core.media", "core.camera", "core.captions", "ui.player", "ui.video"],
         main: "core.media",
     },
     Public {
@@ -374,7 +374,7 @@ pub const MODULES: [Public; 32] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 39] = [
+const ELSEWHERE: [(&str, &str, &str); 40] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -409,6 +409,7 @@ const ELSEWHERE: [(&str, &str, &str); 39] = [
     ("core.media", "TestSounds", "test"),
     ("core.media", "TestPlayer", "test"),
     ("core.media", "TestMicrophone", "test"),
+    ("core.camera", "TestCamera", "test"),
     ("ui.pickers", "search", "text"),
     ("ui.pickers", "match_score", "text"),
     ("", "Component", "test"),

@@ -1,0 +1,76 @@
+// What `camera` in std/core/camera.mos promises, where nothing is opened.
+import std.media.{CameraSide, CameraView, Snapshot, camera}
+import std.test.{TestCamera}
+
+component Scan {
+  consume camera
+  state is_shown = false
+  state side: CameraSide = .back
+  state photo: Snapshot? = none
+  state said = ""
+  Column {
+    if is_shown { CameraView(label: "The camera", side: side) }
+    Button(on click => is_shown = !is_shown) { "Show" }
+    Button(on click => side = .front) { "Turn" }
+    Button(
+      on click {
+        match await camera.photo() {
+          case ok(made) => photo = made
+          case error(why) => said = "${why.message}"
+        }
+      },
+    ) { "Take" }
+    Text(if camera.is_open { "sees" } else { "is off" })
+    Text("${camera.side} of ${camera.sides.count}")
+    Text(said)
+    if let photo = photo {
+      Text("${photo.data.count} bytes")
+      Image(photo.picture, label: "The photo")
+    }
+    if let why = camera.problem { Text(why.message) }
+  }
+}
+
+test "it is open as long as it is shown" {
+  let view = render Scan()
+  expect view.text.contains("is off")
+  view.find(.button, "Take").click()
+  expect view.text.contains("The camera is off")
+  view.find(.button, "Show").click()
+  expect view.text.contains("sees")
+  expect view.text.contains("back of 2")
+  view.find(.button, "Turn").click()
+  expect view.text.contains("sees")
+  expect view.text.contains("front of 2")
+  view.find(.button, "Show").click()
+  expect view.text.contains("is off")
+}
+
+test "a photo" {
+  let view = render Scan() with { camera: TestCamera(sees: [1, 2, 3], has: [.front]) }
+  view.find(.button, "Show").click()
+  expect view.text.contains("front of 1")
+  view.find(.button, "Take").click()
+  expect view.text.contains("3 bytes")
+  expect view.has(.image, "The photo")
+}
+
+test "somebody says no" {
+  let view = render Scan() with { camera: TestCamera(fails: .refused) }
+  view.find(.button, "Show").click()
+  expect view.text.contains("isn't allowed")
+  expect view.text.contains("is off")
+  view.find(.button, "Show").click()
+  view.find(.button, "Show").click()
+  expect view.text.contains("isn't allowed")
+}
+
+test "two that show it share it" {
+  let view = render Column {
+    CameraView(label: "One")
+    CameraView(label: "Two", side: .front)
+    Scan()
+  }
+  expect view.text.contains("sees")
+  expect view.text.contains("front of 2")
+}

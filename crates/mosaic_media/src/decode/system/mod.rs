@@ -6,7 +6,7 @@ mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
-mod gstreamer;
+pub(crate) mod gstreamer;
 #[cfg(windows)]
 mod windows;
 

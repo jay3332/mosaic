@@ -1,0 +1,79 @@
+//! Captions of videos, in files of the kind WebVTT.
+
+/// What is said or heard, and when.
+export struct Cue {
+  from: Duration
+  to: Duration
+  text: string
+}
+
+/// Reads captions, the first first. `Video` does this itself, so this is for those who show them in another way.
+///
+/// ```mosaic
+/// const said = cues(of: asset.text("crane.vtt"))
+/// Text(said.find(cue => player.position >= cue.from && player.position < cue.to)?.text ?? "")
+/// ```
+///
+/// Places, colors, names of speakers and notes in the file are left out. So is what can't be read, as browsers do it.
+export func cues(of: string) -> List<Cue> {
+  var all: List<Cue> = []
+  var time: (Duration, Duration)? = none
+  var text = ""
+  // One more empty line ends the last one.
+  for raw in "$of\n\n".lines() {
+    let line = raw.trim_end()
+    if let (from, to) = time {
+      if line != "" {
+        text = if text == "" { line } else { "$text\n$line" }
+        continue
+      }
+      let words = plain(text)
+      if words != "" && to > from { all.push(Cue(from, to, words)) }
+      time = none
+      text = ""
+    } else if let (left, right) = halves(line) {
+      if let from = moment(left), let to = moment(right.trim_start().split(" ").first ?? "") { time = (from, to) }
+    }
+  }
+  return all.sorted(by: cue => cue.from)
+}
+
+/// The two sides of the arrow.
+func halves(line: string) -> (string, string)? {
+  let parts = line.replace("\t", " ").split("-->")
+  if parts.count != 2 { return none }
+  return (parts[0].trim(), parts[1])
+}
+
+/// `00:01:02.500` or `01:02.500`. Files of the kind SRT have a comma there.
+func moment(of: string) -> Duration? {
+  let parts = of.replace(",", ".").split(":")
+  if parts.count < 2 || parts.count > 3 { return none }
+  var seconds = 0.0
+  for part in parts {
+    let number = float.parse(part.trim()) else { return none }
+    if number < 0.0 { return none }
+    seconds = seconds * 60.0 + number
+  }
+  return 1s * seconds
+}
+
+/// Without `<b>`, `<v Ana>` and the like, and with the signs that stand for others.
+func plain(text: string) -> string {
+  var out = ""
+  var rest = text
+  while let at = rest.index_of("<") {
+    out += rest.slice(0, at)
+    let after = rest.slice(at)
+    let end = after.index_of(">") else { return signs(out) }
+    rest = after.slice(end + 1)
+  }
+  return signs(out + rest).trim()
+}
+func signs(text: string) -> string {
+  var out = text
+  for (name, sign) in [("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&lrm;", ""), ("&rlm;", ""), ("&amp;", "&")] {
+    out = out.replace(name, sign)
+  }
+  return out
+}

@@ -18,7 +18,7 @@ component Lesson {
 }
 
 component Scan {
-  event taken(photo: Photo)
+  event taken(photo: Snapshot)
   consume camera
   Column(gap: space.md) {
     CameraView(label: "What the camera sees")
@@ -42,8 +42,8 @@ Image(player.picture, label: "The band on the stage", aspect: 16.0 / 9.0, radius
 | --- | --- |
 | `player.picture: image` | The picture of what plays. For a recording without one it is the `cover`. Before anything is loaded there is nothing to see |
 | `player.prepare(media)` | Loads it and stops at its beginning, so that the first picture is there and `length` and `size` are known. Nothing is heard |
-| `Video(source, label:, captions: .missing, muted: false, repeat: false, autoplay: false)` | The picture with a [`PlayerBar`](additions.md#15-sound), and a `player` of its own. In a component that wants its state, `player.picture` is the way |
-| `Captions` | `.text(string)`, a WebVTT file, for which a string can be written; `.not_needed` for a video in which nobody speaks and nothing is heard that matters; `.missing`, the default |
+| `Video(source, label:, captions: string? = none, muted: false, repeat: false, autoplay: false)` | The picture with a [`PlayerBar`](additions.md#15-sound), and a `player` of its own. In a component that wants its state, `player.picture` is the way |
+| `captions` | A WebVTT file. For a video in which nobody speaks and nothing is heard that matters, `captions: none` is written out: then somebody has thought of it |
 | `cues(of: string) -> List<Cue>` | Reads WebVTT. A `Cue` has `from`, `to` and `text` |
 
 1. The size of `Video` comes from the `size` of its `Media`, which the tool reads for an `asset`. So nothing jumps. Without one it is 16:9 until the size is known.
@@ -53,31 +53,31 @@ Image(player.picture, label: "The band on the stage", aspect: 16.0 / 9.0, radius
 5. A video goes away with its `Video`. While no window is visible it pauses, like every player.
 6. **The sound leads.** The picture that belongs to what is heard now is shown, and one that comes too late is left out. A file without sound goes by the clock of the computer.
 
-**`access.captions`** is a warning for a `Video` whose `captions` are `.missing`, if it isn't `muted: true` ([WCAG 1.2.2](https://www.w3.org/WAI/WCAG22/Understanding/captions-prerecorded)). A `Player` with `picture` gets none, because there the words can be anywhere.
+**`access.captions`** is a warning for a `Video` that says nothing of `captions`, if it isn't `muted: true` ([WCAG 1.2.2](https://www.w3.org/WAI/WCAG22/Understanding/captions-prerecorded)). A `Player` with `picture` gets none, because there the words can be anywhere.
 
 ## Camera
 
 | | |
 | --- | --- |
-| `await camera.watch(side: .back)` | Opens the camera and keeps it open as long as this waits. It gives a `CameraError`, or never ends by itself |
+| `await camera.follow(side: .back)` | Opens the camera and keeps it open as long as this waits. It gives a `CameraError`, or never ends by itself |
 | `camera.picture: image` | What it sees, as in a mirror for `.front`. Nothing while it is off |
-| `await camera.photo() -> Result<Photo, CameraError>` | The next picture as a JPEG, never mirrored. A `Photo` has `data`, `size` and `picture` |
-| States | `waiting`: the system asks the person, or the device begins. `open`. `side`. `sides: List<Side>`: what this device has, known once it is open. `size: Size?`. `problem: CameraError?` |
+| `await camera.photo() -> Result<Snapshot, CameraError>` | The next picture as a JPEG, never mirrored. A `Snapshot` has `data`, `size` and `picture` |
+| States | `waiting`: the system asks the person, or the device begins. `is_open`. `side`. `sides: List<CameraSide>`: what this device has, known once it is open. `size: Size?`. `problem: CameraError?` |
 | `CameraError` | `.refused`, `.unsupported`, `.not_found`, `.busy`: another program has it. `.closed`, for a photo while it is off. `.failed(string)`. Each has a `message` |
-| `CameraView(label:, side: .back)` | An `Image` of `camera.picture` that calls `watch` while it is shown. This is what nearly every program needs |
+| `CameraView(label:, side: .back)` | An `Image` of `camera.picture` that calls `follow` while it is shown. This is what nearly every program needs |
 
-1. **It is open exactly while somebody waits in `watch` and a window is visible.** There is no `open()` and no `close()`, so nobody can forget the second one. When the view goes away, its code is cancelled, and the light at the camera goes out. Another window or a phone that is put away closes it too, and it opens again afterwards.
+1. **It is open exactly while somebody waits in `follow` and a window is visible.** There is no `open()` and no `close()`, so nobody can forget the second one. When the view goes away, its code is cancelled, and the light at the camera goes out. Another window or a phone that is put away closes it too, and it opens again afterwards.
 2. Two that wait share one camera. The `side` is that of the last one.
-3. The first `watch` makes the system ask. A permission that comes when nobody waits any more opens nothing.
+3. The first `follow` makes the system ask. A permission that comes when nobody waits any more opens nothing.
 4. `side` is a wish. A computer with one camera gives that. The cameras of computers count as `.front`, because they look at the person.
 5. The picture stands upright, however a phone is held.
 6. There is no sound. `microphone` has that, and its own question.
 
-**Why the program asks** is `camera_reason` in the `app`, as for the [other questions](asks-the-system.md). `local/location` has the table with the entry for `camera`; its rule finds the service by the names of its internal functions, `camera.open` and the like.
+**Why the program asks** is `camera_reason` in the `app`, as for the [other questions](asks-the-system.md). `local/location` has the table with the entry for `camera`; its rule finds the service by the names of its internal functions, `camera.start` and the like.
 
-**Privacy.** No picture of a camera stands in a log or in a recorded run of a program, which has a gray one in its place. Tools that show a program to its developer show gray too. A `Photo` prints itself as `Photo(•••)`. Nothing is written to a disk.
+**Privacy.** No picture of a camera stands in a log or in a recorded run of a program, which has a gray one in its place. Tools that show a program to its developer show gray too. A `Snapshot` prints itself as `Snapshot(•••)`. Nothing is written to a disk.
 
-**Tests.** A camera in a test is gray, with 640 by 480 pixels. `TestCamera(fails: .refused)`, or `TestCamera(sees: asset("receipt.jpg"), sides: [.back])`. `camera.is_open` says in a test whether the light would be on.
+**Tests.** A camera in a test is gray, with 640 by 480 pixels. `TestCamera(fails: .refused)`, or `TestCamera(sees: asset.bytes("receipt.jpg"), sides: [.back])`. `camera.is_open` says in a test whether the light would be on.
 
 ## How a live picture gets to the screen
 
@@ -121,7 +121,7 @@ The sound of a video stays with [`mosaic_media`](../../crates/mosaic_media/READM
 - Goals, to be measured: under 3 ms for converting a frame of 1920 × 1080 on one core, and under 1 ms in the thread of the window.
 - The camera is asked for 1280 × 720 with 30 pictures a second, or what comes nearest. A photo is as large as that. The full size of a phone's sensor needs another way on each system and is a later step.
 - A video from the web is loaded as a whole before it plays in a native program, as sound is today, and at most 64 MB of it. Playing while it loads is worth a step of its own, for both.
-- A program without video and camera has nothing of this. The parts of the library are chosen by what a program calls: `picture` by `player.picture`, `camera` by `camera.watch`.
+- A program without video and camera has nothing of this. The parts of the library are chosen by what a program calls: `picture` by `player.picture`, `camera` by `camera.follow`.
 
 ## Rejected
 
@@ -130,14 +130,15 @@ The sound of a video stays with [`mosaic_media`](../../crates/mosaic_media/READM
 - **The player of the system** (`AVPlayer`, `playbin`, `MediaPlayer`, `IMFMediaEngine`) for sound and picture: four players with four ideas of queues, speeds, ends and gaps. The rules of `player` hold because one engine plays. It would save the second opening of a file.
 - **A view of the system in a hole of our window**: no corners, no motion, nothing painted above it on some systems, and nothing in tests.
 - **`camera.open()` and `close()`**: a camera that stays on by mistake is the worst mistake of all here.
-- **A camera that follows whether its picture is shown**, without a `watch`: a state that depends on what is painted has no place in a program that can be evaluated without a window, and `.refused` would have nobody to tell.
+- **A camera that follows whether its picture is shown**, without a `follow`: a state that depends on what is painted has no place in a program that can be evaluated without a window, and `.refused` would have nobody to tell.
 - **RGB from every system**: each has other colors for the same file, and two of them are slow at it.
 - **Captions as a view that the program places**: then most videos have none. Whoever wants it has `cues`.
+- **An enum `Captions`** with a case for "not needed": a string would need a case around it, or the language one more conversion.
 - **`Clip`** for a short silent video: `Video(…, muted: true, repeat: true, autoplay: true)`, or `Image(player.picture)`.
 
 ## Steps
 
-1. `picture`, `prepare`, `Video`, `Captions`, `camera`, `CameraView`, `TestCamera` in the library, in tests and in the interpreter.
+1. `picture`, `prepare`, `Video`, `cues`, `camera`, `CameraView`, `TestCamera` in the library, in tests and in the interpreter.
 2. Pages.
 3. Linux: the thread for pictures, the conversion, both painters, GStreamer; then the camera, tried with `videotestsrc`.
 4. macOS and iOS.

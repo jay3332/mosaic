@@ -1,4 +1,4 @@
-//! Sound: decoding, mixing, playing and recording.
+//! Sound: decoding, mixing, playing and recording. And the pictures of videos and cameras.
 
 #[cfg(target_vendor = "apple")]
 mod apple;
@@ -14,6 +14,8 @@ mod decode;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod dl;
 mod output;
+#[cfg(any(feature = "picture", feature = "camera"))]
+mod picture;
 mod play;
 #[cfg(feature = "record")]
 mod record;
@@ -28,6 +30,8 @@ pub use control::{Controls, Program, Shown, Wish};
 pub use deck::{Deck, News, Ticket, Told};
 pub use decode::{Decoder, Error, Format, Info, Input};
 pub use output::{Memory, Output};
+#[cfg(any(feature = "picture", feature = "camera"))]
+pub use picture::Picture;
 pub use play::{Frame, How, Player, Playing, Problem, Sound, State, Track};
 #[cfg(all(feature = "record", target_os = "android"))]
 pub use record::ask_with;

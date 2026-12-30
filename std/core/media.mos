@@ -1,4 +1,4 @@
-//! Sound: short ones with `sounds`, and songs, talks and books with a `player`.
+//! Sound and video: short sounds with `sounds`, and songs, talks and films with a `player`.
 //!
 //! ```mosaic
 //! import std.media.{player, sounds}
@@ -222,6 +222,16 @@ export service player {
     if let all = length, all > 0ms { clamp(position / all * 100%, 0%, 100%) } else { 0% }
   /// Whether `next` leads to something.
   computed has_next: bool = after != none
+  /// The picture of what plays: `Image(player.picture, label: "The band on the stage", aspect: 16.0 / 9.0)`. It moves without any work of the program. For a
+  /// recording without one it is the `cover`, and until something is there, it is clear.
+  computed picture: image =
+    if pictured == number && line != 0 {
+      if is_silent { still(size) } else { tape.picture(line) }
+    } else if let cover = media?.cover {
+      cover
+    } else {
+      nothing_to_see
+    }
 
   /// Plays this one, and nothing after it.
   func play(media: Media) { play_all([media]) }
@@ -230,6 +240,13 @@ export service player {
     if queue.is_empty { return stop() }
     self.queue = queue
     begin(clamp(from, 0, queue.count - 1))
+  }
+  /// Loads this one and stays at its beginning, so that its `picture`, `length` and `size` are there. `resume` plays it.
+  func prepare(media: Media) {
+    playing = false
+    queue = [media]
+    choose(0)
+    load()
   }
   /// Changes what it plays without a break: if the one that it is at is still in there, it plays on.
   func set_queue(queue: List<Media>) {
@@ -330,6 +347,8 @@ export service player {
   private state is_loaded = false
   /// Whether nothing can be heard here, and only the clock goes on.
   private state is_silent = false
+  /// The last of them that has shown a picture.
+  private state pictured = -1
   /// Counts what makes the place another one than the time says.
   private state moves = 0
   /// When `position` was right.
@@ -368,7 +387,7 @@ export service player {
       line = tape.new_line()
       hear()
     }
-    claim()
+    if playing { claim() }
     adjust()
     problem = none
     waiting = true
@@ -493,7 +512,10 @@ export service player {
         case ready {
           waiting = false
           if news.place > 0ms { length = news.place }
-          if news.width > 0px { size = Size(news.width, news.height) }
+          if news.width > 0px {
+            size = Size(news.width, news.height)
+            pictured = number
+          }
         }
         case waits => waiting = true
         case ended => over()
@@ -519,8 +541,17 @@ export service player {
     if let why = fault() { return fail(why) }
     length = length ?? 1min
     waiting = false
+    if size != none { pictured = number }
   }
 }
+
+/// One clear pixel.
+const nothing_to_see = image.pixels([0, 0, 0, 0], width: 1)
+/// What a video shows where nothing can be played, such as in a test: gray, in the right size.
+func still(size: Size?) -> image = image.bytes(gray(size ?? Size(640px, 360px)))
+func gray(size: Size) -> Bytes =
+  "<svg xmlns='http://www.w3.org/2000/svg' width='${size.width / 1px}' height='${size.height / 1px}'><rect width='100%' height='100%' fill='#808080'/></svg>"
+    .to_bytes()
 
 /// A player of its own: `provide player = Player() { … }`, or `provide player = Player(background: true)` in the `app` for one that goes on while no window is
 /// visible.
@@ -831,6 +862,8 @@ service tape {
   /// Waits for what happens next. Only one call at a time for each player.
   async intrinsic func news(line: int) -> News
   async intrinsic func place(line: int) -> Duration
+  /// What a player shows, which is the same picture for as long as there is this player. It is only made while somebody sees it.
+  intrinsic func picture(line: int) -> image
 
   /// Begins a short sound. `moment` is 0 for at once.
   intrinsic func begin(sound: int, address: string, volume: float, speed: float, side: float, moment: float)

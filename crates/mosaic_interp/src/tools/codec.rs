@@ -17,7 +17,7 @@ use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
 use crate::platform::{
     Answer, Converted, FileFailure, Heard, HttpFailure, HttpResponse, NotAwake, PictureFailure,
-    Scheduled, Sense, Sharing, SocketNews, StorageProblem, TapeNews, TapeWhat,
+    Scheduled, Seen, Sense, Sharing, Shot, Sight, SocketNews, StorageProblem, TapeNews, TapeWhat,
 };
 use crate::runtime::{CellRole, CellState, InstanceState, Snapshot};
 use crate::{Code, Look, Trap, Value};

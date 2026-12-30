@@ -27,7 +27,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
     Answer, Converted, Heard, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform,
-    Request, Scheduled, Sense, Silence, StorageProblem, TapeCall, decode_picture, picture_from,
+    Request, Scheduled, Seen, Sense, Shot, Sight, Silence, StorageProblem, TapeCall, decode_picture, picture_from,
     picture_of_values,
 };
 use mosaic_interp::value::Image;
@@ -76,6 +76,10 @@ enum Found {
     Tape(mosaic_media::News),
     Captured(mosaic_media::Captured),
     Heard(Heard),
+    /// What has happened to the camera.
+    Seen(Sight),
+    /// A photo.
+    Shot(Shot),
     /// Where a player is, in milliseconds.
     Place(f64),
     Converted(Result<Converted, PictureFailure>),
@@ -600,6 +604,17 @@ impl Platform for System {
                 Some(silence) => silence.wait(id, line),
                 None => self.tapes().news(id, line),
             },
+            Request::NewsOfCamera(_) => {
+                let what = if self.silence.is_none() {
+                    Seen::Unsupported
+                } else {
+                    Seen::Silent
+                };
+                let _ = self.to_here.send((Some(id), Found::Seen(Sight::new(what))));
+            }
+            Request::Photo(_) => {
+                let _ = self.to_here.send((Some(id), Found::Shot(Shot::default())));
+            }
             Request::NewsOfMicrophone(number) => {
                 if self.silence.is_none() {
                     self.tapes().news_of_microphone(id, number);
@@ -686,6 +701,8 @@ impl Platform for System {
                 Found::Place(place) => Answer::Place(place),
                 Found::Captured(news) => Answer::Microphone(tape::captured(news)),
                 Found::Heard(heard) => Answer::Microphone(heard),
+                Found::Seen(sight) => Answer::Camera(sight),
+                Found::Shot(shot) => Answer::Photo(shot),
                 Found::Converted(made) => Answer::Converted(made),
             };
             let Some(id) = id else { continue };

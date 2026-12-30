@@ -25,7 +25,7 @@ pub use pictures::{
     picture_from, picture_of_values,
 };
 pub use socket::{SocketCall, SocketNews};
-pub use tape::{Cover, Heard, Sense, Shown, Silence, TapeCall, TapeNews, TapeWhat};
+pub use tape::{Cover, Heard, Seen, Sense, Shot, Shown, Sight, Silence, TapeCall, TapeNews, TapeWhat};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -194,6 +194,8 @@ fn made_picture(source: &Image) -> Option<Picture> {
         Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
         Image::Values(width, values) => picture_of_values(*width, values),
         Image::Url(_) | Image::Asset(_) => None,
+        // Nothing moves here.
+        Image::Live(_) => picture_from(16, &[128, 128, 128, 255].repeat(16 * 9)),
     }
 }
 
@@ -387,6 +389,10 @@ pub enum Request {
     PlaceOfTape(i32),
     /// What happens next to the recording with this number. The answer is [`Answer::Microphone`].
     NewsOfMicrophone(i32),
+    /// What happens next to the camera that was opened with this number. The answer is [`Answer::Camera`].
+    NewsOfCamera(i32),
+    /// A photo of what that camera sees now. The answer is [`Answer::Photo`].
+    Photo(i32),
     /// Reads the pixels of a picture, or makes a file of them. The answer is [`Answer::Converted`], which [`PictureCall::work`] makes.
     Picture(PictureCall),
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
@@ -435,6 +441,10 @@ pub enum Answer {
     Place(f64),
     /// What has happened to a recording with the microphone.
     Microphone(Heard),
+    /// What has happened to the camera.
+    Camera(Sight),
+    /// A photo, or why there is none.
+    Photo(Shot),
     /// The pixels of a picture, or a file.
     Converted(Result<Converted, PictureFailure>),
     /// What a foreign function gave, as for [`Platform::foreign`].

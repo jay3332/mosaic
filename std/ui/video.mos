@@ -1,0 +1,147 @@
+//! Videos with their buttons, and what the camera sees.
+
+import core.camera.{CameraSide, camera}
+import core.captions.{cues}
+import core.media.{Media, Player, player}
+import ui.player.{PlayerBar}
+
+/// A video with a bar to play it, captions, and a button that fills the screen. It has a `player` of its own, which ends with it.
+///
+/// ```mosaic
+/// Video(asset("crane.mp4"), label: "Folding a paper crane", captions: asset.text("crane.vtt"))
+/// ```
+///
+/// For a picture without all that, or with a `player` that the program has already, there is `Image(player.picture, label: …)`.
+export component Video {
+  /// What it plays: `asset("crane.mp4")` or `Media.url(…)`.
+  property source: Media
+  /// What it shows, for people who can't see it.
+  property label: Words
+  /// What is said and heard, as the text of a WebVTT file. If there is nothing to say, write `captions: none`.
+  property captions: string? = none
+  /// Whether it begins without sound. A button makes it loud.
+  property muted: bool = false
+  /// Whether it begins again at its end.
+  property repeat: bool = false
+  /// Whether it begins by itself: without sound, and not for people who want less motion.
+  property autoplay: bool = false
+  provide player = Player() {
+    Film(source, label, captions, muted, repeat, autoplay)
+  }
+}
+
+component Film {
+  property source: Media
+  property label: Words
+  property captions: string?
+  property muted: bool
+  property repeat: bool
+  property autoplay: bool
+  consume player
+  /// Whether it fills the window.
+  state is_large = false
+  state has_words = muted || autoplay
+  computed said = if let text = captions { cues(of: text) } else { [] }
+  computed words =
+    if has_words {
+      said.filter(cue => player.position >= cue.from && player.position < cue.to).map(cue => cue.text).join("\n")
+    } else {
+      ""
+    }
+
+  mount { begin() }
+  watch source { begin() }
+  watch repeat { player.set_repeat(if repeat { .one } else { .off }) }
+
+  func begin() {
+    player.set_repeat(if repeat { .one } else { .off })
+    if muted || autoplay { player.set_muted(true) }
+    if autoplay && !reduced_motion { player.play(source) } else { player.prepare(source) }
+  }
+  async func enlarge(to: bool) {
+    is_large = to
+    await window.set_full_screen(to)
+  }
+
+  Box(width: .fill) {
+    if is_large {
+      Layer(
+        role: .dialog,
+        label: label,
+        modal: true,
+        width: 100%,
+        height: 100%,
+        background: #000000,
+        on dismiss => leave(),
+      ) { stage(fills: true) }
+    } else {
+      stage(fills: false)
+    }
+  }
+
+  func leave() { spawn enlarge(false) }
+  func stage(fills: bool) -> View {
+    let size = player.size ?? source.size
+    let aspect = if let size = size, size.height > 0px { size.width / size.height } else { 16.0 / 9.0 }
+    return Column(width: .fill, height: if fills { 100% } else { .hug }, role: .group, label: label) {
+      Box(
+        width: .fill,
+        fill: fills,
+        aspect: if fills { none } else { aspect },
+        clip: true,
+        background: #000000,
+        radius: if fills { 0px } else { radius.md },
+      ) {
+        Image(player.picture, label: label, fit: .contain, size: 100%)
+        if words != "" {
+          Text(
+            words,
+            align_self: .bottom,
+            margin: space.md,
+            pad_x: space.sm,
+            pad_y: space.xs,
+            radius: radius.sm,
+            text_align: .center,
+            background: #000000c0,
+            color: #ffffff,
+          )
+        }
+      }
+      PlayerBar {
+        if !said.is_empty {
+          IconButton(.captions, label: "Captions", active: has_words, on click => has_words = !has_words)
+        }
+        IconButton(
+          if is_large { .minimize } else { .maximize },
+          label: if is_large { "Leave the full screen" } else { "Fill the screen" },
+          on click { await enlarge(!is_large) },
+        )
+      }
+      if let why = player.problem { Text(why.message, color: color.text_muted) }
+    }
+  }
+}
+
+/// What the camera sees. The camera is open as long as this is shown and a window is visible, and the system asks the person the first time.
+///
+/// ```mosaic
+/// CameraView(label: "What the camera sees", side: .front)
+/// ```
+///
+/// `camera.photo()` takes a photo of it, and `camera.problem` says why there is nothing to see.
+export component CameraView {
+  /// What people see there, for those who can't.
+  property label: Words
+  /// Which camera, if there are two.
+  property side: CameraSide = .back
+  consume camera
+  // Without a picture it is as large as most cameras have it, so that nothing jumps.
+  computed aspect = if let size = camera.size, size.height > 0px { size.width / size.height } else { 4.0 / 3.0 }
+
+  state is_shown = false
+  mount { is_shown = true }
+  // Whoever has allowed it in the settings meanwhile comes back to the window, and then it is tried again.
+  watch (is_shown, side, window.visible) { await camera.follow(side: side) }
+
+  Image(camera.picture, label: label, width: .fill, aspect: aspect, background: #000000)
+}

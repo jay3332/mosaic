@@ -383,6 +383,7 @@ mod tests {
                     "wire.",
                     "tape.",
                     "microphone.",
+                    "camera.",
                     "storage.",
                     "files.",
                     "clipboard.",

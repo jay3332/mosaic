@@ -9,7 +9,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
     Alteration, Answer, FileEntry, FileFailure, Heard, HttpFailure, HttpResponse, OperationId,
-    Platform, Request, Scheduled, Sense, Sharing, Silence, SocketCall, StorageProblem, TapeCall,
+    Platform, Request, Scheduled, Seen, Sense, Sharing, Shot, Sight, Silence, SocketCall, StorageProblem, TapeCall,
     decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
@@ -421,6 +421,8 @@ impl Platform for Memory {
                 return Ok(());
             }
             Request::PlaceOfTape(_) => Answer::Place(0.0),
+            Request::NewsOfCamera(_) => Answer::Camera(Sight::new(Seen::Silent)),
+            Request::Photo(_) => Answer::Photo(Shot::default()),
             Request::NewsOfMicrophone(_) => Answer::Microphone(Heard::new(Sense::Silent)),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),

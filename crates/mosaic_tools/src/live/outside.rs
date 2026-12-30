@@ -66,6 +66,8 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         },
         Request::NewsOfTape(_) => ("waits for", "news of a player".to_owned()),
         Request::PlaceOfTape(_) => (asked, "where a player is".to_owned()),
+        Request::NewsOfCamera(_) => ("waits for", "news of the camera".to_owned()),
+        Request::Photo(_) => (asked, "a photo".to_owned()),
         Request::NewsOfMicrophone(_) => ("waits for", "news of the microphone".to_owned()),
         Request::Picture(PictureCall::Decode { data, .. }) => {
             ("read", format!("a picture of {} bytes", data.len()))

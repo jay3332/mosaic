@@ -163,6 +163,7 @@ impl Tapes {
                 (self.recordings).open(number, Microphone::System, time(at_most));
             }
             TapeCall::EndRecording(number, keep) => self.recordings.close(number, keep),
+            TapeCall::Watch(..) | TapeCall::EndWatching(_) => {}
         }
     }
 
@@ -245,6 +246,7 @@ pub(super) fn told(news: News) -> TapeNews {
         what,
         number,
         place,
+        size: (0.0, 0.0),
         text,
     }
 }

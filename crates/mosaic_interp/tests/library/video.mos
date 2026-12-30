@@ -1,0 +1,109 @@
+// Pictures of a `player`, and `Video` with its captions, where only the clock goes on.
+import std.media.{Media, Video, cues, player}
+
+const film = Media.url("https://example.com/film.mp4").with(
+  length: 10s,
+  size: Size(320px, 180px),
+  cover: image.pixels([255, 0, 0, 255], width: 1),
+)
+const song = Media.url("https://example.com/song.mp3").with(length: 10s)
+const words = "WEBVTT
+
+NOTE Nobody sees this
+one
+
+first
+00:01.000 --> 00:03.000 align:start
+<v Ana>Fold it <b>once</b>
+
+00:00:04.500 --> 00:00:06.000
+Salt &amp; pepper
+&lt;3
+"
+
+component Screen {
+  consume player
+  Column {
+    Image(player.picture, label: "The film")
+    Button(on click => player.play(film)) { "Film" }
+    Button(on click => player.play(song)) { "Song" }
+    Button(on click => player.prepare(film)) { "Prepare" }
+    Button(on click => player.resume()) { "Go on" }
+    Text("${player.playing} ${player.length ?? 0ms} ${player.position}")
+  }
+}
+
+test "a picture is there while it plays" {
+  let clock = TestClock()
+  let view = render Screen() with { clock }
+  expect view.find(.image, "The film").bounds.width == 1px
+  view.find(.button, "Film").click()
+  expect view.find(.image, "The film").bounds.width == 320px
+  // It stays at the end.
+  clock.advance(11s)
+  expect view.text.contains("false")
+  expect view.find(.image, "The film").bounds.width == 320px
+  view.find(.button, "Song").click()
+  expect view.find(.image, "The film").bounds.width == 1px
+}
+
+test "what is prepared waits" {
+  let clock = TestClock()
+  let view = render Screen() with { clock }
+  view.find(.button, "Prepare").click()
+  clock.advance(3s)
+  expect view.text.contains("false 10000ms 0ms")
+  expect view.find(.image, "The film").bounds.width == 320px
+  view.find(.button, "Go on").click()
+  clock.advance(3s)
+  expect view.text.contains("true 10000ms 3000ms")
+}
+
+test "captions are read" {
+  expect cues(of: words) == [
+    Cue(1s, 3s, "Fold it once"),
+    Cue(4500ms, 6s, "Salt & pepper\n<3"),
+  ]
+  expect cues(of: "").is_empty
+  expect cues(of: "WEBVTT\n\n00:05.000 --> 00:01.000\nback\n\nx --> y\nno").is_empty
+  expect cues(of: "1\r\n00:00:01,000 --> 00:00:02,000\r\nWith a comma\r\n") == [Cue(1s, 2s, "With a comma")]
+}
+
+test "a video with its words" {
+  let clock = TestClock()
+  let view = render Video(film, label: "Folding", captions: words) with { clock }
+  expect view.has(.image, "Folding")
+  clock.advance(2s)
+  expect !view.text.contains("Fold it once")
+  view.find(.button, "Play").click()
+  clock.advance(2s)
+  expect !view.text.contains("Fold it once")
+  view.find(.button, "Captions").click()
+  expect view.text.contains("Fold it once")
+  clock.advance(2s)
+  expect !view.text.contains("Fold it once")
+  clock.advance(1s)
+  expect view.text.contains("Salt & pepper")
+}
+
+test "one that begins by itself is silent, and goes round" {
+  let clock = TestClock()
+  let view = render Video(film, label: "Folding", captions: none, autoplay: true, repeat: true) with { clock }
+  expect view.has(.button, "Pause")
+  clock.advance(12s)
+  expect view.has(.button, "Pause")
+  expect !view.has(.button, "Captions")
+}
+
+test "nothing moves for people who want that" {
+  let view = render Video(film, label: "Folding", captions: none, autoplay: true) with { reduced_motion: true }
+  expect view.has(.button, "Play")
+}
+
+test "over the whole screen" {
+  let view = render Video(film, label: "Folding", captions: none)
+  view.find(.button, "Fill the screen").click()
+  expect view.has(.dialog, "Folding")
+  view.press(.escape)
+  expect !view.has(.dialog, "Folding")
+}
