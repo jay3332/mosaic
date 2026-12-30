@@ -84,7 +84,8 @@ fn place(info: &PanicHookInfo<'_>) -> String {
 }
 
 fn told(info: &PanicHookInfo<'_>) -> String {
-    format!("panic at {}: {}", place(info), text_of(info.payload()))
+    // `hunt` takes the first line as the kind.
+    format!("panic at {}\n{}", place(info), text_of(info.payload()))
 }
 
 fn note(info: &PanicHookInfo<'_>) {
@@ -112,7 +113,7 @@ pub fn quietly<T>(run: impl FnOnce() -> T) -> T {
                 let seen = seen();
                 let last = (seen.iter().rev()).find(|s| s.thread == own && s.number >= self.0);
                 if let Some(last) = last {
-                    eprintln!("panic at {}: {}", last.place, last.text);
+                    eprintln!("panic at {}\n{}", last.place, last.text);
                 }
             }
         }
