@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 12:42 UTC
+Updated: 2026-12-30 12:43 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -88,4 +88,5 @@ The two merge with one conflict, the list of parts in `mosaic_js/src/runtime.rs`
 | `mosaic_scene`, `mosaic_check`, `mosaic_cli` | Not through yet |
 
 - `values.c` is written anew in cb8e39e54, which `local/six-together` and `local/for-main` have.
-- `views.c` **is still the old one on both.** The program has 24 themes now and not 4, one set for each of 6 sizes of text. That is meant so, since 28a9e7935. The file on `local/video` (79de8dfb9) is written anew, but it has the films of that branch in it, so it doesn't fit the others.
+- `views.c` **is still the old one.** The program has 24 themes now and not 4, one set for each of 6 sizes of text. It comes from 282881d71, since which every program follows the size of text without a line in its `app`. `local/for-main` doesn't have that commit, and passes there. That it isn't left out of a small program is meant so: `asks-the-system.md` calls it the one exception, and `text_scale = 1` turns it off. So the file is to be written anew, on `local/tries-repairs`. The one on `local/video` (79de8dfb9) has the films of that branch in it.
+- **What it costs**, for this program with 7 tokens, by the sizes of the structs: 20 more tables of 56 bytes, 20 more entries of 24 bytes and 5 more fonts, so a bit less than 2 KB. The colors in the tables are the same for each size. With only the tokens that differ, a program with many tokens would be smaller. That is a question for you and no fault.
