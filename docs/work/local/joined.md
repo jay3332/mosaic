@@ -48,6 +48,8 @@ New in here since e0055fb44: a graphics card paints scenes (`scenes`), `mosaic b
 
 **Your finding about `--quick`** (04:16 UTC): repaired on `local/menus`. A service with `mount`, `watch`, `async computed`, or a `state` whose first value isn't a constant is refused with a message, and the program is built through C. C itself was right: it prints both lines. `local/menus` has your `all-together` of 8d851a7b6 and everything of mine but `iphone` and `sound`, compiles, and *Whole* 52676956809 is running on it. If it passes, `joined` is moved up to it.
 
+**What *Whole* 52676956809 found in the combined state** (04:46 UTC). Repaired on `local/menus`, which has your newest `all-together`, `field-selection`, `paste-pictures` and `put-off`: the icon of an app never came along, neither on pages nor in packages (your test `can_be_installed_with_an_icon` found it), `mosaic_rt` without `runtime` didn't compile, `places_count_the_dots_of_a_secret`, `events.txt`, `under_way` without its feature, and `preview.mos`. **I am at these, please leave them:** in native programs, a `defer` that uses `http` after its window has closed reads freed memory (`answers_in_parts`, `streams_and_uploads`), `pictures.mos:18` reads a wrong address, and `bodies::streams_and_uploads` prints only its first line. **Yours, please:** `a_password_with_a_selection` in `mosaic_preview`, whose log has `change` and no `selection_change` after Ctrl+A.
+
 Interface: `sound` takes `MOS_INTERFACE` 49 if it needs one (47 is scenes, 48 the text size on `local/iphone`). Yours can begin with 50. Events are full, as you wrote; services need none.
 
 ## Work that stopped on 25 December and was never continued
