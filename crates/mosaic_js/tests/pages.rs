@@ -406,7 +406,8 @@ fn a_text_that_needs_the_day_leaves_out_only_its_place() {
     assert!(!shows(&page(&output, "app.js")));
 
     // A page with an empty place shows nothing else that comes later, such as what a component shows when it knows its width.
-    let wide = "component Wide { Row { if self.width < 90px { Text(\"Narrow\") }\n Text(\"Beside\") } }";
+    let wide =
+        "component Wide { Row { if self.width < 90px { Text(\"Narrow\") }\n Text(\"Beside\") } }";
     let output = build(&format!(
         "{wide}\ncomponent Main {{\n consume clock\n Column(width: .fill, height: .fill) {{ Text(\"Above\")\n Wide()\n Text(clock.today.text(.full), max_lines: 1) }}\n}}\n{APP}"
     ));
