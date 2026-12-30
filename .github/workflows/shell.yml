@@ -55,6 +55,16 @@ jobs:
       # These machines are set up without it.
       # One after the other, and heard at once, so that the last words of a program that crashes aren't lost.
       - run: cargo test -p mosaic_shell --no-fail-fast -- --nocapture --test-threads=1
+      - if: always()
+        name: The place where the system keeps secrets
+        run: |
+          if [ "$RUNNER_OS" != Linux ]; then exec cargo test -p mosaic_secrets -- --show-output; fi
+          sudo apt-get install -y --no-install-recommends gnome-keyring
+          cargo test -p mosaic_secrets --no-run
+          dbus-run-session -- sh -ec '
+            echo test | gnome-keyring-daemon --unlock --components=secrets
+            MOSAIC_KEYRING=1 cargo test -p mosaic_secrets -- --show-output
+          '
       - if: failure() && matrix.os == 'macos-latest'
         name: What macOS says about crashes
         run: sleep 5; cp ~/Library/Logs/DiagnosticReports/*.ips screen/ || true

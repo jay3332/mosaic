@@ -969,7 +969,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Can wait**
 
-22. Pinch and zoom; facts of a page for search engines; `secrets` in the system's keychain; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
+22. Pinch and zoom; facts of a page for search engines; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), `secrets` in the system's keychain ([design](secrets.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
 
 **Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system and sensors: packages over `extern`, because no two systems have the same.
 

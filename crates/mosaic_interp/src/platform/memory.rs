@@ -10,7 +10,8 @@ use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
     Alteration, Answer, FileEntry, FileFailure, HttpFailure, HttpResponse, OperationId, Platform,
-    Request, Scheduled, Sharing, SocketCall, StorageProblem, decode_picture, made_picture,
+    Request, Scheduled, SecretAsk, SecretTold, Sharing, SocketCall, StorageProblem, decode_picture,
+    made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -29,6 +30,10 @@ pub struct Memory {
     pub storage: BTreeMap<String, Str>,
     /// Why nothing can be stored or removed, if that is so.
     pub storage_problem: Option<StorageProblem>,
+    /// What `secrets` works with.
+    pub secrets: BTreeMap<String, String>,
+    /// What every call of `secrets` gives, if they don't work.
+    pub secrets_problem: Option<SecretTold>,
     /// The text on the clipboard.
     pub clipboard: Option<Str>,
     /// The picture on the clipboard, as a PNG file. There is only this or a text.
@@ -101,6 +106,8 @@ impl Default for Memory {
             files: Files::default(),
             storage: BTreeMap::new(),
             storage_problem: None,
+            secrets: BTreeMap::new(),
+            secrets_problem: None,
             clipboard: None,
             copied_picture: None,
             clipboard_is_closed: false,
@@ -303,6 +310,26 @@ impl Memory {
         }
         Ok(Answer::Http(answer))
     }
+
+    fn secret(&mut self, name: &str, ask: SecretAsk) -> SecretTold {
+        if let Some(problem) = &self.secrets_problem {
+            return problem.clone();
+        }
+        match ask {
+            SecretAsk::Get => match self.secrets.get(name) {
+                Some(text) => SecretTold::Text(text.clone()),
+                None => SecretTold::Nothing,
+            },
+            SecretAsk::Set(text) => {
+                self.secrets.insert(name.to_owned(), text);
+                SecretTold::Done
+            }
+            SecretAsk::Remove => {
+                self.secrets.remove(name);
+                SecretTold::Done
+            }
+        }
+    }
 }
 
 /// Sockets have nobody at the other end.
@@ -417,6 +444,7 @@ impl Platform for Memory {
                 _ => Sharing::Cancelled,
             }),
             Request::Socket(call) => return no_network(&call),
+            Request::Secret(name, ask) => Answer::Secret(self.secret(&name, ask)),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::ReadPicture => {

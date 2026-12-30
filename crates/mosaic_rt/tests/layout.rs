@@ -353,6 +353,7 @@ fn structs_are_the_same_in_c() {
         triggers = "left_trigger",
         held
     );
+    same!(out, abi::SecretTold, "mos_secret_told", what, text);
     same!(out, abi::Converted, "mos_converted", what, width, why, data);
     same!(out, abi::FileError, "mos_file_error", tag, failed);
     same!(

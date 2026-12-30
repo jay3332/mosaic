@@ -854,6 +854,14 @@ fn sockets() {
 }
 
 #[test]
+fn secrets() {
+    check("secrets.mos", include_str!("library/secrets.mos"), "");
+    let source = include_str!("library/secrets_printed.mos");
+    let printed = "Bearer •••, pin tok\ntok_of_a_test";
+    check("secrets_printed.mos", source, printed);
+}
+
+#[test]
 fn answers_in_parts() {
     let source = include_str!("library/answers_in_parts.mos");
     check("answers_in_parts.mos", source, "");

@@ -910,6 +910,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_secrets",
  "mosaic_shader",
  "mosaic_space",
  "mosaic_syntax",
@@ -1102,6 +1103,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_secrets",
  "mosaic_shell",
  "mosaic_socket",
  "mosaic_space",
@@ -1123,6 +1125,15 @@ dependencies = [
  "mosaic_layout",
  "mosaic_paint",
  "mosaic_text",
+]
+
+[[package]]
+name = "mosaic_secrets"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_base",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1259,6 +1270,7 @@ dependencies = [
  "mosaic_prove",
  "mosaic_rt",
  "mosaic_scene",
+ "mosaic_secrets",
  "mosaic_socket",
  "mosaic_speech",
  "mosaic_syntax",

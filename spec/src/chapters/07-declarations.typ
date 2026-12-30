@@ -140,6 +140,7 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
 - `std.haptics` is `core/haptics.mos`, with `Tap` and the service `haptics` (#sec("async-builtin")).
 - `std.speech` is `core/speech.mos`, with `SpeechError` and the service `speech` (#sec("async-builtin")).
+- `std.secrets` is `core/secrets.mos`, with `SecretError` and the service `secrets` (#sec("async-secrets")).
 - `std.sockets` is `core/sockets.mos`, with `Socket`, `SocketError` and the service `socket` (#sec("async-sockets")).
 - `std.gamepad` is `core/gamepad.mos`, with the service `gamepad` and its types (#sec("async-gamepads")).
 - `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).

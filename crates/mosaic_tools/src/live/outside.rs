@@ -7,8 +7,8 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Alteration, Answer, OperationId, PadAxes, PictureCall, Platform, Request, SocketCall,
-    StorageProblem,
+    Alteration, Answer, OperationId, PadAxes, PictureCall, Platform, Request, SecretAsk,
+    SocketCall, StorageProblem,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
@@ -65,6 +65,12 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::Online => ("waits for", "the network".to_owned()),
         },
         Request::Pad => ("waits for", "a gamepad".to_owned()),
+        // Never the text itself.
+        Request::Secret(name, ask) => match ask {
+            SecretAsk::Get => (asked, format!("the secret {name:?}")),
+            SecretAsk::Set(_) => ("kept", format!("the secret {name:?}")),
+            SecretAsk::Remove => ("removed", format!("the secret {name:?}")),
+        },
         Request::Picture(PictureCall::Decode { data, .. }) => {
             ("read", format!("a picture of {} bytes", data.len()))
         }

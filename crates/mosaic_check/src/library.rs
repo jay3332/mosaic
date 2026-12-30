@@ -158,7 +158,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 34] = [
+pub const MODULES: [Public; 35] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -312,6 +312,12 @@ pub const MODULES: [Public; 34] = [
         main: "ui.scene3d",
     },
     Public {
+        name: "secrets",
+        about: "Small texts that the system keeps safe, such as a token",
+        files: &["core.secrets"],
+        main: "core.secrets",
+    },
+    Public {
         name: "sockets",
         about: "Connections to a server that stay open",
         files: &["core.sockets"],
@@ -386,7 +392,7 @@ pub const MODULES: [Public; 34] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 40] = [
+const ELSEWHERE: [(&str, &str, &str); 41] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -417,6 +423,7 @@ const ELSEWHERE: [(&str, &str, &str); 40] = [
     ("core.services", "arrivals", "app"),
     ("core.services", "FileType", "app"),
     ("core.services", "Problem", "app"),
+    ("core.secrets", "TestSecrets", "test"),
     ("core.sockets", "TestSocket", "test"),
     ("core.haptics", "TestHaptics", "test"),
     ("core.speech", "TestSpeech", "test"),
@@ -443,7 +450,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 57] = [
+const OTHER_WORDS: [(&str, &str); 62] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -476,6 +483,11 @@ const OTHER_WORDS: [(&str, &str); 57] = [
     ("re", "regex"),
     ("net.http", "http"),
     ("fetch", "http"),
+    ("secret", "secrets"),
+    ("keychain", "secrets"),
+    ("keyring", "secrets"),
+    ("keystore", "secrets"),
+    ("credentials", "secrets"),
     ("socket", "sockets"),
     ("websocket", "sockets"),
     ("ws", "sockets"),

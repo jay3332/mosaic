@@ -61,6 +61,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
   [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text and picture if `allowed` is `false`. `text` and `picture` are what is on it: the last one that was copied],
   [`TestHttp(status: n, headers: m)`], [An `http` together with its server, which gives its answers in parts (see below)],
+  [`TestSecrets(fails: p, kept: m)`], [From `std.test`, a `secrets` of its own (#sec("async-secrets")). With a `fails`, everything fails for this reason. `fail(p)` changes that, and `values` is what is kept, at first `m`],
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],
   [`TestHaptics()`], [From `std.test`, a `haptics` whose `taps` lists what was wanted, the last one at the end],
   [`TestSpeech(waits: b, problem: p)`], [From `std.test`, a `speech` that notes in `said` and `languages` what was begun. With a `problem`, `say` gives it. With `waits`, a text goes on until `finish()`, and `now` is the one that is being read, or `none`],

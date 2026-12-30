@@ -77,7 +77,7 @@ fn begin(env: &mut Env, services: JClass) -> Result<()> {
 }
 
 /// Calls something in Java. What it throws ends in the log.
-fn java<R>(call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Option<R> {
+pub(super) fn java<R>(call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Option<R> {
     let class = CLASS.get()?;
     let result =
         JavaVM::singleton().and_then(|vm| vm.attach_current_thread(|env| call(env, class)));

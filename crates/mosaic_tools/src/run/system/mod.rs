@@ -35,6 +35,7 @@ use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
+use mosaic_secrets::{Owner, Told, Vault};
 use mosaic_socket::News;
 use mosaic_speech::{Spoken, Voice};
 
@@ -76,6 +77,7 @@ enum Found {
     Agreed(bool),
     Socket(News),
     Pad(mosaic_gamepad::News),
+    Secret(Told),
     Converted(Result<Converted, PictureFailure>),
     Scheduled(Scheduled),
     Spoken(Spoken),
@@ -198,6 +200,8 @@ pub struct System {
     voices: HashMap<OperationId, Voice>,
     /// None until the program asks for gamepads.
     pads: Option<Pads>,
+    /// None until the program asks for a secret.
+    vault: Option<Vault>,
     /// Messages for later, each with whether it still is to be shown.
     plans: HashMap<String, Arc<AtomicBool>>,
     /// Those for which the screen stays on.
@@ -302,6 +306,7 @@ impl System {
             sockets: None,
             voices: HashMap::new(),
             pads: None,
+            vault: None,
             plans: HashMap::new(),
             awake: HashSet::new(),
         }
@@ -316,6 +321,18 @@ impl System {
             }));
         }
         self.storage.get_or_insert_default()
+    }
+
+    /// The secrets of a program that is being developed aren't those of the finished one, as with its folder.
+    fn vault(&mut self) -> &mut Vault {
+        self.vault.get_or_insert_with(|| {
+            let app = self.agent.split('/').next().unwrap_or_default();
+            Vault::new(Owner {
+                id: format!("mosaic run {}", self.folder.display()),
+                name: format!("{app} (mosaic run)"),
+                folder: self.folder.clone(),
+            })
+        })
     }
 
     /// Does something on a thread of its own, and hands in what comes out.
@@ -592,6 +609,14 @@ impl Platform for System {
                 // `cancel` says when nobody waits any more.
                 pads.next(id.0, || false);
             }
+            Request::Secret(name, ask) => {
+                let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+                self.vault().ask(&name, ask, move |told| {
+                    if to_here.send((Some(id), Found::Secret(told))).is_ok() {
+                        wake();
+                    }
+                });
+            }
             Request::Picture(call) => {
                 self.on_thread(Some(id), move || Found::Converted(call.work()));
             }
@@ -669,6 +694,7 @@ impl Platform for System {
                 Found::Changed => Answer::Changed,
                 Found::Socket(news) => Answer::Socket(told(news)),
                 Found::Pad(news) => Answer::Pad(pad::told(news)),
+                Found::Secret(told) => Answer::Secret(told),
                 Found::Converted(made) => Answer::Converted(made),
                 Found::Spoken(how) => Answer::Spoken(how),
             };

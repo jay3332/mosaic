@@ -384,6 +384,7 @@ mod tests {
                     "http.",
                     "wire.",
                     "pad_port.",
+                    "vault.",
                     "storage.",
                     "files.",
                     "clipboard.",

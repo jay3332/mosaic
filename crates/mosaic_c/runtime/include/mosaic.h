@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 53 // changes whenever something here changes
+#define MOS_INTERFACE 55 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -541,6 +541,15 @@ void mos_pad_next(mos_op *op); // mos_pad_news. One call at a time, and nothing 
 void mos_pad_axes(int32_t pad, mos_pad_state *state);
 void mos_pad_rumble(int32_t pad, double strong, double weak, double time);
 void mos_pad_type(mos_op *op, int32_t key, bool repeated); // bool: whether something has used it. 0 to 5: up, down, left, right, enter, escape
+
+// Texts that the system keeps for this program alone.
+typedef struct MOS_ALIASES mos_secret_told {
+  uint8_t what; // done, text, nothing, unsupported, locked, refused, failed
+  mos_str text; // the secret, or why it has failed
+} mos_secret_told;
+void mos_secrets_get(mos_op *op, mos_str name);                // mos_secret_told
+void mos_secrets_set(mos_op *op, mos_str name, mos_str value); // mos_secret_told
+void mos_secrets_remove(mos_op *op, mos_str name);             // mos_secret_told
 
 // Pictures as files and as pixels: four bytes each, red, green, blue and alpha, not multiplied.
 typedef struct MOS_ALIASES mos_converted {

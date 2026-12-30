@@ -13,6 +13,7 @@ pub(crate) mod gamepad;
 pub(crate) mod http;
 pub(crate) mod later;
 pub(crate) mod pictures;
+pub(crate) mod secrets;
 pub(crate) mod socket;
 mod speech;
 pub(crate) mod storage;
@@ -26,6 +27,8 @@ pub(crate) mod android;
 pub(crate) mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 pub(crate) mod dl;
+#[cfg(target_os = "android")]
+mod keystore;
 
 use mosaic_abi::{Address, Tap};
 
@@ -170,7 +173,7 @@ pub(crate) fn refuse(wish: &Wish) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_print(line: TextRef) {
     // SAFETY: the caller promises it.
-    crate::front::print(unsafe { borrow(line) });
+    crate::front::print(&crate::stop::told(unsafe { borrow(line) }));
 }
 
 /// `cli.given`

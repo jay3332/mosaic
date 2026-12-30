@@ -30,6 +30,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use mosaic_scene::{Input, NodeId};
+use mosaic_secrets::{Ask, Told};
 use mosaic_text::unicode::{Graphemes, Props};
 
 use crate::abi::{App, Frame, slice};
@@ -198,6 +199,8 @@ struct State {
     clipboard: Option<String>,
     /// The picture on the clipboard. There is only this or a text.
     picture: Option<Vec<u8>>,
+    /// What `secrets` keeps.
+    secrets: std::collections::BTreeMap<String, String>,
     time: time::Clocks,
     /// A turn or a frame runs, so the code of the test doesn't.
     is_busy: bool,
@@ -216,6 +219,21 @@ fn state<R>(f: impl FnOnce(&mut State) -> R) -> R {
 /// Whether a test runs, which has nothing outside of it.
 pub(crate) fn is_running() -> bool {
     STATE.borrow().is_some()
+}
+
+/// What becomes of a secret in a test, which has a place of its own.
+pub(crate) fn secret(name: &str, ask: Ask) -> Told {
+    state(|State { secrets, .. }| match ask {
+        Ask::Get => secrets.get(name).cloned().map_or(Told::Nothing, Told::Text),
+        Ask::Set(text) => {
+            secrets.insert(name.to_owned(), text);
+            Told::Done
+        }
+        Ask::Remove => {
+            secrets.remove(name);
+            Told::Done
+        }
+    })
 }
 
 /// The program wants something that isn't there in a test.
@@ -472,6 +490,7 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
         found: Vec::new(),
         clipboard: None,
         picture: None,
+        secrets: Default::default(),
         time: time::Clocks::new(tests),
         is_busy: false,
         arrived: Vec::new(),

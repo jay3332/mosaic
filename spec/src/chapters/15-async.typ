@@ -629,7 +629,7 @@ These services are part of every target. Their functions without a body are call
   [read the time, wait], [`clock`],
   [get a random number or a new identifier], [`random`],
   [use the network], [`http` or `socket`],
-  [keep something after the program ends], [`storage` or `files`],
+  [keep something after the program ends], [`storage` or `files`, and `secrets` for what others mustn't read],
   [read or change what other parts of the program share], [the service that holds it],
   [change the place in the app, the title, the focus], [`router`, `window`, `focus`],
   [show something outside of the app], [`notifications`, `share`],
@@ -716,6 +716,29 @@ The service `gamepad` of the module `std.gamepad` has the gamepads that are conn
 - An Escape that nothing uses calls `router.back()`.
 
 A `TestGamepad` begins with one gamepad of the kind `xbox`. `press`, `hold` and `let_go_of` are for buttons, `tilt(left, right)` for sticks and `pull(left, right)` for triggers. `connect(name, kind, can_rumble)` gives the number of a new one, `disconnect(pad)` takes one away, and `fail(problem)` takes all. `rumbles` is what the program has asked for, and `backs` counts what would have been a call of `router.back()`. After each of these functions the program runs until it is idle. An arrow is repeated only with a `sleep`, as in `TestGamepad(sleep: clock.sleep)`.
+
+== Secrets <async-secrets>
+
+The service `secrets` of the module `std.secrets` keeps small texts where the system keeps its own. They belong to the `id` of the app, and are there again when the program starts the next time.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Function][Meaning],
+  [`get(name)`], [`.ok(text)`, or `.ok(none)` if nothing is kept under this name],
+  [`set(name, value)`], [Keeps the text in place of the one before. If it fails, the one before is still kept],
+  [`remove(name)`], [Forgets the text. It is `.ok` if there is none],
+)
+
+All three are `async`, may wait until the user has answered the system, and are done in the order of the calls. They give a `SecretError` if they fail:
+
+- `.unsupported`: there is no such place. A web page never has one. Nothing is kept anywhere else instead.
+- `.locked`: the user has to unlock the place, and can't be asked where the program runs.
+- `.refused`: the user or the system doesn't allow it.
+- `.failed(message)`: anything else. The `message` doesn't contain the secret.
+
+An implementation shows `•••` in place of a text that was given to `set`, or that `get` has given: in what `print` writes, in the message of a program that stops, and in what its tools tell about the program. It looks for the text itself, also inside of another one, in quotes, in JSON and in an address. A text with four to seven characters is only hidden where no letter or digit is next to it, and one with fewer only where it is a value by itself. What the program computes from it isn't hidden, and neither is what it writes into a file, `storage` or a request.
+
+In a test, `secrets` is empty at first and works. `TestSecrets` of `std.test` is one that can fail (#sec("tests-running")).
 
 == Addresses <async-addresses>
 
