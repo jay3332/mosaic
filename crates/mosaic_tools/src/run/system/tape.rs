@@ -163,6 +163,8 @@ impl Tapes {
                 (self.recordings).open(number, Microphone::System, time(at_most));
             }
             TapeCall::EndRecording(number, keep) => self.recordings.close(number, keep),
+            // Whoever has this drops it.
+            TapeCall::EndAll => {}
         }
     }
 

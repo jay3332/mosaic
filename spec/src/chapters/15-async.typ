@@ -739,11 +739,11 @@ A `Media` is a recording: `address: string`, `title`, `by` and `album` with the 
 - `position` follows what is heard, every 100ms while a window is visible and every second otherwise.
 - Of all players that play, aren't muted and don't have `mix`, only the last one that was asked to play goes on. For the others `playing` becomes `false`. What the system says, such as that a call comes in, does the same.
 - Without `background`, a player is silent while no window is visible, and goes on afterwards.
-- When an instance is removed, its sound ends. Nothing is loaded before something is played.
+- When an instance is removed, its sound ends, and all sound ends with the program, also when it stops (#sec("execution-stopping")). Nothing is loaded before something is played.
 
 #error-rule("media.long", severity: "warning")[`sounds.play` is given a recording whose `length` is known and is more than 30s.]
 #error-rule("media.format", severity: "warning")[The `app` names a target that plays files with the ending of this recording only if something else is installed, or not at all.]
-#error-rule("access.unasked_sound", severity: "warning")[A `mount` that runs when the program starts calls `play`, `play_all` or `resume` of `player` in any case, and not `set_muted` before.]
+#error-rule("access.unasked_sound", severity: "warning")[A `mount` that runs when the program starts calls `play`, `play_all` or `resume` of `player` in any case, and not `set_muted` before, or `sounds.play` with a recording whose `length` is known and is more than 3s.]
 
 #example[
 ```mosaic
@@ -864,7 +864,8 @@ The service `microphone` of `std.media` is used without being provided. `microph
 - After `at_most`, after `stop()`, or when the device goes, it gives `.ok` with what there is: a WAV file with one channel, 24000 samples in a second and 16 bits for each. Its `data` and its `length` are there.
 - `cancel()`, `stop()` while `waiting`, and a second `record` make it give `.error(.cancelled)`. If the task that waits is cancelled, the same happens.
 - `level` is how loud it was in the last 100ms: 0% for -60 dB and less, 100% for the loudest sample that there can be. `position` is how long the recording is. When nothing is recorded, `level` is 0%.
-- The device is open only while `waiting` or `recording`.
+- The device is open only while `waiting` or `recording`, and it is closed when the program ends or stops.
+- The person is asked by the first `record`, and never at the start of the program. On Android, where the system shows no reason itself, the program shows the `microphone_reason` of its `app` (#sec("apps-declaration")) if the person has said no before.
 - `MicrophoneError` is `.refused` if the person or the system says no, `.unsupported` where nothing can record, `.not_found` without a microphone, `.cancelled`, or `.failed(message)`. Each has a `message` for people.
 
 

@@ -364,6 +364,7 @@ test "the second song begins after the first" {
 - Tests are silent. A recording goes by the `clock`, so three minutes of music take no time.
 - For short sounds that may overlap there is `sounds`: `sounds.play(asset("coin.wav"), volume: 60%)`. What is longer than 30 seconds belongs into `player`.
 - Begin only when somebody presses something. Browsers refuse everything else, and then `player.blocked` is `true`. People who use a screen reader can't hear it over sound that begins by itself.
+- Not everybody hears it. Show the text of what is said, and say with words or an icon what a sound says: `mosaic audit` asks you about both.
 - [`examples/memos.mos`](../../examples/memos.mos) is a small program with recordings of its own.
 
 ## Record something
@@ -419,6 +420,7 @@ test "somebody doesn't want to be recorded" {
 - Show that you listen, and how loud it is: `microphone.level` goes from 0% to 100%.
 - A recording is a WAV file with 48 kB for each second. `memo.data` has it, for `files.save_as("memo.wav", data)` or to send it to a server.
 - Pages can record only with HTTPS, or on your own computer.
+- For phones and the Mac, your `app` says why it records, as `microphone_reason = "To record what you say in a note."`. The person reads that when they are asked.
 
 ## Read a text aloud
 

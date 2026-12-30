@@ -1,6 +1,7 @@
 package dev.mosaic;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -28,6 +29,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipException;
 
 /** What Mosaic's services need from Android. Called by crates/mosaic_rt/src/services/android.rs. */
@@ -273,18 +277,22 @@ final class Services implements Application.ActivityLifecycleCallbacks {
 
     /** Lets the user decide whether messages may be shown, and waits for that. Not for the main thread. */
     static boolean ask() throws InterruptedException {
-        return mayShow() || ask(PERMISSION);
+        return mayShow() || ask(PERMISSION, "");
     }
 
     /** The same for the microphone. A program that doesn't name the permission in its manifest gets a no, without a question. */
-    static boolean askToRecord() throws InterruptedException {
-        return ask(android.Manifest.permission.RECORD_AUDIO);
+    static boolean askToRecord(String reason) throws InterruptedException {
+        return ask(android.Manifest.permission.RECORD_AUDIO, reason);
     }
 
-    private static boolean ask(String permission) throws InterruptedException {
+    /** Somebody who has said no once reads the reason first, if there is one. */
+    private static boolean ask(String permission, String reason) throws InterruptedException {
         Activity current = activity;
         if (may(permission) || current == null) {
             return may(permission);
+        }
+        if (!reason.isEmpty() && current.shouldShowRequestPermissionRationale(permission) && !agrees(current, reason)) {
+            return false;
         }
         long end = System.nanoTime() + 300_000_000_000L;
         synchronized (Services.class) {
@@ -296,6 +304,26 @@ final class Services implements Application.ActivityLifecycleCallbacks {
             }
         }
         return may(permission);
+    }
+
+    /** Shows a text with a button to go on, and waits for it. */
+    private static boolean agrees(Activity current, String reason) throws InterruptedException {
+        CountDownLatch isAnswered = new CountDownLatch(1);
+        AtomicBoolean goesOn = new AtomicBoolean();
+        current.runOnUiThread(() -> {
+            // An activity that is about to go shows nothing any more.
+            if (current.isFinishing()) {
+                isAnswered.countDown();
+                return;
+            }
+            new AlertDialog.Builder(current)
+                    .setMessage(reason)
+                    .setPositiveButton(android.R.string.ok, (dialog, button) -> goesOn.set(true))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setOnDismissListener(dialog -> isAnswered.countDown())
+                    .show();
+        });
+        return isAnswered.await(300, TimeUnit.SECONDS) && goesOn.get();
     }
 
     /** Shows a message. Newer systems let the user decide first; then this one isn't shown yet. */

@@ -12,7 +12,7 @@
 //! }
 //! ```
 
-import core.services.{Instant, clock}
+import core.services.{Instant, clock, system}
 import core.tasks.{until}
 
 /// A recording, and what people should know about it. `asset("song.mp3")` is one, and knows its length.
@@ -151,6 +151,8 @@ export service Sounds for sounds {}
 /// Remembers which sounds were played, in a test.
 ///
 /// ```mosaic
+/// import std.test.{TestSounds}
+///
 /// test "a coin rings" {
 ///   let sounds = TestSounds()
 ///   let view = render Game() with { sounds }
@@ -530,6 +532,8 @@ export service Player for player {}
 /// This one can also fail, or need some time before it begins.
 ///
 /// ```mosaic
+/// import std.test.{TestPlayer}
+///
 /// test "says when there is no connection" {
 ///   let view = render Radio() with { player: TestPlayer(fails: .offline) }
 ///   view.find(.button, "Play").click()
@@ -623,10 +627,9 @@ export enum MicrophoneError {
 /// }
 /// ```
 ///
-/// A program for iPhone, Mac or Android says why it asks with `microphone_reason` in its `app`.
+/// A program for iOS, macOS or Android says in its `app` why it wants to record: `microphone_reason = "To record what you say in a note."`.
 export service microphone {
-  consume clock
-  consume tape
+  consume clock, system, tape, microphone_reason
   /// Whether the system asks the person, or the device begins.
   state waiting = false
   /// Whether it is listening now.
@@ -654,7 +657,9 @@ export service microphone {
         level = 0%
       }
     }
-    open(mine, max(at_most, 0ms))
+    // Only there does the program show it itself, to somebody who has said no before. Elsewhere it isn't in the program at all.
+    let reason = if system.platform() == "android" { microphone_reason } else { "" }
+    open(mine, max(at_most, 0ms), reason)
     while true {
       let what = await news(mine)
       match what.what {
@@ -725,16 +730,21 @@ export service microphone {
     }
   }
 
-  private intrinsic func open(number: int, at_most: Duration)
+  private intrinsic func open(number: int, at_most: Duration, reason: string)
   /// Ends it. With `keep`, what there is comes as `.done`, otherwise whoever waits hears that it is `.cancelled`.
   private intrinsic func close(number: int, keep: bool)
   private async intrinsic func news(number: int) -> Heard
 }
 
+/// The `microphone_reason` of the `app`.
+context microphone_reason: Words = ""
+
 /// Remembers nothing and hears nothing, in a test. A recording is silence, and as long as `record` was waiting by the `clock`. Every `microphone` in a test
 /// is like that. This one can also fail, or show how loud somebody speaks.
 ///
 /// ```mosaic
+/// import std.test.{TestMicrophone}
+///
 /// test "says what to do without a permission" {
 ///   let view = render Memo() with { microphone: TestMicrophone(fails: .refused) }
 ///   view.find(.button, "Record").click()

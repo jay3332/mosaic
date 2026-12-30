@@ -1,14 +1,8 @@
 # Sound
 
-Status: stopped
-Updated: 2026-12-30 06:48 UTC
+Status: working
+Updated: 2026-12-30 07:22 UTC
 Paths: std/core/media.mos, std/ui/player.mos, crates/mosaic_media/src/{about,deck}.rs, crates/mosaic_media/src/record, crates/mosaic_media/tools/pretend.py, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_js/runtime/src/{sound,microphone}.js, crates/mosaic_rt/src/services/{tape,microphone}.rs, crates/mosaic_c/src/whole/sound.rs, crates/mosaic_tools/src/run/system/tape.rs, examples/memos.mos
-
-## Where it stopped, 2026-12-30 06:48 UTC
-
-Finished but for the last round of tests. `local/menus` up to its repairs for iPads is taken in, the workspace compiles, and clippy is clean. The six failures of the run on Linux are repaired (2e4cb1127), and the golden file for views in C is written anew. **Next:** a run of `try.yml` on Linux and macOS, then the merge into `local/menus`, which takes `MOS_INTERFACE` 57 or higher.
-
-Whoever goes on: read [the handover](https://github.com/jay3332/mosaic/blob/local/menus/docs/work/local/handover.md) first.
 
 Sections 15 and 23 of [additions](../../design/additions.md), on `local/sound`.
 
@@ -38,11 +32,28 @@ Sections 15 and 23 of [additions](../../design/additions.md), on `local/sound`.
 - `MOS_INTERFACE` is 57, since `local/menus` has 56. No event was added.
 - Programs for Android get the permission for the network now also for sockets, and for recordings that don't come with the program. Before, only `http` counted.
 
-## For the merge with `local/location`
+## How it goes together with the other services
 
-- What the program tells people before they allow the microphone is `microphone_reason` in the `app`, with the error `app.reason` and the table `ASKS` in `mosaic_base`. Nothing of it is written here. The `intrinsic` functions are called `microphone.open`, `.close` and `.news`, by which that table finds them. **Until then, bundles for macOS, iOS and Android don't declare the microphone: a Mac or an iPhone ends such a program at `record`, and Android says no without a question.**
+- `microphone_reason` in the `app` is what people read before they allow the microphone, as `location_reason` is for the place. The build asks for it, and declares the microphone for macOS, iOS and Android. Android shows no reason itself, so there the program shows it to somebody who has said no before.
+- What a phone has to know of a program is in one place, `crates/mosaic_tools/src/build/uses.rs`: the network, also for recordings from somewhere else, and sound in the background. `Media.bytes` needs no network.
 - `examples/memos.mos` needs a `microphone_reason` only if it gets an `app`. It is a component now.
-- `Services.java` can ask for any permission with `ask(permission)`. If `location` has its own, one of them is enough.
+
+## How a program ends
+
+| | Native | `mosaic run` | Pages |
+| --- | --- | --- | --- |
+| The last window, or `window.close` | the device is closed before the program ends | the same | |
+| A stop | silent after its message is written, also in a library, whose program goes on | silent, while the window still shows why | silent |
+| A signal | the sound is the program's own, so it ends with it | the same | |
+| Phones | when the shell lets go of the program | | |
+
+The microphone does the same, and the lock screen shows nothing any more.
+
+## For people who don't hear or see it
+
+- `PlayerBar` is a group with the name "Player", all of its controls have names, and the place is said as "1:05 of 3:20". If something can't be played, it says why, also to screen readers.
+- `access.unasked_sound` (1.4.2) warns of `sounds.play` too, if a sound of more than 3s begins with the program.
+- `mosaic audit` asks for a text for what is only heard (1.2.1) where a program uses `player` or `sounds`, and whether texts name something only by its sound (1.3.3). Captions (1.2.2 to 1.2.5) are asked for nowhere, because no film is shown yet.
 
 ## Found after the first run on a Mac
 

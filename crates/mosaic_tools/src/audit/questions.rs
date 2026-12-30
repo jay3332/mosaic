@@ -64,7 +64,7 @@ pub(super) const QUESTIONS: &[Question] = &[
     ask("1.2.5", "Do films have a spoken description?", NO_FILMS),
     ask("1.3.1", "Is everything that looks like a heading, a list or a table one, with `Heading`, `RowList` or `Table`, and does every field have its label?", About::All),
     ask("1.3.2", "Does it make sense when it is read in the order of the source, also where `z` or `Layer` changes what lies where?", About::All),
-    ask("1.3.3", "Do texts name what they mean, and not only its shape, color or place, as \"the round button on the right\" does?", About::All),
+    ask("1.3.3", "Do texts name what they mean, and not only its shape, color, place or sound, as \"the round button on the right\" does?", About::All),
     ask("1.3.4", "Does everything work in both orientations?", About::Nothing("no program can lock the orientation")),
     ask("1.3.5", "Do fields that ask for something about the person, such as a name or an address, have the `input` for it, such as `.postal_code`?", About::Uses(FIELDS)),
     ask("1.4.1", "Is there a text, an icon or a shape wherever a color means something?", About::All),

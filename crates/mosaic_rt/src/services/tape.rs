@@ -66,9 +66,21 @@ fn close() {
     drop(deck);
 }
 
+/// The same for a program that has stopped, perhaps in the middle of a call. It can be a part of another one, which goes on.
+#[cfg(not(target_family = "wasm"))]
+fn hush() {
+    #[cfg(feature = "sound")]
+    heard::hide(None);
+    let deck = DECK.try_lock().ok().and_then(|mut deck| deck.take());
+    drop(deck);
+}
+
 fn open() -> Deck {
     #[cfg(not(target_family = "wasm"))]
-    crate::ops::at_end(close);
+    {
+        crate::ops::at_end(close);
+        crate::stop::at_stop(hush);
+    }
     // Tests and programs that nobody sees are quiet, and their players go by the clock.
     let is_seen = with(|rt| rt.fake.is_none());
     #[cfg(feature = "sound")]
@@ -267,8 +279,11 @@ mod heard {
 
     /// Shows nothing of this player any more, or of none.
     pub fn hide(line: Option<i32>) {
-        CONTROLS.with_borrow_mut(|controls| {
-            controls.take_if(|(own, _)| line.is_none_or(|line| *own == line));
+        CONTROLS.with(|controls| {
+            // The program can have stopped while it was about to show something.
+            if let Ok(mut controls) = controls.try_borrow_mut() {
+                controls.take_if(|(own, _)| line.is_none_or(|line| *own == line));
+            }
         });
     }
 

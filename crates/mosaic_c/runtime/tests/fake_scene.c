@@ -973,7 +973,7 @@ void mos_tape_show(int32_t line, mos_str title, mos_str by, mos_str album, mos_i
   MOS_UNUSED(line), MOS_UNUSED(title), MOS_UNUSED(by), MOS_UNUSED(album), MOS_UNUSED(cover), MOS_UNUSED(length), MOS_UNUSED(place), MOS_UNUSED(speed), MOS_UNUSED(runs), MOS_UNUSED(has_next);
 }
 void mos_tape_show_nothing(int32_t line) { MOS_UNUSED(line); }
-void mos_microphone_open(int32_t number, double at_most) { printf("  microphone %d: %g ms\n", (int)number, at_most); }
+void mos_microphone_open(int32_t number, double at_most, mos_str reason) { MOS_UNUSED(reason), printf("  microphone %d: %g ms\n", (int)number, at_most); }
 void mos_microphone_close(int32_t number, bool keep) { MOS_UNUSED(number), MOS_UNUSED(keep); }
 void mos_microphone_news(mos_op *op, int32_t number) { MOS_UNUSED(op), MOS_UNUSED(number); }
 void mos_pad_next(mos_op *op) { MOS_UNUSED(op); }

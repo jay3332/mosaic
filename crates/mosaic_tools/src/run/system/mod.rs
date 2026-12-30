@@ -864,6 +864,7 @@ impl Platform for System {
                 silence.call(&call);
                 (self.wake)();
             }
+            None if call == TapeCall::EndAll => self.tapes = None,
             None => self.tapes().call(call),
         }
     }

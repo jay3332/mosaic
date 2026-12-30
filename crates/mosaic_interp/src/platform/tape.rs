@@ -62,6 +62,8 @@ pub enum TapeCall {
     Record(i32, f64),
     /// Ends a recording. What there is becomes a file, or is thrown away.
     EndRecording(i32, bool),
+    /// Ends all of it, because the program has stopped.
+    EndAll,
 }
 
 /// What lock screens show of a recording.

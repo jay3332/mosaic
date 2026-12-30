@@ -567,7 +567,7 @@ typedef struct MOS_ALIASES mos_heard {
   mos_bytes data;
   mos_str text;
 } mos_heard;
-void mos_microphone_open(int32_t number, double at_most);
+void mos_microphone_open(int32_t number, double at_most, mos_str reason); // `reason` is empty where the system shows it
 void mos_microphone_close(int32_t number, bool keep);
 void mos_microphone_news(mos_op *op, int32_t number); // mos_heard
 
