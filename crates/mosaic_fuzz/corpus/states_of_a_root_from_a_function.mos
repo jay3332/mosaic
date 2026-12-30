@@ -1,0 +1,63 @@
+// Chapter 10, "Conditions in styles": the root view can come from a function, and be another one later.
+
+component Made {
+  property name: string
+  watch self.hovered { print("$name: ${self.hovered}") }
+  func part() -> View {
+    if name == "x" { Text("x", id: "in $name") } else {
+      Column(id: "in $name", width: 40px, height: 20px) { Text(if self.hovered { "over" } else { "away" }) }
+    }
+  }
+  part()
+}
+
+component Holds {
+  property big: bool
+  watch self.hovered { print("holds: ${self.hovered}") }
+  func part() -> View {
+    if big { Box(id: "big", width: 60px, height: 60px) } else { Box(id: "small", width: 60px, height: 20px) }
+  }
+  part()
+}
+
+component App {
+  state big = false
+  Column {
+    Made(name: "x")
+    Made(name: "y", on click => print("click"))
+    Holds(big: big)
+    Button(id: "swap", on click => big = !big) { "swap" }
+    Text("rest", id: "rest")
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.by_id("in x").hover()
+  print(view.text.replace("\n", " | "))
+  view.by_id("in y").hover()
+  print(view.text.replace("\n", " | "))
+  view.by_id("in y").click()
+  view.by_id("rest").hover()
+  print(view.text.replace("\n", " | "))
+  view.by_id("small").hover()
+  view.by_id("swap").focus()
+  view.press(.enter)
+  print("swapped")
+  view.by_id("rest").hover()
+  view.by_id("big").hover()
+}
+
+// prints "x: true"
+// prints "x | away | swap | rest"
+// prints "x: false"
+// prints "y: true"
+// prints "x | over | swap | rest"
+// prints "click"
+// prints "y: false"
+// prints "x | away | swap | rest"
+// prints "holds: true"
+// prints "swapped"
+// prints "holds: false"
+// prints "holds: true"
+// ends

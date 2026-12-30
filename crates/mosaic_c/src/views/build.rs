@@ -32,7 +32,7 @@ pub(crate) fn plan<'p>(
     let mut fields = Names::default();
     for name in [
         "inst", "block", "shown", "shows", "on", "cx", "given", "dress", "dress_cx", "source",
-        "calls", "has_size", "size", "heard", "is_old",
+        "calls", "asked", "has_size", "size", "heard", "is_old",
     ] {
         fields.reserve(name);
     }
@@ -73,6 +73,7 @@ pub(crate) fn plan<'p>(
                 }
                 CellKind::SelfWidth => "size.width".into(),
                 CellKind::SelfHeight => "size.height".into(),
+                CellKind::SelfIs(what) => builder.field(&format!("is_{}", what.name())),
                 _ => builder.field(cell.name.as_str()),
             },
             how: How::Stored,
@@ -122,7 +123,7 @@ pub(crate) fn plan<'p>(
         names,
         frames,
         frame_of,
-        mut problems,
+        problems,
         spots,
         spot_of,
         ..
@@ -167,11 +168,12 @@ pub(crate) fn plan<'p>(
             cells[cell].set = names.unique(format!("{name}_set_{field}"));
         }
     }
-    let asks = |cell: &&mosaic_ir::Cell| matches!(cell.kind, CellKind::SelfIs(_));
-    problems.extend(comp.cells.iter().find(asks).map(|cell| Problem {
-        span: cell.span,
-        text: "`self.hovered`, `self.pressed` and `self.focused` don't work in native programs yet".into(),
-    }));
+    let states = (comp.cells.iter_enumerated())
+        .filter_map(|(cell, of)| match of.kind {
+            CellKind::SelfIs(what) => Some((cell, what)),
+            _ => None,
+        })
+        .collect();
     let mut plan = Plan {
         id,
         comp,
@@ -197,6 +199,7 @@ pub(crate) fn plan<'p>(
         events: crate::types::layout::members(comp.events.iter().map(|e| e.name.as_str())),
         uses_size,
         sides,
+        states,
         problems,
     };
     number(cx, &mut plan);
@@ -247,6 +250,7 @@ const PARTS: &[&str] = &[
     "rules",
     "run",
     "same",
+    "seek",
     "seen",
     "set",
     "shader",
@@ -254,6 +258,7 @@ const PARTS: &[&str] = &[
     "spread",
     "start",
     "started",
+    "states",
     "tell",
     "title",
     "told",

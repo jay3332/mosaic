@@ -313,7 +313,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if frame.block.is_some() {
             let is_one = frame.yields == Yield::One;
             self.make_list(&mut t, &frame.views, "parent", "before", is_one);
-            self.watch_size(&mut t);
+            self.watch_node(&mut t);
         }
         t
     }

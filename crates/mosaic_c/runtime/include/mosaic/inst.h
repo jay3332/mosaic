@@ -44,6 +44,10 @@ typedef struct mos_kind {
   bool (*spread)(mos_inst *i); // tells the followers of its sources which cells changed: gives what mos_source_changed gives
   void (*tell)(mos_inst *i, uint32_t cells); // these may have changed: mos_source_stale
   void (*resized)(mos_inst *i, mos_size size);
+  void (*states)(mos_inst *i, uint32_t holds); // the pointer, a press or the focus came to its root or left it: what holds now, as in mos_state_changed
+  // Only when others make its root view, like a function or a slot, so that nobody tells it what that is: asks for the states of a new one. `root` is the
+  // first node, or 0. True when the states changed.
+  bool (*seek)(mos_inst *i, mos_node root);
   mos_str (*title)(mos_inst *i); // `page(title: …)`; gives null as long as that needs a size which isn't known
   const void *(*provided)(mos_frame *f, uint32_t pos, uint32_t id); // what views at `pos` get for a service or context
   mos_visit *visit; // for frames that can be part of a circle: see there
@@ -127,6 +131,10 @@ void mos_ending(mos_frame *f, bool (*call)(void *cx, const void *data));
 bool mos_end_removed(void);
 // A new instance has an `async computed`: `reload` is set for each, and they start in the next step of the turn.
 void mos_loads_new(mos_inst *i);
+
+// The root of an instance is gone, in which something held that it asks for with mos_node_watch_state. If it has no other one after the next layout,
+// `states` hears that nothing holds.
+void mos_root_gone(mos_frame *f);
 
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE mos_node mos_window_in(const mos_inst *i) { return i->frame.flags & MOS_FRAME_REMOVED ? 0 : i->frame.root; } // for `window.close()`
