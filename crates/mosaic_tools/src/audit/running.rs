@@ -6,7 +6,7 @@ use mosaic_base::progress::{self, What};
 use mosaic_scene::{NodeId, Problem, ProblemKind, Scene, Value};
 
 use super::appearing::{self, Tried};
-use super::{Finding, fields, is_allowed, spacing, views, walk};
+use super::{Finding, fields, is_allowed, sideways, spacing, views, walk};
 use crate::answer::Failure;
 use crate::stage::{
     self, Extent, Play, Refusal, Stage, Subject, Surroundings, components, test_names,

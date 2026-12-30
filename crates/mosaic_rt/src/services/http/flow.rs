@@ -452,13 +452,17 @@ mod tests {
     /// Without this, the program would never know that something is missing.
     #[test]
     fn a_connection_that_breaks() {
-        let (address, server) = server(|mut stream| {
+        // macOS forgets what comes in the moment in which the connection breaks, so it breaks later.
+        let (go, wait) = std::sync::mpsc::channel();
+        let (address, server) = server(move |mut stream| {
             write(&mut stream, &HEAD.replace("X-A: 1", "Content-Length: 10"));
             write(&mut stream, "hello");
+            wait.recv().unwrap();
         });
         let mut asks = Asks::new(&address, 10_000.0);
         assert!(asks.head().is_ok());
         assert_eq!(asks.text(5), "hello");
+        go.send(()).unwrap();
         assert_eq!(asks.next(10_000.0), Err(HttpProblem::Offline));
         server.join().unwrap();
         let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
