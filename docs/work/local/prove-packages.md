@@ -1,12 +1,12 @@
 # The prover: packages at every size of text, and examples for lists
 
 Status: working
-Updated: 2026-12-30 18:45 UTC
+Updated: 2026-12-30 21:36 UTC
 Paths: crates/mosaic_{prove,fuzz,ir,interp}, std/ui
 
 This goes on from [`prove-right`](prove-right.md) as of `627a4541b`, on `local/all-next`.
 
-**What was compiled and what wasn't.** The Tool builds of `a49b81919` and `898621a82` succeeded, and the numbers below are from their commands. What came after them isn't compiled: the changes of `std/ui`, the later one of the search, and the exceptions in `tests/library.rs`. No test of this branch has run.
+**What was compiled and what wasn't.** The Tool build of `24e505e68` succeeded: everything here, with `main` as of `0a90b3430`. Only `741b7149f`, two numbers in `NumberField`, came after it. The tests of this branch haven't run yet.
 
 ## Done
 
@@ -23,11 +23,11 @@ This goes on from [`prove-right`](prove-right.md) as of `627a4541b`, on `local/a
 | | What was wrong | Now |
 | --- | --- | --- |
 | `SelectionBar` | At 200 %, its cross began 1 px outside | It begins at the edge |
-| `NumberField` | At 200 % in 320 px, a number with eleven characters needed 2 px more than there were | A number that long scrolls |
+| `NumberField` | The least width that it asks for left out its border, so a number had 2 px too little there. At 200 %, one with eleven characters made the field wider than 320 px | The border counts, and a number that long scrolls |
 | `TileList` with boxes | From 150 % on, a tile could be narrower than the box in it | The least width of a tile counts the padding on both sides |
 | `RatingInRow`, a test | Its text stuck out at 200 % | It may break |
 
-At the usual size, these look as before. A `NumberField` cuts nothing off there, since no `int` is that long.
+At the usual size, these look as before, except that a `NumberField` with a label goes to the next line of a `Flow` 2 px earlier. It cuts nothing off there, since no `int` is that long.
 
 **Pictures.** I found none in the repository that shows one of these at larger text: the golden pictures of `mosaic_paint` have none of them, and the previews, the gallery and `site/shots` are made at the usual size. What can look different is what tools make on demand at larger text: `mosaic render`, `tree` and `audit` of a program with `SelectionBar`, `TileList` with boxes or `NumberField`. The preview in a window now makes the text of a component without an `app` as large as the system says, too. The tools don't make it larger twice, because they tell the program the usual size and enlarge its tokens themselves. I read this in the code and haven't seen it run.
 
@@ -42,12 +42,18 @@ On this machine, which was busy, with `mosaic-fuzz fits` for a program without a
 | Answered | 104 | 107 |
 | Time of all together | 104 s | 194 s |
 
-Of 13 small components with a condition on the items of a list and a wrong statement, 11 were unknown with `627a4541b`, and all 13 are refuted with `a49b81919`. The statements in `honest/layouts.mos` and `cases/lists.mos` have the answers that stand beside them, asked with the command.
+With the command of `24e505e68`:
+
+- The seven of the first table are proved.
+- Of 13 small components with a condition on the items of a list and a wrong statement, 11 were unknown with `627a4541b`. All 13 are refuted.
+- The statements in `honest/layouts.mos` and `cases/lists.mos` have the answers that stand beside them, and so have `Watches`, `Photo` and `Asks` in `honest/all.mos`.
+- `Steps`, the component for a test in `lists.mos`, had lost its example with `a49b81919`. It has it again in an app with `text_scale = 1`. Without an app it is asked at six sizes now and unknown, since that takes too long; at the usual size alone it was refuted.
+- In a program without an app, `NumberField` was the only component of the library that stuck out and isn't an exception in `tests/library.rs`. `741b7149f` is for that.
 
 ## Not confirmed
 
-- All tests in a Try, and everything after `898621a82`.
-- `Steps` had an example in the build before `a49b81919` and has none in that one. `1ea5bffb6` is meant to bring it back.
+- All tests, and the time of the whole library next to `main`.
+- That `NumberField` fits with `741b7149f`: I worked it out by hand, and the next Tool build shows it.
 
 ## Questions
 
