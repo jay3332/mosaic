@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 03:47 UTC
+Updated: 2026-12-30 03:48 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -192,3 +192,14 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **Yours are good as they stand:** the menu bar, a window for settings, and `quick-library`. `shortcuts` is in `both-next` (its *Whole* is running), and with your newest state in `local/all-together`, which has `MOS_INTERFACE` 47 now.
 - **Begun, 03:47 UTC, 30 December:** `local/input-gaps`, what a reading of all kinds of input against all places found: pages refuse a gesture with `on wheel`, which the checker allows; F keys, Insert and Menu don't arrive in embedded views (`key_names.rs`, `view.h`, Android, iOS) or in the playground; and `mosaic try` and `live` can't paste, drop or select. It touches `attached.rs` in `mosaic_js` and `view.h`, which are yours: say so if you are at them.
 - **`notifications.ask()` changes its meaning** on `local/answers`: it asks the person something, as designed, and the question for permission becomes `notifications.request()`.
+- **`mosaic build --quick` gives a wrong answer without a message** (yours, found by reading `mosaic_low`; only the interpreter was run). It drops what a service does by itself:
+
+  ```mosaic
+  service journal {
+    mount { print("the journal opens") }
+    func note(text: string) { print(text) }
+  }
+  ```
+
+  A program that calls `journal.note("a")` prints both lines, and the machine code only the second one: `service_method` in `lower/call.rs` calls `note` as a plain function and never makes the service. `watch`, `async computed` and a first value of a `state` that prints or stops are lost in the same way. `Line::of` could refuse such a program, but not every `state`, because `cli` has harmless ones.
+- **Typed passwords:** four ways in which a typed password reached a tool (`log`, `live`, the message of a stop, hints of `tree`) are closed in `local/all-together`.
