@@ -47,18 +47,18 @@ app Notes {
 | `values((title, folder))` | A tuple or a list: one for each `?`, in order |
 | `values(note)` | A struct: its fields for `:title`, `:done`, … |
 
-What can be written as JSON can be a value. `bool` is 0 or 1, an optional that is `none` is `null`, `Date`, `Instant` and enums are texts as in JSON, and lists and structs inside are JSON, which SQLite can look into. Bytes are a `Blob`. If the number of values is wrong, or a name has none, that is an error and never a silent `null`.
+What can be written as JSON can be a value. `bool` is 0 or 1, an optional that is `none` is `null`, `Date`, `Instant` and enums are texts as in JSON, and lists and structs inside are JSON, which SQLite can look into. Bytes are a `Blob`. If the number of values is wrong, that is an error. A name that the struct doesn't have is `null`: `json.encode` leaves out a field that is `none`, so a slip in a name looks the same. A `float` without a fraction, such as `1.0`, is written as `1` and arrives as a whole number, which matters only where SQL divides: `? / 2.0`.
 
 **Read.** Each function gives a `Result<…, DatabaseError>`.
 
 | | |
 | --- | --- |
-| `rows<Note>(sql, values)` | A `List<Note>`. Columns are fields by their names, as in `json.decode`: a field with a default or an optional one may be missing, and columns that no field has are ignored |
+| `rows<Note>(sql, values)` | A `List<Note>`, for questions that only read. Columns are fields by their names, as in `json.decode`: a field with a default or an optional one may be missing, and columns that no field has are ignored |
 | `first<Note>(sql, values)` | A `Note?`: the first row, if there is one |
 | `column<int>(sql, values)` | The first column alone, such as `select count(*) from note` |
 | `run(sql, values)` | For what gives no rows: how many rows it has changed, and the `id` of the last new one |
 
-A column that was declared as `boolean` is a `bool`, and one declared as `json` is what its text says. A whole number keeps all of its 64 bits.
+A column that was declared as `boolean` is a `bool`, and one declared as `json` is what its text says. What SQL works out has no declared type: `exists (…)` is 0 or 1. A whole number keeps all of its 64 bits.
 
 **All or nothing.** What happens in the lambda is kept when it gives `.ok`. After an error, a cancel or the end of the program, nothing of it has happened.
 
@@ -72,6 +72,8 @@ await database.all_or_none<void>(async (work) => {
 
 Others who ask meanwhile wait until it is over, so they never see half of it. In the lambda it has to be `work.run`: `database.run` there would wait for its own end. That gives `.busy` after five seconds in which `work` does nothing.
 
+`work` has the same functions, and its `rows` may write as well: `insert … returning id`.
+
 **Hear of changes.** `database.changes` counts for each table how often something has changed it, triggers and deleted rows of other tables included, and goes up when the change is kept. So a view that shows a table is up to date with one line, as above: `watch database.changes["note"] { all.reload() }`. The old rows stay on the screen until the new ones are there. Changes by other programs aren't noticed.
 
 **Mistakes.** `DatabaseError` has a `message` for each case: `.refused` (a rule of a table: `unique`, `not null`, `check`, a foreign key), `.busy` (somebody else is writing), `.newer`, `.wrong` (the SQL, the values, or a row that doesn't fit the type) and `.failed` (a full disk, a file that is no database).
@@ -80,7 +82,7 @@ Others who ask meanwhile wait until it is over, so they never see half of it. In
 
 One question is **one** call of C on another thread: it binds the values, takes all steps, and gives the rows as one text in JSON, which `json.decode` reads. So no loop of small calls runs in the turn of a window, and there is no lock that the window could wait for: it never calls a function in C that uses the database.
 
-When the task that waits is cancelled, because a view is gone or an `async computed` starts again with the next letter of a search, the runtime calls `sqlite3_interrupt` through `cancel:`, and the question ends within milliseconds. A question that hasn't begun never does.
+When the task that waits is cancelled, because a view is gone or an `async computed` starts again with the next letter of a search, the runtime calls `sqlite3_interrupt` through `cancel:`, and the question ends within milliseconds. A question that hasn't begun never does. That is only for reading: `run` and the end of `all_or_none` go through once they have begun, and so do their counts in `changes`.
 
 There is one connection, so questions run one after the other. A report of ten seconds holds up a small question for ten seconds, but never the window. A second connection for reading would solve that (`DatabasePool` of GRDB); it is left out until somebody needs it.
 

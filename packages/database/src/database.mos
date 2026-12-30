@@ -1,0 +1,369 @@
+//! Tables in a file, with SQLite. The questions are SQL, and rows are structs.
+
+import std.tasks.{until, within}
+
+/// Why the database didn't do something.
+export enum DatabaseError {
+  /// A rule of a table says no: `unique`, `not null`, `check` or a foreign key.
+  case refused(message: string)
+  /// Another program writes into the file, or a transaction doesn't end.
+  case busy
+  /// The file was used by a newer version of the program: it has seen more `steps`.
+  case newer
+  /// A mistake in the SQL or its values, or a row that doesn't fit the type.
+  case wrong(message: string)
+  /// Anything else, such as a full disk or a file that is no database.
+  case failed(message: string)
+
+  /// For people, where it isn't a mistake of the program.
+  computed message: Words = match self {
+    case refused(m) => m
+    case busy => "The database is busy"
+    case newer => "The file is from a newer version of this program"
+    case wrong(m) => m
+    case failed(m) => m
+  }
+}
+
+/// What stands for the `?` or the names in a question. [values] makes it.
+export struct Values {
+  private json: string = "[]"
+}
+
+/// The values for a question: `values(id)` for its only `?`, a tuple such as `values((title, folder))` for several in order, and a struct for places
+/// with the names of its fields, such as `:title`.
+///
+/// A `bool` is 0 or 1, and `none` is `null`. A date, an `Instant` and a case of an enum are texts as in JSON, and lists and structs inside are JSON. Bytes
+/// are a [Blob]. A name that the struct doesn't have is `null`, because a field that is `none` looks the same.
+export func values<V: Codable>(of: V) -> Values = Values(json: json.encode(of))
+
+/// Bytes in a value or a row, such as a small picture.
+export struct Blob {
+  /// How they are on their way.
+  blob_in_base64: string
+
+  static func of(data: Bytes) -> Blob = Blob(data.base64())
+  computed bytes: Bytes = Bytes.from_base64(blob_in_base64) ?? []
+}
+
+/// What a statement has written.
+export struct Written {
+  /// How many rows. Those that triggers and foreign keys have changed don't count.
+  rows: int = 0
+  /// The number of the last new row: its `integer primary key`.
+  id: int64 = 0
+}
+
+/// What a question gives, as JSON.
+struct Given {
+  text: string = "[]"
+  written: Written = Written()
+}
+
+/// One database. [Database] is the implementation with a file, and [TestDatabase] the one for tests.
+///
+/// ```
+/// let open = await database.rows<Note>("select * from note where not done and folder = ?", values(folder))?
+/// ```
+///
+/// A question runs beside the views. When the view that waits for it is removed, or an `async computed` starts again, it ends at once.
+export service database {
+  /// How often each table has changed since the program began, by its name. Changes count when they are kept, and those of other programs don't count.
+  ///
+  /// `watch database.changes["note"] { notes.reload() }` keeps an `async computed` up to date.
+  state changes: Map<string, int> = [:]
+
+  /// All rows, each as a struct: a column is the field with its name, and a field without a column needs a default. Only for statements that read.
+  ///
+  /// A column that a table declares as `boolean` is a `bool`, and one of the type `json` the value in its text.
+  async func rows<T: Codable>(sql: string, values: Values = Values()) -> Result<List<T>, DatabaseError> =
+    read<T>(await ask(0, sql, values, .rows)?)
+
+  /// The first row, or `none`. `limit 1` in the question saves finding the others.
+  async func first<T: Codable>(sql: string, values: Values = Values()) -> Result<T?, DatabaseError> =
+    read<T>(await ask(0, sql, values, .rows)?).map(rows => rows.first)
+
+  /// The first column of all rows: `await database.column<int>("select count(*) from note")`.
+  async func column<T: Codable>(sql: string, values: Values = Values()) -> Result<List<T>, DatabaseError> =
+    read<T>(await ask(0, sql, values, .column)?)
+
+  /// Runs one statement that writes. Once it has begun it isn't given up, also when nobody waits for it any more.
+  async func run(sql: string, values: Values = Values()) -> Result<Written, DatabaseError> {
+    let writing = spawn ask(0, sql, values, .nothing)
+    return (await writing).map(given => given.written)
+  }
+
+  /// Several statements that are all kept, or none of them. They are kept when `work` gives `.ok`. After an error, a cancel or the end of the program,
+  /// nothing has happened.
+  ///
+  /// ```
+  /// await database.all_or_none<void>(async (work) => {
+  ///   await work.run("update account set cents = cents - ? where id = ?", values((cents, from)))?
+  ///   await work.run("update account set cents = cents + ? where id = ?", values((cents, to)))?
+  ///   return .ok
+  /// })?
+  /// ```
+  ///
+  /// Everybody else waits until it is over. So use `work` inside and not `database`, which gives `.busy` there after five seconds, and don't wait for
+  /// the network or a person in it.
+  async func all_or_none<T>(work: async (Work) -> Result<T, DatabaseError>) -> Result<T, DatabaseError>
+
+  /// One question, of the transaction with this number, or 0.
+  private async func ask(work: int, sql: string, values: Values, form: Form) -> Result<Given, DatabaseError>
+}
+
+/// What happens in one [database.all_or_none].
+export struct Work {
+  private ask: async (string, Values, Form) -> Result<Given, DatabaseError>
+
+  /// As `database.rows`. It may write as well: `insert into note (title) values (?) returning id, made`.
+  async func rows<T: Codable>(
+    sql: string,
+    values: Values = Values(),
+  ) -> Result<List<T>, DatabaseError> needs {} = read<T>(await ask(sql, values, .rows)?)
+
+  /// As `database.first`.
+  async func first<T: Codable>(sql: string, values: Values = Values()) -> Result<T?, DatabaseError> needs {} =
+    read<T>(await ask(sql, values, .rows)?).map(rows => rows.first)
+
+  /// As `database.column`.
+  async func column<T: Codable>(
+    sql: string,
+    values: Values = Values(),
+  ) -> Result<List<T>, DatabaseError> needs {} = read<T>(await ask(sql, values, .column)?)
+
+  /// As `database.run`.
+  async func run(sql: string, values: Values = Values()) -> Result<Written, DatabaseError> needs {} =
+    (await ask(sql, values, .nothing)).map(given => given.written)
+}
+
+func read<T: Codable>(given: Given) -> Result<List<T>, DatabaseError> = json
+  .decode<List<T>>(given.text)
+  .map_error(why => .wrong("a row doesn't fit, at `${why.path}`: ${why.message}"))
+
+// The file
+
+extern c "database.h" link "database" {
+  type Store = "database*" close: close_store cancel: stop_store
+
+  enum Outcome = "int" {
+    case ok = "DATABASE_OK"
+    case refused = "DATABASE_REFUSED"
+    case busy = "DATABASE_BUSY"
+    case newer = "DATABASE_NEWER"
+    case wrong = "DATABASE_WRONG"
+    case failed = "DATABASE_FAILED"
+  }
+  enum Form = "int" {
+    case rows = "DATABASE_ROWS"
+    case column = "DATABASE_COLUMN"
+    case nothing = "DATABASE_NOTHING"
+  }
+  enum Mark = "int" {
+    case begin = "DATABASE_BEGIN"
+    case commit = "DATABASE_COMMIT"
+    case roll_back = "DATABASE_ROLL_BACK"
+  }
+
+  func new_store() -> Store = "database_new"
+  func close_store(store: Store) = "database_close"
+  func stop_store(store: Store) = "database_stop"
+
+  async func open_store(
+    store: Store,
+    path: string?,
+    steps: string,
+    out problem: string? free: "database_free",
+  ) -> Outcome needs { files } = "database_open"
+  async func ask_store(
+    store: Store,
+    sql: string,
+    values: string,
+    form: Form,
+    in_work: bool,
+    out size: int64,
+    out outcome: Outcome,
+    out changed: int64,
+    out id: int64,
+    out tables: string free: "database_free",
+  ) -> string count: size free: "database_free" = "database_ask"
+  async func mark_store(store: Store, mark: Mark, out problem: string? free: "database_free") -> Outcome =
+    "database_work"
+}
+
+/// How long somebody waits for a transaction in which nothing happens.
+const patience: Duration = 5s
+
+/// A database in a file, or in memory without a `path`. Provide it in the `app`:
+///
+/// ```
+/// provide database = Database("notes.db", steps: [
+///   "create table note (id integer primary key, title text not null, done boolean not null default false)",
+/// ])
+/// ```
+///
+/// A path begins in the folder of the app, as for `files`. The file is opened with the first question, and made if it isn't there.
+export service Database for database {
+  property path: string? = none
+  /// The SQL that makes the tables, the oldest first. The file knows how many it has seen, and the others run when it is opened: all or none. A step that
+  /// people have is never changed. What is to be different comes as a new one at the end.
+  property steps: List<string> = []
+  consume files, clock
+
+  state changes: Map<string, int> = [:]
+
+  async func all_or_none<T>(work: async (Work) -> Result<T, DatabaseError>) -> Result<T, DatabaseError> {
+    let store = await opened()?
+    while working != 0 { await others()? }
+    count += 1
+    let number = count
+    working = number
+    untold = []
+    var is_kept = false
+    defer {
+      if !is_kept { let _ = undo(store, number) }
+    }
+    await mark(store, .begin)?
+    let result = await work(Work(async (sql, values, form) => await ask(number, sql, values, form)))?
+    // From here on it is kept, also when nobody waits any more.
+    is_kept = true
+    let keeping = spawn keep(store, number)
+    await keeping?
+    return .ok(result)
+  }
+
+  private async func ask(work: int, sql: string, values: Values, form: Form) -> Result<Given, DatabaseError> {
+    let store = await opened()?
+    if work == 0 {
+      while working != 0 { await others()? }
+    } else if work != working {
+      return .error(.wrong("this `all_or_none` is over"))
+    }
+    asked += 1
+    asking += 1
+    defer asking -= 1
+    let (text, _, outcome, changed, id, tables) =
+      await ask_store(store, sql, values.json, form, in_work: work != 0)
+    if let why = problem_of(outcome, text) { return .error(why) }
+    let written = json.decode<List<string>>(tables).or([])
+    if work == 0 { tell(written) } else { untold = untold.concat(written) }
+    return .ok(Given(text, Written(changed.to_int() ?? int.greatest, id)))
+  }
+
+  /// The open database.
+  private async func opened() -> Result<Store, DatabaseError> {
+    while store == none {
+      if is_opening { await until(() => !is_opening) } else { await open()? }
+    }
+    return .ok(store ?? new_store())
+  }
+  private async func open() -> Result<void, DatabaseError> {
+    is_opening = true
+    defer is_opening = false
+    let whole = if let path = path {
+      (await files.whole_path(path)).map_error(why => DatabaseError.failed(why.message))?
+    } else {
+      none
+    }
+    let new = new_store()
+    let (outcome, problem) = await open_store(new, whole, json.encode(steps))
+    if let why = problem_of(outcome, problem ?? "") { return .error(why) }
+    store = new
+    return .ok
+  }
+
+  /// Waits for the end of the transaction that runs, or of some time in which it does something.
+  private async func others() -> Result<void, DatabaseError> {
+    let (number, before) = (working, asked)
+    let is_over = await within(patience, async () => {
+      await until(() => working != number)
+      return true
+    })
+    return if is_over == none && asking == 0 && asked == before { .error(.busy) } else { .ok }
+  }
+
+  private async func mark(store: Store, mark: Mark) -> Result<void, DatabaseError> {
+    let (outcome, problem) = await mark_store(store, mark)
+    return if let why = problem_of(outcome, problem ?? "") { .error(why) } else { .ok }
+  }
+  private async func keep(store: Store, number: int) -> Result<void, DatabaseError> {
+    let result = await mark(store, .commit)
+    let tables = untold
+    if working == number { working = 0 }
+    if result is .ok { tell(tables) }
+    return result
+  }
+  private async func undo(store: Store, number: int) {
+    let _ = await mark(store, .roll_back)
+    if working == number { working = 0 }
+  }
+  private func tell(tables: List<string>) {
+    for table in Set.from(tables) { changes[table] = (changes[table] ?? 0) + 1 }
+  }
+
+  private state store: Store? = none
+  private state is_opening = false
+  /// The number of the transaction that runs, or 0.
+  private state working = 0
+  /// How many there were.
+  private state count = 0
+  /// How many questions SQLite has now, and how many it had.
+  private state asking = 0
+  private state asked = 0
+  /// The tables that this transaction has changed.
+  private state untold: List<string> = []
+}
+
+func problem_of(outcome: Outcome, message: string) -> DatabaseError? = match outcome {
+  case ok => none
+  case refused => .refused(message)
+  case busy => .busy
+  case newer => .newer
+  case wrong => .wrong(message)
+  case failed => .failed(message)
+}
+
+// Tests
+
+/// What a program has asked a [TestDatabase].
+export struct Asked {
+  sql: string
+  /// The values as JSON.
+  values: string
+}
+
+/// The service `database` for tests. It doesn't understand SQL: a test says which rows a question gives.
+///
+/// ```
+/// let database = TestDatabase()
+/// database.answer("from note", [Note(1, "Milk", done: false)])
+/// let view = render NoteList() with { database }
+/// expect view.text.contains("Milk")
+/// ```
+export service TestDatabase for database {
+  state changes: Map<string, int> = [:]
+  /// All questions and statements, the oldest first.
+  state asked: List<Asked> = []
+
+  /// Gives these rows for each question that has `part` in it. Of several such answers the last one counts. Without any, there are no rows.
+  func answer<T: Codable>(part: string, rows: List<T>) { answers.push((part, json.encode(rows))) }
+  /// The next question or statement with `part` in it fails.
+  func fail(part: string, why: DatabaseError) { failures.push((part, why)) }
+  /// A table has changed. Statements that the program runs don't say this by themselves.
+  func change(table: string) { changes[table] = (changes[table] ?? 0) + 1 }
+
+  async func all_or_none<T>(work: async (Work) -> Result<T, DatabaseError>) -> Result<T, DatabaseError> =
+    await work(Work(async (sql, values, form) => await ask(1, sql, values, form)))
+
+  private async func ask(work: int, sql: string, values: Values, form: Form) -> Result<Given, DatabaseError> {
+    asked.push(Asked(sql, values.json))
+    if let at = failures.find_index(failure => sql.contains(failure.0)) {
+      return .error(failures.remove(at).1)
+    }
+    let text = answers.reversed().find(answer => sql.contains(answer.0))?.1 ?? "[]"
+    return .ok(Given(text, Written(rows: 1, id: int64(asked.count))))
+  }
+
+  private state answers: List<(string, string)> = []
+  private state failures: List<(string, DatabaseError)> = []
+}

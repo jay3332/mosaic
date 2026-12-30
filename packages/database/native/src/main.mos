@@ -1,0 +1,219 @@
+//! Tests of the package with SQLite itself. `mosaic test` can't call C, so this is a program: it says what is wrong, and ends with 1 then.
+
+import database.{Blob, Database, DatabaseError, Work, database, values}
+import std.cli.{cli}
+import std.tasks.{within}
+
+const file: string = "database-native.db"
+
+app Native {
+  run = main
+  provide database = Database(file, steps: [notes, others])
+}
+
+const notes: string = """
+  create table note (
+    id integer primary key, title text not null unique, done boolean not null default false, size real, due text,
+    kind text, tags json, picture blob, folder integer references folder on delete cascade
+  )
+  """
+
+const others: string = """
+  create table folder (id integer primary key, name text not null);
+  create table log (what text);
+  create trigger note_gone after delete on note begin insert into log values (old.title); end;
+  create virtual table word using fts5 (said);
+  """
+
+enum Kind { case idea, case task }
+
+struct Note {
+  id: int64 = 0
+  title: string
+  done: bool = false
+  size: float = 0.0
+  due: Date? = none
+  kind: Kind = .idea
+  tags: List<string> = []
+  picture: Blob? = none
+  folder: int? = none
+}
+
+async func main(args: List<string>) -> int needs { cli, clock, database, files } {
+  let _ = await files.remove(file)
+  let results = [
+    ("rows and structs", await rows_and_structs()),
+    ("mistakes", await mistakes()),
+    ("all or none", await all_or_none()),
+    ("tables that change", await tables_that_change()),
+    ("search in texts", await search()),
+    ("a question that ends early", await ends_early()),
+    ("others go on", await others_go_on()),
+  ]
+  for (name, result) in results {
+    match result {
+      case ok => cli.print("ok     $name")
+      case error(why) => cli.print("WRONG  $name: $why")
+    }
+  }
+  return if results.all(result => result.1 is .ok) { 0 } else { 1 }
+}
+
+func same<T: Equatable + Codable>(what: string, found: T, wanted: T) -> Result<void, string> =
+  if found == wanted {
+    .ok
+  } else {
+    .error("$what is ${json.encode(found)} and not ${json.encode(wanted)}")
+  }
+
+/// The message of a mistake, with its kind.
+func said<T>(result: Result<T, DatabaseError>) -> string = match result {
+  case ok(_) => "ok"
+  case error(why) => match why {
+    case refused(_) => "refused: ${why.message}"
+    case busy => "busy"
+    case newer => "newer"
+    case wrong(_) => "wrong: ${why.message}"
+    case failed(_) => "failed: ${why.message}"
+  }
+}
+func contains(what: string, found: string, part: string) -> Result<void, string> =
+  if found.contains(part) { .ok } else { .error("$what gives `$found` and not `$part`") }
+
+func fine<T>(result: Result<T, DatabaseError>) -> Result<T, string> = result.map_error(why => why.message)
+
+const insert: string =
+  "insert into note values (:id, :title, :done, :size, :due, :kind, :tags, :picture, :folder)"
+
+async func rows_and_structs() -> Result<void, string> needs { database, files } {
+  fine(await database.run("insert into folder values (?, ?)", values((1, "Home"))))?
+  let some = [
+    Note(1, "Milk"),
+    Note(
+      9007199254740993,
+      "Grüße \"🌱\"\n",
+      done: true,
+      size: 0.1,
+      due: Date(2026, 12, 30),
+      kind: .task,
+      tags: ["a", "b,c"],
+      picture: Blob.of([0, 255, 16]),
+      folder: 1,
+    ),
+  ]
+  for note in some {
+    let written = fine(await database.run(insert, values(note)))?
+    same("the number of rows", written.rows, 1)?
+    same("the new id", written.id, note.id)?
+  }
+  same("what was read", fine(await database.rows<Note>("select * from note order by id"))?, some)?
+  let one = await database.first<Note>("select * from note where title = ?", values("Milk"))
+  same("one row", fine(one)?, some[0])?
+  same("no row", fine(await database.first<Note>("select * from note where id = 5"))?, none)?
+  let ids =
+    await database.column<int64>("select id from note where done = ? and size > ?", values((true, 0.05)))
+  same("a column", fine(ids)?, [some[1].id])?
+  let count =
+    await database.column<int>("select count(*) from note, json_each(tags) where value = ?", values("b,c"))
+  same("a count", fine(count)?, [1])?
+  // It lies where `files` looks for it.
+  return if await files.entry(file) is .ok { .ok } else { .error("there is no file") }
+}
+
+async func mistakes() -> Result<void, string> needs { database } {
+  let twice = await database.run("insert into note (title) values (?)", values("Milk"))
+  contains("a second one", said(twice), "refused: UNIQUE")?
+  let nowhere = await database.run("insert into note (title, folder) values (?, ?)", values(("x", 7)))
+  contains("a folder that isn't there", said(nowhere), "refused: FOREIGN KEY")?
+  contains("a name", said(await database.run("delete from notes")), "wrong: no such table")?
+  let too_many = await database.rows<Note>("select * from note where id = ?", values((1, 2)))
+  contains("two values", said(too_many), "wrong: there are 2 values for 1 places")?
+  let writes = await database.rows<Note>("delete from note returning *")
+  contains("a question that writes", said(writes), "wrong: this writes")?
+  let two = await database.run("delete from note; delete from folder")
+  contains("two statements", said(two), "wrong: there is more than one")?
+  contains(
+    "another type",
+    said(await database.column<int>("select title from note")),
+    "wrong: a row doesn't fit",
+  )?
+  return same("what is left", fine(await database.column<int>("select count(*) from note"))?, [2])
+}
+
+async func all_or_none() -> Result<void, string> needs { database } {
+  let id = await database.all_or_none<int64>(async work => {
+    let made = await work.column<int64>("insert into note (title) values (?) returning id", values("Tea"))?
+    await work.run("update note set size = ? where id = ?", values((2.5, made[0])))?
+    return .ok(made[0])
+  })
+  let size = await database.column<float>("select size from note where id = ?", values(fine(id)?))
+  same("what is kept", fine(size)?, [2.5])?
+  let before = database.changes
+  let broken = await database.all_or_none<void>(async work => {
+    await work.run("delete from note")?
+    await work.run("insert into note (title) values (null)")?
+    return .ok
+  })
+  contains("a mistake in it", said(broken), "refused: NOT NULL")?
+  // Nobody waits for the end of it here, but whoever asks next does.
+  same("what is left", fine(await database.column<int>("select count(*) from note"))?, [3])?
+  same("what has changed", database.changes, before)?
+  let (first, second) = await (counted(), counted())
+  return same("two at once", [fine(first)?, fine(second)?].sorted(), [1, 2])
+}
+async func counted() -> Result<int, DatabaseError> needs { database } =
+  await database.all_or_none(async work => await count_up(work))
+async func count_up(work: Work) -> Result<int, DatabaseError> needs {} {
+  let count = (await work.column<int>("select count(*) from log")?).first ?? 0
+  await work.run("insert into log values ('one more')")?
+  return .ok(count + 1)
+}
+
+func times(table: string) -> int needs { database } = database.changes[table] ?? 0
+
+async func tables_that_change() -> Result<void, string> needs { database } {
+  let (note, folder, log) = (times("note"), times("folder"), times("log"))
+  fine(await database.run("update note set done = true where id = 77"))?
+  same("a change of no row", times("note"), note)?
+  // The notes in it go with it, and a trigger writes them down.
+  fine(await database.run("delete from folder where id = 1"))?
+  same("the folder", times("folder"), folder + 1)?
+  same("its notes", times("note"), note + 1)?
+  same("the trigger", times("log"), log + 1)?
+  fine(await database.run("delete from log"))?
+  return same("all rows", times("log"), log + 2)
+}
+
+async func search() -> Result<void, string> needs { database } {
+  fine(await database.run("insert into word values (?)", values("the quick brown fox")))?
+  let found = await database.column<string>("select said from word where word match ?", values("bro* quick"))
+  return same("a search", fine(found)?, ["the quick brown fox"])
+}
+
+const every: string = "with recursive n(i) as (select 1 union all select i + 1 from n) select count(*) from n"
+
+async func ends_early() -> Result<void, string> needs { clock, database } {
+  let begin = clock.now()
+  let count = await within(200ms, async () => await database.column<int>(every))
+  if count != none { return .error("it has an end") }
+  same("the next one", fine(await database.column<int>("select 1"))?, [1])?
+  let took = clock.now() - begin
+  return if took < 2s { .ok } else { .error("it took $took") }
+}
+
+async func others_go_on() -> Result<void, string> needs { clock, database } {
+  let most =
+    "with recursive n(i) as (select 1 union all select i + 1 from n where i < 3000000) select max(i) from n"
+  let question = spawn database.column<int>(most)
+  let begin = clock.now()
+  var longest = 0ms
+  var last = begin
+  for _ in 0..<20 {
+    await clock.sleep(5ms)
+    longest = max(longest, clock.now() - last)
+    last = clock.now()
+  }
+  same("the answer", fine(await question)?, [3000000])?
+  if clock.now() - begin < 150ms { return .error("the question was too short to say anything") }
+  return if longest < 50ms { .ok } else { .error("the program stood still for $longest") }
+}
