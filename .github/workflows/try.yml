@@ -43,6 +43,7 @@ jobs:
         working-directory: new
       - name: Measure both
         run: |
+          sed -i 's/ImageFont\.LAYOUT_BASIC/ImageFont.Layout.BASIC/' old/crates/mosaic_c/device/tools/assets.py
           export MOSAIC_BUILD="$PWD/new/target/debug/examples/build"
           for state in old new; do
             begun=$SECONDS
@@ -53,6 +54,7 @@ jobs:
         if: always()
         run: |
           for state in old new; do echo "=== $state"; cat $state.txt; done
+          gcc/bin/arm-none-eabi-size out-*/*/program.elf || true
           for chip in m4f m7 m3 m0; do
             for part in scene layout; do
               for state in old new; do
