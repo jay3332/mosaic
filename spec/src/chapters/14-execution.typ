@@ -229,6 +229,7 @@ The watch is #term[due] if $e$ is out of date and its value now differs from the
 ]
 
 In one round, watches are looked at one after the other. So one that comes later sees what the blocks of earlier ones have written, and starts in the same round. One that comes earlier is looked at again in the next round.
+This is also the order of all watches of one context or of one cell of a service: that of the tree, and not that in which the instances were made.
 
 #example[What happens with `n` after a click that sets it to 1:
 #table(
