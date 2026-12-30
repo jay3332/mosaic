@@ -70,7 +70,7 @@ pub(super) fn wild(random: &mut Random) -> f32 {
 /// Something of a motion that makes no sense, but isn't only very slow: such a one never comes to rest while anybody waits for it.
 fn wild_time(random: &mut Random) -> f32 {
     match wild(random) {
-        v if (1e4..1e30).contains(&v) => 1e4,
+        v if (1e4..=f32::MAX).contains(&v) => 1e4,
         v => v,
     }
 }
