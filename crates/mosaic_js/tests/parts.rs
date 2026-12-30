@@ -234,8 +234,8 @@ fn what_parts_cant_have_yet() {
         ("  Box(shared: \"a\", size: 10px)", 3, "`shared`"),
         (
             "  consume gamepad\n  mount { await gamepad.as_keys() }",
-            4,
-            "`gamepad.as_keys`",
+            1,
+            "`TrackRow` uses `gamepad`, which uses `router`",
         ),
         (
             "  consume notifications\n  Button(on click => await notifications.show(\"a\", to: \"/b\")) { \"a\" }",

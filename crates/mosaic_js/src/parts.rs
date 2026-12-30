@@ -413,15 +413,33 @@ fn not_yet(program: &Program, sources: Option<&SourceMap>) -> Vec<Diagnostic> {
         let is_own = |at: Span| {
             sources.is_none_or(|sources| !sources.file(at.file).path.starts_with("std/"))
         };
-        let mut users: Vec<&Component> = (program.comps.iter())
-            .filter(|comp| comp.consumes.contains(&router))
-            .collect();
-        users.sort_by_key(|comp| !is_own(comp.span));
-        let message = match users.first() {
-            Some(comp) => format!("`{}` uses `router`", last(comp.name.as_str())),
+        let users = |service: ServiceId| {
+            let users = program.comps.iter();
+            users.filter(move |comp| comp.consumes.contains(&service))
+        };
+        let own = |service| users(service).find(|comp| is_own(comp.span));
+        // What the program has itself comes first, also if it only uses something in the library that uses this.
+        let between = || {
+            let services = program.services.iter_enumerated();
+            services
+                .filter(|(_, service)| {
+                    let made = service.default.map(|comp| &program.comps[comp]);
+                    made.is_some_and(|comp| comp.consumes.contains(&router))
+                })
+                .find_map(|(id, service)| Some((own(id)?, Some(service.name))))
+        };
+        let user = (own(router).map(|comp| (comp, None)))
+            .or_else(between)
+            .or_else(|| users(router).next().map(|comp| (comp, None)));
+        let message = match &user {
+            Some((comp, None)) => format!("`{}` uses `router`", last(comp.name.as_str())),
+            Some((comp, Some(service))) => {
+                let name = last(comp.name.as_str());
+                format!("`{name}` uses `{service}`, which uses `router`")
+            }
             None => "a function uses `router`".to_owned(),
         };
-        let at = users.first().map_or_else(Span::default, |comp| comp.span);
+        let at = user.map_or_else(Span::default, |(comp, _)| comp.span);
         let message = format!("{message}, and a part of another page has no address of its own");
         let wrong = Diagnostic::error("export.service", at, message);
         found.push(wrong.note("an event can tell the page where to go"));

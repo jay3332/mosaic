@@ -6,7 +6,7 @@ const same = assert.deepStrictEqual, light = 'rgb(255, 255, 255)';
 // A page that does what it wants with its own elements, and names that the package has inside. It says how an element is laid out, which is up to the page.
 const hostile = `* { all: unset; transition: all 9s !important; animation: none !important; box-sizing: content-box } button { color: red; font-size: 40px; background: lime }
 * { --n: 7; --ring: red; --a: red; --b: red; --c: red; --d: red; --e: red } p { margin: 50px; color: red } head, script, style { display: none }
-html { font: italic 40px/3 serif; letter-spacing: 9px; word-spacing: 9px; color: red; text-align: right; text-transform: uppercase; white-space: nowrap; cursor: wait; direction: rtl; text-indent: 40px;
+html { font: italic 40px/3 serif; letter-spacing: 9px; word-spacing: 9px; color: red; text-align: right; text-transform: uppercase; white-space: nowrap; cursor: wait; direction: rtl; text-indent: 40px; hyphens: auto; quotes: none; tab-size: 1;
   word-break: break-all; text-shadow: 2px 2px red; font-variant: small-caps; -webkit-text-stroke: 1px red; user-select: none; visibility: visible; background: white }
 m-body, .m, .root, .a, .C { display: none !important }`;
 const page = (style, body) => `<!doctype html><meta charset=utf-8><style>body { margin: 0; background: white; height: 600px } ${style}
@@ -60,7 +60,7 @@ const checks = {
       return name;
     })), Array(5).fill('TypeError'));
     await p.evaluate(() => { for (const type of ['choose', 'click', 'play-all', 'tell']) list.addEventListener(type, e => heard.push([type, e.detail])) });
-    await p.locator('#list [role=button]').first().click();
+    await p.locator('#list :is(button, [role=button])').first().click();
     same(await p.evaluate(() => heard.splice(0)), [['choose', { book: { name: 'Emma' }, at: 0 }]]);
     for (const id of ['own', 'play', 'tell']) await p.locator('#list #' + id).click();
     // The element sends one `click`, and not also those of the browser.
@@ -71,11 +71,11 @@ const checks = {
     const p = await open('<div id=other></div><book-list id=list></book-list>'), clicks = () => p.evaluate(() => kept.shadowRoot.getElementById('clicks')?.textContent);
     // An element that is taken out is no name of the window anymore.
     await p.evaluate(() => { globalThis.kept = list; list.books = [{ name: 'Emma' }] });
-    await p.locator('#list [role=button]').first().click();
+    await p.locator('#list :is(button, [role=button])').first().click();
     await p.evaluate(() => other.append(kept)), same(await clicks(), 'clicks 1');
     await p.evaluate(() => { kept.remove(), document.body.append(kept) }), same(await clicks(), 'clicks 1');
     same(await p.evaluate(async () => { kept.remove(); await null; await null; return kept.shadowRoot.querySelector('m-body').childNodes.length }), 0);
-    await p.evaluate(() => { document.body.append(kept) }), same([await clicks(), await p.locator('#list [role=button]').first().textContent()], ['clicks 0', 'Emma 0']);
+    await p.evaluate(() => { document.body.append(kept) }), same([await clicks(), await p.locator('#list :is(button, [role=button])').first().textContent()], ['clicks 0', 'Emma 0']);
   },
   /** A press that ends outside is no click, and leaves nothing pressed. */
   async presses(open) {
@@ -111,10 +111,12 @@ const checks = {
     await p.evaluate(() => field.focus()), await p.keyboard.press(save);
     // The page has heard each once, and the last one is its own.
     same([await p.evaluate(() => heard.splice(0)), (await said())[0]], [[true, false], '-, 0 to 0']);
-    await p.locator('#one [role=button]').focus();
+    await p.locator('#one :is(button, [role=button])').focus();
     await p.evaluate(() => {
       const data = new DataTransfer;
-      data.setData('text/plain', 'a'), one.shadowRoot.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, composed: true, cancelable: true }));
+      // Firefox takes no data for an event of its own.
+      const paste = Object.defineProperty(new Event('paste', { bubbles: true, composed: true, cancelable: true }), 'clipboardData', { value: data });
+      data.setData('text/plain', 'a'), one.shadowRoot.activeElement.dispatchEvent(paste);
     });
     same((await said())[0], 'pasted 1, 0 to 0');
     // Tab gets to what is wide, also from the page. Safari has no stop there by itself.
