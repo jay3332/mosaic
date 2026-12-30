@@ -535,7 +535,7 @@ impl Program {
     fn show_menus(&mut self, cx: &mut Shell) {
         let menus = with(|rt| {
             let place = rt.windows.iter().position(|window| window.around.active)?;
-            let of = |place| rt.ops.menus.iter().find(|(_, window, _)| *window == place);
+            let of = |place: usize| rt.ops.menus.iter().find(|(_, window, _)| *window == place);
             Some(of(place).or_else(|| of(0)).map(|(.., menus)| menus.clone()))
         });
         let Some(menus) = menus.map(Option::unwrap_or_default) else {
