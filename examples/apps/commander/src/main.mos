@@ -1,7 +1,7 @@
 //! Two folders side by side in a terminal: look, mark, copy, move and delete, all with the keyboard.
 
 import disk.{Entry, MemoryDisk, RealDisk, disk, join, name_of, parent}
-import panel.{Panel, Place, shown}
+import panel.{Panel, Place, cell, shown}
 
 app Commander {
   id = "com.example.commander"
@@ -181,7 +181,7 @@ export component Main {
         )
       }
     }
-    Row(height: 16px, pad_x: space.sm, live: .polite) {
+    Row(height: cell(), pad_x: space.sm, live: .polite) {
       match mode {
         case filter => Row(fill: true, gap: space.sm) {
           Text("Show only:")

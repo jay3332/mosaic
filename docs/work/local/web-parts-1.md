@@ -57,8 +57,8 @@ It is taken in here. What it adds for pages, and what that does in a part:
 | All of `files`, also choosing and saving in folders | Refused |
 | `window.announce`, `window.set_full_screen`, `window.full_screen` | Refused, with their place |
 | Views that scroll sideways: `stopSideways`, `inStep`, `wheel` in gestures | Work. Tab is heard at the window, see above |
-| Reading aloud, `haptics`, `location`, buttons of a gamepad | As in a page |
-| `gamepad.as_keys` | Refused: its arrows would go to the views of the page |
+| Reading aloud, `haptics`, `location` | As in a page |
+| `gamepad` | Refused, also without `as_keys`: the service uses `router`, because `east` goes back |
 | `to` of a message, and `notifications.ask` | Refused: the place would be one of the page. A message without them works |
 | `schemes` and `file_types` of the app | Left out like its windows: they belong to a page that is installed |
 | A `tooltip` only for a focus that somebody moves | Refused with every `tooltip`. The missing `pointerout` has no `relatedTarget`, which will end a tooltip as it should |

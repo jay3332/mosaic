@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{Component, Dim, Expr, ExprKind, FuncBody, Program, Ty, TyId, print};
+use mosaic_ir::{Component, Dim, Expr, ExprKind, FuncBody, Program, ServiceId, Ty, TyId, print};
 
 /// What a page gets from a package.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -439,10 +439,14 @@ fn not_yet(program: &Program, sources: Option<&SourceMap>) -> Vec<Diagnostic> {
             }
             None => "a function uses `router`".to_owned(),
         };
+        let way = match user {
+            Some((_, Some(_))) => "the page can hear it, and tell the component in a property",
+            _ => "an event can tell the page where to go",
+        };
         let at = user.map_or_else(Span::default, |(comp, _)| comp.span);
         let message = format!("{message}, and a part of another page has no address of its own");
         let wrong = Diagnostic::error("export.service", at, message);
-        found.push(wrong.note("an event can tell the page where to go"));
+        found.push(wrong.note(way));
     }
     found
 }

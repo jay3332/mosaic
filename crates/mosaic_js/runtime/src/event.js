@@ -364,15 +364,15 @@ export const pointer = (e, el) => {
     at = e.pointerType === '' || click && !e.detail ? { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 } : e;
   return {
     $position: placeOf(at, el),
-    $window_position: { $x: at.clientX, $y: at.clientY },
-    $view_size: { $width: width, $height: height },
+    $window_position: { $x: at.clientX, $y: at.clientY },         //?$window_position
+    $view_size: { $width: width, $height: height },               //?$view_size
     // The menu key gives a `contextmenu` without a pointer or without a button.
     $kind: e._kind || { touch: 1, pen: 2 }[e.pointerType] || (e.type === 'contextmenu' && (e.button < 0 || e.pointerType === '') ? 3 : 0),
     $button: [0, 2, 1][e.button] || 0,
-    $pressure: e.pressure || (click ? 1 : 0),
+    $pressure: e.pressure || (click ? 1 : 0),                     //?$pressure
     $modifiers: modifiers(e),
     $id: e.pointerId || 0,
-    $clicks: clicksOf(e),
+    $clicks: clicksOf(e),                                         //?$clicks
   };
 };
 /** Browsers count only clicks, so `on pointer_down` and `on pointer_up` ask the press: it follows the one before if that was the same button, near and a moment ago. */
@@ -397,8 +397,9 @@ export const onPhaseWheel = (el, f) => {
   hearWheel(el, 0, f);
   // Of two fingers on a trackpad, browsers tell as of a wheel with Control, but Safari on a Mac has events of its own.
   let scale = 1;
-  if (!navigator.maxTouchPoints) ['gesturestart', 'gesturechange'].forEach(type => el.addEventListener(type, e => {
-    if (e.defaultPrevented) return;
+  ['gesturestart', 'gesturechange'].forEach(type => el.addEventListener(type, e => {
+    // Fingers on a screen come as pointers. Asked only here, because the first screen is made without a device.
+    if (navigator.maxTouchPoints || e.defaultPrevented) return;
     e.preventDefault();
     const { clientX, clientY } = e, deltaY = -100 * Math.log(e.scale / scale);
     scale = e.scale;
@@ -465,8 +466,8 @@ export const keyData = e => {
     $named: named,
     $text: types && e.key || '',
     $modifiers: modifiers(e),
-    $repeated: e.repeat,
+    $repeated: e.repeat,                                          //?$repeated
     $command: isApple() ? e.metaKey : e.ctrlKey,
-    $base: types ? baseOf(e) : '',
+    $base: types ? baseOf(e) : '',                                //?$base
   };
 };

@@ -139,17 +139,19 @@ for (const engine of process.argv.slice(2)) {
   // Hostile styles, as pictures.
   await attempt('hostile styles', async () => {
     const pictures = [];
-    for (const query of ['', { hostile: 1 }]) {
+    // The third is the plain page with the part at the place where the hostile one has it.
+    for (const query of ['', { hostile: 1 }, { css: 'html{direction:rtl} x-part{display:block}' }]) {
       const p = await open(query);
       await p.waitForTimeout(200);
       pictures.push(await p.locator('#one').screenshot());
-      if (query) say('hostile, computed', await p.evaluate(() => {
+      say('place', await p.evaluate(() => { const r = one.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] }));
+      if (query.hostile) say('hostile, computed', await p.evaluate(() => {
         const of = (el, ...names) => names.map(n => n + ' ' + getComputedStyle(el).getPropertyValue(n)).join('; '), r = one.shadowRoot;
         return [of(r.querySelector('m-body'), 'direction', 'unicode-bidi', 'color', 'font', 'letter-spacing', '--n', '--ring', '--a', 'cursor', 'visibility', 'zoom'), of(r.getElementById('star1'), 'color', 'font-size', '--n', 'transition-duration')];
       }));
     }
     const p = await open();
-    const [same, sizes] = await p.evaluate(async urls => {
+    const compare = pictures => p.evaluate(async urls => {
       const [a, b] = await Promise.all(urls.map(async url => {
         const image = new Image;
         image.src = url;
@@ -158,11 +160,13 @@ for (const engine of process.argv.slice(2)) {
         c.drawImage(image, 0, 0);
         return c.getImageData(0, 0, image.width, image.height);
       }));
+      const where = [];
       let different = a.data.length === b.data.length ? 0 : -1;
-      if (!different) for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) different++;
-      return [different, [a.width, a.height, b.width, b.height]];
+      if (!different) for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) different++, where.push([i / 4 % a.width, Math.floor(i / 4 / a.width), a.data[i], b.data[i]].join(' '));
+      return [different, [a.width, a.height, b.width, b.height], where.slice(0, 30)];
     }, pictures.map(x => 'data:image/png;base64,' + x.toString('base64')));
-    return `${same} different pixels, sizes ${sizes}`;
+    const [plain, other, moved] = pictures, found = await compare([plain, other]), beside = await compare([moved, other]);
+    return `${found[0]} different pixels, sizes ${found[1]}, at the same place ${beside[0]}: ${JSON.stringify(found[2])} ${JSON.stringify(beside[2])}`;
   });
   await attempt('height', async () => {
     const p = await open({ css: '#one{height:400px}' });

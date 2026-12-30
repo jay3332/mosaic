@@ -146,7 +146,7 @@ Instead of opening a window, a program can send input itself and take the pictur
 - **Keys**, also those of a `command`, are heard while the focus is in the element, and what is pasted too. The page keeps its own shortcuts.
 - **If the program stops**, every element of the package gets an event `error` with `code` and `message` in its `detail`. The rest of the page goes on.
 
-Elements can't have everything yet: layers such as `Dialog`, `Popover`, `Menu` and `Tooltip`, pictures and fonts of the package, a `router`, `files`, `window.announce` and `live` in a view that comes later, full screen, `shared`, lazy lists, `gamepad.as_keys`, `notifications.ask` and properties that are views. The build says so, with the place in your program and what to take instead. `IconButton` has a tooltip inside, so take `Button` for now, and a `TextField` can't show an `error`. For the rest, a page in a frame is still the way: [into React](into-react.md) shows it.
+Elements can't have everything yet: layers such as `Dialog`, `Popover`, `Menu` and `Tooltip`, pictures and fonts of the package, a `router`, `files`, `window.announce` and `live` in a view that comes later, full screen, `shared`, lazy lists, gamepads, `notifications.ask` and properties that are views. The build says so, with the place in your program and what to take instead. `IconButton` has a tooltip inside, so take `Button` for now, and a `TextField` can't show an `error`. For the rest, a page in a frame is still the way: [into React](into-react.md) shows it.
 
 ### Into other programs
 
