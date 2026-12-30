@@ -1,6 +1,6 @@
 # Saying something without showing it, full screen, and messages at a time
 
-Status: working
+Status: ready
 Updated: 2026-12-29 22:05 UTC
 Paths: `std/core/services.mos` (`window`, `notifications`), `std/core/test.mos`, `crates/mosaic_shell`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_interp`, `crates/mosaic_preview`, `crates/mosaic_js`, `crates/mosaic_scene/src/access`, `crates/mosaic_bundle` (Android), chapters 15, 19 and 20
 
@@ -144,12 +144,12 @@ At 3381e01c3:
 - *Try* 52608143496 (`mosaic_c`, `mosaic_interp`, `mosaic_ir`, `mosaic_bundle`, `mosaic_fuzz`, `mosaic_prove` and more) was cancelled after 60 minutes. `mosaic_interp`, `mosaic_ir` and `mosaic_bundle` passed. In `mosaic_c`, `full.mos` failed with two windows. The test of the examples in `mosaic_prove` didn't end, because of `stack`. `mosaic_rt`, `mosaic_scene` and `mosaic_shell` were compiled, and their tests didn't run.
 - The programs in chapters 9, 10 and 14 of the guide pass `docs/guide/check.py`, and the examples for agents pass `skills/check.py`.
 
-The page tests (`crates/mosaic_js/runtime/tests/*.page.js`) have not run in a browser.
 
 Repaired in 81e04cdb9, which no run has compiled yet:
 
 - In C, a function of `window` was about the first window when a service stood between it and its caller: where the program has another `window`, or where nobody waits for the call. `full_each.mos` tests the second; it passes in the interpreter.
 - `stack` watches three values and no text any more. With the command from before, `mosaic prove` needs 27 to 29 s for it on a slow machine, 11 s without the announcement, and more than 14 minutes with the first version.
+- *Whole* 52671217431 on `local/both-next` (83ba66f4a) passed in all 15 parts, with the page tests of the runtime.
 
 ## Not confirmed
 
