@@ -8,6 +8,7 @@ mod app;
 mod constants;
 mod explore;
 mod exports;
+mod later;
 mod links;
 mod opens;
 mod reach;
@@ -24,10 +25,11 @@ use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::checker::Checker;
 use crate::decl::ModuleId;
-use crate::hash::Map;
+use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
 
 pub use exports::{Exports, exports};
+pub(crate) use later::plain_use;
 pub(crate) use links::Link;
 pub(crate) use router::ROUTER;
 pub(crate) use routes::Address;
@@ -49,6 +51,10 @@ pub(crate) struct Apps<'a> {
     routes: Vec<crate::body::Found<'a>>,
     /// Links to places in the program, until these are known.
     pub links: Vec<Link>,
+    /// What shows the other windows where a program has only one, once somebody has asked for it.
+    covers: Option<Option<CompId>>,
+    /// The windows that some code opens.
+    opened: Set<usize>,
     /// Some code names `cli.show`.
     pub shows_below: bool,
 }

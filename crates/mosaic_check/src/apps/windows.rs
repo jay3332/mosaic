@@ -1,10 +1,11 @@
 //! `window Main(title: "…", width: 960px) { … }`
 
 use mosaic_base::{Diagnostic, Symbol};
-use mosaic_ir::{Const, Expr, ExprKind, TypeTable, Window};
+use mosaic_ir::{CompId, Const, Expr, ExprKind, TypeTable, Window};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::constants::{Constant, Goal};
+use super::later::value_name;
 use super::{Once, or_similar};
 use crate::checker::Checker;
 use crate::decl::ModuleId;
@@ -42,7 +43,32 @@ impl<'a> Checker<'a> {
                 titles: Vec::new(),
             });
         }
+        let comps: Vec<CompId> = found.iter().map(|window| window.comp).collect();
+        self.names_of_windows(app);
+        self.fill_covers(module, app, &comps);
+        self.unopened_windows(app);
         found
+    }
+
+    /// Reports windows that are the same as values.
+    fn names_of_windows(&mut self, app: &ast::App) {
+        for (at, window) in app.windows.iter().enumerate() {
+            let name = value_name(window.name.name);
+            let mut before = app.windows[..at].iter();
+            // The same name was reported already.
+            let same =
+                before.find(|w| value_name(w.name.name) == name && w.name.name != window.name.name);
+            if let Some(same) = same {
+                self.report(
+                    Diagnostic::error(
+                        "app.window",
+                        window.name.span,
+                        format!("`window.open(.{name})` could mean this window and another one"),
+                    )
+                    .label(same.name.span, "the other one is here"),
+                );
+            }
+        }
     }
 
     /// Checks the arguments of a window, and gives the names of those that it doesn't have.

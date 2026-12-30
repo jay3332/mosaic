@@ -53,6 +53,20 @@ impl<'a> Checker<'a> {
         comp
     }
 
+    /// The title of a window, for the component that shows it inside of another one.
+    pub fn code_in_cover(
+        &mut self,
+        covers: CompId,
+        module: ModuleId,
+        title: &'a ast::Expr,
+    ) -> mosaic_ir::Code {
+        let mut body = self.comp_body(covers, module);
+        body.role = Some(CodeRole::View);
+        let code = body.code(|b| b.check(title, TypeTable::STR));
+        body.end_names(0);
+        code
+    }
+
     /// Makes the component that runs a function when it opens, for `run = main`. `None` if it isn't one that can be run, which was reported.
     pub fn program_content(
         &mut self,
@@ -169,7 +183,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Makes an empty component for something in an app.
-    pub(super) fn part_of_app(
+    pub fn part_of_app(
         &mut self,
         app: Symbol,
         name: Ident,

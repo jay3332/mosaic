@@ -12,6 +12,7 @@ use super::super::infer::{Callee, Defaults, Given, closure_in};
 use super::super::members::Target;
 use super::super::{Body, Direct};
 use super::space::Holds;
+use crate::apps::plain_use;
 use crate::comps::{ViewSig, ViewTarget};
 use crate::decl::{Def, FuncInfo, OtherId, Owner, TypeDef};
 
@@ -245,6 +246,7 @@ impl<'a> Body<'_, 'a> {
         if let ViewTarget::Comp(comp) = sig.target
             && is_plain(&sig, given)
             && !self.c.has_parts(&sig)
+            && self.c.covers().is_none()
         {
             return self.plain_render(id, comp, given);
         }
@@ -310,7 +312,12 @@ impl<'a> Body<'_, 'a> {
     ) -> Option<Shows> {
         let reported = self.c.diagnostics.len();
         let holds = Holds::of(sig.shows());
-        let made = self.view_value(span, holds, |b, out| b.use_component(id, given, out));
+        // Also a component that is tested alone can open the windows of the app.
+        let covers = self.c.covers();
+        let made = self.view_value(span, holds, |b, out| {
+            b.use_component(id, given, out);
+            out.extend(covers.map(|c| View::Comp(Box::new(plain_use(c, Vec::new(), span)))));
+        });
         // The test sees what the component sends.
         let mut new = self.c.diagnostics.split_off(reported);
         new.retain(|d| !(d.code == "event.unhandled" && d.span == given.name));
@@ -345,7 +352,8 @@ impl<'a> Body<'_, 'a> {
     fn send_on(&mut self, made: CompId, sig: &ViewSig, span: Span) -> Vec<TyId> {
         let mut views = std::mem::take(&mut self.c.program.comps[made].blocks[BlockId(0)].views);
         let mut type_args = Vec::new();
-        if let [view] = &mut views[..] {
+        // Behind it are the other windows of the app.
+        if let [view, ..] = &mut views[..] {
             let (handlers, args) = match view {
                 View::Comp(usage) => {
                     let CompUse {

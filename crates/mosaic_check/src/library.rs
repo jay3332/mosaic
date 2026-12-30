@@ -368,7 +368,7 @@ pub const MODULES: [Public; 31] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 36] = [
+const ELSEWHERE: [(&str, &str, &str); 37] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -396,6 +396,7 @@ const ELSEWHERE: [(&str, &str, &str); 36] = [
     ("core.services", "NotAwake", "app"),
     ("core.services", "Scheduled", "app"),
     ("core.services", "Leaving", "app"),
+    ("core.services", "AppWindow", "app"),
     ("core.services", "arrivals", "app"),
     ("core.services", "FileType", "app"),
     ("core.services", "Problem", "app"),
@@ -412,12 +413,15 @@ const ELSEWHERE: [(&str, &str, &str); 36] = [
 const RENAMED: [(&str, &str, &str); 1] = [("markdown", "File", "Document")];
 
 /// What only the library itself needs, although its file exports it.
-const INSIDE: [&str; 5] = [
+const INSIDE: [&str; 8] = [
+    "CoveringWindow",
     "RegexPlace",
     "RegexPlain",
     "RegexPlan",
     "RegexScan",
     "RegexStep",
+    "WindowCover",
+    "window_covers",
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
