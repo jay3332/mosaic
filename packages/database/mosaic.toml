@@ -1,0 +1,7 @@
+name = "database"
+version = "0.1.0"
+edition = "2027"
+
+[link.database]
+include = ["c"]
+sources = ["c/database.c"]

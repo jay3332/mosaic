@@ -10,3 +10,5 @@ node_modules/
 *.vsix
 .mosaic/
 __pycache__/
+# `get.sh` beside them fetches these.
+/packages/database/sqlite/sqlite3.*
