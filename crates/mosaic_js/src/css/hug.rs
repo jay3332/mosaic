@@ -250,7 +250,7 @@ pub(crate) fn across(kind: NodeKind, state: &State<'_, '_>, along: Along, frame:
         || along.size == Size::Auto && state.inside.fills_x;
     if fills && parent.has(C::OX) && is_most {
         // `width: 100%` would hide how wide the content is from the box. This way the box makes room for it, which it wouldn't have to.
-        let most = Some(all()).filter(|_| !is_least);
+        let most = (!is_least).then(all);
         return Across {
             along: Along {
                 size: Size::Hug,
@@ -265,7 +265,7 @@ pub(crate) fn across(kind: NodeKind, state: &State<'_, '_>, along: Along, frame:
         return same(along);
     }
     // All of the room, which is without end in a horizontal scroll.
-    let room = Some(all()).filter(|_| !parent.has(C::X));
+    let room = (!parent.has(C::X)).then(all);
     if is_image {
         let in_wide = parent.has(C::Z) && !along.size.is_own();
         let mut out = picture(along, &height, in_row, room);

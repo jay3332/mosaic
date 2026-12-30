@@ -1,7 +1,7 @@
 # Limits of sizes on pages
 
 Status: working
-Updated: now
+Updated: 2026-12-30 02:04 UTC
 Paths: `crates/mosaic_js/src/css/{hug,layout,cascade,length,look,slot,web}.rs`, `crates/mosaic_js/tests/css/{boxes,style,sheet}.rs`, `crates/mosaic_js/tests/css/boxes.js`, `crates/mosaic_js/tests/looks/marks.mos`, `crates/mosaic_layout/src/heights.rs`, `spec/model/layout.py`, chapter 11, `docs/design/css-mapping.md`
 
 The two findings that were left in `four-together`: 77 of 3,000 random trees had other boxes in Chromium than in `mosaic_layout`, and `marks` had other pixels.
@@ -40,6 +40,12 @@ The two findings that were left in `four-together`: 77 of 3,000 random trees had
 | An `Image` with a height in px, a limit of its width and a `.hug` limit of its height | The last one goes by the picture without the limit of the width | Hardly ever |
 
 ## How it was tested
+
+- `Try` 52658305242, a job of its own for this branch: all unit and CSS tests of `mosaic_js` with all 3,000 random trees in Chromium, `marks`, all tests of `mosaic_layout`, and the model of chapter 11 against the engine on three times 6,000 trees. The trees went from 77 to 54, 32, 7, 2 and 0 that differ.
+- Clippy refused two lines of `hug.rs` in that run, and so didn't look at the tests. The two are written in another way since, which no run has seen yet.
+- The whole of `mosaic_js` didn't run on this branch. It runs on the joint one.
+- New tests: `a_height_is_the_limit_of_the_content` looks at the written rules, because Chromium alone doesn't show what Firefox ignores; `a_limit_in_percent_makes_a_line_of_a_flow_higher` is for the engine.
+- A tree that differs now says what each of its views asks for.
 
 ## Questions
 
