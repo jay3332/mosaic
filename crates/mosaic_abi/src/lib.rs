@@ -552,6 +552,15 @@ props! {
     Materials = "materials": Numbers, Paint, animatable;
     /// What the file calls the part of a model.
     Called = "called": Numbers, Paint;
+    // TextInput
+    /// Where what is selected begins, in characters. Unset, the field keeps the selection itself.
+    SelectionStart = "selection_start": I32, Meaning;
+    /// And where it ends.
+    SelectionEnd = "selection_end": I32, Meaning;
+    /// The caret is at its start.
+    CaretFirst = "caret_first": Bool, Meaning;
+    /// Enter submits a field with many lines, and Shift with Enter begins a new one.
+    EnterSubmits = "enter_submits": Bool, Meaning;
 }
 
 impl PropId {
@@ -673,6 +682,8 @@ named_enum! {
         Measure = "measure",
         /// The wheel wants to come closer to what a scene shows, or go away from it.
         WheelZoom = "wheel_zoom",
+        /// Something else is selected in a text field, or its caret is elsewhere. Typing tells it together with [`Self::Change`].
+        SelectionChange = "selection_change",
     }
 }
 
@@ -982,6 +993,8 @@ named_enum! {
         WindowTopStart = "window_top_start",
         /// Bottom start corner of the window.
         WindowBottomStart = "window_bottom_start",
+        /// Below the line with the caret of the text field that has the focus. Without one, like [`Self::Below`].
+        Caret = "caret",
     }
 }
 

@@ -100,6 +100,7 @@ struct Field {
     from: u32,
     to: u32,
     multiline: bool,
+    enter_submits: bool,
 }
 
 /// A function of the other program, and what it gets.
@@ -822,6 +823,7 @@ unsafe extern "C" fn mosaic_text_field(item: *mut Item, field: *mut Field) -> bo
                 from: typing.state.selection.0,
                 to: typing.state.selection.1,
                 multiline: typing.state.multiline,
+                enter_submits: typing.state.enter_submits,
             };
         }
         true

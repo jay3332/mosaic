@@ -126,6 +126,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/presses.mos",
     "crates/mosaic_interp/tests/library/key_up.mos",
     "crates/mosaic_interp/tests/library/shortcuts.mos",
+    "crates/mosaic_interp/tests/library/selections.mos",
     "crates/mosaic_interp/tests/library/pulled.mos",
     "crates/mosaic_interp/tests/library/said.mos",
     "crates/mosaic_interp/tests/library/full.mos",
@@ -163,6 +164,7 @@ const PLACED: &[&str] = &[
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
+    "examples/mentions.mos",
     "examples/pomodoro.mos",
     "examples/settings.mos",
     "examples/sketch.mos",

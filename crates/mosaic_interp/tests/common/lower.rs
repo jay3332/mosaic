@@ -881,6 +881,7 @@ impl Lower {
             "key" | "key_up" | "shortcut" => "Key",
             "scroll" => "ScrollPosition",
             "pull" => "Pull",
+            "selection_change" => "TextRange",
             "hover" => "bool",
             "change" => "string",
             "focus" | "submit" | "blur" | "appear" | "disappear" | "dismiss" => return Vec::new(),

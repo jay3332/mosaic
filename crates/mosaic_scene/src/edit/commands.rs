@@ -17,7 +17,7 @@ pub(super) fn key(scene: &mut Scene, ix: u32, key: &Key, host: &mut dyn Host) ->
     let Some(input) = field(scene, ix) else {
         return false;
     };
-    let Some(command) = command(key, scene.system, input.multiline) else {
+    let Some(command) = command(key, scene.system, input.lines()) else {
         return false;
     };
     if input.is_composing() {
@@ -71,7 +71,7 @@ pub(super) fn key(scene: &mut Scene, ix: u32, key: &Key, host: &mut dyn Host) ->
             }
             return submits;
         }
-        // With nothing to copy, the program can use the key. In a terminal, Ctrl+C ends it.
+        // With nothing to copy or to undo, the program can use the key. In a terminal, Ctrl+C ends it.
         Command::Copy => return copy(scene, ix),
         Command::Cut => {
             if copy(scene, ix)
@@ -86,8 +86,8 @@ pub(super) fn key(scene: &mut Scene, ix: u32, key: &Key, host: &mut dyn Host) ->
                 scene.asks.push(Ask::Paste);
             }
         }
-        Command::Undo => change::undo(scene, ix, true, host),
-        Command::Redo => change::undo(scene, ix, false, host),
+        Command::Undo => return change::undo(scene, ix, true, host),
+        Command::Redo => return change::undo(scene, ix, false, host),
         Command::Show(how) => {
             let height = content_box(scene, ix).height;
             let y = match how {

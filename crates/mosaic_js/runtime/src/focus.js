@@ -181,8 +181,10 @@ export const onWindowLeft = () => releaseKeys(() => true);
 /** True when the key did something. It is for what has the focus now, which a handler may have moved. */
 export const defaultKey = e => {
   const el = document.activeElement || document.body, key = keyNumber(e.key), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-  // In a field with several lines, Enter alone begins a new one.
-  if (key === 1 && el._submit && (el.localName === 'input' ? plain : isApple() ? e.metaKey : e.ctrlKey)) return turn(el._submit, e, el), true;   //?FIELD
+  // In a field with several lines, Enter alone begins a new one, unless it has `enter_submits`.
+  if (key === 1 && el._submit && (el.localName === 'input' ? plain : e.metaKey || e.ctrlKey)) return turn(el._submit, e, el), true;   //?FIELD
+  // Phones write the same on the key.
+  if (key === 1 && el._submit && el.enterKeyHint === 'send' && plain && !e.shiftKey) return turn(el._submit, e, el), true;   //?SENDS
   if (pickByKey(e, el, key)) return true;                                                                           //?CARRY
   if (!plain) return false;
   if (key === 1 || key === 3) {

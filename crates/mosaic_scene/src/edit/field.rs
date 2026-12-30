@@ -3,16 +3,19 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use mosaic_abi::{Axis, Interaction, NodeKind, PropId, Sticky, TextDirection};
+use mosaic_abi::{Axis, EventId, Interaction, NodeKind, PropId, Sticky, TextDirection};
 use mosaic_text::unicode::{Graphemes, Props};
 use mosaic_text::{Cursor, Rect};
 
-use crate::look::whole;
+use crate::look::{whole, yes};
 use crate::node::{Content, Flags, Node, dirty};
+use crate::sheet::Group;
 use crate::text::Block;
-use crate::{Point, Scene, Str, Value, access, motion};
+use crate::{EventData, Point, Scene, Str, TextRange, Value, access, motion};
 
+use super::Asked;
 use super::history::{History, in_common};
+use super::keys::Lines;
 use super::moves::Selection;
 
 /// Width of the caret in px.
@@ -35,6 +38,10 @@ pub(crate) struct InputNode {
     pub caret_color: u32,
     /// Transparent for a color of the scene's own.
     pub selection_color: u32,
+    /// Enter submits also with many lines.
+    pub enter_submits: bool,
+    /// What is selected as the program set it, if it wants to know.
+    pub given: Option<TextRange>,
     /// What it shows: the value, or the placeholder.
     pub block: Block,
     /// Once it had a caret, or was scrolled.
@@ -92,6 +99,78 @@ pub(super) fn after_cluster(text: &Str, index: usize) -> usize {
         .map_or(len, |(at, _)| at)
 }
 
+/// The last place at or before a position that isn't inside of what a person sees as one character.
+fn before_cluster(text: &Str, index: usize) -> usize {
+    let len = text.char_count();
+    if index >= len {
+        return len;
+    }
+    if text.is_ascii() {
+        let inside = index > 0 && text.as_bytes()[index - 1..=index] == *b"\r\n";
+        return index - usize::from(inside);
+    }
+    let mut graphemes = Graphemes::new();
+    let starts = text
+        .chars()
+        .map(|c| graphemes.starts_cluster(Props::of(c)))
+        .enumerate();
+    let before = starts.take(index + 1).filter(|(_, starts)| *starts);
+    before.last().map_or(0, |(at, _)| at)
+}
+
+/// A position in a text as one in the dots that are shown for it.
+fn to_dots(text: &Str, index: usize) -> usize {
+    let mut graphemes = Graphemes::new();
+    let before = text.chars().take(index);
+    before
+        .filter(|&c| graphemes.starts_cluster(Props::of(c)))
+        .count()
+}
+
+/// The opposite.
+fn from_dots(text: &Str, index: usize) -> usize {
+    let mut graphemes = Graphemes::new();
+    let starts = text
+        .chars()
+        .map(|c| graphemes.starts_cluster(Props::of(c)))
+        .enumerate();
+    let mut starts = starts.filter(|(_, start)| *start);
+    starts
+        .nth(index)
+        .map_or(text.char_count(), |(place, _)| place)
+}
+
+/// What is selected in a text, as the program counts it.
+pub(super) fn counted(text: &Str, secure: bool, selection: Selection) -> TextRange {
+    let count = |at: usize| {
+        let at = if secure { to_dots(text, at) } else { at };
+        u32::try_from(at).unwrap_or(u32::MAX)
+    };
+    let range = selection.range();
+    TextRange {
+        start: count(range.start),
+        end: count(range.end),
+        caret_first: selection.caret.index < selection.anchor,
+    }
+}
+
+/// The opposite, as close as possible: a program can give any numbers.
+fn placed(text: &Str, secure: bool, range: TextRange) -> Selection {
+    let (start, end) = (range.start as usize, range.end as usize);
+    let (start, end) = if secure {
+        (from_dots(text, start), from_dots(text, end))
+    } else if start == end {
+        let at = before_cluster(text, start);
+        (at, at)
+    } else {
+        (before_cluster(text, start), after_cluster(text, end))
+    };
+    match range.caret_first {
+        true => Selection::new(end, start),
+        false => Selection::new(start, end),
+    }
+}
+
 impl InputNode {
     /// The text on the screen, in clear.
     pub fn text(&self) -> &Str {
@@ -124,42 +203,60 @@ impl InputNode {
 
     /// A position in the text as one in what is shown.
     pub(super) fn to_shown(&self, index: usize) -> usize {
-        if !self.secure {
-            return index;
+        match self.secure {
+            true => to_dots(self.text(), index),
+            false => index,
         }
-        let mut graphemes = Graphemes::new();
-        let before = self.text().chars().take(index);
-        before
-            .filter(|&c| graphemes.starts_cluster(Props::of(c)))
-            .count()
     }
 
     /// A position in what is shown as one in the text.
     pub(super) fn to_text(&self, index: usize) -> usize {
         let text = self.text();
-        if !self.secure {
+        match self.secure {
+            true => from_dots(text, index),
             // The placeholder is longer than the text, which is empty then.
-            return index.min(text.char_count());
+            false => index.min(text.char_count()),
         }
-        let mut graphemes = Graphemes::new();
-        let starts = text
-            .chars()
-            .map(|c| graphemes.starts_cluster(Props::of(c)))
-            .enumerate();
-        let mut starts = starts.filter(|(_, start)| *start);
-        starts
-            .nth(index)
-            .map_or(text.char_count(), |(place, _)| place)
+    }
+
+    pub(super) fn lines(&self) -> Lines {
+        match (self.multiline, self.enter_submits) {
+            (false, _) => Lines::One,
+            (true, false) => Lines::Many,
+            (true, true) => Lines::WithShift,
+        }
     }
 
     pub(super) fn selection(&self) -> Selection {
-        self.editor.as_ref().map_or_else(
-            || {
+        if let Some(editor) = &self.editor {
+            return editor.selection;
+        }
+        match self.given {
+            Some(given) => placed(&self.value, self.secure, given),
+            None => {
                 let end = self.value.char_count();
                 Selection::new(end, end)
-            },
-            |editor| editor.selection,
-        )
+            }
+        }
+    }
+
+    /// Selects what the program says, if it says anything. While something is composed, that waits. True if it was something else.
+    pub(super) fn take_given(&mut self) -> bool {
+        let (Some(given), Some(editor)) = (self.given, &mut self.editor) else {
+            return false;
+        };
+        if editor.composing.is_some() {
+            return false;
+        }
+        editor.refused = None;
+        let to = placed(&self.value, self.secure, given);
+        let now = editor.selection;
+        if (now.anchor, now.caret.index) == (to.anchor, to.caret.index) {
+            return false;
+        }
+        editor.selection = to;
+        editor.history.close();
+        true
     }
 
     /// The selection in what is shown.
@@ -297,7 +394,7 @@ impl InputNode {
                 Selection::new(moved(anchor, anchor < caret), moved(caret, caret < anchor))
             }
         };
-        if editor.composing.is_none() {
+        if editor.composing.is_none() && self.given.is_none() {
             editor.selection = place(editor.selection);
         }
         // Its steps are about another text. Undoing them could mix two texts.
@@ -410,6 +507,66 @@ pub(super) fn selection_changed(scene: &mut Scene, ix: u32) {
     scene.edit.restart = true;
     scene.edit.reveal = true;
     access::changed(scene, ix);
+    caret_moved(scene);
+}
+
+/// Layers at the caret follow it.
+pub(super) fn caret_moved(scene: &mut Scene) {
+    scene.layers_stale |= scene.has_layer_at_caret();
+}
+
+/// What a `TextInput` has by its style now, also if that isn't in it yet.
+pub(super) fn given(scene: &Scene, ix: u32) -> Option<TextRange> {
+    let mut found = Given::default();
+    scene.each_value(ix, Group::Content, |prop, value| found.add(prop, value));
+    found.range()
+}
+
+/// The three values of a `selection`.
+#[derive(Default)]
+pub(super) struct Given {
+    start: Option<u32>,
+    end: u32,
+    caret_first: bool,
+}
+
+impl Given {
+    pub fn add(&mut self, prop: PropId, value: &Value) {
+        if *value == Value::Unset {
+            return;
+        }
+        let number = whole(value).max(0) as u32;
+        match prop {
+            PropId::SelectionStart => self.start = Some(number),
+            PropId::SelectionEnd => self.end = number,
+            PropId::CaretFirst => self.caret_first = yes(value),
+            _ => {}
+        }
+    }
+
+    pub fn range(self) -> Option<TextRange> {
+        let start = self.start?;
+        Some(TextRange {
+            start,
+            end: self.end.max(start),
+            caret_first: self.caret_first && self.end > start,
+        })
+    }
+}
+
+/// Tells a program that knows the selection that somebody wants another one. What it makes of that is shown afterwards.
+pub(super) fn tell_selection(scene: &mut Scene, ix: u32, to: Selection) {
+    let Some(input) = field(scene, ix) else {
+        return;
+    };
+    let Some(known) = input.given else { return };
+    let range = counted(input.text(), input.secure, to);
+    let id = scene.nodes.id(ix);
+    let waits = scene.edit.asked.iter().any(|asked| asked.field == id);
+    if range != known || waits {
+        scene.raise(ix, EventId::SelectionChange, EventData::Range(range));
+        scene.edit.asked.push(Asked::about(id));
+    }
 }
 
 /// Moves the caret or selects something. Positions are in characters of the text on the screen.
@@ -423,6 +580,7 @@ pub(super) fn select(scene: &mut Scene, ix: u32, to: Selection) {
         editor.history.close();
         editor.refused = None;
         selection_changed(scene, ix);
+        tell_selection(scene, ix, to);
     } else {
         // It is where the user looks, so it should be visible.
         scene.edit.restart = true;
@@ -464,6 +622,7 @@ pub(super) fn scroll_by(scene: &mut Scene, ix: u32, by: Point) -> bool {
         editor.offset = to;
     }
     scene.mark_paint(ix, Flags::REPAINT);
+    caret_moved(scene);
     true
 }
 
@@ -491,6 +650,7 @@ pub(super) fn reveal(scene: &mut Scene, ix: u32) {
     {
         editor.offset = offset;
         scene.mark_paint(ix, Flags::REPAINT);
+        caret_moved(scene);
     }
     let caret = Rect {
         x: inner.x + caret.x - offset.x,
@@ -499,6 +659,22 @@ pub(super) fn reveal(scene: &mut Scene, ix: u32) {
         height: caret.height,
     };
     show(scene, ix, caret);
+}
+
+/// The caret of a field, as high as its line, relative to the corner of the node.
+pub(super) fn caret_line(scene: &Scene, ix: u32) -> Option<Rect> {
+    let inner = content_box(scene, ix);
+    let input = field(scene, ix)?;
+    let fonts = &mut scene.fonts.borrow_mut();
+    input.block.settle(fonts, inner.width);
+    let offset = input.offset(inner.width, inner.height);
+    let caret = input.caret();
+    Some(Rect {
+        x: inner.x + (caret.x - offset.x).min(inner.width - CARET).max(0.0),
+        y: inner.y + caret.y - offset.y,
+        width: CARET,
+        height: caret.height,
+    })
 }
 
 /// Moves every `Scroll` around a node as little as needed to show a part of the node. If that is too large, its top left

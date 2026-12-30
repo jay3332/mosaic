@@ -53,7 +53,7 @@ Since a test looks for things by their role and name, it goes on working when yo
 |---|---|
 | `find(role, name)`, `find_all(role)`, `has(role, name)` | `click()`, `click(at: Point(8px, 4px))`, `context_menu()`, `double_click()`, `type("…")`, `hover()`, `drag(by)` |
 | `text`, all words that a screen reader finds | `text`, `value`, `label` |
-| `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")`, `press_text("t", Modifiers(alt: true))` | `checked`, `selected`, `disabled`, `focused` |
+| `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")`, `press_text("t", Modifiers(alt: true))`, `select(0, 3)`, `compose("に")`, `finish("日本")` | `checked`, `selected`, `disabled`, `focused` |
 | `spoken`, what is read aloud, and `title`, what `page(title: …)` says | `bounds`, where it is without motion |
 | `announced`, what was read aloud with `window.announce`, or while keys moved something | |
 | `events`, what it told its parent | `shown`, how it is painted at this moment |

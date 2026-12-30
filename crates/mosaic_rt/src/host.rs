@@ -138,6 +138,15 @@ impl Host for Program {
                     // A gesture can hear of it too.
                     offer(node, event, data)
                 }
+                EventData::Edited { selection, .. } => {
+                    // So that a handler for `change` can want the caret elsewhere.
+                    offer(
+                        node,
+                        EventId::SelectionChange,
+                        &EventData::Range(*selection),
+                    );
+                    offer(node, event, data)
+                }
                 _ => offer(node, event, data),
             };
             // SAFETY: the handlers have returned.

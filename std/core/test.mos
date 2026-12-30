@@ -46,6 +46,23 @@ export extend<E> TestView<E> {
   intrinsic func press_text(text: string, modifiers: Modifiers = Modifiers())
   /// Types text into whatever has the focus.
   intrinsic func type(text: string)
+  /// Selects in the field with the focus, from one place to another, where the caret is then. Both are counted as in `TextRange`, so `view.select(3, 3)`
+  /// only moves the caret.
+  intrinsic func select(from: int, to: int)
+  /// Shows a text in the field with the focus as an input method does while somebody chooses the characters, in place of what it showed before.
+  ///
+  /// ```mosaic
+  /// test "a word is finished" {
+  ///   let view = render TextField(label: "Name", value: "")
+  ///   view.find(.text_field, "Name").focus()
+  ///   view.compose("に")
+  ///   view.finish("日本")
+  ///   expect view.events == [.change("に"), .change("日本")]
+  /// }
+  /// ```
+  intrinsic func compose(text: string)
+  /// What is composed becomes this. With an empty text, what was there before is there again.
+  intrinsic func finish(text: string)
   /// Lets time pass until nothing moves but what repeats forever. For `motion: true`.
   intrinsic func settle()
   /// Changes the size of the screen.

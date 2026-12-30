@@ -178,6 +178,8 @@ The value `v` that `render` gives has these members:
   [`v.shortcut(s, shift)`], [The same for the key that types `s`, with the shortcut key, and with Shift if `shift` is `true`. It is `false` by default],
   [`v.press_text(s, m)`], [The key that types `s` goes down and up with the modifiers `m`, which are none by default. With Shift, `s` is in capitals. With Alt, Control or Meta, nothing is typed; without them it is as with `v.type`],
   [`v.type(s)`], [Each grapheme cluster of `s` is typed, one after the other, as with a keyboard. `"\n"` is Enter],
+  [`v.select(a, b)`], [In the `TextInput` with the focus, the user selects from the place $a$ to the place $b$, where the caret is then],
+  [`v.compose(s)`, `v.finish(s)`], [An input method shows `s` in the `TextInput` with the focus, in place of what it showed before, and then ends composing with the text `s`. An empty `s` takes back what is composed (#sec("text-editing"))],
   [`v.resize(w, h)`], [The window gets this size],
   [`v.hide()`, `v.show()`], [`window.visible` and `window.active` become `false`, or `true` again, in one turn (#sec("apps-windows")). Then `hide` lets go of the keys that are held. If it is so already, nothing happens. A hidden window can still be used and looked at],
   [`v.close()`], [Whether the window would close if the user closed it. It is `false` if a call of `window.closing()` waits in it, and all of these end then (#sec("async-builtin")). The window stays in both cases, and so do those of other values],

@@ -108,6 +108,22 @@ pub(super) const TABLE: &Table = &[
         "testview.close",
         Now(|cx, a| cx.close(window(&a[0])).map(Value::from)),
     ),
+    (
+        "testview.compose",
+        Now(|cx, a| keys(cx, a, |hands, a| hands.compose(a[1].as_str()))),
+    ),
+    (
+        "testview.finish",
+        Now(|cx, a| keys(cx, a, |hands, a| hands.finish(a[1].as_str()))),
+    ),
+    (
+        "testview.select",
+        Now(|cx, a| {
+            // Before the start is the start.
+            let place = |at: &Value| u32::try_from(at.as_int()).unwrap_or(0);
+            keys(cx, a, |hands, a| hands.select(place(&a[1]), place(&a[2])))
+        }),
+    ),
     ("testview.events", Now(|cx, a| cx.events(window(&a[0])))),
     ("testview.find", Now(find)),
     ("testview.find_all", Now(find_all)),

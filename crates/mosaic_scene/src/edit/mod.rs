@@ -22,7 +22,7 @@ mod tests;
 mod texts;
 mod told;
 
-use mosaic_abi::{NodeKind, Overflow, PropId, TextWrap};
+use mosaic_abi::{EventId, NodeKind, Overflow, PropId, TextWrap};
 use mosaic_paint::IRect;
 use mosaic_text::Span;
 
@@ -30,7 +30,7 @@ use crate::look::{color, yes};
 use crate::node::{Content, Flags};
 use crate::sheet::Group;
 use crate::text::{Shape, direction, paragraph_style, string};
-use crate::{Host, Key, NodeId, Point, Pointer, Scene, Str, TextInputState};
+use crate::{EventData, Host, Key, NodeId, Point, Pointer, Scene, Str, TextInputState, TextRange};
 
 pub(crate) use cells::{paint as paint_cells, selected_color};
 pub(crate) use field::InputNode;
@@ -63,6 +63,29 @@ pub(crate) struct EditState {
     told: Option<TextInputState>,
     /// Height of the window when the caret was last brought into view. A keyboard on the screen changes it.
     height: f32,
+    /// Programs that were told a selection and may not have taken it.
+    asked: Vec<Asked>,
+}
+
+/// A program was told that something else is selected in a field.
+struct Asked {
+    field: NodeId,
+    /// If it didn't take the text that this came with, the selection from before is told again.
+    back: Option<Back>,
+}
+
+/// What there was before a new text.
+struct Back {
+    text: Str,
+    selection: TextRange,
+    /// What was told with the new one.
+    told: TextRange,
+}
+
+impl Asked {
+    const fn about(field: NodeId) -> Self {
+        Self { field, back: None }
+    }
 }
 
 impl EditState {
@@ -75,6 +98,7 @@ impl EditState {
 /// Called when the values of a `TextInput` may have changed.
 pub(crate) fn update(scene: &mut Scene, ix: u32) {
     let mut new = InputNode::default();
+    let mut given = field::Given::default();
     scene.each_value(ix, Group::Content, |prop, value| match prop {
         PropId::Value => new.value = string(value),
         PropId::Placeholder => new.placeholder = string(value),
@@ -84,8 +108,10 @@ pub(crate) fn update(scene: &mut Scene, ix: u32) {
         PropId::PlaceholderColor => new.placeholder_color = color(value),
         PropId::CaretColor => new.caret_color = color(value),
         PropId::SelectionColor => new.selection_color = color(value),
-        _ => {}
+        PropId::EnterSubmits => new.enter_submits = yes(value),
+        _ => given.add(prop, value),
     });
+    new.given = given.range();
     let node = &mut scene.nodes[ix];
     let Content::Input(old) = &mut node.content else {
         node.content = Content::Input(Box::new(new));
@@ -101,13 +127,44 @@ pub(crate) fn update(scene: &mut Scene, ix: u32) {
     if new.value != value {
         new.set_value(value);
     }
+    let moved = new.take_given();
     **old = new;
+    if moved {
+        field::selection_changed(scene, ix);
+    }
     if same {
         // At most a color changed.
         scene.mark_paint(ix, Flags::REPAINT);
     } else {
         scene.stale_text(ix);
         scene.edit.reveal |= scene.edit.active == Some(ix);
+        field::caret_moved(scene);
+    }
+}
+
+/// Called when the program has heard of everything: a field shows the selection that the program has now. If it didn't take a text, it hears
+/// that the selection is the one from before, and is asked again.
+pub(crate) fn after_told(scene: &mut Scene) {
+    for Asked { field: id, back } in std::mem::take(&mut scene.edit.asked) {
+        let Some(ix) = scene.nodes.find(id) else {
+            continue;
+        };
+        let given = field::given(scene, ix);
+        if let Some(back) = back
+            && given == Some(back.told)
+            && string(&scene.value(ix, PropId::Value)) == back.text
+        {
+            let data = EventData::Range(back.selection);
+            scene.raise(ix, EventId::SelectionChange, data);
+            scene.edit.asked.push(Asked::about(id));
+        }
+        let Some(input) = field::field_mut(scene, ix) else {
+            continue;
+        };
+        input.given = given;
+        if input.take_given() {
+            field::selection_changed(scene, ix);
+        }
     }
 }
 
@@ -264,6 +321,11 @@ pub(crate) fn select(scene: &mut Scene, ix: u32, from: u32, to: u32) {
     prepare(scene, ix);
     change::settle(scene, ix);
     field::select_between(scene, ix, from as usize, to as usize);
+}
+
+/// The line with the caret of a `TextInput`, relative to the corner of the node.
+pub(crate) fn caret_line(scene: &Scene, ix: u32) -> Option<mosaic_text::Rect> {
+    field::caret_line(scene, ix)
 }
 
 /// Selects everything in a `TextInput`, as when Tab goes to it.

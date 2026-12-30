@@ -12,6 +12,7 @@ import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
+import { selectIn } from './field.js';
 import { frontLayers, placeLayers, placing } from './layer.js';
 import { lookOver, setFull, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
@@ -50,6 +51,7 @@ export const rest = () => {
     if (stopped._by) throw stopped._by;
     untilIdle();
     if (endWaits()) untilIdle();
+    document.dispatchEvent(new Event('selectionchange'));
     playNow();
     holdMotion();
     const all = [...document.body.querySelectorAll('*')], measured = all.filter(el => observed._of.has(el)),
@@ -818,6 +820,39 @@ export const pressText = (view, text, held) => {
 export const typeText = (view, text) => {
   using(view);
   for (const c of graphemes(text)) strike(...keyFor(c));
+};
+/** Selects in the field with the focus. The caret is at the second place. */
+export const selectText = (view, start, end) => {
+  using(view);
+  const el = document.activeElement;
+  if (isField(el)) selectIn(el, Math.min(start, end), Math.max(start, end), end < start);
+  rest();
+};
+/** Shows a text in the field with the focus as an input method does, in place of what it composed before. `_word` is where that begins, its length and what it stands for. */
+export const composeText = (view, text) => {
+  if (!text) return finishText(view, text);
+  using(view);
+  composeIn(document.activeElement, text);
+  rest();
+};
+/** What is composed becomes this. Without a text, what it stood for is there again. */
+export const finishText = (view, text) => {
+  using(view);
+  const el = document.activeElement;
+  if (!isField(el) || !text && !el._word) return;
+  composeIn(el, text || el._word[2]);
+  if (!text) el.setSelectionRange(el._word[0], el._word[0] + el._word[1]);
+  el._word = undefined;
+  dispatch(el, globalThis.CompositionEvent, 'compositionend', { data: text });
+  rest();
+};
+const composeIn = (el, text) => {
+  if (!isField(el) || el.readOnly || el.disabled) return;
+  const { value, selectionStart: start, selectionEnd: end } = el, word = el._word ||= [start, end - start, value.slice(start, end)], [from, length] = word;
+  el.value = value.slice(0, from) + text + value.slice(from + length);
+  word[1] = text.length;
+  el.setSelectionRange(from + text.length, from + text.length);
+  dispatch(el, globalThis.InputEvent, 'input', { inputType: 'insertCompositionText', data: text, isComposing: true });
 };
 /** Replaces what is in the text field that a view is, or the only one in it. */
 export const typeInto = (el, text) => {

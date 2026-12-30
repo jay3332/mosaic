@@ -509,6 +509,15 @@ pub struct ScrollPosition {
     pub align: u8,
 }
 
+/// `mos_text_range`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct TextRange {
+    pub start: i32,
+    pub end: i32,
+    pub caret_first: bool,
+}
+
 /// `mos_file`
 #[repr(C)]
 #[derive(Clone, Copy)]

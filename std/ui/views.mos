@@ -429,10 +429,15 @@ export intrinsic component TextInput {
   /// The text in the field. It shows what you give it: typing changes nothing unless `on change` does, which
   /// `value: bind name` is short for.
   property value: string
+  /// What is selected in it, or where its caret is, in characters as `slice` counts them: `selection: bind selection`. The caret is always where this
+  /// says, or at the end if the text is shorter. With `none`, the default, the field keeps it itself.
+  property selection: TextRange? = none
   /// Shown while the field is empty. It is gone as soon as somebody types, so the field needs a `label` too.
   property placeholder: Words = ""
   /// Allows line breaks. Enter then makes one, and only Enter with Command or Control submits.
   property multiline: bool = false
+  /// With `multiline`: Enter submits, and Shift+Enter begins a new line, as in a chat. Phones write "Send" on the key.
+  property enter_submits: bool = false
   /// Shows dots instead of characters, and doesn't let anybody copy them. With `input: .password` or `.new_password` it
   /// does so by itself, unless this is `false`.
   property secure: bool = false
@@ -454,6 +459,9 @@ export intrinsic component TextInput {
   property placeholder_color: Color = #00000000
   /// The text as it is after typing, pasting or deleting. It doesn't run when the program changes `value`.
   event change(value: string)
+  /// Somebody selects something else or moves the caret. For typing it comes right before `change`, in the same turn. It doesn't run when the program
+  /// changes `selection`.
+  event selection_change?(selection: TextRange)
   /// Enter was pressed, or with `multiline` Enter with Command or Control.
   event submit?()
 }
@@ -491,8 +499,8 @@ export intrinsic component Icon {
 export intrinsic component Layer {
   /// What stands in it, from top to bottom.
   property children: View
-  /// Where it goes: `.below`, `.after` and the like are next to the view that it is written in, `.pointer` at the
-  /// pointer, and `.window`, the default, `.window_top` and so on in the window. Where there is no room, it goes to
+  /// Where it goes: `.below`, `.after` and the like are next to the view that it is written in, `.caret` is under the line
+  /// where somebody writes, `.pointer` at the pointer, and `.window`, the default, `.window_top` and so on in the window. Where there is no room, it goes to
   /// the other side.
   property anchor: Anchor = .window
   /// Blocks what is behind, and keeps the keyboard focus inside. To darken what is behind, there is `scrim`.

@@ -1678,6 +1678,11 @@ fn keys_of_commands() {
 }
 
 #[test]
+fn selections_of_fields() {
+    check("selections.mos", include_str!("library/selections.mos"), "");
+}
+
+#[test]
 fn values_in_storage() {
     // It says why it can't use something.
     let said =

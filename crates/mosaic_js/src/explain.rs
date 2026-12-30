@@ -161,14 +161,36 @@ const USES: &[Use] = {
         Use {
             name: "commands",
             word: "`command` or `commands`",
+            parts: &[HISTORY],
             modules: &["command"],
             ..NO_USE
         },
         Use {
             name: "text fields",
             word: "`TextInput`",
-            parts: &[FIELD, LIMIT],
+            parts: &[FIELD, LIMIT, SENDS],
             modules: &["field"],
+            ..NO_USE
+        },
+        Use {
+            name: "selections of fields",
+            word: "`selection`",
+            parts: &[SELECTION],
+            functions: &["setSelection", "onSelect"],
+            ..NO_USE
+        },
+        Use {
+            name: "layers at the caret",
+            word: "`Layer(anchor: .caret)`",
+            parts: &[CARET],
+            functions: &["caretBox", "isAtCaret"],
+            ..NO_USE
+        },
+        Use {
+            name: "lists that a field chooses in",
+            word: "`selected` in a list, and `TextInput`",
+            parts: &[CHOSEN],
+            functions: &["sayChosen"],
             ..NO_USE
         },
         Use {

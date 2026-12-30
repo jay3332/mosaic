@@ -81,6 +81,7 @@ typedef struct {
   const char *text;          // what is in it, without what is being composed. Empty if the field hides its characters
   uint32_t from, to;         // where the selection starts, and where the caret is
   bool multiline;
+  bool enter_submits;        // of a field with many lines: phones write "Send" on Enter
 } mosaic_field;
 // False if no text field has the focus: a phone hides its keyboard. The texts are there until the next call of any function.
 bool mosaic_text_field(mosaic_view *view, mosaic_field *field);

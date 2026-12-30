@@ -1110,3 +1110,32 @@ async func use_all(path: string) needs { files } {
 >>   fix (likely): use `entry`: 8:23 `stat` -> `entry`
 >> export.private_member 9:23 `pick`: `pick` of `files` is private, so only the module `core.services` knows it
 >>   services.mos `pick`: declared here
+
+## the selection of a field
+component Main {
+  state text = ""
+  state range = TextRange()
+  state other: TextRange? = none
+  Column {
+    TextInput(label: "a", value: bind text, selection: bind range)
+    TextField(label: "b", value: bind text, selection: other, on selection_change(new) => other = new)
+    TextArea(label: "c", value: bind text, selection: bind range, enter_submits: true)
+    SearchField(label: "d", value: bind text, selection: bind range)
+    TextInput(label: "e", value: bind text, multiline: true, enter_submits: true, on submit => text = "")
+    Box { if !range.is_empty { Layer(anchor: .caret) { "at the caret" } } }
+  }
+}
+
+## what isn't the selection of a field
+component Main {
+  state text = ""
+  state at = 0
+  Column {
+    TextInput(label: "a", value: bind text, selection: at)
+    TextInput(label: "b", value: bind text, caret: at)
+    TextInput(label: "c", value: bind text, on selectionchange(range) => at = range.end)
+    TextInput(label: "d", value: bind text, on caret_change(range) => at = range.end)
+    NumberField(label: "e", value: at, on change(new) => at = new, selection: TextRange())
+    Text(text, selection: TextRange())
+  }
+}
