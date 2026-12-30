@@ -8,7 +8,7 @@ import { setFocused, stopsIn } from './focus.js';
 import { caretBox } from './field.js';
 import { play } from './motion.js';
 import { sizeOf } from './scroll.js';
-import { appendWall, focusOfPage, holdPage, isOnTop, isOutside } from './part.js';
+import { appendWall, focusOfPage, guests, holdPage, isOnTop, isOutside } from './part.js';
 
 /** The layers that are shown, the last in front. */
 export const layers = [];
@@ -278,6 +278,7 @@ export const onHint = e => {
   if (moves && !hints._kept) return;
   hints._kept = points && isOnHint(e);
   if (hints._kept) return on('pointermove', onHint);
+  if (guests._focuses && type === 'focusin') hints._left = e.target;                                                //?GUEST
   // In a turn it is the program that moves the focus, or a layer that comes or goes. And nobody has moved it when the window gets the keyboard back.
   const inside = points || type === 'focusin' && !now._busy && e.target !== hints._left && e.target.matches(':focus-visible'),
     node = inside ? nearest(e.target, n => n._hint) : type === 'pointerout' && e.relatedTarget ? hints._on : null;

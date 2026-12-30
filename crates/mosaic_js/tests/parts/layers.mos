@@ -1,4 +1,4 @@
-import std.ui.{Button, Menu, MenuItem, Popover}
+import std.ui.{Button, Dialog, IconButton, Menu, MenuItem, Popover}
 
 /// A question in front of everything. The page opens it, or the button in here.
 export component Ask {
@@ -74,4 +74,20 @@ export component Actions {
       }
     }
   }
+}
+
+/// The dialog of the library, with its cross.
+export component Confirm {
+  property open: bool = false
+  event answer(yes: bool)
+  if open {
+    Dialog(title: "Really?", on close => answer(false)) {
+      Button(on click => answer(true), id: "yes") { "Yes" }
+    }
+  }
+}
+
+/// It says what it does when the pointer rests on it.
+export component Tools {
+  IconButton(icon: .x, label: "Remove", on click {})
 }

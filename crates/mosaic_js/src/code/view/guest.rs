@@ -20,7 +20,6 @@ use crate::parts::{Element, Parts};
 /// What parts of pages can't have yet, with everything of the runtime that programs only ask for because of it. It would go wrong, because it is about the
 /// whole page.
 pub(crate) const LATER: &[(&str, &[&str])] = &[
-    ("`tooltip`", &["hint", "hintNear", "onHint"]),
     ("`live`", &["announce"]),
     ("`window.announce`", &["sayText"]),
     // It would be the page of somebody else that fills the screen.
@@ -120,6 +119,10 @@ impl Gen<'_> {
             (Listener::Sideways, "keydown", "stopSideways", true),
             (Listener::Outside, "pointerdown", "onPointed", true),
             (Listener::Outside, "click", "onClickOutside", true),
+            (Listener::Hints, "pointerover", "onPageHint", true),
+            (Listener::Hints, "pointermove", "onPageHint", true),
+            (Listener::Hints, "pointerout", "onPageHint", true),
+            (Listener::Hints, "pointerdown", "onPageHint", true),
         ] {
             if self.views.listeners.contains(&listener) {
                 let mut one = vec![js::Expr::str(event), self.of_runtime(function)];

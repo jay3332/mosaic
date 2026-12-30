@@ -148,7 +148,7 @@ Instead of opening a window, a program can send input itself and take the pictur
 - **Sound, texts that are read aloud, the microphone and the camera** end when no element is in the page any more that uses them. A `player` is paused, and goes on when somebody presses play again. The browser asks for the microphone and the camera in the name of the page.
 - **If the program stops**, every element of the package gets an event `error` with `code` and `message` in its `detail`. The rest of the page goes on.
 
-Elements can't have everything yet: a `tooltip`, which `IconButton` and `Dialog` have, pictures, sounds and fonts of the package, a `router`, `files`, `window.announce` and `live` in a view that comes later, full screen, `shared`, lazy lists, gamepads, `notifications.ask` and properties that are views. The build says so, with the place in your program and what to take instead. `IconButton` has a tooltip inside, so take `Button` for now, and a `TextField` can't show an `error`. For the rest, a page in a frame is still the way: [into React](into-react.md) shows it.
+Elements can't have everything yet: pictures, sounds and fonts of the package, a `router`, `files`, `window.announce` and `live` in a view that comes later, full screen, `shared`, lazy lists, gamepads, `notifications.ask` and properties that are views. The build says so, with the place in your program and what to take instead. `IconButton` has a tooltip inside, so take `Button` for now, and a `TextField` can't show an `error`. For the rest, a page in a frame is still the way: [into React](into-react.md) shows it.
 
 ### Into other programs
 

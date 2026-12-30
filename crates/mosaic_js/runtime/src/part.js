@@ -7,7 +7,7 @@ import { around, lookAround } from './env.js';
 import { press } from './event.js';
 import { looks, refused } from './extern.js';
 import { focusables, focusing, giveFocus, stopsIn } from './focus.js';
-import { frontLayer, frontLayers, layerOf, layers, pointed, showMoved } from './layer.js';
+import { frontLayer, frontLayers, hints, layerOf, layers, onHint, pointed, showMoved } from './layer.js';
 import { freshNodes } from './motion.js';
 import { stopped } from './stop.js';
 import { kill, now, top, turn } from './tree.js';
@@ -16,10 +16,11 @@ import { kill, now, top, turn } from './tree.js';
  * What the elements have together. `_all`: those that are shown now, as `partBy` has them. `_hears`: what every root listens to, `[type, f, whether before others]`. `_page`:
  * what the window listens to, as long as there is one, in the same way. `_about`: the package with its version. `_css` becomes `_sheet`, and `_begin` is what the program does before its first
  * component is made. `_end` is its `on stop`, and `_failed` what has stopped it. `_language` and `_way` are those of its texts. `_dark`: whether the page is. `_looks` and `_system` are what tells of another `color-scheme`. `_watch` is given each root, if somebody wants to know what changes there.
- * `_still`: the sheet that keeps the page from scrolling. `_pulls`: the focus is taken from the page. `_escapes`: a layer has used Escape, which is still down. `_ruler`: the element in which texts are measured.
+ * `_still`: the sheet that keeps the page from scrolling. `_pulls`: the focus is taken from the page. `_escapes`: a layer has used Escape, which is still down. `_ruler`: the element in which texts are measured. `_hintKey`: `onHintKey`, once
+ * there was a hint. `_focuses`: the page gives an element the focus, and nobody has moved it there.
  */
 export const guests = {
-  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined,
+  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined, _hintKey: undefined, _focuses: false,
 };
 /**
  * What an element is, by the element, because a page sees every property of it. `_of`: what `define` was given. `_values`: what the page has given, by number of the property.
@@ -113,6 +114,9 @@ export const isOnTop = el => {
  * when the key comes up.
  */
 export const onPageKey = e => {
+  // A hint goes alone.
+  if (e.type === 'keydown') guests._hintKey?.(e);
+  if (e.cancelBubble) return guests._escapes = true;
   const { key, type, target } = e, front = frontLayer(), isEscape = key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey;
   if (type === 'keyup' ? !isEscape || !guests._escapes : !front || e.isComposing || !isEscape && target !== document.body || !isOnTop(front)) return;
   guests._escapes = isEscape && type === 'keydown';
@@ -129,6 +133,16 @@ export const onPageFocus = e => {
   guests._pulls = true;
   target.blur(), stopsIn(frontLayers())[0]?.focus();
   guests._pulls = false;
+};
+/** `e.relatedTarget`, also if it is one of the page: nothing if the pointer leaves the window. */
+export const leavesTo = e => e.relatedTarget;
+/** The pointer in the page: on its way to a hint, or away from one. Nobody can press a hint, so the page has what happens there. */
+export const onPageHint = e => {
+  const { type, pointerType, clientX, clientY, relatedTarget } = e;
+  if (!hints._on || type === 'pointermove' && !hints._kept || type === 'pointerout' && relatedTarget || !isOutside(e)) return;
+  // With `pointerover`, the element of the page would count as one that the mouse is on.
+  if (type === 'pointerover') hints._kept = true;
+  onHint({ type: type === 'pointerover' ? 'pointermove' : type, pointerType, clientX, clientY, target: null });
 };
 /** What is done in a layer isn't done to what is around the element, and neither is a press on the wall behind it, or one that goes from one to the other. */
 export const stayInLayer = e => {
@@ -326,7 +340,12 @@ export const define = (tag, make, usual, props, events, rests = []) => {
       const p = partBy.get(this), i = props.findIndex(prop => prop._attribute === name);
       try { setValue(p, i, text === null ? undefined : readAttribute(props[i]._kind, text)) } catch (e) { console.error(e) }
     },
-    focus(options) { this.shadowRoot && focusables([partBy.get(this)._body])[0] ? giveFocus(partBy.get(this)._body) : HTMLElement.prototype.focus.call(this, options) },
+    focus(options) {
+      guests._focuses = true;
+      try {
+        this.shadowRoot && focusables([partBy.get(this)._body])[0] ? giveFocus(partBy.get(this)._body) : HTMLElement.prototype.focus.call(this, options);
+      } finally { guests._focuses = false }
+    },
   });
   props.forEach(({ _name: name }, i) => Object.defineProperty(Part.prototype, name, {
     configurable: true, enumerable: true,

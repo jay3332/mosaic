@@ -94,6 +94,14 @@ const WORDS: &[(&str, &str)] = &[
         "new MutationObserver(ask).observe(document, ",
         "watchRoots(ask, ",
     ),
+    (
+        "'pointerout' && e.relatedTarget",
+        "'pointerout' && leavesTo(e)",
+    ),
+    (
+        "document.addEventListener('keydown', onHintKey, true)",
+        "guests._hintKey = onHintKey",
+    ),
     ("e.relatedTarget", "goesTo(e)"),
     ("composed: true, clientX", "composed: false, clientX"),
     ("p._from.target", "p._target"),
