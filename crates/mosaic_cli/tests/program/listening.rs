@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use crate::common::Folder;
 
 const DOOR: &str = r#"
+import std.app.{arrivals}
 import std.cli.{cli}
 import std.tasks.{first}
 
@@ -36,7 +37,6 @@ async func main(args: List<string>) -> int needs { arrivals, cli } {
   let _ = await cli.line()
   return 0
 }
-import std.app.{arrivals}
 "#;
 
 fn line(from: &mut BufReader<ChildStdout>) -> String {
