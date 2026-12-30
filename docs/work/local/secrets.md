@@ -1,7 +1,7 @@
 # Secrets in the place of the system
 
 Status: working
-Updated:
+Updated: 2026-12-30 03:46 UTC
 Paths: `docs/design/secrets.md`
 
 The service `secrets`: small texts, such as the token of somebody who has signed in, where the system keeps its own. [The design](../../design/secrets.md).
