@@ -1,5 +1,6 @@
 //! A folder with compiled files, named by a hash of everything that they depend on.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
@@ -13,9 +14,14 @@ const OLD: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 const FRESH: Duration = Duration::from_secs(10 * 60);
 /// How many bytes the files may have together. The programs are most of it: one for each change of the source.
 const MOST: u64 = 1 << 30;
+/// The file that says whether a build uses the folder.
+pub(super) const USED: &str = "in_use";
 
 pub(super) struct Cache {
     folder: PathBuf,
+    /// Shared by all builds that use the folder, until they end. Only who has it alone may remove something: the others may have found a
+    /// file and not used it yet. Some file systems have no locks, and there only the time protects what is used.
+    users: Option<File>,
 }
 
 impl Cache {
@@ -23,7 +29,13 @@ impl Cache {
         std::fs::create_dir_all(folder).map_err(|e| Error::file(folder, &e))?;
         // Compilers run in other folders.
         let folder = std::path::absolute(folder).map_err(|e| Error::file(folder, &e))?;
-        Ok(Self { folder })
+        // Windows locks no file that is only open for something to be added.
+        let mut options = File::options();
+        options.read(true).append(true).create(true);
+        let users = options.open(folder.join(USED));
+        // This waits while another build removes something.
+        let users = users.ok().filter(|file| file.lock_shared().is_ok());
+        Ok(Self { folder, users })
     }
 
     pub(super) fn path(&self, key: Hash, suffix: &str) -> PathBuf {
@@ -40,8 +52,15 @@ impl Cache {
         ))
     }
 
-    /// Removes what nobody used for a long time, and when the rest is too large, what wasn't used for the longest time.
-    pub(super) fn clean(&self) {
+    /// Removes what nobody used for a long time, and when the rest is too large, what wasn't used for the longest time. If another build
+    /// goes on, it is left to that one. This is the end of what a build does with the folder.
+    pub(super) fn clean(self) {
+        if let Some(users) = &self.users {
+            _ = users.unlock();
+            if users.try_lock().is_err() {
+                return;
+            }
+        }
         self.clean_to(MOST, FRESH);
     }
 
@@ -53,6 +72,9 @@ impl Cache {
         let mut all: Vec<(Duration, u64, PathBuf)> = files
             .flatten()
             .filter_map(|file| {
+                if file.file_name() == USED {
+                    return None;
+                }
                 let data = file.metadata().ok()?;
                 let age = now
                     .duration_since(data.modified().ok()?)
@@ -172,6 +194,23 @@ mod tests {
         assert_eq!(left(10_000), "abc");
         assert_eq!(left(2500), "ac");
         assert_eq!(left(0), "a");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn nothing_goes_while_another_build_uses_it() {
+        let folder = std::env::temp_dir().join(format!("mosaic_c_users_{}", std::process::id()));
+        let (one, other) = (Cache::open(&folder).unwrap(), Cache::open(&folder).unwrap());
+        let old = folder.join("old");
+        let file = File::create(&old).unwrap();
+        file.set_modified(SystemTime::now() - OLD * 2).unwrap();
+        one.clean();
+        assert!(old.exists());
+        other.clean();
+        assert!(!old.exists());
+        // The next one can use it again.
+        Cache::open(&folder).unwrap().clean();
+        assert!(folder.join(USED).exists());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
