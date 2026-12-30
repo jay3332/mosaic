@@ -162,6 +162,7 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/waits_for_views.mos",
     // The browser reads the pictures.
     "crates/mosaic_interp/tests/library/pictures.mos",
+    "crates/mosaic_interp/tests/library/pasting.mos",
 ];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
