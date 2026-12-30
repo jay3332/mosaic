@@ -1,0 +1,143 @@
+//! Texts that are read aloud, by the voices of the system.
+//!
+//! It isn't for screen readers: whoever uses one hears the program already, and would hear both at once. What they are to be told goes through
+//! `window.announce`.
+//!
+//! ```mosaic
+//! import std.speech.{speech}
+//!
+//! component Word {
+//!   consume speech
+//!   state note = ""
+//!   async func listen() {
+//!     note = match await speech.say("fromage", language: "fr") {
+//!       case ok => ""
+//!       case error(problem) => "${problem.message}"
+//!     }
+//!   }
+//!   Column {
+//!     Button("fromage", on click => listen())
+//!     if note != "" { Text(note) }
+//!   }
+//! }
+//! ```
+
+import core.tasks.{until}
+
+/// Why a text can't be heard.
+export enum SpeechError {
+  /// Nothing here can speak, such as a Linux without speech-dispatcher.
+  case unsupported
+  /// Browsers only speak once somebody has pressed something on the page.
+  case refused
+  /// There is no voice for the language. People can add some in the settings of their system.
+  case no_voice
+  /// Anything else, such as a computer without a loudspeaker.
+  case failed
+
+  /// For people.
+  computed message: Words = match self {
+    case unsupported => "This device can't read texts aloud"
+    case refused => "The browser reads aloud after a press"
+    case no_voice => "There is no voice for this language"
+    case failed => "The text couldn't be read aloud"
+  }
+}
+
+/// What became of a text, as the system says it.
+enum Spoken {
+  case done
+  case unsupported
+  case refused
+  case no_voice
+  case failed
+}
+
+/// Reads texts aloud, one after another.
+export service speech {
+  /// Reads a text aloud, and waits until its end. A text that comes meanwhile waits for this one.
+  ///
+  /// `language` is that of the text: `"fr"`, or `"en-GB"`. Without it, it is the language of the program. A voice from another region reads it if
+  /// there is none from this one, but never a voice of another language.
+  ///
+  /// When the task that waits is cancelled, the voice stops, also in the middle of a word. So a component that goes away is silent, and
+  /// `within(5s, () => speech.say(text))` reads for five seconds at most. In a test nothing is heard, and it ends at once: see `TestSpeech`.
+  async func say(text: Words, language: string = "") -> Result<void, SpeechError> {
+    let words = "$text"
+    if words.trim() == "" { return .ok }
+    let tag = if language == "" { Locale.current().tag } else { language }
+    last += 1
+    let number = last
+    waiting.push(number)
+    defer { waiting = waiting.filter(other => other != number) }
+    await until(() => waiting.first == number)
+    // What a person has set for numbers and dates is behind `-u-`, and no voice knows it.
+    return match await utter(words, tag.split("-u-")[0]) {
+      case done => .ok
+      case unsupported => .error(.unsupported)
+      case refused => .error(.refused)
+      case no_voice => .error(.no_voice)
+      case failed => .error(.failed)
+    }
+  }
+
+  /// The texts that are read or wait for it, the first one first.
+  private state waiting: List<int> = []
+  private state last = 0
+  /// Reads one text, and is silent when nobody waits any more.
+  private async intrinsic func utter(text: string, language: string) -> Spoken
+}
+
+/// A `speech` in a test. It notes what was read.
+///
+/// ```mosaic
+/// import std.speech.{speech}
+/// import std.test.{TestSpeech}
+///
+/// test "the word is read in French" {
+///   let speech = TestSpeech()
+///   let view = render Word() with { speech }
+///   view.find(.button, "fromage").click()
+///   expect speech.said == ["fromage"]
+///   expect speech.languages == ["fr"]
+/// }
+/// ```
+export service TestSpeech for speech {
+  /// Whether each text goes on until `finish`. Otherwise it ends at once.
+  property waits: bool = false
+  /// What `say` gives for each text, if not `ok`.
+  property problem: SpeechError? = none
+  /// All texts that were begun, the oldest first.
+  state said: List<string> = []
+  /// The language of each.
+  state languages: List<string> = []
+  /// The text that is being read. `none` when it is over, or was cancelled.
+  state now: string? = none
+  /// How many were read to their end.
+  private state ended = 0
+
+  /// Reads the text that is being read to its end.
+  func finish() {
+    if now != none { ended += 1 }
+  }
+
+  private async func utter(text: string, language: string) -> Spoken {
+    said.push(text)
+    languages.push(language)
+    if let problem = problem {
+      return match problem {
+        case unsupported => .unsupported
+        case refused => .refused
+        case no_voice => .no_voice
+        case failed => .failed
+      }
+    }
+    if waits {
+      now = text
+      defer { now = none }
+      let before = ended
+      await until(() => ended > before)
+    }
+    return .done
+  }
+}
