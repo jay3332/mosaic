@@ -3,7 +3,7 @@
 use mosaic_abi::{EventId, NodeKind, Role};
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
-use mosaic_interp::tools::{Action, Target};
+use mosaic_interp::tools::{Action, Held, Target};
 use mosaic_live::{Item, Moment, Refused, View};
 use mosaic_scene::Place;
 
@@ -390,7 +390,10 @@ pub(super) fn without_effect(action: &Action, view: Option<u64>, seen: &Seen) ->
         events.any(|event| event.name() == name)
     };
     match action {
-        Action::Type(None, _) | Action::Press(_) | Action::Shortcut(..)
+        Action::Type(None, _)
+        | Action::Press(_)
+        | Action::Shortcut(..)
+        | Action::Hold(Held::Key(_))
             if !has_focus && !listens("key") =>
         {
             Some("nothing has the focus, and nothing listens to keys".to_owned())

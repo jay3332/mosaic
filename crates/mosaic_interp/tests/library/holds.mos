@@ -1,0 +1,40 @@
+//! What is seen in a scroll stays where it is when something above it comes, goes or gets another size.
+
+component News {
+  state first = 0
+  state is_open = false
+  Column {
+    Box(id: "more", label: "more", height: 24px, on click => first -= 3)
+    Box(id: "fewer", label: "fewer", height: 24px, on click => first += 3)
+    Box(id: "open", label: "open", height: 24px, on click => is_open = !is_open)
+    Scroll(id: "news", height: 100px) {
+      Column {
+        Box(id: "head", height: if is_open { 150px } else { 50px })
+        for i in first..<30 key i { Box(id: "row $i", height: 20px) }
+      }
+    }
+  }
+}
+
+test "what is read stays where it is" {
+  let v = render News() at (200px, 200px)
+  v.by_id("news").scroll(by: Point(0px, 250px))
+  expect v.by_id("row 10").bounds.y == 72px
+  v.by_id("more").click()
+  expect v.by_id("row 10").bounds.y == 72px
+  v.by_id("open").click()
+  expect v.by_id("row 10").bounds.y == 72px
+  v.by_id("fewer").click()
+  v.by_id("fewer").click()
+  expect v.by_id("row 10").bounds.y == 72px
+  v.by_id("open").click()
+  expect v.by_id("row 10").bounds.y == 72px
+}
+
+test "a scroll at its start stays there" {
+  let v = render News() at (200px, 200px)
+  v.by_id("more").click()
+  v.by_id("open").click()
+  expect v.by_id("head").bounds.y == 72px
+  expect v.by_id("row -3").bounds.y == 222px
+}

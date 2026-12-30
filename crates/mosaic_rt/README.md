@@ -23,7 +23,7 @@ What a linker needs besides, by system:
 |---|---|
 | Linux, BSD | `-lm -lpthread -ldl` |
 | Windows | `kernel32 ntdll userenv ws2_32 dbghelp`. All others are named in the library itself |
-| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, `Security`, `UserNotifications`, with `gpu` also `Metal`, and `-lobjc -liconv` |
+| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, with `gpu` also `Metal`, and `-lobjc -liconv` |
 | iOS | the same with `UIKit` for `AppKit` |
 | Android | `-landroid -llog -ldl -lm`, as a shared library |
 | Web | see below |
@@ -39,7 +39,7 @@ clang --target=wasm32-unknown-unknown -Oz -flto -nostdlib -ffp-contract=off -ffu
    -Wl,@crates/mosaic_rt/web/link.txt -Wl,-s -o app.wasm
 ```
 
-`web/mosaic.js` runs it: `await start(canvas, fetch("app.wasm"))`. The program paints into the canvas, and is not in the accessibility tree of the browser. This is for programs that must look the same to the last pixel. For all others the compiler makes real elements.
+`web/mosaic.js` runs it: `await start(canvas, fetch("app.wasm"))`. The program paints into the canvas, and is not in the accessibility tree of the browser. This is for programs that must look the same to the last pixel. Only emoji come from the browser, unless a font of the program has them. For all others the compiler makes real elements.
 
 ## Features
 

@@ -235,7 +235,7 @@ What it can't do: assistive technology sees only one field with a name in it, an
 
 ## The module by itself
 
-`crates/mosaic_play` has the documentation of its requests, which are the functions above in JSON, and of its exports. It imports nothing, has no thread, no clock and no files, and works in every browser with WebAssembly of 2022 or later.
+`crates/mosaic_play` has the documentation of its requests, which are the functions above in JSON, and of its exports. `mosaic.wasm` imports nothing, and `show.wasm` three functions with which the browser paints emoji, as its fonts have none. Both have no thread, no clock and no files, and work in every browser with WebAssembly of 2022 or later.
 
 `mosaic.wasm` can be started anywhere. `show.wasm` has more than 8 MB, and Chromium starts such a module on the thread of the page only with `WebAssembly.instantiate`, which `open` in `compiler/module.js` doesn't use. `Stage` has a thread for it.
 

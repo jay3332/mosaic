@@ -322,7 +322,7 @@ component PagesView {
           "•",
           label: "Page ${page + 1}",
           width: cell_width(),
-          color: if page == stash.page { glow.bright_gray } else { glow.dark_gray },
+          color: if page == stash.page { glow.normal } else { glow.dark_gray },
           focusable: false,
           cursor: .pointer,
           on click => go_to(page),

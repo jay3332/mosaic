@@ -193,8 +193,8 @@ test('random programs', () => {
     go(0, () => program(up => compile(comps, log)(up, 1, 2)));
     script.forEach(([what, n], i) => go(i + 1, () => {
       if (what === 'advance') return time.advance(n);
-      // The shared store is a service, which has no nodes.
-      if (what === 'end') return turn(() => { for (let o; o = m.top._in.pop();) o._n ? m.drop(o) : m.kill(o) });
+      // First the views, and then the services, which have no nodes.
+      if (what === 'end') return turn(() => { while (m.top._in.length > m.top._services) m.drop(m.top._in.pop()) }), turn(() => { while (m.top._in.length) m.kill(m.top._in.pop()) });
       const el = Array.from(document.querySelectorAll('#stage *')).filter(n => n._click)[n];
       turn(el._click);
     }));

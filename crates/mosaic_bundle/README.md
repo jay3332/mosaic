@@ -69,6 +69,8 @@ as an icon with few pixels.
   `src/linux/runtime-notices.txt`, which goes into every AppImage, because a part of it, libfuse, is under the LGPL.
 - **`classes.dex`** is what `mosaic_shell`, `mosaic_rt` and `mosaic_media` have in Java, 57 kB, or 28 kB in a package that is compressed. [`tools/dex.sh`](tools/dex.sh) makes it for a release, with fixed versions of the tools and
   so always the same. It isn't in the repository. With it, `Options::android_dex`, no `.apk` needs Java or Android's SDK.
+  Stores ask what a class for the place of the device or for messages is there for. So `App::java` says which parts an app uses, and without a finished
+  `classes.dex` only their files are compiled. `mosaic build` finds them, and `mosaic run` keeps all, so that nothing changes when a service is added.
 - **Kinds of files** that others have invented are known to iOS by identifiers instead of endings. Those of common ones are in `src/macos/ios.rs`,
   and `FileType::identifier` names any other one. Android can't learn a new kind. The app is offered for its own kinds when the address of the file
   ends with the name in lower case, which some apps, such as the list of downloads, don't give.

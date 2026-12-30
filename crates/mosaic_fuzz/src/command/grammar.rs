@@ -29,8 +29,8 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
         length += text.len();
         let own = grammar.accepts(&text);
         right += u64::from(own.is_ok());
-        if let Some(folder) = &o.write {
-            std::fs::write(format!("{folder}/{seed}.mos"), &text).map_err(|e| e.to_string())?;
+        if o.write.is_some() {
+            o.write(&format!("{seed}.mos"), &text)?;
             let wrong = own.err().map_or(String::new(), |wrong| {
                 let before = &text[..wrong.at];
                 let line = before.rfind('\n').map_or(0, |at| at + 1);
@@ -66,10 +66,8 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
             tally.add(seed, found);
         }
     }
-    if let Some(folder) = &o.write {
-        // For comparing it with what `spec/check_grammar.py` says about the same files.
-        std::fs::write(format!("{folder}/answers.txt"), answers).map_err(|e| e.to_string())?;
-    }
+    // For comparing it with what `spec/check_grammar.py` says about the same files.
+    o.write("answers.txt", &answers)?;
     println!(
         "{} texts in {:.1?}: {length} bytes, {right} of them programs",
         o.count,

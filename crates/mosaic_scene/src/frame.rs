@@ -246,6 +246,7 @@ impl Scene {
             self.sort_layers();
             motion::start_enters(self);
             self.update_paragraphs();
+            self.note_passed();
             let laid_out = self.update_layout(host) || unknown;
             // Sizes that nothing had before, and that nothing has yet.
             unknown = laid_out && motion::measured(self);
@@ -281,6 +282,7 @@ impl Scene {
         if self.relayout.is_empty() && !self.window_changed {
             return false;
         }
+        let held = self.find_held();
         let mut canvases = Vec::new();
         for ix in std::mem::take(&mut self.relayout) {
             let node = &mut self.nodes[ix];
@@ -345,6 +347,7 @@ impl Scene {
         for ix in canvases {
             self.mark_redraw_if_resized(ix);
         }
+        self.keep_held(held);
         true
     }
 

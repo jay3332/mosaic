@@ -566,6 +566,8 @@ pub unsafe extern "C" fn mos_files_save_as(op: *mut Op, name: TextRef, data: *co
 /// `notifications.request`
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_notifications_request(op: *mut Op) {
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_notify();
     wish_for(op, Wish::AskToNotify);
 }
 
@@ -577,6 +579,8 @@ pub extern "C" fn mos_notifications_request(op: *mut Op) {
 pub unsafe extern "C" fn mos_notifications_show(op: *mut Op, title: TextRef, text: TextRef) {
     // SAFETY: the caller promises it.
     let (title, text) = unsafe { (borrow(title).to_owned(), borrow(text).to_owned()) };
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_notify();
     wish_for(op, |ticket| Wish::Notify {
         ticket,
         title,
@@ -743,6 +747,8 @@ pub unsafe extern "C" fn mos_notifications_withdraw(id: TextRef) {
 pub unsafe extern "C" fn mos_share_send(op: *mut Op, text: TextRef, title: TextRef, url: TextRef) {
     // SAFETY: the caller promises it.
     let [text, title, url] = unsafe { [text, title, url].map(|s| borrow(s).to_owned()) };
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_share();
     wish_for(op, |ticket| Wish::Share {
         ticket,
         text,
