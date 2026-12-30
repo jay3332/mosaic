@@ -6,6 +6,9 @@ import demo_server.{DemoServer}
 import itinerary.{itinerary}
 import models.{Activity, Booking, BookingSummary, Destination, Itinerary, Trouble, User}
 import session.{session}
+import std.app.{ShareResult}
+import std.http.{HttpError, Request, Response}
+import std.time.{Date}
 import trips.{trips}
 
 export const winter: DateRange = DateRange(Date(2024, 1, 1), end: Date(2024, 2, 12))

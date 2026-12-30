@@ -1,6 +1,8 @@
 //! Packing and unpacking: `std.compression`.
 
+import std.binary.{Bytes}
 import std.compression.{PackFormat, pack, unpack}
+import std.num.{Random}
 
 func made(random: Random, kind: int) -> Bytes {
   var random = random

@@ -2,6 +2,7 @@
 
 import card.{ToastCard}
 import stack.{Stack, narrow_window}
+import std.style.{Align, Insets, Theme}
 import store.{Entry}
 import toast.{Position, Settings}
 

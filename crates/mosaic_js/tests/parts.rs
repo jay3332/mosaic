@@ -22,6 +22,7 @@ export component Radio {
     if player.playing { \"pause\" } else { \"play\" }
   }
 }
+import std.media.{Media, player}
 ";
 
 /// Why there is no script.
@@ -184,6 +185,7 @@ export component Hears { consume microphone
 export component Speaks { consume reader
   Button(on click => await reader.read()) { \"a\" } }
 export component Quiet { Text(\"a\") }
+import std.media.{Media, camera, microphone, player, sounds}
 ";
     let (output, _) = build(source, true).expect("it can be built");
     let script = output.text("index.js").expect("a script");
@@ -262,7 +264,7 @@ fn what_cant_cross() {
 fn what_parts_cant_have_yet() {
     let of = |inside: &str| {
         refused(&format!(
-            "import std.ui.{{Button}} export component TrackRow {{\n  state open = true\n{inside}\n}}"
+            "import std.gamepad.{{gamepad}} import std.ui.{{Button}} export component TrackRow {{\n  state open = true\n{inside}\n}}"
         ))
     };
     for (inside, line, words) in [

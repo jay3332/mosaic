@@ -1,6 +1,8 @@
 //! Lists, texts and maps that are changed in a map. Native programs take them out meanwhile, if nobody reads the map before they are
 //! back. Everything here does the same as if they were copied.
 
+import std.ui.{Button}
+
 func row(list: List<int>) -> string = "[" + list.map(n => "$n").join(" ") + "]"
 
 func shown(map: Map<int, List<int>>) -> string = map.entries.map(e => "${e.0}:${row(e.1)}").join(" ")

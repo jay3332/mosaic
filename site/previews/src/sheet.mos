@@ -2,6 +2,8 @@
 //! wide 612 420 --click "button:Add plant"
 //! window
 
+import std.ui.{Button, Heading, ListRow, NumberField, RowList, Sheet, TextArea, TextField}
+
 struct Plant { name: string, days: int, notes: string = "" }
 
 export component Preview {

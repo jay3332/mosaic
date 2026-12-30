@@ -1,5 +1,7 @@
 //! Components that ask whether somebody handles their optional events.
 
+import std.ui.{Button}
+
 component Title {
   property text: string
   event back?()

@@ -5,6 +5,7 @@ import editor.{editor}
 import instruments.{drum_name}
 import playback.{playback}
 import scales.{is_black, note_name}
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
 import track.{Note, Track}
 import track_colors.{track_tint}
 

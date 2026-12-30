@@ -4,6 +4,7 @@ import address.{site}
 import content.{Look, Painted}
 import floor.{laptop}
 import sizes.{sizes}
+import std.style.{Shadow, ShadowLayer}
 
 /// What a component or a small program looks like.
 export component Preview {

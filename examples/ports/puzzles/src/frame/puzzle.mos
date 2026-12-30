@@ -6,6 +6,7 @@
 
 import frame.random.{Random}
 import frame.settings.{Setting}
+import std.input.{PointerButton}
 
 export trait Params {
   static func standard() -> Self

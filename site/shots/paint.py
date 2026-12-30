@@ -108,10 +108,11 @@ def paint(job, painter, out, work):
 
 def tokens(painter, work):
     """The colors of the theme, light and dark: a square for each one on a surface, and what the picture has in its middle."""
-    names = re.findall(r"^    (\w+): Color = ", (ROOT / "std/ui/theme.mos").read_text(), re.M)
+    group = re.search(r"^  color \{\n(.*?)^  \}", (ROOT / "std/ui/theme.mos").read_text(), re.S | re.M)[1]
+    names = re.findall(r"^    (\w+)(?:: Color)? =", group, re.M)
     squares = "\n".join(f"      Box(width: 8px, height: 8px, background: color.{name})" for name in names)
     program = work / "tokens.mos"
-    program.write_text(f"export component Tokens {{\n  Box(background: color.surface) {{\n    Column {{\n{squares}\n    }}\n  }}\n}}\n")
+    program.write_text(f"import std.ui.{{Base}}\n\nexport component Tokens {{\n  Box(background: color.surface) {{\n    Column {{\n{squares}\n    }}\n  }}\n}}\n")
     colors = []
     for look in ([], ["--dark"]):
         png = work / "tokens.png"

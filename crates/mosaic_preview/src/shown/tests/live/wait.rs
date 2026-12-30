@@ -29,7 +29,7 @@ const PROGRAM: &str = "export component App {
     if is_open { Box(height: 40px, background: color.accent, animate: motion.settle, enter: .slide_up, exit: .fade) }
     Text(text)
   }
-}
+}\nimport std.ui.{Button}
 ";
 
 /// The lines about the last action.

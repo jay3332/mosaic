@@ -1,5 +1,7 @@
 //! paint 354 262 --steps 'click Email; click 340,10'
 
+import std.ui.{TextField}
+
 export component Preview {
   state room = "Attic with a balcony"
   state email = "attic@"

@@ -1,5 +1,8 @@
 //! paint 300 120 --click React
 
+import std.style.{IconData, Insets}
+import std.ui.{IconButton}
+
 const answers: List<(IconData, string)> =
   [(.heart, "Love it"), (.thumbs_up, "Good"), (.party_popper, "Hurray"), (.croissant, "On my way")]
 

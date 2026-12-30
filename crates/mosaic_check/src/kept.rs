@@ -42,11 +42,9 @@ impl Checker<'_> {
                 used_at_once.insert(lambda);
             }
         }
-        let is_strict = self.is_strict();
         for stale in pending {
-            let is_there = |lambda: &Span| !is_strict || there.contains(lambda);
             let can_be_kept = |lambda: &Option<Span>| {
-                lambda.is_none_or(|l| is_there(&l) && !used_at_once.contains(&l))
+                lambda.is_none_or(|l| there.contains(&l) && !used_at_once.contains(&l))
             };
             if stale.lambdas.iter().any(can_be_kept) {
                 self.report(stale.diagnostic);

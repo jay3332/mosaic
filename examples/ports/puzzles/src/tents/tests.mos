@@ -5,6 +5,7 @@ import frame.puzzle.{Input, Reply, Spot}
 import frame.random.{Random}
 import frame.saving.{SaveError, game_from, save_text}
 import icons.{tents_icon}
+import std.input.{PointerButton}
 import tents.errors.{mistakes_in}
 import tents.make.{campground}
 import tents.params.{TentsParams}

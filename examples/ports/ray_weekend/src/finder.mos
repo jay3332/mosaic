@@ -3,6 +3,8 @@
 import bvh.{Bvh}
 import camera.{Camera}
 import scenes.{Scene}
+import std.input.{Drag, Key, Modifiers}
+import std.ui.{Spinner}
 
 /// The camera after a key, or `none` when the key means nothing. `first` is where it stood at the beginning.
 export func answer(k: Key, camera: Camera, first: Camera, world: Bvh) -> Camera? {

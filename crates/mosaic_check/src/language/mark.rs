@@ -223,7 +223,7 @@ impl<'a> Checker<'a> {
     fn type_of_path(&self, path: &ast::Path, module: ModuleId) -> Option<TypeDef> {
         let (first, rest) = path.parts.split_first()?;
         let own = |name: Symbol| self.modules[module].names.get(&name).copied();
-        let is_reserved = crate::collect::is_reserved(first.name, self.is_strict());
+        let is_reserved = crate::collect::is_reserved(first.name);
         let mut entry: Entry = (!is_reserved)
             .then_some(first.name)
             .and_then(own)

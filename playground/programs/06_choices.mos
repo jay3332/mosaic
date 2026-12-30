@@ -1,5 +1,7 @@
 //! One of several things, and a `match` that forgets none.
 
+import std.ui.{Button}
+
 enum Weather {
   case sun
   case rain(hours: int)

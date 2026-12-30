@@ -1,5 +1,9 @@
 //! Texts: whatever they say and whatever the font is.
 
+import std.style.{IconData}
+import std.test.{fits}
+import std.ui.{Base}
+
 component Title {
   property title: string
   Column(pad: 16px) {

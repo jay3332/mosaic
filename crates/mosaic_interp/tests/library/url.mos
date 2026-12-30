@@ -1,5 +1,8 @@
 //! `Url`, `UrlQuery`, `url.encode` and `url.decode`.
 
+import std.url.{Url, UrlQuery}
+import std.url
+
 test "the parts of an address" {
   let address = Url.parse("HTTPS://Ada:pass@Files.DEV:8080/a/./b/../my notes?page=2&sort=by name#The top")
   let right = Url(

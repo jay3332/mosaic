@@ -337,7 +337,8 @@ fn columns_that_are_known_are_constants() {
     Button(on click => wide = !wide) {{ \"Wide\" }}
     Grid(columns: {columns}, gap: 8px) {{ \"a\" \"b\" }}
   }}
-}}"
+}}
+import std.ui.{{Button}}"
         );
         let program = program(&source);
         let options = Options {
@@ -400,7 +401,9 @@ export component App {
     }
   }
 }
-app Main { theme = Few; window Main { App() } }",
+app Main { theme = Few; window Main { App() } }
+import std.style.{Tracks}
+import std.ui.{Base}",
     );
     let mut themes = program.themes.iter_enumerated();
     let many = themes.find(|(_, theme)| theme.name.as_str() == "Many");

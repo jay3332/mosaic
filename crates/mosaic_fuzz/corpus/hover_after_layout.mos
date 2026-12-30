@@ -1,3 +1,5 @@
+import std.test.{TestClock}
+
 // Chapter 13, "Hovering": what the pointer is on is looked for after every frame that has changed boxes. The mouse stays where it is, first a click moves the
 // views, and then what a `computed` waited for. On pages nobody looked before the mouse moved again.
 component App {

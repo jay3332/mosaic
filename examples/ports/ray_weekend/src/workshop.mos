@@ -6,6 +6,10 @@ import png.{png}
 import ppm.{ppm}
 import scenes.{Scene}
 import settings.{Settings}
+import std.binary.{Bytes}
+import std.drawing.{Point}
+import std.test.{TestClock}
+import std.ui.{Button, Progress, Toasts, toasts}
 import studio.{Studio, next_portion}
 
 export component Workshop {

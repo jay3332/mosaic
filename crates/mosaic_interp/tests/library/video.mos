@@ -1,5 +1,7 @@
 // `Video` with its captions, where only the clock goes on.
 import std.media.{Cue, Media, Video, cues}
+import std.drawing.{Size}
+import std.test.{TestClock}
 
 const film = Media.url("https://example.com/film.mp4").with(
   length: 10s,

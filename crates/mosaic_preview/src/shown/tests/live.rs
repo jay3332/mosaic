@@ -197,6 +197,7 @@ const NAMES: &str = "export component App {
     Row { for i in 0..<count key i { Text(\"$i\") } }
   }
 }
+import std.ui.{Button, TextField}
 ";
 
 #[test]
@@ -283,6 +284,7 @@ const MOVES: &str = "export component App {
     }
   }
 }
+import std.ui.{Button, Dialog}
 ";
 
 /// On a stage nothing moves, so an answer that has something of a motion in it is another one than there.
@@ -468,6 +470,7 @@ component Message {
   property id: string
   Text(\"Message $id\")
 }
+import std.ui.{Link}
 ",
     );
     let mut open = Open::new(&folder);
@@ -546,6 +549,7 @@ fn how_long_answers_take() {
     }
   }
 }
+import std.ui.{Button}
 ";
     let folder = Folder::new("time", text);
     let mut open = Open::new(&folder);

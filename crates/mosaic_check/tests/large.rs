@@ -53,7 +53,8 @@ fn many(count: usize, each: impl Fn(usize) -> String) -> String {
 
 #[test]
 fn templates() {
-    let mut chain = "template T0 for Box { set pad = space.sm }\n".to_string();
+    let mut chain =
+        "template T0 for Box { set pad = space.sm }\nimport std.ui.{Base}\n".to_string();
     for i in 1..1000 {
         let _ = writeln!(
             chain,
@@ -66,7 +67,8 @@ fn templates() {
     soon("a chain of templates", &chain);
 
     // Written out, this would be 2²⁹ rules.
-    let mut twice = "template T0 for Box { set pad = space.sm }\n".to_string();
+    let mut twice =
+        "template T0 for Box { set pad = space.sm }\nimport std.ui.{Base}\n".to_string();
     for i in 1..30 {
         let before = i - 1;
         let _ = writeln!(
@@ -81,7 +83,7 @@ fn templates() {
         format!("  Box(use T({}px)) {{ \"a\" }}\n", i % 50)
     });
     let text = format!(
-        "template T(a: px, b: Color = color.accent) for Box {{ set pad = a; set background = b; when hovered {{ set opacity = 50% }} }}\ncomponent Page {{ Column {{\n{uses}}} }}"
+        "template T(a: px, b: Color = color.accent) for Box {{ set pad = a; set background = b; when hovered {{ set opacity = 50% }} }}\ncomponent Page {{ Column {{\n{uses}}} }}\nimport std.ui.{{Base}}"
     );
     soon("one template in many places", &text);
 }
@@ -120,15 +122,15 @@ fn themes() {
         )
     });
     let text = format!(
-        "theme E0 {{ look {{ hue = 10.0 }} }}\n{chain}app A {{ theme = E200; window Main {{ Text(\"a\") }} }}"
+        "theme E0: Base {{ look {{ hue = 10.0 }} }}\n{chain}app A {{ theme = E200; window Main {{ Text(\"a\") }} }}\nimport std.ui.{{Base}}"
     );
     soon("themes that extend each other", &text);
 
     let themes = many(300, |i| {
-        format!("theme F{i} {{ look {{ hue = {i}.0 }} }}\n")
+        format!("theme F{i}: Base {{ look {{ hue = {i}.0 }} }}\n")
     });
     let uses = many(300, |i| format!("  Box(theme: F{i}) {{ \"a\" }}\n"));
-    let text = format!("{themes}component Page {{ Column {{\n{uses}}} }}");
+    let text = format!("{themes}component Page {{ Column {{\n{uses}}} }}\nimport std.ui.{{Base}}");
     soon("many themes", &text);
 }
 
@@ -163,8 +165,9 @@ fn apps_and_tests() {
             "test \"t{i}\" {{ let v = render P(); v.find(.button).click(); expect v.text == \"add {i}\" }}\n"
         )
     });
-    let text =
-        format!("component P {{ state n = 0; Button(\"add $n\", on click => n += 1) }}\n{tests}");
+    let text = format!(
+        "component P {{ state n = 0; Button(\"add $n\", on click => n += 1) }}\n{tests}import std.ui.{{Button}}"
+    );
     soon("many tests", &text);
 }
 
@@ -201,7 +204,7 @@ fn specs_and_states() {
         format!("    Button(\"${{s{i} == .a}}\", on click => s{i} = .b)\n")
     });
     let text = format!(
-        "enum S {{ case a; case b; case c }}\ncomponent P {{\n{states}; Column {{\n{buttons}  }}\n}}"
+        "enum S {{ case a; case b; case c }}\ncomponent P {{\n{states}; Column {{\n{buttons}  }}\n}}\nimport std.ui.{{Button}}"
     );
     soon("many states", &text);
 }
@@ -217,7 +220,7 @@ fn components_with_two_ways_to_the_next() {
             )
         });
         format!(
-            "{steps}component C40 {{ {end} }}\ncomponent Page {{ Row {{ C0(width: 100px); C0() }} }}"
+            "{steps}component C40 {{ {end} }}\ncomponent Page {{ Row {{ C0(width: 100px); C0() }} }}\nimport std.ui.{{Base, Button}}"
         )
     };
     let sized = chain("Column(width: .fill, min_width: 0px, pad: self.width * 10%) { \"a\" }");
@@ -236,7 +239,8 @@ fn views_that_are_shown_twice() {
 service Kept for store { func save() { } }
 component Save { consume store; Button(\"Save\", on click => store.save()) }
 component Both { property a: View; property b: View = a; Column { a; b } }
-app Main { provide store = Kept(); window Main { Page() } }";
+app Main { provide store = Kept(); window Main { Page() } }
+import std.ui.{Button}";
     // Each of these shows Save 2⁴⁰ times.
     let nested = format!("{}Save(){}", "Both(a: ".repeat(40), ")".repeat(40));
     let nested = format!("{start}\ncomponent Page {{ {nested} }}");
@@ -261,7 +265,7 @@ fn components_in_a_chain() {
     soon("components that show a text", &format!("{chain}{texts}"));
     let things =
         "component C1000 { Mesh(.sphere(1)) }\ncomponent Page { Scene3D(\"A ball\") { C0() } }";
-    let import = "import scene3d.{Mesh, Scene3D}\n";
+    let import = "import std.scene3d.{Mesh, Scene3D}\n";
     let things = format!("{import}{chain}{things}");
     soon("components that show a thing in space", &things);
 }

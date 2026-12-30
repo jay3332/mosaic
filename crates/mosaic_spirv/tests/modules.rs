@@ -273,7 +273,7 @@ fn factors_are_hidden() {
         "export func pixel(at: Point, size: Size) -> Color {
             let x = (at.x / 1px).floor() + 8
             return if x.wrapping_mul(x) & 64 == 0 { #ffffff } else { #000000 }
-        }",
+        }\nimport std.drawing.{Point, Size}",
     );
     let func = common::find(&program, "pixel");
     let pixel = Pixel::new(&program, func, OnStop::Magenta).unwrap();

@@ -5,6 +5,8 @@
 
 import home.{Shell}
 import places.{Section}
+import std.drawing.{Point}
+import std.test.{TestClock}
 
 /// Begins at one address, as for somebody who has followed a link into the shop.
 service Visit for router {

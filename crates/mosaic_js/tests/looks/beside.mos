@@ -1,6 +1,8 @@
 //! Views that go to another place because something comes, goes or changes its place beside them, however it gets there: through a component, as `children`, in
 //! a `for`, or as a value. There is no text.
 
+import std.style.{linear}
+
 component Press {
   property name: string
   event click()

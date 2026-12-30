@@ -1,5 +1,6 @@
 // Two fingers, the wheel, keys and buttons make something larger: `Pinch`, `Zoom` and `Zoomable` in `std.ui`.
 
+import std.drawing.{Point}
 import std.input.{Modifiers}
 import std.ui.{Pinch, Zoom, Zoomable}
 

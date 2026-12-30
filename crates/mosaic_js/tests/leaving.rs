@@ -46,6 +46,8 @@ app Mails {
   title = "Mails"
   window Main(width: 400px, height: 600px) { Main() }
 }
+import std.style.{curve}
+import std.ui.{Button}
 "#;
 
 #[test]

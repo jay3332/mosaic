@@ -5,6 +5,7 @@ import chart_points.{Period}
 import maintenance.{Maintenance}
 import monitor.{Monitor, TagUse}
 import public_page.{Incident, PublicPage, check_slug}
+import std.time.{Instant}
 import tags.{Label, Tag}
 import tree.{Tree}
 import words

@@ -1,7 +1,7 @@
 //! paint 354 fit
 //! wide 612 fit
 
-import markdown.{Markdown}
+import std.markdown.{Markdown}
 
 const plan = """
   ## Over the pass

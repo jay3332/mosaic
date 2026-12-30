@@ -32,6 +32,7 @@ func words(weather: Weather, имя: string) -> string = match weather {
   case rain(mm) if mm > 1.0 => { let 数 = "}"; "$mm mm, ${if mm > 10.0 { "a ${"lot } {"}" } else { "مرحبا" }}" }
   case rain(_) => match имя { case "{" => "😀😀", case _ => { "}" } }
 }
+import std.ui.{Button}
 "##,
     r##"/// 名前 { }
 func text(n: int) -> string {
@@ -72,6 +73,7 @@ test "it rains }" {
   view.find(.button, "Rain {").click()
   expect view.text.contains("2.5")
 }
+import std.ui.{Button}
 "##,
 ];
 

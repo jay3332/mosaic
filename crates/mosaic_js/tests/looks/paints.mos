@@ -1,5 +1,7 @@
 //! Backgrounds that are one color or another, that show what is behind them, and that are a gradient now and then. There is no text.
 
+import std.style.{Paint, gradient, linear}
+
 component Press {
   property name: string
   event click()

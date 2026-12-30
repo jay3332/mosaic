@@ -2,7 +2,7 @@
 
 mod common;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -22,9 +22,10 @@ fn build_with(source: &str, options: &Options) -> Output {
         .unwrap_or_else(|missing| panic!("{missing:?}\n{source}"))
 }
 
-/// A program as the generator gets it for something to ship.
+/// A program as the generator gets it for something to ship, with the imports that its text lacks.
 fn ready(source: &str) -> (Project, Program) {
-    let project = Project::single("small.mos", source.to_owned());
+    let source = format!("{source}\n{}", imports_for(source));
+    let project = Project::single("small.mos", source);
     let mut checked = mosaic_check::check(&project);
     let shown: String = (checked.diagnostics.iter())
         .filter(|found| found.is_error())
@@ -225,6 +226,7 @@ component Sized {
     Tile()
   }
 }
+import std.style.{linear}
 ";
 
 #[test]
@@ -699,7 +701,7 @@ const STILL: &[(&str, bool, &str)] = &[
     (
         "a link",
         false,
-        "component Main { Link(\"a\", href: \"https://ada.dev\") }",
+        "component Main { Link(\"a\", href: \"https://ada.dev\") }\nimport std.ui.{Link}",
     ),
     (
         "a link that leads nowhere",
@@ -709,13 +711,14 @@ const STILL: &[(&str, bool, &str)] = &[
     (
         "a link whose clicks are heard",
         true,
-        "component Main { Link(\"a\", href: \"https://ada.dev\", on click => print(\"a\")) }",
+        "component Main { Link(\"a\", href: \"https://ada.dev\", on click => print(\"a\")) }\nimport std.ui.{Link}",
     ),
     (
         "links of a component that nobody listens to",
         false,
         "component Main { Column {\n More(\"ada\")\n More(\"bob\")\n } }
-component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }",
+component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }
+import std.ui.{Link}",
     ),
     // Keys scroll it before anything in it was pressed, which browsers do for whole pages only.
     (
@@ -745,7 +748,8 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
   Button(href: \"https://ada.dev\") { \"a\" }
   CardButton(href: \"https://ada.dev/more\") { Text(\"b\") }
   for name in [\"ada\", \"bob\"] { Link(name, href: \"https://$name.dev\") }
-} }",
+} }
+import std.ui.{Button, CardButton, Link}",
     ),
     (
         "one that leads nowhere among them",
@@ -753,20 +757,23 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
         "component Main { Column {
   CardButton(href: \"#there\") { Text(\"b\") }
   for name in [\"ada\", \"bob\"] { Link(name, href: \"https://$name.dev\") }
-} }",
+} }
+import std.ui.{CardButton, Link}",
     ),
     (
         "one of them in something that is clicked",
         true,
         "component Main { state n = 0
   Column(role: .button, label: \"a\", on click => n += 1) { Link(\"$n\", href: \"https://ada.dev\") }
-}",
+}
+import std.ui.{Link}",
     ),
     (
         "one of them is heard",
         true,
         "component Main { Column {\n More(\"ada\")\n More(\"bob\", on click => print(\"b\"))\n } }
-component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }",
+component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }
+import std.ui.{Link}",
     ),
     (
         "an address that the program computes",
@@ -774,7 +781,8 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
         "component Main {
   let names = [\"ada\", \"bob\"]
   Column { for name in names { Link(name, href: \"https://$name.dev\") } }
-}",
+}
+import std.ui.{Link}",
     ),
     (
         "a link that is disabled",
@@ -784,7 +792,7 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
     (
         "a link with a control in it",
         true,
-        "component Main { Row(role: .link, href: \"https://ada.dev\", focusable: true) { Link(\"b\", href: \"https://bob.dev\") } }",
+        "component Main { Row(role: .link, href: \"https://ada.dev\", focusable: true) { Link(\"b\", href: \"https://bob.dev\") } }\nimport std.ui.{Link}",
     ),
     (
         "a click",
@@ -829,7 +837,7 @@ const SITES: &[(&str, bool, &str, &str)] = &[
     (
         "a place that comes slowly",
         true,
-        "component Slow { Text(\"a\", enter: Transition(opacity: 0%), animate: linear(200ms)) }",
+        "component Slow { Text(\"a\", enter: Transition(opacity: 0%), animate: linear(200ms)) }\nimport std.style.{linear}",
         "route \"/x\" => Slow()",
     ),
     (
@@ -959,7 +967,9 @@ fn what_the_runtime_is_for() {
   }}
 }}
 component Tile {{ Box(width: 10px, height: 10px, animate: linear(200ms), background: color.accent) }}
-{APP}"
+{APP}
+import std.style.{{linear}}
+import std.ui.{{Link}}"
     );
     let (project, program) = ready(&source);
     let options = Options::release(Entry::App);
@@ -1071,9 +1081,10 @@ fn only_what_carries_has_the_code_for_it() {
 #[test]
 fn only_commands_have_the_code_for_them() {
     let shown = |views: &str| {
-        let output = build(&format!(
+        let source = format!(
             "component Main {{\n state count = 0\n computed add = Command(\"Add\", keys: Shortcut(\"j\"), run: () => count += 1)\n {views}\n}}"
-        ));
+        );
+        let output = build(&source);
         ["hearKeys", "askKeys", "onCommandKey", "onCommandPress"].map(|name| has(&output, name))
     };
     for (views, there) in [
@@ -1098,9 +1109,10 @@ fn only_commands_have_the_code_for_them() {
 #[test]
 fn views_that_every_use_gives_leave_no_styles_behind() {
     let cares_for_empty_texts = |button: &str| {
-        let output = build(&format!(
+        let source = format!(
             "component Main {{\n state count = 0\n let add = Command(\"Add\", run: () => print(\"add\"))\n {button}\n}}"
-        ));
+        );
+        let output = build(&source);
         output.files.iter().any(|file| file.text.contains("200b"))
     };
     assert!(!cares_for_empty_texts(

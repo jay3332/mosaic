@@ -462,22 +462,12 @@ const ELSEWHERE: [(&str, &str, &str); 48] = [
     ("", "Words", "locale"),
 ];
 
-/// Items that the file of a module has under one name, and the module under another: the module, the name in the file, and that in the module.
-/// The file gets the new name once nobody can use the old one.
-const RENAMED: [(&str, &str, &str); 1] = [("markdown", "File", "Document")];
-
-/// What only the library itself needs, although its file exports it.
-const INSIDE: [&str; 11] = [
+/// What only the library itself needs, although a file exports it that has things for programs as well.
+const INSIDE: [&str; 5] = [
     "CoveringWindow",
-    "RegexPlace",
-    "RegexPlain",
-    "RegexPlan",
-    "RegexScan",
-    "RegexStep",
     "WindowCover",
     "has_number",
     "still_picture",
-    "tap_for",
     "window_covers",
 ];
 
@@ -554,71 +544,45 @@ const OTHER_WORDS: [(&str, &str); 69] = [
     ("position", "location"),
 ];
 
-/// How a program got at what a module of the library exports, before there were public modules. [`homes`] says how it is now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reach<'a> {
-    /// The names are known everywhere.
-    Everywhere,
-    /// After an import of this name, such as `markdown`.
-    Import(&'a str),
-    /// Not at all: the module is a part of something else, as `ui.markdown_blocks` is of `ui.markdown`.
-    Inside,
-}
-
-/// Says that for the path of a module in the library, such as `ui.markdown`.
-///
-/// ```
-/// use mosaic_check::{Reach, reach};
-///
-/// assert_eq!(reach("ui.buttons"), Reach::Everywhere);
-/// assert_eq!(reach("ui.markdown"), Reach::Import("markdown"));
-/// assert_eq!(reach("ui.markdown_blocks"), Reach::Inside);
-/// ```
-pub fn reach(path: &str) -> Reach<'static> {
-    if path == ASSET_MEMBERS {
-        return Reach::Inside;
-    }
-    for (before, name) in FORMER {
-        // `JsonError` was known everywhere, and `json.encode` behind the name of the module.
-        if ["json", "url"].contains(&before) {
-            continue;
-        }
-        let main = MODULES
-            .iter()
-            .find(|module| module.name == name)
-            .map(Public::main);
-        if let Some(rest) = main.and_then(|main| path.strip_prefix(main)) {
-            if rest.is_empty() {
-                return Reach::Import(before);
-            }
-            if rest.starts_with('_') {
-                return Reach::Inside;
-            }
-        }
-    }
-    Reach::Everywhere
-}
-
-/// Every module of the library that had to be imported before there were public ones, or could be: its name in an import, and the public
-/// module that it is now.
-const FORMER: [(&str, &str); 16] = [
-    ("code", "code"),
-    ("json", "json"),
-    ("markdown", "markdown"),
-    ("scene3d", "scene3d"),
-    ("std.binary", "binary"),
-    ("std.cli", "cli"),
-    ("std.compression", "compression"),
-    ("std.csv", "csv"),
-    ("std.facts", "facts"),
-    ("std.feed", "feed"),
-    ("std.hash", "hash"),
-    ("std.icons.all", "icons"),
-    ("std.num", "num"),
-    ("std.paths", "paths"),
-    ("std.tasks", "tasks"),
-    ("url", "url"),
+/// Files that others of the library import, because functions in several of them have the same name, such as `encode`.
+const APART: [&str; 15] = [
+    "core.binary",
+    "core.cli",
+    "core.compression",
+    "core.csv",
+    "core.facts",
+    "core.feed",
+    "core.hash",
+    "core.num",
+    "core.paths",
+    "core.sockets",
+    "core.tasks",
+    "icons.all",
+    "ui.code",
+    "ui.markdown",
+    "ui.scene3d",
 ];
+
+/// Whether the names of a file aren't known to every other file of the library.
+pub fn is_apart(file: &str) -> bool {
+    APART.contains(&file) || is_part(file)
+}
+
+/// Whether a file of the library, such as `ui.markdown_blocks`, is only a part of another one, so that no program can import what it exports.
+///
+/// ```
+/// use mosaic_check::library::is_part;
+///
+/// assert!(is_part("ui.markdown_blocks"));
+/// assert!(!is_part("ui.markdown"));
+/// ```
+pub fn is_part(file: &str) -> bool {
+    let is_after = |main: &str| {
+        file.strip_prefix(main)
+            .is_some_and(|rest| rest.starts_with('_'))
+    };
+    file == ASSET_MEMBERS || MODULES.iter().any(|module| is_after(module.main))
+}
 
 /// The module with the members of the function `asset`, which are found through it.
 pub(crate) const ASSET_MEMBERS: &str = "core.asset";
@@ -643,14 +607,6 @@ pub enum Home {
     Module(&'static str),
 }
 
-/// Whether files know only the [`PRELUDE`] without an import. Otherwise they know the whole library, as before. `MOSAIC_PRELUDE=small` says it
-/// for the time in which both can be checked.
-pub(crate) fn is_small() -> bool {
-    static IS_SMALL: LazyLock<bool> =
-        LazyLock::new(|| std::env::var_os("MOSAIC_PRELUDE").is_some_and(|value| value == "small"));
-    *IS_SMALL
-}
-
 /// Everywhere that a program finds a name of the library. Two modules can have functions with one name, such as `encode`.
 ///
 /// ```
@@ -671,48 +627,12 @@ pub(crate) fn module_called(name: &str) -> Option<usize> {
     MODULES.iter().position(|module| module.name == name)
 }
 
-/// The public module that a path meant before there were all of them: `markdown`, `std.icons.all`.
-pub(crate) fn formerly(path: &str) -> Option<&'static str> {
-    let mut former = FORMER.iter();
-    former
-        .find(|(before, _)| *before == path)
-        .map(|(_, now)| *now)
-}
-
-/// The public module that a file stands for: `num` for `core.num`.
-pub(crate) fn main_of(file: &str) -> Option<&'static str> {
-    let mut modules = MODULES.iter();
-    modules
-        .find(|module| module.main == file)
-        .map(|module| module.name)
-}
-
-/// The names in imports of all modules that needed one.
-pub(crate) fn imported_formerly() -> impl Iterator<Item = &'static str> {
-    let former = FORMER.iter().map(|(before, _)| *before);
-    former.filter(|before| !["json", "url"].contains(before))
-}
-
 /// The module that a word means which isn't the name of one, such as `math`.
 pub(crate) fn meant_module(word: &str) -> Option<&'static str> {
     let mut words = OTHER_WORDS.iter();
     words
         .find(|(other, _)| *other == word)
         .map(|(_, name)| *name)
-}
-
-/// The name of an item in its public module, by the one in its file.
-pub fn name_in<'a>(module: &str, name: &'a str) -> &'a str {
-    let mut renamed = RENAMED.iter();
-    let found = renamed.find(|(of, before, _)| (*of, *before) == (module, name));
-    found.map_or(name, |(.., now)| now)
-}
-
-/// The name that something in a public module has now, if it had this one before.
-pub(crate) fn renamed(module: &str, before: &str) -> Option<&'static str> {
-    let mut renamed = RENAMED.iter();
-    let found = renamed.find(|(of, name, _)| (*of, *name) == (module, before));
-    found.map(|(.., now)| *now)
 }
 
 /// Whether only the library itself needs something that its files export.
@@ -722,7 +642,7 @@ pub fn is_inside(name: &str) -> bool {
 
 /// Where programs find something that a file of the library exports. `None` for what only the library itself uses.
 pub(crate) fn home_of(file: &str, name: &str) -> Option<Home> {
-    if is_inside(name) || reach(file) == Reach::Inside {
+    if is_inside(name) || is_part(file) {
         return None;
     }
     if PRELUDE.contains(&name) {
@@ -761,10 +681,8 @@ static HOMES: LazyLock<BTreeMap<String, Vec<Home>>> = LazyLock::new(|| {
         let path = project.module_path(file);
         let items = project.parsed(file).module.items.iter();
         for name in items.filter(|item| item.exported).filter_map(name_of) {
-            match home_of(&path, name) {
-                Some(Home::Module(module)) => add(name_in(module, name), Home::Module(module)),
-                Some(home) => add(name, home),
-                None => {}
+            if let Some(home) = home_of(&path, name) {
+                add(name, home);
             }
         }
     }

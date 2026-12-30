@@ -1,5 +1,8 @@
+import std.drawing.{Canvas, Point, Rect, Size}
+import std.ui.{Bar, Base, Disclosure, IconButton, ListRow, Page, RowGroup, Section, Toasts, toasts}
+
 /// Calm reading: warm paper, a serif for the titles, and a little more room everywhere.
-theme Paper {
+theme Paper: Base {
   look {
     hue = 70.0
     accent_hue = 40.0

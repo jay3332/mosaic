@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// Items that are gone are removed, then the new ones are made, then the others get their new values. What those that are gone do last runs when all
 /// of this is done, from the last to the first.
 component App {

@@ -48,7 +48,8 @@ fn page(output: &Output, path: &str) -> String {
 
 /// The page of a program with one window.
 fn only(source: &str) -> String {
-    page(&build(&format!("{source}\n{APP}\n")), "index.html")
+    let imports = mosaic_check::imports_for(source);
+    page(&build(&format!("{source}\n{APP}\n{imports}")), "index.html")
 }
 
 /// The start tags of the elements with a name.
@@ -92,7 +93,8 @@ component Main {
     Button(href: \"https://ada.dev/more\") { \"More\" }
     Button(on click => n += 1) { \"Less\" }
   }
-}",
+}
+import std.ui.{Button}",
     );
     let links = tags(&html, "a");
     let leads = |to: &str| links.iter().find(|tag| tag.contains(to));
@@ -169,7 +171,8 @@ component Main { Column {
   Part(title: \"Two again\")
   Part(title: \"Five\", level: 5)
   Text(\"Six\", level: 6)
-} }",
+} }
+import std.ui.{Heading}",
     );
     assert_eq!(
         outline(&html),
@@ -188,7 +191,8 @@ fn a_level_that_changes_is_an_attribute() {
     Heading(\"One\", level: deep)
     Box(role: .button, on click => deep += 1) { \"deeper\" }
   }
-}",
+}
+import std.ui.{Heading}",
     );
     assert!(outline(&html).is_empty(), "{html}");
     assert!(html.contains("role=heading"), "{html}");
@@ -221,17 +225,17 @@ const MAIN: &[(&str, usize, &str)] = &[
     (
         "a view of the library around it",
         1,
-        "component Main { Scroll { Page(title: \"inside\") { Text(\"a\") } } }",
+        "component Main { Scroll { Page(title: \"inside\") { Text(\"a\") } } }\nimport std.ui.{Page}",
     ),
     (
         "a component of the library itself",
         1,
-        "component Main { Page(title: \"inside\") { Page(title: \"b\") { Text(\"c\") } } }",
+        "component Main { Page(title: \"inside\") { Page(title: \"b\") { Text(\"c\") } } }\nimport std.ui.{Page}",
     ),
     (
         "beside a bar",
         1,
-        "component Main { Column {\n Bar(title: \"outside\") {}\n Scroll { Text(\"inside\") }\n } }",
+        "component Main { Column {\n Bar(title: \"outside\") {}\n Scroll { Text(\"inside\") }\n } }\nimport std.ui.{Bar}",
     ),
     (
         "between two bars",
@@ -240,7 +244,8 @@ const MAIN: &[(&str, usize, &str)] = &[
   Bar(title: \"outside\") {}
   Scroll { Text(\"inside\") }
   Bar(title: \"outside\", edge: .bottom) {}
-} }",
+} }
+import std.ui.{Bar}",
     ),
     (
         "beside a bar and something in front of the page",
@@ -251,13 +256,14 @@ const MAIN: &[(&str, usize, &str)] = &[
     Scroll { Text(\"inside\", role: .button, on click => open = true) }
     if open { Dialog(title: \"b\", on close => open = false) { Text(\"c\") } }
   }
-}",
+}
+import std.ui.{Bar, Dialog}",
     ),
     // Which of the two it is, only the program knows.
     (
         "two things beside a bar",
         0,
-        "component Main { Column {\n Bar(title: \"a\") {}\n Text(\"b\")\n Scroll { Text(\"c\") }\n } }",
+        "component Main { Column {\n Bar(title: \"a\") {}\n Text(\"b\")\n Scroll { Text(\"c\") }\n } }\nimport std.ui.{Bar}",
     ),
     (
         "the program says it",
@@ -485,7 +491,8 @@ fn rows_that_can_be_pressed_are_those_of_a_grid() {
     on select(name) => open = name,
   )
 }}
-{APP}"
+{APP}
+import std.ui.{{Button, ListRow, RowList}}"
     ));
     // The rows of such a list are made by the script.
     let script = page(&output, "app.js");
@@ -510,7 +517,9 @@ fn a_page_says_that_it_has_no_icon() {
     assert_eq!(tags(&html, "link"), ["link rel=icon href=data:,"], "{html}");
 }
 
-const SITE: &str = "component Home {
+const SITE: &str = "import std.ui.{Redirect}
+
+component Home {
   page(title: \"Rice & more\", description: \"What we cook\", also: [\"/feed.xml\"])
   Column {
     Text(\"home\", id: \"start\")
@@ -653,7 +662,8 @@ app Restaurant {
   route \"/\" => Home()
   route \"/rice\" => Home()
   route \"/old\" => Redirect(to: \"/rice\")
-}",
+}
+import std.ui.{Link, Redirect}",
     );
     assert_eq!(output.text("app.js"), None, "{:?}", output.needs);
 }
@@ -716,7 +726,7 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
     }
     // `Markdown` always has a script. The runtime gives the stop the name of the table, which is that of the heading above it.
     let html = only(
-        "import markdown.{Markdown}\ncomponent Main { Markdown(\"# Prices\\n\\n|a|\\n|-|\") }",
+        "import std.markdown.{Markdown}\ncomponent Main { Markdown(\"# Prices\\n\\n|a|\\n|-|\") }",
     );
     assert!(html.contains("role=table aria-label=Prices"), "{html}");
     assert!(stops(&html).is_empty(), "{html}");
@@ -736,7 +746,8 @@ fn a_redirect_is_no_reason_for_a_script() {
 app Restaurant {
   route \"/\" => Home()
   route \"/old\" => Redirect(to: \"/\")
-}",
+}
+import std.ui.{Redirect}",
     );
     let needs: Vec<&str> = output.needs.iter().map(|need| &*need.what).collect();
     assert!(!needs.is_empty());
@@ -830,8 +841,9 @@ fn the_page_for_other_places_leads_to_places_too() {
         "Redirect(to: \"/start\")",
         "Text(\"start\", href: \"/start\")",
     ] {
+        let imports = mosaic_check::imports_for(lost);
         let output = build(&format!(
-            "app Restaurant {{\n  route \"/\" => Text(\"rice\")\n  route \"/*rest\" => {lost}\n}}"
+            "app Restaurant {{\n  route \"/\" => Text(\"rice\")\n  route \"/*rest\" => {lost}\n}}\n{imports}"
         ));
         let found: Vec<&str> = output.broken.iter().map(|link| &*link.address).collect();
         assert_eq!(found, ["/start"], "{lost}");
@@ -885,7 +897,7 @@ fn a_page_hears_of_what_browsers_open_only_with_the_settings() {
     let app = |settings: &str| {
         format!(
             "component Home {{ Link(\"Tea\", href: \"/tea\") }}\ncomponent Tea {{ Text(\"Tea\") }}\n\
-             app Small {{\n  title = \"Small\"\n{settings}  route \"/\" => Home()\n  route \"/tea\" => Tea()\n}}\n"
+             app Small {{\n  title = \"Small\"\n{settings}  route \"/\" => Home()\n  route \"/tea\" => Tea()\n}}\nimport std.ui.{{Link}}\n"
         )
     };
     let icon = Some("icon.svg");

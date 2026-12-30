@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// NaN isn't equal to itself, but it doesn't differ from itself either: the watch runs once.
 component App {
   state part = 1.0

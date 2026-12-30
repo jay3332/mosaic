@@ -1,5 +1,7 @@
 //! Lists, tables and trees.
 
+import core.haptics_controls.{tap_for}
+
 /// Tells whoever works on the program, in `mosaic run` and in tests, once for each place that the component is used at.
 intrinsic func advise(words: string)
 

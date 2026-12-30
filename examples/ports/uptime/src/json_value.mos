@@ -1,6 +1,6 @@
 //! JSON of a form that nobody knows beforehand. The library reads JSON only into types that were written for it.
 
-import json
+import std.json
 
 export enum Json {
   case nothing

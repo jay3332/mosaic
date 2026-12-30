@@ -1,5 +1,7 @@
 //! paint 354 fit --hover Kayak
 
+import std.style.{IconData}
+
 struct Boat { name: string, icon: IconData, price: string, free: bool = true }
 
 const boats = [

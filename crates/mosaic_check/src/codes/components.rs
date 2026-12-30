@@ -25,12 +25,16 @@ component Close {
         "The control is too small to hit",
         "Controls are at least 24px wide and high, so that a finger, or a hand that trembles, can hit them. An icon may be smaller than the control around it.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(height: 16px, on click => save()) { "Save" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(height: 32px, on click => save()) { "Save" }
@@ -42,12 +46,16 @@ component Save {
         "What can be pressed is too small to hit",
         "A view with `on click` is as hard to hit as a small button. Make it at least 24px wide and high. What is painted inside may be smaller.",
         r#"
+import std.ui.{Base}
+
 component Mark {
   event change()
   Box(width: 12px, height: 12px, role: .button, label: "Mark", background: color.accent, on click => change())
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Mark {
   event change()
   Box(width: 24px, height: 24px, role: .button, label: "Mark", align: .center, on click => change()) {
@@ -61,6 +69,8 @@ component Mark {
         "The control is high enough in a terminal, but not elsewhere",
         "A line of a terminal is 16px high, and so is a button in it. In a window or a browser, controls need at least 24px. A token of the theme can be both: `control.target` is 16px in `TerminalTheme` and 24px in `Base`, and a theme may have tokens of its own for each. An app whose only target is `terminal` can write `16px`.",
         r#"
+import std.ui.{Button}
+
 app Notes {
   targets { terminal, linux }
   window Main() { Page() }
@@ -71,6 +81,8 @@ component Page {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 app Notes {
   targets { terminal, linux }
   window Main() { Page() }
@@ -86,6 +98,8 @@ component Page {
         "The control is inside of a picture",
         "People who only hear the program are told what a picture shows, and nothing about what is inside. Give the role `.image` only to the part that shows something, and put the controls next to it.",
         r#"
+import std.ui.{Button}
+
 component Map {
   event zoom()
   Box(role: .image, label: "The way to the station", width: 300px, height: 200px) {
@@ -94,6 +108,8 @@ component Map {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Map {
   event zoom()
   Box(width: 300px, height: 200px) {
@@ -114,6 +130,8 @@ component Tile {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Tile {
   event open()
   Box(
@@ -137,6 +155,8 @@ component Note {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Note {
   Box(background: color.surface) { Text("Closed on Monday", color: color.text_muted) }
 }
@@ -147,12 +167,16 @@ component Note {
         "The control has another name than the one on it",
         "Some people speak to the computer and say what they read: “click Mail it”. If the `label` of a button has none of the words on it, nothing happens. Without a `label`, a control is called by the texts in it, which is mostly right. A `label` that says more begins with the same words.",
         r#"
+import std.ui.{Button}
+
 component Letter {
   event send()
   Button(label: "Send", on click => send()) { "Mail it" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Letter {
   event send()
   Button(label: "Mail it to Ada", on click => send()) { "Mail it" }
@@ -164,6 +188,8 @@ component Letter {
         "Nobody can do this without dragging",
         "Holding a button and moving at the same time is hard with a trembling hand, and impossible with a switch or by voice. So whatever dragging does needs another way: a press on the place where something goes, a button, or a key.",
         r#"
+import std.ui.{Base}
+
 component Marker {
   state x = 0px
   Box(width: 300px, height: 48px) {
@@ -172,6 +198,8 @@ component Marker {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Marker {
   state x = 0px
   Column(gap: space.sm) {
@@ -188,6 +216,8 @@ component Marker {
         "The headings leave out a level",
         "Whoever can't see the screen jumps from heading to heading, and the levels say what belongs to what. After a heading of level 1, one of level 3 is a part of a part that isn't there. How large a heading is has nothing to do with it: that is its `font`. WCAG doesn't forbid it, so this is only a hint.",
         r#"
+import std.ui.{Heading}
+
 component Trip {
   Column {
     Heading("Lisbon", level: 1)
@@ -196,6 +226,8 @@ component Trip {
 }
 "#,
         r#"
+import std.ui.{Heading}
+
 component Trip {
   Column {
     Heading("Lisbon", level: 1)
@@ -209,12 +241,16 @@ component Trip {
         "Nobody hears what is said here",
         "A button is called by its own `label`, or by the texts in it, and people who only hear the program aren't told more about what is inside. The value of a field is always the text in it.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(on click => save()) { Row(label: "Save the letter") { "Save" } }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(label: "Save the letter", on click => save()) { "Save" }
@@ -255,6 +291,7 @@ app Needle { window Main(title: "Needle") { Page() } }
 "#,
         r#"
 import std.media.{Media, player}
+import std.ui.{Button}
 component Page {
   consume player
   Button("Play", on click => player.play(Media("song.mp3")))
@@ -268,12 +305,16 @@ app Needle { window Main(title: "Needle") { Page() } }
         "The property can't be bound",
         "`bind` passes a value and takes changes back, so the component has to tell about changes: with an event `change` for the property, or `name_change` for a property `name`. For others, pass the value and handle the event yourself.",
         r#"
+import std.ui.{Progress}
+
 component Volume {
   state level = 50%
   Progress(label: "Volume", value: bind level)
 }
 "#,
         r#"
+import std.ui.{Progress}
+
 component Volume {
   state level = 50%
   Progress(label: "Volume", value: level)
@@ -285,6 +326,8 @@ component Volume {
         "Nothing here can take the changes",
         "`bind` needs a place that this component may change: its `state`, a part of one, or a property of its own that can be bound. The item of a `for` is a copy, so go through the list: `value: bind items[i].text`.",
         r#"
+import std.ui.{TextField}
+
 component Name {
   state name = "Ana"
   computed shown = name.trim()
@@ -292,6 +335,8 @@ component Name {
 }
 "#,
         r#"
+import std.ui.{TextField}
+
 component Name {
   state name = "Ana"
   TextField(label: "Name", value: bind name)
@@ -303,12 +348,16 @@ component Name {
         "The changes have another type",
         "The value goes in both directions, so the state has exactly the type that the event brings. Pass the value and handle the event to convert on the way.",
         r#"
+import std.ui.{TextField}
+
 component Name {
   state name: string? = none
   TextField(label: "Name", value: bind name)
 }
 "#,
         r#"
+import std.ui.{TextField}
+
 component Name {
   state name = ""
   TextField(label: "Name", value: bind name)
@@ -454,12 +503,16 @@ component Steps {
         "A property belongs to the parent",
         "The parent decides the value of a property, so the component can't change it. Tell the parent with an event, or keep a value of your own in a `state`.",
         r#"
+import std.ui.{Button}
+
 component Counter {
   property count: int
   Button(on click => count += 1) { "$count" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Counter {
   property count: int
   event change(count: int)
@@ -472,6 +525,8 @@ component Counter {
         "A default can't use what the component remembers",
         "The default of a property is found out before the component has its state. It may use other properties and tokens. What depends on the state is a `computed`. Parameters of events have no defaults.",
         r#"
+import std.ui.{Button}
+
 component Panel {
   state open = false
   property title: string = if open { "Less" } else { "More" }
@@ -479,6 +534,8 @@ component Panel {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Panel {
   state open = false
   computed title = if open { "Less" } else { "More" }
@@ -491,11 +548,15 @@ component Panel {
         "The argument is given twice",
         "Every property gets one value. Children stand either in the braces or after `children:`.",
         r#"
+import std.ui.{Base}
+
 component Title {
   Text("Hi", color: color.text, color: color.accent)
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Title {
   Text("Hi", color: color.accent)
 }
@@ -513,6 +574,8 @@ component Name {
 }
 "#,
         r#"
+import std.ui.{TextField}
+
 component Name {
   property name: string
   state draft = ""
@@ -525,6 +588,8 @@ component Name {
         "A component that never ends",
         "The component always shows itself, directly or through others, so there would be no end to what is shown. Something has to decide whether there is one more: an `if`, or a `for` over the parts that are left. A `Router` in the view of a `route` would show this view again, so it belongs to what a window shows.",
         r#"
+import std.ui.{Base}
+
 component Comment {
   property text: string
   Column(gap: space.sm) {
@@ -534,6 +599,8 @@ component Comment {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Comment {
   property text: string
   property replies: List<string> = []
@@ -570,11 +637,15 @@ component Page { Greeting(name: "Ana") }
         "The component takes no children",
         "Views in braces go to the property `children: View`, and this component has none.",
         r#"
+import std.ui.{Divider}
+
 component Header {
   Divider { "Mosaic" }
 }
 "#,
         r#"
+import std.ui.{Divider}
+
 component Header {
   Column { "Mosaic"; Divider() }
 }
@@ -954,6 +1025,8 @@ component Files {
 }
 "#,
         r#"
+import std.input.{DropItem}
+
 component Files {
   state count = 0
   Box(on drop(items: List<DropItem>) => count += items.count) { "$count files" }
@@ -965,6 +1038,8 @@ component Files {
         "The event has two handlers",
         "Put both into one handler: `on click { save(); close() }`. Only `key` can have several, each with a condition, and at most one without comes last: `on key(k) if k.is(.escape) => close()`. The same goes for the `drop`s of a view that take the same type.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   event close()
@@ -972,6 +1047,8 @@ component Save {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   event close()
@@ -984,11 +1061,15 @@ component Save {
         "There is no event to pass this one on to",
         "`on save` alone calls the event `save` of the component where it is written. Without such an event, say what happens: `on save => …`. A handler for `key` always needs that, because it answers whether the key is used.",
         r#"
+import std.ui.{Button}
+
 component Editor {
   Button(on click) { "Save" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Editor {
   event click()
   Button(on click) { "Save" }
@@ -1000,6 +1081,8 @@ component Editor {
         "Only handlers for `key`, `wheel` and `drop` have a condition",
         "A key and the wheel go on to the next handler if the condition is false, and a view that is carried to the next target. Every other event arrives in any case, so ask in the handler: `on click { if ready { … } }`. The condition of a `drop` is asked while the view is still on its way: what other programs bring, and `before`, are known only when it is let go.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   state ready = false
@@ -1007,6 +1090,8 @@ component Save {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   state ready = false
@@ -1019,12 +1104,16 @@ component Save {
         "The handler takes more than the event brings",
         "A handler can leave out parameters, but not have more than the event.",
         r#"
+import std.ui.{TextField}
+
 component Name {
   state name = ""
   TextField(label: "Name", value: name, on change(old, new) => name = new)
 }
 "#,
         r#"
+import std.ui.{TextField}
+
 component Name {
   state name = ""
   TextField(label: "Name", value: name, on change(new) => name = new)
@@ -1036,11 +1125,15 @@ component Name {
         "Nobody handles the event",
         "An event that nobody listens to is mostly forgotten, and then a button does nothing. Handle it with `on name => …`. If a component can do without, declare the event with a `?`: `event close?()`.",
         r#"
+import std.ui.{Button}
+
 component Page {
   Button { "Save" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Page {
   state saved = false
   Button(on click => saved = true) { if saved { "Saved" } else { "Save" } }
@@ -1078,12 +1171,16 @@ component Editor {
         "There is no such event",
         "Neither the component nor any view has an event with this name. The message suggests what was probably meant.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(on clik => save()) { "Save" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(on click => save()) { "Save" }
@@ -1095,6 +1192,8 @@ component Save {
         "Nothing here has this `id`",
         "`focus.to` looks among the views that the component writes itself, and at the outermost views of the components that it uses. An `id` inside of another component belongs to that one. If there is none, nothing gets the focus. Nothing is said about a component with an `id` that is computed, or whose own `id` can come from outside.",
         r#"
+import std.ui.{Button}
+
 component Search {
   consume focus
   Column {
@@ -1104,6 +1203,8 @@ component Search {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Search {
   consume focus
   Column {
@@ -1159,6 +1260,8 @@ component Game {
 }
 "#,
         r#"
+import std.input.{Key}
+
 component Game {
   state speed = 0
   Column(focusable: true, on key(k) => go(k), on key_up(_) => speed = 0) { "$speed" }
@@ -1177,6 +1280,9 @@ component Game {
         "The view doesn't know that it has a command",
         "Every view takes a `command`. A click does it, and so do its keys. The view is `disabled` while the command is, and a press on it leaves the keyboard in the field where somebody types. A handler that only runs the command does the first of these.",
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
+
 component Bar {
   state count = 0
   computed add = Command("Add one", keys: Shortcut("j"), run: () => count += 1)
@@ -1184,6 +1290,9 @@ component Bar {
 }
 "#,
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
+
 component Bar {
   state count = 0
   computed add = Command("Add one", keys: Shortcut("j"), run: () => count += 1)
@@ -1196,6 +1305,9 @@ component Bar {
         "The keys of this command do nothing most of the time",
         "The keys of a command are heard while a view with it is there, and the entries of a menu are only there while it is open. With `commands` on a view that is always there, they are heard at any time.",
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button, Menu, MenuItem}
+
 component Bar {
   state count = 0
   state is_open = false
@@ -1209,6 +1321,9 @@ component Bar {
 }
 "#,
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button, Menu, MenuItem}
+
 component Bar {
   state count = 0
   state is_open = false
@@ -1227,6 +1342,8 @@ component Bar {
         "Two commands have the same keys",
         "Of the commands in one list, the first one that has a key gets it. So no key does another one with the same keys.",
         r#"
+import std.input.{Command, Shortcut}
+
 component Bar {
   state count = 0
   computed add = Command("Add one", keys: Shortcut("j"), run: () => count += 1)
@@ -1235,6 +1352,8 @@ component Bar {
 }
 "#,
         r#"
+import std.input.{Command, Shortcut}
+
 component Bar {
   state count = 0
   computed add = Command("Add one", keys: Shortcut("j"), run: () => count += 1)
@@ -1248,6 +1367,9 @@ component Bar {
         "Somebody else hears these keys first",
         "Browsers keep the keys for their windows and tabs, such as Ctrl+N, Ctrl+Shift+T and Ctrl+Tab, and on a Mac ⌘Q, ⌘H and ⌘M belong to the system. A program that has one of these as its target, by name in `targets`, needs other `keys` there. The old ones can stay in `more_keys`, for where they are free.",
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
+
 component Bar {
   state count = 0
   computed add = Command("New one", keys: Shortcut("n"), run: () => count += 1)
@@ -1260,6 +1382,9 @@ app Counter {
 }
 "#,
         r#"
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
+
 component Bar {
   state count = 0
   computed add = Command("New one", keys: Shortcut("j"), more_keys: [Shortcut("n")], run: () => count += 1)
@@ -1277,6 +1402,8 @@ app Counter {
         "Nobody knows whether there are so many columns",
         "With `.fit` and `.fill`, a `Grid` has as many columns as fit, and that can be one. So a view in it covers one column, or the whole line with `.all`. For any other number, say how many columns there are: `columns: 3`, and another number in a `when` for narrow windows.",
         r#"
+import std.ui.{Base}
+
 component Shelf {
   Grid(columns: .fit(min: 200px), gap: space.md) {
     Text("New books", column_span: 2)
@@ -1286,6 +1413,8 @@ component Shelf {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Shelf {
   Grid(columns: .fit(min: 200px), gap: space.md) {
     Text("New books", column_span: .all)
@@ -1315,6 +1444,8 @@ component Name {
         "The layout or drawing has no function that does it",
         "A `draw` paints with `func paint(canvas: Canvas, size: Size)`, or gives each point its color with `func pixel(at: Point, size: Size) -> Color`. A `layout` places its children with `func arrange(children: Children, limits: Limits) -> Size`. Without this function, or with another name or other parameters, nothing would be there.",
         r#"
+import std.drawing.{Canvas, Rect, Size}
+
 draw Bar(part: Ratio, tint: Color) {
   func painting(canvas: Canvas, size: Size) {
     canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
@@ -1322,6 +1453,8 @@ draw Bar(part: Ratio, tint: Color) {
 }
 "#,
         r#"
+import std.drawing.{Canvas, Rect, Size}
+
 draw Bar(part: Ratio, tint: Color) {
   func paint(canvas: Canvas, size: Size) {
     canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
@@ -1334,6 +1467,8 @@ draw Bar(part: Ratio, tint: Color) {
         "Only a component knows its own size",
         "`self.width` and `self.height` are the size of a component. A `draw` gets its size as a parameter of `paint` and `pixel`, a `layout` gets the limits and says how large it is, and the handlers of a `gesture` find the size of the view in `view_size` of the pointer.",
         r#"
+import std.drawing.{Canvas, Size}
+
 draw Dot(tint: Color) {
   func paint(canvas: Canvas, size: Size) {
     canvas.fill_circle(size.center, self.width / 4, tint)
@@ -1341,6 +1476,8 @@ draw Dot(tint: Color) {
 }
 "#,
         r#"
+import std.drawing.{Canvas, Size}
+
 draw Dot(tint: Color) {
   func paint(canvas: Canvas, size: Size) {
     canvas.fill_circle(size.center, size.width / 4, tint)
@@ -1353,11 +1490,15 @@ draw Dot(tint: Color) {
         "The line has no length",
         "A `Divider` is as long as the view around it lets it be. In a `Row` that is nothing, unless it stands upright with `axis: .vertical`, or takes the free space with `fill: true`. In a `Column` it lies, and is as wide as the `Column` if that stretches it.",
         r#"
+import std.ui.{Divider}
+
 component Tools {
   Row(gap: space.sm) { "Pen"; Divider(); "Paper" }
 }
 "#,
         r#"
+import std.ui.{Divider}
+
 component Tools {
   Row(gap: space.sm) { "Pen"; Divider(axis: .vertical); "Paper" }
 }
@@ -1392,6 +1533,8 @@ component Counter {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Counter {
   state count = 0
   func next() { count += 1 }
@@ -1404,6 +1547,8 @@ component Counter {
         "Only the owner changes a state",
         "The state of a service is changed by the functions of the service, so there is one place to look when it is wrong. Add a function to the service, and call it.",
         r#"
+import std.ui.{Button}
+
 service cart { state count = 0 }
 
 component Add {
@@ -1412,6 +1557,8 @@ component Add {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 service cart {
   state count = 0
   func add() { count += 1 }
@@ -1506,6 +1653,8 @@ component Names {
         "All items are made at once",
         "A column with `lazy` makes only the items that can be seen, if each of them is exactly one view. Put a `Column` or `Row` around everything that belongs to an item.",
         r#"
+import std.ui.{Divider}
+
 component Names {
   property names: List<string>
   Scroll {
@@ -1516,6 +1665,8 @@ component Names {
 }
 "#,
         r#"
+import std.ui.{Divider}
+
 component Names {
   property names: List<string>
   Scroll {
@@ -1604,6 +1755,8 @@ component Stopwatch {
         "A `watch` stops itself",
         "When the watched value changes, the `watch` starts again, and what is left of the old run stops at its next `await`. If the block changes the value itself and waits after that, it stops itself. Change the value as the last thing, or watch something that the block doesn't change, such as a number that counts what is new.",
         r#"
+import std.ui.{TextField}
+
 component Search {
   consume clock
   state query = ""
@@ -1620,6 +1773,8 @@ component Search {
 }
 "#,
         r#"
+import std.ui.{TextField}
+
 component Search {
   consume clock
   state query = ""

@@ -7,6 +7,7 @@ func back(x: float) -> float = x.asin().sin() + x.atan().tan() + x.acos().cos()
 func turns(angle: deg) -> float = angle.radians() / (2.0 * float.pi)
 func from_c(radians: float) -> deg = deg.radians(radians)
 func view(x: float) -> View = Box(width: 8px, height: 8px, rotate: x.atan2(1.0))
+import std.drawing.{Point}
 
 ## a number is wanted
 func a(y: float, x: float) -> float = y.atan2(x)

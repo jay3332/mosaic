@@ -1,7 +1,12 @@
 //! What OAuth says: which questions a program asks, and which answers it takes. Nothing here waits or remembers.
 
 import sign_in.{Provider, SignInError}
+import std.binary.{Bytes}
 import std.hash.{sha256}
+import std.http.{Body, HttpError, Request, Response}
+import std.json
+import std.time.{Instant}
+import std.url.{UrlQuery}
 
 /// What the service has given. It is kept as JSON.
 export struct Tokens {

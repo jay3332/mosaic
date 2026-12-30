@@ -8,7 +8,7 @@ What agents need that people don't is in the design from the start: answers that
 
 | Command | Does |
 |---|---|
-| `mosaic new <name> [--template app\|phone\|dashboard\|site\|terminal\|tool\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
+| `mosaic new <name> [--template app\|phone\|dashboard\|site\|terminal\|tool\|game\|library\|bare]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
 | `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
 | `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely, `--limit` as for `check` |
 | `mosaic fmt [path]` | Formats. `--check` only reports, `--limit` as for `check` |

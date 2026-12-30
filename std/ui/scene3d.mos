@@ -1,4 +1,4 @@
-//! Things in space: `import scene3d.{Scene3D, Mesh, Camera}`. X goes to the right, Y up and Z toward the viewer.
+//! Things in space: `import std.scene3d.{Scene3D, Mesh, Camera}`. X goes to the right, Y up and Z toward the viewer.
 //! Lengths have no unit.
 
 /// Things in space, seen by a camera. What is in it is a [Mesh], a [Light], a [Group], a [Pin] with

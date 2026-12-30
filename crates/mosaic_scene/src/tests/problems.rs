@@ -297,6 +297,23 @@ fn a_ring_inside_is_not_cut() {
     expect("ring inside", &mut world, &[]);
 }
 
+/// A button in a box with an edge has its ring on that edge.
+#[test]
+fn a_ring_on_a_hairline_is_seen() {
+    let edged = |edge: f32| {
+        let around = |by: f32| view(NodeKind::Box).size(100.0 + by * 2.0, 36.0 + by * 2.0);
+        let button = LIGHT.button("Harbor").size(100.0, 36.0);
+        let inside = around(2.0).fill(0xffff_ffff).pad(2.0).with([button]);
+        plain([around(2.0 + edge)
+            .fill(LIGHT.accent)
+            .pad(edge)
+            .with([inside])])
+    };
+    expect("on a thin edge", &mut edged(1.0), &[]);
+    let lost = [(Kind::FocusRing, "Harbor")];
+    expect("all of it on a thick one", &mut edged(2.0), &lost);
+}
+
 /// A ring is where the view is, and not where it would be without its offset.
 #[test]
 fn a_ring_moves_with_its_view() {

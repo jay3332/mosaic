@@ -1,6 +1,8 @@
 // Chapter 20, "Windows": what waits with `window.closing()` keeps the window open and hears of it, until the view that waits is gone. Each `render`
 // has a window of its own.
 
+import std.ui.{Button}
+
 component App {
   consume window
   state changed = false

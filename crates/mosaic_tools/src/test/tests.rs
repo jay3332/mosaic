@@ -73,6 +73,7 @@ test "begins at 0" {
   view.find(.button, "Look").click()
   expect view.has(.text, "0.0, 4") || view.has(.text, "0, 4")
 }
+import std.ui.{Button}
 "#;
     workspace.set_modules(&[("a.mos", code)]);
     let tested = run(&workspace, None, None).expect("it has no errors");
@@ -114,6 +115,7 @@ test "a load" {
   let view = render Loading()
   view.find(.button).click()
 }
+import std.ui.{Button}
 "#;
     workspace.set_modules(&[("a.mos", code)]);
     let tested = run(&workspace, None, None).unwrap();
@@ -242,6 +244,7 @@ test "adds" {
   let view = render Total()
   view.find(.button, "Add").click()
 }
+import std.ui.{Button}
 "#;
     workspace.set_modules(&[("a.mos", code)]);
     let tested = run(&workspace, None, None).expect("it has no errors");
@@ -269,6 +272,7 @@ test "opens" {
   let view = render Page()
   expect view.has(.text, "it is open")
 }
+import std.ui.{IconButton}
 "#;
     workspace.set_modules(&[("a.mos", code)]);
     let tested = run(&workspace, None, None).expect("it has no errors");

@@ -1,5 +1,7 @@
 //! What `on stop` of the app gets, and what it can read and do.
 
+import std.ui.{Button}
+
 service drafts {
   state text = "nothing"
   state changes = 0

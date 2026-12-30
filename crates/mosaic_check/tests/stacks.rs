@@ -9,7 +9,7 @@ use mosaic_base::Severity;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::stacks::{PileId, Places, Stacks, Window};
-use mosaic_ir::{Program, ThemeId};
+use mosaic_ir::{Program, Theme, ThemeId};
 
 const LIGHT_AND_DARK: [Window; 2] = [Window::new(false, false), Window::new(false, true)];
 
@@ -75,7 +75,7 @@ const THEMES: &str = "theme Night: Base { look { dark = true } }\n\
     component A { Text(\"a\") }\n\
     component B { Text(\"b\") }\n\
     component C { Text(\"c\") }\n\
-    component D { Text(\"d\") }\n";
+    component D { Text(\"d\") }\nimport std.ui.{Base}\n";
 
 #[track_caller]
 fn assert_around(source: &str, expected: &str) {
@@ -90,11 +90,11 @@ fn a_view_with_a_theme_has_it_for_all_inside() {
     assert_around(
         "component Page { Column { A(); Column(theme: Small) { Row { B() }; Column(theme: Night) { C() } }; D(theme: Night) } }",
         "\
-A: Base, BaseDark
+A: Plain, PlainDark
 B: Small
 C: Night
 D: Night
-all: Base, BaseDark, Night, Small",
+all: Plain, Night, Small, PlainDark",
     );
 }
 
@@ -111,13 +111,13 @@ fn none_leaves_what_is_around() {
              Button(on click => small = true) { \"Small\" }\n  \
            }\n\
          }\n\
-         component Rest { D() }",
+         component Rest { D() }\nimport std.ui.{Button}",
         "\
 A: Night, Small
 B: Small, Round
 C: Night
-D: Base, BaseDark
-all: Base, BaseDark, Night, Small, Round",
+D: Plain, PlainDark
+all: Plain, Night, Small, Round, PlainDark",
     );
 }
 
@@ -139,13 +139,13 @@ fn names_are_followed_and_everything_else_can_be_any_theme() {
              Column(theme: theme, on click => theme = Small) { C() }\n    \
              Column(theme: [Night, Small][0]) { D() }\n  \
            }\n\
-         }",
+         }\nimport std.style.{Theme}",
         "\
 A: Small
 B: Small, Round
 C: Night, Small, Round
 D: Night, Small, Round
-all: Base, BaseDark, Night, Small, Round",
+all: Plain, Night, Small, Round, PlainDark",
     );
 }
 
@@ -171,8 +171,8 @@ fn views_that_are_given_stand_where_they_are_shown() {
 A: Small
 B: Night
 C: Round
-D: Base, BaseDark
-all: Base, BaseDark, Night, Small, Round",
+D: Plain, PlainDark
+all: Plain, Night, Small, Round, PlainDark",
     );
 }
 
@@ -180,7 +180,7 @@ all: Base, BaseDark, Night, Small, Round",
 #[test]
 fn things_in_space_stand_where_they_are_shown() {
     let source = format!(
-        "import scene3d.{{Group, Mesh, ScenePart, Scene3D}}\n{THEMES}\
+        "import std.scene3d.{{Group, Mesh, ScenePart, Scene3D}}\n{THEMES}\
          component Page {{ Scene3D(\"towers\", theme: Small) {{ E {{ F() }} }} }}\n\
          component E {{\n  property children: ScenePart\n  Group {{ children }}\n}}\n\
          component F {{ Mesh(.box(1, 1, 1)) }}\n\
@@ -204,11 +204,11 @@ fn views_that_go_elsewhere_can_be_under_every_theme() {
            }\n\
          }",
         "\
-A: Base, BaseDark, Small
+A: Plain, Small, PlainDark
 B: Small
-C: Base, BaseDark
-D: Base, BaseDark
-all: Base, BaseDark, Small",
+C: Plain, PlainDark
+D: Plain, PlainDark
+all: Plain, Small, PlainDark",
     );
 }
 
@@ -225,11 +225,11 @@ fn a_component_in_itself() {
            Column(theme: Night) { B(); if is_deep { Lost(is_deep: false) } }\n\
          }",
         "\
-A: Base, BaseDark, Small
+A: Plain, Small, PlainDark
 B: Night
-C: Base, BaseDark
-D: Base, BaseDark
-all: Base, BaseDark, Night, Small",
+C: Plain, PlainDark
+D: Plain, PlainDark
+all: Plain, Night, Small, PlainDark",
     );
 }
 
@@ -241,9 +241,9 @@ fn windows() {
         Window::ALL.map(|window| stacks.name(&program, stacks.window(window)))
     };
     let page = "component Page { Text(\"a\") }\n";
-    let none = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
+    let none = ["Plain", "PlainDark", "TerminalTheme", "TerminalThemeDark"];
     assert_eq!(names(page), none);
-    let app = "theme Sea: Base { look { hue = 220.0 } }\napp Main { theme = Sea; window Main { Page() } }\n";
+    let app = "theme Sea: Base { look { hue = 220.0 } }\napp Main { theme = Sea; window Main { Page() } }\nimport std.ui.{Base}\n";
     let [light, dark, ..] = names(&format!("{page}{app}"));
     assert_eq!([light, dark], ["Sea", "SeaDark"]);
 }
@@ -267,7 +267,7 @@ fn routes() {
     );
     assert_eq!(
         pages("Column { Router() }"),
-        "A: Base, BaseDark\nB: Small\nP: Base, BaseDark"
+        "A: Plain, PlainDark\nB: Small\nP: Plain, PlainDark"
     );
 }
 
@@ -321,28 +321,33 @@ fn tables() {
 /// The usual themes and the services that the compiler itself asks for are those of the library, whatever the program calls so.
 #[test]
 fn own_names_are_not_those_of_the_library() {
-    let own = "theme Base { look { density = 0.5 } }\n\
-        theme BaseDark { look { density = 0.6 } }\n\
+    let own = "theme Plain { color { text = #101010 } }\n\
+        theme PlainDark { look { dark = true } color { text = #f0f0f0 } }\n\
         service router { state places = 0; func push(path: string) { places += 1 } }\n\
         component Page {\n  \
           consume router\n  \
           Column {\n    \
-            Text(\"${router.places}\", theme: Base)\n    \
-            Text(\"b\", theme: BaseDark, on click => router.push(\"/\"))\n  \
+            Text(\"${router.places}\", theme: Plain)\n    \
+            Text(\"b\", theme: PlainDark, on click => router.push(\"/\"))\n  \
           }\n\
         }\n";
-    let program = program(own);
+    let project = project(own);
+    let checked = check_all(&project);
+    assert!(checked.is_ok(), "{:?}", checked.diagnostics);
+    let program = checked.program;
     let named = |id: ThemeId| program.themes[id].name.as_str();
     let usual = program.usual;
     let names = [usual.light, usual.dark, usual.terminal, usual.terminal_dark].map(named);
-    let expected = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
+    let expected = ["Plain", "PlainDark", "TerminalTheme", "TerminalThemeDark"];
     assert_eq!(names, expected);
-    // The library is first, and so are its themes.
-    for (id, name) in [(usual.light, "Base"), (usual.dark, "BaseDark")] {
-        let all = program.themes.iter_enumerated();
-        let mut called = all.filter(|(_, theme)| theme.name == name);
-        assert_eq!(called.next().map(|(first, _)| first), Some(id), "{name}");
-        assert!(called.next().is_some(), "the own `{name}`");
+    let is_of_library = |theme: &Theme| project.is_std(theme.span.file);
+    for (id, name) in [(usual.light, "Plain"), (usual.dark, "PlainDark")] {
+        assert!(is_of_library(&program.themes[id]), "{name}");
+        let mut called = program.themes.iter().filter(|theme| theme.name == name);
+        assert!(
+            called.any(|theme| !is_of_library(theme)),
+            "the own `{name}`"
+        );
     }
     let routers = program.services.iter().filter(|s| s.name == "router");
     let mut of_library: Vec<bool> = routers.map(|s| s.is_library).collect();
@@ -350,13 +355,12 @@ fn own_names_are_not_those_of_the_library() {
     assert_eq!(of_library, [false, true]);
 }
 
-/// With the small prelude, a package without `Base` can have a token with a name of the library. Both are in the program.
+/// A package without `Base` can have a token with a name of the library. Both are in the program.
 #[test]
 fn a_token_beside_that_of_the_library() {
     let own = "theme Ink { space { md: Ratio = 50% } }\n\
         component Page { Text(\"Hi\", opacity: space.md, theme: Ink) }\n";
-    let mut project = project(own);
-    project.use_small_prelude();
+    let project = project(own);
     let checked = check_all(&project);
     let messages: Vec<&str> = checked
         .diagnostics

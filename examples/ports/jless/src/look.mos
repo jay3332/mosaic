@@ -1,6 +1,8 @@
 //! Colors for the parts of JSON. The original takes them from the 16 colors of the terminal, and these are close to them.
 
 import pieces.{Look}
+import std.style.{oklch}
+import std.ui.{Base, TerminalTheme}
 
 /// A cell is 8px wide and 16px high, and larger for people who read large text.
 export func cell_width() -> px = font.code.line / 2
@@ -14,7 +16,7 @@ func ink(hue: float, is_dark: bool) -> Color =
 func in_cells(family: string) -> Font = Font(family, size: 40px / 3, line: 16px)
 
 /// For windows.
-export theme Plain {
+export theme Plain: Base {
   look { hue = 250.0, tint = 0.6, roundness = 0.6 }
   color {
     text_key: Color = ink(250.0, look.dark)

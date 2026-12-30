@@ -255,6 +255,7 @@ func c(c: Counter) -> int = c.next
 func d(c: Counter) -> int = c.double()
 func e() -> int = Counter.double
 func f(d: Date) -> Instant = d.at(9h)
+import std.time.{Date, Instant}
 >> type.unknown_member 7:35 `zero`: `zero` is a static function of the type, and is written `Counter.zero`
 >>   fix (likely): use `Counter.zero`: 7:33 `c` -> `Counter`
 >> type.unknown_member 8:27 `next`: `next` is a function of values, and `Counter` is the type
@@ -359,6 +360,7 @@ component A {
     Layer(anchor: .window_bottom, width: 100%) { Text("a", align_self: .bottom_start) }
   }
 }
+import std.style.{Anchor}
 >> type.unknown_implied 4:20 `window_top_left`: `Anchor` has nothing named `.window_top_left`
 >>   fix (certain): use `.window_top_start`: 4:20 `window_top_left` -> `window_top_start`
 >> type.unknown_implied 5:20 `window_bottom_right`: `Anchor` has nothing named `.window_bottom_right`
@@ -407,6 +409,7 @@ func c(text: string) {
   if let .error(reason) = found { print("$reason") }
   print("${found.error} ${found.err()}")
 }
+import std.json
 >> type.unknown_member 2:61 `ok`: `Result<Colors, JsonError>` has no member `ok`
 >>   note: `value` is what it holds, or `none` after a failure
 >>   fix (certain): use `value`: 2:61 `ok()` -> `value`
@@ -542,6 +545,8 @@ func f(pairs: List<(string, int)>) -> Map<string, int> = Map.fromm(pairs)
 func g(bytes: Bytes) -> string = bytes.toHex()
 func h(address: Url) -> string = "${address.hostname} ${address.searchParams} ${address.href}"
 func i(text: string) -> Url? = URL.parse(text)
+import std.binary.{Bytes}
+import std.url.{Url}
 >> type.unknown_member 1:38 `and_then`: `string?` has no member `and_then`
 >>   note: The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.
 >> type.unknown_member 2:38 `flatMap`: `string?` has no member `flatMap`
@@ -620,7 +625,7 @@ component Page {
 >> type.unknown 7:18 `warm`: nothing here says which type `.warm` belongs to
 >>   fix (likely): write `Signal.warm`: 7:17 `` -> `Signal`
 >> type.unknown 9:28 `wifi`: nothing here says which type `.wifi` belongs to
->>   fix (likely): write `IconData.wifi`: 9:27 `` -> `IconData`
+>>   fix (likely): write `IconData.wifi`: 9:27 `` -> `IconData`, 1:1 `` -> `import std.style.{IconData}\n\n`
 >> type.unknown 10:28 `nothing_like_it`: nothing here says which type `.nothing_like_it` belongs to
 >>   note: no type here has a `.nothing_like_it`
 
@@ -697,6 +702,7 @@ func f(day: Date, other: Date) -> int = day.since(other)
 struct Timer { left: int, func wait_seconds(seconds: int) -> Timer = self.with(left: seconds) }
 func g(timer: Timer) -> Timer = timer.wait(seconds: 3)
 func h(day: Date) -> Date = day.plus(days: max(3, 4))
+import std.time.{Date}
 >> type.unknown_member 1:33 `plus`: `Date` has no member `plus`
 >>   fix (certain): use `plus_days`: 1:33 `plus(days: ` -> `plus_days(`
 >> type.unknown_member 2:33 `plus`: `Date` has no member `plus`
@@ -727,6 +733,7 @@ component App {
     Box(focusable: true, label: "b", on key(k) { return k == .enter }) { "x" }
   }
 }
+import std.time.{Date}
 >> type.unknown_implied 3:23 `lion_cub`: `Animal` has nothing named `.lion_cub`
 >>   note: some of what it has: `.lion`, `.sea_lion`, `.ant`, `.bear`, `.cat`, `.dog`, `.eagle`, `.fox`, `.goat`, `.horse`, `.ibex` and `.jaguar`
 >> type.unknown_implied 4:23 `zeal`: `Animal` has nothing named `.zeal`

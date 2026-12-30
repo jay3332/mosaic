@@ -186,7 +186,7 @@ fn several_names() {
     );
     assert!(!failed);
     assert!(
-        text.starts_with("component Button")
+        text.starts_with("import std.ui.{Button}\n\ncomponent Button")
             && text.contains("Nonsense123")
             && text.contains("sorted")
     );

@@ -7,6 +7,8 @@ This chapter is about the language itself: numbers, texts, lists, and things of 
 `let` gives a value a name. `var` does the same, and lets you put in another value later. `func` makes a function, which takes values and gives one back.
 
 ```mosaic
+import std.ui.{Base}
+
 func days_needed(pages: int, per_day: int) -> int {
   var days = pages / per_day
   let rest = pages % per_day
@@ -65,6 +67,8 @@ test "the last line break" {
 ## Lists
 
 ```mosaic
+import std.ui.{Button}
+
 export component App {
   state titles = ["Emma", "Dune", "Kindred", "Beloved"]
   computed long = titles.filter(title => title.count > 5)
@@ -92,6 +96,8 @@ A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has
 `string?` with a question mark means: a string, or nothing. Nothing is written `none`. Mosaic makes you say what happens in that case, so that a program never trips over it.
 
 ```mosaic
+import std.ui.{Callout, TextField}
+
 func find_pages(title: string) -> int? {
   let known = ["Emma": 474, "Dune": 612, "Kindred": 264]
   return known[title]
@@ -127,6 +133,8 @@ There are four ways to deal with it:
 A **struct** is several values that belong together. An **enum** is a choice between a few cases.
 
 ```mosaic
+import std.ui.{Base}
+
 enum Status {
   case waiting
   case reading(page: int)
@@ -176,6 +184,9 @@ A struct can also say what a sign does with it: with `func +(other: Money) -> Mo
 `"$n"` writes a number the same way everywhere: `38200.5`. People like it better as `38,200.5`, and in Germany as `38.200,5`. `.text()` writes a value as people read it, and it has some relatives:
 
 ```mosaic
+import std.time.{Date}
+import std.ui.{Base}
+
 const due = Date(2026, 12, 24)
 
 export component App {
@@ -215,6 +226,8 @@ Don't put these together from pieces, as in `"€${price}"`: the sign stands beh
 For a text with a number, write what fits most numbers, `"$count books"`. The other forms stand in a file of the language that the program is written in, next to `mosaic.toml`:
 
 ```mosaic src/main.mos
+import std.ui.{Button, Page}
+
 export component Main {
   state count = 1
 
@@ -248,6 +261,8 @@ version = "1.0.0"
 When you put a list or a struct somewhere else, it is a copy. If you then change one, the other stays the same:
 
 ```mosaic
+import std.ui.{Button}
+
 export component App {
   state favorites = ["Emma", "Dune"]
   state saved: List<string> = []
@@ -272,6 +287,8 @@ What was saved doesn't grow with the favorites. That sounds natural, but in many
 A function gets a copy as well, so it can't change what you gave it. One that is meant to do that says `mutating`, and whoever calls it writes `&`:
 
 ```mosaic
+import std.ui.{Button}
+
 func add_once(title: string, mutating to: List<string>) {
   if !to.contains(title) { to.push(title) }
 }

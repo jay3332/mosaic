@@ -2,6 +2,7 @@
 //! collapsing never have to walk through what they skip.
 
 import parser.{parse}
+import std.binary.{Bytes}
 
 export enum Container {
   case object

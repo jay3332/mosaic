@@ -1,5 +1,8 @@
 //! What is in an optional state changes, also while something is waited for.
 
+import std.test.{TestClock}
+import std.ui.{Button}
+
 struct Draft {
   text: string = ""
   lines: List<string> = []

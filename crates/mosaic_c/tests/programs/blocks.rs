@@ -1,6 +1,7 @@
 //! `test` blocks: each one prints the same and ends the same way as in the interpreter.
 
 use std::any::Any;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use mosaic_interp::platform::Memory;
@@ -123,6 +124,17 @@ fn blocks_with_scenes() {
     each(&cases, &compare);
 }
 
+/// A file of the library as a program, which imports what the library knows by itself.
+fn of_library(name: &str) -> PathBuf {
+    let text = std::fs::read_to_string(root().join(format!("std/{name}.mos"))).expect("a file");
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("std");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let file = folder.join(name.replace('/', "_")).with_extension("mos");
+    let imports = mosaic_check::imports_for(&text);
+    std::fs::write(&file, format!("{text}\n{imports}")).expect("a file");
+    file
+}
+
 /// The library, and what the interpreter has to say about it.
 #[test]
 fn blocks_of_the_library() {
@@ -130,7 +142,7 @@ fn blocks_of_the_library() {
     let mut cases: Vec<Case> = (of_std.iter())
         .map(|name| Case {
             name: format!("std_{}", name.replace('/', "_")),
-            ..Case::new(&root().join(format!("std/{name}.mos")))
+            ..Case::new(&of_library(name))
         })
         .collect();
     let of_interpreter = root().join("crates/mosaic_interp/tests/library");

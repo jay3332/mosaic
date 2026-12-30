@@ -1,5 +1,7 @@
 //! What real programs have used in ways that the generator didn't expect. Each part was wrong once.
 
+import std.ui.{Button}
+
 struct Piece {
   text: string
   look: int

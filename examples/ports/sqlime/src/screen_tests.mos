@@ -5,6 +5,8 @@ import home.{Frame, Home}
 import pages.{Settings}
 import small.engine.{SmallSqlite}
 import sqlite.{sqlite}
+import std.input.{Modifiers}
+import std.test.{TestClipboard, TestClock}
 
 const gist = "e012594111ce51f91590c4737e41a046"
 

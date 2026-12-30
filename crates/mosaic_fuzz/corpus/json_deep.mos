@@ -1,5 +1,7 @@
 // Chapter 4, JSON: 1000 arrays and objects can be inside each other. A case without values is a string, and none of them.
 
+import std.json
+
 enum Deep {
   case end
   case more(Deep)

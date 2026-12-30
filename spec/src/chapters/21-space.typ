@@ -3,7 +3,7 @@
 = Things in space <space>
 
 A `Scene3D` shows things that have a place in space, as a camera sees them. This chapter says which views are things, where they are seen, what they are told, and how assistive technology and tests find them.
-The names are those of the standard module `scene3d` (#sec("declarations-prelude")).
+The names are those of the standard module `std.scene3d` (#sec("declarations-prelude")).
 
 == Two kinds of views <space-kinds>
 
@@ -25,7 +25,8 @@ Things accept the arguments and events in #sec("appendix-properties-things"), an
 
 #example[`Bar` is a thing, so it accepts `at` and `label`, though it declares neither.
 ```mosaic
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
+import std.num.{float3}
 
 component Bar {
   property high: float

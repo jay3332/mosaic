@@ -1,5 +1,7 @@
 //! paint 156 76 --steps 'hover Next song; wait 2s'
 
+import std.ui.{IconButton}
+
 export component Preview {
   state playing = false
   state song = 3

@@ -15,6 +15,7 @@ use mosaic_ir::{Const, Expr, ExprKind, FuncId, Program, TypeTable};
 use crate::common::{call, quiet, setting, show_low};
 use crate::large;
 use crate::programs::{case, file, library, plain_functions};
+use crate::small::with_imports;
 
 #[repr(C)]
 struct Time {
@@ -133,7 +134,7 @@ fn speed_of_lines() {
             if lines >= wanted {
                 break;
             }
-            let source: String = make::pure(seed, settings).source();
+            let source = with_imports(&make::pure(seed, settings).source());
             lines += source.lines().count();
             sources.push(source);
         }

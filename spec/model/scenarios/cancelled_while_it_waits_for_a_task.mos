@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// The next run takes the place of the first one while that waits for a task by its name. The task belongs to the component and goes on,
 /// but nothing goes on after it in the run that was cancelled.
 component App {

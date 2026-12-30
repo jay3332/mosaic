@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use crate::common::Folder;
 
 const DOOR: &str = r#"
+import std.app.{arrivals}
 import std.cli.{cli}
 import std.tasks.{first}
 

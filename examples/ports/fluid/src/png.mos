@@ -1,5 +1,7 @@
 //! Pictures as files that aren't packed, since numbers can't be saved as they are.
 
+import std.binary.{Bytes}
+
 /// `colors` has red, green, blue and alpha of each pixel.
 export func png(width: int, colors: Bytes) -> Bytes {
   let height = colors.count / 4 / width

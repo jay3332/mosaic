@@ -1,5 +1,7 @@
 // Chapter 4, JSON: `null` is read as `none`, also as the value of an entry of a map, and can be written again.
 
+import std.json
+
 func main() {
   let map = json.decode<Map<string, int?>>("{\"a\": null, \"b\": 1}").or([:])
   print("${map.count} ${json.encode(map.keys)}")

@@ -4,6 +4,7 @@
 //! touched at the same places. Then every view must stand at the same place, and the pictures must have the same colors as far as 16 bits have them.
 
 use mosaic_base::json::Json;
+use mosaic_check::imports_for;
 use mosaic_scene::{
     Button, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind,
 };
@@ -260,7 +261,7 @@ fn settings_are_the_same_on_a_device() {
 /// What the compiler says about a program, and the lines that it names.
 #[track_caller]
 fn refused(main: &str, expected: &[(&str, usize)]) {
-    let folder = TestFolder::package(main);
+    let folder = TestFolder::package(&format!("{main}\n{}", imports_for(main)));
     let Ok(Err(ended)) = play(folder.path()) else {
         panic!("it is refused: {main}");
     };
@@ -307,7 +308,7 @@ fn what_a_device_cant_do_has_a_place() {
         ],
     );
     let has_none = "it can't paint a `draw`, neither with `paint` nor with `pixel`";
-    let light = "draw Light {\n  func pixel(at: Point, size: Size) -> Color = #ffffff\n}\n";
+    let light = "draw Light {\n  func pixel(at: Point, size: Size) -> Color = #ffffff\n}\nimport std.drawing.{Point, Size}\n";
     refused(
         &format!("{}{light}", with("  Light(width: 9px, height: 9px)")),
         &[(has_none, 3)],
@@ -397,11 +398,13 @@ fn texts_of_numbers_and_dates() {
                 format!("    Column {{\n{}    }}\n", texts.collect::<String>())
             };
             let (left, right) = texts.split_at(8);
-            let folder = TestFolder::package(&format!(
+            let mut main = format!(
                 "app Small {{ window Main {{ Home() }} }}\ncomponent Home {{\n  Row {{\n{}{}  }}\n}}\n",
                 column(left),
                 column(right),
-            ));
+            );
+            main += &imports_for(&main);
+            let folder = TestFolder::package(&main);
             folder.write(
                 "mosaic.toml",
                 format!("name = \"small\"\nversion = \"1.0.0\"\nlanguage = \"{language}\"\n"),
@@ -423,7 +426,7 @@ fn random_numbers() {
     let main = "app Small { window Main { Home() } }\n\
                 component Home {\n  consume random\n  state all: List<int> = []\n  Column {\n    \
                 Button(on click => { all = (1..40).map(_ => random.int(1, 6)) }) { \"Roll\" }\n  \
-                Text(if all.is_empty { \"none\" } else { \"${all.min()} to ${all.max()}\" })\n  }\n}\n";
+                Text(if all.is_empty { \"none\" } else { \"${all.min()} to ${all.max()}\" })\n  }\n}\nimport std.ui.{Button}\n";
     let program = played(main);
     assert!(
         program
@@ -507,7 +510,7 @@ component Home {
     TextField(value: bind name, label: \"Name\", on submit => done += 1)
     Text(\"$name, $done\")
   }
-}
+}\nimport std.ui.{TextField}
 ";
 
 #[test]
@@ -542,7 +545,7 @@ component Home {
       }
     }
   }
-}
+}\nimport std.ui.{Button}
 ";
     let program = played(rows);
     let look = |steps: &[Step]| {
@@ -579,6 +582,7 @@ component Home {
   state size = \"Very small\"
   RadioGroup(label: \"Size\", options: [\"Very small\", \"Very large\"], name: o => o, value: bind size)
 }
+import std.ui.{RadioGroup}
 ",
     );
     let seen = (program.run(320, 240, &[Step::Look]))
@@ -668,7 +672,7 @@ fn a_program_that_stops_says_why() {
 component Home {
   state all = [1]
   Button(on click => all[7] = 2) { \"Stop\" }
-}
+}\nimport std.ui.{Button}
 ",
     );
     let mut playing = program.start(200, 100, || {}).expect("it runs");

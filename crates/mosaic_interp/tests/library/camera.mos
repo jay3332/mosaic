@@ -1,6 +1,7 @@
 // What `camera` in std/core/camera.mos promises, where nothing is opened.
 import std.media.{CameraSide, CameraView, Snapshot, camera}
 import std.test.{TestCamera}
+import std.ui.{Button}
 
 component Scan {
   consume camera

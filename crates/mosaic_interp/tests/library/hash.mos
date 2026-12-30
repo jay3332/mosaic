@@ -1,6 +1,7 @@
 //! Hashes: `std.hash`. The values are those of the standards that describe them.
 
 import std.hash.{crc32, hmac_sha256, is_same, sha1, sha256}
+import std.binary.{Bytes}
 
 func text(count: int) -> Bytes = List.filled(count, "a").join("").to_bytes()
 

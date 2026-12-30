@@ -1,6 +1,8 @@
 //! From keys and fingers to actions.
 
 import game.{Input}
+import std.drawing.{Point}
+import std.input.{Key, NamedKey, Shortcut}
 
 /// A key that can do something in a game. It can be saved, so a player can choose others.
 export enum Trigger {

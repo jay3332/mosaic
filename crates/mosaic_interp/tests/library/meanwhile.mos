@@ -1,5 +1,7 @@
 // What a call changes while it runs, and values that are read before something changes them.
 
+import std.ui.{Button}
+
 struct Counter {
   n: int
   mutating func add(by: () -> int) { n += by() }

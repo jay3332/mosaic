@@ -4,6 +4,7 @@ import actions.{name_of_key}
 import documents.{Document}
 import options.{Options}
 import session.{Draft, Session}
+import std.input.{Key, Modifiers}
 
 const readme = Document("README.md", name: "README.md")
 const plan = Document("docs/plan.md", name: "docs/plan.md")

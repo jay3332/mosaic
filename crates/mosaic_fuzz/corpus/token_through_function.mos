@@ -1,7 +1,9 @@
 // Chapter 10, "Tokens": a token is used in a constant through a function.
 
+import std.ui.{Base}
+
 func gap() -> px = space.md
 
 const alpha = gap()
 
-// error token.no_theme in line 5
+// error token.no_theme in line 7

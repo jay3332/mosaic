@@ -3,7 +3,7 @@
 
 mod common;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{ExprKind, Optimize, Program, visit::read};
@@ -64,8 +64,9 @@ const CONTROLS: [&str; 3] = [
 #[test]
 fn a_control_alone_has_no_row() {
     for control in CONTROLS {
+        let imports = imports_for(control);
         let (program, _) = compile(&format!(
-            "export component App {{\n  state on = false\n  Column {{\n    {control}\n    Text(\"$on\")\n  }}\n}}\n"
+            "export component App {{\n  state on = false\n  Column {{\n    {control}\n    Text(\"$on\")\n  }}\n}}\n{imports}"
         ));
         assert!(!has(&program, "ListRow"), "{control}");
         assert!(program.contexts.iter().all(|c| c.name != "in_row_group"));
@@ -88,6 +89,7 @@ component Settings {
   state on = false
   RowGroup { Switch(label: "Agree", value: bind on) }
 }
+import std.ui.{RowGroup, Switch}
 "#;
     let behind = r#"
 export component App {
@@ -99,6 +101,7 @@ export component App {
     }
   }
 }
+import std.ui.{RowGroup, Switch}
 "#;
     for source in [routes, behind] {
         assert!(has(&compile(source).0, "ListRow"), "{source}");
@@ -125,6 +128,7 @@ export component App {
     Button(on click => count += 1) { "$count" }
   }
 }
+import std.ui.{Button}
 "#,
     );
     assert!(program.contexts.iter().all(|c| c.name != "dense"));
@@ -141,13 +145,15 @@ component Main {
     MORE
   }
 }
+import std.ui.{Button}
 "#;
 
 /// A `Button` compares its height with other sizes. In a terminal it has another one than in a window.
 #[test]
 fn themes_that_nobody_names_do_not_count() {
     let compile = |settings: &str, more: &str| {
-        let own = "theme Low { control { height = 28px } }\n";
+        let own =
+            "theme Low: Base { control { height = 28px } }\nimport std.ui.{Base, TerminalTheme}\n";
         let app = format!("app Test {{\n  {settings}\n  window Main {{ Main() }}\n}}\n");
         compile(&(app + own + &COUNTER.replace("MORE", more))).0
     };
@@ -184,8 +190,9 @@ fn no_script_compares_two_constants() {
     assert!(compares_numbers("let e=36<20;") && compares_numbers("()=>36<=20.5?0:16"));
     assert!(!compares_numbers("a=>a<20||a-1<2||36<b") && !compares_numbers("<h2>2</h2>"));
     for control in CONTROLS {
+        let imports = imports_for(control);
         let (_, script) = compile(&format!(
-            "export component App {{\n  state on = false\n  Column(gap: space.md) {{\n    {control}\n    Button(on click => on = !on) {{ \"$on\" }}\n    TextField(label: \"Name\", value: bind name)\n  }}\n  state name = \"\"\n}}\n"
+            "export component App {{\n  state on = false\n  Column(gap: space.md) {{\n    {control}\n    Button(on click => on = !on) {{ \"$on\" }}\n    TextField(label: \"Name\", value: bind name)\n  }}\n  state name = \"\"\n}}\n{imports}import std.ui.{{Button, TextField}}\n"
         ));
         assert!(!compares_numbers(&script), "{control}:\n{script}");
     }
@@ -205,6 +212,8 @@ export component App {
     Button(on click => { on = !on; ink = ink.darker(0.1) }) { "${looks.count}" }
   }
 }
+import std.style.{Paint, gradient}
+import std.ui.{Button}
 "#;
         compile(&source.replace("BACKGROUND", background)).1
     };
@@ -233,7 +242,7 @@ export component App {
 fn only_what_is_heard_has_sound() {
     let page = |uses: &str, press: &str| {
         let (_, script) = compile(&format!(
-            "import std.media.{{Media, microphone, player, sounds}}\n\
+            "import std.media.{{Media, microphone, player, sounds}}\nimport std.ui.{{Button}}\n\
              export component App {{\n  {uses}\n  state n = 0\n  Button(\"Press $n\", on click {{\n    n += 1\n    {press}\n  }})\n}}\n"
         ));
         ["AudioContext", "mediaSession", "getUserMedia"].map(|name| script.contains(name))
@@ -253,7 +262,7 @@ fn only_what_is_heard_has_sound() {
 fn only_what_is_seen_has_video() {
     let page = |uses: &str, press: &str, shows: &str| {
         let (_, script) = compile(&format!(
-            "import std.media.{{CameraView, Media, Video, camera, player}}\n\
+            "import std.media.{{CameraView, Media, Video, camera, player}}\nimport std.ui.{{Button}}\n\
              export component App {{\n  {uses}\n  state n = 0\n  Column {{\n    Button(\"Press $n\", on click {{\n      n += 1\n      {press}\n    }})\n    \
              Image(image.url(\"/photo$n.jpg\"), label: \"A photo\")\n    {shows}\n  }}\n}}\n"
         ));
@@ -293,7 +302,7 @@ fn only_what_is_seen_has_video() {
 fn a_popover_hears_escape() {
     let (_, script) = compile(
         "export component App {\n  state open = false\n  Button(on click => open = true) {\n    \"Open\"\n    \
-         if open { Popover(on close => open = false) { \"Text\" } }\n  }\n}\n",
+         if open { Popover(on close => open = false) { \"Text\" } }\n  }\n}\nimport std.ui.{Button, Popover}\n",
     );
     assert!(script.contains("Space,Escape"), "nobody asks for the key");
 }
