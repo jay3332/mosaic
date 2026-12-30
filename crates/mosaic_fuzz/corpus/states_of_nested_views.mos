@@ -6,12 +6,13 @@ component Card {
   property children: View
   computed word = "$name:${if self.hovered { " over" } else { "" }}${if self.pressed { " down" } else { "" }}${if self.focused { " focus" } else { "" }}"
   watch self.pressed { print("$name pressed: ${self.pressed}") }
-  Column(id: name, pad: 10px, width: 100px, on hover(is_in) => print("$word, $is_in")) {
+  Column(id: name, pad: space.sm, width: 100px, on hover(is_in) => print("$word, $is_in")) {
     Text(word)
     Button(id: "in $name", on click => print("click $word"), on focus => print("focus $word"), on blur => print("blur $word")) { "go" }
     children
   }
 }
+
 // Both ask about the same view.
 component Around {
   watch self.hovered { print("around: ${self.hovered}") }

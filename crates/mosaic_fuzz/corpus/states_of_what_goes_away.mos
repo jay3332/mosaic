@@ -1,7 +1,7 @@
 // Chapter 10, "Conditions in styles", and chapter 14, "Cells": an item that goes away while the pointer, a press or the focus is on it hears nothing
 // more, and the one that is under the pointer then hears of it.
 
-component Row_ {
+component Entry {
   property name: string
   event gone()
   watch self.hovered { print("$name hovered: ${self.hovered}") }
@@ -14,10 +14,11 @@ component Row_ {
 component App {
   state names = ["a", "b", "c", "d"]
   Column {
-    for name in names key name { Row_(name: name, on gone => names = names.filter(n => n != name)) }
+    for name in names key name { Entry(name: name, on gone => names = names.filter(n => n != name)) }
     Text("rest", id: "rest", height: 30px)
   }
 }
+
 // It goes in the turn in which it hears of the pointer.
 component Shy {
   property name: string
