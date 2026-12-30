@@ -123,9 +123,10 @@ export const appendWall = (el, wall) => {
   wall._isWall = true;
   if (el.isConnected) el.getRootNode().querySelector('m-body').append(wall);
 };
-/** The page doesn't scroll behind a modal layer. That is in a sheet, because another package may want the same, and the page has styles of its own on `<html>`. */
+/** The page doesn't scroll behind a modal layer, unless the element with it is hidden. That is in a sheet, because another package may want the same, and the page has styles of its own on `<html>`. */
 export const holdPage = () => {
-  const sheet = guests._still ||= new CSSStyleSheet, others = document.adoptedStyleSheets.filter(one => one !== sheet), holds = layers.some(el => el._layer._modal);
+  const sheet = guests._still ||= new CSSStyleSheet, others = document.adoptedStyleSheets.filter(one => one !== sheet), holds = layers.some(el => el._layer._modal && el.checkVisibility());
+  if (holds === others.length < document.adoptedStyleSheets.length) return;
   // Its scroll bar goes, and its place stays.
   if (holds) sheet.replaceSync(`html{overflow:hidden!important${innerWidth > document.documentElement.clientWidth ? ';scrollbar-gutter:stable!important' : ''}}`);
   document.adoptedStyleSheets = holds ? [...others, sheet] : others;
@@ -142,7 +143,7 @@ export const isOnTop = el => {
 export const onPageKey = e => {
   // A hint goes alone.
   if (e.type === 'keydown') guests._hintKey?.(e);
-  if (e.cancelBubble) return guests._escapes = true;
+  if (e.cancelBubble) return guests._escapes = e.key === 'Escape';
   const { key, type, target } = e, front = frontLayer(), isEscape = key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey;
   if (type === 'keyup' ? !isEscape || !guests._escapes : !front || e.isComposing || !isEscape && target !== document.body || !isOnTop(front)) return;
   guests._escapes = isEscape && type === 'keydown';

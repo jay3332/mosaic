@@ -242,6 +242,7 @@ export const placeLayer = el => {
   set('left', (mirrored ? w - wide - start : start) + 'px');
   set('top', place(y, top, bottom, tall, h) + 'px');
   el.toggleAttribute('data-flipped', flipped);
+  if (el._layer._modal) holdPage();                             //?GUEST
 };
 
 // `hover_only`: a block that is there only while the pointer rests on what it is attached to, or while that has the focus because somebody has brought it there.

@@ -348,8 +348,9 @@ test('layers: the page and its focus', async () => {
   const before = hears();
   await input('press', 'Escape'), await pause(0), same([taken(), focus(), document.adoptedStyleSheets.length], [['shut books-modal'], 'page', 0]);
   await open(modal), modal.open = false, await pause(0), same(hears(), before);
-  // Taken out while it is open.
-  await open(modal), modal.remove(), await pause(0), same([focus(), document.adoptedStyleSheets.length, m.layers.length], ['page', 0, 0]);
+  // Hidden with its element, and taken out, while it is open.
+  await open(modal), modal.style.display = 'none', await until(() => !document.adoptedStyleSheets.length), modal.style.display = '', await until(() => document.adoptedStyleSheets.length);
+  modal.remove(), await pause(0), same([focus(), document.adoptedStyleSheets.length, m.layers.length], ['page', 0, 0]);
   // One that isn't modal leaves the page alone. The keys in it aren't those of the page, and a layer that goes doesn't take the focus from it.
   const heard = [], hear = e => heard.push(e.key);
   document.addEventListener('keydown', hear);
