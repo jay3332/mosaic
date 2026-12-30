@@ -1,0 +1,270 @@
+//! Two thousand orders in a table that people edit in place, also with the keyboard alone. The sum follows, and every change can be taken
+//! back.
+
+import std.ui.{BarMenu, MenuBar}
+
+app Orders {
+  id = "com.example.orders"
+  title = "Orders"
+  text_scale = system.text_scale
+  window Main(title: "Orders", width: 1080px, height: 720px, min_width: 320px) { App() }
+}
+
+export enum Status {
+  case open
+  case sent
+  case paid
+
+  computed title: string = match self {
+    case open => "Open"
+    case sent => "Sent"
+    case paid => "Paid"
+  }
+}
+
+export struct Item {
+  id: int
+  customer: string
+  count: int
+  /// In cents, so that sums are exact.
+  price: int
+  status: Status = .open
+
+  computed total: int = count * price
+}
+
+const customers = ["Ada", "Ben", "Chloe", "Dario", "Emma", "Fatima", "Goran", "Hana"]
+
+/// Orders to begin with.
+export func samples(count: int) -> List<Item> = (1..count).map(
+  i => Item(
+    id: i,
+    customer: "${customers[i % customers.count]} ${i % 97 + 1}",
+    count: i % 9 + 1,
+    price: 250 + i * 37 % 4000,
+    status: Status.cases[i % 3],
+  ),
+)
+
+func money(cents: int) -> string = (float(cents) / 100.0).money("EUR")
+
+export component App {
+  consume storage
+  property start: List<Item> = samples(2000)
+  state orders: History<List<Item>> = History(storage.load("orders") ?? start)
+  state words = ""
+  state picked: Set<string> = []
+
+  computed shown = orders.value.filter(o => o.customer.lower().contains(words.trim().lower()))
+  computed sum = shown.map(o => o.total).sum()
+  computed some = shown.filter(o => picked.contains("${o.id}"))
+  computed undo =
+    Command("Undo", icon: .undo, keys: Shortcut("z"), disabled: !orders.can_undo, run: () => orders.undo())
+  computed redo = Command(
+    "Redo",
+    icon: .redo,
+    keys: Shortcut("z", shift: true),
+    more_keys: [Shortcut("y")],
+    disabled: !orders.can_redo,
+    run: () => orders.redo(),
+  )
+
+  watch orders.value { storage.save("orders", orders.value) }
+
+  func change(id: int, to: (Item) -> Item) {
+    let at = orders.value.find_index(o => o.id == id) else { return }
+    let new = to(orders.value[at])
+    if new == orders.value[at] { return }
+    orders.step()
+    orders.value[at] = new
+  }
+
+  /// A word that somebody types is one step.
+  func rename(id: int, name: string) {
+    let at = orders.value.find_index(o => o.id == id) else { return }
+    orders.step_text(orders.value[at].customer, name)
+    orders.value[at].customer = name
+  }
+
+  func mark(status: Status) {
+    orders.step()
+    orders.value = orders.value.map(o => if picked.contains("${o.id}") { o.with(status: status) } else { o })
+    picked = []
+  }
+
+  Column(width: .fill, height: .fill, align: .stretch) {
+    MenuBar(menus: [BarMenu("Edit", [undo, redo])])
+    Row(pad: space.lg, gap: space.md) {
+      if some.is_empty {
+        SearchField(label: "Find a customer", value: bind words, fill: true)
+        IconButton(command: undo)
+        IconButton(command: redo)
+      } else {
+        SelectionBar(chosen: bind picked, all: shown.map(o => "${o.id}"), fill: true, min_width: 0px) {
+          for status in Status.cases {
+            Button(on click => mark(status)) { "Mark as ${status.title.lower()}" }
+          }
+        }
+      }
+    }
+    Scroll(fill: true) {
+      Table(
+        label: "Orders",
+        rows: shown,
+        key: o => "${o.id}",
+        chosen: bind picked,
+        columns: [
+          TableColumn(
+            title: "No.",
+            width: 88px,
+            align: .end,
+            text: o => "${o.id}",
+            order: (a, b) => a.id.compare(b.id),
+          ),
+          TableColumn(
+            title: "Customer",
+            width: 2fr,
+            text: o => o.customer,
+            view: o => TextField(
+              label: "Customer of ${o.id}",
+              hide_label: true,
+              value: o.customer,
+              on change(new) => rename(o.id, new),
+            ),
+            order: (a, b) => a.customer.compare(b.customer),
+          ),
+          TableColumn(
+            title: "Count",
+            width: 140px,
+            text: o => "${o.count}",
+            view: o => NumberField(
+              label: "Count of ${o.id}",
+              hide_label: true,
+              value: o.count,
+              low: 1,
+              high: 999,
+              on change(new) => change(o.id, x => x.with(count: new)),
+            ),
+            order: (a, b) => a.count.compare(b.count),
+          ),
+          TableColumn(
+            title: "Price",
+            width: 140px,
+            text: o => money(o.price),
+            view: o => AmountField(
+              label: "Price of ${o.id}",
+              hide_label: true,
+              currency: "EUR",
+              value: float(o.price) / 100.0,
+              on change(new) => change(o.id, x => x.with(price: ((new ?? 0.0) * 100.0).round())),
+            ),
+          ),
+          TableColumn(
+            title: "Status",
+            width: 140px,
+            text: o => o.status.title,
+            view: o => Select(
+              label: "Status of ${o.id}",
+              hide_label: true,
+              options: Status.cases,
+              name: s => s.title,
+              value: o.status,
+              on change(new) => change(o.id, x => x.with(status: new)),
+            ),
+          ),
+          TableColumn(
+            title: "Total",
+            width: 120px,
+            align: .end,
+            text: o => money(o.total),
+            order: (a, b) => a.total.compare(b.total),
+            descending: true,
+          ),
+        ],
+        row: o => ListRow(
+          title: o.customer,
+          text: "${o.count} × ${money(o.price)}, ${o.status.title.lower()}",
+        ) { Text(money(o.total)) },
+        empty: EmptyState(title: "Nobody has this name", icon: .search),
+      )
+    }
+    SumLine(count: shown.count, sum: sum)
+    Toasts()
+  }
+}
+
+component SumLine {
+  property count: int
+  property sum: int
+
+  Row(pad: space.lg, gap: space.md, border_top: color.line) {
+    Text("${count.text()} orders", font: font.small, color: color.text_muted, overflow: .ellipsis, fill: true)
+    Text("Sum ${money(sum)}", id: "sum", font: font.label.semibold.numeric, overflow: .ellipsis)
+  }
+
+  // However large the sum is, it stays in the window.
+  spec {
+    given self.width in 320px..2560px
+    assert forall v in self.children { v.right <= self.right }
+    assert accessible(self)
+  }
+}
+
+test "the sum follows a change, and undo takes it back" {
+  let view = render App(start: samples(3))
+  expect view.by_id("sum").text == "Sum ${money(2 * 287 + 3 * 324 + 4 * 361)}"
+  view.find(.stepper, "Count of 1").focus()
+  view.press(.up)
+  expect view.by_id("sum").text == "Sum ${money(3 * 287 + 3 * 324 + 4 * 361)}"
+  view.shortcut("z")
+  expect view.by_id("sum").text == "Sum ${money(2 * 287 + 3 * 324 + 4 * 361)}"
+}
+
+test "the keyboard goes to a cell and edits it" {
+  let view = render App(start: samples(20))
+  view.find_all(.table_row)[1].focus()
+  view.press(.right)
+  view.press(.right)
+  view.press(.right)
+  view.press(.enter)
+  view.press(.up)
+  view.press(.escape)
+  view.press(.down)
+  view.press(.enter)
+  view.press(.up)
+  expect view.text.contains("Sum")
+}
+
+test "typing a name is one step" {
+  let view = render App(start: samples(3))
+  view.find(.text_field, "Customer of 2").focus()
+  view.type(" Ltd")
+  expect view.find(.text_field, "Customer of 2").value == "Chloe 3 Ltd"
+  view.find(.button, "Undo").click()
+  expect view.find(.text_field, "Customer of 2").value == "Chloe 3 "
+}
+
+test "2000 orders, of which only a few are there as views" {
+  let view = render App()
+  expect view.text.contains("2,000 orders")
+  expect view.find_all(.table_row).count < 100
+  view.find(.search_field, "Find a customer").type("Ada 9")
+  view.press(.escape)
+}
+
+test "several at once" {
+  let view = render App(start: samples(5))
+  view.find_all(.checkbox)[0].click()
+  view.find(.button, "Mark as paid").click()
+  view.shortcut("z")
+  view.shortcut("z", shift: true)
+  expect !view.has(.button, "Mark as paid")
+}
+
+test "a chosen row shows what can be done with it, and the search waits" {
+  let view = render App(start: samples(5))
+  view.find(.checkbox, "Choose 2").click()
+  expect view.find(.checkbox, "Choose 2").checked && !view.find(.checkbox, "Choose 3").checked
+  for status in Status.cases { expect view.has(.button, "Mark as ${status.title.lower()}") }
+  expect !view.has(.search_field, "Find a customer")
+}

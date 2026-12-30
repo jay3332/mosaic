@@ -51,6 +51,10 @@ impl<'a> Body<'_, 'a> {
                 return self.implied(name, Some(base));
             }
         }
+        if self.c.is_app_window(ty) {
+            let window = self.c.app_window(name, ty, self.env.module);
+            return window.map_or(Target::Error, Target::Value);
+        }
         self.type_members_here(name.span, TypeOrName::Type(ty));
         let found = self
             .c

@@ -8,11 +8,12 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["syntax", "check", "interp", "editor"]
+default = ["syntax", "check", "interp", "prove", "editor"]
 # Each one brings in a part of Mosaic to compare. Writing programs needs none of them.
 syntax = ["dep:mosaic_base", "dep:mosaic_syntax"]
 check = ["syntax", "dep:mosaic_check", "dep:mosaic_ir"]
 interp = ["check", "dep:mosaic_interp", "dep:mosaic_abi", "dep:mosaic_paint", "dep:mosaic_scene"]
+prove = ["check", "dep:mosaic_prove"]
 # The server for editors, for programs that aren't finished.
 editor = ["check", "dep:mosaic_lsp"]
 # These run programs without an interface, with Node and with clang and GCC.
@@ -29,6 +30,7 @@ mosaic_ir = { workspace = true, optional = true }
 mosaic_js = { path = "../mosaic_js", optional = true }
 mosaic_lsp = { workspace = true, optional = true }
 mosaic_paint = { workspace = true, optional = true }
+mosaic_prove = { path = "../mosaic_prove", optional = true }
 mosaic_scene = { workspace = true, optional = true }
 mosaic_syntax = { workspace = true, optional = true }
 unicode-ident = "1"

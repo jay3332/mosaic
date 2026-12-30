@@ -45,6 +45,19 @@ impl Picture {
         }
     }
 
+    /// One of a video or a camera, with red in the lowest byte of each opaque pixel. All that are given for the same place have the same number. Nothing if
+    /// there aren't as many pixels as the size says.
+    pub fn live(number: u64, (width, height): (u32, u32), pixels: Vec<u32>) -> Option<Self> {
+        let pixmap = Pixmap::from_pixels(width, height, pixels)?;
+        Some(Self::new(Image::live(number, pixmap)))
+    }
+
+    /// Its memory, if nobody else has it, for the next one.
+    pub fn into_pixels(self) -> Option<Vec<u32>> {
+        let image = Rc::try_unwrap(self.image).ok()?;
+        Some(image.into_pixmap().into_pixels())
+    }
+
     /// A model in space, from the bytes of its file. It is as large as nothing.
     pub fn of_model(file: Arc<[u8]>) -> Self {
         Self {

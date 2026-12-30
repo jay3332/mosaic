@@ -1,6 +1,6 @@
 # Small pieces of layout
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated:
 Paths: `crates/mosaic_scene/src/{hold,lazy,frame}.rs`, `crates/mosaic_layout/src/{widths,heights}.rs`, `crates/mosaic_js/src/css/layout.rs`, `crates/mosaic_check/src/body/view/gap.rs`, `crates/mosaic_prove/src/boxes/flex.rs`, `docs/design/additions.md` (section 19), `docs/guide/07-layout.md`
 
@@ -40,7 +40,7 @@ On GitHub, 00ceeec37 of this branch, without a change of an expected text:
 - Try 52734223878 (`mosaic_scene mosaic_layout mosaic_interp mosaic_tools`): five tests failed. Three were from here. One was a mistake in holding on, which took hold of what is still below the visible part, and two were wrong tests. The other two, `a_test_that_only_fits_a_wide_window` and `a_finger_feels_that_something_comes_loose`, fail on other branches as well.
 - Try 52738591121 (`mosaic_js mosaic_check mosaic_prove`): two tests failed, `everything_in_the_library_fits`, which is known, and `what_goes_sideways_is_a_stop_only_without_a_script`. That one had a `Scroll` alone on a page, where it is the `<main>` and says its name itself, so the stop in it no longer repeats it. The test has it in a `Column` now. In the page tests of the runtime, the new case for `stopSideways` passed.
 
-**No run has compiled the repairs yet.**
+Try 52765160229 (`local/all-next`, cc402cfa2) compiled the repairs of the scene, and everything about holding on passed but `a_list_changes_above_what_is_seen`. That test was wrong again: it asked a list that is wholly above what is visible to have its last items, but none are made while nobody can see the list, which has been so since the first `lazy`. The test now also scrolls back after the changes, and wants the items to be there in the first frame. **No run has compiled that yet.** A program that does the same passes with the command of Tool 52713694780.
 
 ## Questions
 

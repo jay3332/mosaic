@@ -510,6 +510,7 @@ fn shot(scene: &Scene, ix: u32) -> Shot {
         width,
         height,
         room: [left, top, room_width, room_height],
+        scale: geometry.scale * share,
     }
 }
 

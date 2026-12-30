@@ -1,4 +1,4 @@
-//! Commands that tell something: `outline`, `docs`, `icons`, `explain`, `doctor` and `help`.
+//! Commands that tell something: `outline`, `docs`, `icons`, `explain`, `share`, `doctor` and `help`.
 
 use std::ffi::OsStr;
 
@@ -41,6 +41,10 @@ pub fn icons(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
 
 pub fn explain(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     output.answer(&mosaic_tools::explain::explain(&call.words())?)
+}
+
+pub fn share(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    output.answer(&mosaic_tools::share::share(&call.path())?)
 }
 
 pub fn doctor(_: &Call, output: &mut Output) -> Result<Exit, Failure> {

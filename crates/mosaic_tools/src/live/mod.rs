@@ -25,7 +25,7 @@ pub use act::{Acted, act, act_of, named};
 pub use journal::Journal;
 pub use log::Log;
 pub use notation::read_value;
-pub(crate) use outside::request_of;
+pub(crate) use outside::{OTHER_WINDOW, request_of};
 pub use outside::{Trace, Watched};
 pub use running::{App, Meant, Running, failure, is_number, open};
 pub use secrets::hide;

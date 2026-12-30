@@ -1,6 +1,6 @@
 # Keys in tables
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 07:04 UTC
 Paths: std/ui/lists.mos, crates/mosaic_interp/tests/library.rs, crates/mosaic_interp/tests/library/table_keys.mos, crates/mosaic_js/tests/views.rs, crates/mosaic_fuzz/corpus/keys_in_a_table.mos, docs/design/additions.md, docs/guide/{06-lists,09-input}.md, skills/mosaic/references/components.md and its copy in editors/agents
 

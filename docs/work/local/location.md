@@ -1,6 +1,6 @@
 # Where the device is, and why a program asks
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 05:15 UTC
 Paths: `std/core/location.mos`, `crates/mosaic_base/src/asks.rs`, `crates/mosaic_check/src/apps/reasons.rs`, `crates/mosaic_tools/src/build/{native,library,uses}.rs`, `crates/mosaic_bundle/src/{android,macos}`, `crates/mosaic_abi/src/location.rs`, `crates/mosaic_scene/src/locator.rs`, `crates/mosaic_shell/src/{unix,windows,apple}/location.rs`, `crates/mosaic_shell/android/java/dev/mosaic/Position.java`, `crates/mosaic_interp/src/{platform,intrinsics}/location.rs`, `crates/mosaic_js/runtime/src/location.js`, `crates/mosaic_rt/src/services/location.rs`, chapters 7, 15, 19 and 20, `docs/design/asks-the-system.md`
 

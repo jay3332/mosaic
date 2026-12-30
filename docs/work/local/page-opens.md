@@ -1,6 +1,6 @@
 # What browsers open with an installed page
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 07:04 UTC
 Paths: `crates/mosaic_js/runtime/src/launch.js`, `crates/mosaic_js/src/site/launch.rs`, `crates/mosaic_js/src/code/view/start.rs`, `crates/mosaic_tools/src/build/web.rs`, chapters 12 and 19, `docs/design/asks-the-system.md`
 

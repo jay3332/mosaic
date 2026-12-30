@@ -23,7 +23,7 @@ component Hello {
     error(
         "export.name",
         "Two exports get the same name",
-        "Other languages write names in another way, and there these two become the same one. Rename one of them.",
+        "Other languages write names in another way, and there these two become the same one. Rename one of them. In a web component, a property also can't have a name that every element has, such as `id`.",
         r#"
 export component UrlField { Text("https://") }
 export component URLField { Text("https://") }
@@ -31,6 +31,23 @@ export component URLField { Text("https://") }
         r#"
 export component UrlField { Text("https://") }
 export component UrlLine { Text("https://") }
+"#,
+    ),
+    error(
+        "export.service",
+        "A part of another page has no address of its own",
+        "What `mosaic build --lib --target web` makes is shown in the page of somebody else, which decides where its links go. Tell that page with an event what somebody has chosen.",
+        r#"
+export component Shelf {
+  consume router
+  Button("Emma", on click => router.push("/books/emma"))
+}
+"#,
+        r#"
+export component Shelf {
+  event choose(book: string)
+  Button("Emma", on click => choose("emma"))
+}
 "#,
     ),
     error(

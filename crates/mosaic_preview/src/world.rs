@@ -22,6 +22,8 @@ pub struct Place {
     pub language: String,
     /// Where the paths of files begin, if not in the folder of the program.
     pub files_in: Option<PathBuf>,
+    /// Whether nothing is heard.
+    pub is_silent: bool,
     /// Whether whoever shows the program shows its messages, too.
     pub shows_messages: bool,
     /// Rings when something has finished.
@@ -38,6 +40,7 @@ impl Place {
             utc_offset: mosaic_tui::utc_offset,
             folder,
             files_in: self.files_in.clone(),
+            is_silent: self.is_silent,
             // The time of a session begins with it.
             ago: 0.0,
             shows_messages: self.shows_messages,

@@ -31,6 +31,19 @@ impl Shown {
         Self::begin("web", source, super::options(), true)
     }
 
+    /// Starts a program on a system that can open more windows, with only the first one.
+    pub fn alone(source: &str) -> Self {
+        let mut platform = Memory::default();
+        platform.has_windows = true;
+        let program = Rc::new(super::lower(source));
+        let mut rt = Runtime::new(program, Box::new(platform), super::options());
+        rt.start(None, 0.0);
+        let mut shown = Self { rt, now: 0.0 };
+        shown.resize(0, 400.0, 300.0);
+        shown.frame(0.0);
+        shown
+    }
+
     /// Starts a program that the checker has read.
     pub fn of(program: Program) -> Self {
         let name = Memory::default().name;
@@ -51,6 +64,9 @@ impl Shown {
             rt.expect_changes();
         }
         rt.start(None, 0.0);
+        // As if the program had asked for all of them in its first turn.
+        let mut others = (1..).take_while(|_| target != "terminal");
+        while others.next().is_some_and(|window| rt.open_window(window)) {}
         let mut shown = Self { rt, now: 0.0 };
         for window in shown.rt.windows().collect::<Vec<_>>() {
             shown.resize(window, 400.0, 300.0);

@@ -86,6 +86,8 @@ named_enum! {
         Mesh = "Mesh",
         /// A light in space.
         Lamp = "Lamp",
+        /// A line in space.
+        Stroke = "Stroke",
         /// Flat views at a place in space, as large as they are.
         Pin = "Pin",
         /// Flat views as large as a scene, behind all things in it.
@@ -106,6 +108,7 @@ impl NodeKind {
             Self::Group
                 | Self::Mesh
                 | Self::Lamp
+                | Self::Stroke
                 | Self::Pin
                 | Self::Backdrop
                 | Self::Figure
@@ -537,6 +540,8 @@ props! {
     Environment = "environment": Numbers, Paint, animatable;
     /// Which light a lamp gives. Its color is that of its material.
     Beam = "beam": Numbers, Paint, animatable;
+    /// How wide a line is, in px, and the places that it goes along: how many, and the three numbers of each.
+    Path = "path": Numbers, Paint, animatable;
     /// What lies on a mesh, multiplied with the color of its material. For a figure, the file of the model.
     Picture = "picture": Image, Paint;
     /// The `id` of the thing that the camera goes along with. Its middle counts from there.
@@ -605,7 +610,8 @@ impl PropId {
             | Self::RadiusBottomEnd
             | Self::RadiusBottomStart
             | Self::Shape
-            | Self::Beam => Part::Size,
+            | Self::Beam
+            | Self::Path => Part::Size,
             Self::Background
             | Self::BorderTopColor
             | Self::BorderEndColor

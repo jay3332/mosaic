@@ -474,7 +474,7 @@ impl<'a> State<'a> {
             // Only a test is somewhere before anything is around it. Everything else starts with it, and is only looked at with that.
             let stage = match self.stage.take() {
                 Some(stage) => stage,
-                None => Stage::of(self.play.clone())?,
+                None => Stage::to_look_at(self.play.clone())?,
             };
             return Ok(self.stage.insert(stage));
         }

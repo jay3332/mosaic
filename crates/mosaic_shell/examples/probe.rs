@@ -496,7 +496,11 @@ impl Probe {
             "awake" => cx.keep_awake(rest == "on"),
             #[cfg(target_os = "macos")]
             "play" => play(rest),
-            "menus" => cx.set_menus(&mosaic_shell::MenuEntry::read(MENUS, text == "behind")),
+            // `menus behind` a dialog, or `menus elsewhere`, of a window that isn't in front.
+            "menus" => cx.set_menus(
+                &mosaic_shell::MenuEntry::read(MENUS, text == "behind"),
+                (text != "elsewhere").then_some(id),
+            ),
             // `plan name 2000 title|text`, in so many ms.
             "plan" => {
                 let mut parts = text.splitn(3, ' ');

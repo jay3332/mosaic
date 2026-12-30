@@ -1,7 +1,7 @@
 # The rest of the keyboard
 
-Status: working: the failures of the first two Tries are repaired, and two more wait in the line
-Updated: 2026-12-30 11:31 UTC
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
+Updated: 2026-12-30 14:28 UTC
 Paths: crates/mosaic_scene/src/input, crates/mosaic_scene/src/access/walk.rs, crates/mosaic_js/runtime/src/focus.js, crates/mosaic_interp/src/tools, crates/mosaic_interp/src/runtime/drive.rs, crates/mosaic_live/src/words, crates/mosaic_tools/src/stage/trying, std/ui/theme.mos, std/ui/fields.mos
 
 What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.md) and [controls-together](controls-together.md).
@@ -44,10 +44,11 @@ What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.m
 - Pictures of a `Slider`, `Progress` and `Steps`, and of the table, in light and dark.
 - The test of the contrasts passes with the command of that run, on a copy of the colors, and a picture shows the boxes, circles and switches in eight states of a row, in light and dark. The example `orders` was not tried again.
 - The contrasts were calculated outside of Mosaic, for 60 to 120 hues.
+- [Run 52765160229](https://github.com/jay3332/mosaic/actions/runs/52765160229) on `local/all-next`: the random walk with Tab passes (`mosaic_scene`). It also found that the component of the contrast test took 21 s to prove. Now the component only shows the colors, and a function that the test calls works out the contrasts. Proving it takes less than 0.1 s more than starting the command. The test fails with an edge that is too weak.
 
 ## Not confirmed
 
-- **The repairs after the first Tries haven't run in Rust or in a browser yet.** [52730326541](https://github.com/jay3332/mosaic/actions/runs/52730326541) and [52730719119](https://github.com/jay3332/mosaic/actions/runs/52730719119) ran at b847de102. Of this branch, these were red: `gallery::choices` and `gallery::rows` (a checked box in a terminal wasn't drawn as filled), three tests of `build::device` (the mark of a checkbox mixed colors, which a device can't), `tab_goes_where_a_simple_model_says` (the model didn't know that the item around the focus is the stop of its group), `shortcuts.mos` and `table_keys.mos` on pages, and "increment and decrement by arrows" in `event.page.js`. All the other new tests passed.
+- **The repairs after the first Tries haven't run in Rust or in a browser yet.** [52730326541](https://github.com/jay3332/mosaic/actions/runs/52730326541) and [52730719119](https://github.com/jay3332/mosaic/actions/runs/52730719119) ran at b847de102. Of this branch, these were red: `gallery::choices` and `gallery::rows` (a checked box in a terminal wasn't drawn as filled), three tests of `build::device` (the mark of a checkbox mixed colors, which a device can't), `tab_goes_where_a_simple_model_says` (the model didn't know that the item around the focus is the stop of its group; green since), `shortcuts.mos` and `table_keys.mos` on pages, and "increment and decrement by arrows" in `event.page.js`. All the other new tests passed.
 - What screen readers say about a row that is entered with F2.
 
 ## Questions

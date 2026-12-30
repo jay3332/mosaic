@@ -2,6 +2,7 @@
 // gradients, borders, shadows, round corners, pictures, drawings, icons, texts, fields, what is selected, layers, opacity, `blur`, `backdrop_blur` and `blend`. The caret is
 // missing, and so are pictures from other servers that don't allow pages to read them.
 import { canvases, drawing, picture, readsFromRight } from './canvas.js';
+import { frameIn } from './video.js';   //?LIVE
 import { layers } from './layer.js';
 import { cardOf, paintWith } from './shader.js';
 
@@ -116,6 +117,7 @@ export const paintView = (c, el, base, around, end, isFirst, drawn = []) => {
   else if (isSeen) place(), paintBox(c, el, s, w, h);
   if (el === end) return true;
   const ring = () => { if (isSeen && s.outlineStyle !== 'none') place(), paintRing(c, s, w, h) };
+  if (isSeen && el.localName === 'video') return paintPicture(c, el, s, w, h), false;   //?LIVE
   if (isSeen && /^(img|canvas|svg)$/.test(el.localName)) return paintPicture(c, el, s, w, h), false;
   if (/^(input|textarea)$/.test(el.localName)) {
     if (isSeen) place(), paintField(c, el, s, base.translate(box._x, box._y).multiply(turn).translate(-w / 2, -h / 2), w, h), ring();
@@ -238,6 +240,11 @@ export const paintPicture = (c, el, s, w, h) => {
       if (s.fill !== 'none') c.fillStyle = s.fill, c.fill(path, s.fillRule);
       if (s.stroke !== 'none') c.strokeStyle = s.stroke, c.lineWidth = parseFloat(s.strokeWidth), c.lineCap = s.strokeLinecap, c.lineJoin = s.strokeLinejoin, c.stroke(path);
     });
+  } else if (el._shows?._e) {   //?LIVE
+    el._again ||= () => askEffects();   //?LIVE
+    const { _shows: p } = el, image = frameIn(el, p, true);   //?LIVE
+    if (el === p._e && p._isTurned) c.translate(w, 0), c.scale(-1, 1); // The element itself is turned already.   //?LIVE
+    if (image) drawFitted(c, image, s.objectFit, w, h);   //?LIVE
   } else if (el.localName === 'canvas' ? el.width && el.height : el.complete && el.naturalWidth) {
     const image = isReadable(el) ? el : el.localName === 'img' && readable(el, el.src);
     if (image) drawFitted(c, image, s.objectFit, w, h);

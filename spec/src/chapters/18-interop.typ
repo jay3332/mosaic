@@ -335,14 +335,17 @@ A component whose name has one word gets the name of the package in front in a w
 - In C, an enum without payloads is an enum with the same cases, `music_kind` with `MUSIC_KIND_SONG`. An optional number, `bool`, enum or struct is a pointer to the value, and null is `none`. A list of numbers, texts, enums or structs is a pointer to its items and a count. What an event gives is only there until the function returns.
 - An attribute can set properties of the types `string`, `bool`, numbers and enums without payloads. A `bool` is `true` if the attribute is there and isn't `"false"`.
 - An event with one parameter has its value as `detail`; one with none has `null`, one with several an object with their names. It doesn't bubble. In React and C, the parameters are arguments.
-- An instance is made when the element is in the document, or `track_row_new` is called, and all properties without a default have been set. It is removed when the element leaves the document or `track_row_free` is called.
+- An instance is made when the element is in the document, or `track_row_new` is called, and all properties without a default have been set. It is removed when `track_row_free` is called, or when the element has left the document and isn't back in it at the next microtask, so an element that is moved keeps its state. Put in again later, it is a new instance with the values that the element has.
+- An element shows its component in a shadow root. Styles of the page don't reach inside, and those of the component don't reach out. `dark` is what `color-scheme` of the page says, and not the system.
+- A property can't have the name of a field that every element has, such as `id`, except for `title`, which has to be a `string`. An event can't be called `error`: when the program has stopped, each of its elements gets one with `{ code, message }` as `detail`. What was shown stays, and the page goes on.
 - Setting a property is a cause (#sec("execution-turns")). Several in a row count as one if nothing else happens in between.
 
 All exported components of one library on a page, or in a process, are one program: they have the same services, one clock and one order of turns. Each instance is the root of its own scene, with the size that its surroundings give it, and `window` means the window around all of them.
-A library can have an `app`, which gives the theme and services. Its routes and windows aren't used.
+A library can have an `app`, which gives the theme and services. Its routes and windows aren't used, and neither is what a component says about its page.
 
 #error-rule("export.type")[When a library is built: a property or event of an exported component has a type that can't cross the border to a language of the library, such as `View` with parameters.]
-#error-rule("export.name")[When a library is built: two exports get the same name.]
+#error-rule("export.name")[When a library is built: two exports get the same name, or a property or event of a web component gets one that every element has.]
+#error-rule("export.service")[When web components are built: an exported component needs `router`, but a part of another page has no address of its own.]
 
 The C header has the functions above, and others to give an instance a window or a view to live in, or to drive it by hand: send input, ask for a frame, and read pixels.
 

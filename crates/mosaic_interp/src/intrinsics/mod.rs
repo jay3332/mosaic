@@ -32,6 +32,7 @@ mod look;
 mod numbers;
 mod pads;
 pub(crate) use numbers::quick_math;
+mod media;
 mod services;
 pub(crate) use services::file_value;
 mod secrets;
@@ -108,6 +109,7 @@ const TABLES: &[&Table] = &[
     pads::TABLE,
     secrets::TABLE,
     services::TABLE,
+    media::TABLE,
     sockets::TABLE,
     test::TABLE,
     text::TABLE,

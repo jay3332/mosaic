@@ -1,6 +1,6 @@
 # What failed after the menus
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 07:20 UTC
 Paths: `crates/mosaic_scene/src/access/kit.rs`, `crates/mosaic_rt/src/core.rs`, `crates/mosaic_rt/src/services/http/apple.rs`, `crates/mosaic_interp/src/runtime/{tasks,open}.rs`, `crates/mosaic_tools/src/build/uses.rs`, `crates/mosaic_c/src/whole/library.rs`, `crates/mosaic_c/tests/programs/bodies.rs`, `crates/mosaic_cli/tests/examples/run.py`, `crates/mosaic_shell/tests/macos.rs`
 

@@ -48,6 +48,15 @@ fn rules() -> BTreeMap<String, bool> {
     found
 }
 
+/// What a program can ask of its window. These look like codes, too.
+const WINDOW_FACTS: [&str; 5] = [
+    "window.width",
+    "window.height",
+    "window.visible",
+    "window.active",
+    "window.full_screen",
+];
+
 /// Everything in the sources of this crate that looks like a code.
 fn made_here() -> BTreeSet<String> {
     fn read(folder: &Path, groups: &BTreeSet<&str>, found: &mut BTreeSet<String>) {
@@ -77,6 +86,7 @@ fn made_here() -> BTreeSet<String> {
                 && text != "focus.to"
                 && text != "markdown.files"
                 && text != "clock.today"
+                && !WINDOW_FACTS.contains(&text)
         })
     }
     let groups = all()

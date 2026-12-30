@@ -995,16 +995,18 @@ impl Scene {
         self.pictures.get(image)
     }
 
-    /// Gives a picture to all views that show it, or takes it away.
-    pub fn set_image(&mut self, image: ImageRef, picture: Option<Picture>) {
+    /// Gives a picture to all views that show it, or takes it away. Says whether there is such a view.
+    pub fn set_image(&mut self, image: ImageRef, picture: Option<Picture>) -> bool {
         let before = self.pictures.size(image);
         self.pictures.set(image, picture);
         self.image_came(image);
         let resized = before != self.pictures.size(image);
         let nodes: Vec<u32> = self.nodes.alive().collect();
+        let mut is_shown = false;
         for ix in nodes {
             let node = &self.nodes[ix];
             if node.picture_on() == Some(image) {
+                is_shown = true;
                 self.in_space(Step::Cover(ix));
                 continue;
             }
@@ -1016,12 +1018,15 @@ impl Scene {
             let look = &self.nodes[ix].look;
             if fill::shows(&look.scrim, image) {
                 // That is more than what is behind the node.
+                is_shown = true;
                 self.damage.all();
             }
             if own || drawn || fill::shows(&look.background, image) {
+                is_shown = true;
                 self.mark_paint(ix, Flags::REPAINT);
             }
         }
+        is_shown
     }
 
     /// Calls a function with every picture that a view shows, or was given for one of its states. Those that are written in styles and
@@ -1135,22 +1140,58 @@ impl Scene {
         ))
     }
 
+    /// The same for each line of a `Span`. Between the lines there is nothing of it.
+    pub(crate) fn rects_of_letters(&self, node: NodeId) -> Vec<mosaic_paint::Rect> {
+        let around = match self.nodes.find(node) {
+            Some(ix) if self.nodes[ix].kind == mosaic_abi::NodeKind::Span => {
+                self.parent(node).map(|text| (ix, text))
+            }
+            _ => None,
+        };
+        let Some((ix, text)) = around else {
+            let all = self.rect(node).into_iter();
+            let all =
+                all.map(|(at, size)| mosaic_paint::Rect::new(at.x, at.y, size.width, size.height));
+            return all.collect();
+        };
+        let Some(text) = self.placed(text) else {
+            return Vec::new();
+        };
+        let around = self.geometry().window_of(text, When::Now);
+        let lines = self.own_lines(ix, text).into_iter();
+        lines.map(|line| around.bounds(&line)).collect()
+    }
+
     /// Where a node is in its own box, and a `Span` in that of its text. Nothing for one without letters.
     pub(crate) fn own_rect(&self, ix: u32) -> Option<mosaic_paint::Rect> {
-        let geometry = self.geometry();
         let node = &self.nodes[ix];
         if node.kind != mosaic_abi::NodeKind::Span {
             let size = node.rect().size();
             return Some(mosaic_paint::Rect::new(0.0, 0.0, size.width, size.height));
         }
-        let [top, _, _, left] = geometry.insets(&self.nodes[self.nodes.parent(ix)?]);
+        let lines = self.own_lines(ix, self.nodes.parent(ix)?).into_iter();
+        lines.reduce(|all, line| mosaic_paint::Rect {
+            left: all.left.min(line.left),
+            top: all.top.min(line.top),
+            right: all.right.max(line.right),
+            bottom: all.bottom.max(line.bottom),
+        })
+    }
+
+    /// Where each line of a `Span` is in the box of its text.
+    fn own_lines(&self, span: u32, text: u32) -> Vec<mosaic_paint::Rect> {
+        let geometry = self.geometry();
+        let [top, _, _, left] = geometry.insets(&self.nodes[text]);
         let s = self.window.scale;
         let at = crate::place::Place::corner(self.grid).step(left * s, top * s);
-        let lines = geometry.span_lines(ix, at, &mut self.fonts.borrow_mut());
-        let all = lines.into_iter().reduce(|all, line| all.union(&line))?;
-        let [left, top, right, bottom] =
-            [all.left, all.top, all.right, all.bottom].map(|v| v as f32 / s);
-        Some(mosaic_paint::Rect::new(left, top, right, bottom))
+        let lines = geometry.span_lines(span, at, &mut self.fonts.borrow_mut());
+        let in_px = |line: IRect| mosaic_paint::Rect {
+            left: line.left as f32 / s,
+            top: line.top as f32 / s,
+            right: line.right as f32 / s,
+            bottom: line.bottom as f32 / s,
+        };
+        lines.into_iter().map(in_px).collect()
     }
 
     /// Whether a node has a box in the window, as of the last frame. This takes less time than to ask which one.

@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[4]
 
 # What a program does after a press, with the service that it needs. The first word is the module, if it needs one.
 SERVICES = {
+    "camera": None,
     "clipboard": ("", "clipboard", "let _ = await clipboard.write_text(\"a\")"),
     "clipboard_pictures": ("", "clipboard", "let _ = await clipboard.write_picture(\"a\".to_bytes())"),
     "files": ("", "files", "let _ = await files.choose()"),
@@ -28,10 +29,12 @@ SERVICES = {
     "haptics": ("haptics", "haptics", "haptics.tap(.impact)"),
     "http": ("", "http", "let _ = await http.get(\"https://example.com\")"),
     "location": ("location", "location", "let _ = await location.now()"),
+    "microphone": ("media", "microphone", "let _ = await microphone.record(at_most: 1s)"),
     "notifications": ("", "notifications", "let _ = await notifications.show(\"a\")"),
     "notifications_later": ("", "notifications, clock", "let _ = await notifications.schedule(\"a\", at: clock.now(), id: \"a\")"),
     "secrets": ("secrets", "secrets", "let _ = await secrets.set(\"a\", \"b\")"),
     "share": ("", "share", "let _ = await share.send(\"a\")"),
+    "sound": ("media", "player", "player.play(Media.url(\"https://example.com/a.mp3\"))"),
     "speech": ("speech", "speech", "let _ = await speech.say(\"a\")"),
     "storage": ("", "storage", "storage.set(\"a\", \"b\")"),
 }
@@ -39,6 +42,15 @@ SERVICES = {
 PLAIN = """app Plain {
   id = "org.example.plain"
   window Main(title: "Plain") { Text("Hello") }
+}
+"""
+
+CAMERA = """import std.media.{CameraView}
+
+app Plain {
+  id = "org.example.plain"
+  camera_reason = "To show it."
+  window Main(title: "Plain") { CameraView(label: "What it sees") }
 }
 """
 
@@ -62,7 +74,8 @@ app Plain {
 NAMES = {
     "linux": {
         "gamepad": ["/dev/input"],
-        "location": ["GeoClue2", "portal.Location"],
+        # Not `org.freedesktop.GeoClue2.Manager`: linkers keep constants of 32 bytes together, also those that nobody uses.
+        "location": ["GeoClue2.Client", "portal.Location"],
         "notifications": ["org.freedesktop.Notifications"],
         "secrets": ["org.freedesktop.secrets", "Secret.Collection"],
         "speech": ["speechd", "speech-dispatcher"],
@@ -74,28 +87,36 @@ NAMES = {
         "notifications": ["Windows.UI.Notifications"],
     },
     "macos": {
+        "camera": ["AVCaptureVideoDataOutput", "NSCameraUsageDescription"],
         "gamepad": ["GameController.framework", "GCController"],
         "http": ["NSURLSession"],
         "location": ["CoreLocation.framework", "CLLocationManager", "NSLocationUsageDescription"],
+        "microphone": ["AudioQueueNewInput", "NSMicrophoneUsageDescription"],
         "notifications": ["UserNotifications.framework", "UNUserNotificationCenter"],
         "secrets": ["Security.framework", "SecItemAdd"],
         "share": ["NSSharingServicePicker"],
+        "sound": ["mach_absolute_time"],
         "speech": ["AVFoundation.framework", "AVSpeechSynthesizer"],
     },
     "ios": {
+        "camera": ["AVCaptureVideoDataOutput", "NSCameraUsageDescription"],
         "gamepad": ["GameController.framework", "GCController"],
         "http": ["NSURLSession"],
         "location": ["CoreLocation.framework", "CLLocationManager", "NSLocationWhenInUseUsageDescription"],
+        "microphone": ["AudioQueueNewInput", "NSMicrophoneUsageDescription"],
         "notifications": ["UserNotifications.framework", "UNUserNotificationCenter"],
         "secrets": ["Security.framework", "SecItemAdd"],
         "share": ["UIActivityViewController"],
+        "sound": ["mach_absolute_time", "NSPrivacyAccessedAPICategorySystemBootTime"],
         "speech": ["AVFoundation.framework", "AVSpeechSynthesizer"],
     },
     "android": {
+        "camera": ["Ldev/mosaic/Asking;", "permission.CAMERA"],
         "gamepad": ["Ldev/mosaic/Gamepads;", "Landroid/hardware/input/InputManager;"],
         "http": ["Ldev/mosaic/Web;", "Ljava/net/HttpURLConnection;", "android.permission.INTERNET"],
         "location": ["Ldev/mosaic/Position;", "Landroid/location/LocationManager;", "ACCESS_FINE_LOCATION"],
         "notifications": ["Ldev/mosaic/Notes;", "Ldev/mosaic/Messages;", "Landroid/app/NotificationManager;", "POST_NOTIFICATIONS"],
+        "microphone": ["Ldev/mosaic/Asking;", "RECORD_AUDIO"],
         "secrets": ["AndroidKeyStore"],
         "sound": ["Ldev/mosaic/Media;", "Landroid/media/AudioManager;", "Landroid/media/session/MediaSession;"],
         "speech": ["Ldev/mosaic/Voice;", "Landroid/speech/tts/TextToSpeech;"],
@@ -106,12 +127,15 @@ NAMES = {
 def program(name):
     if name == "text":
         return PLAIN
+    if name == "camera":
+        return CAMERA
     module, service, statement = SERVICES[name]
+    names = f"Media, {service}" if name == "sound" else service
     return (
-        PROGRAM.replace("IMPORT\n", f"import std.{module}.{{{service}}}\n\n" if module else "\n")
+        PROGRAM.replace("IMPORT\n", f"import std.{module}.{{{names}}}\n\n" if module else "\n")
         .replace("SERVICE", service)
         .replace("STATEMENT", statement)
-        .replace("  REASON\n", "  location_reason = \"To show it.\"\n" if name == "location" else "")
+        .replace("  REASON\n", f"  {name}_reason = \"To show it.\"\n" if name in ("location", "microphone") else "")
     )
 
 
