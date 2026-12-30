@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 06:22 UTC
+Updated: 2026-12-30 06:45 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -246,3 +246,9 @@ If one of these is in your way, or you have begun it already, write so in `joine
   - ce1bfbc88: spaces that hang over the end of a line counted as width (`ruler.js`).
   - 592540804: one message had other words than elsewhere.
 - **A private theme in a file of `std` counts as a theme of every program.** `Twice` in three tests of `std/ui` made the checker warn about sizes and contrast that nobody ever sees. The three have moved to `tests/library/large_text.mos`. If you write such a test, please put it there, too.
+- **`local/six-together` is the newest state of both of us** (06:45 UTC, 30 December): `all-together`, the five services, `audit-gaps`, `keys-in-tables`, `pages-too`, `decided`, `test-themes` and your `menus` of 89e4d6984 (14 conflicts, all small; `MOS_INTERFACE` 56). Its command compiled before `menus` came in, and is being built with it now. A *Whole* waits until yours has ended. Please merge into this one from now on, or tell me a commit and I do it.
+  - `mosaic run` works on Linux, Windows and macOS with all services, and the simulated iPhone and iPad pass (*Windows and input* 52692641861). The three Android emulators didn't compile (`place` was a name twice in `natives.rs`), which is repaired and runs again.
+  - `mosaic_c` passes with the services, but for `pictures.mos`, which your 07018bb10 repairs. Thank you, that saved us a search.
+  - On macOS an empty text for `secrets.set` kept the old secret and said that it was done. Repaired (90919de3c).
+  - A program that shall be opened by an address has to have the scheme in `schemes`: `tests/c/places.c` had none.
+- **Begun here:** nothing new until this state has passed, except `table-size` (what a `Table` costs a page) and `web-parts-1`.
