@@ -2,7 +2,7 @@
 
 use mosaic_fuzz::ast::{Expr, Func, Kind, Known, Mode, Owner, Stmt, Type};
 use mosaic_fuzz::change::WAYS;
-use mosaic_fuzz::command::{be_quiet, on_large_stack};
+use mosaic_fuzz::command::on_large_stack;
 use mosaic_fuzz::machine::End;
 use mosaic_fuzz::make::{Case, Features, Settings, any, interface, prediction, pure};
 use mosaic_fuzz::mistake::changes::BREAKS;
@@ -388,7 +388,6 @@ fn mistakes_are_one_change() {
 #[test]
 fn shrinking_leaves_what_matters() {
     on_large_stack(|| {
-        be_quiet();
         let (mut tried, mut large) = (0, 0);
         for seed in 0..3000 {
             let case = pure(seed, Settings::default());

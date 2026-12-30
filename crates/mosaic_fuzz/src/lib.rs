@@ -4,6 +4,7 @@
 
 pub mod ast;
 pub mod belong;
+pub mod caught;
 pub mod change;
 pub mod closed;
 pub mod command;
@@ -19,5 +20,7 @@ pub mod program;
 pub mod rng;
 pub mod shrink;
 pub mod ui;
+#[cfg(feature = "check")]
+pub mod unfinished;
 pub mod value;
 pub mod walk;
