@@ -744,8 +744,8 @@ export struct BarMenu {
 export component MenuBar {
   /// From the start of the row.
   property menus: List<BarMenu>
-  /// Opens what people can choose, such as `Command("Settings…", keys: Shortcut(","), run: () => is_choosing = true)`. It is the last command
-  /// of the first menu.
+  /// Opens what people can choose, such as `Command("Settings…", keys: Shortcut(","), run: () => window.open(.settings))` with a
+  /// `window Settings` in the `app`. It is the last command of the first menu, and on macOS in the menu with the name of the program.
   property settings: Command? = none
   consume system
   /// Which menu is open.
