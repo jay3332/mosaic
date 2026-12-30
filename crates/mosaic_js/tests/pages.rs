@@ -110,6 +110,29 @@ component Main {
     }
 }
 
+/// `aria-checked` means nothing for a button, also where only the running program knows that it is one.
+#[test]
+fn a_button_that_stays_pressed_says_so() {
+    let pressed = "Button(active: true, on click => n += 1) { \"Bold\" }";
+    let row = "Row(role: .button, checked: true, on click => n += 1) { Box(role: .button, on click => n += 2) { \"b\" } }";
+    let link = "Button(href: \"https://ada.dev\") { \"Read\" }";
+    for views in [
+        pressed.to_owned(),
+        row.to_owned(),
+        format!("{pressed}\n{link}"),
+    ] {
+        let html = only(&format!(
+            "component Main {{ state n = 0\nColumn {{ Text(\"$n\")\n{views} }} }}"
+        ));
+        let tags: Vec<_> = (["a", "button", "div"].iter())
+            .flat_map(|name| tags(&html, name))
+            .collect();
+        let has = |what: &str| tags.iter().any(|tag| tag.contains(what));
+        assert!(has("aria-pressed=true"), "{html}");
+        assert!(!has("aria-checked"), "{html}");
+    }
+}
+
 /// An `<a>` can't have controls in it.
 #[test]
 fn a_link_with_a_button_in_it_stays_as_it_was() {

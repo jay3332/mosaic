@@ -646,6 +646,7 @@ n0._motion = settle;                               // animate
 | `live` on something that appears | `announce(node, assertive)` |
 | `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
 | `checked` of an entry of a list or a tree | `setChosen(n1, is)`, with `'true'`, `'false'`, `'mixed'` or `null`. It also says of the list that several can be chosen |
+| `checked` where only the running program knows the role | `setPressed(n1, is)`, and `setRole(n1, role)` for the role: `aria-pressed` for a button, and `aria-checked` for others |
 
 ## 16. The first screen
 

@@ -183,6 +183,20 @@ const checks = {
     });
     for (const view of Object.values(views)) await assert.rejects(view, assert.AssertionError);
   },
+  // A button says that it stays pressed in another way than a link, and can become one.
+  async pressed(page) {
+    const said = name => page.evaluate(name => {
+      const el = [...document.querySelectorAll('[aria-pressed],[aria-checked]')].find(el => el.textContent.trim() === name);
+      return [el.ariaPressed, el.ariaChecked];
+    }, name);
+    const press = name => page.getByText(name, { exact: true }).click();
+    const all = async () => [await said('Bold'), await said('Page'), await said('Both')], link = [null, 'true'];
+    same(await all(), [['true', null], link, ['true', null]]);
+    await press('Turn'), same(await all(), [['false', null], link, ['false', null]]);
+    await press('Lead'), same(await all(), [['false', null], link, [null, 'false']]);
+    await press('Turn'), same(await said('Both'), link);
+    await press('Lead'), same(await said('Both'), ['true', null]);
+  },
   async links(page) {
     const written = /<a[^>]*href="?([^" >]*)/g, html = fs.readFileSync('index.html', 'utf8');
     for (const [, href] of html.matchAll(written)) assert(/^(https:|mailto:|\/(?!\/))/.test(href), href);
