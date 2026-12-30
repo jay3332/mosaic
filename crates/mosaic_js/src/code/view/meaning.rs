@@ -144,7 +144,7 @@ impl<'p> Gen<'p> {
                 && (focusable.is_some()
                     || prop == P::Focusable && matches!(found, Found::Computed { .. }));
             if may_go {
-                self.uses(runtime::Part::UNFOCUS);
+                self.uses(runtime::Part::SOMETIMES);
             }
             let without = || {
                 if may_go {

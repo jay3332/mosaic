@@ -40,12 +40,15 @@ const FOR_VULKAN: [&str; 8] = [
     "0",
 ];
 
+/// By whether it is for Vulkan with [`KEEP_THE_SMALLEST`], and the text.
+type Made = HashMap<(bool, String), Rc<[u32]>>;
+
 /// The compiler, and a folder for what it reads and writes, which goes away with this.
 struct Compiler {
     name: OsString,
     folder: PathBuf,
     /// What it has made of each text, also with [`KEEP_THE_SMALLEST`] for Vulkan.
-    made: RefCell<HashMap<(bool, String), Rc<[u32]>>>,
+    made: RefCell<Made>,
 }
 
 impl Compiler {

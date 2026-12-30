@@ -33,18 +33,21 @@ Box(clip: true, use Pinch(pulls: .both, on change(p) => zoom = zoom.after(p))) {
 }
 ```
 
-`p` is a `Pinched`: `times` as large as at the last report, `at` the place between the fingers, `by` how far that has moved, how many `fingers` there are (0 for a wheel), and `let_go` with a `velocity` at the end. `Zoom` keeps `times` and the `offset` of the top start corner. `zoom.after(p, least: 0.5, most: 20)` does the arithmetic, `zoom.inside(size)` leaves no empty edge, and `zoom.place(at)` says what is seen at a point.
+`p` is a `Pinched`: `times` as large as at the last report, `at` the place between the fingers, `by` how far that has moved, and how many `fingers` there are (0 for a wheel). `Zoom` keeps `times` and the `offset` of the top start corner. `zoom.after(p, least: 0.5, most: 20)` does the arithmetic, `zoom.inside(size)` leaves no empty edge, and `zoom.place(at)` says what is seen at a point.
 
 - `pulls` says along which axis one finger or the mouse moves it too. Without it, one finger is for whatever is around, such as the page.
 - `wheel_zooms: true` also takes the wheel without a key.
 - `yields: true` lets something inside with `on drag` have one finger first. `Scene3D` needs that for its things.
 - `on twice(at)` is a double click or two taps.
+- `on let_go(velocity)` comes once after the last movement. Only a program that listens to it contains what works out the speed.
 
 A canvas of one's own needs its own buttons or keys: `zoom.by(1.5, at: middle)`.
 
 ## A wheel that isn't used goes on
 
 A gesture that listened to the wheel took all of it, so the page didn't scroll over a picture. A handler for `wheel` can have a condition now, as one for `key`: `on wheel(w) if w.modifiers.control => …`. If it is false, the next handler is asked, then the views around, and then the page scrolls. A `Wheel` also has a `position`.
+
+The wheel enlarges by `(2 + x) / (2 - x)`, which is nearly the exponential function for its small steps, and as exact on the way back. The function itself would be 664 bytes of script on each such page.
 
 ## Trackpads
 
@@ -64,4 +67,4 @@ X11, Wayland and an iPad with a trackpad tell of this in ways of their own, whic
 
 - **An event `on pinch` for every view.** It would have to be written for the scene and for pages, and each view would have it. The gesture is written once, in Mosaic, and only programs that use it contain it.
 - **Two gestures, one for each number of fingers.** The one for a single finger claims the press, and the second finger then comes too late.
-- **Going on after the fingers let go**, as a scroll does. `velocity` is there for a program that wants it.
+- **Going on after the fingers let go**, as a scroll does. `on let_go(velocity)` is there for a program that wants it.
