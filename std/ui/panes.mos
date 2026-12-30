@@ -1039,6 +1039,11 @@ export component PhotoViewer {
   /// 0 when it is where it belongs, and 1 when it will close.
   computed away = if axis is .vertical { (pulled.y / 160px).clamp(0.0, 1.0) } else { 0.0 }
 
+  /// The strip below has the keyboard. A photo alone has none.
+  func keep_focus(i: int) {
+    if photos.count > 1 { focus.to("photo-$i") }
+  }
+
   func go(to: int) {
     let next = to.clamp(0, max(photos.count - 1, 0))
     if next != at {
@@ -1046,13 +1051,13 @@ export component PhotoViewer {
       chosen = next
       change(next)
     }
-    focus.to("photo-$next")
+    keep_focus(next)
   }
 
   func arrive(to: int) {
     if by_one && (to - at).abs() > 1 {
       by_one = false
-      focus.to("photo-$at")
+      keep_focus(at)
     } else if to != at {
       by_one = false
       go(to)
@@ -1070,8 +1075,7 @@ export component PhotoViewer {
   }
 
   func pinched(p: Pinched) {
-    if p.let_go && p.fingers > 0 { return let_go(p.velocity) }
-    held = !p.let_go
+    held = p.fingers > 0
     if enlarged || p.times > 1 {
       zoom = zoom.after(p.with(at: on_stage(p.at))).inside(stage)
     } else if held {
@@ -1131,11 +1135,12 @@ export component PhotoViewer {
       Column(
         height: .fill,
         // Otherwise a press would take the keyboard away from the strip, and with it the arrow keys.
-        on pointer_down => focus.to("photo-$at"),
+        on pointer_down => keep_focus(at),
         use Pinch(
           pulls: .both,
           wheel_zooms: true,
           on change(p) => pinched(p),
+          on let_go(speed) => let_go(speed),
           on twice(point) => again(on_stage(point)),
         ),
       ) {
@@ -1250,7 +1255,7 @@ export component PhotoViewer {
     }
   }
 
-  mount { focus.to("photo-$at") }
+  mount { keep_focus(at) }
 }
 
 /// Whether a photo that was pulled so far and let go at this speed, in px per second, makes room for the one before (-1), the next one (1)
