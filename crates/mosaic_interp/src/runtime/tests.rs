@@ -427,6 +427,28 @@ impl Runtime {
         }
     }
 
+    /// The same if the program asks for no clock, so that only motion takes time.
+    pub(crate) fn pass_without_clock(&mut self, window: u32, by: f64) -> Result<(), Trap> {
+        self.pass(by)?;
+        self.need_frames(&[window]);
+        self.run_until_idle()
+    }
+
+    /// Whether something in the program asks for a clock.
+    pub(crate) fn has_clock(&self) -> bool {
+        self.clock_service.is_some()
+    }
+
+    /// From now on, motion in a window takes time, also if a test has rendered it without.
+    pub(crate) fn let_move(&mut self, window: u32) {
+        self.scene_of(window).set_still(false);
+        self.windows[window as usize].is_moving = true;
+        if self.has_test() {
+            // Without a clock it goes by the time of the runtime.
+            let _ = self.clock_of(window);
+        }
+    }
+
     /// Lets time pass until nothing moves in a window of a test but what repeats forever.
     pub(crate) fn settle_window(&mut self, window: u32) -> Result<(), Trap> {
         self.leave_test()?;

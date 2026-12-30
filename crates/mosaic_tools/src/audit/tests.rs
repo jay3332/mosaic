@@ -925,14 +925,23 @@ fn what_flashes_is_found() {
     assert_eq!(found, ["this flashes more than three times in a second"]);
     none(&findings_in(&view("200ms", "400px"), "2.3.1"));
     none(&findings_in(&view("80ms", "100px"), "2.3.1"));
-    let drawn = "export component Main { Marks(size: 100px) }
-draw Marks {
-  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.fill) }
-}
-";
-    let workspace = open(drawn);
-    let audit = audit(&workspace, "", false).unwrap();
-    assert_eq!(outcome(&audit, "2.3.1"), Outcome::Held);
+    // In a test nothing moves, and here nothing asks for a clock.
+    for beside in ["", "Spinner()", "Progress(label: \"All\")"] {
+        let drawn = format!(
+            "export component Main {{ Column {{ Marks(size: 100px) {beside} }} }}
+draw Marks {{
+  func paint(canvas: Canvas, size: Size) {{ canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.fill) }}
+}}
+test \"shows it\" {{
+  let view = render Main()
+  expect !view.has(.button, \"Save\")
+}}
+"
+        );
+        let workspace = open(&drawn);
+        let audit = audit(&workspace, "", false).unwrap();
+        assert_eq!(outcome(&audit, "2.3.1"), Outcome::Held, "{beside}");
+    }
 }
 
 /// Somebody who doesn't see it never hears whether it went well.

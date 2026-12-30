@@ -270,6 +270,7 @@ fn judge(
         from += part.len();
         for (around, look) in part.iter().zip(&mut *looks) {
             was_seen |= look.was_seen;
+            trial.is_unwatched |= look.stop.is_some();
             trial.ran.not_tried.extend(look.stop.take());
             if look.is_last {
                 break 'all;

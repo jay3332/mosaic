@@ -31,7 +31,7 @@ const TOGETHER: usize = 2;
 /// Lets a window go on, and says what flashes in it. Nobody can go back to where it was. False if it takes too long to say.
 pub(super) fn look(stage: &mut Stage, found: &mut Vec<Seen>) -> bool {
     let session = stage.session();
-    session.scene().set_still(false);
+    session.let_move();
     session.rescale(SCALE);
     if !session.goes_on_within(1000.0) {
         return true;

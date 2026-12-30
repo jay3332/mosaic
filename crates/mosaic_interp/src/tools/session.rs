@@ -382,9 +382,15 @@ impl Session {
     pub(super) fn pass(&mut self, ms: f64) -> Result<(), Trap> {
         self.is_running()?;
         match self.runtime.has_test() {
-            true => self.runtime.pass_in(self.window, ms),
+            true if self.runtime.has_clock() => self.runtime.pass_in(self.window, ms),
+            true => self.runtime.pass_without_clock(self.window, ms),
             false => self.runtime.pass(ms),
         }
+    }
+
+    /// From now on, motion in the window takes time, also if a test has rendered it without.
+    pub fn let_move(&mut self) {
+        self.runtime.let_move(self.window);
     }
 
     /// Changes a property of the component that is shown, or a state of any instance: `App/Page/[2]/Row.draft`, with its path as in a
