@@ -1,6 +1,6 @@
 # Texts that are read aloud
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 05:19 UTC
 Paths: std/core/speech.mos, crates/mosaic_speech, crates/mosaic_rt/src/services/{speech,android}.rs, crates/mosaic_rt/android/java/dev/mosaic/Services.java, crates/mosaic_js/runtime/src/service.js, crates/mosaic_tools/src/build/uses.rs, docs/design/speech.md
 

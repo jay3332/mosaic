@@ -1,6 +1,6 @@
 # A context changes with the views
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Paths: crates/mosaic_c, crates/mosaic_fuzz, spec, docs, skills
 
 A context behaves like a property: whoever reads it gets the old value until the views of its provider are updated. The interpreter, pages and the machine of `mosaic_fuzz` did that already. Built on `local/loose-ends`.
