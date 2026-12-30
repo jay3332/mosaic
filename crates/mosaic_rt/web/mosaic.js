@@ -64,6 +64,8 @@ const CURSORS = {
   auto: "default", arrow: "default", grab: "grab", grabbing: "grabbing", resize_horizontal: "ew-resize", resize_vertical: "ns-resize",
   resize_diagonal_up: "nesw-resize", resize_diagonal_down: "nwse-resize", not_allowed: "not-allowed", hidden: "none",
 };
+// The fonts with emoji that systems have.
+const EMOJI = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif';
 
 /** Runs the program in `source`, the answer of a `fetch` or its bytes, inside of `canvas`. Gives what stops it. */
 export async function start(canvas, source) {
@@ -151,6 +153,9 @@ export async function start(canvas, source) {
     return answer === "granted";
   };
 
+  // Paints emoji, which no font of the program has.
+  const signs = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+
   const imports = {
     say: (at, length) => console.log(text(at, length)),
     language: () => keep(navigator.language || "en"),
@@ -207,6 +212,28 @@ export async function start(canvas, source) {
         const picture = new ImageData(new Uint8ClampedArray(wasm.memory.buffer, at, width * height * 4), width, height);
         context.putImageData(picture, 0, 0, left, top, right - left, bottom - top);
       }
+    },
+    sign_width: (at, length) => {
+      signs.font = `100px ${EMOJI}`;
+      return signs.measureText(text(at, length)).width / 100;
+    },
+    paint_sign: (at, length, size, color, to) => {
+      const sign = text(at, length), font = `${size}px ${EMOJI}`;
+      signs.font = font;
+      const ink = signs.measureText(sign), edge = Math.ceil(size / 8) + 1;
+      const left = Math.floor(-ink.actualBoundingBoxLeft) - edge, top = Math.floor(-ink.actualBoundingBoxAscent) - edge;
+      const width = Math.ceil(ink.actualBoundingBoxRight) + edge - left, height = Math.ceil(ink.actualBoundingBoxDescent) + edge - top;
+      if (!(Math.max(width, height) <= 1024)) return 0;
+      // This forgets the font, too.
+      Object.assign(signs.canvas, { width, height });
+      signs.font = font;
+      signs.fillStyle = `#${(color >>> 0).toString(16).padStart(8, "0")}`;
+      signs.fillText(sign, -left, -top);
+      const { data } = signs.getImageData(0, 0, width, height);
+      // Nothing is painted at the edge. A browser that doesn't let pages read a canvas gives noise or white.
+      for (let i = 3; i < width * 4; i += 4) if (data[i] > 8) return 0;
+      new Int32Array(wasm.memory.buffer, to, 4).set([left, top, width, height]);
+      return (kept = data).length;
     },
     set_title: (at, length) => (document.title = text(at, length)),
     set_cursor: (at, length) => {
