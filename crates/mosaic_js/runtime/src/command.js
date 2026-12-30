@@ -82,9 +82,9 @@ export const heardNow = () => {
     return !owner || owner.contains(el);
   }).map(n => [place(n), n]).sort((a, b) => a[0] - b[0]).map(([, n]) => n);
 };
-/** `keydown`, after the handlers of the program and what keys usually do. */
+/** `keydown`, after the handlers of the program and what keys usually do. A browser that fills in a field sends one without a key. */
 export const onCommandKey = e => {
-  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || isUsed(e, deepFocus())) return;
+  if (!e.key || e.defaultPrevented || e.isComposing || e.keyCode === 229 || isUsed(e, deepFocus())) return;
   const key = keyData(e), el = document.activeElement;
   let views = heardNow();
   if (el && isWriting(el) && focusing._nodes.some(n => n._blur)) {

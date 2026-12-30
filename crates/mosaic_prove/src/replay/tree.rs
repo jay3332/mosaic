@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use mosaic_abi::{Anchor, Extent, NodeKind};
 use mosaic_layout::{
-    Children, Edges, Layout, LayoutStyle, Limit, Lines, NodeCache, Point, Rect, SLACK, Size,
-    Tracks, Tree, Widths, place_layer, sticky_shift,
+    Children, Edges, Layout, LayoutStyle, Limit as Bound, Lines, NodeCache, Point, Rect, SLACK,
+    Size, Tracks, Tree, Widths, place_layer, sticky_shift,
 };
 use mosaic_solver::{Formula, Rational, Term};
 
@@ -180,10 +180,10 @@ fn layout_style(s: &boxes::Style) -> Result<LayoutStyle> {
     Ok(LayoutStyle {
         width: extent(&s.width)?,
         height: extent(&s.height)?,
-        min_width: Limit::px(limit(&s.min_width, "a least width")?),
-        max_width: Limit::px(limit(&s.max_width, "a greatest width")?),
-        min_height: Limit::px(limit(&s.min_height, "a least height")?),
-        max_height: Limit::px(limit(&s.max_height, "a greatest height")?),
+        min_width: Bound::px(limit(&s.min_width, "a least width")?),
+        max_width: Bound::px(limit(&s.max_width, "a greatest width")?),
+        min_height: Bound::px(limit(&s.min_height, "a least height")?),
+        max_height: Bound::px(limit(&s.max_height, "a greatest height")?),
         fill: number(&s.fill, "a weight")?,
         aspect: number(&s.aspect, "an aspect")?,
         pad: edges(&s.pad)?,
@@ -265,7 +265,8 @@ impl<'p> Arena<'p> {
             return Err("it isn't known whether a view is there".into());
         }
         let shown = match &node.content {
-            Content::Nothing => Shown::Nothing,
+            // Layout knows by its kind how large a scene is.
+            Content::Nothing | Content::Scene => Shown::Nothing,
             Content::Text(text) | Content::Field(text, _) => Shown::Text(paragraph(text)?),
             Content::Image {
                 loaded,
@@ -445,8 +446,8 @@ impl<'p> Arena<'p> {
                 width: part(item.own.width, whole.width),
                 height: part(item.own.height, whole.height),
                 // The smaller one, or the only one.
-                max_width: Limit::px(item.own.max_width.length().min(room.width)),
-                max_height: Limit::px(item.own.max_height.length().min(room.height)),
+                max_width: Bound::px(item.own.max_width.length().min(room.width)),
+                max_height: Bound::px(item.own.max_height.length().min(room.height)),
                 ..item.own.clone()
             };
             // Unset lengths aren't equal to themselves.

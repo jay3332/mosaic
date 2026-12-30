@@ -313,9 +313,9 @@ mos_view mos_route_none(mos_str path); // no route fits: says so, and shows noth
 // that still have owners are looked at from time to time, and freed when only circles own them.
 //
 // This needs a `visit` for the kinds that can be part of a circle, which most programs don't have. Draw an arrow from each kind of frame to every
-// service that it consumes and every type of its cells, from types to the types in them, and from each type of functions, and from View, to every frame
-// in which a function or view of that type is written: what is on a circle of arrows needs one. A `visit` calls mos_see for each counted block that its
-// block owns and that needs a `visit` itself. A missing one only means that a circle isn't found.
+// service that it consumes, every frame that provides a context to it, and every type of its cells, from types to the types in them, and from each type
+// of functions, and from View, to every frame in which a function or view of that type is written: what is on a circle of arrows needs one. A `visit`
+// calls mos_see for each counted block that its block owns and that needs a `visit` itself. A missing one only means that a circle isn't found.
 void mos_see(mos_visitor *v, const void *block, mos_visit *contents); // `block` may be null
 void mos_frame_visit(const void *frame, mos_visitor *v);              // `contents` for a frame
 MOS_INLINE void mos_see_view(mos_visitor *v, mos_view view) {

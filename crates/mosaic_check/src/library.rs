@@ -158,7 +158,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 30] = [
+pub const MODULES: [Public; 31] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -292,6 +292,12 @@ pub const MODULES: [Public; 30] = [
         about: "Patterns in texts",
         files: &["core.regex"],
         main: "core.regex",
+    },
+    Public {
+        name: "scene3d",
+        about: "Things in space",
+        files: &["ui.scene3d"],
+        main: "ui.scene3d",
     },
     Public {
         name: "sockets",
@@ -510,10 +516,11 @@ pub fn reach(path: &str) -> Reach<'static> {
 
 /// Every module of the library that had to be imported before there were public ones, or could be: its name in an import, and the public
 /// module that it is now.
-const FORMER: [(&str, &str); 15] = [
+const FORMER: [(&str, &str); 16] = [
     ("code", "code"),
     ("json", "json"),
     ("markdown", "markdown"),
+    ("scene3d", "scene3d"),
     ("std.binary", "binary"),
     ("std.cli", "cli"),
     ("std.compression", "compression"),
@@ -533,6 +540,9 @@ pub(crate) const ASSET_MEMBERS: &str = "core.asset";
 
 /// The module with `markdown.files`, which the checker does a part of.
 pub(crate) const MARKDOWN: &str = "ui.markdown";
+
+/// The public module with things in space.
+pub(crate) const SCENE: &str = "scene3d";
 
 /// The module that programs for the command line are run with.
 pub(crate) const CLI: &str = "core.cli";

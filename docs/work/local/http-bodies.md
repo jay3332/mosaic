@@ -1,7 +1,7 @@
 # Bodies of requests and answers
 
 Status: working
-Updated: 2026-12-29 20:57 UTC
+Updated: 2026-12-29 22:08 UTC
 Paths: std/core/services.mos (`Body`, `Request`, `Response`, `http`), `http.exchange` in mosaic_interp, mosaic_tools, mosaic_c, mosaic_rt and mosaic_js, `body/sent.rs` in mosaic_check, docs/design/cores.md section 10, chapter 15 of `spec`
 
 The first half of step 8 of [cores.md](../../design/cores.md#10-http).
@@ -49,12 +49,14 @@ The state after the review, with the command of Tool run 52483932391 (`5f61307da
 - The reviewer's 28 requests, and an answer of 58 kB that is 60 MB: numbers 2, 3, 4, 5, 6, 8 and 10 are gone, by what the program prints and what the server has seen.
 - With an older command, numbers 2, 3, 4, 5, 6 and 10 each give other lines than the two programs want, so the tests fail without the repairs.
 
+Try 52620341757 (`d4e138bb7`, `mosaic_interp mosaic_js`): passed, and no expected text has changed. `bodies.mos` ran in the interpreter and on a page, `elsewhere.mos` in the interpreter.
+
 Try 52607091383 (`cac5e6b1e`, `mosaic_c`): passed, but it wrote the expected texts of `golden` anew, and two were different:
 
 - `tasks.c` became 2,870 lines long, because its program used `http`, which is written in Mosaic now. The program reads files instead. Another test makes the C of a function outside of components that sends requests.
 - `values.c` got a check for endless recursion in `find_index` of texts. It came from a function value in `http` that searched a list itself. `http` has a loop there now, so the check should be gone.
 
-No run has tested these two changes yet.
+No run of `mosaic_c` has tested these two changes yet. `tasks.c` still has the old text, so `golden` fails without `update=true` until the new one is taken over. That happens on `local/four-together`, where this branch is tested with others.
 
 Try 52594448742 (`aba85618c`, `mosaic_check mosaic_bind`): passed, without writing expected texts anew.
 

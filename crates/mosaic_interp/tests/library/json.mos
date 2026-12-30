@@ -257,8 +257,10 @@ struct Prefs {
   size: int? = none
 }
 
+/// Every browser has its own words for a text that isn't JSON, so a mistake without a path is only "wrong".
 func again(text: string, names: json.Names = .same) -> string = match json.decode<Prefs>(text, names: names) {
   case ok(prefs) => json.encode(prefs, names: names)
+  case error(e) if e.path == "" => "wrong"
   case error(e) => "${e.path}: ${e.message}"
 }
 
@@ -292,7 +294,8 @@ test "names that are there twice, and mistakes" {
   expect again("{\"name\":\"n\",\"b\":[1,{\"c\":\"\\ud83d\"}],\"size\":\"x\"}") == "b.1.c: the text has half of a character in it"
   expect again("{\"size\":\"x\",\"name\":\"n\",\"b\":\"\\ud83d\"}") == "size: expected a number but found a text"
   expect again("{\"b\":1}") == "name: there is no \"name\""
-  expect again("[]") == ": expected an object but found a list"
+  expect json.decode<Prefs>("[]") == .error(json.JsonError(message: "expected an object but found a list", path: ""))
+  expect again("{") == "wrong"
   expect json.decode<Prefs>("{\"name\":\"n\",\"\\ud83d\":1}").value == none
 }
 

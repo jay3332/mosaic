@@ -759,6 +759,7 @@ fn describe(data: &EventData) -> String {
         EventData::Carried(_) => "what a view carries".to_owned(),
         EventData::Text(text) | EventData::Edited { text, .. } => format!("{text:?}"),
         EventData::Range(range) => format!("{} to {}", range.start, range.end),
+        EventData::Seen(seen) => format!("{} x {}", seen.size.width, seen.size.height),
     }
 }
 

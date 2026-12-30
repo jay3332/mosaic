@@ -397,6 +397,7 @@ fn a_limit_is_a_length_or_something_else() {
         .p(PropId::Width, Value::Extent(Extent::Px(300.0)))
         .p(PropId::MaxWidthSize, Value::Extent(Extent::Hug));
     let node = world.add(column().with([hugs.with([block(70.0, 10.0, BLUE)])]));
+    world.check();
     assert_eq!(world.at(world.child(node, 0))[2], 70.0);
 }
 

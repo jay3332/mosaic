@@ -1,0 +1,108 @@
+static inline small_point mos_take_small_point(mos_java *j, jobject of) {
+  small_point made = {0};
+  if (!of) {
+    j->is_wrong = true;
+    return made;
+  }
+  made.x = (double)mos_java_number(j, mos_java_item(j, of, 0));
+  made.y = (double)mos_java_number(j, mos_java_item(j, of, 1));
+  (*j->env)->DeleteLocalRef(j->env, of);
+  return made;
+}
+static inline jobject mos_give_small_point(mos_java *j, small_point from) {
+  jobjectArray all = mos_java_array(j, 2);
+  mos_java_put(j, all, 0, mos_java_of_number(j, from.x));
+  mos_java_put(j, all, 1, mos_java_of_number(j, from.y));
+  return all;
+}
+
+static void mos_java_hears_0(void *context, small_point at) {
+  mos_java mos_j = mos_java_here();
+  jobjectArray mos_all = mos_java_array(&mos_j, 1);
+  mos_java_put(&mos_j, mos_all, 0, mos_give_small_point(&mos_j, at));
+  mos_java_heard(&mos_j, context, 0, mos_all);
+}
+
+static jlong JNICALL mos_java_make(JNIEnv *env, jclass of, jint component) {
+  (void)env, (void)of;
+  switch (component) {
+  case 0: {
+    card *view = card_new();
+    card_on_close(view, mos_java_hears_0, card_view(view));
+    return (jlong)(intptr_t)card_view(view);
+  }
+  default: return 0;
+  }
+}
+
+static void JNICALL mos_java_free(JNIEnv *env, jclass of, jint component, jlong view) {
+  (void)env, (void)of, (void)view;
+  switch (component) {
+  case 0: card_free((card *)(intptr_t)view); break;
+  default: break;
+  }
+}
+
+static jboolean JNICALL mos_java_set(JNIEnv *env, jclass of, jlong view, jint property, jobject value) {
+  mos_java j = {.env = env};
+  bool is_fine = false;
+  (void)of, (void)view, (void)value;
+  switch (property) {
+  case 0: {
+    const char *made = mos_java_words(&j, value);
+    is_fine = !j.is_wrong && card_set_title((card *)(intptr_t)view, made);
+    break;
+  }
+  case 1: {
+    const char *made = mos_java_text(&j, value);
+    is_fine = !j.is_wrong && card_set_class((card *)(intptr_t)view, made);
+    break;
+  }
+  case 2: {
+    small_size made = (small_size)mos_java_whole(&j, value, 0, INT32_MAX);
+    is_fine = !j.is_wrong && card_set_size((card *)(intptr_t)view, made);
+    break;
+  }
+  case 3: {
+    jobject of_made_1 = value;
+    jsize made_count = mos_java_count(&j, of_made_1);
+    const char **made = mos_java_room(&j, (size_t)made_count * sizeof *made);
+    for (jsize i = 0; i < made_count; i++) {
+      made[i] = mos_java_words(&j, mos_java_item(&j, of_made_1, i));
+    }
+    is_fine = !j.is_wrong && card_set_tags((card *)(intptr_t)view, made, (size_t)made_count);
+    break;
+  }
+  case 4: {
+    jobject of_made_1 = value;
+    double *made = NULL;
+    if (of_made_1) {
+      made = mos_java_room(&j, sizeof *made);
+      *made = (double)mos_java_number(&j, of_made_1);
+    }
+    is_fine = !j.is_wrong && card_set_width((card *)(intptr_t)view, made);
+    break;
+  }
+  default: break;
+  }
+  mos_java_end(&j);
+  return is_fine;
+}
+
+static jobject JNICALL mos_java_call(JNIEnv *env, jclass of, jint function, jobjectArray values) {
+  mos_java j = {.env = env};
+  jobject result = NULL;
+  (void)of, (void)values;
+  switch (function) {
+  case 0: {
+    small_point made_0 = mos_take_small_point(&j, mos_java_item(&j, values, 0));
+    if (mos_java_refuses(&j)) break;
+    small_point given = small_turned(made_0);
+    result = mos_give_small_point(&j, given);
+    break;
+  }
+  default: break;
+  }
+  mos_java_end(&j);
+  return result;
+}

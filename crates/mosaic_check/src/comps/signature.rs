@@ -6,6 +6,7 @@ use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Block, BlockId, Cell, CellId, CellKind, CompId, CompKind, Event, Prop, TyId, TypeTable,
+    ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident, ItemKind, MemberKind};
 
@@ -190,13 +191,14 @@ impl<'a> Checker<'a> {
             self.is_reserved(ast.name.span);
         }
         let scope = TypeScope::module(module);
-        let target = match NodeKind::from_name(ast.name.name.as_str()) {
-            Some(kind) => ViewTarget::Node(kind),
-            None => ViewTarget::Every,
+        let (target, kind) = match NodeKind::from_name(ast.name.name.as_str()) {
+            Some(node) => (ViewTarget::Node(node), ViewKind::of_node(node)),
+            None => {
+                let mut every = ViewKind::ALL.into_iter();
+                let kind = every.find(|kind| self.lang.every[*kind as usize] == Some(id));
+                (ViewTarget::Every, kind.unwrap_or_default())
+            }
         };
-        if target == ViewTarget::Every {
-            self.lang.every_view = Some(id);
-        }
         let mut params = Vec::new();
         let mut prop_defs = Vec::new();
         let mut events = Vec::new();
@@ -210,7 +212,7 @@ impl<'a> Checker<'a> {
                         name: param.name.name,
                         ty,
                         is_mutating: false,
-                        has_default: param.default.is_some() || ty == TypeTable::VIEW,
+                        has_default: param.default.is_some() || ViewKind::of(ty).is_some(),
                         span: param.name.span,
                     });
                 }
@@ -232,7 +234,7 @@ impl<'a> Checker<'a> {
             }
         }
         ViewSig {
-            sig: view_sig(ast.name.name, Vec::new(), params),
+            sig: view_sig(kind, ast.name.name, Vec::new(), params),
             prop_defs,
             cells: Vec::new(),
             events,
@@ -280,7 +282,8 @@ impl<'a> Checker<'a> {
         self.program.comps[comp].generics = generics.clone();
         self.comps[comp].env = env;
         ViewSig {
-            sig: view_sig(ast.name.name, generics, sig.params),
+            // What it really is, `kinds_of_components` finds out.
+            sig: view_sig(ViewKind::Flat, ast.name.name, generics, sig.params),
             prop_defs: sig.prop_defs,
             cells: sig.cells,
             events: sig.events,
@@ -367,7 +370,7 @@ impl<'a> Checker<'a> {
                     name: param.name.name,
                     ty,
                     is_mutating: false,
-                    has_default: param.default.is_some() || ty == TypeTable::VIEW,
+                    has_default: param.default.is_some() || ViewKind::of(ty).is_some(),
                     span: param.name.span,
                 });
                 let kind = InstanceKind::Cell(cell, Change::Property);
@@ -749,7 +752,7 @@ impl<'a> Checker<'a> {
         let names = members.into_iter().map(|(name, (what, _))| (name, what));
         self.comps[comp].members = Arc::new(names.collect());
         ViewSig {
-            sig: view_sig(ast.name.name, Vec::new(), declared.params),
+            sig: view_sig(ViewKind::Flat, ast.name.name, Vec::new(), declared.params),
             prop_defs: declared.prop_defs,
             cells: declared.cells,
             events: Vec::new(),
@@ -851,6 +854,7 @@ fn is_anything(ty: &ast::Type) -> bool {
 }
 
 pub(super) fn view_sig(
+    kind: ViewKind,
     name: Symbol,
     generics: Vec<mosaic_ir::GenericParam>,
     params: Vec<ParamSig>,
@@ -860,7 +864,7 @@ pub(super) fn view_sig(
         generics,
         params,
         this: None,
-        ret: TypeTable::VIEW,
+        ret: kind.ty(),
         is_async: false,
     })
 }

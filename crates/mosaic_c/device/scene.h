@@ -39,8 +39,10 @@ typedef struct look {
   struct {
     mos_color background, border[4], color, scrim;
     const mos_shadow *shadow;
+    mos_color ring; // around it while keys have brought the focus. 0 is that of the parent, and UNSEEN is none
     uint8_t radius[4], opacity, text_align;
-    bool disabled, checked, selected;
+    bool disabled, checked, selected, focusable, read_only, multiline, modal;
+    bool has_value; // of a text field: `text` isn't the placeholder
   } paint;
 } look;
 
@@ -87,7 +89,11 @@ enum { // flags
   SHARED = 1024, // only in layout.c
 };
 
+enum { UNSEEN = 0x100 }; // a color without any alpha that isn't 0
+
 extern box mcu_window;
+extern uint32_t mcu_focus;    // or 0
+extern bool mcu_is_by_key;    // keys have brought it
 node *mcu_node(uint32_t n);
 void mcu_mark(uint32_t n, uint32_t flag, uint32_t below);
 void mcu_mark_all(uint32_t n);

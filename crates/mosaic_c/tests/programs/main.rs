@@ -313,7 +313,12 @@ fn library() {
 /// Real programs of several files.
 #[test]
 fn apps() {
-    try_all(&Case::all(&root().join("examples/apps")));
+    let mut cases = Case::all(&root().join("examples/apps"));
+    // What is on the disk of a computer isn't the same everywhere, and nobody wants to lose any of it.
+    let commander = cases.iter_mut().find(|case| case.name == "commander");
+    commander.expect("it is there").instead =
+        Some(("provide disk = RealDisk()", "provide disk = MemoryDisk()"));
+    try_all(&cases);
 }
 
 /// The programs that were written again in Mosaic. They take long.

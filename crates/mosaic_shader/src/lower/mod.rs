@@ -263,6 +263,7 @@ impl<'a> Lower<'a> {
                 return Shape::Error;
             }
             Ty::Rendered(_)
+            | Ty::ScenePart
             | Ty::ViewRef
             | Ty::StateRef(_)
             | Ty::TransitionRef(_)
@@ -487,6 +488,10 @@ impl<'a> Lower<'a> {
         }
         let types = types + "};\n";
         let mut rest = library::needed(&functions, language, rounds, self.has_own) + &functions;
+        if language == Language::Glsl && functions.contains("mo_zero()") {
+            // Who gives the text to Vulkan defines it before.
+            rest.insert_str(0, "#ifndef mo_zero\n#define mo_zero() 0u\n#endif\n");
+        }
         if language.can_mix_up() {
             rest = branches::keep(&rest, &types);
         }

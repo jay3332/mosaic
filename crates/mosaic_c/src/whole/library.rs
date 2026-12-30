@@ -194,8 +194,7 @@ impl Library<'_> {
         target: Target,
         level: Optimize,
         fronts: &[Front],
-        has_card: bool,
-        has_kernels: bool,
+        (has_card, has_kernels): (bool, bool),
         options: &Options,
         cache: &Path,
     ) -> Result<PathBuf, Error> {

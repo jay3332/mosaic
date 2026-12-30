@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, PropId, ScrollAlign, ScrollGoal};
+use mosaic_abi::{Around, EventId, PropId, ScrollAlign, ScrollGoal};
 use mosaic_base::Span;
 use mosaic_scene::{
     Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, Str,
@@ -89,7 +89,7 @@ fn text_range(range: TextRange) -> Value {
     ])
 }
 
-/// The parameters of a handler. The parts of each are in the order of `std/core/input.mos`.
+/// The parameters of a handler. The parts of each are in the order of `std/core/input.mos` and `std/ui/scene3d.mos`.
 pub(super) fn arguments(data: &EventData) -> Vec<Value> {
     let one = match data {
         // The runtime asks the views for the values.
@@ -123,6 +123,20 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
         }
         EventData::Text(text) | EventData::Edited { text, .. } => Value::Str(text.clone()),
         EventData::Range(range) => text_range(*range),
+        EventData::Seen(seen) => {
+            let Around {
+                middle,
+                radius,
+                height,
+            } = seen.around;
+            let number = |v: f32| Value::Float(v.into());
+            Value::structure([
+                size(seen.size),
+                Value::structure(middle.map(number)),
+                number(radius),
+                number(height),
+            ])
+        }
     };
     vec![one]
 }

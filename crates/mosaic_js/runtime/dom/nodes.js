@@ -63,10 +63,13 @@ export class Event {
 const kind = (Base, defaults) => class extends Base { constructor(type, init) { super(type, { ...defaults, ...init }) } };
 const MouseEvent = kind(Event, { clientX: 0, clientY: 0, button: 0, buttons: 0, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, relatedTarget: null });
 const PointerEvent = kind(MouseEvent, { pointerId: 0, pointerType: '', pressure: 0, isPrimary: false });
+class KeyboardEvent extends kind(Event, { key: '', code: '', repeat: false, isComposing: false, keyCode: 0, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }) {
+  getModifierState(name) { return !!{ Shift: this.shiftKey, Control: this.ctrlKey, Alt: this.altKey, Meta: this.metaKey, AltGraph: this.modifierAltGraph }[name] }
+}
 export const events = {
   Event, MouseEvent, PointerEvent,
   WheelEvent: kind(MouseEvent, { deltaX: 0, deltaY: 0, deltaMode: 0 }),
-  KeyboardEvent: kind(Event, { key: '', code: '', repeat: false, isComposing: false, keyCode: 0, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }),
+  KeyboardEvent,
   InputEvent: kind(Event, { data: null, inputType: '', isComposing: false }),
   FocusEvent: kind(Event, { relatedTarget: null }), CustomEvent: kind(Event, {}), DragEvent: kind(MouseEvent, { dataTransfer: null }), ClipboardEvent: kind(Event, {}),
 };

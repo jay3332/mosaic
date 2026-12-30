@@ -88,9 +88,9 @@ impl Cx<'_> {
         };
         let floats = results.iter().enumerate().filter(|(_, leaf)| leaf.is_float);
         let floats = floats.fold(0u64, |all, (i, _)| all | 1 << i);
-        _ = write!(
+        _ = writeln!(
             text,
-            "static const mos_card_kernel {name}_card = {{{name}_code, {size}, {within}, UINT64_C({floats}), {}, {}, {}}};\n",
+            "static const mos_card_kernel {name}_card = {{{name}_code, {size}, {within}, UINT64_C({floats}), {}, {}, {}}};",
             quoted(func.name.as_str()),
             results.len(),
             types.len()

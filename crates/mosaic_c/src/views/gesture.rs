@@ -262,10 +262,10 @@ impl<'c, 'p> Views<'c, 'p> {
         args: &'q [Expr],
         e: &'q Expr,
     ) -> Option<Val> {
-        if let Some(site) = site {
-            if let Some(done) = of_instance(site.user(), fun, name, args, e) {
-                return Some(done);
-            }
+        if let Some(site) = site
+            && let Some(done) = of_instance(site.user(), fun, name, args, e)
+        {
+            return Some(done);
         }
         match name {
             "claim" if site.is_some() => {

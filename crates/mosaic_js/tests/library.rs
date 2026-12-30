@@ -260,7 +260,9 @@ fn compare(name: &str, original: &Program, known: &Instances, inputs: u64, part:
             wanted.push((*call, shown, *id, end, printed(&mut runtime)));
         }
         let mut wrong = Vec::new();
-        let (mut values, mut stops, mut too_deep, mut skipped) = (0, 0, 0, Vec::new());
+        let (mut values, mut stops, mut skipped) = (0, 0, Vec::new());
+        // For each function, how many calls there were, and those that were too deep for the browser alone.
+        let mut calls: HashMap<FuncId, (usize, Vec<String>)> = HashMap::new();
         for (i, some) in wanted.chunks(4000).enumerate() {
             let facts = Facts::of(&program, &options);
             let mut g = Gen::new(&facts, &options);
@@ -290,12 +292,13 @@ fn compare(name: &str, original: &Program, known: &Instances, inputs: u64, part:
             };
             let file = format!("m{i}");
             let found = run(&folder, &[(file.clone(), text)]);
-            for ((_, shown, _, wanted, prints), found) in there.iter().zip(&found[&file]) {
-                // How many calls fit is up to the machine, so a few that go deep may be too deep for the browser alone.
+            for ((_, shown, id, wanted, prints), found) in there.iter().zip(&found[&file]) {
+                let of_func = calls.entry(*id).or_default();
+                of_func.0 += 1;
                 if matches!(&found.end, End::Stop(message, _) if message.starts_with("program.too_deep: "))
-                    && too_deep < 3
+                    && !matches!(wanted, End::Stop(code, _) if code == "program.too_deep")
                 {
-                    too_deep += 1;
+                    of_func.1.push(format!("{shown}\n  too deep, and wanted {wanted:?}"));
                     continue;
                 }
                 let is_same = found.printed == *prints
@@ -318,6 +321,14 @@ fn compare(name: &str, original: &Program, known: &Instances, inputs: u64, part:
                         found.end
                     ));
                 }
+            }
+        }
+        // How many calls fit is up to the machine, so some that go deep may be too deep for the browser alone. One that never ends would be so
+        // for most of what a function gets.
+        let too_deep: usize = calls.values().map(|(_, deep)| deep.len()).sum();
+        for (all, deep) in calls.into_values() {
+            if deep.len() > 3 && deep.len() * 2 > all {
+                wrong.extend(deep);
             }
         }
         println!(

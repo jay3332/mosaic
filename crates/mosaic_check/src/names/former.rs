@@ -2,6 +2,7 @@
 //! [`Checker::is_strict`].
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
+use mosaic_ir::ViewKind;
 use mosaic_syntax::ast::{Ident, ItemKind};
 
 use super::exported_by;
@@ -19,6 +20,7 @@ impl Checker<'_> {
         name: Ident,
         module: ModuleId,
         wanted: Wanted,
+        holds: Option<ViewKind>,
     ) -> Option<Diagnostic> {
         let text = name.name.as_str();
         let (found, hidden) = self.elsewhere(name.name, module, wanted);
@@ -47,20 +49,11 @@ impl Checker<'_> {
             }
             return None;
         }
-        let after = &self.project.sources.file(name.span.file).text[name.span.end as usize..];
-        let is_called = after.starts_with(['(', '{']) || after.starts_with(" {");
-        if (is_called || text.starts_with(char::is_uppercase))
-            && let Some((path, def)) = self.in_library_formerly(name.name, module, wanted)
-        {
+        if let Some((path, _, status)) = self.not_imported(name, module, wanted, holds) {
             if !self.reports_import(module, name) {
                 return None;
             }
-            // Many programs have an `Item` of their own, and nobody calls something else `Markdown`.
-            let status = match def {
-                Def::Other(_) => FixStatus::Certain,
-                _ => FixStatus::Likely,
-            };
-            let edit = self.add_import(module, path, text);
+            let edit = self.add_import(module, &path, text);
             let note = format!("the module `{path}` of the library exports it");
             let title = format!("import it from `{path}`");
             self.report(diagnostic.note(note).fix_edits(status, title, vec![edit]));
