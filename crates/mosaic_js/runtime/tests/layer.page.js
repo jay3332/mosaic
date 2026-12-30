@@ -339,6 +339,9 @@ test('hover_only: only for a focus that somebody moves', async () => {
   await input('press', 'Enter'), await input('press', 'Tab'), await pause(50), same(here(), ['more', 'dialog']);
   await input('press', 'Tab'), await until(() => m.layers.length === 2), same(here(), ['cross', 'dialog', 'second']);
   same(await escape(), [[], ['cross', 'dialog']]), same(await escape(), [['dialog'], ['opener']]);
+  // Whoever goes on with Tab doesn't come back when the hint goes.
+  await input('press', 'Tab'), await input('press', 'Shift+Tab'), await until(() => m.layers.length), same(here(), ['opener', 'first']);
+  await input('press', 'Tab'), await until(() => !m.layers.length), await pause(50), same(here(), ['other']);
   // The program.
   turn(() => m.focusOn(find('other'))), await pause(50), same(here(), ['other']), turn(() => m.focusOn(find('opener'))), await pause(50), same(here(), ['opener']);
   find('opener').blur();
