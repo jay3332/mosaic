@@ -407,6 +407,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "loop repeat iterate each foreach vfor valuekey list rendering render",
     ),
     ("func", "function method fn define usecallback generic"),
+    ("gamepad", "controller joystick joypad xinput dualshock"),
     (
         "gesture",
         "recognizer swipe touch gesturedetector pointerinput",
@@ -479,6 +480,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("router.back", "previous go"),
     ("router.replace", "redirect"),
+    (
+        "secrets",
+        "keychain keystore keyring credentials token password securestorage encrypted",
+    ),
     (
         "self.width",
         "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery orientation resize responsive screen window size",

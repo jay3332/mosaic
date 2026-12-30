@@ -71,7 +71,7 @@ test "a second press stops the voice" {
 
 - `said` has all texts, and `languages` the language of each.
 - With `waits`, a text goes on until `finish()`.
-- `problem` is what `say` gives, such as `.no_voice`.
+- `fails` is what `say` gives, such as `.no_voice`.
 
 **What it costs.** Programs without it don't get one byte more. The voices are in a crate of their own, `mosaic_speech`, which the interpreter shares with native programs. It links nothing: Apple's framework is opened with the first word.
 

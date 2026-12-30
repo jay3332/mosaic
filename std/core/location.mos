@@ -67,8 +67,8 @@ export enum LocationError {
 /// A program for iOS, macOS or Android says in its `app` why it wants to know: `location_reason = "To show the weather where you are."`.
 export service location {
   consume clock, system, location_reason
-  /// Where the device is now. It takes a place that was measured in the last 10 seconds, or the newest one while something follows the device, and gives up with `.unavailable` when there is none 30 seconds
-  /// after the person has said yes.
+  /// Where the device is now. It takes a place that was measured in the last 10 seconds, or the newest one while something follows the device, and gives
+  /// up with `.unavailable` when there is none 30 seconds after the person has said yes.
   /// ```
   /// Button("Weather here", on click => {
   ///   match await location.now() {

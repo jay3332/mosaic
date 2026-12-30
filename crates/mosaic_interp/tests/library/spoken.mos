@@ -112,7 +112,7 @@ test "nothing is read of an empty text" {
 }
 
 test "a problem comes with words for people" {
-  let speech = TestSpeech(problem: .no_voice)
+  let speech = TestSpeech(fails: .no_voice)
   let view = render Recipe() with { speech }
   view.find(.button, "Read").click()
   expect view.text.contains("There is no voice for this language")

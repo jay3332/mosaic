@@ -105,8 +105,8 @@ export service speech {
 export service TestSpeech for speech {
   /// Whether each text goes on until `finish`. Otherwise it ends at once.
   property waits: bool = false
-  /// What `say` gives for each text, if not `ok`.
-  property problem: SpeechError? = none
+  /// Why nothing can be read, if that is so.
+  property fails: SpeechError? = none
   /// All texts that were begun, the oldest first.
   state said: List<string> = []
   /// The language of each.
@@ -127,8 +127,8 @@ export service TestSpeech for speech {
   private async func utter(text: string, language: string) -> Spoken {
     said.push(text)
     languages.push(language)
-    if let problem = problem {
-      return match problem {
+    if let why = fails {
+      return match why {
         case unsupported => .unsupported
         case refused => .refused
         case no_voice => .no_voice

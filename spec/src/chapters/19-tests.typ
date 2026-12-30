@@ -65,7 +65,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],
   [`TestLocation()`], [A `location` whose person allows it, and whose device is where the test says (#sec("async-location"))],
   [`TestHaptics()`], [From `std.test`, a `haptics` whose `taps` lists what was wanted, the last one at the end],
-  [`TestSpeech(waits: b, problem: p)`], [From `std.test`, a `speech` that notes in `said` and `languages` what was begun. With a `problem`, `say` gives it. With `waits`, a text goes on until `finish()`, and `now` is the one that is being read, or `none`],
+  [`TestSpeech(waits: b, fails: p)`], [From `std.test`, a `speech` that notes in `said` and `languages` what was begun. With a `fails`, `say` fails for this reason. With `waits`, a text goes on until `finish()`, and `now` is the one that is being read, or `none`],
   [`TestGamepad(sleep: f)`], [A `gamepad` with one gamepad of the kind `xbox` (#sec("async-gamepads"))],
   [`TestFiles(m, chosen: l)`], [A `files` of its own, with the data in `m` at the paths in it. The paths in `l` are what the user chooses. `change(path, data)` writes as another program would, and removes the file if `data` is `none`],
   [`TestCli(reads: s, at_terminal: b, called_with: l)`], [From `std.cli`, a `cli` with this input and these arguments. `written` and `complaints` are what was written (#sec("apps-cli"))],
