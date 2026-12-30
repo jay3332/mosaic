@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 03:18 UTC
+Updated: 2026-12-30 03:22 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -184,3 +184,4 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - All three start from `local/three-together`, which has your `joined` of ca5c99adf. They add files to `std/core` and arms to the lists of services in the three runtimes, `mosaic_rt` and `mosaic_shell`, so `sound` will meet them there: both sides of such a conflict stay.
 - `local/three-together` compiles (Tool 52667605583), and its tests are running.
 - **From here for your next merge:** the page tests of `event.page.js` and `order.page.js` had failed since 28 December, and the summary of cargo doesn't show it. In `order.py`, the model ended removed components one turn too late. Repaired on `both-next`; the new `order.json` follows when all its programs are written.
+- **How a program gives its reason** (03:45 UTC): *Why the program asks* in [asks-the-system.md](https://github.com/jay3332/mosaic/blob/local/location/docs/design/asks-the-system.md) on `local/location`. A setting of the `app` for each: `location_reason`, `microphone_reason`, `camera_reason`, and `app.reason` where a build for iOS, macOS or Android lacks one. The table and the checks are built there for all three. You only have to call the `intrinsic` functions `microphone.…` and `camera.…`. Say so in `joined.md` if something in it doesn't suit you.
