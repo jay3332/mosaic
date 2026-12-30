@@ -15,6 +15,7 @@ mod ops;
 mod page;
 mod regex;
 mod run;
+mod stops;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -144,10 +145,14 @@ fn screen<'a>(first: &Browser<'a>, script: &'a Script, place: &str) -> Result<'a
         first.waits_for(what);
         Vec::new()
     });
+    if first.scrolls_with_keys() {
+        first.waits_for("a key");
+    }
     let waits = first.waits.borrow().clone();
     let mut still = None;
     if first.assumed.borrow().is_empty() && waits.is_empty() {
         let mut html = String::new();
+        stops::add(&mut first.dom.borrow_mut(), first.body);
         if html::write(&first.dom.borrow(), first.body, None, &mut html).is_some() {
             let moves = first.moves.get();
             still = Some(Still {

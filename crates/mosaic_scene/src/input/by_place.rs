@@ -115,6 +115,7 @@ impl Scene {
         };
         if to.is_some() {
             self.focus(to, true);
+            self.input.focus.by_person = true;
         }
         to.is_some()
     }

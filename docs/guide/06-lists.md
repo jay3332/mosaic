@@ -230,7 +230,7 @@ export component App {
 
 What has been scrolled far away is taken out, together with its state. Whatever has to stay, such as which entries are open, belongs outside of the list.
 
-A `Table` with more than 200 rows does this by itself, and its head stays in sight.
+A `Table` with more than 200 rows does this by itself, and its head stays in sight. If there are always few, `lazy: false` makes a page for the web smaller by what that needs.
 
 With the keyboard, a `Table` is one stop for Tab, even if each of its rows has buttons in it. The arrow keys go from row to row and from cell to cell, Enter or F2 goes to the button or field in a cell, and Escape comes back to the cell. You write nothing for that.
 

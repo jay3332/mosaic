@@ -173,6 +173,47 @@ fn installed_libraries_have_what_programs_need() {
     }
 }
 
+/// Tests build it for few of these, and what is only there with some features is easily missing with others.
+#[test]
+fn it_compiles_for_every_front() {
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or(root.join("target"), PathBuf::from);
+    let all = Has {
+        card: true,
+        kernels: true,
+        space: true,
+    };
+    let plain = Has::default();
+    let sets: [(&[Front], Has, bool); 7] = [
+        (&[Front::Line], plain, false),
+        (&[Front::Asks], plain, false),
+        (&[Front::Terminal], plain, false),
+        (&[Front::Window], plain, false),
+        (&[Front::Window], all, false),
+        // As the apps of phones are built, and libraries for programs in other languages.
+        (&[], plain, true),
+        (&[Front::Window], plain, true),
+    ];
+    let mut wrong = String::new();
+    for (fronts, has, is_library) in sets {
+        let features = features(Target::host().system, fronts, has, false, is_library);
+        let done = Command::new(env!("CARGO"))
+            .current_dir(root)
+            .args(["check", "-p", "mosaic_rt", "--lib", "--color", "never"])
+            .args(["--no-default-features", "--features", &features])
+            .arg("--target-dir")
+            .arg(target.join("fronts"))
+            .output()
+            .expect("cargo runs");
+        if !done.status.success() {
+            let said = String::from_utf8_lossy(&done.stderr);
+            let from = said.find("\nerror").unwrap_or(0);
+            wrong += &format!("{features}:{}\n", &said[from..]);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
 /// What the linker needs besides the library.
 pub(super) fn needs(system: System, has: Has<'_>) -> impl Iterator<Item = &'static str> {
     let is_apple = matches!(system, System::MacOs | System::Ios { .. });

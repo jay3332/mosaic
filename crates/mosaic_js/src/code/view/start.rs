@@ -3,6 +3,7 @@
 
 use mosaic_base::Span;
 use mosaic_ir::locale::Directions;
+use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, TyId, View};
 use mosaic_locale::Locale;
@@ -11,10 +12,12 @@ use super::events::Listener;
 use super::plan::{Wanted, outermost};
 use crate::Entry;
 use crate::code::locale::own_language;
+use crate::code::members::PLACE;
 use crate::code::{Gen, Want};
 use crate::js::tree::Prop;
 use crate::js::{self, Stmt};
 use crate::runtime::Part as Of;
+use crate::site::launch::{is_opened, schemes_in_pages};
 
 /// The pages of a program: what is the same in all of them.
 #[derive(Clone, Debug)]
@@ -115,6 +118,7 @@ impl<'p> Gen<'p> {
             let args = vec![top, js::Expr::Object(makes)];
             start.push(Stmt::expr(self.call("serve", args, Span::default())));
         }
+        start.extend(self.hear_launches());
         start.extend(self.start_themes());
         self.finish();
         start.extend(self.listeners());
@@ -131,6 +135,24 @@ impl<'p> Gen<'p> {
         start.push(Stmt::expr(run));
         self.script.start.extend(start);
         self.finish();
+    }
+
+    /// `hearLaunches(['web+todo'], go, take)`, if browsers open something with the page.
+    fn hear_launches(&mut self) -> Option<Stmt> {
+        if !is_opened(self.program, self.options) {
+            return None;
+        }
+        let schemes = schemes_in_pages(self.program.app.as_ref()?);
+        let schemes = schemes.iter().map(|scheme| js::Expr::str(scheme));
+        let mut args = vec![
+            js::Expr::Array(schemes.collect()),
+            self.told_from_outside(&PLACE),
+            self.told_from_outside(&[FromOutside::ArriveFiles]),
+        ];
+        while matches!(args.last(), Some(js::Expr::Undefined)) {
+            args.pop();
+        }
+        Some(Stmt::expr(self.call("hearLaunches", args, Span::default())))
     }
 
     /// `atStop(…)` for `on stop` of the app, whose services belong to `top`.

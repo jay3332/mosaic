@@ -18,9 +18,12 @@
 mod cells;
 mod cleanup;
 mod constants;
+mod counts;
 mod eval;
 pub mod evaluate;
+mod events;
 pub(crate) mod facts;
+mod fields;
 mod inline;
 mod intrinsic;
 mod json;
@@ -43,7 +46,9 @@ use crate::{
     visit::{VisitorMut, write},
 };
 use constants::Constants;
+use counts::Counts;
 use facts::Facts;
+use fields::Fields;
 use simplify::Body;
 use value::Value;
 
@@ -112,6 +117,9 @@ impl OptOptions {
 /// Most times that everything is gone over.
 const ROUNDS: u32 = 3;
 
+/// The same as long as each time leaves out more: what only one part of a program needed goes with it, and then what only that needed.
+const MOST_ROUNDS: u32 = 8;
+
 /// Optimizes a program, whose effects have to be up to date as [`crate::mono`] leaves them.
 pub fn opt(mut program: Program, options: &OptOptions) -> Program {
     let generic = program.funcs.iter().any(|f| !f.generics.is_empty())
@@ -131,6 +139,7 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
     } else {
         // What one round leaves out or writes down lets the next one see more.
         let mut before = facts::fingerprint_all(&program);
+        let mut parts_before = count_parts(&program);
         let mut round = 0;
         let mut last = ROUNDS;
         while round < last {
@@ -140,12 +149,15 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
                 options,
                 left: &left,
                 facts: Facts::new(&program),
+                fields: Fields::of(&program),
+                counts: Counts::of(&program, &constants.globals),
             };
             this.simplify(&mut program);
             views::simplify(&mut program, &this.facts);
             effects::compute(&mut program);
             let facts = Facts::new(&program);
             cells::remove_unused(&mut program, &facts);
+            events::leave_unsent(&mut program);
             if !options.keep_unused {
                 program = prune(program);
             }
@@ -159,6 +171,11 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
                 last += 1;
             }
             round += 1;
+            let parts = count_parts(&program);
+            if round == last && parts < parts_before && last < MOST_ROUNDS {
+                last += 1;
+            }
+            parts_before = parts;
             let after = facts::fingerprint_all(&program);
             if after == before {
                 break;
@@ -170,6 +187,13 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
         effects::compute(&mut program);
     }
     program
+}
+
+/// How many functions, components, cells and blocks there are.
+fn count_parts(program: &Program) -> usize {
+    let of_comps = program.comps.iter();
+    let of_comps = of_comps.map(|comp| 1 + comp.cells.len() + comp.blocks.len());
+    program.funcs.len() + of_comps.sum::<usize>()
 }
 
 /// Writes the addresses of pictures into a program.
@@ -269,6 +293,8 @@ struct Cx<'a> {
     tokens: &'a [Option<Value>],
     /// Values of cells of the component that never change, by [`crate::CellId`].
     cells: &'a [Option<Value>],
+    fields: &'a Fields,
+    counts: &'a Counts,
     budget: Budget,
     steps: u64,
     left: &'a Cell<u64>,
@@ -302,11 +328,13 @@ struct Round<'a> {
     options: &'a OptOptions,
     left: &'a Cell<u64>,
     facts: Facts,
+    fields: Fields,
+    counts: Counts,
 }
 
 impl Round<'_> {
     fn simplify(&mut self, program: &mut Program) {
-        let cells = cells::constant_cells(program);
+        let cells = cells::constant_cells(program, &self.constants.globals);
         let mounts = program.comps.iter().flat_map(|comp| &comp.mounts);
         let mounts: BitSet = mounts.map(|id| id.index()).collect();
         // Callees first, so that what is put in place of calls is already as small as it gets.
@@ -352,6 +380,8 @@ impl Round<'_> {
             globals: &self.constants.globals,
             tokens: &self.constants.tokens,
             cells,
+            fields: &self.fields,
+            counts: &self.counts,
             budget: Budget::new(self.options.favor),
             steps: self.options.steps,
             left: self.left,

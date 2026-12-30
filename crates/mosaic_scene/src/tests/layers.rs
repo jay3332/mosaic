@@ -7,7 +7,7 @@ use mosaic_paint::{Image, Pixmap};
 
 use super::{Spec, World, block, column, px, row, view};
 use crate::test_util::Random;
-use crate::{ImageRef, Input, NodeId, Paint, Picture, Point, Size, Value};
+use crate::{AssistAction, ImageRef, Input, NodeId, Paint, Picture, Point, Size, Value};
 
 const RED: u32 = 0xff00_00ff;
 const GREEN: u32 = 0x00ff_00ff;
@@ -425,8 +425,11 @@ fn hints_show_for_the_innermost_view_at_the_pointer() {
     world.point_at(150.0, 5.0);
     world.check();
     assert_eq!(shown(&world), [false, false]);
-    let inner = world.child(outer, 1);
-    world.scene.focus(Some(inner), true);
+    let focus = Input::Assist {
+        node: world.child(outer, 1).to_u64(),
+        action: AssistAction::Focus,
+    };
+    world.input(focus);
     world.check();
     assert_eq!(shown(&world), [false, true]);
 }
@@ -472,7 +475,11 @@ fn nothing_is_open_inside_what_is_closed() {
     assert_eq!(world.scene.rect(inner), None);
     assert_eq!(pixel(&world, 5, 90), 0xffffff);
     // It opens and closes with what is around it.
-    world.scene.focus(Some(with_hint), true);
+    let focus = Input::Assist {
+        node: with_hint.to_u64(),
+        action: AssistAction::Focus,
+    };
+    world.input(focus);
     world.check();
     assert_eq!(world.at(inner), [90.0, 40.0, 20.0, 20.0]);
     assert_eq!(pixel(&world, 5, 90), 0x7f7f7f);
