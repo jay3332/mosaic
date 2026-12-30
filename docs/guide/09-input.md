@@ -434,7 +434,7 @@ export component Ship {
 - `await gamepad.listen(press => …)` in a `mount` hears each press, for a program that isn't a game.
 - `gamepad.problem` says why there are none: `.unsupported` in a terminal, and `.refused` if the system doesn't let the program read them, as on Linux for somebody who isn't at the computer itself. A browser shows a gamepad only after somebody has pressed a button of it, so ask for that.
 - `gamepad.rumble(strong: 1, time: 300ms)` shakes those that can. `pad.can_rumble` says which ones, and on a Mac and an iPhone there are none so far.
-- In a test, `TestGamepad` is one: `pad.press(.south)`, `pad.tilt(left: float2(1, 0))`, `pad.connect("DualSense", kind: .playstation)`. `mosaic try` presses a button with `pad south`.
+- In a test, `TestGamepad` is one: `pad.press(.south)`, `pad.tilt(left: float2(1, 0))`, `pad.connect("DualSense", kind: .playstation)`. `pad.hold(.south)` keeps a button down until `pad.let_go_of(.south)`. `mosaic try` presses one with `pad south`, and holds it with `hold pad south; wait 500ms; release pad south`.
 
 ## For everybody
 

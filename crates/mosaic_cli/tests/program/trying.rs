@@ -232,6 +232,53 @@ component Films {
     );
 }
 
+/// A game asks once for each picture how the gamepad is held.
+#[test]
+fn holds_a_button_of_a_gamepad() {
+    let folder = Folder::package(
+        "import std.gamepad.{gamepad}
+
+component Ship {
+  consume gamepad, clock
+  state fuel = 0.0
+  state is_firing = false
+  mount {
+    while true {
+      await clock.frame()
+      let pad = gamepad.read()
+      is_firing = pad.holds(.south)
+      fuel = pad.right_trigger
+    }
+  }
+  Text(\"fuel ${fuel}, fires: $is_firing\")
+}
+",
+    );
+    let actions = "hold pad south; wait 100ms; hold pad right_trigger; wait 100ms; release pad south; wait 100ms";
+    let answer = folder.run(&["try", "Ship", actions]).ended(0);
+    assert_eq!(
+        answer.matches("Ship.is_firing: false -> true").count(),
+        1,
+        "{answer}"
+    );
+    check(
+        &answer,
+        &[
+            &["hold pad south"],
+            &["wait 100ms", "is_firing: false -> true"],
+            &["hold pad right_trigger"],
+            &["wait 100ms", "Ship.fuel: "],
+            &["release pad south"],
+            &["wait 100ms", "is_firing: true -> false"],
+        ],
+    );
+    let error = folder.run(&["try", "Ship", "hold pad soth"]).ended(2);
+    assert!(
+        error.contains("`soth` is no button of a gamepad. Is it `south`?"),
+        "{error}"
+    );
+}
+
 #[test]
 fn wrong_actions() {
     let folder = Folder::package(SHOP);

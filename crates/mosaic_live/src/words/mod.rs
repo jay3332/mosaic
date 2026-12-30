@@ -59,7 +59,7 @@ pub struct Question {
     pub log: Option<f64>,
 }
 
-/// Something that a person would do. A whole gesture each, so that nothing stays pressed when a tool goes away.
+/// Something that a person would do. A whole gesture each but for [`Hold`](Self::Hold), so that nothing stays pressed when a tool goes away.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     /// Clicks a view. What is around it is scrolled to show it, as for everything that is done with the mouse.
@@ -86,6 +86,10 @@ pub enum Act {
     Press(Keys),
     /// Presses a button of a gamepad, by its name in `PadButton`.
     Pad(String),
+    /// Presses a key or a button that stays down. Whoever asks for it also lets it go.
+    Hold(Held),
+    /// Lets it go.
+    Release(Held),
     /// Drags a view.
     Drag {
         /// The view.
@@ -151,6 +155,15 @@ pub enum Handed {
     Files(Vec<String>),
     /// The picture in this PNG file, without the file.
     Picture(String),
+}
+
+/// What can stay down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// A key.
+    Key(Keys),
+    /// A button of a gamepad, by its name in `PadButton`.
+    Pad(String),
 }
 
 /// A key with those that are held.
@@ -706,7 +719,7 @@ impl fmt::Debug for Pixels {
 }
 
 /// Which words there are. A larger number has more of them: every version still knows those before.
-pub const WORDS: u32 = 4;
+pub const WORDS: u32 = 5;
 
 /// Who a program is. It says so itself, also while it is busy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

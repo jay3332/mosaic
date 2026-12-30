@@ -833,7 +833,12 @@ impl Runtime {
         };
         match answer {
             Answer::Pad(PadNews::Came { pad, .. }) => self.pads.push(pad),
-            Answer::Pad(PadNews::Gone(pad)) => self.pads.retain(|other| *other != pad),
+            Answer::Pad(PadNews::Gone(pad)) => {
+                self.pads.retain(|other| *other != pad);
+                if self.pad_held.pad == pad {
+                    self.pad_held.buttons = 0;
+                }
+            }
             _ => {}
         }
         if let Some(at) = self.filling.iter().position(|(other, ..)| *other == id) {

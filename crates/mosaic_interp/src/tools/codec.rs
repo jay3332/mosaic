@@ -8,7 +8,7 @@ use mosaic_scene::{
     PointerKind, Size, Str,
 };
 
-use super::action::{Action, Handed, Keys, Target};
+use super::action::{Action, Handed, Held, Keys, Target};
 use super::lookout::Awaited;
 use super::outside::{self, Outside};
 use super::recording::Step;
@@ -244,12 +244,10 @@ fn action(action: &Action) -> Json {
             target.as_ref().map(self::target).into(),
             text.as_str().into(),
         ]),
-        Action::Press(keys) => list([
-            "press".into(),
-            key_number(keys.named),
-            keys.text.as_str().into(),
-            modifiers(keys.modifiers),
-        ]),
+        Action::Press(keys) => {
+            let [named, text, held] = self::keys(keys);
+            list(["press".into(), named, text, held])
+        }
         Action::Shortcut(key, shift) => {
             let key = if *shift {
                 format!("shift+{key}")
@@ -259,6 +257,8 @@ fn action(action: &Action) -> Json {
             list(["shortcut".into(), key.as_str().into()])
         }
         Action::Pad(name) => list(["pad".into(), name.as_str().into()]),
+        Action::Hold(held) => list(["hold".into(), self::held(held)]),
+        Action::Release(held) => list(["release".into(), self::held(held)]),
         Action::Drag(target, by) => list(["drag".into(), self::target(target), point(*by)]),
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Pinch(target, times) => {
@@ -308,13 +308,11 @@ fn read_action(json: &Json) -> Option<Action> {
         ("focus", [target]) => Action::Focus(read_target(target)?),
         ("type", [Json::Null, text]) => Action::Type(None, string(text)?),
         ("type", [target, text]) => Action::Type(Some(read_target(target)?), string(text)?),
-        ("press", [named, text, held]) => Action::Press(Keys {
-            named: *KEYS.get(read_count(named)? as usize)?,
-            text: string(text)?,
-            modifiers: read_modifiers(held)?,
-        }),
+        ("press", keys) => Action::Press(read_keys(keys)?),
         ("shortcut", [key]) => Action::shortcut(&string(key)?),
         ("pad", [name]) => Action::Pad(string(name)?),
+        ("hold", [held]) => Action::Hold(read_held(held)?),
+        ("release", [held]) => Action::Release(read_held(held)?),
         ("drag", [target, by]) => Action::Drag(read_target(target)?, read_point(by)?),
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("pinch", [target, times]) => Action::Pinch(read_target(target)?, read_small(times)?),
@@ -351,6 +349,40 @@ fn read_action(json: &Json) -> Option<Action> {
         ("back", []) => Action::Back,
         ("set", [name, value]) => Action::Set(string(name)?, read_given(value)?),
         _ => return None,
+    })
+}
+
+fn keys(keys: &Keys) -> [Json; 3] {
+    [
+        key_number(keys.named),
+        keys.text.as_str().into(),
+        modifiers(keys.modifiers),
+    ]
+}
+
+fn read_keys(json: &[Json]) -> Option<Keys> {
+    let [named, text, held] = json else {
+        return None;
+    };
+    Some(Keys {
+        named: *KEYS.get(read_count(named)? as usize)?,
+        text: string(text)?,
+        modifiers: read_modifiers(held)?,
+    })
+}
+
+/// A button of a gamepad is a text, and a key a list.
+fn held(held: &Held) -> Json {
+    match held {
+        Held::Key(keys) => list(self::keys(keys)),
+        Held::Pad(name) => name.as_str().into(),
+    }
+}
+
+fn read_held(json: &Json) -> Option<Held> {
+    Some(match json.as_arr() {
+        Some(keys) => Held::Key(read_keys(keys)?),
+        None => Held::Pad(string(json)?),
     })
 }
 
