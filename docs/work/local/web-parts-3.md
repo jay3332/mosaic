@@ -1,7 +1,7 @@
 # Web components, step 3
 
 Status: working
-Updated: 2026-12-30 22:58 UTC
+Updated: 2026-12-30 23:02 UTC
 Paths: `crates/mosaic_js/runtime/src/{part,layer,env,ruler}.js`, `crates/mosaic_js/runtime/{names.js,build.mjs}`, `crates/mosaic_js/runtime/tests/part.page.js`, `crates/mosaic_js/src/runtime.rs`, `crates/mosaic_js/src/code/view/{guest,start,special}.rs`, `crates/mosaic_js/tests/parts*`, `crates/mosaic_tools/src/build/web_library.rs`, `crates/mosaic_cli/tests/program/build.rs`, `docs/design/web-parts.md`, `docs/guide/18-other-languages.md`, `skills/mosaic/references/targets.md`
 
 What leaves the element: layers, the focus, tooltips, what is said, sizes of texts and lazy lists. With it, `Dialog`, `Menu`, `Popover`, `IconButton` and a `TextField` with an `error` work in pages of others. It begins at [web-parts-2.md](web-parts-2.md).
@@ -34,6 +34,11 @@ After the merge with `small-tooltips` and `forced-colors` in `local/batch-1`:
 - Escape no longer closed a layer with `on dismiss` that isn't modal, such as a `Popover`, if nothing else in the program heard keys. That was so on all pages. A test in `needed.rs` has a program with nothing else.
 - A modal layer without `on dismiss` didn't note where a press began, so the page around a part could have heard one that went from the wall into the layer.
 
+Reading everything that means the document or the focus once more has shown three other mistakes, each with a test in `part.page.js` now:
+- `focus.back()` after the focus came from another element of the package went to the first view in there, and not to the one that had it.
+- When the page opened a dialog from another one and closed the first one first, the focus was lost when the second one closed.
+- The copy of a field that finds the caret, for a layer with `anchor: .caret`, was in the page, whose styles moved the layer.
+
 ## Questions
 
 1. A press beside a `Popover`, which isn't modal, closes it and is a press on the page all the same. That is so in a page of Mosaic and with `popover` of browsers. Only what is modal, such as `Dialog` and `Menu`, keeps presses from the page.
@@ -43,6 +48,8 @@ After the merge with `small-tooltips` and `forced-colors` in `local/batch-1`:
 ## Next
 
 Step 4: pictures, sounds and fonts of the package, themes and languages.
+
+- `focus.back()` to an element of another package goes to the first view in it that takes the focus: browsers don't tell which one had it.
 
 ## For others
 

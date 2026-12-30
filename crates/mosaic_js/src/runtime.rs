@@ -133,6 +133,10 @@ const WORDS: &[(&str, &str)] = &[
         "line.textContent = words",
         "line.textContent = words.textContent ?? words",
     ),
+    (
+        "document.body.append(copy)",
+        "el.getRootNode().querySelector('m-body').append(copy)",
+    ),
     ("document.body.append(wall)", "appendWall(el, wall)"),
     ("document.body.append(box)", "appendRuler(box)"),
     (
