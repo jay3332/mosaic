@@ -360,7 +360,8 @@ export service TestFiles for files {
   /// What is in each file at first. The folders above them are there, too.
   property start: Map<string, Bytes> = [:]
   /// The paths that the person chooses when they are asked: `choose` gives the files among them, `choose_folder` the first folder, and
-  /// `choose_place` the first where nothing is yet, or else the first file. Without any, the person closes each dialog.
+  /// `choose_place` the first where nothing is yet, or else the first file. `save_as` writes to the same place. Without any, the person
+  /// closes each dialog.
   property chosen: List<string> = []
   consume clock
   state all: Map<string, Kept> = kept_from(start, clock.now())
@@ -466,6 +467,10 @@ export service TestFiles for files {
   async func choose_place(name: string) -> File? {
     let files = chosen.map(path => file_at(path) ?? new_file(path))
     return files.find(file => file.changed == none) ?? files.find(file => !file.is_folder)
+  }
+  async func save_as(name: string, data: Bytes) -> bool {
+    let file = await choose_place(name) else { return false }
+    return await write_bytes(file.path, data) is .ok
   }
 
   /// What is at a path, without what is in it.
