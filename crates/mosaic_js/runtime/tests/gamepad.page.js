@@ -129,5 +129,9 @@ test('arrows go by place, and the others press', () => {
   same([press(4), press(4, true), press(5)], ['true b', 'true b', 'false b']);
   // Tab goes in the order of the page, and Shift+Tab back.
   same([press(6), press(6), press(7), press(7)], ['true c', 'true a', 'true c', 'true b']);
+  // It selects the text of a field, as that of a keyboard does.
+  const field = stage.querySelector('button').parentNode.appendChild(document.createElement('input'));
+  field.value = 'abc', field.setSelectionRange(1, 1), document.activeElement.blur(), press(7);
+  same([document.activeElement === field, field.selectionStart, field.selectionEnd], [true, 0, 3]), field.remove();
   same(heard, ['b']);
 });

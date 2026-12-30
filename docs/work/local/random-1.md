@@ -18,6 +18,7 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 - **Items of a list that a handler still has.** A page changed a list of lists in place although a handler in a `for` still held the old item, so the click after it went on with a changed value. Now a block shares the item that its handlers read. Blocks whose handlers read none stay as they were.
 - **A `layout` in a `layout`, in tests in a browser.** The inner one stayed as it was arranged for the narrow width at which it had been measured, so a button in a row of a `RowList` with `chosen` was gone. In Node, the stand-in didn't know either how wide a `layout` wants to be.
 - **`focus.to`, arrows and gamepads on pages.** Chromium puts what gets the focus in the middle if it couldn't be seen. The specification says that each `Scroll` moves as little as needed, and now it does. Tab in a browser is still the browser's own.
+- **Tab into a field.** In tests on pages, the text wasn't selected as in a browser and in the scene, so `selection_change` didn't come. With a real keyboard this was only missing where Tab starts again at the first view of a modal layer, and with a gamepad.
 - **The interpreter in comparisons** had only `print` and `storage`, so each program stopped there that asks for the full screen or anything else of the system. Now it has what `mosaic test` has.
 - **Page tests of the runtime.** `event`, `layer`, `extern`, `order` and `platform` failed before any of this. All were mistakes of the tests: expected answers from before a change, a stage that kept what a stopped program had put off, and a second program that ended the task of the first. `scenarios` lacked two scenarios of the specification, `secrets` wanted a warning that only programs in development give, and `event` forgot that Safari's gestures are left alone where fingers touch the screen.
 
@@ -30,7 +31,7 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 
 ## Questions
 
-None.
+- The specification says that Tab selects the whole text of a `TextInput`. Chromium does this for a field of one line. In one of several lines it leaves the caret where it was, also on our pages. Tests on a page follow the specification, so they differ there from what a person sees. Should the page select it itself, or should the specification leave out fields of several lines, as browsers do?
 
 ## For others
 

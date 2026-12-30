@@ -120,7 +120,11 @@ export const pressForPad = (key, repeated, roots) => {
   if (does || key === 4 || key === 5) return does;
   const stops = stopsIn(roots), i = stops.indexOf(el);
   const next = key === 6 ? stops[(i + 1) % stops.length] : key === 7 ? stops.at(Math.max(i, 0) - 1) : el === document.body ? stops[0] : nearestOnSide(stops.filter(stop => stop !== el), el, key);
-  if (next) return focusNear(next, { focusVisible: true }), true;
+  if (next) {
+    focusNear(next, { focusVisible: true });
+    if (key > 5) next.select?.();
+    return true;
+  }
   const [scroll, step] = scrollFor(name) || [];
   scroll?.scrollBy(step);
   return !!scroll;
