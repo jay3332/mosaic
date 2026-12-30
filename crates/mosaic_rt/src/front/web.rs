@@ -7,6 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 
+use mosaic_abi::Tap;
 use mosaic_scene::{
     Ask, Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
     Str,
@@ -66,6 +67,7 @@ unsafe extern "C" {
     fn ask_to_notify(request: u32);
     fn fill_screen(request: u32, on: bool);
     fn keep_awake(on: bool);
+    fn tap(number: u32);
     fn notify_user(
         request: u32,
         title: *const u8,
@@ -398,11 +400,16 @@ fn answer(ask: Ask) {
     }
 }
 
+pub(super) fn feel(tap: Tap) {
+    page!(tap(tap as u32));
+}
+
 fn fulfill(wish: Wish) {
     match wish {
         Wish::Title(_, title) => page!(set_title(title.as_ptr(), title.len())),
         Wish::Close(_) => close(),
         Wish::OpenUrl(url) => page!(open_url(url.as_ptr(), url.len())),
+        Wish::Tap(_) => {}
         Wish::Copy { ticket, text } => {
             let request = wait_for(Waiting::Done(ticket));
             page!(copy(request, text.as_ptr(), text.len()));

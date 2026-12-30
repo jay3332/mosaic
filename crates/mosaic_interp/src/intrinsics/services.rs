@@ -1,5 +1,7 @@
 //! Functions of the services that reach the world outside, which is [`crate::platform::Platform`].
 
+use mosaic_abi::Tap;
+
 use super::Intrinsic::{Later, Now};
 use super::{Finish, Table, Wait};
 use crate::platform::{Alteration, Answer, FileEntry, FileFailure, HttpFailure, Request};
@@ -95,6 +97,14 @@ pub(super) const TABLE: &Table = &[
     (
         "focus.to",
         act!(|cx, a| cx.focus(FocusWish::To(a[0].as_str().clone()))),
+    ),
+    (
+        "haptics.tap",
+        act!(|cx, a| {
+            if let Some(tap) = Tap::from_u8(a[0].as_case() as u8) {
+                cx.platform().tap(tap);
+            }
+        }),
     ),
     ("http.exchange", Later(|_, a| send(&a[0], 0))),
     (

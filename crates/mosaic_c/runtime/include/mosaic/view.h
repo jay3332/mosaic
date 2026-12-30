@@ -35,7 +35,8 @@ void mosaic_set_appearance(bool dark, bool reduced_motion, bool right_to_left);
 void mosaic_set_can_hover(bool can_hover); // false if people use fingers; true at first, except on phones
 void mosaic_set_language(const char *language);
 // `call` gets what the program wants from the system while it isn't in a window: "open" with an address, "copy" with a text, "title", "close",
-// "notify" with a title and a text in two lines, and "share".
+// "notify" with a title and a text in two lines, "share", and "tap" with what a tap of the device says: "selection", "impact", "success", "warning" or
+// "error".
 void mosaic_on_ask(void (*call)(void *context, const char *what, const char *text), void *context);
 // What a text field takes when somebody pastes, and what the program reads.
 void mosaic_set_clipboard(const char *text);

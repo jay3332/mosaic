@@ -387,6 +387,7 @@ mod tests {
                     "system.language",
                     "focus.",
                     "print",
+                    "haptics.",
                     "notifications.",
                     "share.",
                     "log.",

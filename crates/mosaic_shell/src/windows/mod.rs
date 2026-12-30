@@ -29,6 +29,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use mosaic_abi::Tap;
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
@@ -418,6 +419,9 @@ fn last_error(what: &str) -> Error {
 pub(crate) fn watch_session(_: &mut dyn Backend) {
     session::watch();
 }
+
+/// There is nothing for it.
+pub(crate) fn tap(_: Tap) {}
 
 pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
     let wanted = if on {

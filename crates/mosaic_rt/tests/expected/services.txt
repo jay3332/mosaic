@@ -112,6 +112,8 @@ foreign after it: 2
 > done
   title: A title
   opens https://example.org/
+  tap: success
+  tap: selection
   clipboard: copied
   asks whether it may show notifications
   notification: Title: Text

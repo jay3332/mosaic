@@ -300,6 +300,7 @@ static bool Mount_run(mos_task *task) {
       // Nobody ever writes this one. That holds nothing up.
       mos_task_own(&f->self->inst, WITH(void_op, mos_files_changed(op, T("never.txt"), false, 0, 0)));
       mos_window_set_title(0, T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
+      mos_haptics_tap(2), mos_haptics_tap(0), mos_haptics_tap(200); // There is no such case.
     }
       AWAIT(1, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"), true)))
       say_done("write", &f->got.done);

@@ -409,6 +409,7 @@ fn fulfill(wish: Wish) {
         Wish::Title(_, title) => tell("title", &title),
         Wish::Close(_) => tell("close", ""),
         Wish::OpenUrl(url) => tell("open", &url),
+        Wish::Tap(tap) => tell("tap", tap.name()),
         Wish::Copy { ticket, text } => {
             tell("copy", &text);
             answer(ticket, Answer::Done(true));

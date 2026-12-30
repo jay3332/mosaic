@@ -7,9 +7,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -142,12 +144,45 @@ final class Loop {
             case "copy":
                 clipboard().setPrimaryClip(ClipData.newPlainText("", text));
                 break;
+            case "tap":
+                tap(text);
+                break;
             case "share":
                 Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
                 open(Intent.createChooser(send, null));
                 break;
             default:
                 break;
+        }
+    }
+
+    /** On one of the views that can be seen: Android wants one for it. */
+    private static void tap(String what) {
+        boolean isNew = Build.VERSION.SDK_INT >= 30;
+        int kind;
+        switch (what) {
+            case "selection":
+                kind = HapticFeedbackConstants.CLOCK_TICK;
+                break;
+            case "success":
+                kind = isNew ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.CONTEXT_CLICK;
+                break;
+            case "warning":
+                kind = HapticFeedbackConstants.LONG_PRESS;
+                break;
+            case "error":
+                kind = isNew ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS;
+                break;
+            default:
+                kind = HapticFeedbackConstants.CONTEXT_CLICK;
+                break;
+        }
+        for (Shown shown : views.values()) {
+            MosaicView view = shown.view.get();
+            if (view != null && view.isShown()) {
+                view.performHapticFeedback(kind);
+                return;
+            }
         }
     }
 

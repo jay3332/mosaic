@@ -1,6 +1,7 @@
 use std::slice::from_ref;
 use std::time::Duration;
 
+use mosaic_abi::Tap;
 use mosaic_scene::Str;
 
 use super::*;
@@ -352,6 +353,9 @@ fn storage_clipboard_and_window() {
     ] {
         at_once(&mut world, "window.open_url", &[url.into()]);
     }
+    for tap in [2, 0] {
+        at_once(&mut world, "haptics.tap", &[Value::case(tap, [])]);
+    }
     at_once(&mut world, "print", &["line".into()]);
     assert_eq!(at_once(&mut world, "system.platform", &[]), "web".into());
     assert_eq!(at_once(&mut world, "system.language", &[]), "en-US".into());
@@ -368,6 +372,7 @@ fn storage_clipboard_and_window() {
             "tel:1"
         ]
     );
+    assert_eq!(memory.tapped, [Tap::Success, Tap::Selection]);
     assert_eq!(memory.printed, ["line"]);
     assert_eq!(memory.files.read("nothing"), Err(FileFailure::NotFound));
 }

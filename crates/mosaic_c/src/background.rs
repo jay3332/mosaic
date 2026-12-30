@@ -282,6 +282,7 @@ impl Reach<'_, '_> {
                     "clock.",
                     "files.",
                     "focus.",
+                    "haptics.",
                     "http.",
                     "image.",
                     "layer.",

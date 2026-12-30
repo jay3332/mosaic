@@ -285,6 +285,7 @@ impl Headless {
                     self.is_closed = true;
                 }
                 Wish::OpenUrl(url) => done(format!("opens {url}")),
+                Wish::Tap(tap) => done(format!("tap: {}", tap.name())),
                 Wish::FullScreen { ticket, window, on } => {
                     done(format!("full screen: {}", if on { "on" } else { "off" }));
                     turns::input(window, Input::WindowFull(on));

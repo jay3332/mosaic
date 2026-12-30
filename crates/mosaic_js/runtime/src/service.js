@@ -369,6 +369,10 @@ export const byPlace = (a, b) => {
 };
 /** `window` */
 export const openUrl = url => { if (isExternal(url)) open(url, '_blank', 'noopener') };
+/** `haptics.tap`, with the number of a case of `Tap`: ms, with pauses in between. A browser only does it once somebody has touched the page, and complains before. */
+export const tapDevice = tap => {
+  if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]][tap]);
+};
 /** Goes on in a turn after this one. */
 export function* nextTurn() { yield wait(queueMicrotask) }
 /** Tasks that wait with `window.closing()`. In a page they never go on: the browser asks the person, in its own words, as long as there is one. */

@@ -16,9 +16,12 @@ use std::ffi::{c_char, c_int, c_void};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use mosaic_abi::Tap;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObjectProtocol};
-use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability, sel};
+use objc2::{
+    ClassType, DeclaredClass, class, declare_class, msg_send, msg_send_id, mutability, sel,
+};
 use objc2_foundation::{
     CGRect, MainThreadMarker, NSBundle, NSDictionary, NSNotification, NSNotificationCenter,
     NSObject, NSSet, NSString, NSURL, ns_string,
@@ -490,6 +493,34 @@ impl State {
 
 /// The system tells nothing about it but what is `Suspended` here.
 pub(crate) fn watch_session(_: &mut dyn Backend) {}
+
+pub(crate) fn tap(tap: Tap) {
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    // SAFETY: the classes are there on every system that this runs on, `new` gives an object, and the methods have these types.
+    unsafe {
+        match tap {
+            Tap::Selection => {
+                let made: Retained<AnyObject> =
+                    msg_send_id![class!(UISelectionFeedbackGenerator), new];
+                let _: () = msg_send![&made, selectionChanged];
+            }
+            Tap::Impact => {
+                let made: Retained<AnyObject> =
+                    msg_send_id![class!(UIImpactFeedbackGenerator), new];
+                let _: () = msg_send![&made, impactOccurred];
+            }
+            Tap::Success | Tap::Warning | Tap::Error => {
+                let made: Retained<AnyObject> =
+                    msg_send_id![class!(UINotificationFeedbackGenerator), new];
+                // `UINotificationFeedbackType` has the three in this order, from 0 on.
+                let kind = tap as isize - Tap::Success as isize;
+                let _: () = msg_send![&made, notificationOccurred: kind];
+            }
+        }
+    }
+}
 
 pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
     if let Some(mtm) = MainThreadMarker::new() {

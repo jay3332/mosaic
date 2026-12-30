@@ -103,6 +103,19 @@ impl Activity {
         });
     }
 
+    /// The number is that of a case of `Tap`.
+    pub(super) fn tap(&self, number: i32) {
+        self.with(|env, this| {
+            env.call_method(
+                this,
+                jni_str!("tap"),
+                jni_sig!((number: jint) -> void),
+                &[number.into()],
+            )
+            .map(drop)
+        });
+    }
+
     pub(super) fn start_field(&self, kind: i32, enter: i32) {
         self.with(|env, this| {
             let arguments = [kind.into(), enter.into()];

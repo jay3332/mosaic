@@ -24,6 +24,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use mosaic_abi::Tap;
 use mosaic_interp::platform::{
     Answer, Converted, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform, Request,
     Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
@@ -51,6 +52,8 @@ pub enum Wish {
     Close(u32),
     /// An address in the browser.
     Open(String),
+    /// A short tap that a finger feels.
+    Tap(Tap),
     /// Text for the clipboard.
     Copy(String),
     /// The text on the clipboard. The answer is [`Answer::Text`].
@@ -675,6 +678,10 @@ impl Platform for System {
 
     fn close_window(&mut self, window: u32) {
         self.desk.wish(Wish::Close(window));
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.desk.wish(Wish::Tap(tap));
     }
 
     fn open_url(&mut self, url: &str) {

@@ -33,6 +33,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
+    ("haptics.tap", "mos_haptics_tap", ACTS),
     ("http.hang_up", "mos_http_close", ACTS),
     ("http.is_there", "mos_http_is_there", SEES),
     ("http.new_line", "mos_http_line", ACTS),

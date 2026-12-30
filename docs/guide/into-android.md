@@ -113,7 +113,7 @@ Review(title = book.title, stars = book.stars, onRate = { stars -> book = book.c
 - **All of it is for the main thread**, as for every view.
 - `close()` frees the component at once. Without it, that happens some time after nobody has the view any more.
 
-What a component wants from the system happens as in every app: `open` shows an address in the browser, `copy` and `share` do what they say. If you want to do it yourself, `MosaicView.onAsk { what, text -> … }` hears it first, and says with `true` that it is done. Messages for the user reach you only this way, as `"notify"`.
+What a component wants from the system happens as in every app: `open` shows an address in the browser, `copy` and `share` do what they say, and `tap` is felt. If you want to do it yourself, `MosaicView.onAsk { what, text -> … }` hears it first, and says with `true` that it is done. Messages for the user reach you only this way, as `"notify"`.
 
 ## Ship it
 

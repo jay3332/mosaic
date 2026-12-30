@@ -537,6 +537,18 @@ test('a screen that stays on', async () => {
   Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined }), same(await wait(), 0);
   delete navigator.wakeLock, delete document.hidden;
 });
+test('taps that are felt', () => {
+  const felt = [], phone = (vibrate, hasBeenActive) => {
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive } });
+  };
+  phone(ms => felt.push(ms), true);
+  for (const tap of [0, 1, 2, 3, 4]) m.tapDevice(tap);
+  same(felt.splice(0), [10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]]);
+  // Nobody has touched the page, and a browser that has nothing for it.
+  phone(ms => felt.push(ms), false), m.tapDevice(0), phone(undefined, true), m.tapDevice(0), same(felt, []);
+  delete navigator.vibrate, delete navigator.userActivation;
+});
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
   const themes = [['light', false], ['dark', true], ['night', true]].map(([name, dark]) => ({ _name: name, _dark: dark, _accent: name + '-accent' })), [light, dark, night] = themes;

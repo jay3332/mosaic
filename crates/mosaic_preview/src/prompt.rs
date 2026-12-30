@@ -120,7 +120,7 @@ impl Prompt<'_> {
 
     fn fulfill(&mut self, cx: &mut Shell, wish: Wish) {
         match wish {
-            Wish::Title(..) | Wish::Close(_) | Wish::Sleep(_) => {}
+            Wish::Title(..) | Wish::Close(_) | Wish::Sleep(_) | Wish::Tap(_) => {}
             Wish::Open(url) => {
                 cx.open_url(&url);
             }

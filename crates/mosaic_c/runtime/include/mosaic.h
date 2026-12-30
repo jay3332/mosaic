@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 44 // changes whenever something here changes
+#define MOS_INTERFACE 50 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -413,6 +413,7 @@ void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants
 void mos_window_keep_awake(mos_op *op, mos_node inside); // the case of `NotAwake`. The screen stays on as long as this waits
 void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside); // bool: whether it is so now
 void mos_window_open_url(mos_str url);
+void mos_haptics_tap(uint8_t tap); // a case of `Tap`
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.
 void mos_focus_to(mos_node inside, const void *instance, mos_str id);

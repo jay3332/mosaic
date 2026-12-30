@@ -423,6 +423,7 @@ impl Program {
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
+            Wish::Tap(_) => {}
             Wish::FullScreen { ticket, window, on } => self.fill_screen(cx, ticket, window, on),
             Wish::Copy { ticket, text } => {
                 cx.write_clipboard(&text);

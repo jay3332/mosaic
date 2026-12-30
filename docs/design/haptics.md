@@ -8,13 +8,12 @@ import std.haptics.{haptics}
 component Rating {
   consume haptics
   state stars = 3
+  func choose(n: int) {
+    stars = n
+    haptics.tap(.selection)
+  }
   Row {
-    for n in 1..5 key n {
-      Button("$n", on click {
-        stars = n
-        haptics.tap(.selection)
-      })
-    }
+    for n in 1..5 key n { Button("$n", on click => choose(n)) }
   }
 }
 ```

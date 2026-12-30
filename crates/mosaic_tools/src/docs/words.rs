@@ -396,6 +396,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "recognizer swipe touch gesturedetector pointerinput",
     ),
     ("gradient", "background fade linear"),
+    (
+        "haptics.tap",
+        "haptic feedback vibrate vibration vibrator buzz taptic rumble",
+    ),
     ("http", "network fetch request api ajax download"),
     (
         "if",

@@ -25,7 +25,7 @@ pub(crate) mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 pub(crate) mod dl;
 
-use mosaic_abi::Address;
+use mosaic_abi::{Address, Tap};
 
 use self::later::Planned;
 use crate::abi::{List, Op, TextRef};
@@ -55,6 +55,8 @@ pub(crate) enum Wish {
     /// The window at this place closes.
     Close(usize),
     OpenUrl(String),
+    /// Only where another program or a test hears of it. Windows and pages do it at once: `front::tap`.
+    Tap(Tap),
     /// The window at this place fills the screen, or doesn't any more.
     FullScreen {
         ticket: Ticket,
@@ -102,7 +104,7 @@ pub(crate) enum Wish {
     },
 }
 
-fn wish(wish: Wish) {
+pub(crate) fn wish(wish: Wish) {
     with(|rt| rt.wishes.push(wish));
 }
 
@@ -145,7 +147,7 @@ pub(crate) fn refuse(wish: &Wish) {
         }
         Wish::Plan(ticket, _) => finish(*ticket, Answer::Scheduled(Scheduled::Refused)),
         Wish::Share { ticket, .. } => finish(*ticket, Answer::Shared(Sharing::Cancelled)),
-        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Withdraw(_) => {}
+        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Tap(_) | Wish::Withdraw(_) => {}
     }
 }
 
@@ -368,6 +370,14 @@ pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
     let url = unsafe { borrow(url) };
     if Address::is_outside(url) {
         wish(Wish::OpenUrl(url.to_owned()));
+    }
+}
+
+/// `haptics.tap`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_haptics_tap(tap: u8) {
+    if let Some(tap) = Tap::from_u8(tap) {
+        crate::front::tap(tap);
     }
 }
 

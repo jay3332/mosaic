@@ -1634,6 +1634,11 @@ fn screens_that_stay_on() {
 }
 
 #[test]
+fn taps_that_are_felt() {
+    check("felt.mos", include_str!("library/felt.mos"), "");
+}
+
+#[test]
 fn what_the_system_opens() {
     check("opened.mos", include_str!("library/opened.mos"), "");
 }

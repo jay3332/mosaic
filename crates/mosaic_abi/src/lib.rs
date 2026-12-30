@@ -585,6 +585,22 @@ impl PropId {
 }
 
 named_enum! {
+    /// What a tap of the device says: `std/core/haptics.mos`.
+    pub enum Tap {
+        /// Another value is chosen.
+        Selection = "selection",
+        /// Something has met something.
+        Impact = "impact",
+        /// It has worked.
+        Success = "success",
+        /// It has worked, but somebody should look.
+        Warning = "warning",
+        /// It hasn't worked.
+        Error = "error",
+    }
+}
+
+named_enum! {
     /// Events the runtime sends to handlers.
     pub enum EventId {
         /// Pressed and released, Enter, Space if it is no link, or activated by assistive technology.

@@ -11,6 +11,7 @@ use std::any::Any;
 use std::fmt;
 use std::time::Duration;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
@@ -102,6 +103,11 @@ pub trait Platform: Any {
     /// Opens an address in the browser.
     fn open_url(&mut self, url: &str) {
         let _ = url;
+    }
+
+    /// Gives a short tap that a finger feels, where there is something for it.
+    fn tap(&mut self, tap: Tap) {
+        let _ = tap;
     }
 
     /// Takes back the message that was planned with this `id`: [`Request::Schedule`].

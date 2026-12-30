@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
@@ -38,6 +39,8 @@ pub struct Memory {
     pub requests: Vec<Request>,
     /// Addresses that the program wanted to open.
     pub opened: Vec<String>,
+    /// Taps that the program gave, in order.
+    pub tapped: Vec<Tap>,
     /// Titles that the program gave to windows, in order.
     pub titles: Vec<(u32, String)>,
     /// Windows that the program wanted to close.
@@ -101,6 +104,7 @@ impl Default for Memory {
             printed: Vec::new(),
             requests: Vec::new(),
             opened: Vec::new(),
+            tapped: Vec::new(),
             titles: Vec::new(),
             closed: Vec::new(),
             assets: HashMap::new(),
@@ -474,6 +478,10 @@ impl Platform for Memory {
 
     fn close_window(&mut self, window: u32) {
         self.closed.push(window);
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.tapped.push(tap);
     }
 
     fn open_url(&mut self, url: &str) {

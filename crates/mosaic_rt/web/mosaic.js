@@ -205,6 +205,11 @@ export async function start(canvas, source) {
       wasm.mos_page_full(isFull);
       wasm.mos_page_done(request, isFull === !!on);
     },
+    // The cases of `Tap`: ms, with pauses in between. A browser only does it once somebody has touched the page, and complains before.
+    tap: (number) => {
+      const taps = [10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]];
+      if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(taps[number]);
+    },
     keep_awake: async (on) => {
       const wish = ++awake;
       lock?.release();
