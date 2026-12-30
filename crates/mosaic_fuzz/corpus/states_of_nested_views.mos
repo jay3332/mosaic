@@ -6,7 +6,8 @@ component Card {
   property children: View
   computed word = "$name:${if self.hovered { " over" } else { "" }}${if self.pressed { " down" } else { "" }}${if self.focused { " focus" } else { "" }}"
   Column(id: name, pad: space.sm, width: 100px, on hover(is_in) => print("$word, $is_in")) {
-    Text(word)
+    // The button stays where it is, so that a click ends on it.
+    Text(word, height: 100px)
     Button(id: "in $name", on click => print("click $word"), on focus => print("focus $word"), on blur => print("blur $word")) { "go" }
     children
   }
@@ -27,7 +28,7 @@ component App {
 }
 
 test "script" {
-  let view = render App() at (300px, 600px)
+  let view = render App() at (300px, 900px)
   for id in ["in b", "in a", "in c", "in d"] {
     view.by_id(id).hover()
     print(view.text.replace("\n", " | "))
@@ -57,6 +58,7 @@ test "script" {
 // prints "a: over, true"
 // prints "b: over, true"
 // prints "focus b: over down focus"
+// prints "click b: over focus"
 // prints "a: over focus | go | b: over focus | go | x | c: | go | somewhere | d: | go | none"
 // prints "blur b: over"
 // prints "focus a: over focus"
@@ -67,5 +69,6 @@ test "script" {
 // prints "d: over, true"
 // prints "blur a:"
 // prints "focus d: over down focus"
+// prints "click d: over focus"
 // prints "a: | go | b: | go | x | c: | go | somewhere | d: over focus | go | all"
 // ends
