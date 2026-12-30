@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
@@ -211,7 +212,10 @@ impl<P: Platform> Platform for Watched<P> {
         // Whoever waits for a change waits for ever, and nobody has to wait for that.
         if !matches!(
             request,
-            Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_)
+            Request::FileChanged(_)
+                | Request::FileDiffers(..)
+                | Request::StoredChanged(_)
+                | Request::Pad
         ) {
             self.trace.0.borrow_mut().waiting.push((id, what));
         }
@@ -280,6 +284,11 @@ impl<P: Platform> Platform for Watched<P> {
     fn close_window(&mut self, window: u32) {
         self.trace.note("closed", || "the window".to_owned());
         self.inner.close_window(window);
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.trace.note("tapped", || tap.name().to_owned());
+        self.inner.tap(tap);
     }
 
     fn open_url(&mut self, url: &str) {
@@ -368,6 +377,8 @@ mod tests {
         platform.store("name", Some(&Str::new("\"Ana\"")));
         platform.store("name", None);
         platform.print("one\ntwo");
+        platform.tap(Tap::Success);
+        assert_eq!(platform.inner.tapped, [Tap::Success]);
         let request = Request::ReadFile(Str::new("a.txt"));
         platform.start(OperationId(7), request).expect("it starts");
         let request = Request::FileChanged(Str::new("a.txt"));
@@ -384,6 +395,7 @@ mod tests {
                 "removed from storage \"name\"",
                 "printed one",
                 "printed two",
+                "tapped success",
                 "read the file \"a.txt\"",
                 "waits for changes of the file \"a.txt\"",
             ]

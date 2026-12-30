@@ -14,6 +14,7 @@ pub(super) struct Known {
     unanswered: usize,
     printed: usize,
     opened: usize,
+    tapped: usize,
     titles: usize,
     closed: usize,
     storage: BTreeMap<String, String>,
@@ -70,6 +71,10 @@ impl Known {
             add("opened", address.clone());
         }
         self.opened = memory.opened.len();
+        for tap in &memory.tapped[self.tapped..] {
+            add("tapped", tap.name().to_owned());
+        }
+        self.tapped = memory.tapped.len();
         for (_, title) in &memory.titles[self.titles..] {
             add("title", format!("{title:?}"));
         }

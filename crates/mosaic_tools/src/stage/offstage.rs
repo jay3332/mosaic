@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
@@ -193,6 +194,10 @@ impl Platform for Offstage {
 
     fn close_window(&mut self, window: u32) {
         self.memory.close_window(window);
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.memory.tap(tap);
     }
 
     fn open_url(&mut self, url: &str) {

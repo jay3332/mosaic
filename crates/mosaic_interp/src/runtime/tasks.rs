@@ -344,6 +344,7 @@ impl Runtime {
                         | Request::FileDiffers(..)
                         | Request::StoredChanged(_)
                         | Request::Socket(SocketCall::Receive(_) | SocketCall::Online)
+                        | Request::Pad
                         // It only has an answer if it can't.
                         | Request::KeepAwake { .. }
                 );
