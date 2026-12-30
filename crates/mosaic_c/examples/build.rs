@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
+use mosaic_base::Span;
 use mosaic_c::driver::{Link, Links};
 use mosaic_c::whole::{self, Front, Library, Whole};
 use mosaic_c::{Exports, Linked, Options, Target};
@@ -146,6 +147,18 @@ fn main() {
         return;
     }
     let Some(program) = paths.get(1) else {
+        if options.target == Target::DEVICE && component.is_none() && !tests {
+            let is_library = |span: Span| loaded.project.is_std(span.file);
+            match whole::translate_for_device(checked.program, sources, &options, &is_library) {
+                Ok(made) => made
+                    .output
+                    .files
+                    .iter()
+                    .for_each(|file| println!("{}", file.text)),
+                Err(error) => fail(error),
+            }
+            return;
+        }
         match whole::translate(checked.program, sources, &options, component) {
             Ok(output) => output
                 .files
