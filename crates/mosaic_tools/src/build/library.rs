@@ -18,6 +18,7 @@ use super::native::{
     NOTICES, Ready, goals, links, notices, put, refused, runtime, take_along, unwritable, wrong,
 };
 use super::native_fonts::{How as Fonts, native_files};
+use super::uses::Uses;
 use super::{Content, Options, Said, level};
 use crate::answer::Failure;
 use crate::workspace::{Workspace, check_all};

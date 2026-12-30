@@ -900,9 +900,9 @@ pub struct SocketNews {
     pub data: *mut List<u8>,
 }
 
-/// `mos_found`
+/// `mos_located`
 #[repr(C)]
-pub struct Found {
+pub struct Located {
     /// 0 for a place, 1 refused, 2 unsupported, 3 unavailable.
     pub what: i32,
     /// Degrees to the north.

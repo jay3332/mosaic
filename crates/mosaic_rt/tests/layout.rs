@@ -337,6 +337,16 @@ fn structs_are_the_same_in_c() {
     );
     same!(
         out,
+        abi::Located,
+        "mos_located",
+        what,
+        latitude,
+        longitude,
+        accuracy,
+        at
+    );
+    same!(
+        out,
         abi::PadNews,
         "mos_pad_news",
         what,

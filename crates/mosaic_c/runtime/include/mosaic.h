@@ -516,11 +516,11 @@ int32_t mos_http_left(int32_t line); // how many bytes of the request's body hav
 
 // The place of the device. The first asks the person if nobody has yet: 0 is yes, 1 refused, 2 unsupported, 3 unavailable. `reason` is for Android.
 void mos_location_allowed(mos_op *op, bool is_exact, mos_str reason); // int32_t
-typedef struct MOS_ALIASES mos_found {
+typedef struct MOS_ALIASES mos_located {
   int32_t what; // 0 for a place, or as above
   double latitude, longitude, accuracy, at;
-} mos_found;
-void mos_location_measured(mos_op *op, bool is_exact, double since); // mos_found: the first one after `since`, in ms since 1970
+} mos_located;
+void mos_location_measured(mos_op *op, bool is_exact, double since); // mos_located: the first one after `since`, in ms since 1970
 
 // Connections of sockets. The program gives each a number of its own.
 typedef struct MOS_ALIASES mos_socket_news {

@@ -9,7 +9,7 @@ use mosaic_abi::NoLocation;
 use mosaic_abi::Place;
 use mosaic_scene::Locator;
 
-use crate::abi::{Found, Op, TextRef};
+use crate::abi::{Located, Op, TextRef};
 use crate::core::borrow;
 use crate::ops::{Answer, Arrival, Give, Ticket, answer_later, arrive, done};
 use crate::runtime::{Main, with};
@@ -37,7 +37,7 @@ fn number(why: NoLocation) -> i32 {
 }
 
 fn at(place: Place) -> Answer {
-    give(Found {
+    give(Located {
         what: 0,
         latitude: place.latitude,
         longitude: place.longitude,
@@ -46,7 +46,7 @@ fn at(place: Place) -> Answer {
     })
 }
 
-fn give(found: Found) -> Answer {
+fn give(found: Located) -> Answer {
     Answer::Other(Give(Box::new(move |op| done(op, found))))
 }
 
@@ -121,7 +121,7 @@ pub(crate) fn found(found: Result<Place, NoLocation>) {
     for ticket in locator(|all| all.found(found)) {
         let answer = found.map_or_else(
             |why| {
-                give(Found {
+                give(Located {
                     what: number(why),
                     latitude: 0.0,
                     longitude: 0.0,

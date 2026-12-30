@@ -768,7 +768,7 @@ impl Writer {
         self.u32(value as u32);
     }
 
-    #[cfg(feature = "accessibility")]
+    #[cfg(any(feature = "accessibility", test))]
     pub(super) fn f64(&mut self, value: f64) {
         self.align(8);
         self.bytes.extend_from_slice(&value.to_ne_bytes());
