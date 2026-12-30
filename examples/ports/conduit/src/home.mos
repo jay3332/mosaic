@@ -24,6 +24,12 @@ func source_name(source: Source) -> string = match source {
 
 func first_shelf(cred: Cred?) -> Shelf = Shelf(if cred == none { .global } else { .yours })
 
+/// The largest font in which no word of a title breaks. With large text, that is a smaller one on a phone.
+func largest(title: string, room: px) -> Font {
+  if room >= 360px && font.display.longest_word(title) <= room { return font.display }
+  return if font.title.longest_word(title) <= room { font.title } else { font.heading }
+}
+
 export component Home {
   consume http
   consume session
@@ -34,7 +40,7 @@ export component Home {
 
   Page(title: "Home", widest: 1040px) {
     Column(gap: space.xs, align: .center, text_align: .center, pad_y: space.xl) {
-      Heading(app_name, level: 1, font: if self.width < 360px { font.title } else { font.display })
+      Heading(app_name, level: 1, font: largest(app_name, self.width))
       Text("A place to share your knowledge.", font: font.lead.slanted, color: color.text_muted)
     }
     let narrow = self.width < 820px
