@@ -234,6 +234,8 @@ fn thin_things_keep_what_they_mean() {
         block(160.0, 1.0, RED),
         block(3.0, 32.0, BLUE),
         block(160.0, 40.0, RED),
+        // As high as its least height, it isn't thin.
+        block(3.0, 3.0, BLUE).f(PropId::MinHeight, 32.0),
     ]));
     let notes = everything(&mut world);
     let seen: Vec<_> = notes
@@ -247,8 +249,25 @@ fn thin_things_keep_what_they_mean() {
             (cells(0, 0, 20, 1), [0.0, 1.0]),
             (cells(0, 1, 1, 3), [3.0, 0.0]),
             (cells(0, 3, 20, 6), [0.0, 0.0]),
+            (cells(0, 6, 1, 8), [3.0, 0.0]),
         ]
     );
+}
+
+/// Letters are there whatever the size of the font is, also beyond the box of their text.
+#[test]
+fn letters_of_no_size() {
+    let mut world = terminal(20, 6);
+    let font = crate::Font {
+        size: f32::NAN,
+        ..crate::Font::default()
+    };
+    let words = text("one two three").p(PropId::Font, Value::Font(std::rc::Rc::new(font)));
+    let node = world.add(column().with([words.size(40.0, 16.0)]));
+    world.frame();
+    world.scene.remove(world.child(node, 0));
+    let frame = world.frame();
+    assert!(frame.damage.iter().any(|d| d.bottom >= 48), "{frame:?}");
 }
 
 /// The part of a bar that is done says that it is as high as the bar.

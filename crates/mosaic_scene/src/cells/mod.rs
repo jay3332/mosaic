@@ -474,7 +474,19 @@ impl<'a> CellWalk<'a> {
     fn meant(&self, ix: u32, node: &Node) -> Meant {
         let of = |ix: u32| {
             let known = self.scene.cells.meant.get(&ix).copied();
-            known.unwrap_or_default()
+            let mut known = known.unwrap_or_default();
+            // A least size can make it larger than it says.
+            let (rect, grid) = (self.geometry.nodes[ix].rect(), self.geometry.grid);
+            for (size, (is, cell)) in known
+                .size
+                .iter_mut()
+                .zip([(rect.width, grid.x), (rect.height, grid.y)])
+            {
+                if is > f32::from(cell) {
+                    *size = 0.0;
+                }
+            }
+            known
         };
         let mut meant = of(ix);
         if node.parent != NIL && !node.kind.is_laid_out_alone() {

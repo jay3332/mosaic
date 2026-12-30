@@ -83,7 +83,12 @@ impl Block {
         self.paragraph.get_mut().update(spans, style);
         self.width.set(f32::NAN);
         let margin = |style: &TextStyle| {
-            let size = style.size.clamp(0.0, 10_000.0);
+            // A terminal writes letters of any size.
+            let size = if style.size.is_nan() {
+                0.0
+            } else {
+                style.size.clamp(0.0, 10_000.0)
+            };
             // Without end, it counts as nothing.
             let line = if style.line.is_finite() {
                 style.line
