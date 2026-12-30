@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
 Status: has `six-together` at `66f6d1965` with all imports. The state with `a9bbbee71` compiles (Tool 52699247392, `4f3ae5cd9`), and the programs were checked with its command: see below. Next a Tool build of this one, and the tests when the main agent says so
-Updated: 2026-12-30 07:55 UTC
+Updated: 2026-12-30 07:57 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -97,6 +97,7 @@ The run wrote four expected texts, which were read: five fixes bring the import 
 
 - `mosaic check` and `mosaic test` pass for the 34 packages, the 19 examples and the files in `crates/mosaic_interp/tests/library`, but `private_user.mos`, which needs its second file, and one test of `table_keys.mos`. The guide (128 programs) and the skills (38) have no problems, and the tutorials one. The test and the tutorial failed in `six-together` too, and are repaired there.
 - `mosaic fmt --check` and `spec/check_grammar.py` find nothing. A second run of the script finds no import that is missing.
+- The cases of `mosaic_check` up to `std_modules` were compared. Two files have to change with the switch: `names` (`Shape` is in `std.scene3d` too, so its import from `limits` is only likely, and the lists of modules have the five new ones) and `std_modules` (`File` is in `std.files` now, so `import std.markdown.{File}` is sent there). The places in `themes` and one message in `events` are written already.
 - A theme with a parent that doesn't exist got a second message about its tokens. Repaired, and not built yet.
 
 **Not run:** the tests of all other crates.
