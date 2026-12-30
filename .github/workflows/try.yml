@@ -25,8 +25,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { path: old, ref: "${{ env.BASE }}" }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: new, key: device-size }
-      - name: The compiler for ARM and QEMU
+        with: { workspaces: new, key: device-size, cache-on-failure: true }
+      - name: The compiler for ARM, QEMU and Pillow
         run: |
           get() {
             curl -sSfLO "$1/$2" && curl -sSfLO "$1/$2.sha" && sha256sum -c "$2.sha" && mkdir "$3" && tar xzf "$2" -C "$3" --strip-components=1
@@ -36,6 +36,8 @@ jobs:
           get $from/arm-none-eabi-gcc-xpack/releases/download/v15.2.1-1.1 xpack-arm-none-eabi-gcc-15.2.1-1.1-linux-x64.tar.gz gcc
           echo "QEMU=$PWD/qemu" >> "$GITHUB_ENV"
           echo "ARM_GCC=$PWD/gcc" >> "$GITHUB_ENV"
+          python3 -m venv python && python/bin/pip -q install pillow
+          echo "$PWD/python/bin" >> "$GITHUB_PATH"
       # One for both, because only the runtime differs.
       - run: cargo build -p mosaic_c --example build
         working-directory: new
