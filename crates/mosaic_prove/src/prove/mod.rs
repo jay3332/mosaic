@@ -5,6 +5,7 @@ mod question;
 mod samples;
 mod search;
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -16,7 +17,7 @@ use crate::boxes::{Geometry, NodeId};
 use crate::exec::{
     Issue, IssueKind, Leaves, Limits, Machine, WorkedOut, all_languages, text_sizes,
 };
-use crate::math::{Cx, MOST_FACTS};
+use crate::math::Cx;
 use crate::replay::{Example, Replay};
 use crate::scene::Names;
 use crate::scope::Scope;
@@ -58,11 +59,8 @@ const FIRST_ROUND: u64 = 300_000;
 /// All parts of a statement together that need more facts may take as many steps as this many that are too hard.
 const HARD_PARTS: u64 = 4;
 
-/// The most facts about a component at a single size of text, see [`Cx::most_facts`]. To make a large component once more takes longer than the
-/// questions about it, and doesn't help. With all sizes together, `RadioGroup` has 370 facts, `TimeField` 1,906 and `FromAndTo` 3,306, and each
-/// of these is proved for single sizes in one or two seconds. `MenuBar` has 10,664, `Calendar` 36,097 and `Table` 41,449. They stay unknown, and
-/// the last two took 3 and 6 seconds to be made once more.
-const MOST_FACTS_OF_A_SIZE: usize = 8_000;
+/// A component with more facts than this for all sizes of text isn't made again for each of them. To make it takes longer than its questions.
+const MOST_FACTS_APART: usize = 8_000;
 
 /// How often a component is made again because its conditions say more about what it gets: first how many items a list has, and then which.
 const MOST_ROUNDS: u32 = 2;
@@ -100,8 +98,8 @@ pub struct Prover<'p> {
     pub(crate) assumed: Assumed,
     /// Whoever asks only wants to know whether something is proved, so no run to a later state is looked for in which it is wrong.
     pub(crate) only_proofs: bool,
-    /// See [`Cx::most_facts`].
-    most_facts: usize,
+    /// How many steps all questions together may still take, if they have a limit: see [`Prover::decide_by_size`].
+    left: Option<Rc<Cell<u64>>>,
     /// The languages that answers are about, by their places in the program.
     languages: Range<usize>,
     /// The sizes of text that they are about, steps of [`mosaic_abi::TEXT_SIZES`].
@@ -202,6 +200,11 @@ impl Group<'_> {
         let mut cases = self.cases.iter().flatten();
         cases.any(|case| case.machine.environment.grows.get())
     }
+
+    fn is_large(&self) -> bool {
+        let mut cases = self.cases.iter().flatten();
+        cases.any(|case| case.machine.g.cx.solver.facts().len() > MOST_FACTS_APART)
+    }
 }
 
 /// Whether some input meets the conditions of a `spec`.
@@ -245,7 +248,7 @@ impl<'p> Prover<'p> {
             worked_out: Rc::default(),
             assumed: Assumed::default(),
             only_proofs: false,
-            most_facts: MOST_FACTS,
+            left: None,
             languages: all_languages(program),
             sizes: text_sizes(program),
         }
@@ -260,7 +263,7 @@ impl<'p> Prover<'p> {
             worked_out: self.worked_out.clone(),
             assumed,
             only_proofs: self.only_proofs,
-            most_facts: self.most_facts,
+            left: self.left.clone(),
             languages: self.languages.clone(),
             sizes: self.sizes.clone(),
         }
@@ -278,7 +281,7 @@ impl<'p> Prover<'p> {
 
     /// A machine that knows nothing yet but what themes are made of.
     fn machine(&self) -> Machine<'p> {
-        let mut machine = Machine::new(self.program, Geometry::new(Cx::within(self.most_facts)));
+        let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
         machine.worked_out = self.worked_out.clone();
         machine.environment.text_sizes = self.sizes.clone();
         machine
@@ -557,6 +560,7 @@ impl<'p> Prover<'p> {
             || self.assumed.usual_texts
             || is_about_states(self.program, &statement.expr)
             || !shared.groups.iter().any(Group::grows)
+            || shared.groups.iter().any(Group::is_large)
         {
             return together;
         }
@@ -564,9 +568,9 @@ impl<'p> Prover<'p> {
         apart.unwrap_or(together)
     }
 
-    /// The same for one size of text after the other, where it isn't known for all of them in one question. Each has a machine of its own, and
-    /// only one is there at a time. The largest comes first: it is the one that most likely has an example, or isn't known either, which is
-    /// `None`.
+    /// Proves the same for one size of text after the other, where it isn't known for all of them in one question. Each has a machine of its own, and
+    /// only one is there at a time. The largest comes first, as it is the hardest. `None` if there is no proof: to look for an example at each
+    /// size takes much longer.
     fn decide_by_size(
         &self,
         comp: CompId,
@@ -574,11 +578,13 @@ impl<'p> Prover<'p> {
         statement: &Code,
         shared: &Shared<'_, 'p>,
     ) -> Option<Verdict> {
+        let left = Rc::new(Cell::new(self.most_steps()));
         let mut all = Verdict::Proved(Stats::default());
         for size in self.sizes.clone().rev() {
             let prover = Self {
                 sizes: size..size + 1,
-                most_facts: MOST_FACTS_OF_A_SIZE,
+                only_proofs: true,
+                left: Some(left.clone()),
                 ..self.assuming(self.assumed)
             };
             let mut alone = Shared::new(shared.statements.iter().copied());
@@ -590,6 +596,11 @@ impl<'p> Prover<'p> {
             }
         }
         Some(all)
+    }
+
+    /// How many steps the solver may take for all parts of one statement together.
+    fn most_steps(&self) -> u64 {
+        self.options.steps.saturating_mul(HARD_PARTS)
     }
 
     /// Decides it for all languages and sizes of text of this prover.
@@ -646,7 +657,7 @@ impl<'p> Prover<'p> {
         let Verdict::Unknown(reasons) = &answer else {
             return answer;
         };
-        if !cases.iter().flatten().any(has_states) {
+        if self.left.is_some() || !cases.iter().flatten().any(has_states) {
             return answer;
         }
         // If nobody asked for it, one good reason for looking is needed: a state in which it is wrong.
@@ -707,6 +718,7 @@ impl<'p> Prover<'p> {
                         Verdict::Unknown(reasons)
                     })
                 }
+                Err(None) if self.left.is_some() => Verdict::Unknown(Vec::new()),
                 Err(None) => self.refute(comp, givens, statement, case, &asked),
             };
         }
@@ -728,7 +740,7 @@ impl<'p> Prover<'p> {
         let mut wrong = None;
         // Many small questions are easier than a large one. Each is asked with few facts first, and with all only if that isn't enough. Both
         // have their own time, and when that is over, nothing is asked about the parts that are left.
-        let most = self.options.steps.saturating_mul(HARD_PARTS);
+        let most = (self.left.as_ref()).map_or_else(|| self.most_steps(), |left| left.get());
         let (mut read, mut taken) = (0, 0);
         for part in parts_of(cx, &goal) {
             if read < FIRST_ROUND {
@@ -762,6 +774,9 @@ impl<'p> Prover<'p> {
             if !too_hard.is_empty() && self.only_proofs {
                 break;
             }
+        }
+        if let Some(left) = &self.left {
+            left.set(most.saturating_sub(taken));
         }
         let Some(model) = wrong else {
             return if too_hard.is_empty() {
