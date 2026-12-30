@@ -1,7 +1,7 @@
 # What `mosaic audit` can find by itself
 
 Status: working
-Updated: 2026-12-30 05:54 UTC
+Updated: 2026-12-30 06:01 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, crates/mosaic_js/runtime/src/layer.js
 
 ## Done
@@ -12,7 +12,7 @@ Paths: crates/mosaic_tools/src/audit, crates/mosaic_scene/src/input/hint.rs, cra
 - **Long ways with Tab**, `walk.rs`. More than 50 presses from the start to the main part, or through one group, are advice: a part of its own in the text, in `audit.md` and in `audit.json` (`advice`), without a change to a criterion or the exit code. 50 are a minute at 1.2 s for a key, the time of the keystroke-level model for somebody who doesn't know the keyboard.
 - **Wrong fields (3.3.1)**, `fields.rs`. A border in `color.text_danger`, and no text near it, in this color, read out, in its `hint` or with its name.
 - The questions for a person stay as they are for 1.4.12, 1.4.13 and 3.3.1, so answers that were given still count.
-- **`Tooltip` broke 1.4.13 itself**: the pointer couldn't go onto it, and Escape didn't close it. Both are repaired in the scene and on pages, in a commit of its own, with two sentences in the chapter about input. While a tooltip is shown, the first Escape is only for it, also in a dialog.
+- **`Tooltip` broke 1.4.13 itself**: the pointer couldn't go onto it, and Escape didn't close it. Both are repaired in the scene and on pages, in commits of their own, and the chapter about input says so. The `gap` between the layer and the view counts as well, so that a slow pointer gets there, but not the other sides. While a tooltip is shown, the first Escape is only for it, also in a dialog.
 
 ## How it was tested
 
