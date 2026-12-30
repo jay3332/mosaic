@@ -233,6 +233,20 @@ test "the cells of a long table that don't exist yet" {
   }
 }
 
+test "Tab comes back to a row of a long table that is far away by then" {
+  let view = render People(count: 1000, opens: true, on did(_) {}) at (900px, 600px)
+  view.find(.button, "Edit p1").focus()
+  view.press(.page_down)
+  view.press(.tab)
+  expect view.find(.button, "after").focused && !view.text.contains("Person 11")
+  view.press(.tab, Modifiers(shift: true))
+  expect place(view) == "Edit p11"
+  // The same for a row, and for one that is gone since.
+  expect walked(view, [.escape, .home, .left, .tab]).last == "after"
+  view.press(.tab, Modifiers(shift: true))
+  expect view.find_all(.table_row).find(v => v.focused)?.label.starts_with("Person 11,") == true
+}
+
 test "what is in a cell stays where it is when the keyboard comes" {
   let view = render People(on did(_) {}) at (900px, 600px)
   let edit = view.find(.button, "Edit p1").bounds
