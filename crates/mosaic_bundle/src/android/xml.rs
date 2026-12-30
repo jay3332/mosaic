@@ -47,6 +47,8 @@ const ATTRIBUTES: &[(&str, u32)] = &[
     ("name", 0x0101_0003),
     ("hasCode", 0x0101_000c),
     ("exported", 0x0101_0010),
+    ("authorities", 0x0101_0018),
+    ("grantUriPermissions", 0x0101_001b),
     ("launchMode", 0x0101_001d),
     ("configChanges", 0x0101_001f),
     ("value", 0x0101_0024),

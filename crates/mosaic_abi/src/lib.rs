@@ -684,6 +684,8 @@ named_enum! {
         WheelZoom = "wheel_zoom",
         /// Something else is selected in a text field, or its caret is elsewhere. Typing tells it together with [`Self::Change`].
         SelectionChange = "selection_change",
+        /// Files, a picture or a text were pasted.
+        Paste = "paste",
     }
 }
 

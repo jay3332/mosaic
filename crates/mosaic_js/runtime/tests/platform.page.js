@@ -504,6 +504,8 @@ test('why nothing is stored', async () => {
   m.removeKept('j'), await pause(20), same([seen, said, own.getItem('k'), own.getItem('j')], [[undefined], [], 'v', null]), m.removeKept('k'), await pause(20);
   console.warn = real;
 });
+/** One pixel. */
+const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
 test('clipboard', async () => {
   same([await result(() => m.writeClipboard('copied')), await result(m.readClipboard)], [true, 'copied']);
   // Nobody has pressed anything, and the browser says no.
@@ -514,7 +516,17 @@ test('clipboard', async () => {
   // A page without HTTPS has none.
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
   same([await result(() => m.writeClipboard('more')), said.length], [false, 2]);
+  same([await result(() => m.writePicture(PNG)), said.length, await result(m.readPicture)], [false, 3, undefined]);
   delete navigator.clipboard, console.warn = real, same(navigator.clipboard, own);
+});
+test('a picture on the clipboard', async () => {
+  same([await result(() => m.writePicture(PNG)), await result(m.readClipboard)], [true, '']);
+  // The browser gives a file of its own, with the same pixels.
+  const found = await result(m.readPicture), { width, height } = await createImageBitmap(new Blob([found]));
+  same([m.isPng(found), width, height], [true, 1, 1]);
+  // What isn't one never gets there.
+  same([await result(() => m.writePicture(new Uint8Array([1, 2, 3]))), m.isPng(await result(m.readPicture))], [false, true]);
+  await result(() => m.writeClipboard('copied')), same(await result(m.readPicture), undefined);
 });
 test('permission for notifications', async () => {
   const { Notification: real } = globalThis, { warn } = console, said = [];

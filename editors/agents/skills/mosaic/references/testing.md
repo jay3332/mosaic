@@ -52,7 +52,7 @@ service FakeHttp for http {
 
 `.json(value)` is a body, too. In a fake, `request.text` is what the program has sent.
 
-Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])` is a disk with files, and somebody who chooses some. `TestNotifications(until: clock.until)` shows what `schedule` has planned when a `TestClock` comes to its time; `shown` and `scheduled` list the messages.
+Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)`, whose `text` and `picture` are what is on it, and `TestNotifications(allowed: false)`. `view.paste([.picture(data)])` pastes. `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])` is a disk with files, and somebody who chooses some. `TestNotifications(until: clock.until)` shows what `schedule` has planned when a `TestClock` comes to its time; `shown` and `scheduled` list the messages.
 
 ```mosaic
 component CopyLink {

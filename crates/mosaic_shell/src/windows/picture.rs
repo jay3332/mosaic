@@ -18,6 +18,7 @@ use windows_sys::core::GUID;
 
 use super::clipboard::with_bytes;
 use super::com::{Com, IStream};
+use crate::clipboard::MAX_BYTES;
 
 /// 32 bits for each pixel, without and with alpha.
 const RGB: i32 = 0x0002_2009;
@@ -191,6 +192,10 @@ impl Dib {
             start: header + masks + table * 4,
             stride: (width as usize * depth as usize).div_ceil(32) * 4,
         };
+        // With one bit for each, few bytes are many pixels, and whoever reads the PNG needs four bytes for each.
+        if found.width * found.height > MAX_BYTES / 4 {
+            return None;
+        }
         let size = found.stride.checked_mul(found.height)?;
         (found.start.checked_add(size)? <= dib.len()).then_some(found)
     }
@@ -312,6 +317,10 @@ mod tests {
         assert_eq!(Dib::new(&dib(-1, 1, 32, BI_RGB, &[0; 16])), None);
         assert_eq!(Dib::new(&dib(1, i32::MIN, 32, BI_RGB, &[0; 16])), None);
         assert_eq!(Dib::new(&dib(1, 0, 32, BI_RGB, &[0; 16])), None);
+        // All of it is there, but it would need more memory than anybody means.
+        let bits = |rows: i32| dib(0x4000, rows, 1, BI_RGB, &vec![0; 8 + 0x800 * rows as usize]);
+        assert!(Dib::new(&bits(0x1000)).is_some());
+        assert_eq!(Dib::new(&bits(0x1001)), None);
         // Packed in runs.
         assert_eq!(Dib::new(&dib(1, 1, 8, 1, &[0; 2000])), None);
         assert_eq!(Dib::new(&[40, 0, 0, 0]), None);

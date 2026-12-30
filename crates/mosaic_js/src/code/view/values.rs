@@ -860,6 +860,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.select" => "selectText",
         "testview.compose" => "composeText",
         "testview.finish" => "finishText",
+        "testview.paste" => "pasteItems",
         "testview.resize" => "resizeTo",
         "testview.close" => "wantsToClose",
         "testview.open" => "openAddress",

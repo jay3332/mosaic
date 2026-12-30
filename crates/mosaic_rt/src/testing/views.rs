@@ -795,11 +795,21 @@ pub(crate) extern "C" fn mos_found_drag(of: u32, x: f64, y: f64, over: f64, to: 
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mos_found_drop(of: u32, items: *const List<abi::DropItem>, at: At) {
     // SAFETY: the caller promises it.
-    let items: Vec<_> = unsafe { List::items(items) }
+    let items = unsafe { items_of(items) };
+    touch(of, at, |hands, node| hands.drop(node, &items));
+}
+
+/// # Safety
+/// It is a list of the program with the `DropItem`s of the library.
+unsafe fn items_of(items: *const List<abi::DropItem>) -> Vec<DropItem> {
+    // SAFETY: the caller promises it.
+    unsafe { List::items(items) }
         .iter()
         .map(|item| match item.tag {
             // SAFETY: the parts of an item are strings and lists of the program too.
             0 => DropItem::Text(Str::new(unsafe { borrow(item.value.text) })),
+            // SAFETY: as above.
+            2 => DropItem::Picture(unsafe { List::items(item.value.picture) }.into()),
             _ => {
                 // SAFETY: as above.
                 let file = unsafe { item.value.file };
@@ -814,8 +824,22 @@ pub(crate) unsafe extern "C" fn mos_found_drop(of: u32, items: *const List<abi::
                 })
             }
         })
-        .collect();
-    touch(of, at, |hands, node| hands.drop(node, &items));
+        .collect()
+}
+
+/// `view.paste(…)`
+///
+/// # Safety
+/// `items` is a list of the program with the `DropItem`s of the library.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_paste(
+    view: u32,
+    items: *const List<abi::DropItem>,
+    at: At,
+) {
+    // SAFETY: the caller promises it.
+    let items = unsafe { items_of(items) };
+    Rendered::hands(window_of(view), at, |hands| hands.paste(&items));
 }
 
 /// `found.scroll(…)`

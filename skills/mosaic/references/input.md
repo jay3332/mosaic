@@ -8,7 +8,7 @@
 
 ## Events
 
-`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items: List<DropItem>)`. A `Scroll` also has `change(position)` and `pull(p)`.
+`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items: List<DropItem>)`, `paste(items)`. A `Scroll` also has `change(position)` and `pull(p)`.
 
 Something that goes to another place, such as a card, a row or a file, needs no `drag`. One view has `carry`, another takes it with `drop`:
 

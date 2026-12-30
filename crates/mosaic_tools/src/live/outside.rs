@@ -67,6 +67,8 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         }
         Request::Picture(PictureCall::Encode { .. }) => ("made", "a PNG file".to_owned()),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
+        Request::ReadPicture => ("read", "the picture on the clipboard".to_owned()),
+        Request::CopyPicture(data) => ("copied", format!("a picture of {} bytes", data.len())),
         Request::ReadInput => ("read", "the input".to_owned()),
         Request::ShowAtPrompt => (asked, "an answer below the prompt".to_owned()),
         Request::Foreign { function, .. } => (

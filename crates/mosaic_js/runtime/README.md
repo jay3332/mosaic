@@ -68,6 +68,7 @@ Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or
 | `key`, `submit`, `focus_group`, layers, `increment`, a `click` on something that isn't a `<button>` | `keydown` `onKeyDown` |
 | `command`, `commands` | `keydown` `onCommandKey`, `mousedown` `onCommandPress`, after those of `key` and `focus.to` |
 | `key_up` | `keyup` `onKeyUp`, `focusin` and `focusout` `onKeysMoved`, after those of `focus`, and `addEventListener('blur', onWindowLeft)` |
+| `paste` | `paste` `onPaste` |
 | `focus_group` | `focusin` `onGroupFocus`, after that of `focus` |
 | `focus.to`, `focus.clear` | `mousedown` `onMouseDown`, `pointerdown` `onPointerDown` |
 | `TextInput` | `input` `onInput`, `compositionend` `onComposed`, and with a `selection` `selectionchange` `onSelect` |
@@ -487,6 +488,7 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `focus`, `blur` | `_focus`, `_blur` | |
 | `key` | `_key` | `keyData(e)`. `true` as the result: the key is used |
 | `key_up` | `_release` | the `Key` itself, as it was when the view used it |
+| `paste` | `_paste` | the `List<DropItem>` |
 | `change`, `submit` | `_change`, `_submit` | the text |
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
@@ -614,7 +616,7 @@ n0._motion = settle;                               // animate
 | `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
 | `files` | `yield* readText readBytes removeFile fileEntry fileEntries`; `yield* writeFile(path, data, overwrite)`; `yield* appendFile(path, data)`; `yield* readPartOf(path, from, to, whole)`; `yield* alterFiles(change, from, to)`; `yield* fileDiffers(path, isKnown, size, time)`: pages tell each other what they have written through a `BroadcastChannel`; `yield* openFiles(types, many)` and `yield* pickPlace(name, isFolder)`, lists of `File`; `saveFile(name, data)`. What the person has chosen or dropped is in `chosenHere`, and has paths such as `chosen/3/cat.png` |
 | `cli` | `noWords() notInLine() writeLine(text) noEnd()`, `yield* noInput()`: a page has no command line |
-| `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked |
+| `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked. `yield* readPicture()` and `yield* writePicture(data)` do the same with a PNG file |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end, which also tells of a new day. `zoneOffset(zone, ms)` is for the clocks of another place, in `std.facts` |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
 | notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* planNotice(title, body, at, id)`, `withdrawNotice(id)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |

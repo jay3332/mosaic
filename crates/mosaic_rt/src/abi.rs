@@ -545,7 +545,7 @@ pub struct Pull {
 /// `mos_drop_item`
 #[repr(C)]
 pub struct DropItem {
-    /// 0 is text, 1 a file.
+    /// 0 is text, 1 a file, 2 a picture.
     pub tag: u8,
     /// What it is.
     pub value: DropValue,
@@ -559,6 +559,8 @@ pub union DropValue {
     pub text: TextRef,
     /// Tag 1.
     pub file: File,
+    /// Tag 2: a PNG file.
+    pub picture: *mut List<u8>,
 }
 
 /// `mos_prop`

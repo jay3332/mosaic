@@ -63,6 +63,10 @@ unsafe extern "C" {
     /// With 0 nobody waits for whether it works.
     fn copy(request: u32, text: *const u8, length: usize);
     fn paste(request: u32);
+    /// Gives a text, or else a picture.
+    fn paste_items(request: u32);
+    fn copy_picture(request: u32, data: *const u8, length: usize);
+    fn paste_picture(request: u32);
     fn ask_to_notify(request: u32);
     fn fill_screen(request: u32, on: bool);
     fn keep_awake(on: bool);
@@ -125,6 +129,7 @@ macro_rules! page {
 enum Waiting {
     Text(Ticket),
     Paste,
+    Picture(Ticket),
     Files(Ticket),
     Done(Ticket),
     Shared(Ticket),
@@ -369,7 +374,8 @@ fn after() {
 fn answer(ask: Ask) {
     match ask {
         Ask::Copy(text) => page!(copy(0, text.as_ptr(), text.len())),
-        Ask::Paste => page!(paste(wait_for(Waiting::Paste))),
+        Ask::Paste { items: false } => page!(paste(wait_for(Waiting::Paste))),
+        Ask::Paste { items: true } => page!(paste_items(wait_for(Waiting::Paste))),
         Ask::Cursor(cursor) => {
             let name = cursor.name();
             page!(set_cursor(name.as_ptr(), name.len()));
@@ -424,6 +430,11 @@ fn fulfill(wish: Wish) {
             page!(fill_screen(wait_for(Waiting::Done(ticket)), on));
         }
         Wish::Paste(ticket) => page!(paste(wait_for(Waiting::Text(ticket)))),
+        Wish::CopyPicture { ticket, data } => {
+            let request = wait_for(Waiting::Done(ticket));
+            page!(copy_picture(request, data.as_ptr(), data.len()));
+        }
+        Wish::PastePicture(ticket) => page!(paste_picture(wait_for(Waiting::Picture(ticket)))),
         Wish::Choose {
             ticket,
             types,
@@ -817,6 +828,24 @@ extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
                 if let Some(text) = text {
                     turns::input(0, Input::Paste(Str::new(&text)));
                 }
+            }
+            _ => {}
+        }
+        page!(ask_frame());
+        true
+    });
+}
+
+/// The picture on the clipboard: null if there is none, or if the page may not read it.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_picture(request: u32, data: *mut u8, length: usize) {
+    let data = (!data.is_null()).then(|| taken(data, length));
+    event(|| {
+        match (answered(request), data) {
+            (Some(Waiting::Picture(ticket)), data) => finish(ticket, Answer::Picture(data)),
+            (Some(Waiting::Paste), Some(data)) => {
+                let picture = mosaic_scene::DropItem::Picture(data.into());
+                turns::input(0, Input::PasteItems(vec![picture]));
             }
             _ => {}
         }

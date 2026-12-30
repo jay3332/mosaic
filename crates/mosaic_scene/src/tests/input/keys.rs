@@ -4,7 +4,9 @@ use mosaic_abi::{Anchor, EventId, NodeKind, PropId};
 
 use super::super::{Call, Spec, block, column, row, view};
 use super::{Stage, hears, yes};
-use crate::{Button, EventData, Input, Key, Modifiers, NamedKey, Point, Value};
+use crate::{
+    Ask, Button, DropItem, EventData, FileEntry, Input, Key, Modifiers, NamedKey, Point, Value,
+};
 
 const RED: u32 = 0xff00_00ff;
 
@@ -264,6 +266,89 @@ fn a_text_field_types() {
     stage.check();
     assert_eq!(stage.offset("a").y, 0.0);
     assert!(stage.key(NamedKey::PageDown));
+}
+
+/// What the views were told that hear of `paste`, and what a field has got.
+fn pasted(stage: &mut Stage, items: &[DropItem]) -> Vec<String> {
+    stage.input(Input::PasteItems(items.to_vec()));
+    let calls = stage.host.take().into_iter();
+    let told = calls.filter_map(|call| match call {
+        Call::Event(node, EventId::Paste, EventData::Drop(items)) => {
+            let kinds = items.iter().map(|item| match item {
+                DropItem::Text(text) => text.to_string(),
+                DropItem::File(file) => file.name.to_string(),
+                DropItem::Picture(data) => format!("{} bytes", data.len()),
+            });
+            let kinds: Vec<String> = kinds.collect();
+            Some(format!("{} {}", stage.name(node), kinds.join(" ")))
+        }
+        Call::Event(node, EventId::Change, EventData::Text(text)) => {
+            Some(format!("{} = {text}", stage.name(node)))
+        }
+        _ => None,
+    });
+    told.collect()
+}
+
+fn pasting_key() -> Key {
+    Key {
+        text: "v".into(),
+        base: "v".into(),
+        command: true,
+        ..Key::default()
+    }
+}
+
+#[test]
+fn what_is_pasted() {
+    let text = || DropItem::Text("words".into());
+    let picture = || DropItem::Picture([1, 2, 3].into());
+    let file = || {
+        DropItem::File(FileEntry {
+            path: "/a.png".into(),
+            name: "a.png".into(),
+            size: 3,
+            changed: None,
+            is_folder: false,
+        })
+    };
+    let secret = view(NodeKind::TextInput)
+        .size(100.0, 30.0)
+        .p(PropId::Secure, yes())
+        .on(EventId::Change);
+    let inner = row().on(EventId::Paste).with([secret]);
+    let mut stage = Stage::new(column().on(EventId::Paste).with([inner, stop()]));
+    // Nothing has the focus, so it is for the outermost view.
+    assert!(stage.press_key(pasting_key()));
+    assert_eq!(stage.asks(), [Ask::Paste { items: true }]);
+    assert_eq!(pasted(&mut stage, &[picture()]), ["a 3 bytes"]);
+    assert_eq!(pasted(&mut stage, &[picture(), text()]), ["a words"]);
+    assert_eq!(pasted(&mut stage, &[text(), file()]), ["a a.png"]);
+    assert!(pasted(&mut stage, &[]).is_empty());
+    // The field takes the text, and nobody around it hears what that is.
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "c");
+    stage.asks();
+    assert!(stage.press_key(pasting_key()));
+    assert_eq!(stage.asks(), [Ask::Paste { items: true }]);
+    assert_eq!(pasted(&mut stage, &[picture(), text()]), ["c = words"]);
+    // It does nothing with a picture and the names of files.
+    assert_eq!(pasted(&mut stage, &[picture()]), ["b 3 bytes"]);
+    assert_eq!(pasted(&mut stage, &[text(), file()]), ["b a.png"]);
+    stage.key(NamedKey::Tab);
+    assert_eq!(pasted(&mut stage, &[text()]), ["a words"]);
+}
+
+#[test]
+fn pasting_where_nobody_wants_it() {
+    let disabled = column().on(EventId::Paste).p(PropId::Disabled, yes());
+    for spec in [column().on(EventId::Key), disabled] {
+        let mut stage = Stage::new(spec);
+        assert!(!stage.press_key(pasting_key()));
+        assert!(stage.asks().is_empty());
+        let picture = DropItem::Picture([1].into());
+        assert!(pasted(&mut stage, &[picture]).is_empty());
+    }
 }
 
 #[test]

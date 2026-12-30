@@ -1070,9 +1070,9 @@ component Page {
 >>   fix (certain): use `change`: 7:15 `scroll` -> `change`
 
 ## a dropped file comes without what is in it
-func size(item: DropItem) -> int = match item { case text(t) => t.count, case file(name, data) => name.count + data.count }
-func name_of(item: DropItem) -> string = match item { case text(_) => "", case .file(name, _) => name }
-func fine(item: DropItem) -> string = match item { case text(_) => "", case file(file) => file.name }
+func size(item: DropItem) -> int = match item { case text(t) => t.count, case file(name, data) => name.count + data.count, case picture(_) => 0 }
+func name_of(item: DropItem) -> string = match item { case text(_) => "", case .file(name, _) => name, case picture(_) => "" }
+func fine(item: DropItem) -> string = match item { case text(_) => "", case file(file) => file.name, case picture(_) => "" }
 const made: List<DropItem> = [.file("a.txt", []), DropItem.file("a.txt", "a".to_bytes()), .file(File("a.txt", "a.txt"))]
 >> match.payload 1:79 `file(name, data)`: a `DropItem.file` has one part, a `File`
 >>   note: `file.name` is its name, and `await files.read_bytes(file.path)` reads what is in it
@@ -1081,6 +1081,20 @@ const made: List<DropItem> = [.file("a.txt", []), DropItem.file("a.txt", "a".to_
 >> call.arguments 4:31 `.file("a.txt", [])`: a `DropItem.file` has one part, a `File`
 >>   4:51 `DropItem.file("a.txt", "a".to_bytes())`: here too
 >>   note: in a test: `.file(File(path, name))`, with the same path in `TestFiles([path: data])`, from where `files.read_bytes(path)` reads it
+
+## a picture can be pasted, which programs from before don't know
+func name_of(item: DropItem) -> string = match item {
+  case text(_) => ""
+  case file(file) => file.name
+}
+
+component Shots {
+  state shots: List<Bytes> = []
+  Column(
+    on pasted(items) {},
+    on paste(items) => shots = items.compact_map(item => if let .picture(data) = item { data } else { none }),
+  ) { "${shots.count}" }
+}
 
 ## other words for what `files` does
 async func use_all(path: string) needs { files } {

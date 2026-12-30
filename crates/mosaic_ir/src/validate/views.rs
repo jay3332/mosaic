@@ -757,6 +757,10 @@ impl<'a> Validator<'a> {
             EventId::Pull => named("Pull"),
             EventId::Change => params == [TypeTable::STR],
             EventId::SelectionChange => named("TextRange"),
+            EventId::Paste => match params {
+                [items] => matches!(self.program.types.get(*items), Ty::List(_)),
+                _ => false,
+            },
             EventId::Drop => {
                 let types = &self.program.types;
                 let is_list = |ty: TyId| matches!(types.get(ty), Ty::List(_));

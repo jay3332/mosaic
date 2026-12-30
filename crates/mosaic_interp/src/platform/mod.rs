@@ -355,6 +355,10 @@ pub enum Request {
     },
     /// Reads the clipboard. The answer is [`Answer::Text`].
     ReadClipboard,
+    /// Reads the picture on the clipboard as a PNG file. The answer is [`Answer::Bytes`], and any failure means that there is none.
+    ReadPicture,
+    /// Puts a PNG file on the clipboard. The answer is [`Answer::Agreed`].
+    CopyPicture(Vec<u8>),
     /// Reads from standard input what comes next, up to the end of a line. The answer is [`Answer::Text`], and nothing at the end.
     ReadInput,
     /// Shows the second window of the app below the prompt, until [`Platform::leave_prompt`]. The answer is [`Answer::Agreed`], and `false` where
@@ -380,7 +384,7 @@ pub enum Answer {
     Http(Result<HttpResponse, HttpFailure>),
     /// For [`Request::HttpPart`].
     HttpPart(Result<Vec<u8>, HttpFailure>),
-    /// The content of a file.
+    /// The content of a file, or the picture on the clipboard.
     Bytes(Result<Vec<u8>, FileFailure>),
     /// Nothing but whether it worked.
     Done(Result<(), FileFailure>),

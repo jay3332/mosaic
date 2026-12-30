@@ -855,6 +855,9 @@ void mos_clipboard_write_text(mos_op *op, mos_str text) {
   clipboard = mos_str_keep(text);
   printf("  clipboard: %.*s\n", FAKE_TEXT(text)), later(op, YES, NULL, NULL);
 }
+void mos_clipboard_read_picture(mos_op *op) { MOS_UNUSED(op); }
+void mos_clipboard_write_picture(mos_op *op, mos_bytes data) { MOS_UNUSED(data), later(op, YES, NULL, NULL); }
+void mos_takes_paste(void) {}
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
 bool mos_window_announce(mos_node inside, mos_str text, bool urgent) {
   MOS_UNUSED(inside), printf("  says %.*s%s\n", FAKE_TEXT(text), urgent ? " at once" : "");

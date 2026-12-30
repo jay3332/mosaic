@@ -400,6 +400,13 @@ impl<'w> Hands<'w> {
         })
     }
 
+    /// Pastes this for whatever has the focus.
+    pub fn paste(&mut self, items: &[DropItem]) -> Result<(), Trap> {
+        self.window.act(&mut |scene, host, _| {
+            scene.input(Input::PasteItems(items.to_vec()), host);
+        })
+    }
+
     /// Turns the wheel over a view.
     pub fn scroll(&mut self, node: NodeId, delta: Point) -> Result<(), Trap> {
         let position = self.hover(node)?;
