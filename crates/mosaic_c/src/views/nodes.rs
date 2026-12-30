@@ -123,7 +123,7 @@ impl<'c, 'p> super::Views<'c, 'p> {
             _ => {}
         }
         if let Some(token) = reads::token_of(e) {
-            let token = &self.sheet.token_names[token];
+            let token = (self.sheet).entry((token, slot.kind == ValueKind::Numbers));
             f.need(Item::Tokens);
             if let Some(some) = slot.some {
                 f.stmt(

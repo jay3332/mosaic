@@ -9,11 +9,13 @@ use std::rc::Rc;
 use mosaic_interp::platform::{
     Answer, FileFailure, HttpFailure, Memory, OperationId, Platform, Request, Sharing,
 };
+use mosaic_interp::value::Image;
 use mosaic_interp::{Look, Options, Runtime, Str, Trap};
 use mosaic_ir::Program;
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{
-    Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
+    Button, ImageRef, Input, Key, Modifiers, NamedKey, Picture, Point, PointerAction, PointerKind,
+    Scene, Size,
 };
 
 /// Milliseconds from one frame to the next.
@@ -92,6 +94,9 @@ impl Platform for World {
             return Ok(());
         }
         self.memory.start(id, request)
+    }
+    fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
+        self.memory.picture(image, source)
     }
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
         if let Some(id) = self.offline.pop() {

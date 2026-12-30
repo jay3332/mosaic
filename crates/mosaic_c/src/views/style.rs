@@ -18,12 +18,12 @@ pub(crate) struct Sheet {
     /// Values that don't fit into a `mos_prop`.
     pub constants: Vec<(Constant, ValueKind)>,
     numbers: HashMap<Constant, u32>,
-    /// Tokens that a style names.
-    pub tokens: Vec<TokenId>,
+    /// Tokens that a style names, and whether it is for a thing in space, which has all values as numbers.
+    pub tokens: Vec<(TokenId, bool)>,
     /// `T_color_surface`
     pub token_names: IndexVec<TokenId, String>,
     /// How the scene looks at each token, for its value in a theme.
-    kinds: HashMap<TokenId, ValueKind>,
+    kinds: HashMap<(TokenId, bool), ValueKind>,
 }
 
 /// A value that isn't wrapped into types any more.
@@ -109,7 +109,7 @@ fn float_of(e: &Expr) -> f64 {
 
 impl Sheet {
     /// Looks at all styles and what they need of the themes.
-    pub fn new(program: &Program, styles: &Styles, extra: &[TokenId]) -> Self {
+    pub fn new(program: &Program, styles: &Styles, extra: &[(TokenId, bool)]) -> Self {
         let mut sheet = Self {
             constants: Vec::new(),
             numbers: HashMap::default(),
@@ -132,15 +132,18 @@ impl Sheet {
                 }
             }
         }
-        for token in extra {
-            let ty = program.tokens[*token].ty;
-            sheet.add_token(*token, kind_of(program, ty));
+        for (token, in_space) in extra {
+            let kind = match in_space {
+                true => ValueKind::Numbers,
+                false => kind_of(program, program.tokens[*token].ty),
+            };
+            sheet.add_token(*token, kind);
         }
         sheet.tokens.sort_unstable();
         for theme in &program.themes {
             for token in sheet.tokens.clone() {
                 let kind = sheet.kinds[&token];
-                if let Some(value) = Constant::new(bare(&theme.values[token])) {
+                if let Some(value) = Constant::new(bare(&theme.values[token.0])) {
                     sheet.add_constant(&value, kind);
                 }
             }
@@ -148,7 +151,14 @@ impl Sheet {
         sheet
     }
 
+    /// The name of the number of a token in the tables of themes.
+    pub fn entry(&self, (token, in_space): (TokenId, bool)) -> String {
+        let end = if in_space { "_in_space" } else { "" };
+        format!("{}{end}", self.token_names[token])
+    }
+
     fn add_token(&mut self, token: TokenId, kind: ValueKind) {
+        let token = (token, kind == ValueKind::Numbers);
         let known = self.kinds.entry(token).or_insert_with(|| {
             self.tokens.push(token);
             kind
@@ -188,7 +198,8 @@ impl Sheet {
                 } else {
                     "MOS_PROP_TOKEN"
                 };
-                format!("{how}({name}, {})", self.token_names[*token])
+                let token = self.entry((*token, kind == ValueKind::Numbers));
+                format!("{how}({name}, {token})")
             }
             StyleValue::Const(value) => self.value(name, kind, value.expr()),
         }
@@ -284,7 +295,7 @@ impl Sheet {
             return String::new();
         }
         let all: Vec<String> = (self.tokens.iter())
-            .map(|t| self.token_names[*t].clone())
+            .map(|token| self.entry(*token))
             .collect();
         format!("enum {{{}}};\n", wrapped(&all))
     }
@@ -293,7 +304,7 @@ impl Sheet {
     pub fn define_theme(&self, program: &Program, name: &str, theme: ThemeId) -> String {
         let values: Vec<String> = (self.tokens.iter())
             .map(|token| {
-                let value = &program.themes[theme].values[*token];
+                let value = &program.themes[theme].values[token.0];
                 match value.kind {
                     // It is unset: a property that nothing has.
                     ExprKind::None => "MOS_PROP_LARGE(0, UINT32_MAX)".into(),
@@ -370,8 +381,8 @@ impl Sheet {
     /// The number of a token plus 1, or 0 when nothing names it.
     pub fn number_of(&self, program: &Program, name: &str) -> String {
         (self.tokens.iter())
-            .find(|t| program.tokens[**t].name.as_str() == name)
-            .map_or("0".into(), |t| format!("1 + {}", self.token_names[*t]))
+            .find(|(t, in_space)| !in_space && program.tokens[*t].name.as_str() == name)
+            .map_or("0".into(), |token| format!("1 + {}", self.entry(*token)))
     }
 }
 
