@@ -180,6 +180,211 @@ export component App {
     assert_eq!(audit.exit(), Exit::Problem);
 }
 
+/// The findings about a criterion for an app that shows this.
+fn findings(number: &str, views: &str) -> Vec<String> {
+    let main =
+        format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");
+    let workspace = open(&main);
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(audit.not_tried, Vec::<String>::new());
+    let row = audit.rows.iter().find(|row| row.criterion.number == number);
+    let found = row.unwrap().findings.iter();
+    found.map(|finding| finding.message.clone()).collect()
+}
+
+#[track_caller]
+fn none(found: &[String]) {
+    assert_eq!(found, Vec::<String>::new());
+}
+
+/// Rows that are counted by the space for them, and don't push what is below them out of a lower window.
+#[test]
+fn rows_may_stand_out_of_a_box_without_a_height() {
+    let list = |below: &str| {
+        let views = format!(
+            "  state rows = 0
+  Column(width: .fill, height: .fill) {{
+    Column(fill: true, clip: true, on resize(size) => rows = (size.height / font.body.line).floor()) {{
+      Column(height: 0px) {{ for i in 0..<rows {{ Text(\"Row $i\") }} }}
+      {below}
+    }}
+    Text(\"The last line\")
+  }}"
+        );
+        findings("1.4.10", &views)
+    };
+    none(&list(""));
+    // Here they are behind something.
+    let found = list("Button(on click {}) { \"More\" }");
+    assert!(found[0].contains("reaches"), "{found:?}");
+}
+
+/// The program draws the text of the field itself, with nothing behind it.
+#[test]
+fn a_field_behind_its_text_can_be_seen() {
+    let field = |background: &str| {
+        let views = format!(
+            "  state text = \"\"
+  Box(width: 300px, height: 40px, border: color.line_strong) {{
+    TextInput(label: \"Code\", value: bind text, focus_ring: .clear, on focus {{}}, width: 300px, height: 24px)
+    Box(size: .fill, hidden: true{background}) {{ Text(\"What was typed\") }}
+  }}"
+        );
+        findings("2.4.11", &views)
+    };
+    none(&field(""));
+    assert_eq!(field(", background: color.surface").len(), 1);
+}
+
+/// A box that only holds others together can lie on a button. It is seen, but no mouse gets to it.
+#[test]
+fn an_unseen_box_keeps_presses_from_a_button() {
+    let tools = |room: &str| {
+        format!(
+            "  Box(width: .fill, height: .fill, align: .top_start) {{
+    Button(offset_x: 200px, offset_y: 20px, on click {{}}) {{ \"Select\" }}
+    Column({room}height: 200px) {{ Text(\"Colors\") }}
+  }}"
+        )
+    };
+    let (wide, narrow) = (tools("width: 600px, "), tools("width: 100px, "));
+    none(&findings("2.4.11", &wide));
+    let found = findings("2.5.8", &wide);
+    assert!(
+        found[0].contains("what line 5 of `main.mos` makes lies in front"),
+        "{found:?}"
+    );
+    none(&findings("2.5.8", &narrow));
+}
+
+#[test]
+fn a_ring_is_looked_for_where_the_view_is() {
+    let button = |by: &str| {
+        let views = format!(
+            "  Box(width: .fill, height: .fill, align: .top_start) {{
+    Button({by}on click {{}}) {{ \"Add\" }}
+  }}"
+        );
+        findings("2.4.7", &views)
+    };
+    none(&button("offset_x: 40px, offset_y: 40px, "));
+    assert_eq!(button("").len(), 1);
+}
+
+/// A terminal has no phones, no fingers and one size of letters. Its colors count.
+#[test]
+fn what_only_runs_in_a_terminal() {
+    let tried = |targets: &str| {
+        let main = format!(
+            "app Tried {{\n  targets {{ {targets} }}\n  window Main {{ Main() }}\n}}
+component Main {{
+  Column {{
+    Box(width: 600px, background: color.surface_sunken) {{ \"Wide\" }}
+    Box(size: 16px, label: \"Help\", background: color.accent, on click {{}})
+    Text(\"Pale\", color: #dddddd, background: #ffffff)
+  }}
+}}
+"
+        );
+        let workspace = open(&main);
+        let audit = audit(&workspace, "", false).unwrap();
+        ["1.4.10", "2.5.8", "1.4.4", "1.4.3"].map(|number| outcome(&audit, number))
+    };
+    let (broken, held) = (Outcome::Broken, Outcome::Held);
+    let cells = [held, held, Outcome::Absent, broken];
+    assert_eq!(tried("terminal"), cells);
+    assert_eq!(tried("terminal, web"), [broken, broken, held, broken]);
+}
+
+/// Whether a button does the same as a drag, a person has to say.
+#[test]
+fn a_drag_is_a_question_if_there_are_buttons() {
+    let day = |more: &str| {
+        open(&format!(
+            "export component App {{
+  state made = 0
+  Column(pad: 40px, gap: 16px) {{
+    Box(size: 200px, label: \"Day\", role: .group, on drag(d) => made += 1) {{ \"$made events\" }}
+    {more}
+  }}
+}}
+"
+        ))
+    };
+    let alone = day("");
+    assert_eq!(
+        outcome(&audit(&alone, "", false).unwrap(), "2.1.1"),
+        Outcome::Broken
+    );
+    // This button does something else.
+    let other = day("Button(on click => print(\"help\")) { \"Help\" }");
+    assert_eq!(
+        outcome(&audit(&other, "", false).unwrap(), "2.1.1"),
+        Outcome::Broken
+    );
+    let both = day("Button(on click => made += 1) { \"New event\" }");
+    let first = audit(&both, "", false).unwrap();
+    let row = first
+        .rows
+        .iter()
+        .find(|row| row.criterion.number == "2.1.1");
+    let asked = row.unwrap().question.as_ref().expect("a question");
+    let places: Vec<String> = asked.places.iter().map(|at| first.at(*at)).collect();
+    assert_eq!(places, ["main.mos:4:5"]);
+    assert_eq!(outcome(&first, "2.1.1"), Outcome::Open);
+    let page = answered(&first.page(), "2.1.1", "yes, Ada Lovelace, 2027-01-31");
+    let next = audit(&both, &page, false).unwrap();
+    assert_eq!(outcome(&next, "2.1.1"), Outcome::Held);
+}
+
+#[test]
+fn an_icon_shows_where_a_choice_is() {
+    let choice = |inside: &str| {
+        let views = format!(
+            "  Row(pad: 40px, role: .radio_group, label: \"Line\") {{
+    Box(role: .radio, label: \"Thin\", checked: false, size: 32px, align: .center, background: color.surface_sunken, on click {{}}) {{
+      {inside}
+    }}
+  }}"
+        );
+        findings("1.4.3", &views)
+    };
+    none(&choice("Icon(.minus)"));
+    let found = choice("");
+    assert!(found[0].starts_with("The outline of"), "{found:?}");
+}
+
+/// The field with the focus goes when the window gets narrow, which is said while new sizes are.
+#[test]
+fn a_field_that_goes_with_the_space_for_it() {
+    let field = |expected: &str| {
+        open(&format!(
+            "component Main {{
+  state name = \"\"
+  Column(width: .fill, height: .fill) {{
+    if self.width >= 600px {{ TextInput(label: \"Name\", value: bind name) }} else {{ Narrow() }}
+  }}
+}}
+component Narrow {{
+  Column(width: .fill) {{ Text(\"${{self.width.floor()}} wide\") }}
+}}
+test \"a name\" {{
+  let view = render Main() at (800px, 400px)
+  view.find(.text_field, \"Name\").type(\"Ada\")
+  expect view.find(.text_field, \"Name\").value == \"{expected}\"
+}}
+"
+        ))
+    };
+    let workspace = field("Ada");
+    let whole = audit(&workspace, "", false).unwrap();
+    assert_eq!(whole.not_tried, Vec::<String>::new());
+    // A test that fails is still said.
+    let workspace = field("Bob");
+    let failed = audit(&workspace, "", false).unwrap();
+    assert_eq!(failed.not_tried.len(), 1);
+}
+
 #[test]
 fn errors_come_first() {
     let workspace = open("export component App { Text(1 + \"a\") }\n");

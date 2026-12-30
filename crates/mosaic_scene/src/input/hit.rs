@@ -1,13 +1,14 @@
 //! Which view is at a point, and where a point is in a view.
 
-use mosaic_abi::NodeKind;
+use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_paint::{Affine, IRect, Point as PxPoint, RRect};
 
 use super::{Moment, minus};
+use crate::dump::{NEARLY, covered_by};
 use crate::geometry::When;
 use crate::node::{Content, Flags};
 use crate::place::{Place, to_px};
-use crate::{Button, NodeId, Point, Pointer, PointerKind, Scene, Size};
+use crate::{Button, NodeId, Point, Pointer, PointerKind, Scene, Size, Value};
 
 /// What was hit.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,27 +53,137 @@ impl Scene {
         self.find_hit(point).map(|hit| hit.ix)
     }
 
-    /// Whether nothing can be seen of a view in the window as of the last frame, because it is outside, or because others lie in
-    /// front of it. It is looked for at 25 points, so a small rest at an edge doesn't count.
+    /// Whether nothing can be seen of a view in the window as of the last frame, because it is outside, or because something is
+    /// painted in front of it. It is looked for at 25 points, so a small rest at an edge doesn't count.
     pub fn is_covered(&self, view: NodeId) -> bool {
-        let (Some(ix), Some((corner, size))) = (self.there(view), self.rect_of_letters(view))
-        else {
+        let Some(ix) = self.there(view) else {
             return true;
         };
-        let is_in = |at: Option<u32>| at.is_some_and(|at| self.around(at).any(|one| one == ix));
+        !self.points_of(view).any(|point| self.is_seen_at(ix, point))
+    }
+
+    /// Whether a pointer comes to a view anywhere, looked for at the same points.
+    pub fn is_hit(&self, view: NodeId) -> bool {
+        let ix = self.there(view);
+        let hits = |point| self.hit(point).zip(ix);
+        self.points_of(view)
+            .filter_map(hits)
+            .any(|(hit, ix)| self.is_in(hit, ix))
+    }
+
+    /// What lies in front of a view wherever that can be seen, so that no pointer comes to it, though nobody sees anything there: a
+    /// box that only holds others together, for example. Nothing if somebody listens to pointers there, which may be meant, or if the
+    /// view does nothing with a pointer.
+    pub fn unseen_in_front(&self, view: NodeId) -> Option<NodeId> {
+        let ix = self.there(view)?;
+        let leads = matches!(self.value(ix, PropId::Href), Value::Str(to) if !to.is_empty());
+        if !leads && !self.hears_pointers(ix) {
+            return None;
+        }
+        let mut found = None;
+        for point in self.points_of(view) {
+            if !self.is_seen_at(ix, point) {
+                continue;
+            }
+            let hit = self.hit(point)?;
+            if self.is_in(hit, ix) {
+                return None;
+            }
+            // What is around both hears of a press on either. For a field it can put the focus there.
+            let is_field = self.nodes[ix].kind == NodeKind::TextInput;
+            let apart = |at: &u32| is_field || !self.is_in(ix, *at);
+            if self
+                .around(hit)
+                .take_while(apart)
+                .any(|at| self.hears_pointers(at))
+            {
+                return None;
+            }
+            found = self
+                .around(hit)
+                .take_while(|&at| !self.is_in(ix, at))
+                .last();
+        }
+        found.map(|ix| self.nodes.id(ix))
+    }
+
+    /// 25 points of a view that are in the window.
+    fn points_of(&self, view: NodeId) -> impl Iterator<Item = Point> + use<> {
+        let window = self.window.size;
         let part = |at: u8| (f32::from(at) + 0.5) / 5.0;
-        !(0..5).any(|y| {
-            (0..5).any(|x| {
-                let x = corner.x + size.width * part(x);
-                let y = corner.y + size.height * part(y);
-                let is_inside = (0.0..self.window.size.width).contains(&x)
-                    && (0.0..self.window.size.height).contains(&y);
-                is_inside && is_in(self.hit(Point::new(x, y)))
+        let all = self.rect_of_letters(view).into_iter();
+        let all = all.flat_map(move |(corner, size)| {
+            (0..25).map(move |at| {
+                let x = corner.x + size.width * part(at % 5);
+                Point::new(x, corner.y + size.height * part(at / 5))
             })
+        });
+        all.filter(move |point| {
+            (0.0..window.width).contains(&point.x) && (0.0..window.height).contains(&point.y)
         })
     }
 
+    /// Whether a view is another one or inside of it.
+    fn is_in(&self, view: u32, other: u32) -> bool {
+        self.around(view).any(|at| at == other)
+    }
+
+    /// Whether nothing hides a view at a point.
+    fn is_seen_at(&self, view: u32, point: Point) -> bool {
+        let counts = |ix: u32| self.is_in(ix, view) || self.hides(ix, point);
+        let hit = self.find_hit_of(point, counts);
+        hit.is_some_and(|hit| self.is_in(hit.ix, view))
+    }
+
+    /// Whether nothing behind a view can be seen at a point that is in it.
+    fn hides(&self, ix: u32, point: Point) -> bool {
+        let node = &self.nodes[ix];
+        let has_picture = match &node.content {
+            Content::Image(_) => true,
+            Content::Canvas(drawing) => {
+                let [top, _, _, left] = self.geometry().insets(node);
+                let at = self.point_in(ix, point);
+                drawing.hides(PxPoint::new(at.x - left, at.y - top))
+            }
+            _ => node.kind == NodeKind::Platform,
+        };
+        let hidden = if has_picture {
+            1.0
+        } else {
+            covered_by(&node.look)
+        };
+        if hidden < NEARLY {
+            return false;
+        }
+        let geometry = self.geometry();
+        let opacity = self
+            .around(ix)
+            .map(|at| geometry.pose(at, When::Now).opacity);
+        hidden * opacity.product::<f32>() >= NEARLY
+    }
+
+    /// Whether a press or a pull on a view does something.
+    fn hears_pointers(&self, ix: u32) -> bool {
+        const EVENTS: [EventId; 8] = [
+            EventId::Click,
+            EventId::DoubleClick,
+            EventId::LongPress,
+            EventId::ContextMenu,
+            EventId::PointerDown,
+            EventId::PointerMove,
+            EventId::PointerUp,
+            EventId::Drag,
+        ];
+        let node = &self.nodes[ix];
+        node.kind == NodeKind::TextInput || EVENTS.iter().any(|&event| node.listens(event))
+    }
+
     pub(super) fn find_hit(&self, point: Point) -> Option<Hit> {
+        self.find_hit_of(point, |_| true)
+    }
+
+    /// The same, where only some views count.
+    fn find_hit_of(&self, point: Point, counts: impl Fn(u32) -> bool) -> Option<Hit> {
         for ix in self.layers_in_order().rev() {
             let Some(layer) = self.nodes[ix].layer().filter(|layer| layer.open) else {
                 continue;
@@ -80,14 +191,14 @@ impl Scene {
             if self.nodes[ix].has(Flags::LEAVING) || self.is_out_of_reach(ix) {
                 continue;
             }
-            if let Some(ix) = self.hit_in(ix, point) {
+            if let Some(ix) = self.hit_in(ix, point, &counts) {
                 return Some(Hit { ix, beside: false });
             }
             if layer.modal {
                 return Some(Hit { ix, beside: true });
             }
         }
-        let ix = self.hit_in(self.root, point)?;
+        let ix = self.hit_in(self.root, point, &counts)?;
         Some(Hit { ix, beside: false })
     }
 
@@ -121,7 +232,7 @@ impl Scene {
     }
 
     /// Looks at nodes in the order they are painted in. The last one at the point is in front.
-    fn hit_in(&self, root: u32, point: Point) -> Option<u32> {
+    fn hit_in(&self, root: u32, point: Point, counts: &impl Fn(u32) -> bool) -> Option<u32> {
         let geometry = self.geometry();
         let s = geometry.scale;
         let mut found = None;
@@ -146,7 +257,7 @@ impl Scene {
                 None => point,
             };
             let hit = contains(&geometry.shape(&node.look, node.is_rtl(), edges), point);
-            if hit {
+            if hit && counts(ix) {
                 found = Some(ix);
             }
             if node.clips() {
@@ -160,7 +271,8 @@ impl Scene {
                 }
             }
             if node.kind == NodeKind::Text {
-                found = self.span_at(ix, place, point).or(found);
+                let span = self.span_at(ix, place, point);
+                found = span.filter(|&span| counts(span)).or(found);
                 continue;
             }
             let inner = geometry.inner(ix, place, When::Now);

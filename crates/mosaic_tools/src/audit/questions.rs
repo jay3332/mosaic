@@ -104,6 +104,9 @@ pub(super) const QUESTIONS: &[Question] = &[
     ask("4.1.3", "Is what appears without the focus, such as \"Saved\" or a number of results, said with `live`?", About::All),
 ];
 
+/// The same question about places that listen to a drag, while other things in the window can be done with the keyboard.
+pub(super) const PULLED: &str = "Is there a button or a key for everything that is done here by pulling, or is it a drawing by hand, which needs none?";
+
 /// The question about a criterion.
 pub(super) fn about(number: &str) -> Option<&'static Question> {
     QUESTIONS.iter().find(|question| question.number == number)

@@ -4,12 +4,13 @@ use mosaic_abi::{Address, Axis, EventId, Interaction, NodeKind, PropId, Role};
 use mosaic_layout::Rect;
 use mosaic_paint::IRect;
 
-use super::boxes::{inside, is_behind_layer};
+use super::boxes::{inside, is_behind_layer, is_flat};
 use super::contrast::Pictures;
 use super::problems::{Detail, Found, ProblemKind};
-use super::sight::Sight;
+use super::sight::{Control, Sight};
 use crate::Value;
-use crate::node::bit;
+use crate::geometry::When;
+use crate::node::{Node, bit};
 use crate::present::RING;
 use crate::sheet::Group;
 
@@ -37,7 +38,15 @@ pub(super) fn small(sight: &Sight<'_>, touch: bool, out: &mut Vec<Found>) {
     for n in 0..sight.all.len() {
         if sight.all[n].is_used() {
             let around = target(sight, n);
-            let r = sight.whole_box(around, &sight.own_box(around));
+            let mut r = sight.own_box(around);
+            if is_flat(sight, around) {
+                // What stands out of it can be hit. Without that, nobody sees anything to hit.
+                let Some(ink) = sight.all[around].ink else {
+                    continue;
+                };
+                r = ink;
+            }
+            let r = sight.whole_box(around, &r);
             targets.push((n, in_px(&r, sight.scene.window.scale)));
         }
     }
@@ -214,9 +223,29 @@ pub(super) fn unreachable(sight: &Sight<'_>, out: &mut Vec<Found>) {
         {
             let mut found = Found::new(ProblemKind::Keyboard, n, 0.0, 0.0);
             found.event = Some(event);
+            found.is_sure = !is_pulled(node, event) || !has_other_way(sight, n);
             out.push(found);
         }
     }
+}
+
+/// Whether an event is about a way that the pointer goes. A button somewhere else often does the same, such as one that adds an entry
+/// to a calendar, and drawing by hand has no other way.
+fn is_pulled(node: &Node, event: EventId) -> bool {
+    let is_followed = event == EventId::PointerDown && node.listens(EventId::PointerMove);
+    event == EventId::Drag || is_followed
+}
+
+/// Whether the keyboard can do anything outside of a view.
+fn has_other_way(sight: &Sight<'_>, n: usize) -> bool {
+    let inside = n..sight.all[n].end;
+    (0..sight.all.len()).any(|at| {
+        let seen = &sight.all[at];
+        let is_stop =
+            |control: Control| control.is_used && control.takes_keys && !control.is_skipped;
+        let is_used = seen.control.is_some_and(is_stop) || sight.node(at).listens(EventId::Key);
+        !inside.contains(&at) && !seen.is_off && is_used
+    })
 }
 
 /// Whether arrow keys go to the view.
@@ -324,7 +353,9 @@ fn ring_cut(sight: &Sight<'_>, n: usize, needed: f32) -> Option<(f32, usize)> {
     let mut at = n;
     for outer in sight.around(n) {
         let own = sight.node(at).rect();
-        r = Rect::new(r.x + own.x, r.y + own.y, r.width, r.height);
+        let by = sight.geometry().pose(sight.all[at].ix, When::Now).offset;
+        let (x, y) = (r.x + own.x + by.x, r.y + own.y + by.y);
+        r = Rect::new(x, y, r.width, r.height);
         at = outer;
         let node = sight.node(outer);
         let is_window = sight.all[outer].parent == outer && !node.is_layer();

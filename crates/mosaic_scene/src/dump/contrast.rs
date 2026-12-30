@@ -4,7 +4,7 @@
 //! their colors and then in another one. Where the last two differ, letters can be seen, whatever is behind or in front
 //! of them, and the first two say what their colors are there. That includes gradients, pictures, and opacity.
 
-use mosaic_abi::{NodeKind, Overflow, Role};
+use mosaic_abi::{NodeKind, Overflow, Role, Tristate};
 use mosaic_layout::Rect;
 use mosaic_paint::{Color, IRect, Pixmap, Renderer};
 use mosaic_text::{FontDb, GlyphFormat, GlyphRun, Paragraph};
@@ -325,12 +325,7 @@ pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
         match &sight.node(n).content {
             Content::Text(_) | Content::Input(_) => letters(sight, pictures, n, out),
             Content::Icon(_) if says_something(sight, n) => {
-                let area = sight.visible_box(n, &sight.own_box(n));
-                let mut samples = Vec::new();
-                if !is_shaded(sight, n, &area) {
-                    pictures.collect(&area, &mut samples);
-                }
-                if let Some(low) = low(&mut samples)
+                if let Some(low) = icon(sight, pictures, n)
                     && low.contrast < LARGE_TEXT - SLACK
                 {
                     out.push(note(n, low, LARGE_TEXT, Detail::Icon));
@@ -340,10 +335,37 @@ pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
         }
         if let Some(low) = outline(sight, pictures, n)
             && low.contrast < LARGE_TEXT - SLACK
+            && !is_seen_by_icon(sight, pictures, n)
         {
             out.push(note(n, low, LARGE_TEXT, Detail::Outline));
         }
     }
+}
+
+/// The contrast of an icon. Nothing if too little of it can be seen.
+fn icon(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Sample> {
+    let area = sight.visible_box(n, &sight.own_box(n));
+    let mut samples = Vec::new();
+    if !is_shaded(sight, n, &area) {
+        pictures.collect(&area, &mut samples);
+    }
+    low(&mut samples)
+}
+
+/// Whether an icon shows where a checkbox or a radio button is, so that it needs no outline. While one is chosen, the icon can be the
+/// mark for that, and then nobody would see the others.
+fn is_seen_by_icon(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> bool {
+    let item = sight.tree.get(sight.scene.nodes.id(sight.all[n].ix));
+    let is_free = item.is_some_and(|item| {
+        matches!(item.role, Role::Checkbox | Role::Radio)
+            && matches!(item.checked, Tristate::Unset | Tristate::Off)
+    });
+    let mut inside = n + 1..sight.all[n].end;
+    is_free
+        && inside.any(|at| {
+            matches!(sight.node(at).content, Content::Icon(_))
+                && icon(sight, pictures, at).is_some_and(|low| low.contrast >= LARGE_TEXT - SLACK)
+        })
 }
 
 /// Finds out about a text or a text field. Every span has its own color.
