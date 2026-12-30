@@ -643,8 +643,8 @@ pub const COMMANDS: &[Command] = &[
         about: "Finds packages that others have made",
         details: "Looks in the list of packages for those that have all of the words in their name or in what they say about themselves. \
                   Without words, it shows all. A package gets into the list with a small file that somebody proposes for \
-                  `github.com/jay3332/mosaic-packages`. `MOSAIC_PACKAGES` can name another list: the address of a repository, or a \
-                  folder, whose mistakes are told as well. `mosaic docs` finds what comes with Mosaic.",
+                  `github.com/jay3332/mosaic-packages`. `MOSAIC_PACKAGES` can name another list: the address of a repository or \
+                  of a server with the files of one, or a folder, whose mistakes are told as well. `mosaic docs` finds what comes with Mosaic.",
         arguments: &[Argument {
             name: "words",
             about: "What the package should be about",
@@ -944,3 +944,38 @@ pub const COMMANDS: &[Command] = &[
         run: about::help,
     },
 ];
+
+/// Commands that aren't in the help: `mosaic publish-list --help` tells about this one.
+pub const HIDDEN: &[Command] = &[Command {
+    name: "publish-list",
+    about: "Writes the files of a list of packages for a server",
+    details: "Visits the repositories in the list, and adds an archive for each new version that `mosaic check` finds nothing wrong with. \
+              What is there already stays as it is. Any server can give the folder out afterwards, and `MOSAIC_PACKAGES` names its \
+              address, or the folder.\n\n\
+              The list is written by strangers, so run this where there is nothing to steal: without keys and without other files.",
+    arguments: &[
+        Argument {
+            name: "list",
+            about: "The folder with the list, such as a clone of `mosaic-packages`",
+            value: Value::Folder,
+            needed: true,
+            many: false,
+        },
+        Argument {
+            name: "files",
+            about: "The folder for the files. It may be new",
+            value: Value::Folder,
+            needed: true,
+            many: false,
+        },
+    ],
+    options: &[Opt {
+        name: "any-address",
+        letter: None,
+        about: "Also visits repositories that aren't at an `https://` address, with the keys and folders of this computer. Only for a list \
+                of your own",
+        value: None,
+    }],
+    example: "mosaic publish-list mosaic-packages files",
+    run: dependencies::publish_list,
+}];

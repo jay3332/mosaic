@@ -103,6 +103,7 @@ impl Folder {
             cache: self.at("cache"),
             offline: false,
             save_lock: true,
+            files: None,
         }
     }
 

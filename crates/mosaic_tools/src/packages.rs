@@ -49,6 +49,7 @@ impl Found {
         let store = Store {
             cache: loader.cache,
             offline: loader.offline,
+            files: None,
         };
         let all = store.list(list).map_err(|why| unreadable(list, &why))?;
         let packages: Vec<Listed> = all.search(words).into_iter().cloned().collect();
@@ -91,6 +92,10 @@ impl Answer for Found {
             .map(|package| {
                 let about = printable(&package.about).into_owned();
                 let from = printable(short(&package.git)).into_owned();
+                let from = match package.version {
+                    Some(version) => format!("{version}, {from}"),
+                    None => from,
+                };
                 (package.name.clone(), format!("{about} ({from})"))
             })
             .collect();
@@ -115,12 +120,16 @@ impl Answer for Found {
     fn json(&self) -> Json {
         let packages = self.packages.iter().map(|package| {
             let words = package.words.iter().map(|word| word.as_str().into());
-            obj! {
+            let mut found = obj! {
                 "name" => package.name.as_str(),
                 "about" => package.about.as_str(),
                 "git" => package.git.as_str(),
                 "words" => Json::Arr(words.collect()),
+            };
+            if let (Json::Obj(fields), Some(version)) = (&mut found, package.version) {
+                fields.push(("version".into(), version.to_string().into()));
             }
+            found
         });
         let mistakes = self.mistakes.iter();
         let mistakes =

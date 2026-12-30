@@ -34,7 +34,7 @@ pub struct Dependencies {
     /// The folder with its `mosaic.toml`.
     folder: PathBuf,
     resolver: Resolver,
-    /// Where packages are found by name: the address of a repository, or a folder.
+    /// Where packages are found by name: the address of a server or a repository, or a folder.
     pub list: String,
 }
 
@@ -73,6 +73,7 @@ impl Dependencies {
                 store: Store {
                     cache: loader.cache,
                     offline: loader.offline,
+                    files: loader.files,
                 },
                 save_lock: loader.save_lock,
             },

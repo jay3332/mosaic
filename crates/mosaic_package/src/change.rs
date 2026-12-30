@@ -174,7 +174,10 @@ impl Resolver {
                         .take(5)
                         .map(|version| short(*version))
                         .collect();
-                    let why = if last.is_empty() {
+                    let withdrawn = self.store.withdrawn(url, |found| begins(found, start));
+                    let why = if let Some(why) = withdrawn {
+                        why
+                    } else if last.is_empty() {
                         "it has no tags such as `v1.0.0`, which name versions".to_owned()
                     } else {
                         format!("it has no version {start}, but {}", last.join(", "))
