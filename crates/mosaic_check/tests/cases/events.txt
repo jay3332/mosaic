@@ -1166,7 +1166,7 @@ async func use_all(path: string) needs { files } {
 >>   fix (likely): use `move`: 7:23 `rename` -> `move`
 >> type.unknown_member 8:23 `stat`: the service `files` has no member `stat`
 >>   fix (likely): use `entry`: 8:23 `stat` -> `entry`
->> export.private_member 9:23 `pick`: `pick` of `files` is private, so only the module `core.services` knows it
+>> export.private_member 9:23 `pick`: `pick` of `files` is private, so only the standard library knows it
 >>   services.mos `pick`: declared here
 
 ## the selection of a field

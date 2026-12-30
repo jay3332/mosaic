@@ -537,6 +537,11 @@ impl<'a> Checker<'a> {
             info.item.is_some() && self.modules[info.module].package == own
         };
         let root = self.theme_chain(theme).take_while(is_own).last();
+        // Where the parent is wrong, that is said already, and the right one may have the token.
+        let item = root.and_then(|id| self.themes.infos[id].item);
+        if item.is_some_and(|item| self.theme_base(item).is_none()) {
+            return;
+        }
         if !self.tokens.not_of_base.insert(root.unwrap_or(theme)) {
             return;
         }

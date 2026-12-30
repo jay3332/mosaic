@@ -343,10 +343,10 @@ test "in another theme" {
 }
 app Hello { window Main() { Column { "Hi" } } }
 import std.ui.{Base}
->> theme.contrast 1:49 `#aaaaaa`: `color.text` can't be read well on `color.surface`: the contrast is 2.32, and it needs 4.5
->>   1:33 `#ffffff`: the color behind it is here
+>> theme.contrast 1:55 `#aaaaaa`: `color.text` can't be read well on `color.surface`: the contrast is 2.32, and it needs 4.5
+>>   1:39 `#ffffff`: the color behind it is here
 >>   note: the nearest color for `color.text` with the same hue and enough contrast is `#767676`
->>   fix (likely): use `#767676`: 1:49 `#aaaaaa` -> `#767676`
+>>   fix (likely): use `#767676`: 1:55 `#aaaaaa` -> `#767676`
 
 ## themes that only an exploration shows, and what they extend
 theme Pale: Base { color { text_muted = #c0c0c0 } }
@@ -365,10 +365,10 @@ test "in another theme" {
 }
 app Hello { window Main() { Card() } }
 import std.ui.{Base}
->> theme.contrast 1:36 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
+>> theme.contrast 1:42 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
->>   fix (likely): use `#6e6e6e`: 1:36 `#c0c0c0` -> `#6e6e6e`
+>>   fix (likely): use `#6e6e6e`: 1:42 `#c0c0c0` -> `#6e6e6e`
 
 ## the theme of the app in a test
 theme Faint: Base { color { text_muted = #c0c0c0 } }
@@ -379,10 +379,10 @@ test "in the theme of the app" {
 }
 app Hello { theme = Faint; window Main() { Card() } }
 import std.ui.{Base}
->> theme.contrast 1:36 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
+>> theme.contrast 1:42 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
->>   fix (likely): use another color for light or dark themes: 1:36 `#c0c0c0` -> `if look.dark { #c0c0c0 } else { #6e6e6e }`
+>>   fix (likely): use another color for light or dark themes: 1:42 `#c0c0c0` -> `if look.dark { #c0c0c0 } else { #6e6e6e }`
 
 ## contrast of the colors of code on surfaces, but not of what a theme adds to them
 theme Pale: Base {
