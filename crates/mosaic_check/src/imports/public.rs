@@ -140,7 +140,12 @@ impl Checker<'_> {
             name.span,
             format!("the module `{path}` has no item `{}`", name.name),
         );
-        let homes = homes(name.name.as_str());
+        // The one of `std.files` isn't meant.
+        let is_document = is_document(&path, name.name.as_str());
+        let homes = match is_document {
+            true => Vec::new(),
+            false => homes(name.name.as_str()),
+        };
         let written = written(name.name.as_str(), one);
         let without = self.without_name(item, name.span);
         let into = match homes[..] {
@@ -150,7 +155,7 @@ impl Checker<'_> {
             }
             _ => None,
         };
-        if let Some(note) = where_it_is(name.name.as_str()) {
+        if let Some(note) = where_it_is(name.name.as_str()).filter(|_| !is_document) {
             diagnostic = diagnostic.note(note);
         }
         diagnostic = match (into, &homes[..]) {
@@ -279,7 +284,9 @@ impl Checker<'_> {
             let has_all = names
                 .iter()
                 .all(|one| self.item_in(public, one.name.name).is_some());
-            return Ok(match (has_all, places.is_unclear) {
+            let is_known = |one: &ImportName| is_document(text, one.name.name.as_str());
+            let is_unclear = places.is_unclear || names.iter().any(is_known);
+            return Ok(match (has_all, is_unclear) {
                 (true, _) => to_public(diagnostic, text, whole, FixStatus::Certain),
                 (false, true) => to_public(diagnostic, text, whole, FixStatus::Likely),
                 (false, false) => {
@@ -310,6 +317,11 @@ impl Checker<'_> {
             _ => false,
         }
     }
+}
+
+/// Whether a name of a module is what `Document` was called before. The list of what the module has shows the new name.
+fn is_document(module: &str, name: &str) -> bool {
+    matches!(module, "markdown" | "std.markdown") && name == "File"
 }
 
 /// Says that a module of the library is meant, whose path is another one.

@@ -81,6 +81,14 @@ func title(post: File<Post>) -> string = post.title
 >> import.unknown_item 1:22 `File`: the module `std.markdown` has no item `File`
 >>   note: it has `Block`, `Document`, `Item`, `Markdown`, `Part`, `Pictures`, `Piece`, `files`, `notes`, `parse`, `parts`, `summary` and `with_links`
 
+## a document was a file, and its module had another path
+import markdown.{File}
+
+func title(post: File<string>) -> string = post.title
+>> import.unknown_module 1:8 `markdown`: there is no module `markdown`
+>>   note: the one of the library is `std.markdown`
+>>   fix (likely): import `std.markdown`: 1:8 `markdown` -> `std.markdown`
+
 ## names of the library itself
 import std.{Button, Date, Row}
 
