@@ -1,7 +1,7 @@
 # The package `database`
 
 Status: working
-Updated: 2026-12-30 13:49 UTC
+Updated: 2026-12-30 16:34 UTC
 Paths: packages/database, docs/design/{database,reach}.md, `files.whole_path` in std, crates/mosaic_{c,interp,js,play,rt,tools} and spec, .gitattributes
 
 Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on top of `local/six-together` (now `1fcd04142`). The design is [database.md](../../design/database.md), and the chapter for programs the [README](../../../packages/database/README.md).
@@ -37,6 +37,7 @@ A smaller one, in *Left out* of the design: `"… where id = $id"` would read be
 
 ## Repaired on the way
 
+- **Async functions of C on macOS and Windows:** in a native program that runs nothing else on other threads, such a call wrote the end of its own stack over that of the program. After the first question a program could stop with `program.too_deep`, though it wasn't deep. On Linux the stacks lie the other way round, so there the check only found nothing any more. `mos_thread_begins` in the core tells them apart, and `crates/mosaic_rt/tests/c/services.c` looks at it.
 - In a native program, a local with the name `result` that lives longer than a wait, in an async function that gives something, had the same name as the result of the task: "the C compiler doesn't accept program.c". The random tasks of `mosaic_c` use the name now.
 
 ## Not confirmed

@@ -53,6 +53,7 @@ unsafe extern "C" {
     pub(crate) fn mos_end();
     pub(crate) static mut mos_turn: u32;
     pub(crate) fn mos_stack_ends(end: *const c_char);
+    pub(crate) fn mos_thread_begins(stack_end: *const c_char);
     fn mos_list_new(room: u32, item_size: u32) -> *mut List<u8>;
     fn mos_map_new(room: u32, of: *const Type) -> Dict;
     fn mos_map_append(map: Dict, hash: u32, entry_size: u32) -> *mut c_void;
@@ -421,6 +422,8 @@ mod stand_ins {
     static mut mos_turn: u32 = 1;
     #[unsafe(no_mangle)]
     extern "C" fn mos_stack_ends(_: *const c_char) {}
+    #[unsafe(no_mangle)]
+    extern "C" fn mos_thread_begins(_: *const c_char) {}
 }
 
 #[cfg(test)]
