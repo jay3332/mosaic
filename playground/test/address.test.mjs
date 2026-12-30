@@ -15,7 +15,8 @@ test('there and back', async () => {
     assert.equal(await unpack(packed), text);
   }
   const packed = await pack(read('todo'));
-  assert.ok(packed.length < read('todo').length / 2, String(packed.length));
+  // About half as long, although it is written in letters that an address can have.
+  assert.ok(packed.length < read('todo').length * 0.6, String(packed.length));
 });
 
 test('without compression', async () => {

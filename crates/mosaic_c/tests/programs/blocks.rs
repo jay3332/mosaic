@@ -157,9 +157,11 @@ fn blocks_of_the_library() {
         "until",
         "works",
     ] {
-        cases.push(Case::new(
-            &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
-        ));
+        // The interpreter has some with the same names.
+        cases.push(Case {
+            name: format!("native_{name}"),
+            ..Case::new(&root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")))
+        });
     }
     // What the web is asked about the pointer, a press and the focus in a root view.
     cases.push(Case::new(
@@ -177,7 +179,15 @@ fn blocks_of_the_examples() {
     cases.retain(|case| {
         std::fs::read_to_string(&case.path).is_ok_and(|text| text.contains("\ntest \""))
     });
-    cases.extend(Case::all(&root().join("examples/apps")));
+    // There is a small `chat` and an app with that name.
+    cases.extend(
+        Case::all(&root().join("examples/apps"))
+            .into_iter()
+            .map(|case| Case {
+                name: format!("app_{}", case.name),
+                ..case
+            }),
+    );
     each(&cases, &compare);
 }
 

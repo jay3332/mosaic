@@ -17,12 +17,12 @@ export const stops = (f, part = '') => {
   if (!error) throw Error('should have stopped');
   if (!error.message.includes(part)) throw Error(`stopped with "${error.message}" and not with "${part}"`);
 };
-/** Runs the tests, and gives the names of those that passed and the messages of those that failed. */
-export const runTests = async filter => {
+/** Runs the tests, and gives the names of those that passed and the messages of those that failed. `begins`, if there is one, hears the name of each before it runs. */
+export const runTests = async (filter, begins) => {
   const failed = [], passed = [];
   let n = 0;
   for (const [name, f] of tests) if (!filter || name.includes(filter)) {
-    n++;
+    n++, begins?.(name);
     try { await f(), passed.push(name) } catch (e) { failed.push(`${name}: ${e.stack?.includes(e.message) ? e.stack : e.message + '\n' + e.stack}`) }
   }
   return { n, failed, passed };
