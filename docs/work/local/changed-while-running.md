@@ -46,4 +46,4 @@ Whoever joins this with `local/secrets` (or `local/services`, which has it):
 
 1. `crates/mosaic_js/runtime/src/again.js`, `crates/mosaic_tools/src/stage/trying/tests/secrets.rs` and `docs/design/tools.md` conflict. Keep both sides.
 2. The messages of stops go into `sessionStorage` and the console of the next page, and can have a typed password in them. In `writeState`, those for which `hasPassword(why)` is true need another text. `again/passwords.js` is the place for a test.
-3. `end_all_code` in `runtime/again.rs` gives its stops without going through `settle`, so `stop_without_secrets` has to be called on each of them there.
+3. `end_all_code` in `runtime/again.rs` gives its stops without `Runtime::stop`, so `stop_without_secrets` has to be called on each of them there.
