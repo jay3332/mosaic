@@ -53,7 +53,7 @@ const USES: &[Use] = {
         Use {
             name: "moving siblings",
             word: "`animate`",
-            parts: &[PLACES],
+            parts: &[PLACES, SPRING],
             ..NO_USE
         },
         Use {

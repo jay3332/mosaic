@@ -255,11 +255,12 @@ export const moves = () => {
 };
 /** What is known about a movement that has just started. When it takes the place of `old`, a spring goes on with the speed that it has. */
 export const goOn = (animation, m, way, old) => {
-  const f = m._spring && spring(m._spring, speedAlong(old, way));
-  if (f && old) {
-    const to = easingOf(f);
-    animation.effect.updateTiming({ easing: to._ease, duration: to._ms });
-  }
+  let f;
+  f = m._spring && spring(m._spring, speedAlong(old, way));             //?SPRING
+  if (f && old) {                                                       //?SPRING
+    const to = easingOf(f);                                             //?SPRING
+    animation.effect.updateTiming({ easing: to._ease, duration: to._ms });  //?SPRING
+  }                                                                     //?SPRING
   return { _animation: animation, _way: way, _f: f, _start: (animation.startTime ?? document.timeline.currentTime) + m._wait };
 };
 /** The speed that a movement has now, if there is one, as a part of `way` per second. */

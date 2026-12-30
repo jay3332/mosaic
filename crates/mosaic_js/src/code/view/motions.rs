@@ -290,6 +290,10 @@ impl<'p> Gen<'p> {
         if let Some(var) = self.views.scripts.get(text) {
             return (*var).into();
         }
+        // Whatever comes or goes begins without a speed.
+        if !matches!(name, "_enter" | "_exit") && text.contains("_spring:[") {
+            self.uses(Of::SPRING);
+        }
         if name != "_motion" {
             if text.contains("_collapse:true") {
                 self.uses(Of::COLLAPSE);

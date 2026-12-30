@@ -44,6 +44,7 @@ export const parts = {
   MOTIONS: 'motions that differ by what they move (`Motions`), in an `enter` or `exit`, or one that is computed',
   DEEP: '`exit` with `with_parent`',
   PLACES: '`animate` on children of something that blocks come and go in',
+  SPRING: 'motions of `animate` or `carry` that are springs, or can be',
   STAGE: '`exit` of anything but a layer, or PLACES',
   SHARED: '`shared`',
   SHOW: 'ENTER, SHARED or LAYER',

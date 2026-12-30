@@ -514,6 +514,29 @@ component Perhaps {{ property on: bool\n if on {{ Text(\"c\") }} }}
     }
 }
 
+/// Moving to another place goes on with the speed of before only for a spring, and only that has to be worked out.
+#[test]
+fn moving_without_springs() {
+    for (motion, is_there) in [
+        ("linear(200ms)", false),
+        ("spring(120.0, 14.0)", true),
+        ("if n > 5 { .instant } else { spring(120.0, 14.0) }", true),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{
+  Button(\"a\", on click => n += 1)
+  if n > 0 {{ Text(\"b\") }}
+  Box(size: 10px, animate: {motion})
+}} }}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "moves"), "{motion}");
+        for name in ["speedAlong", "easingOf"] {
+            assert_eq!(has(&output, name), is_there, "{name}: {motion}");
+        }
+    }
+}
+
 /// Views of a program, whether its script has a say in links, and whether it follows some of them itself.
 const LINKS: &[(&str, bool, bool, &str)] = &[
     (
