@@ -28,7 +28,7 @@ export component Scene3D {
     tilt: (camera.tilt + 90deg * (by.y / seen.size.height)).clamp(-89deg, 89deg),
   )
   /// What is in the middle stays under the finger.
-  func moved(by: Point, from: Camera = camera) -> Camera {
+  func moved(by: Point, from: Camera) -> Camera {
     let unit = 2 * far * half_angle.tan() / from.zoom / (seen.size.shortest / 1px)
     let way = from.up * (by.y / 1px) - from.right * (by.x / 1px)
     let around = if camera.follow == "" { .zero } else { seen.middle }
@@ -87,7 +87,10 @@ export component Scene3D {
             tilt: (camera.tilt + 15deg * y).clamp(-89deg, 89deg),
           )),
           // A tenth of the picture.
-          on move(x, y) => camera_change(moved(Point(-x * seen.size.width / 10, y * seen.size.height / 10))),
+          on move(x, y) => camera_change(moved(
+            Point(-x * seen.size.width / 10, y * seen.size.height / 10),
+            from: camera,
+          )),
           on zoom(times) => camera_change(camera.nearer(times)),
         )
       }
