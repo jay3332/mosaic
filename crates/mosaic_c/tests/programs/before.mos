@@ -1,0 +1,24 @@
+//! The button or the gesture of a phone closes what is open, and then shows the page before. `before.txt` is what the person does.
+
+component Place {
+  property name: string
+  property next: string
+  state is_open = false
+  consume router
+  watch router.path { print("at ${router.path}") }
+  Column(gap: 0px) {
+    Text(name)
+    Box(width: 100px, height: 50px, background: #336699, label: "next", on click => router.push(next))
+    Box(width: 100px, height: 50px, background: #993366, label: "open", on click => is_open = true)
+    if is_open {
+      Dialog(title: "On $name", on close => is_open = false) { "Escape closes it" }
+    }
+  }
+}
+
+app Before {
+  window Main(width: 400px, height: 300px) { Router() }
+  route "/" => Place(name: "first", next: "/second")
+  route "/second" => Place(name: "second", next: "/third")
+  route "/third" => Place(name: "third", next: "/")
+}

@@ -220,6 +220,7 @@ impl Facts {
             is_grip: is_set(PropId::Grip),
             is_layer: node.kind == NodeKind::Layer && !is_set(PropId::HoverOnly),
             takes_focus: takes_text || is_focusable || has_href || events.contains(EventId::Click),
+            is_control: takes_text || has_href || events.contains(EventId::Click),
             has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
             takes_text,
             can_be_empty: node.kind == NodeKind::Text && can_be_empty(program, node, layer, style),
@@ -258,6 +259,8 @@ pub(in crate::code) struct Element {
     pub is_stop: bool,
     /// Something in the program lets it have the focus. Others don't get it, whatever their `tab_index` says.
     takes_focus: bool,
+    /// It can have the focus without `focusable` too, so `false` only leaves it out for Tab.
+    is_control: bool,
     /// The program sets the role.
     pub sets_role: bool,
     /// As a table, it is one to use, which ARIA calls a grid. Screen readers leave the arrow keys to the program there.
@@ -325,6 +328,11 @@ impl Element {
         self.takes_focus || self.is_stop || matches!(self.tag, "a" | "button")
     }
 
+    /// Whether it still can when `focusable` is `false`.
+    pub fn has_own_focus(&self) -> bool {
+        self.is_control || self.picks > 0 || matches!(self.tag, "a" | "button")
+    }
+
     pub(super) fn new(facts: &Facts, inside: &Inside) -> Self {
         use Role as R;
         let has_click = facts.clicks;
@@ -333,6 +341,7 @@ impl Element {
             plain: "div",
             is_pressed: facts.is_pressed(),
             takes_focus: facts.takes_focus,
+            is_control: facts.is_control,
             can_be_empty: facts.can_be_empty,
             is_multiline: facts.is_multiline,
             sets_role: facts.role_changes,

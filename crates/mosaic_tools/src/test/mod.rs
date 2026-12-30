@@ -19,7 +19,7 @@ use mosaic_interp::tools::{Outcome, TestOptions, TestResult, run_tests};
 use mosaic_interp::{Asked, Code, Items, Trap, Warning};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::opt::{OptOptions, Sizes, opt};
 use mosaic_syntax::ast::ItemKind;
 
 use crate::answer::{Answer, Exit, Failure, there_are};
@@ -190,7 +190,11 @@ fn program(
     let _step = progress::begin(What::Optimizing);
     let program = mono_with(checked.program, &options)
         .map_err(|wrong| Failure::tool(wrong.message.clone()))?;
-    Ok((opt(program, &OptOptions::default()), assets))
+    let options = OptOptions {
+        sizes: Sizes::Running,
+        ..OptOptions::default()
+    };
+    Ok((opt(program, &options), assets))
 }
 
 /// That no test of a package or a file has this in its name.

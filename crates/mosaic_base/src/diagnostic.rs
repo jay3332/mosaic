@@ -1,6 +1,6 @@
 //! Problems found in a program, with enough structure for tools to act on them.
 
-use crate::source::{SourceMap, Span};
+use crate::source::{SourceFile, SourceMap, Span};
 
 /// How serious a diagnostic is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, PartialOrd, Ord)]
@@ -40,6 +40,22 @@ pub struct Edit {
     pub span: Span,
     /// The new text.
     pub text: String,
+}
+
+impl Edit {
+    /// What it replaces in its file. If it takes out what is on some lines with the line break, the spaces before that go too, because they would come
+    /// before the next line.
+    pub fn place(&self, file: &SourceFile) -> Span {
+        let span = self.span;
+        let before = &file.text[..span.start as usize];
+        let start = before.trim_end_matches([' ', '\t']).len();
+        let is_line = file.text[..span.end as usize].ends_with('\n') && !span.is_empty();
+        let is_whole = is_line && !before[..start].ends_with(|c| c != '\n');
+        match self.text.is_empty() && is_whole {
+            true => Span::new(span.file, start as u32, span.end),
+            false => span,
+        }
+    }
 }
 
 /// How sure the compiler is about a fix.
