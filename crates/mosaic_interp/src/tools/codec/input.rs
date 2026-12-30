@@ -98,6 +98,7 @@ pub(super) fn input(input: &Input) -> Json {
         Input::WindowFocus(has) => list(["window_focus".into(), (*has).into()]),
         Input::LeaveFocus => list(["leave_focus".into()]),
         Input::WindowShown(is) => list(["window_shown".into(), (*is).into()]),
+        Input::WindowFull(is) => list(["window_full".into(), (*is).into()]),
         Input::Resize {
             size,
             scale,
@@ -112,12 +113,10 @@ pub(super) fn input(input: &Input) -> Json {
         Input::Drop { position, items } => list([
             "drop".into(),
             point(*position),
-            list(items.iter().map(|item| match item {
-                DropItem::Text(text) => (&**text).into(),
-                DropItem::File { name, data } => list([(&**name).into(), hex(data).into()]),
-            })),
+            list(items.iter().map(item)),
         ]),
         Input::Paste(text) => texts("paste", text),
+        Input::PasteItems(items) => list(["paste_items".into(), list(items.iter().map(item))]),
         Input::Assist { node, action } => {
             let (kind, text) = match action {
                 AssistAction::Press => ("press", None),
@@ -198,6 +197,7 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
         ("window_focus", [has]) => Input::WindowFocus(has.as_bool()?),
         ("leave_focus", []) => Input::LeaveFocus,
         ("window_shown", [is]) => Input::WindowShown(is.as_bool()?),
+        ("window_full", [is]) => Input::WindowFull(is.as_bool()?),
         ("resize", [size, scale, insets]) => Input::Resize {
             size: read_size(size)?,
             scale: read_small(scale)?,
@@ -207,15 +207,9 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
         ("drag_over", [at]) => Input::DragOver(Some(read_point(at)?)),
         ("drop", [position, items]) => Input::Drop {
             position: read_point(position)?,
-            items: all(items, |item| match item.as_arr() {
-                None => Some(DropItem::Text(text(item)?)),
-                Some([name, data]) => Some(DropItem::File {
-                    name: text(name)?,
-                    data: Rc::from(from_hex(data.as_str()?)?),
-                }),
-                _ => None,
-            })?,
+            items: all(items, read_item)?,
         },
+        ("paste_items", [items]) => Input::PasteItems(all(items, read_item)?),
         ("paste", [typed]) => Input::Paste(text(typed)?),
         ("assist", [node, kind, typed]) => Input::Assist {
             node: node.as_str()?.parse().ok()?,
@@ -231,5 +225,22 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
             },
         },
         _ => return None,
+    })
+}
+
+/// A picture is a list of one, and a file has more.
+fn item(item: &DropItem) -> Json {
+    match item {
+        DropItem::Text(text) => (&**text).into(),
+        DropItem::File(file) => file_entry(file),
+        DropItem::Picture(data) => list([hex(data).into()]),
+    }
+}
+
+fn read_item(item: &Json) -> Option<DropItem> {
+    Some(match item.as_arr() {
+        None => DropItem::Text(text(item)?),
+        Some([data]) => DropItem::Picture(from_hex(data.as_str()?)?.into()),
+        Some(_) => DropItem::File(read_file_entry(item)?),
     })
 }

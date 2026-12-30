@@ -144,7 +144,8 @@ impl<'a> Browser<'a> {
             "value" if is_field => V::str(dom.attribute(id, "value").unwrap_or_default()),
             "checked" if is_field => V::Bool(dom.attribute(id, "checked").is_some()),
             "indeterminate" => V::Bool(false),
-            // Nobody has put a caret there yet.
+            // Nobody has scrolled yet, or put a caret there.
+            "scrollTop" | "scrollLeft" => V::Num(0.0),
             "selectionStart" | "selectionEnd" if is_field => V::Num(0.0),
             _ if text.starts_with(['_', '$']) => V::Undefined,
             _ => {

@@ -254,6 +254,7 @@ func b() -> int = Counter.next()
 func c(c: Counter) -> int = c.next
 func d(c: Counter) -> int = c.double()
 func e() -> int = Counter.double
+func f(d: Date) -> Instant = d.at(9h)
 >> type.unknown_member 7:35 `zero`: `zero` is a static function of the type, and is written `Counter.zero`
 >>   fix (likely): use `Counter.zero`: 7:33 `c` -> `Counter`
 >> type.unknown_member 8:27 `next`: `next` is a function of values, and `Counter` is the type
@@ -262,6 +263,8 @@ func e() -> int = Counter.double
 >> call.not_callable 10:31 `double`: `double` is an `int`, not a function
 >>   fix (certain): remove the parentheses: 10:37 `()` -> ``
 >> type.unknown_member 11:27 `double`: `double` is a computed value of values, and `Counter` is the type
+>> type.unknown_member 12:32 `at`: `at` is a static function of the type, and is written `Date.at`
+>>   note: it gives the day of a moment; a moment of this day is `d.start() + 9h`
 
 ## assigning to a part
 struct Point2 { x: int, y: int }
@@ -497,6 +500,24 @@ func f(w: px, h: px, t: Duration) -> deg {
 >> type.unknown_member 5:12 `atan2`: `px` has no member `atan2`
 >>   note: `atan2` is a function of a `float`, which a `px` gives divided by `1px`
 >>   fix (likely): take its number of `px`: 5:10 `` -> `(`, 5:11 `` -> ` / 1px)`
+
+## lengths of time by their units
+func a(t: Duration) -> float = t.minutes
+func b(n: int) -> Duration = n.days
+func c(n: float) -> Duration = n.seconds()
+func d(n: int) -> px = n.dp
+>> type.unknown_member 1:34 `minutes`: `Duration` has no member `minutes`
+>>   note: a length of time divided by another is a number
+>>   fix (likely): divide it by `1min`: 1:32 `` -> `(`, 1:33 `.minutes` -> ` / 1min)`
+>> type.unknown_member 2:32 `days`: `int` has no member `days`
+>>   note: a number times a `Duration` is one, too
+>>   fix (likely): multiply it by `24h`: 2:30 `` -> `(`, 2:31 `.days` -> ` * 24h)`
+>> type.unknown_member 3:34 `seconds`: `float` has no member `seconds`
+>>   note: a number times a `Duration` is one, too
+>>   fix (likely): multiply it by `1s`: 3:32 `` -> `(`, 3:33 `.seconds()` -> ` * 1s)`
+>> type.unknown_member 4:26 `dp`: `int` has no member `dp`
+>>   note: a number of px is a `px`
+>>   fix (likely): multiply it by `1px`: 4:24 `` -> `(`, 4:25 `.dp` -> ` * 1px)`
 
 ## whole numbers of a length
 func f(w: px, t: Duration, x: fr) {

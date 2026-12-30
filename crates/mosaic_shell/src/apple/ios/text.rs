@@ -216,6 +216,8 @@ declare_class!(
         fn return_key_type(&self) -> UIReturnKeyType {
             if self.purpose() == Purpose::Search {
                 UIReturnKeyType::UIReturnKeySearch
+            } else if self.enter_submits() {
+                UIReturnKeyType::UIReturnKeySend
             } else {
                 UIReturnKeyType::UIReturnKeyDefault
             }
@@ -500,6 +502,11 @@ impl TextView {
 
     fn purpose(&self) -> Purpose {
         self.read(|f| f.input().purpose).unwrap_or_default()
+    }
+
+    fn enter_submits(&self) -> bool {
+        let is_so = |f: &Field| f.input().multiline && f.input().enter_submits;
+        self.read(is_so).unwrap_or_default()
     }
 
     fn length(&self) -> usize {

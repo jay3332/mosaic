@@ -56,6 +56,16 @@ impl Gen {
             }
             fields.push(field);
         }
+        // Looks ahead for the choice, so that all other programs stay what they were.
+        if self.has.json && params.is_empty() && self.rng.clone().below(6) == 0 {
+            let rest = Type::Named(REST, Vec::new());
+            let mut field = self.field(rest.clone());
+            if self.chance(60) {
+                field.default = Some(Expr::new(Kind::New(Vec::new()), rest));
+            }
+            let place = self.rng.below(fields.len() + 1);
+            fields.insert(place, field);
+        }
         let def = self.new_type(name, params, Shape::Struct(fields));
         self.add_members(def);
     }

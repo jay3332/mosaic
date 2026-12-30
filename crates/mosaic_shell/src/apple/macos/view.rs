@@ -121,7 +121,8 @@ declare_class!(
         // Control with Tab or Escape would otherwise move the focus between views, of which there is one.
         #[method(performKeyEquivalent:)]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            let used = keys::is_focus_shortcut(event);
+            // The program hears the keys of its menus itself, so that they do the same as on other systems.
+            let used = keys::is_focus_shortcut(event) || super::menu::has_keys(event);
             if used {
                 self.on_key_down(event);
             }

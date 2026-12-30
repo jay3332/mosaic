@@ -1,6 +1,7 @@
 //! The standard library itself, compiled by the checker: the tests in `tests/library`, and `math.mos` against
 //! [`mosaic_ir::math`].
 
+mod common;
 #[path = "library/sockets/joined.rs"]
 mod joined;
 
@@ -221,6 +222,29 @@ fn text() {
     check_functions("text.mos", include_str!("library/text.mos"), TEXT);
 }
 
+/// Scenarios of the executable model in `spec/model`, like those in `model.rs`.
+#[test]
+fn scenarios_of_the_model() {
+    macro_rules! scenarios {
+        ($($name:ident)*) => {
+            [$((stringify!($name), include_str!(concat!("../../../spec/model/scenarios/", stringify!($name), ".mos")))),*]
+        };
+    }
+    let all = scenarios! {
+        a_lambda_that_names_the_width
+        gone_in_the_same_turn
+        inputs_that_are_computed
+    };
+    for (name, source) in all {
+        let options = MonoOptions {
+            tests: true,
+            ..MonoOptions::app()
+        };
+        let program = compile(&Project::single(name, source), &options);
+        common::check_program(name, source, &program);
+    }
+}
+
 #[test]
 fn numbers() {
     check_functions("numbers.mos", include_str!("library/numbers.mos"), "");
@@ -387,6 +411,19 @@ fn values_that_stop() {
         "first 1\nnone",
     );
 }
+
+/// The same for a `watch` and an `async computed`, together with what else ends or changes something in the same turn.
+#[test]
+fn values_that_wait_for_the_views() {
+    check(
+        "waits_for_views.mos",
+        include_str!("library/waits_for_views.mos"),
+        WAITING,
+    );
+}
+
+const WAITING: &str = "0 is another one\n1 is another one\nnewest is milk\nlabel is tea\nlabel is salt\n\
+    milk was here\njam goes\nmilk goes\nbread goes";
 
 /// Each rung needs both values of the one below. Were the ones that stop worked out again for everybody who asks, the work would double with
 /// each rung, and the limit for the steps would end the program.
@@ -809,6 +846,18 @@ fn services() {
 fn sockets() {
     check("sockets.mos", include_str!("library/sockets.mos"), "");
     check("socket_rules.mos", &joined::socket_rules(), "");
+}
+
+#[test]
+fn answers_in_parts() {
+    let source = include_str!("library/answers_in_parts.mos");
+    check("answers_in_parts.mos", source, "");
+}
+
+#[test]
+fn streams_and_uploads() {
+    let source = include_str!("library/streams_and_uploads.mos");
+    check("streams_and_uploads.mos", source, "");
 }
 
 const BACKGROUND: &str = "got 13, now 310
@@ -1361,6 +1410,18 @@ fn answers() {
     check("answers.mos", include_str!("library/answers.mos"), ANSWERS);
 }
 
+#[test]
+fn bodies_of_requests() {
+    check("bodies.mos", include_str!("library/bodies.mos"), "");
+}
+
+/// The C and JavaScript of the same tests print the same: `blocks.rs` of `mosaic_c`, `views.rs` of `mosaic_js`.
+#[test]
+fn disk() {
+    let printed = include_str!("library/disk.txt");
+    check("disk.mos", include_str!("library/disk.mos"), printed);
+}
+
 const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, checkbox, checked\nSave, button\nclicks: 0\npainted";
 
 #[test]
@@ -1598,8 +1659,86 @@ fn scrolls_that_are_pulled() {
 }
 
 #[test]
+fn texts_that_are_only_said() {
+    check("said.mos", include_str!("library/said.mos"), "");
+}
+
+const FULL: &str = "full screen: true
+answer: true, full screen: true
+full screen: false
+answer: true, full screen: false
+full screen: true
+full screen: true
+answer: true, full screen: true
+full screen: true
+answer: true, full screen: true
+answer: false, full screen: false";
+
+#[test]
+fn windows_that_fill_the_screen() {
+    check("full.mos", include_str!("library/full.mos"), FULL);
+    check("full_each.mos", include_str!("library/full_each.mos"), "");
+}
+
+#[test]
+fn screens_that_stay_on() {
+    check("awake.mos", include_str!("library/awake.mos"), "");
+}
+
+#[test]
+fn what_the_system_opens() {
+    check("opened.mos", include_str!("library/opened.mos"), "");
+}
+
+#[test]
+fn messages_at_a_time() {
+    check("later.mos", include_str!("library/later.mos"), "");
+}
+
+#[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
+}
+
+#[test]
+fn keys_of_commands() {
+    check("shortcuts.mos", include_str!("library/shortcuts.mos"), "");
+}
+
+#[test]
+fn selections_of_fields() {
+    check("selections.mos", include_str!("library/selections.mos"), "");
+}
+
+/// `on paste`, `on drop` with files, and `clipboard.picture`.
+#[test]
+fn pasting() {
+    check("pasting.mos", include_str!("library/pasting.mos"), "");
+}
+
+/// `image.decode` and `png`.
+#[test]
+fn pictures_become_pixels() {
+    check("pictures.mos", include_str!("library/pictures.mos"), "");
+}
+
+/// What handlers and functions read from the `let`s of a view.
+#[test]
+fn lets_of_views() {
+    check("view_lets.mos", include_str!("library/view_lets.mos"), "");
+    check(
+        "unread_lets.mos",
+        include_str!("library/unread_lets.mos"),
+        "",
+    );
+}
+
+#[test]
+fn lists_in_their_struct() {
+    // As it is printed, without a line end.
+    let printed = include_str!("library/inline_lists.txt");
+    let source = include_str!("library/inline_lists.mos");
+    check("inline_lists.mos", source, printed);
 }
 
 #[test]
@@ -2324,4 +2463,24 @@ fn a_program_that_stops_can_still_save_something() {
     assert_eq!(kept("watched"), None);
     // The first reason counts.
     assert_eq!(session.stopped(), Some(&trap));
+}
+
+/// A file that no test names is never run, and nobody would see that it fails.
+#[test]
+fn each_file_is_run() {
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut forgotten = Vec::new();
+    for entry in std::fs::read_dir(here.join("tests/library")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|kind| kind != "mos") {
+            continue;
+        }
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+        let named = format!("library/{name}.mos");
+        if !include_str!("library.rs").contains(&named) {
+            forgotten.push(name);
+        }
+    }
+    forgotten.sort();
+    assert_eq!(forgotten, [""; 0], "add a test above for each");
 }

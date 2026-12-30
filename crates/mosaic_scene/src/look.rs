@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mosaic_abi::{
     Align, Axis, Blend, Extent, Justify, LineStyle, PropId, Sticky, TextAlign, TextDirection,
 };
-use mosaic_layout::{LayoutStyle, Tracks};
+use mosaic_layout::{LayoutStyle, Limit, Tracks};
 use mosaic_text::{FontDb, TextStyle};
 
 use crate::{Font, Paint, Point, ShadowLayer, Value};
@@ -300,6 +300,25 @@ pub(crate) fn text_style(font: &Font, fonts: &mut FontDb) -> TextStyle {
     }
 }
 
+/// Sets a limit to a length. NaN takes a length away, and leaves what [`set_other`] sets, so it doesn't matter which of the two comes first.
+fn set_length(limit: &mut Limit, v: f32) {
+    if !v.is_nan() || !limit.length().is_nan() {
+        *limit = Limit::px(v);
+    }
+}
+
+/// Sets a limit that isn't a length. It only counts where there is no length.
+fn set_other(limit: &mut Limit, extent: Extent) {
+    if limit.length().is_nan() {
+        *limit = match extent {
+            Extent::Px(v) => Limit::px(v),
+            Extent::Ratio(part) => Limit::part(part),
+            Extent::Hug => Limit::HUG,
+            Extent::Auto | Extent::Fill(_) => Limit::NONE,
+        };
+    }
+}
+
 /// Sets a property of a layout style to a value, or to its default if it is unset.
 pub(crate) fn set_layout(style: &mut LayoutStyle, prop: PropId, value: &Value) {
     use PropId as P;
@@ -333,10 +352,14 @@ pub(crate) fn set_layout(style: &mut LayoutStyle, prop: PropId, value: &Value) {
     match prop {
         P::Width => style.width = extent(),
         P::Height => style.height = extent(),
-        P::MinWidth => style.min_width = number(),
-        P::MaxWidth => style.max_width = number(),
-        P::MinHeight => style.min_height = number(),
-        P::MaxHeight => style.max_height = number(),
+        P::MinWidth => set_length(&mut style.min_width, number()),
+        P::MaxWidth => set_length(&mut style.max_width, number()),
+        P::MinHeight => set_length(&mut style.min_height, number()),
+        P::MaxHeight => set_length(&mut style.max_height, number()),
+        P::MinWidthSize => set_other(&mut style.min_width, extent()),
+        P::MaxWidthSize => set_other(&mut style.max_width, extent()),
+        P::MinHeightSize => set_other(&mut style.min_height, extent()),
+        P::MaxHeightSize => set_other(&mut style.max_height, extent()),
         P::Fill => style.fill = finite(value),
         P::Aspect => style.aspect = number(),
         P::AlignSelf => style.align_self = Some(case(value, Align::from_u8, Align::Start)),

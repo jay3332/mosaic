@@ -1,0 +1,266 @@
+//! Answers that come in parts, from a server that the tests play themselves.
+
+import std.http.{HttpError, Request, Response, ServerEvent, Transfer}
+import std.test.{TestFiles, TestHttp}
+
+func said(result: Result<Response, HttpError>) -> string = match result {
+  case ok(answer) => "ok ${answer.status}, ${answer.bytes.count} bytes"
+  case error(.status(code, body)) => "status $code: $body"
+  case error(e) => "${e.message}"
+}
+
+func about(event: ServerEvent) -> string = "${event.name} ${event.id} [${event.data.replace("\n", "/")}]"
+
+func about_part(part: Transfer) -> string {
+  let share = if let share = part.share { "${(share / 1%).rounded(to: 1)}%" } else { "?" }
+  return "${part.done / 1b} of ${(part.total ?? -1b) / 1b}, $share"
+}
+
+/// Asks in one of the ways, and writes down what it gets.
+component Asks {
+  property way: string
+  property request: Request
+  event got(line: string)
+  consume http, files
+  mount {
+    let end = match way {
+      case "parts" => await http.parts(
+        request,
+        part: data => got("part ${data.map(byte => "$byte").join(" ")}"),
+        start: answer => got("start ${answer.status} ${answer.headers["x-a"] ?? "-"} ${answer.bytes.count}"),
+      )
+      case "lines" => await http.lines(request, line: line => got("[$line]"))
+      case "events" => await http.events(request, event: event => got(about(event)))
+      case _ => await http.download(request, to: "films/cat.txt", received: part => got(about_part(part)))
+    }
+    got(said(end))
+  }
+}
+
+component Page {
+  property way: string
+  property request: Request = Request("http://a.example/x", max_size: 40b)
+  state lines: List<string> = []
+  state asks = true
+  Column {
+    if asks {
+      Asks(way, request: request, on got(line) => lines.push(line))
+    }
+    Button("Stop", on click { asks = false })
+    for line in lines { Text(line) }
+  }
+}
+
+func after_stop(text: string) -> List<string> = text.split("\n").slice(1)
+
+test "parts as they come" {
+  let server = TestHttp(headers: ["X-A": "b"])
+  let view = render Page("parts") with { http: server }
+  expect after_stop(view.text) == ["start 200 b 0"]
+  expect server.is_open && server.requests.map(r => r.url) == ["http://a.example/x"]
+  server.arrive_bytes([0xc3])
+  server.arrive("")
+  server.arrive_bytes([0xa4, 0])
+  expect after_stop(view.text) == ["start 200 b 0", "part 195", "part 164 0"]
+  server.finish()
+  expect !server.is_open
+  expect after_stop(view.text) == ["start 200 b 0", "part 195", "part 164 0", "ok 200, 0 bytes"]
+}
+
+test "an answer without anything in it" {
+  for way in ["parts", "lines", "events", "download"] {
+    let server = TestHttp()
+    let files = TestFiles()
+    let view = render Page(way) with { http: server, files }
+    server.finish()
+    expect after_stop(view.text).last == "ok 200, 0 bytes"
+    expect files.all.contains("films/cat.txt") == (way == "download")
+  }
+}
+
+test "with another status, nothing is called" {
+  for way in ["parts", "lines", "events", "download"] {
+    let server = TestHttp(status: 503)
+    let files = TestFiles()
+    let view = render Page(way) with { http: server, files }
+    server.arrive("data: no ")
+    expect after_stop(view.text) == []
+    server.arrive("room\n\n")
+    server.finish()
+    expect after_stop(view.text).first == "status 503: data: no room"
+    expect files.all.is_empty
+  }
+}
+
+test "what a server says about an error has an end" {
+  let server = TestHttp(status: 500)
+  let view = render Page("events") with { http: server }
+  for _ in 0..<70 { server.arrive("x".repeated(1000)) }
+  expect !server.is_open
+  expect after_stop(view.text).map(line => line.count) == ["status 500: ".count + 64000]
+}
+
+test "an answer that leads elsewhere" {
+  let server = TestHttp(status: 302, headers: ["Location": "/y"])
+  let view = render Page("parts") with { http: server }
+  expect server.requests.count == 21 && server.requests.last?.url == "http://a.example/y"
+  expect after_stop(view.text) == ["the server leads from one address to the next without an end"]
+  let same = TestHttp(status: 302, headers: ["Location": "/y"])
+  let other =
+    render Page("parts", request: Request("http://a.example/x", redirects: false)) with { http: same }
+  expect after_stop(other.text) == ["ok 302, 0 bytes"]
+}
+
+test "lines are whole, wherever the parts end" {
+  let server = TestHttp()
+  let view = render Page("lines") with { http: server }
+  server.arrive("\u{feff}a\nb\r")
+  expect after_stop(view.text) == ["[a]", "[b]"]
+  server.arrive("\nc\rd\r\n\n\u{feff}e")
+  server.arrive_bytes([0xc3])
+  server.arrive_bytes([0xa4, 0xff])
+  expect after_stop(view.text) == ["[a]", "[b]", "[c]", "[d]", "[]"]
+  server.finish()
+  expect after_stop(view.text).slice(5) == ["[\u{feff}eä\u{fffd}]", "ok 200, 0 bytes"]
+}
+
+test "a line has a largest size" {
+  let server = TestHttp()
+  let view = render Page("lines") with { http: server }
+  server.arrive("short\n${"x".repeated(40)}")
+  expect server.is_open
+  server.arrive("x")
+  expect !server.is_open
+  expect after_stop(view.text) == ["[short]", "a line is longer than the `max_size` of the request"]
+}
+
+test "events as the standard has them" {
+  let server = TestHttp()
+  let view = render Page("events") with { http: server }
+  expect server.requests.first?.headers == ["Accept": "text/event-stream"]
+  // A mark at the start, a comment, several lines, and all three ends of lines.
+  server.arrive("\u{feff}: hello\n\ndata: a\r\ndata:b\rid: 7\n")
+  expect after_stop(view.text) == []
+  server.arrive("\n")
+  expect after_stop(view.text) == ["message 7 [a/b]"]
+  // Without `data` it is none, and the `id` stays.
+  server.arrive("event: x\n\nevent: y\ndata:  z\nretry: 5\nother\n\ndata\n\n")
+  expect after_stop(view.text).slice(1) == ["y 7 [ z]", "message 7 []"]
+  // An `id` with a 0 is none, and an empty one takes the old one away.
+  server.arrive("id: a\u{0}\ndata: 1\n\nid\ndata: 2\n\ndata: not finished")
+  server.finish()
+  expect after_stop(view.text).slice(3) == ["message 7 [1]", "message  [2]", "ok 200, 0 bytes"]
+}
+
+test "an event has a largest size" {
+  for long in ["data: ${"x".repeated(41)}", "data: ${"x".repeated(20)}\ndata: ${"x".repeated(20)}\n"] {
+    let server = TestHttp()
+    let view = render Page("events") with { http: server }
+    server.arrive("data: a\n\n$long")
+    expect !server.is_open
+    expect after_stop(view.text) == ["message  [a]", "an event is larger than the `max_size` of the request"]
+  }
+}
+
+test "a file is there when all of it is there" {
+  let server = TestHttp(headers: ["Content-Length": "10"])
+  let files = TestFiles(["films/cat.txt": "old".to_bytes(), "films/cat.txt.part": "left".to_bytes()])
+  let view = render Page("download") with { http: server, files }
+  server.arrive("hello")
+  expect files.all["films/cat.txt"]?.data == "old".to_bytes()
+  expect after_stop(view.text) == ["0 of 10, 0%", "5 of 10, 50%"]
+  server.arrive("world")
+  server.finish()
+  expect after_stop(view.text).slice(2) == ["10 of 10, 100%", "ok 200, 0 bytes"]
+  expect files.all["films/cat.txt"]?.data == "helloworld".to_bytes()
+  expect files.all.keys.sorted() == ["films", "films/cat.txt"]
+}
+
+test "how much there will be isn't always known" {
+  let all: List<(Map<string, string>, string)> = [
+    ([:], "5 of -1, ?"),
+    (["Content-Length": "4"], "5 of -1, ?"),
+    (["Content-Length": "many"], "5 of -1, ?"),
+    (["Content-Length": "8", "Content-Encoding": "gzip"], "5 of -1, ?"),
+    (["Content-Length": "8"], "5 of 8, 62.5%"),
+    (["Content-Length": "5000000000"], "5 of 5000000000, 0%"),
+  ]
+  for (headers, wanted) in all {
+    let server = TestHttp(headers: headers)
+    let view = render Page("download") with { http: server, files: TestFiles() }
+    server.arrive("hello")
+    expect after_stop(view.text)[1] == wanted
+  }
+}
+
+test "after a stop, nothing is called and nothing is left" {
+  for way in ["parts", "lines", "events", "download"] {
+    let server = TestHttp()
+    let files = TestFiles(["films/cat.txt": "old".to_bytes()])
+    let view = render Page(way) with { http: server, files }
+    server.arrive("data: ${"x".repeated(20)}\n\n")
+    if way == "download" {
+      server.arrive("x".repeated(1100000))
+      expect files.all.contains("films/cat.txt.part")
+    }
+    let before = after_stop(view.text)
+    view.find(.button, "Stop").click()
+    expect !server.is_open
+    server.arrive("data: more\n\n")
+    server.finish()
+    expect after_stop(view.text) == before
+    expect files.all["films/cat.txt"]?.data == "old".to_bytes()
+    expect !files.all.contains("films/cat.txt.part")
+  }
+}
+
+test "after a break, what came is there, and a file isn't" {
+  let server = TestHttp()
+  let view = render Page("lines") with { http: server }
+  server.arrive("one\ntwo")
+  server.drop()
+  expect after_stop(view.text) == ["[one]", "No internet connection"]
+  let slow = TestHttp()
+  let files = TestFiles(["films/cat.txt": "old".to_bytes()])
+  let other = render Page("download") with { http: slow, files }
+  slow.arrive("x".repeated(1100000))
+  slow.drop(.timeout)
+  expect after_stop(other.text).last == "The server took too long to answer"
+  expect files.all.keys.sorted() == ["films", "films/cat.txt"]
+}
+
+/// Gives all of its answer at once, as in most tests.
+service Whole for http {
+  async func send(request: Request) -> Result<Response, HttpError> =
+    if request.url.ends_with("x") { .ok(Response(200, body: .text("data: a\n\n"))) } else { .error(.offline) }
+}
+
+test "a service that answers itself needs no parts" {
+  let all = [
+    ("parts", ["start 200 - 0", "part 100 97 116 97 58 32 97 10 10", "ok 200, 0 bytes"]),
+    ("lines", ["[data: a]", "[]", "ok 200, 0 bytes"]),
+    ("events", ["message  [a]", "ok 200, 0 bytes"]),
+    ("download", ["0 of 9, 0%", "9 of 9, 100%", "ok 200, 0 bytes"]),
+  ]
+  for (way, wanted) in all {
+    let view = render Page(way) with { http: Whole(), files: TestFiles() }
+    expect after_stop(view.text) == wanted
+  }
+}
+
+test "whole answers from the same server" {
+  let server = TestHttp(headers: ["Content-Type": "text/plain"])
+  let shown = async () => said(await server.post("http://a.example/x", .text("question")))
+  server.arrive("he")
+  server.arrive("llo")
+  server.finish()
+  expect await shown() == "ok 200, 5 bytes"
+  server.drop()
+  expect await shown() == "No internet connection"
+  expect server.requests.map(r => "${r.method.name} ${r.text}") == ["post question", "post question"]
+}
+
+test "a request can be kept as a text" {
+  let request = Request("http://a.example/x", method: .post, body: .text("a"))
+  expect json.decode<Request>(json.encode(request)).value == request
+}

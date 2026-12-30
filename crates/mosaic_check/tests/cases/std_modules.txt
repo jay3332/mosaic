@@ -159,13 +159,24 @@ component Note {
   consume http
   state text: string = ""
   Text(text)
-  mount { text = (await http.get("https://example.com/a")).value?.body ?? "" }
+  mount { text = (await http.get("https://example.com/a")).value?.text ?? "" }
 }
 
 func said(error: HttpError) -> string = error.message
 >> import.unknown_item 1:18 `http`: the module `std.http` has no item `http`
 >>   note: `http` is a service, found behind `consume` and `needs`
 >>   fix (certain): remove `http` from the import: 1:18 `http, ` -> ``
+
+## a service that has the name of something else
+import std.files.{files}
+
+component Save {
+  consume files
+  Text("Save", on click { await files.save_as("a.txt", "a".to_bytes()) })
+}
+>> import.unknown_item 1:19 `files`: the module `std.files` has no item `files`
+>>   note: `files` is a service, found behind `consume` and `needs`; another one is in `std.markdown`
+>>   fix (likely): remove `files` from the import: 1:1 `import std.files.{files}…` -> ``
 
 ## an item as a module
 import std.ui.Button

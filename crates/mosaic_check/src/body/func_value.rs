@@ -125,6 +125,11 @@ impl<'a> Body<'_, 'a> {
                     self.report(how);
                     return self.error(span);
                 }
+                if Structural::of(*of) == Some(Structural::Codable)
+                    && !self.must_have_one_rest(arg, span)
+                {
+                    return self.error(span);
+                }
             }
         }
         let params: Vec<TyId> = types.iter().map(|t| self.c.fill(*t, &known)).collect();

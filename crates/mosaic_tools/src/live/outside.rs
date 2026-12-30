@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
-use mosaic_interp::platform::{Answer, OperationId, Platform, Request, SocketCall, StorageProblem};
+use mosaic_interp::platform::{
+    Alteration, Answer, OperationId, PictureCall, Platform, Request, SocketCall, StorageProblem,
+};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
 use mosaic_live::Happened;
@@ -18,17 +20,40 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
     let asked = "asked for";
     match request {
         Request::Http { method, url, .. } => (asked, format!("{method} {url}")),
+        Request::HttpPart { .. } => ("waits for", "a part of an answer".to_owned()),
         Request::ReadFile(path) => ("read", format!("the file {path:?}")),
+        Request::ReadPart { path, from, to, .. } => {
+            ("read", format!("the file {path:?} from {from} to {to}"))
+        }
         Request::WriteFile { path, data, .. } => {
             ("wrote", format!("the file {path:?}, {} bytes", data.len()))
         }
-        Request::FileChanged(path) => ("waits for", format!("changes of the file {path:?}")),
+        Request::AppendFile { path, data, .. } => (
+            "wrote",
+            format!("{} bytes at the end of the file {path:?}", data.len()),
+        ),
+        Request::AlterFiles { how, from, to, .. } => match how {
+            Alteration::MakeFolder => ("made", format!("the folder {from:?}")),
+            Alteration::Move | Alteration::Replace => ("moved", format!("{from:?} to {to:?}")),
+            Alteration::Copy => ("copied", format!("{from:?} to {to:?}")),
+        },
+        Request::FileChanged(path) | Request::FileDiffers(path, ..) => {
+            ("waits for", format!("changes of the file {path:?}"))
+        }
         Request::StoredChanged(key) => ("waits for", format!("changes of {key:?}")),
         Request::RemoveFile(path) => ("removed", format!("the file {path:?}")),
-        Request::ListFolder(path) => (asked, format!("the files in {path:?}")),
+        Request::Entry(path) => (asked, format!("what is at {path:?}")),
+        Request::Entries(path) => (asked, format!("the files in {path:?}")),
         Request::ChooseFiles { .. } => (asked, "files to open".to_owned()),
+        Request::ChooseFolder => (asked, "a folder to open".to_owned()),
+        Request::ChoosePlace(name) => (asked, format!("a place for {name:?}")),
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
         Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
+        Request::MenuChoice { .. } => ("shows", "menus in the bar of the system".to_owned()),
+        Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
+        Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
+        Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),
+        Request::Schedule { title, .. } => ("planned", format!("the message {title:?}")),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
         Request::Socket(call) => match call {
@@ -38,7 +63,13 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
             SocketCall::Online => ("waits for", "the network".to_owned()),
         },
+        Request::Picture(PictureCall::Decode { data, .. }) => {
+            ("read", format!("a picture of {} bytes", data.len()))
+        }
+        Request::Picture(PictureCall::Encode { .. }) => ("made", "a PNG file".to_owned()),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
+        Request::ReadPicture => ("read", "the picture on the clipboard".to_owned()),
+        Request::CopyPicture(data) => ("copied", format!("a picture of {} bytes", data.len())),
         Request::ReadInput => ("read", "the input".to_owned()),
         Request::ShowAtPrompt => (asked, "an answer below the prompt".to_owned()),
         Request::Foreign { function, .. } => (
@@ -161,7 +192,10 @@ impl<P: Platform> Platform for Watched<P> {
         let (kind, what) = request_of(&request);
         self.trace.note(kind, || what.clone());
         // Whoever waits for a change waits for ever, and nobody has to wait for that.
-        if !matches!(request, Request::FileChanged(_) | Request::StoredChanged(_)) {
+        if !matches!(
+            request,
+            Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_)
+        ) {
             self.trace.0.borrow_mut().waiting.push((id, what));
         }
         self.inner.start(id, request)
@@ -210,6 +244,14 @@ impl<P: Platform> Platform for Watched<P> {
         self.inner.close_socket(line);
     }
 
+    fn close_http(&mut self, line: i32) {
+        self.inner.close_http(line);
+    }
+
+    fn http_left(&mut self, line: i32) -> i32 {
+        self.inner.http_left(line)
+    }
+
     fn close_window(&mut self, window: u32) {
         self.trace.note("closed", || "the window".to_owned());
         self.inner.close_window(window);
@@ -218,6 +260,12 @@ impl<P: Platform> Platform for Watched<P> {
     fn open_url(&mut self, url: &str) {
         self.trace.note("opened", || url.to_owned());
         self.inner.open_url(url);
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        self.trace
+            .note("took back", || format!("the message {id:?}"));
+        self.inner.withdraw(id);
     }
 
     fn name(&self) -> &str {

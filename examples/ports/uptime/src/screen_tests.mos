@@ -34,7 +34,7 @@ service OneServer for http {
   async func send(request: Request) -> Result<Response, HttpError> {
     asked += 1
     return if self.code == 200 {
-      .ok(Response(200, headers: [:], body: "fine"))
+      .ok(Response(200, body: .text("fine")))
     } else {
       .error(.status(self.code, body: ""))
     }

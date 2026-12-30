@@ -59,6 +59,7 @@ pub(super) struct Given {
     /// Whether the window can be seen, and whether it has the keyboard.
     pub visible: bool,
     pub active: bool,
+    pub full_screen: bool,
 }
 
 /// A step as it is planned.
@@ -367,6 +368,11 @@ impl<'a> Run<'a> {
                 "it needs a window that nobody looks at".to_owned(),
             ));
         }
+        if given.full_screen {
+            return Err(Failed::Untried(
+                "it needs a window that fills the screen".to_owned(),
+            ));
+        }
         let program = &*stage.program;
         let mut world = World::default();
         for (context, value) in &given.contexts {
@@ -618,6 +624,26 @@ impl<'a> Run<'a> {
                 };
                 self.input(assist(AssistAction::SetText(text.as_str().into())));
                 Ok(format!("type {} {text:?}", short(name)))
+            }
+            EventId::SelectionChange => {
+                let place = |end: &Fixed| match end {
+                    Fixed::Number(place) => u32::try_from(place.to_i64()?).ok(),
+                    _ => None,
+                };
+                let (from, to) = match args {
+                    [Fixed::Parts(range)] => match &range[..] {
+                        [start, end, Fixed::Truth(true)] => (place(end), place(start)),
+                        [start, end, ..] => (place(start), place(end)),
+                        _ => (None, None),
+                    },
+                    _ => (None, None),
+                };
+                let (Some(from), Some(to)) = (from, to) else {
+                    return Err(Failed::Untried("it needs an unusual selection".into()));
+                };
+                self.input(assist(AssistAction::Focus));
+                self.input(Input::Select(from, to));
+                Ok(format!("select {from} to {to} in {name}"))
             }
             EventId::Submit => {
                 self.input(assist(AssistAction::Focus));

@@ -284,21 +284,33 @@ const result = make => new Promise(done => {
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   turn(() => start(o, function* () { done(yield* make()) }()));
 });
-const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: '', $timeout: 3000, $redirects: true, ...more });
+const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: m.noBytes, $timeout: 3000, $redirects: true, $most: 1000, ...more });
+const bytes = (text, ...more) => Uint8Array.of(...new TextEncoder().encode(text), ...more);
 test('http', async () => {
-  const ok = await result(() => m.send(request('200', { $method: 1, $body: 'hello' })));
-  same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, 'h:hello', 'POST']);
-  same((await result(() => m.send(request('404'))))._0, { _tag: 2, _0: 404, _1: 'h:' });
+  const ok = await result(() => m.send(request('200', { $method: 1, $body: Uint8Array.of(0, 255, 195, 13) })));
+  same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, bytes('h:', 0, 255, 195, 13), 'POST']);
+  const missing = await result(() => m.send(request('404')));
+  same([missing._tag, missing._0.$status, missing._0.$body], [0, 404, bytes('h:')]);
   same((await result(() => m.send(request('slow', { $timeout: 50 }))))._0._tag, 1);
   same((await result(() => m.send(request('', { $url: 'http://127.0.0.1:1/' }))))._0._tag, 3);
   same((await result(() => m.send(request('200', { $method: 6 }))))._0.$headers.get('x-method'), 'OPTIONS');
+  // The server says each byte of the header as one character.
+  same((await result(() => m.send(request('200', { $headers: new Map([['x-test', '日']]) }))))._0.$body, bytes('\u00e6\u0097\u00a5:'));
 });
 test('http: answers that lead elsewhere', async () => {
   const { _0: there } = await result(() => m.send(request('moved#a')));
   same([there.$status, there.$url], [200, location.origin + '/echo/200?moved']);
   // Without following, a page isn't told more than that there is one.
-  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: '', $url: location.origin + '/echo/moved' } });
-  same((await result(() => m.send(request('404', { $redirects: false }))))._0._tag, 2);
+  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: m.noBytes, $url: location.origin + '/echo/moved', $took: 0 } });
+  same((await result(() => m.send(request('404', { $redirects: false }))))._0.$status, 404);
+});
+test('http: as many bytes as are wanted', async () => {
+  const body = new Uint8Array(200000).fill(7);
+  for (const [most, count] of [[1, 1], [70000, 70000], [200001, 200001], [200002, 200002], [300000, 200002]]) {
+    const { _0: got } = await result(() => m.send(request('200', { $method: 1, $body: body, $most: most })));
+    same([got.$status, got.$body.constructor.name, got.$body.length, got.$body.at(-1)], [200, 'Uint8Array', count, most === 1 ? 104 : 7]);
+  }
+  same((await result(() => m.send(request('200', { $method: 5 }))))._0.$body, m.noBytes);
 });
 test('http: cancelling aborts', async () => {
   let o;
@@ -306,6 +318,52 @@ test('http: cancelling aborts', async () => {
   globalThis.fetch = (url, options) => { options.signal.addEventListener('abort', () => log.push('aborted')); return real(url, options) };
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   turn(() => start(o, function* () { yield* m.send(request('slow')) }())), m.kill(o), m.endRemoved(), globalThis.fetch = real, same(taken(), ['aborted']);
+});
+/** The parts of an answer up to its end, and how it ended. */
+const heard = (path, timeout = 3000) => result(function* () {
+  const id = m.newAnswer(), all = [], head = yield* m.openAnswer(id, request('', { $url: `${location.origin}/parts/${path}`, $timeout: 3000 }));
+  if (head._tag) return head._0._tag;
+  for (;;) {
+    const { _tag, _0: part } = yield* m.hearAnswer(id, timeout);
+    if (_tag || !part.length) return m.closeAnswer(id), [head._0.$status, head._0.$body.length, all.join(' '), _tag ? part._tag : 'end'];
+    all.push(new TextDecoder().decode(part));
+  }
+});
+test('http: parts', async () => {
+  same(await heard('all'), [200, 0, 'one two', 'end']), same(await heard('missing'), [404, 0, 'one two', 'end']);
+  // It breaks in the middle, and says nothing for too long.
+  same(await heard('short'), [200, 0, 'one two', 0]), same(await heard('on', 300), [200, 0, 'one two', 1]);
+  same(await result(function* () { return (yield* m.openAnswer(m.newAnswer(), request('slow', { $timeout: 50 })))._0._tag }), 1);
+  same(await result(function* () { return (yield* m.openAnswer(m.newAnswer(), request('', { $url: 'http://127.0.0.1:1/' })))._0._tag }), 3);
+  same(m.hasAnswer(1000), false), m.closeAnswer(1000);
+});
+test('http: how much of a body has left', async () => {
+  const seen = [], sent = (path, more, timeout = 3000) => result(function* () {
+    const id = m.newAnswer(), body = new Uint8Array(2e6).fill(7);
+    seen.push(m.leftOf(id));
+    const head = yield* m.openAnswer(id, request(path, { $method: 1, $body: body, $timeout: timeout, $most: 1e7, ...more })), left = m.leftOf(id);
+    if (head._tag) return m.closeAnswer(id), [head._0._tag, m.counted.size];
+    let count = 0;
+    for (let part; (part = (yield* m.hearAnswer(id, 3000))._0).length;) count += part.length;
+    return m.closeAnswer(id), [head._0.$status, head._0.$url, head._0.$headers.get('x-method'), left, count, m.counted.size];
+  });
+  same(await sent('200'), [200, location.origin + '/echo/200', 'POST', 2e6, 2000002, 0]), same((await sent('404')).slice(0, 1), [404]), same(seen, [0, 0]);
+  // Followed as `fetch` does it, or not at all, and then nothing is known.
+  same((await sent('moved', { $method: 3 })).slice(0, 2), [200, location.origin + '/echo/200?moved']), same((await sent('moved', { $redirects: false })).slice(0, 4), [0, location.origin + '/echo/moved', undefined, 0]);
+  same(await sent('slow', {}, 300), [1, 0]), same(await sent('', { $url: 'http://127.0.0.1:1/' }), [3, 0]), same(await sent('200', { $most: 1000 }), [3, 0]);
+});
+test('http: closing an answer closes its connection', async () => {
+  let o, id = m.newAnswer(), parts = 0;
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  turn(() => start(o, function* () {
+    yield* m.openAnswer(id, request('', { $url: location.origin + '/parts/on' }));
+    for (;;) yield* m.hearAnswer(id, 60000), parts++;
+  }()));
+  const last = async () => (await fetch('/parts/closed')).text();
+  await until(() => parts === 2), same([m.hasAnswer(id), await last()], [true, 'open']);
+  turn(m.kill, o), m.closeAnswer(id), same(m.hasAnswer(id), false);
+  for (let i = 0; i < 100 && await last() === 'open'; i++) await pause(20);
+  same([await last(), parts], ['closed', 2]);
 });
 test('storage', async () => {
   m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing'), localStorage.getItem('k')], ['v', undefined, 'v']), m.removeKept('k'), same(m.getKept('k'), undefined);
@@ -341,8 +399,59 @@ test('files', async () => {
   });
   same(made.map(r => r._tag && r._0._tag).sort(), [0, 3, 3]), same(await result(() => m.readText('dir/new')), { _tag: 0, _0: 'one' }), same(await result(() => m.writeFile('dir', '', false)), { _tag: 1, _0: { _tag: 3 } }), await result(() => m.removeFile('dir/new'));
   same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: Uint8Array.of(255, 0) });
-  same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
-  await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
+  same([(await result(() => m.readText('dir/b')))._0._tag, await names('dir')], [2, ['a.txt', 'b']]);
+  await result(() => m.removeFile('dir/a.txt')), same(await names('dir'), ['b']);
+  // A folder isn't removed like a file.
+  same([(await result(() => m.removeFile('dir')))._0._tag, await names('dir')], [2, ['b']]), await clean('dir'), same((await result(() => m.fileEntries('dir')))._tag, 1);
+});
+/** Names in a folder, and a private file system without something. */
+const names = async path => (await result(() => m.fileEntries(path)))._0.map?.(file => file.$name);
+const clean = async (...all) => {
+  const folder = await navigator.storage.getDirectory();
+  for (const name of all) await folder.removeEntry(name, { recursive: true }).catch(() => {});
+};
+const tagOf = async make => { const r = await result(make); return r._tag ? r._0._tag : 'ok' };
+test('parts of files', async () => {
+  await result(() => m.writeFile('p/log', 'one\ntwö\nthree', true));
+  const part = async (from, to, whole = false) => { const r = await result(() => m.readPartOf('p/log', from, to, whole)); return r._tag ? r._0 : new TextDecoder().decode(r._0) };
+  same([await part(0n, 5n), await part(0n, 5n, true), await part(4n, 5n, true), await part(9n, 11n, true)], ['one\nt', 'one\n', 'twö\n', 'three']);
+  same([await part(-9n, 3n), await part(9n, 1n << 30n, true), await part(5n << 30n, 6n << 30n), await part(5n, 5n), await part(5n, 2n, true)], ['one', 'three', '', '', '']);
+  same((await part(0n, 3n << 30n))._0, 'a part of a file can have 2 GB at most');
+  // A line that is longer than what is read at once.
+  await result(() => m.writeFile('p/log', 'x'.repeat(150000) + '\nend', true)), same([(await part(1n, 9n, true)).length, (await part(150001n, 150002n, true))], [150000, 'end']);
+  await result(() => m.writeFile('p/none', '', true)), same(await tagOf(() => m.readPartOf('p', 0n, 1n, false)), 2), same((await result(() => m.readPartOf('p/none', 0n, 9n, true)))._0, new Uint8Array);
+  await clean('p');
+});
+test('folders, moving and copying', async () => {
+  const append = (path, text) => result(() => m.appendFile(path, new TextEncoder().encode(text))), alter = (...a) => tagOf(() => m.alterFiles(...a)), text = async path => (await result(() => m.readText(path)))._0;
+  await append('f/a/one', '1'), await append('f/a/one', '2'), same(await text('f/a/one'), '12');
+  const file = (await result(() => m.fileEntry('f/x/../a/one')))._0;
+  same([file.$path, file.$name, file.$is_folder, file.$size, Math.abs(Date.now() - file.$changed.$ms) < 60000], ['f/x/../a/one', 'one', false, 2n, true]);
+  same([await alter(0, 'f/b/c', ''), await alter(0, 'f/b/c', ''), await alter(0, 'f/a/one', ''), await alter(0, 'f/a/one/x', '')], ['ok', 'ok', 3, 2]);
+  same((await result(() => m.fileEntries('/f')))._0.map(f => [f.$path, f.$is_folder, f.$size, f.$changed]), [['/f/a', true, 0n, undefined], ['/f/b', true, 0n, undefined]]);
+  same([await tagOf(() => m.fileEntries('f/a/one')), await tagOf(() => m.fileEntry('f/a/one/x')), await tagOf(() => m.fileEntry('f/none')), await tagOf(() => m.fileEntry('.'))], [2, 0, 0, 'ok']);
+  same([await alter(1, 'f/a', 'f/b'), await alter(2, 'f/a', 'f/a'), await alter(1, 'f/none', 'f/n'), await alter(1, 'f/a', 'f/a/b/a'), await alter(2, 'f/a', 'f/../f/a/c')], [3, 3, 0, 2, 2]);
+  same([await names('f'), await names('f/a')], [['a', 'b'], ['one']]);
+  same([await alter(2, 'f/a', 'f/new/copy'), await alter(1, 'f/a', 'f/moved'), await alter(1, 'f/moved/one', 'f/two')], ['ok', 'ok', 'ok']);
+  same([await names('f'), await names('f/moved'), await text('f/new/copy/one'), await text('f/two')], [['b', 'moved', 'new', 'two'], [], '12', '12']);
+  // Over a file.
+  await append('f/three', '3'), same([await alter(3, 'f/none', 'f/two'), await alter(3, 'f/three', 'f/b'), await alter(3, 'f/b', 'f/three'), await alter(3, 'f/three', 'f/a/../three')], [0, 3, 3, 'ok']);
+  same([await alter(3, 'f/three', 'f/two'), await alter(3, 'f/two', 'f/new/two'), await text('f/new/two')], ['ok', 'ok', '3']);
+  same(await names('f'), ['b', 'moved', 'new']), await clean('f');
+  // What is still written to a file comes before it is removed.
+  const last = append('f/end', '1');
+  await result(() => m.removeFile('f/end')), await last, same(await tagOf(() => m.fileEntry('f/end')), 0);
+});
+test('a file that is different', async () => {
+  let o;
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  const go = steps => new Promise(done => turn(() => start(o, function* () { done(yield* steps()) }())));
+  await go(() => m.writeFile('q', 'one', true));
+  const file = (await go(() => m.fileEntry('q')))._0, wait = size => go(() => m.fileDiffers('q', true, size, file.$changed.$ms));
+  await wait(file.$size + 1n);
+  let over = false;
+  const waits = wait(file.$size).then(() => over = true);
+  await pause(400), same(over, false), await go(() => m.writeFile('q', 'more', true)), await waits, await clean('q');
 });
 test('files and values that other pages change', async () => {
   const seen = [], other = document.body.appendChild(document.createElement('iframe')).contentWindow, told = new BroadcastChannel('files');
@@ -367,7 +476,7 @@ test('files and values that other pages change', async () => {
   wait('k'), await pause(50), other.localStorage.clear(), await pause(200), same([seen.length, m.getKept('k')], [6, undefined]);
   // It wasn't there when it was read.
   await go(() => m.readText('w/c')), await write('c', 'x'), await pause(100), wait('w/c'), await pause(200), same(seen.length, 7);
-  told.close(), other.frameElement.remove(), await go(() => m.removeFile('w'));
+  told.close(), other.frameElement.remove(), await clean('w');
 });
 test('why nothing is stored', async () => {
   const real = console.warn, said = [], seen = [];
@@ -395,6 +504,8 @@ test('why nothing is stored', async () => {
   m.removeKept('j'), await pause(20), same([seen, said, own.getItem('k'), own.getItem('j')], [[undefined], [], 'v', null]), m.removeKept('k'), await pause(20);
   console.warn = real;
 });
+/** One pixel. */
+const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
 test('clipboard', async () => {
   same([await result(() => m.writeClipboard('copied')), await result(m.readClipboard)], [true, 'copied']);
   // Nobody has pressed anything, and the browser says no.
@@ -405,7 +516,17 @@ test('clipboard', async () => {
   // A page without HTTPS has none.
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
   same([await result(() => m.writeClipboard('more')), said.length], [false, 2]);
+  same([await result(() => m.writePicture(PNG)), said.length, await result(m.readPicture)], [false, 3, undefined]);
   delete navigator.clipboard, console.warn = real, same(navigator.clipboard, own);
+});
+test('a picture on the clipboard', async () => {
+  same([await result(() => m.writePicture(PNG)), await result(m.readClipboard)], [true, '']);
+  // The browser gives a file of its own, with the same pixels.
+  const found = await result(m.readPicture), { width, height } = await createImageBitmap(new Blob([found]));
+  same([m.isPng(found), width, height], [true, 1, 1]);
+  // What isn't one never gets there.
+  same([await result(() => m.writePicture(new Uint8Array([1, 2, 3]))), m.isPng(await result(m.readPicture))], [false, true]);
+  await result(() => m.writeClipboard('copied')), same(await result(m.readPicture), undefined);
 });
 test('permission for notifications', async () => {
   const { Notification: real } = globalThis, { warn } = console, said = [];
@@ -416,6 +537,34 @@ test('permission for notifications', async () => {
   same([await answers('default'), said.splice(0)], [false, navigator.userActivation?.isActive ? [] : ['notifications.refused']]);
   delete globalThis.Notification, same(await result(m.askToNotify), false);
   globalThis.Notification = real, console.warn = warn;
+});
+test('a screen that stays on', async () => {
+  const log = [], locks = [];
+  let isHidden = false, says = () => {};
+  Object.defineProperty(document, 'hidden', { get: () => isHidden, configurable: true });
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+    log.push('asked'), says();
+    const lock = new EventTarget;
+    lock.release = async () => { log.push('released'), lock.dispatchEvent(new Event('release')) };
+    return locks.push(lock), lock;
+  } } });
+  const see = hidden => { isHidden = hidden, hidden && locks.at(-1).dispatchEvent(new Event('release')), document.dispatchEvent(new Event('visibilitychange')) };
+  let end, o;
+  const wait = () => new Promise(done => {
+    program(up => { end = done, o = child(up), o._n = document.createElement('div'); return o });
+    turn(() => start(o, function* () { done(yield* m.keepAwake()) }()));
+  });
+  let answer = wait();
+  await pause(5), same(log.splice(0), ['asked']);
+  // The browser ends it with the page out of sight, and it is asked again.
+  see(true), await pause(5), same(log.splice(0), []), see(false), await pause(5), same(log.splice(0), ['asked']);
+  // The view that wanted it is gone.
+  turn(() => m.kill(o)), await pause(5), same(log.splice(0), ['released']), see(true), see(false), await pause(5), same(log, []), end();
+  // The battery is low.
+  answer = wait(), await pause(5), locks.at(-1).dispatchEvent(new Event('release')), same([await answer, log.splice(0)], [1, ['asked', 'released']]);
+  says = () => { throw new DOMException('no', 'NotAllowedError') }, same([await wait(), log.splice(0)], [1, ['asked']]);
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined }), same(await wait(), 0);
+  delete navigator.wakeLock, delete document.hidden;
 });
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
@@ -469,6 +618,7 @@ test('the title of the page', () => {
 test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
   same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
+  same(m.imageFrom(new Uint8Array(20000).fill(1)), `data:image/png;base64,${btoa('\x01'.repeat(20000))}`);
 });
 test('clocks of other places', () => {
   const winter = Date.UTC(2026, 0, 15), summer = Date.UTC(2026, 6, 15), hours = (zone, at) => m.zoneOffset(zone, at) / 36e5;
@@ -509,6 +659,66 @@ test('pictures from one number for each pixel', () => {
   // Where a text is wanted it is an address.
   same([String(p).slice(0, 22), String(make(1)), `${m.valuesOf([1], 1)}` === String(m.pixelsOf([255, 255, 255, 255], 1))], ['data:image/png;base64,', 'data:,', true]);
 });
+const dataOf = async name => new Uint8Array(await (await fetch(`/pictures/${name}`)).arrayBuffer());
+const decode = (file, side = 0, most = 2 ** 26) => result(() => m.decodePicture(file, side, most));
+test('pixels of files, as native programs read them', async () => {
+  const files = { 'png-turned.png': 40, 'png-p3.png': 26, 'png-cicp.png': 28, 'jpeg-p3.jpg': 27, 'webp-p3.webp': 28, 'webp-turned.webp': 41, 'webp-alpha-3-39x34.webp': 65, 'gif-256-31x26.gif': 81 };
+  for (let i = 1; i < 9; i++) files[`jpeg-turned-${i}.jpg`] = 31 + i;
+  const wrong = [];
+  for (const [name, number] of Object.entries(files)) {
+    const [found, wanted] = [await decode(await dataOf(name)), await decode(await dataOf(`expected-0${number}.png`))];
+    const isSame = !found.$what && found.$width === wanted.$width && found.$data.length === wanted.$data.length, most = isSame && found.$data.reduce((most, x, i) => Math.max(most, Math.abs(x - wanted.$data[i])), 0);
+    if (!isSame || most > 8) wrong.push([name, found.$what, found.$why, found.$width, wanted.$width, most]);
+  }
+  same(wrong, []);
+  // The limit is for the size in the file, also for a small picture of it.
+  const file = await dataOf('jpeg-turned-6.jpg'), all = await decode(file), height = all.$data.length / 4 / all.$width, small = await decode(file, 20, all.$width * height);
+  same([all.$width < height, small.$data.length / 80, small.$width], [true, 20, Math.round(all.$width * 20 / height)]);
+  same((await decode(file, 20, all.$width * height - 1)).$what, 3);
+});
+test('a drawing without the pictures that are outside of it', async () => {
+  const file = await result(() => m.encodePicture(new Uint8Array([0, 0, 255, 255]), 1)), own = `data:image/png;base64,${btoa(String.fromCharCode(...file.$data))}`;
+  const pixels = async inside => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink" width="2" height="1"><rect width="2" height="1" fill="#f00"/>${inside}</svg>`;
+    return [...(await decode(new TextEncoder().encode(svg))).$data];
+  };
+  const red = [255, 0, 0, 255, 255, 0, 0, 255], [all, other] = ['width="2" height="1"', 'https://example.org/a.png'];
+  for (const left of [`<image href="${other}" ${all}/>`, `<g><image x:href="${other}" ${all}/></g>`, `<image href="a.png" x:href="${own}" ${all}/>`, `<image ${all}/>`]) same(await pixels(left), red);
+  same(await pixels(`<image href="${own}" ${all} preserveAspectRatio="none"/>`), [0, 0, 255, 255, 0, 0, 255, 255]);
+});
+test('pixels become a file and come back, whatever their size', async () => {
+  for (const [width, height, clear] of [[1500, 1100, false], [2, 2100, true], [40000, 2, true], [1, 1, false]]) {
+    const pixels = new Uint8Array(width * height * 4);
+    for (let i = 0; i < pixels.length; i += 4) if (!clear || i % 7) pixels.set([i, i >> 8, i >> 5, 255], i);
+    const { $what: what, $data: file } = await result(() => m.encodePicture(pixels, width)), back = await decode(file);
+    same([what, back.$what, back.$width, back.$data.length, back.$data.findIndex((x, i) => x !== pixels[i])], [0, 0, width, pixels.length, -1]);
+  }
+  for (const [width, count] of [[0, 0], [3, 16], [-1, 4]]) same((await result(() => m.encodePicture(new Uint8Array(count), width))).$what, 2);
+});
+test('files that have no pixels', async () => {
+  const what = async (...args) => (await decode(...args)).$what, svg = inside => bytes(`<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2">${inside}</svg>`);
+  same([await what(bytes('')), await what(bytes('text')), await what(bytes('<html><svg/></html>')), await what(bytes('<p>')), await what(bytes('\0\0\0 ftypavif'))], [1, 1, 1, 1, 1]);
+  same([await what(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 1)), await what(Uint8Array.of(255, 216, 255, 0)), await what(svg('<'))], [2, 2, 2]);
+  // 100,000 pixels to each side, says its head.
+  const head = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 1, 134, 160, 0, 1, 134, 160, 8, 2, 0, 0, 0, 0, 0, 0, 0);
+  same(await what(head) > 1, true);
+  // An SVG loads nothing, and one with parts for which a browser may refuse the pixels is no stop.
+  const outside = `${location.origin}/echo/200?drawing`, [red] = [await decode(svg(`<style>@import "${outside}1";</style><rect width="4" height="2" fill="red"/><image href="${outside}2" width="4" height="2"/><use href="${outside}3#a"/>`))];
+  same([red.$what, [...red.$data.slice(0, 4)], await what(svg('<foreignObject width="4" height="2"><p xmlns="http://www.w3.org/1999/xhtml">a</p></foreignObject>')) % 2], [0, [255, 0, 0, 255], 0]);
+  same(performance.getEntriesByType('resource').filter(entry => entry.name.includes('?drawing')).length, 0);
+  // Small files that would become large ones.
+  const laughs = nested => `<!DOCTYPE svg [<!ENTITY a0 "ha">${[...Array(9)].map((_, i) => `<!ENTITY a${i + 1} "${nested.replace('0', i).repeat(10)}">`).join('')}]><svg xmlns="http://www.w3.org/2000/svg"><desc>&a9;</desc></svg>`;
+  const uses = `<defs><rect id="g0" width="1" height="1"/>${[...Array(19)].map((_, i) => `<g id="g${i + 1}">${`<use href="#g${i}"/>`.repeat(10)}</g>`).join('')}</defs><use href="#g19"/>`;
+  const text = `<!DOCTYPE svg [<!ENTITY a "${'a'.repeat(1000)}">]><svg xmlns="http://www.w3.org/2000/svg"><desc>${'&a;'.repeat(1000)}</desc></svg>`;
+  const values = '<!DOCTYPE svg [<!ATTLIST g class CDATA "a">]><svg xmlns="http://www.w3.org/2000/svg"/>';
+  // What a comment has must not hide what is behind it.
+  same([await what(bytes(laughs('&a0;').replace('[', '[<!--<!ENTITY z "-->'))), await what(bytes(text.replace('[', '[<!--<!ENTITY a "">-->')))], [2, 2]);
+  same([await what(bytes(laughs('&a0;'))), await what(bytes(laughs('&#38;a0;'))), await what(bytes(text)), await what(bytes(values)), await what(svg(uses)), await what(svg('<g>'.repeat(200) + '</g>'.repeat(200)))], [2, 2, 2, 2, 2, 2]);
+  same([await what(svg('<g id="a"><use href="#a"/></g>')), await what(bytes('<!DOCTYPE svg [<!ENTITY ns "http://www.w3.org/2000/svg">]><svg xmlns="&ns;"/>'))], [0, 0]);
+  const { getImageData } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.getImageData = () => { throw new DOMException('no pixels', 'SecurityError') };
+  try { same(await decode(svg('')), m.converted(2, 0, m.noBytes, 'no pixels')) } finally { CanvasRenderingContext2D.prototype.getImageData = getImageData }
+});
 test('another time zone', () => {
   const { getTimezoneOffset } = Date.prototype;
   let summer = 0, heard = 0;
@@ -522,14 +732,49 @@ test('another time zone', () => {
   } finally { Date.prototype.getTimezoneOffset = getTimezoneOffset }
 });
 test('choosing files', async () => {
-  const { click } = HTMLInputElement.prototype;
+  const { click } = HTMLInputElement.prototype, dialogs = ['showOpenFilePicker', 'showDirectoryPicker', 'showSaveFilePicker'], real = dialogs.map(name => globalThis[name]);
+  for (const name of dialogs) globalThis[name] = undefined;
   let asked;
   HTMLInputElement.prototype.click = function () {
     const files = new DataTransfer;
-    files.items.add(new File(['hi'], 'a.png')), asked = [this.type, this.accept, this.multiple], this.files = files.files, this.dispatchEvent(new Event(asked[2] ? 'change' : 'cancel'));
+    files.items.add(new File(['hi'], 'a.png', { lastModified: 5 })), asked = [this.type, this.accept, this.multiple], this.files = files.files, this.dispatchEvent(new Event(asked[2] ? 'change' : 'cancel'));
   };
-  same([await result(() => m.openFiles(['png', 'jpg'], true)), asked], [[{ _tag: 1, _0: 'a.png', _1: new Uint8Array([104, 105]) }], ['file', '.png,.jpg', true]]), same([await result(() => m.openFiles([], false)), asked[1]], [[], '']);
-  HTMLInputElement.prototype.click = click;
+  const [file] = await result(() => m.openFiles(['png', 'jpg'], true)), path = file.$path;
+  same([file, asked], [{ $path: path, $name: 'a.png', $size: 2n, $changed: { $ms: 5 }, $is_folder: false }, ['file', '.png,.jpg', true]]), same([await result(() => m.openFiles([], false)), asked[1]], [[], '']);
+  same([/^chosen\/\d+\/a\.png$/.test(path), await result(() => m.readText(path)), (await result(() => m.readPartOf(path, 1n, 9n, false)))._0], [true, { _tag: 0, _0: 'hi' }, Uint8Array.of(105)]);
+  // Such a file can't be changed, and a copy of it can.
+  same([await tagOf(() => m.writeFile(path, 'x', true)), await tagOf(() => m.removeFile(path)), await tagOf(() => m.alterFiles(1, path, 'g/b.png')), await tagOf(() => m.alterFiles(2, path, 'g/c.png')), await names('g')], [1, 1, 1, 'ok', ['c.png']]);
+  same([await result(() => m.pickPlace('b.txt', false)), await tagOf(() => m.readText('chosen/999/a.png'))], [[], 0]);
+  // A folder of a browser without handles.
+  const inFolder = (path, text) => Object.defineProperty(new File([text], path.split('/').pop()), 'webkitRelativePath', { value: path });
+  const [folder] = await m.putChosen(m.foldersFrom([inFolder('all/one', '1'), inFolder('all/in/two', '22')])), entries = (await result(() => m.fileEntries(folder.$path)))._0;
+  same([folder.$is_folder, folder.$name, entries.map(f => [f.$path.slice(folder.$path.length), f.$is_folder]), await result(() => m.readText(folder.$path + '/in/two'))], [true, 'all', [['/in', true], ['/one', false]], { _tag: 0, _0: '22' }]);
+  same([await tagOf(() => m.writeFile(folder.$path + '/new', 'x', true)), await tagOf(() => m.alterFiles(0, folder.$path + '/new', ''))], [1, 1]);
+  // Handles of the browser can do everything. Those of the private file system are the same as the ones of its dialogs.
+  const place = await navigator.storage.getDirectory(), closed = async () => { throw new DOMException('closed', 'AbortError') };
+  globalThis.showSaveFilePicker = async () => place.getFileHandle('kept.txt', { create: true }), globalThis.showDirectoryPicker = async () => place.getDirectoryHandle('g'), globalThis.showOpenFilePicker = closed;
+  const [kept] = await result(() => m.pickPlace('kept.txt', false)), [own] = await result(() => m.pickPlace('', true));
+  same([kept.$name, kept.$size, await tagOf(() => m.writeFile(kept.$path, 'saved', true)), await result(() => m.readText('kept.txt')), await result(() => m.openFiles([], true))], ['kept.txt', 0n, 'ok', { _tag: 0, _0: 'saved' }, []]);
+  same([await tagOf(() => m.alterFiles(1, own.$path + '/c.png', own.$path + '/d/e.png')), await names('g/d'), await names(own.$path)], ['ok', ['e.png'], ['d']]);
+  // The same folder by two paths, one through the folder around it.
+  await result(() => m.writeFile('g/d/deep/x', '1', true)), globalThis.showDirectoryPicker = async () => (await place.getDirectoryHandle('g')).getDirectoryHandle('d');
+  const [inner] = await result(() => m.pickPlace('', true)), into = change => result(() => m.alterFiles(change, own.$path + '/d', inner.$path + '/deep/new'));
+  same([(await into(2))._0._0, (await into(1))._0._0], ["a folder can't be copied into itself", "a folder can't be moved into itself"]), same([await names('g/d'), await names('g/d/deep')], [['deep', 'e.png'], ['x']]);
+  // One that can only be read stays, and there is no copy. When a part of it may be gone, the copy stays.
+  same([await tagOf(() => m.alterFiles(1, folder.$path, 'g/moved')), await names('g'), await tagOf(() => m.alterFiles(2, folder.$path, 'g/copy')), await names('g/copy')], [1, ['d'], 'ok', ['in', 'one']]);
+  const stuck = m.folderOf('stuck', new Map([['one', m.handleOf(new File(['1'], 'one'))]]));
+  stuck.remove = async () => { throw new DOMException('no more', 'InvalidModificationError') };
+  const [half] = await m.putChosen([stuck]);
+  same([(await result(() => m.alterFiles(1, half.$path, 'g/half')))._0._0, await names('g/half')], ["the folder was copied, but the old one can't be removed: no more", ['one']]);
+  dialogs.forEach((name, i) => { globalThis[name] = real[i] }), HTMLInputElement.prototype.click = click, await clean('g', 'kept.txt');
+});
+test('dropped things that can not be read', async () => {
+  const file = name => ({ isFile: true, name, file: done => done(new File(['1'], name)) }), no = (done, refused) => refused(new DOMException('no', 'NotReadableError'));
+  const folder = (name, ...all) => ({ isDirectory: true, name, createReader: () => ({ readEntries: done => done(all.splice(0, 1)) }) });
+  const shut = { isDirectory: true, name: 'shut', createReader: () => ({ readEntries: no }) }, item = entry => ({ kind: 'file', getAsFile: () => null, webkitGetAsEntry: () => entry });
+  const items = [item(shut), item(folder('open', file('a'), { isFile: true, name: 'b', file: no }, shut, file('c'))), { kind: 'file', getAsFile: () => new File([''], 'd'), getAsFileSystemHandle: async () => { throw new Error('no') } }];
+  const files = (await m.droppedItems({ getData: () => '', items })).map(item => item._0);
+  same([files.map(f => f.$name), (await result(() => m.fileEntries(files[0].$path)))._0.map(f => f.$name)], [['open', 'd'], ['a', 'c']]);
 });
 test('sharing: where the system has no sheet, the text is copied', async () => {
   const real = navigator.share, shared = [], as = f => Object.defineProperty(navigator, 'share', { configurable: true, value: f });
@@ -543,6 +788,26 @@ test('notifications: without permission, or where the system has none', async ()
   globalThis.Notification = class { static requestPermission() { return Promise.resolve('granted') } constructor() { throw new TypeError('Illegal constructor') } }, same(await result(() => m.showNotice('a', 'b')), false);
   let shown;
   globalThis.Notification = class { static requestPermission() { return Promise.resolve('granted') } constructor(...x) { shown = x } }, same([await result(() => m.showNotice('a', 'b')), shown], [true, ['a', { body: 'b' }]]), globalThis.Notification = real;
+});
+test('notifications at a time', async () => {
+  const real = globalThis.Notification;
+  let log = [], may = 'granted';
+  const taken = () => log.splice(0);
+  globalThis.Notification = class {
+    static requestPermission() { return Promise.resolve(may) }
+    constructor(title, { body, tag }) { this.title = title, log.push([title, body, tag]) }
+    close() { log.push('closes ' + this.title) }
+  };
+  const plan = (title, after, id) => result(() => m.planNotice(title, 'text', Date.now() + after, id));
+  // One whose time has passed is there at once.
+  same([await plan('a', -5, 'x'), taken()], [1, [['a', 'text', 'x']]]);
+  same([await plan('b', 30, 'x'), taken()], [1, ['closes a']]), await until(() => log.length), same(taken(), [['b', 'text', 'x']]);
+  // Another one takes its place, and one is taken back.
+  await plan('c', 30, 'y'), await plan('d', 60, 'y'), await plan('e', 30, 'z'), m.withdrawNotice('z'), m.withdrawNotice('nobody');
+  await until(() => log.length), await pause(40), same(taken(), [['d', 'text', 'y']]);
+  m.withdrawNotice('y'), m.withdrawNotice('y'), same(taken(), ['closes d']);
+  may = 'denied', same([await plan('f', -5, 'f'), taken()], [2, []]);
+  globalThis.Notification = undefined, same(await plan('g', -5, 'g'), 2), globalThis.Notification = real;
 });
 
 test('a first screen in the HTML is used, and goes on from there', () => {

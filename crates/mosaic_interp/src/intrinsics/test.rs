@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{Interaction, NodeKind, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
-use mosaic_scene::{DropItem, Modifiers, NamedKey, NodeId, Point, Scene, Size};
+use mosaic_scene::{DropItem, FileEntry, Modifiers, NamedKey, NodeId, Point, Scene, Size};
 
 use super::Intrinsic::Now;
 use super::Table;
@@ -96,6 +96,10 @@ pub(super) const TABLE: &Table = &[
     ),
     ("testrandom.float", Now(random)),
     (
+        "testhttp.settle",
+        Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
+    ),
+    (
         "testsocket.settle",
         Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
     ),
@@ -103,6 +107,22 @@ pub(super) const TABLE: &Table = &[
     (
         "testview.close",
         Now(|cx, a| cx.close(window(&a[0])).map(Value::from)),
+    ),
+    (
+        "testview.compose",
+        Now(|cx, a| keys(cx, a, |hands, a| hands.compose(a[1].as_str()))),
+    ),
+    (
+        "testview.finish",
+        Now(|cx, a| keys(cx, a, |hands, a| hands.finish(a[1].as_str()))),
+    ),
+    (
+        "testview.select",
+        Now(|cx, a| {
+            // Before the start is the start.
+            let place = |at: &Value| u32::try_from(at.as_int()).unwrap_or(0);
+            keys(cx, a, |hands, a| hands.select(place(&a[1]), place(&a[2])))
+        }),
     ),
     ("testview.events", Now(|cx, a| cx.events(window(&a[0])))),
     ("testview.find", Now(find)),
@@ -114,6 +134,18 @@ pub(super) const TABLE: &Table = &[
     ),
     ("testview.hold", Now(hold)),
     ("testview.matches_picture", Now(matches_picture)),
+    (
+        "testview.open",
+        Now(|cx, a| cx.open(window(&a[0]), a[1].as_str()).map(Value::from)),
+    ),
+    (
+        "testview.open_files",
+        Now(|cx, a| {
+            cx.open_files(window(&a[0]), a[1].clone())
+                .map(|()| Value::Void)
+        }),
+    ),
+    ("testview.paste", Now(paste)),
     ("testview.press", Now(press)),
     (
         "testview.press_text",
@@ -255,13 +287,18 @@ fn drag(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 /// Lets go of something from another program over a view.
 fn drop_onto(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let (window, node) = found(cx, &args[0])?;
-    let items: Vec<DropItem> = args[1]
-        .as_list()
-        .iter()
-        .map(|item| drop_item(&item))
-        .collect();
+    let items = drop_items(&args[1]);
     Hands::new(&mut Rendered { cx, window }).drop(node, &items)?;
     Ok(Value::Void)
+}
+
+fn paste(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let items = drop_items(&args[1]);
+    keys(cx, args, |hands, _| hands.paste(&items))
+}
+
+fn drop_items(list: &Value) -> Vec<DropItem> {
+    list.as_list().iter().map(|item| drop_item(&item)).collect()
 }
 
 /// The cases of `DropItem`, in their order.
@@ -269,15 +306,23 @@ fn drop_item(value: &Value) -> DropItem {
     let Value::Enum(case, parts) = value else {
         unreachable!("{value:?} instead of a DropItem");
     };
-    let parts = parts.as_slice();
-    let text = parts[0].as_str().clone();
+    let part = &parts.as_slice()[0];
     match case {
-        0 => DropItem::Text(text),
-        _ => DropItem::File {
-            name: text,
-            data: parts[1].as_list().to_bytes().as_ref().into(),
-        },
+        0 => return DropItem::Text(part.as_str().clone()),
+        2 => return DropItem::Picture(part.as_list().to_bytes().into_owned().into()),
+        _ => {}
     }
+    let file = part.as_struct();
+    DropItem::File(FileEntry {
+        path: file[0].as_str().clone(),
+        name: file[1].as_str().clone(),
+        size: file[2].as_int().max(0).cast_unsigned(),
+        changed: file[3]
+            .clone()
+            .into_option()
+            .map(|at| at.as_struct()[0].as_float()),
+        is_folder: file[4].as_bool(),
+    })
 }
 
 /// Uses the keyboard in a window.

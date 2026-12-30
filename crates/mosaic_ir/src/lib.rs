@@ -643,6 +643,12 @@ pub struct App {
     pub own_answer: Option<FuncId>,
     /// Where it is on the web, as `https://example.com`, without a `/` at the end.
     pub site: Option<String>,
+    /// How its own addresses begin, as `todo` for `todo:/lists/7`. The system opens them with the program.
+    pub schemes: Vec<String>,
+    /// The kinds of files that the system opens with it.
+    pub file_types: Vec<FileType>,
+    /// Whether starting it again shows the one that runs, if the program says so. See [`App::is_once`].
+    pub once: Option<bool>,
     /// Service implementations for the whole app, as calls that make instances.
     pub provides: Vec<(ServiceId, Provided)>,
     /// Values for contexts wherever nothing nearer provides them. Tests go without them. There are none after [`crate::mono`], which puts them in
@@ -658,6 +664,20 @@ pub struct App {
 }
 
 impl App {
+    /// Whether it is there only once at a time. A program with addresses of its own is, unless it says something else: an answer to somebody who
+    /// signs in would start a second one.
+    pub fn is_once(&self) -> bool {
+        self.once.unwrap_or(!self.schemes.is_empty())
+    }
+
+    /// The place that one of the program's own addresses leads to: `/lists/7` for `todo:/lists/7`. It is always one of
+    /// [`mosaic_abi::Address::Inside`].
+    pub fn place_of(&self, address: &str) -> Option<String> {
+        let schemes = self.schemes.iter().map(String::as_str);
+        let place = mosaic_abi::Address::of_program(address, schemes)?;
+        Some(format!("/{place}"))
+    }
+
     /// The numbers that a theme has, one for each size of text that the program has its themes for.
     pub fn in_each_size(&self, theme: ThemeId) -> impl Iterator<Item = ThemeId> + use<> {
         let count = self.size_themes;
@@ -668,6 +688,19 @@ impl App {
         };
         (0..steps).map(move |step| ThemeId(theme.0 + step * count))
     }
+}
+
+/// `FileType("To-do list", endings: ["todo"], mime: "application/x-todo")`: a kind of file that a program opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileType {
+    /// What people call it.
+    pub name: String,
+    /// The endings of its names, without the dot.
+    pub endings: Vec<String>,
+    /// Its MIME type.
+    pub mime: String,
+    /// The program has invented it.
+    pub is_own: bool,
 }
 
 /// `route "/notes/:id" => Note(id: route.id)`, or one in a `for`, which is a place for each item.

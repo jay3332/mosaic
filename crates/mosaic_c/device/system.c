@@ -22,6 +22,7 @@ double mos_random_float(void) {
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), MOS_UNUSED(title); }
 mos_str mos_system_platform(void) { return mos_str_ascii("device", 6); }
 mos_str mos_system_language(void) { return mos_str_ascii("en", 2); }
+bool mos_page_is_on_apple(void) { return false; }
 void mos_print(mos_str line) { MOS_UNUSED(line); }
 void mos_warned(const char *code, const char *message, const char *file, uint32_t line) { MOS_UNUSED(code), MOS_UNUSED(message), MOS_UNUSED(file), MOS_UNUSED(line); }
 void mos_stopped(const char *code, const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn) {

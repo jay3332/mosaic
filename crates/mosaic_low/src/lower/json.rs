@@ -82,6 +82,8 @@ impl Low<'_> {
         let is_odd = |repr: &Repr| match repr {
             Repr::Case { wide } | Repr::OptCase { wide } => *wide,
             Repr::Enum(id) => self.types.tag(*id) != Num::I8,
+            // The core reads only entries whose names are known.
+            Repr::Struct(id) => self.cx.json_forms.is_rest(*id),
             Repr::Unit | Repr::Nothing | Repr::Fn { .. } => true,
             _ => false,
         };
@@ -181,6 +183,7 @@ impl Low<'_> {
                         JsonForm::Date => What::Date,
                         JsonForm::Time => What::Time,
                         JsonForm::Any | JsonForm::Parts => What::Struct,
+                        JsonForm::Rest => unreachable!("`knows_json` was asked"),
                     })
                 }
                 Repr::Tuple(_) => {

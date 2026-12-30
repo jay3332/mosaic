@@ -14,6 +14,8 @@ use crate::{NodeId, Scene};
 pub struct Checks {
     /// People use fingers, for which controls have to be larger.
     pub touch: bool,
+    /// The program is for a terminal, which puts everything on whole cells. So nobody gets its sizes in px.
+    pub in_cells: bool,
     /// Each view with a problem comes by itself. Otherwise the first one stands for all like it, with their number in [`Problem::more`].
     pub each: bool,
 }
@@ -43,6 +45,8 @@ pub enum ProblemKind {
     FocusRing,
     /// The address of a link leads nowhere.
     Link,
+    /// Two controls do different things with the same keys.
+    Shortcut,
 }
 
 impl ProblemKind {
@@ -60,6 +64,7 @@ impl ProblemKind {
             Self::Empty => "empty",
             Self::FocusRing => "focus ring",
             Self::Link => "link",
+            Self::Shortcut => "shortcut",
         }
     }
 }
@@ -80,6 +85,8 @@ pub struct Problem {
     pub needed: f32,
     /// How many more views have the same problem for the same reason, like the other rows of a list.
     pub more: u32,
+    /// Whether it is one for certain. What a drag does, a button somewhere else may do as well, and only a person can say so.
+    pub is_sure: bool,
     /// The problem in words, with a way to solve it.
     pub message: String,
 }
@@ -127,6 +134,7 @@ pub(super) struct Found {
     pub event: Option<EventId>,
     /// The two parts of a word.
     pub parts: Option<[String; 2]>,
+    pub is_sure: bool,
     more: u32,
 }
 
@@ -144,6 +152,7 @@ impl Found {
             colors: None,
             event: None,
             parts: None,
+            is_sure: true,
             more: 0,
         }
     }
@@ -210,12 +219,15 @@ impl Scene {
         let mut found = faint.unwrap_or_default();
         boxes::cut_texts(&sight, &mut found);
         boxes::broken_words(&sight, &mut found);
-        boxes::outside(&sight, &mut found);
+        if !checks.in_cells {
+            boxes::outside(&sight, &mut found);
+            controls::small(&sight, checks.touch, &mut found);
+        }
         boxes::overlaps(&sight, &mut found);
         boxes::empty(&sight, &mut found);
-        controls::small(&sight, checks.touch, &mut found);
         controls::nameless(&sight, &mut found);
         controls::lost_links(&sight, &mut found);
+        controls::same_keys(&sight, &mut found);
         controls::unreachable(&sight, &mut found);
         controls::rings(&sight, &pictures, &mut found);
         forget_astray(&sight, &mut found);
@@ -243,6 +255,7 @@ impl Scene {
                 found: found.found,
                 needed: found.needed,
                 more: found.more,
+                is_sure: found.is_sure,
                 message: message(&sight, found),
             })
             .collect()
@@ -379,7 +392,10 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             out.write_str(" is below it. Give the text more space, let what is beside it shrink or go below it, or use `overflow: .ellipsis`.")
         }
         ProblemKind::Small => {
-            let r = node.rect();
+            // As in `small`.
+            let stands_out = boxes::is_flat(sight, found.at);
+            let ink = sight.all[found.at].ink.filter(|_| stands_out);
+            let r = ink.unwrap_or_else(|| node.rect());
             let (w, h) = (short(r.width), short(r.height));
             write!(
                 out,
@@ -400,10 +416,18 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
         }
         ProblemKind::Keyboard => {
             let event = found.event.map_or("a pointer", EventId::name);
-            write!(
+            let _ = write!(
                 out,
-                "{me} listens to `{event}`, but can't be reached with the keyboard. Put a button for the same into it, or make it `focusable` and listen to `key`."
-            )
+                "{me} listens to `{event}`, but can't be reached with the keyboard. "
+            );
+            out.write_str(match found.is_sure {
+                true => {
+                    "Put a button for the same into it, or make it `focusable` and listen to `key`."
+                }
+                false => {
+                    "If no button and no key does the same, add one, or make it `focusable` and listen to `key`."
+                }
+            })
         }
         ProblemKind::Link => {
             let ix = found.span.unwrap_or(sight.all[found.at].ix);
@@ -413,6 +437,14 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             write!(
                 out,
                 " in {me} leads nowhere. A link is a place in the program, like \"/notes\", or an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`."
+            )
+        }
+        ProblemKind::Shortcut => {
+            let item = sight.tree.get(sight.scene.nodes.id(sight.all[found.at].ix));
+            let keys = item.map_or("the same keys", |item| &*item.keys);
+            write!(
+                out,
+                "{other} and {me} both have {keys} here, and the one that comes first counts. Give one of them other keys. In rows that are `focusable`, the one in the row with the focus counts."
             )
         }
         ProblemKind::Empty => {

@@ -158,6 +158,7 @@ impl Runtime {
         match input {
             Input::WindowFocus(on) => self.window_focused(window, on),
             Input::WindowShown(on) => self.window_shown(window, on),
+            Input::WindowFull(on) => self.window_full(window, on),
             _ => {}
         }
         self.with_host(window, |scene, host| scene.input(input, host))
@@ -226,6 +227,16 @@ impl Runtime {
         if !self.is_sizing && self.stopped.is_none() {
             self.is_sizing = true;
             self.begin_turn();
+        }
+    }
+
+    /// Ends that turn, if it runs. Whatever else the scene tells is another one: a field with the focus can go with the space for it.
+    fn end_sizes(&mut self) {
+        if self.is_sizing {
+            self.take_values();
+            self.is_sizing = false;
+            self.finish_turn("a new size");
+            self.frame_rounds += 1;
         }
     }
 
@@ -312,6 +323,7 @@ impl Host for Runtime {
                 rt.do_in_turn("resize", |rt| rt.tell(&view, event, &mut args));
                 return false;
             }
+            rt.end_sizes();
             rt.event_for(&view, event, data)
         })
     }
@@ -426,6 +438,7 @@ impl Host for Runtime {
         let holding = states.iter().filter(|what| scene.is(node, **what));
         let state = holding.fold(0, |all, what| all | 1 << *what as u8);
         self.with_scene(scene, |rt, window| {
+            rt.end_sizes();
             let Some(view) = rt.view_of(window, node) else {
                 return;
             };
@@ -441,7 +454,10 @@ impl Host for Runtime {
     }
 
     fn typing_changed(&mut self, scene: &mut Scene, is_typing: bool) {
-        self.with_scene(scene, |rt, window| rt.window_typing(window, is_typing));
+        self.with_scene(scene, |rt, window| {
+            rt.end_sizes();
+            rt.window_typing(window, is_typing);
+        });
     }
 
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[std::ops::Range<u32>]) {
@@ -449,19 +465,13 @@ impl Host for Runtime {
             let Some(view) = rt.view_of(window, node) else {
                 return;
             };
+            rt.end_sizes();
             rt.turn("scrolling", |rt| rt.lazy_ranges(&view, ranges, window));
         });
     }
 
     fn settle(&mut self, scene: &mut Scene, _: f64) {
-        self.with_scene(scene, |rt, _| {
-            if rt.is_sizing {
-                rt.take_values();
-                rt.is_sizing = false;
-                rt.finish_turn("a new size");
-                rt.frame_rounds += 1;
-            }
-        });
+        self.with_scene(scene, |rt, _| rt.end_sizes());
     }
 
     fn mounted(&mut self, scene: &mut Scene, _: f64) {

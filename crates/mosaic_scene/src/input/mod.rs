@@ -12,6 +12,7 @@
 //! | `focus` | Which view has the keyboard, and how layers take it and give it back |
 //! | `order` | Where Tab and the arrow keys go |
 //! | `keys` | Keys that no handler has used |
+//! | `command` | Keys of commands, which nothing else has used |
 //! | `wheel` | Everything that scrolls |
 //! | `bars` | Scroll bars |
 //!
@@ -23,6 +24,7 @@
 mod bars;
 mod carry;
 mod click;
+mod command;
 mod focus;
 mod hint;
 mod hit;
@@ -39,8 +41,8 @@ use crate::look::{whole, yes};
 use crate::node::{Flags, bit, dirty};
 use crate::sheet::Group;
 use crate::{
-    AssistAction, EventData, Host, Input, Modifiers, NodeId, Point, PointerAction, PointerKind,
-    Scene, Value, edit,
+    AssistAction, DropItem, EventData, Host, Input, Modifiers, NodeId, Point, PointerAction,
+    PointerKind, Scene, Value, edit,
 };
 
 pub(crate) use bars::{Bars, bars_in_cells, over_scroll, paint_over, update_bars};
@@ -48,6 +50,7 @@ pub(crate) use carry::{
     changed_lists, goes_by_keys, is_being_dropped, land, lifted, out_of_layout, picture_covers,
     pictured, places_moved, room_in, styles_without,
 };
+pub(crate) use command::keys_on;
 pub(crate) use hint::layer_is_open;
 pub(crate) use wheel::least_move;
 
@@ -68,6 +71,10 @@ pub(crate) struct InputState {
     focus: focus::Focus,
     /// Keys that a view has used, which hears when they are let go. In the order in which they went down.
     held: Vec<keys::Held>,
+    /// The views that have commands, and some that were removed.
+    commands: Vec<NodeId>,
+    /// Which command a view has, for [`Scene::problems`].
+    known_commands: Vec<(NodeId, usize)>,
     bars: bars::Shown,
     /// A press was the last thing that somebody did, and no key came after it: what gets the focus doesn't show it then.
     by_press: bool,
@@ -110,6 +117,7 @@ impl Scene {
             Input::Key { .. }
                 | Input::Text(_)
                 | Input::Paste(_)
+                | Input::PasteItems(_)
                 | Input::Compose { .. }
                 | Input::Replace { .. }
                 | Input::Select(..)
@@ -188,10 +196,12 @@ impl Scene {
             }
             Input::Key { key, .. } => return self.key(&key, host),
             Input::KeyUp { key, .. } => return self.key_up(&key),
-            Input::Text(text) | Input::Paste(text) => match self.text_input() {
+            Input::Text(text) => match self.text_input() {
                 Some(ix) => edit::insert(self, ix, &text, host),
                 None => return false,
             },
+            Input::Paste(text) => return self.paste(vec![DropItem::Text(text)], host),
+            Input::PasteItems(items) => return self.paste(items, host),
             // Nothing would end it in a window that isn't the active one.
             Input::Compose { .. } if self.input.focus.away => return false,
             Input::Compose {
@@ -219,6 +229,8 @@ impl Scene {
                     self.let_carried_go(false);
                 }
             }
+            // Only the program knows this.
+            Input::WindowFull(_) => {}
             Input::DragOver(position) => self.drag_over(position.map(finite), host),
             Input::Drop { position, items } => {
                 return self.drop_at(finite(position), items, host);
@@ -302,7 +314,7 @@ impl Scene {
             node.has(Flags::OWN_DISABLED)
         } else {
             // It may have changed since styles were computed.
-            yes(&self.value(ix, PropId::Disabled))
+            yes(&self.value_now(ix, PropId::Disabled))
         }
     }
 
@@ -312,7 +324,7 @@ impl Scene {
         if node.dirty & (dirty::MEANING | dirty::RULES) == 0 {
             node.is_inert()
         } else {
-            yes(&self.value(ix, PropId::Inert))
+            yes(&self.value_now(ix, PropId::Inert))
         }
     }
 

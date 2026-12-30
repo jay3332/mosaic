@@ -13,6 +13,7 @@ use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
 use super::carry::is_drop;
+use super::command::Commanded;
 use crate::checker::Checker;
 use crate::comps::{Change, EventSig, InstanceKind, ViewSig, ViewTarget};
 use crate::decl::{Def, OtherId, ParamSig};
@@ -40,6 +41,8 @@ pub(super) struct Use<'a> {
     pub handlers: Vec<Handled<'a>>,
     /// Handlers for `key` with a condition. If there is no other one, the first of them stands in `handlers`, too.
     pub guarded: Vec<&'a ast::Handler>,
+    /// What it says with `command` and `commands`.
+    pub commands: Commanded,
     pub templates: Vec<&'a ast::Use>,
     pub rules: Vec<(&'a ast::Expr, &'a [ast::Style])>,
     /// An argument was reported, which can be the one that is missing.
@@ -124,6 +127,7 @@ impl<'a> Body<'_, 'a> {
             universal: Vec::new(),
             handlers: Vec::new(),
             guarded: Vec::new(),
+            commands: Commanded::default(),
             templates: Vec::new(),
             rules: Vec::new(),
             is_wrong: false,
@@ -609,9 +613,22 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return;
         }
+        // `selection` is the `value` of a `Select`. A `Text` has none, and in a `NumberField` with a `value` it isn't meant.
+        let is_about_another = |write: &str, hint: &str| {
+            let Some((property, _)) = write.split_once(": bind ") else {
+                return false;
+            };
+            let property = Symbol::new(property);
+            every.prop(property).is_none()
+                || (hint.starts_with("`bind`") && is_given(sig, args, property))
+        };
         if close.is_none()
             && let Some(found) = foreign_where(text, Place::Argument, has)
         {
+            if is_about_another(found.write, found.hint) {
+                self.report(diagnostic.note(what_it_has(sig)));
+                return;
+            }
             // What it is called in other components says nothing about this one.
             let may_have = |name: &str| {
                 let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');

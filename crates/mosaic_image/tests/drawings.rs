@@ -424,6 +424,38 @@ fn declared_entities_are_replaced() {
 }
 
 #[test]
+fn declarations_stay_small() {
+    let start = std::time::Instant::now();
+    // A billion laughs: what looks like an entity in the value of another one stays as it is.
+    let laughs: String = (1..10)
+        .map(|i| {
+            let ten = format!("&a{};", i - 1).repeat(10);
+            format!("<!ENTITY a{i} '{ten}'>")
+        })
+        .collect();
+    let empty: String = (0..100_000).map(|i| format!("<!ENTITY a{i} ''>")).collect();
+    for (what, types) in [
+        (
+            "laughs",
+            format!("<!DOCTYPE svg [<!ENTITY a0 'ha'>{laughs}]>"),
+        ),
+        (
+            "many types",
+            format!("<!DOCTYPE svg [{empty}]>{}", "<!x[]>".repeat(100_000)),
+        ),
+    ] {
+        let shape = "<g class='&a9;'><path fill='red' d='M0 0h9v9H0z'/></g>";
+        let file = types + &svg(9, shape);
+        let (made, memory) = peak(&file, Options::default());
+        assert_eq!(made.unwrap().data[..4], RED, "{what}");
+        let limit = 60 * file.len() + 2_000_000;
+        assert!(memory < limit, "{what}: {memory} and not {limit}");
+    }
+    let time = start.elapsed();
+    assert!(time.as_secs() < 10, "{time:?}");
+}
+
+#[test]
 fn corners_are_round_only_with_two_radii() {
     let corner = (12, 12);
     for (radii, color) in [

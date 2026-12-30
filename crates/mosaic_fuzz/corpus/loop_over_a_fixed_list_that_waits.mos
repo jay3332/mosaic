@@ -1,0 +1,37 @@
+// A loop over a list that never changes goes on after a wait, where native programs had forgotten the list.
+
+component App {
+  consume clock
+  mount {
+    let rows: List<List<int>> = [[1, 2, 3], [4, 5]]
+    for row in rows {
+      await clock.sleep(10ms)
+      for n in row {
+        await clock.sleep(10ms)
+        print("$n")
+      }
+    }
+    for word in ["a", "b"] {
+      await clock.sleep(10ms)
+      print(word)
+    }
+  }
+  "shown"
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(1s)
+  print(view.text)
+}
+
+// prints "1"
+// prints "2"
+// prints "3"
+// prints "4"
+// prints "5"
+// prints "a"
+// prints "b"
+// prints "shown"
+// ends

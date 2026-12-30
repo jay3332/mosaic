@@ -28,6 +28,8 @@ const server = http.createServer((request, response) => {
     }
     assert.strictEqual(found, wanted);
   };
+  const errors = [];
+  page.on('console', message => message.type() === 'error' && errors.push(message.text()));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const press = name => page.getByRole('button', { name, exact: true }).click();
   await press('Go');
@@ -44,6 +46,8 @@ const server = http.createServer((request, response) => {
     // The last one starts twice: with the old state, which ends it, and without.
     if (version < versions.length - 1) assert.strictEqual(await page.evaluate(() => document.activeElement.textContent.trim()), 'two', 'the focus stays with its item');
   }
+  // Each page but the last has a `defer` that stops, which the next one tells. What else was under way has ended all the same.
+  assert.strictEqual(errors.filter(text => text.includes('program.panic: no end')).length, versions.length - 1, errors.join('\n'));
   // Somebody who loads the page by hand begins again.
   version = 1;
   await page.reload();

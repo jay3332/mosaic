@@ -115,7 +115,7 @@ A `-` directly before the literal belongs to $n$ here, so `-2147483648` is an `i
 
 A literal with a fraction or an exponent is a `float`, or a `float32` where one is expected: the value from #sec("lexical-numbers"), rounded once more.
 
-#error-rule("number.range")[An integer literal isn't in the range of its type.]
+#error-rule("number.range")[An integer literal isn't in the range of its type, or the value of a number with a unit is too large.]
 
 #example[
 ```mosaic
@@ -827,10 +827,21 @@ A type of which a value would take more than 2147483647 bytes doesn't have it. N
   [maps], [an object with the keys as strings, in order],
   [`Instant`, `Date`, `Time`], [a string: `"2026-12-25T09:30:00.250Z"`, `"2026-12-25"` and `"09:30:00"`, as `iso` gives them. `decode` takes every text that `parse` takes, see below],
   [`json.Json`], [the value that it stands for: `null` for `.null`, a number for `.number`, and so on],
+  [`json.Rest`], [an object with the entries of its map, in order. As the type of a field of a struct it is something else, see below],
   [structs], [an object with the fields in the order of their declarations. One that is `none` is left out, unless it has a default other than `none`: then it is `null`, because reading gives the default for what isn't there],
   [an enum without payloads], [the name of the case, as a string],
   [another enum], [the name of the case as a string if it has no payload. Otherwise an object with one entry: its key is the name of the case; its value is the part, if there is one without a name, and otherwise an object with the names of the parts, or their positions `"0"`, `"1"`, … ],
 )
+
+*What a struct doesn't know.* When a field of a struct has the type `json.Rest`, and isn't optional or anything else around it, it has no entry of its own in the object. `decode` puts every entry into it whose key is the name of no other field, and `encode` writes its entries into the same object, after those of the fields:
+- The keys are in the order of the text. Of several entries with the same key the last one counts, at the place of the first.
+- The field is never missing, with or without a default, and is empty if there is nothing for it. Its name isn't a name in the object: an entry with the key `rest` goes into a field `rest` like any other.
+- An entry whose key is the name of another field isn't written, also if that field is `none` and left out.
+- `names` changes the names of the fields before they are compared, and never the keys in a `Rest`.
+
+#error-rule("json.two_rests")[A type that is `Codable` where that is needed, or that a file is read as, has a struct in it of which two fields have the type `json.Rest`.]
+
+In a generic function, where a field has the type of a type parameter, that can't be seen. The first field with the type `json.Rest` gets the entries then, and the others are objects with names of their own.
 
 Without `pretty` there is no white space outside of strings. With `pretty`, each entry stands on a line of its own, indented by two spaces for each level, with one space after `:`; empty arrays and objects are `[]` and `{}`.
 In strings, `"`, `\` and the characters below U+0020 are escaped: as `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00xx` for the others. Everything else is written as it is.
@@ -860,7 +871,7 @@ A type of one's own has no other text in JSON than this. Where one is needed, a 
 An `Instant` is written in UTC with three decimals. Parts of a millisecond are left out, downwards. `Date.parse` takes a day from the year -9999 to 9999, and `Time.parse` a time of day, whose decimals don't count.
 
 `decode` accepts any text that is JSON by RFC 8259, with these rules:
-- An entry that the struct doesn't have is ignored. Of several entries with the same key only the last one counts. The values of the others can be anything that is JSON. The keys of a map are the same if the values read from them are (#sec("types-collections")).
+- An entry that the struct doesn't have is ignored, unless a field has the type `json.Rest`. Of several entries with the same key only the last one counts. The values of the others can be anything that is JSON. The keys of a map are the same if the values read from them are (#sec("types-collections")).
 - A missing entry gives the default of the field or of the part of a case, or `none` for an optional without one. Otherwise it is an error.
 - `null` for a `Json?` is `.null`, and only a missing entry can be `none`, so `encode` always leaves out a `none` there. For every other optional `null` is `none`, whatever its default is.
 - A number for an integer type must be whole and in range, however it is written: `1e3` and `5.0` are read.

@@ -29,6 +29,12 @@ enum Missing {
     Value(String),
 }
 
+/// Where a struct keeps the entries that no other field has: the map of its `Rest`, with its type.
+struct Others {
+    ty: TyId,
+    place: String,
+}
+
 impl Cx<'_> {
     /// Writes what is in `place` to the writer `w`.
     pub(crate) fn json_put(&self, needs: &mut Needs, ty: TyId, place: &str) -> String {
@@ -205,6 +211,11 @@ impl Cx<'_> {
                     self.json_put(needs, *of, "x->value")
                 )
             }
+            Repr::Struct(id) if self.form(ty) == JsonForm::Rest => {
+                let place = format!("x->{}", self.layouts.field_name(*id, 0));
+                let put = self.json_put(needs, self.layouts.field_ty(*id, 0), &place);
+                _ = writeln!(text, "  {put};");
+            }
             Repr::Struct(id) if self.form(ty) != JsonForm::Parts => {
                 let put = self.moment(self.form(ty), *id, ["mos_json_", "w", "x->"]);
                 _ = writeln!(text, "  {put};");
@@ -213,7 +224,10 @@ impl Cx<'_> {
                 self.write_any(needs, &mut text, *id);
             }
             Repr::Struct(id) => {
+                let others = self.others(*id, "x");
+                let rest = self.json_forms.rest_of(self.program, *id);
                 let fields = self.program.structs[*id].fields.iter().enumerate();
+                let fields = fields.filter(|(i, _)| Some(*i) != rest);
                 let entry = |(i, f): (usize, &mosaic_ir::Field)| {
                     (
                         f.name.as_str().to_owned(),
@@ -224,7 +238,7 @@ impl Cx<'_> {
                 let leaves_out = |f| self.json_forms.leaves_out_none(self.program, f);
                 let left_out: Vec<bool> = (fields.clone()).map(|(_, f)| leaves_out(f)).collect();
                 let fields: Vec<_> = fields.map(entry).collect();
-                self.write_object(needs, &mut text, &fields, &left_out, "  ");
+                self.write_object(needs, &mut text, &fields, &left_out, others.as_ref(), "  ");
             }
             Repr::Tuple(parts) => {
                 text.push_str("  mos_json_open(w, '[');\n");
@@ -243,13 +257,50 @@ impl Cx<'_> {
         text + "}\n"
     }
 
-    /// Entries have a name, a type and a place. `left_out` tells which of them are left out if there is `none`: nobody without it.
+    /// Where a struct in `of` has its `Rest`, if it has one.
+    fn others(&self, id: StructId, of: &str) -> Option<Others> {
+        let field = self.json_forms.rest_of(self.program, id)?;
+        let rest = self.program.structs[id].fields[field].ty;
+        let Ty::Struct(rest, _) = self.program.types.get(rest) else {
+            return None;
+        };
+        let (field, values) = (
+            self.layouts.field_name(id, field as u32),
+            self.layouts.field_name(*rest, 0),
+        );
+        Some(Others {
+            ty: self.layouts.base(self.layouts.field_ty(*rest, 0)),
+            place: format!("{of}->{field}.{values}"),
+        })
+    }
+
+    /// The functions that write and read the entries of a `Rest`, whose map this is.
+    pub(super) fn json_rest(&self, needs: &mut Needs, ty: TyId, op: Op) -> String {
+        let Repr::Map(_, of) = self.layouts.get(ty).repr else {
+            return String::new();
+        };
+        if op == Op::ReadRest {
+            // The macro makes both.
+            needs.add(Item::Op(ty, Op::WriteRest));
+            return String::new();
+        }
+        let (put, get) = (
+            self.json_put_at(needs, of, Op::Write),
+            self.json_get(needs, of, Op::Read),
+        );
+        let (name, of) = (self.layouts.name(ty), self.layouts.name(of));
+        format!("MOS_JSON_REST({name}, {of}, {put}, {get})\n")
+    }
+
+    /// Entries have a name, a type and a place. `left_out` tells which of them are left out if there is `none`: nobody without it. `others` come
+    /// after them.
     fn write_object(
         &self,
         needs: &mut Needs,
         text: &mut String,
         entries: &[(String, TyId, String)],
         left_out: &[bool],
+        others: Option<&Others>,
         indent: &str,
     ) {
         _ = writeln!(text, "{indent}mos_json_open(w, '{{');");
@@ -265,6 +316,18 @@ impl Cx<'_> {
                 "MOS_JSON_NAME(w, \"{name}\"), {};",
                 self.json_put(needs, *ty, place)
             );
+        }
+        if let Some(Others { ty, place }) = others {
+            needs.add(Item::Op(*ty, Op::WriteRest));
+            let names = if entries.is_empty() {
+                "NULL"
+            } else {
+                let names = entries.iter().map(|(name, ..)| name);
+                _ = writeln!(text, "{indent}{}", names_of(names));
+                "names"
+            };
+            let (write, count) = (self.op_name(*ty, Op::WriteRest), entries.len());
+            _ = writeln!(text, "{indent}{write}(w, &{place}, {names}, {count});");
         }
         _ = writeln!(text, "{indent}mos_json_close(w, '}}');");
     }
@@ -344,7 +407,7 @@ impl Cx<'_> {
                     )
                 };
                 let entries: Vec<_> = case.payload.iter().enumerate().map(entry).collect();
-                self.write_object(needs, text, &entries, &[], "      ");
+                self.write_object(needs, text, &entries, &[], None, "      ");
             }
             text.push_str("      mos_json_close(w, '}');\n      break;\n");
         }
@@ -460,6 +523,11 @@ impl Cx<'_> {
                     .replace("(*out).", "out->");
                 _ = writeln!(text, "  return {get};");
             }
+            Repr::Struct(id) if self.form(ty) == JsonForm::Rest => {
+                let place = format!("out->{}", self.layouts.field_name(*id, 0));
+                let get = self.json_read_into(needs, self.layouts.field_ty(*id, 0), &place);
+                _ = writeln!(text, "  return {get};");
+            }
             Repr::Struct(id) if self.form(ty) != JsonForm::Parts => {
                 let get = self.moment(self.form(ty), *id, ["mos_json_read_", "r", "&out->"]);
                 _ = writeln!(text, "  return {get};");
@@ -479,14 +547,17 @@ impl Cx<'_> {
                         _ => None,
                     },
                 };
-                let fields = &self.program.structs[*id].fields;
-                for (i, f) in fields.iter().enumerate() {
+                let rest = self.json_forms.rest_of(self.program, *id);
+                let fields = self.program.structs[*id].fields.iter().enumerate();
+                let fields = fields.filter(|(i, _)| Some(*i) != rest);
+                for (i, f) in fields.clone() {
                     if f.default.is_some() {
                         needs.add(Item::Default(*id, i as u32));
                     }
                 }
-                let entries: Vec<Entry> = fields.iter().enumerate().map(entry).collect();
-                self.read_object(needs, &mut text, &entries, "false");
+                let entries: Vec<Entry> = fields.map(entry).collect();
+                let others = self.others(*id, "out");
+                self.read_object(needs, &mut text, &entries, others.as_ref(), "false");
             }
             Repr::Tuple(parts) => self.read_tuple(needs, &mut text, parts),
             Repr::Enum(id) => self.read_variant(needs, &mut before, &mut text, ty, *id),
@@ -529,30 +600,48 @@ impl Cx<'_> {
         )
     }
 
-    /// Reads the entries of an object. `refused` is what the function gives when one can't be read.
-    fn read_object(&self, needs: &mut Needs, text: &mut String, entries: &[Entry], refused: &str) {
+    /// Reads the entries of an object, those that aren't in `entries` into `others`. `refused` is what the function gives when one can't be read.
+    fn read_object(
+        &self,
+        needs: &mut Needs,
+        text: &mut String,
+        entries: &[Entry],
+        others: Option<&Others>,
+        refused: &str,
+    ) {
         let count = entries.len();
-        let names: Vec<String> = entries.iter().map(|e| format!("\"{}\"", e.name)).collect();
-        if count == 0 {
+        if count == 0 && others.is_none() {
             _ = writeln!(
                 text,
                 "  mos_spot at[1];\n  MOS_UNUSED(out);\n  return mos_json_fields(r, NULL, 0, at) || {refused};"
             );
             return;
         }
-        _ = writeln!(
-            text,
-            "  static const char *const names[] = {{{}}};",
-            names.join(", ")
-        );
-        _ = writeln!(
-            text,
-            "  mos_spot at[{count} + 1];\n  if (!mos_json_fields(r, names, {count}, at)) return {refused};"
-        );
-        _ = writeln!(
-            text,
-            "  for (uint32_t i; (i = mos_json_field(r, at, {count})) < {count};) {{\n    bool ok = false;\n    switch (i) {{"
-        );
+        let names = if count == 0 { "NULL" } else { "names" };
+        if count > 0 {
+            _ = writeln!(text, "  {}", names_of(entries.iter().map(|e| &e.name)));
+        }
+        _ = writeln!(text, "  mos_spot at[{count} + 1];");
+        if let Some(Others { ty, place }) = others {
+            let map = self.ty(needs, *ty);
+            _ = writeln!(
+                text,
+                "  mos_json_rest rest;\n  if (!mos_json_fields_and_rest(r, {names}, {count}, at, &rest)) return {refused};\n  {place} = {map}_new(0);"
+            );
+            _ = writeln!(
+                text,
+                "  for (uint32_t i; (i = mos_json_entry(r, {names}, at, {count}, &rest)) <= {count};) {{\n    bool ok = false;\n    switch (i) {{"
+            );
+        } else {
+            _ = writeln!(
+                text,
+                "  if (!mos_json_fields(r, names, {count}, at)) return {refused};"
+            );
+            _ = writeln!(
+                text,
+                "  for (uint32_t i; (i = mos_json_field(r, at, {count})) < {count};) {{\n    bool ok = false;\n    switch (i) {{"
+            );
+        }
         for (i, e) in entries.iter().enumerate() {
             match &e.boxed {
                 None => {
@@ -573,7 +662,18 @@ impl Cx<'_> {
                 }
             }
         }
-        text.push_str("    }\n    if (!ok) {\n      mos_json_in_field(r, names, at, i);\n      goto fail;\n    }\n  }\n");
+        if let Some(Others { ty, place }) = others {
+            needs.add(Item::Op(*ty, Op::ReadRest));
+            let read = self.op_name(*ty, Op::ReadRest);
+            _ = writeln!(
+                text,
+                "      case {count}:\n        if (!{read}(r, &rest, &{place})) goto fail;\n        continue;"
+            );
+        }
+        _ = writeln!(
+            text,
+            "    }}\n    if (!ok) {{\n      mos_json_in_field(r, {names}, at, i);\n      goto fail;\n    }}\n  }}"
+        );
         for (i, e) in entries.iter().enumerate() {
             if e.missing.is_none() {
                 _ = writeln!(
@@ -602,8 +702,17 @@ impl Cx<'_> {
             };
             _ = writeln!(text, "  if (!mos_json_has(at[{i}])) {value}");
         }
+        if others.is_some() {
+            text.push_str("  mos_json_entries_drop(rest.entries);\n");
+        }
         text.push_str("  return true;\n");
         text.push_str("fail:\n");
+        if let Some(Others { ty, place }) = others {
+            text.push_str("  mos_json_entries_drop(rest.entries);\n");
+            if let Some(drop) = self.drop(needs, *ty, place) {
+                _ = writeln!(text, "  {drop};");
+            }
+        }
         for (i, e) in entries.iter().enumerate().rev() {
             let drop = match &e.boxed {
                 Some(boxed) => Some(format!("{boxed}_drop({})", e.place)),
@@ -723,7 +832,7 @@ impl Cx<'_> {
                         before,
                         "MOS_LOCAL bool {function}(mos_reader *r, {name} *out) {{"
                     );
-                    self.read_object(needs, before, &entries, "false");
+                    self.read_object(needs, before, &entries, None, "false");
                     before.push_str("}\n");
                     _ = writeln!(reads, "    case {tag}: ok = {function}(r, out); break;");
                 }
@@ -745,4 +854,13 @@ impl Cx<'_> {
             "  }}\n  return ok || mos_json_in(r, cases[tag].name);"
         );
     }
+}
+
+/// `static const char *const names[] = {"id", "text"};`
+fn names_of<'n>(names: impl Iterator<Item = &'n String>) -> String {
+    let names: Vec<String> = names.map(|name| format!("\"{name}\"")).collect();
+    format!(
+        "static const char *const names[] = {{{}}};",
+        names.join(", ")
+    )
 }

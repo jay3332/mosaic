@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{
-    Case, ContextId, EnumId, Field, FuncBody, FuncId, GenericParam, GlobalId, ServiceId, StructId,
-    TraitId, Ty, TyId, TypeTable,
+    Case, EnumId, Field, FuncBody, FuncId, GenericParam, ServiceId, StructId, TraitId, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
@@ -15,39 +15,33 @@ use crate::comps::second_member;
 use crate::comps::services::member_name;
 use crate::decl::{AliasId, FuncInfo, OpaqueDeclId, Owner, ParamSig, Sig, TypeParams};
 use crate::index::{DefinitionKind, Meaning};
+use crate::shared::added;
 use crate::types::TypeScope;
-
-macro_rules! ids {
-    ($table:expr, $id:ident) => {
-        (0..$table.len()).map(|i| $id(i as u32))
-    };
-}
-pub(crate) use ids;
 
 impl<'a> Checker<'a> {
     /// Resolves everything but code.
     pub fn signatures(&mut self) {
         self.all_generics();
-        for id in ids!(self.aliases, AliasId) {
+        for id in added!(self.aliases) {
             self.alias(id);
         }
-        for id in ids!(self.structs, StructId) {
+        for id in added!(self.structs) {
             self.fields(id);
         }
-        for id in ids!(self.enums, EnumId) {
+        for id in added!(self.enums) {
             self.cases(id);
         }
-        for id in ids!(self.contexts, ContextId) {
+        for id in added!(self.contexts) {
             let place = self.contexts[id];
             let ty = self.written(&place.ast.ty, &TypeScope::module(place.module));
             self.program.contexts[id].ty = ty;
             self.index.definitions[place.def].meaning = Meaning::Type(ty);
         }
-        for id in ids!(self.traits, TraitId) {
+        for id in added!(self.traits) {
             self.trait_functions(id);
         }
         self.blocks();
-        let functions = ids!(self.funcs, FuncId).filter(|f| {
+        let functions = added!(self.funcs).filter(|f| {
             self.funcs[*f].owner == Owner::Module && self.funcs[*f].source.func().is_some()
         });
         for id in functions.collect::<Vec<_>>() {
@@ -56,14 +50,14 @@ impl<'a> Checker<'a> {
         }
         self.kernel_signatures();
         self.extern_signatures();
-        for id in ids!(self.services, ServiceId) {
+        for id in added!(self.services) {
             self.service(id);
         }
         self.declare_tokens();
         self.component_signatures();
         self.kinds_of_components();
         self.platform_views();
-        for id in ids!(self.globals, GlobalId) {
+        for id in added!(self.globals) {
             let info = &self.globals[id];
             let (ast, module, owner) = (info.ast, info.module, info.owner);
             if let Some(ty) = &ast.ty {
@@ -83,7 +77,7 @@ impl<'a> Checker<'a> {
     fn all_generics(&mut self) {
         // Names first, because bounds can mention any type.
         let mut waiting: Vec<(GenericsOf, &'a [ast::Generic], TypeScope)> = Vec::new();
-        for id in ids!(self.structs, StructId) {
+        for id in added!(self.structs) {
             let place = self.structs[id];
             let outer = TypeScope::module(place.module);
             let (params, names) = self.generics(&place.ast.generics, &outer);
@@ -92,7 +86,7 @@ impl<'a> Checker<'a> {
             let scope = self.declared_scope(place.module, &names);
             waiting.push((GenericsOf::Struct(id), &place.ast.generics, scope));
         }
-        for id in ids!(self.enums, EnumId) {
+        for id in added!(self.enums) {
             let place = self.enums[id];
             let outer = TypeScope::module(place.module);
             let generics = place.ast.map_or(&[][..], |ast| &ast.generics);
@@ -102,7 +96,7 @@ impl<'a> Checker<'a> {
             let scope = self.declared_scope(place.module, &names);
             waiting.push((GenericsOf::Enum(id), generics, scope));
         }
-        for id in ids!(self.traits, TraitId) {
+        for id in added!(self.traits) {
             let Some(place) = self.traits[id] else {
                 self.trait_names.push(TypeParams::from([]));
                 continue;
@@ -117,7 +111,7 @@ impl<'a> Checker<'a> {
             self.program.traits[id].generics = params;
             self.trait_names.push(TypeParams::from(names));
         }
-        for id in ids!(self.opaque_decls, OpaqueDeclId) {
+        for id in added!(self.opaque_decls) {
             let decl = &self.opaque_decls[id];
             let Some(item) = decl.item else {
                 continue;
@@ -145,7 +139,7 @@ impl<'a> Checker<'a> {
         }
         self.find_givers();
         // Those of traits come first, because every other bound says what the types of its trait have.
-        for id in ids!(self.traits, TraitId) {
+        for id in added!(self.traits) {
             self.bounds_of_trait(id);
         }
         for (of, generics, scope) in waiting {

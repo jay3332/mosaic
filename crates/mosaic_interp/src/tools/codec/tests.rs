@@ -96,6 +96,7 @@ fn input_can_be_read_again() {
         Input::WindowFocus(false),
         Input::LeaveFocus,
         Input::WindowShown(false),
+        Input::WindowFull(true),
         Input::Resize {
             size: Size::new(3.0, 4.5),
             scale: 1.25,
@@ -105,15 +106,14 @@ fn input_can_be_read_again() {
         Input::DragOver(Some(position)),
         Input::Drop {
             position,
-            items: vec![
-                DropItem::Text(name.clone()),
-                DropItem::File {
-                    name: name.clone(),
-                    data: Rc::from([1, 255]),
-                },
-            ],
+            items: vec![DropItem::Text(name.clone()), DropItem::File(file())],
         },
         Input::Paste(name.clone()),
+        Input::PasteItems(vec![
+            DropItem::Picture([0, 200].into()),
+            DropItem::File(file()),
+            DropItem::Text(name.clone()),
+        ]),
         assist(AssistAction::Press),
         assist(AssistAction::SetText(name)),
     ];
@@ -122,33 +122,62 @@ fn input_can_be_read_again() {
     }
 }
 
+fn file() -> FileEntry {
+    FileEntry {
+        path: Str::new("a/b.txt"),
+        name: Str::new("b.txt"),
+        size: 5_000_000_000,
+        changed: Some(1.7e12 + 0.25),
+        is_folder: false,
+    }
+}
+
 #[test]
 fn answers_can_be_read_again() {
     let text = |text: &str| Str::new(text);
-    let response = HttpResponse {
+    let response = |body: &[u8]| HttpResponse {
         status: 404,
         headers: vec![(text("a"), text("b"))],
-        body: text("no"),
+        body: body.to_vec(),
         url: text("https://a.example/b"),
+        took: std::time::Duration::ZERO,
     };
     let stop = Trap::new(Code::ExternFailed, "why");
     let answers = [
-        Answer::Http(Ok(response)),
+        Answer::Http(Ok(response("nö".as_bytes()))),
+        Answer::Http(Ok(response(&[0, 255]))),
         Answer::Http(Err(HttpFailure::Other("x".into()))),
+        Answer::HttpPart(Ok(vec![0, 255])),
+        Answer::HttpPart(Err(HttpFailure::Offline)),
         Answer::Bytes(Ok(vec![0, 200])),
         Answer::Bytes(Err(FileFailure::NotFound)),
         Answer::Done(Err(FileFailure::AlreadyExists)),
         Answer::Done(Ok(())),
-        Answer::Names(Ok(vec![text("a")])),
-        Answer::Files(vec![(text("a"), text("b"), vec![1])]),
+        Answer::Entry(Err(FileFailure::Denied)),
+        Answer::Entry(Ok(file())),
+        Answer::Entries(Ok(vec![file()])),
+        Answer::Files(vec![FileEntry {
+            changed: None,
+            is_folder: true,
+            ..file()
+        }]),
         Answer::Agreed(true),
         Answer::Shared(Sharing::Copied),
+        Answer::NotAwake(NotAwake::Refused),
+        Answer::Scheduled(Scheduled::WhileRunning),
         Answer::Changed,
         Answer::Socket(SocketNews::Open),
         Answer::Socket(SocketNews::Refused(403)),
         Answer::Socket(SocketNews::Text(text("a"))),
         Answer::Socket(SocketNews::Bytes(vec![0, 200])),
         Answer::Socket(SocketNews::Closed(1001, "a".into())),
+        Answer::Converted(Ok(Converted {
+            width: 1,
+            data: vec![0, 200, 7, 255],
+        })),
+        Answer::Converted(Err(PictureFailure::Unknown)),
+        Answer::Converted(Err(PictureFailure::TooLarge)),
+        Answer::Converted(Err(PictureFailure::Broken("why".into()))),
         Answer::Text(None),
         Answer::Text(Some(text("a"))),
         Answer::Foreign(Ok(Value::some(Value::Int(i64::MIN)))),
@@ -167,6 +196,7 @@ fn answers_can_be_read_again() {
         Outside::Random(0.123_456_789),
         Outside::Started(Err(stop)),
         Outside::Stored(None),
+        Outside::Left(i32::MAX),
         Outside::Picture(picture),
         Outside::Picture(drawing),
         Outside::Picture(numbers),

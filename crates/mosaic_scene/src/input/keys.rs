@@ -2,8 +2,12 @@
 
 use mosaic_abi::EventId;
 
+use super::command::is_typed;
 use crate::node::Flags;
-use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, NodeId, PointerKind, Scene, edit};
+use crate::{
+    Ask, Button, DropItem, EventData, Host, Key, Modifiers, NamedKey, NodeId, PointerKind, Scene,
+    edit,
+};
 
 /// A key that is down.
 pub(super) struct Held {
@@ -30,7 +34,7 @@ impl Scene {
     }
 
     /// Where a key goes first.
-    fn key_start(&self) -> u32 {
+    pub(super) fn key_start(&self) -> u32 {
         self.focused_ix()
             .or_else(|| self.front_layer())
             .unwrap_or_else(|| self.outermost())
@@ -81,17 +85,22 @@ impl Scene {
         if edit::key(self, text_input, key, host) {
             return true;
         }
-        if text_input.is_some() && matches!(key.named, NamedKey::Character | NamedKey::Space) {
-            // It is typed.
+        if text_input.is_none() && edit::pastes(key, self.system) && self.hears_paste() {
+            self.asks.push(Ask::Paste { items: true });
+            return true;
+        }
+        if text_input.is_some() && is_typed(key, self.system) {
             return false;
         }
         if self.pick_up_by_key(key) {
             return true;
         }
-        if key.named == NamedKey::Menu || key.named == NamedKey::F10 && mods.shift && plain {
-            return self.open_menu(mods, host);
+        let is_for_menu =
+            key.named == NamedKey::Menu || key.named == NamedKey::F10 && mods.shift && plain;
+        if is_for_menu && self.open_menu(mods, host) || plain && self.plain_key(key, host) {
+            return true;
         }
-        plain && self.plain_key(key, host)
+        self.offer_to_commands(key, host) || plain && self.scroll_by_key(key)
     }
 
     /// Offers a key to handlers from the inside out until one uses it.
@@ -121,6 +130,49 @@ impl Scene {
             }
         }
         false
+    }
+
+    /// The view that gets what is pasted: the first one with a handler, from the focus outward.
+    fn paste_target(&self) -> Option<u32> {
+        let from = self.key_start();
+        if self.is_off(from) {
+            return None;
+        }
+        self.chain(from)
+            .find(|&ix| self.nodes[ix].listens(EventId::Paste))
+    }
+
+    /// Whether something wants what is pasted besides a text field.
+    pub(crate) fn hears_paste(&self) -> bool {
+        self.paste_target().is_some()
+    }
+
+    /// Files first, then text, then pictures. The views around a field don't hear of a text that goes into it, which may be a password.
+    pub(super) fn paste(&mut self, mut items: Vec<DropItem>, host: &mut dyn Host) -> bool {
+        let is_file = |item: &DropItem| matches!(item, DropItem::File(_));
+        let is_text = |item: &DropItem| matches!(item, DropItem::Text(_));
+        if items.iter().any(is_file) {
+            items.retain(is_file);
+        } else if items.iter().any(is_text) {
+            items.retain(is_text);
+            if let Some(ix) = self.text_input() {
+                let texts = items.iter().filter_map(|item| match item {
+                    DropItem::Text(text) => Some(text.as_str()),
+                    _ => None,
+                });
+                let text: String = texts.collect();
+                edit::insert(self, ix, &text.as_str().into(), host);
+                return true;
+            }
+            // A window gives this when there was nothing.
+            items.retain(|item| !matches!(item, DropItem::Text(text) if text.is_empty()));
+        }
+        let Some(ix) = self.paste_target().filter(|_| !items.is_empty()) else {
+            return false;
+        };
+        let id = self.nodes.id(ix);
+        self.tell_with(id, EventId::Paste, &EventData::Drop(items), host);
+        true
     }
 
     // Keys that are held.
@@ -182,7 +234,7 @@ impl Scene {
         is_heard
     }
 
-    /// What a key does without Control, Alt and Meta if no handler has used it.
+    /// What a key does without Control, Alt and Meta if no handler has used it. Commands and scrolling come after it.
     fn plain_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
         let focused = self.focused_ix();
         let is_grip = |ix: u32| self.picked_by(ix, true).is_some();
@@ -234,7 +286,7 @@ impl Scene {
             self.tell(id, event, host);
             return true;
         }
-        self.scroll_by_key(key)
+        false
     }
 
     /// Escape: the layer in front that is modal or can be dismissed.

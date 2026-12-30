@@ -13,6 +13,7 @@ use crate::decl::{
 use crate::hash::Set;
 use crate::index::DefinitionId;
 use crate::members::{Candidate, Env, Written};
+use crate::shared::added;
 use crate::syms::sym;
 
 /// All signs that can be the name of a function, in the order in which they are listed.
@@ -46,13 +47,13 @@ impl<'a> Checker<'a> {
 
     /// Checks each function with a sign by itself, and remembers those that are wrong.
     pub fn signs(&mut self) {
-        let members = self.members.iter();
+        let members = added!(self.members).map(|id| &self.members[id]);
         let mut funcs: Vec<FuncId> = members
             .filter(|m| is_sign(m.name.as_str()))
             .filter_map(|m| m.kind.func())
             .collect();
-        for of in &self.program.traits {
-            let methods = of.methods.iter().copied();
+        for of in added!(self.traits) {
+            let methods = self.program.traits[of].methods.iter().copied();
             funcs.extend(methods.filter(|m| is_sign(self.sig(*m).name.as_str())));
         }
         for func in funcs {
@@ -283,7 +284,8 @@ impl<'a> Checker<'a> {
             if ids.len() < 2 || !is_sign(name.as_str()) {
                 continue;
             }
-            for (n, second) in ids.iter().enumerate() {
+            let is_new = |(_, id): &(usize, &MemberId)| id.0 as usize >= self.known.members;
+            for (n, second) in ids.iter().enumerate().filter(is_new) {
                 pairs.extend(ids[..n].iter().map(|first| (*first, *second)));
             }
         }

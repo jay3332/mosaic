@@ -245,20 +245,11 @@ impl Reader<'_, '_> {
                 let parts = parts.map(|(ty, json)| self.value(*ty, json));
                 Ok(Value::Parts(parts.collect::<Result<Vec<_>>>()?.into()))
             }
-            (Ty::Map(key, item), Json::Object(entries)) => {
-                // Only the last entry with a key counts, but the first one says where it is in the order.
-                let mut last: Keyed<&Json> = Keyed::default();
-                for (name, value) in entries {
-                    let name = name.as_deref().ok_or(Stop::Unknown)?;
-                    last.insert(self.key(*key, name)?, value);
-                }
-                let mut map = Keyed::default();
-                for (key, json) in last.iter() {
-                    map.insert(key.clone(), self.value(*item, json)?);
-                }
-                Ok(Value::Map(map.into()))
-            }
+            (Ty::Map(key, item), Json::Object(entries)) => self.map(*key, *item, entries, |_| true),
             (Ty::Enum(id, _), _) if self.form(ty) == JsonForm::Any => self.any(*id, json),
+            (Ty::Struct(id, _), Json::Object(entries)) if self.form(ty) == JsonForm::Rest => {
+                self.rest(*id, entries, |_| true)
+            }
             (Ty::Struct(..), Json::Text(Some(text))) => {
                 moment(self.form(ty), text).ok_or(Stop::Unknown)
             }
@@ -275,6 +266,44 @@ impl Reader<'_, '_> {
 
     fn all(&mut self, item: TyId, items: &[Json]) -> Result<Vec<Value>> {
         items.iter().map(|json| self.value(item, json)).collect()
+    }
+
+    /// The entries whose names are wanted, as a map.
+    fn map(
+        &mut self,
+        key: TyId,
+        item: TyId,
+        entries: &[(Option<String>, Json)],
+        is_wanted: impl Fn(&str) -> bool,
+    ) -> Result {
+        // Only the last entry with a key counts, but the first one says where it is in the order.
+        let mut last: Keyed<&Json> = Keyed::default();
+        for (name, value) in entries {
+            let name = name.as_deref().ok_or(Stop::Unknown)?;
+            if is_wanted(name) {
+                last.insert(self.key(key, name)?, value);
+            }
+        }
+        let mut map = Keyed::default();
+        for (key, json) in last.iter() {
+            map.insert(key.clone(), self.value(item, json)?);
+        }
+        Ok(Value::Map(map.into()))
+    }
+
+    /// The same as a `Rest`, which is the struct with this number.
+    fn rest(
+        &mut self,
+        id: StructId,
+        entries: &[(Option<String>, Json)],
+        is_wanted: impl Fn(&str) -> bool,
+    ) -> Result {
+        let program = self.eval.program;
+        let Ty::Map(key, item) = program.types.get(program.structs[id].fields[0].ty) else {
+            return Err(Stop::Unknown);
+        };
+        let map = self.map(*key, *item, entries, is_wanted)?;
+        Ok(Value::Parts(vec![map].into()))
     }
 
     fn refined(&mut self, id: RefinedId, value: Value) -> Result {
@@ -310,7 +339,18 @@ impl Reader<'_, '_> {
 
     fn structure(&mut self, id: StructId, entries: &[(Option<String>, Json)]) -> Result {
         let program = self.eval.program;
-        let fields = program.structs[id].fields.iter().map(|field| {
+        let all = &program.structs[id].fields;
+        let rest = self.forms.rest_of(program, id);
+        let fields = all.iter().enumerate().map(|(i, field)| {
+            if Some(i) == rest
+                && let Ty::Struct(id, _) = program.types.get(field.ty)
+            {
+                let is_other = |name: &str| {
+                    let mut others = all.iter().enumerate();
+                    others.all(|(j, other)| j == i || other.name.as_str() != name)
+                };
+                return self.rest(*id, entries, is_other);
+            }
             match (last(entries, field.name.as_str()), &field.default) {
                 (Some(json), _) => self.value(field.ty, json),
                 (None, Some(code)) => self.default(code),
@@ -407,7 +447,7 @@ fn moment(form: JsonForm, text: &str) -> Option<Value> {
             let seconds = parse_time(text)?;
             numbers([seconds / 3600, seconds / 60 % 60, seconds % 60])
         }
-        JsonForm::Parts | JsonForm::Any => return None,
+        JsonForm::Parts | JsonForm::Any | JsonForm::Rest => return None,
     };
     Some(Value::Parts(parts.into()))
 }

@@ -18,10 +18,11 @@ use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyV
 use windows_sys::core::{GUID, HRESULT, IUnknown_Vtbl};
 
 use super::com::{
-    Com, IToastActivatedEventArgs, IToastDismissedEventArgs, IToastNotification,
-    IToastNotification2, IToastNotificationFactory, IToastNotificationHistory,
+    Com, IScheduledToastNotification, IScheduledToastNotification2,
+    IScheduledToastNotificationFactory, IToastActivatedEventArgs, IToastDismissedEventArgs,
+    IToastNotification, IToastNotification2, IToastNotificationFactory, IToastNotificationHistory,
     IToastNotificationManagerStatics, IToastNotificationManagerStatics2, IToastNotifier,
-    IXmlDocumentIO, Runtime, is_same,
+    IVectorView, IXmlDocument, IXmlDocumentIO, Runtime, is_same,
 };
 use super::{Delivery, Wake, state, wide};
 use crate::event::{Notice, NotificationEvent, RequestId};
@@ -29,7 +30,11 @@ use crate::options::{Notification, Options};
 
 const MANAGER: &str = "Windows.UI.Notifications.ToastNotificationManager";
 const TOAST: &str = "Windows.UI.Notifications.ToastNotification";
+const LATER: &str = "Windows.UI.Notifications.ScheduledToastNotification";
 const DOCUMENT: &str = "Windows.Data.Xml.Dom.XmlDocument";
+
+/// The group of those that were planned, which is the same in every run.
+const PLANNED: &str = "planned";
 
 /// A click on the notification itself.
 const CLICK: &str = "default";
@@ -44,6 +49,9 @@ enum Order {
     /// With a number for this content, because what an older one still has to say doesn't count.
     Show(RequestId, u32, Notification),
     Withdraw(RequestId),
+    /// One at a time, with its name.
+    Plan(RequestId, String, SystemTime, Notification),
+    WithdrawPlanned(String),
 }
 
 /// What the threads share.
@@ -90,6 +98,34 @@ pub(super) fn show(request: RequestId, notification: Notification) {
             .get_or_insert_with(|| Notes::new(&state.options, state.wake.clone()))
             .show(request, notification);
     });
+}
+
+pub(super) fn plan(request: RequestId, name: &str, at: SystemTime, notification: Notification) {
+    order(Order::Plan(request, planned(name), at, notification));
+}
+
+pub(super) fn withdraw_planned(name: &str) {
+    order(Order::WithdrawPlanned(planned(name)));
+}
+
+/// Also when nothing was shown before: it may be about something that another run has planned.
+fn order(order: Order) {
+    let Some(state) = state() else { return };
+    state.finish.set(Some(finish));
+    NOTES.with_borrow_mut(|notes| {
+        notes
+            .get_or_insert_with(|| Notes::new(&state.options, state.wake.clone()))
+            .order(order);
+    });
+}
+
+/// What the system knows one by that was planned with this name: it takes only 16 characters.
+fn planned(name: &str) -> String {
+    const START: u64 = 0xcbf2_9ce4_8422_2325;
+    let hash = name.bytes().fold(START, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
 }
 
 pub(super) fn withdraw(request: RequestId) {
@@ -200,7 +236,26 @@ fn work(id: &str, name: &str, shared: &Arc<Shared>, orders: &Receiver<Order>) {
             }
             Order::Withdraw(request) => {
                 if let Some(service) = &service {
-                    service.withdraw(request);
+                    service.withdraw(&request.0.to_string(), &service.run);
+                }
+            }
+            Order::Plan(request, name, at, notification) => {
+                let is_planned = service.as_ref().is_some_and(|service| {
+                    service.withdraw_planned(&name);
+                    service.plan(&name, at, &notification).is_some()
+                });
+                shared.tell(
+                    request,
+                    if is_planned {
+                        NotificationEvent::Planned
+                    } else {
+                        NotificationEvent::Refused
+                    },
+                );
+            }
+            Order::WithdrawPlanned(name) => {
+                if let Some(service) = &service {
+                    service.withdraw_planned(&name);
                 }
             }
         }
@@ -266,27 +321,7 @@ impl Service {
         // SAFETY: each method gets what it wants, and what it gives back is checked. Handlers are given back here, and live as long as the system
         // has them.
         unsafe {
-            // Fails for a program that the system sees for the first time.
-            let mut setting = 0;
-            if (self.notifier.Setting)(self.notifier.this(), &raw mut setting) >= 0 && setting != 0
-            {
-                return None;
-            }
-            let document = runtime.create(DOCUMENT)?;
-            let content = document.query::<IXmlDocumentIO>()?;
-            if (content.LoadXml)(content.this(), runtime.text(&xml(new))?.0) < 0 {
-                return None;
-            }
-            // As this interface, because methods want exactly the one that they name.
-            let document = document.query::<super::com::IXmlDocument>()?;
-            let factory = runtime.factory::<IToastNotificationFactory>(TOAST)?;
-            let mut object = null_mut();
-            let result =
-                (factory.CreateToastNotification)(factory.this(), document.this(), &raw mut object);
-            let toast = Com::<IToastNotification>::from(result, object)?;
-            let more = toast.query::<IToastNotification2>()?;
-            (more.SetTag)(more.this(), runtime.text(&it.0.0.to_string())?.0);
-            (more.SetGroup)(more.this(), runtime.text(&self.run)?.0);
+            let toast = self.toast(new, &it.0.0.to_string(), &self.run)?;
             let handlers = [
                 (toast.Activated, What::Activated),
                 (toast.Dismissed, What::Dismissed),
@@ -301,8 +336,110 @@ impl Service {
         }
     }
 
+    /// What it says. None if the user wants nothing of this program.
+    fn document(&self, new: &Notification) -> Option<Com<IXmlDocument>> {
+        let runtime = &self.runtime;
+        // SAFETY: as in `show`.
+        unsafe {
+            // Fails for a program that the system sees for the first time.
+            let mut setting = 0;
+            if (self.notifier.Setting)(self.notifier.this(), &raw mut setting) >= 0 && setting != 0
+            {
+                return None;
+            }
+            let document = runtime.create(DOCUMENT)?;
+            let content = document.query::<IXmlDocumentIO>()?;
+            if (content.LoadXml)(content.this(), runtime.text(&xml(new))?.0) < 0 {
+                return None;
+            }
+            // As this interface, because methods want exactly the one that they name.
+            document.query::<IXmlDocument>()
+        }
+    }
+
+    fn toast(&self, new: &Notification, tag: &str, group: &str) -> Option<Com<IToastNotification>> {
+        let runtime = &self.runtime;
+        let document = self.document(new)?;
+        let factory = runtime.factory::<IToastNotificationFactory>(TOAST)?;
+        let mut object = null_mut();
+        // SAFETY: as in `show`.
+        unsafe {
+            let result =
+                (factory.CreateToastNotification)(factory.this(), document.this(), &raw mut object);
+            let toast = Com::<IToastNotification>::from(result, object)?;
+            let more = toast.query::<IToastNotification2>()?;
+            (more.SetTag)(more.this(), runtime.text(tag)?.0);
+            (more.SetGroup)(more.this(), runtime.text(group)?.0);
+            Some(toast)
+        }
+    }
+
+    /// Gives one to the system for later, or shows it if that is now.
+    fn plan(&self, name: &str, at: SystemTime, new: &Notification) -> Option<()> {
+        let runtime = &self.runtime;
+        // It takes none for a time that has passed when it gets it.
+        let soon = SystemTime::now() + Duration::from_secs(1);
+        if at <= soon {
+            let toast = self.toast(new, name, PLANNED)?;
+            // SAFETY: as in `show`.
+            let result = unsafe { (self.notifier.Show)(self.notifier.this(), toast.this()) };
+            return (result >= 0).then_some(());
+        }
+        let document = self.document(new)?;
+        // From the year 1601 on, in steps of 100 ns.
+        const UNIX_EPOCH: i64 = 116_444_736_000_000_000;
+        let since = at.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        let time = i64::try_from(since.as_nanos() / 100).ok()? + UNIX_EPOCH;
+        let factory = runtime.factory::<IScheduledToastNotificationFactory>(LATER)?;
+        let mut object = null_mut();
+        // SAFETY: as in `show`.
+        unsafe {
+            let result = (factory.CreateScheduledToastNotification)(
+                factory.this(),
+                document.this(),
+                time,
+                &raw mut object,
+            );
+            let toast = Com::<IScheduledToastNotification>::from(result, object)?;
+            (toast.SetId)(toast.this(), runtime.text(name)?.0);
+            let more = toast.query::<IScheduledToastNotification2>()?;
+            (more.SetTag)(more.this(), runtime.text(name)?.0);
+            (more.SetGroup)(more.this(), runtime.text(PLANNED)?.0);
+            let result = (self.notifier.AddToSchedule)(self.notifier.this(), toast.this());
+            (result >= 0).then_some(())
+        }
+    }
+
+    /// Takes back what is planned with this name, and what was shown of it.
+    fn withdraw_planned(&self, name: &str) {
+        let _ = self.unplan(name);
+        self.withdraw(name, PLANNED);
+    }
+
+    fn unplan(&self, name: &str) -> Option<()> {
+        // SAFETY: as in `show`. The list is a copy.
+        unsafe {
+            let (mut object, mut count) = (null_mut(), 0);
+            let notifier = &self.notifier;
+            let result =
+                (notifier.GetScheduledToastNotifications)(notifier.this(), &raw mut object);
+            let all = Com::<IVectorView>::from(result, object)?;
+            (all.Size)(all.this(), &raw mut count);
+            for i in 0..count {
+                let (mut object, mut id) = (null_mut(), null_mut());
+                let result = (all.GetAt)(all.this(), i, &raw mut object);
+                let toast = Com::<IScheduledToastNotification>::from(result, object)?;
+                let result = (toast.Id)(toast.this(), &raw mut id);
+                if result >= 0 && self.runtime.take(id) == name {
+                    (notifier.RemoveFromSchedule)(notifier.this(), toast.this());
+                }
+            }
+        }
+        Some(())
+    }
+
     /// Takes one away, from the screen and from the list.
-    fn withdraw(&self, request: RequestId) -> Option<()> {
+    fn withdraw(&self, tag: &str, group: &str) -> Option<()> {
         let runtime = &self.runtime;
         // SAFETY: as in `show`.
         unsafe {
@@ -310,10 +447,7 @@ impl Service {
             let mut object = null_mut();
             let result = (more.History)(more.this(), &raw mut object);
             let history = Com::<IToastNotificationHistory>::from(result, object)?;
-            let (tag, group) = (
-                runtime.text(&request.0.to_string())?,
-                runtime.text(&self.run)?,
-            );
+            let (tag, group) = (runtime.text(tag)?, runtime.text(group)?);
             match &self.id {
                 Some(id) => {
                     let id = runtime.text(id)?;

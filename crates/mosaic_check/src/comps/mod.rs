@@ -173,7 +173,7 @@ pub(crate) struct Consumed {
 }
 
 /// Code of a component that isn't the body of a function, for the rules that are checked when all code is there.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Noted {
     pub role: CodeRole,
     pub span: Span,
@@ -202,6 +202,7 @@ pub(crate) enum CodeRole {
 }
 
 /// What is known of a component, next to [`mosaic_ir::Component`].
+#[derive(Clone)]
 pub(crate) struct CompInfo<'a> {
     pub sort: Sort,
     pub name: Symbol,
@@ -287,6 +288,7 @@ pub(crate) enum CellState {
 }
 
 /// What is known of a cell, next to [`mosaic_ir::Cell`].
+#[derive(Clone)]
 pub(crate) struct CellInfo<'a> {
     pub state: CellState,
     /// Its code.
@@ -415,9 +417,8 @@ impl<'a> Checker<'a> {
             "self.hovered" => (CellKind::SelfIs(Interaction::Hovered), TypeTable::BOOL),
             "self.pressed" => (CellKind::SelfIs(Interaction::Pressed), TypeTable::BOOL),
             "self.focused" => (CellKind::SelfIs(Interaction::Focused), TypeTable::BOOL),
-            "dark" | "reduced_motion" | "can_hover" | "window.visible" | "window.active" => {
-                (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL)
-            }
+            "dark" | "reduced_motion" | "can_hover" | "window.visible" | "window.active"
+            | "window.full_screen" => (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL),
             "direction" => {
                 let ty = self.enum_called("TextDirection");
                 let kind = CellKind::Environment(Symbol::new(name));

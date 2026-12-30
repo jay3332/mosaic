@@ -126,7 +126,7 @@ export component App {
 
 ![A field and a button, and below it the books that were there the last time](library-kept.png)
 
-- `storage.save` keeps any plain value, and `storage.load` gives it back. The first time there is none, and `?? []` says what to take then.
+- `storage.save` keeps any plain value, and `storage.load` gives it back. The first time there is none, and `?? []` says what to take then. The keys of a map have to be strings, integers or enums without payloads. Keep a map with other keys as `map.entries`, a list of pairs, and make it a map again with `Map.from(pairs)`.
 - What is kept outlives your program as it is today. If you give `Book` a new field, give the field a default, or the books from before don't fit any more. `load` gives `none` for what doesn't fit and prints why, and the next `save` keeps the old text under `"books.old"`.
 - `storage.set` and `storage.get` do the same with a text as it is. The text of a value is JSON, as `json.encode` writes it.
 - `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.
@@ -134,6 +134,71 @@ export component App {
 - `random.id()` gives a name that no other book has. Counting would give the same number twice after something was removed.
 
 `watch` is for things *outside* of the program's own values: keeping, sending, playing a sound. If you want to use it to set another state, a `computed` is almost always better.
+
+## Take it back
+
+`History<T>` is a value that can go back to what it was. Call `step()` before a change, and `undo()` brings back what was there:
+
+```mosaic
+struct Item {
+  name: string
+  is_done: bool = false
+}
+
+export component Shopping {
+  state items: History<List<Item>> = History([Item("Bread"), Item("Milk"), Item("Apples")])
+  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !items.can_undo, run: () => items.undo())
+  computed redo = Command(
+    "Redo",
+    keys: Shortcut("z", shift: true),
+    more_keys: [Shortcut("y")],
+    disabled: !items.can_redo,
+    run: () => items.redo(),
+  )
+
+  func set_done(at: int, is_done: bool) {
+    items.step()
+    items.value[at].is_done = is_done
+  }
+
+  func clear_done() {
+    items.step()
+    items.value.remove_where(item => item.is_done)
+  }
+
+  Column(pad: space.xl, gap: space.lg, commands: [undo, redo]) {
+    for (i, item) in items.value.enumerated() key item.name {
+      Checkbox(label: item.name, value: item.is_done, on change(v) => set_done(i, v))
+    }
+    Row(gap: space.sm) {
+      Button(command: undo)
+      Button(command: redo)
+      Button(disabled: !items.value.any(item => item.is_done), on click => clear_done()) {
+        "Remove what is done"
+      }
+    }
+  }
+}
+
+test "what was removed comes back" {
+  let view = render Shopping()
+  view.find(.checkbox, "Milk").click()
+  view.find(.button, "Remove what is done").click()
+  expect !view.has(.checkbox, "Milk")
+  view.shortcut("z")
+  expect view.find(.checkbox, "Milk").checked == true
+  view.shortcut("z")
+  expect view.find(.checkbox, "Milk").checked == false
+  expect view.find(.button, "Undo").disabled
+}
+```
+
+- **One step is what a person sees as one change.** "Remove what is done" is one, however many things go. For something that is dragged, call `step()` when it begins, and not for each movement.
+- **What is in one history goes back together.** Leave out what nobody wants to undo, such as which page is open or what is selected.
+- A new change ends what could be redone.
+- To know whether something has to be saved, compare: `items.value != saved`. After an undo back to the saved state, there is nothing to save any more.
+- It keeps 200 steps. They cost little memory, because only what has changed is there twice.
+- A `TextField` has an undo of its own, and Ctrl+Z in it goes to that one first. For a text that your program edits itself, `History<EditedText>` makes one step of each word: `text.step(more, over)`, then `text.value.write(more, over)`.
 
 ## Services that come with Mosaic
 
@@ -152,7 +217,9 @@ export component App {
 Some of these can fail, and say so:
 
 - `await clipboard.write_text(text)` is `false` when the text isn't in the clipboard afterwards. Browsers allow it only right after a press, so don't wait for something else before it. Say "Copied" only when it is `true`.
+- `await clipboard.write_picture(data)` does the same with the bytes of a PNG file, and `await clipboard.read_picture()` gives those of the picture that was copied last, or `none`. For Ctrl+V and Command+V there is `on paste(items)`, for which no browser asks the person. A text goes into the field that has the focus, and a picture comes as `case picture(data)`. The cells of a spreadsheet bring both, a text and a picture of themselves, and count as a text: a button with `read_picture()` gets the picture then. The bytes come from another program and can be anything, so read them with `image.decode(data)`, which says what is wrong with them.
 - `await notifications.ask()` asks the person for permission and is `true` when the program has it. Call it first in the handler of the button that turns messages on, because a browser doesn't ask at any other time.
+- `await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea")` shows a message later, and `notifications.withdraw("tea")` takes it back. The answer comes at once and says who will do it: `.by_system`, also if your program has ended by then; `.while_running`, so tell people to leave it open; or `.refused`. Phones, Windows and installed programs on a Mac have something for it. On Linux, in browsers and in terminals the program has to run.
 - `storage.problem` is `none` as long as everything can be kept. `if storage.problem != none { Text("Your changes can't be saved on this device.") }` in a view appears and goes by itself.
 
 Everything that makes a program behave differently today than yesterday is a service: time, chance, the network, files. That is on purpose. Whoever uses one says so with `consume`, and a [test](14-tests.md) can put something else in its place.
@@ -176,6 +243,46 @@ export component App {
 ```
 
 ![A greeting in the middle of the window](greeting.png)
+
+## Files
+
+`files` reads and writes files. A program finds them by their paths, or somebody chooses them:
+
+```mosaic
+component OpenNote {
+  event open(name: string, text: string)
+  consume files
+  state problem = ""
+
+  async func choose() {
+    let file = (await files.choose(types: ["txt", "md"])).first else { return }
+    match await files.read(file.path) {
+      case ok(text) => open(file.name, text)
+      case error(e) => problem = "${file.name}: ${e.message}"
+    }
+  }
+
+  Column(gap: space.sm) {
+    Button(on click => await choose()) { "Open a note…" }
+    if problem != "" { Callout(text: problem, tone: .danger) }
+  }
+}
+
+test "a note is opened" {
+  let files = TestFiles(["notes/milk.txt": "Buy milk".to_bytes()], chosen: ["notes/milk.txt"])
+  let view = render OpenNote() with { files }
+  view.find(.button, "Open a note…").click()
+  expect view.events == [.open("milk.txt", "Buy milk")]
+}
+```
+
+- **A `File` is not what is in it.** It has a `path`, a `name`, a `size`, the time when it was `changed`, and `is_folder`. Nothing is read before you ask for it, so somebody can choose a film of 8 GB. `on drop(items: List<DropItem>)` gives a `.file(file)` of the same kind.
+- `files.entries("notes")` lists what is in a folder, and `files.entry(path)` tells what is at a path. `make_folder`, `move` and `copy` do what they say. The last two never overwrite something: then they give `.error(.already_exists)`.
+- `files.choose_folder()` asks for a folder. `files.choose_place("note.txt")` asks where a file is to be, and then you write to its path, also the next time that somebody presses "Save". In Safari and Firefox it is always `none`, because pages can't write there. `files.save_as` works everywhere, and is a download on the web.
+- **Large files** are read in parts: `files.read_part(path, from: at, to: at + 4mb, whole_lines: true)`. No line is cut, and the next part begins at `at + 1b * part.count`. `files.append` writes at the end.
+- `await files.changed(path, since: file)` ends when the file isn't as it was then. With that and `read_part`, a program can follow a log that grows.
+
+On the web, a path belongs to a storage of the browser that only your site sees, except for what somebody has chosen. In a test, `TestFiles` is a disk in memory. `chosen` are the paths that somebody chooses in it.
 
 ## A value for a part of the screen
 

@@ -69,7 +69,7 @@ impl<I: Copy + Eq> Layout<I> {
                 inside(tree, id)
                     .map(|child| {
                         let height = if has_others && child.wants.fills_y() {
-                            child.limit_height(0.0)
+                            child.limit_height(0.0, f32::NAN)
                         } else {
                             child.own_height()
                         };
@@ -133,8 +133,8 @@ impl<I: Copy + Eq> Layout<I> {
             } else {
                 let height = match (child.wants.y(), height) {
                     (_, Some(_)) if model != Model::Flow => 0.0,
-                    (Tall::Part(p), Some(height)) => child.limit_height(p * height),
-                    _ => child.own_height(),
+                    (Tall::Part(p), Some(height)) => child.limit_height(p * height, height),
+                    (_, height) => child.own_height_in(height.unwrap_or(f32::NAN)),
                 };
                 line.height = line.height.max(height);
             }
@@ -155,7 +155,8 @@ impl<I: Copy + Eq> Layout<I> {
                 let baseline = self.settled_baseline(tree, &child);
                 let line = &mut lines[line_of(child.cache)];
                 line.ascent = line.ascent.max(baseline);
-                line.descent = line.descent.max(child.own_height() - baseline);
+                let own = child.own_height_in(height.unwrap_or(f32::NAN));
+                line.descent = line.descent.max(own - baseline);
                 if model == Model::Flow || height.is_none() {
                     line.height = line.height.max(line.ascent + line.descent);
                 }
@@ -338,7 +339,7 @@ pub(crate) fn column_item<T: Tree>(
 ) -> Item {
     let inset = child.frame_y();
     let natural = child.content_height();
-    let (min_height, max_height) = child.limits_y();
+    let (min_height, max_height) = child.limits_y(if given { space } else { f32::NAN });
     let limit = |otherwise: f32| {
         if min_height.is_nan() {
             otherwise

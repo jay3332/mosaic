@@ -65,6 +65,7 @@ fn questions_find_what_they_mean() {
         ("tag input", "ChipField"),
         ("date range", "DateRangeField"),
         ("submenu", "Submenu"),
+        ("passthrough", "Rest"),
         ("color picker", "ColorField"),
         ("slideshow", "Carousel"),
         ("dismissible", "SwipeRow"),
@@ -88,6 +89,15 @@ fn questions_find_what_they_mean() {
         ("drawer", "Sheet"),
         ("wizard", "Steps"),
         ("resizable panels", "SplitPane"),
+        ("SplitView", "SplitPane"),
+        ("two panes", "SplitPane"),
+        ("write money", "int.money"),
+        ("midnight", "Date.start"),
+        ("favicon", "app"),
+        ("stay at the end", "Scroll.stick_to_end"),
+        ("scroll to the bottom", "Scroll.stick_to_end"),
+        ("cancel a request", "async"),
+        ("refinement type", "type"),
         ("file tree", "Tree"),
         ("keyboard shortcut", "Keys"),
         ("infinite scroll lazy", "Column.lazy"),
@@ -203,6 +213,13 @@ fn questions_find_what_they_mean() {
         ("go back", "router.back"),
         ("redirect", "router.replace"),
         ("open a link in a new tab", "window.open_url"),
+        ("aria-live", "window.announce"),
+        ("fullscreen", "window.set_full_screen"),
+        ("wake lock", "window.keep_awake"),
+        ("plan a message", "notifications.schedule"),
+        ("show later", "notifications.schedule"),
+        ("reminder", "notifications.schedule"),
+        ("alarm", "notifications.schedule"),
         ("unit test", "test"),
         ("mock fetch", "test"),
         ("snapshot test", "TestView.matches_picture"),
@@ -1080,6 +1097,20 @@ fn nothing_is_an_answer_that_helps() {
     assert_eq!(failure.hints.len(), 1);
 }
 
+#[test]
+fn sounds_are_not_there_yet() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    for question in ["play a sound", "audio", "Music"] {
+        let failure = library.answer(question).unwrap_err();
+        assert!(
+            failure.message.contains("sounds"),
+            "{question}: {failure:?}"
+        );
+        assert!(failure.hints[0].contains("mosaic docs extern"));
+    }
+}
+
 /// An example with the same name that means something else is worse than none.
 #[test]
 fn examples_mean_what_was_asked_for() {
@@ -1128,6 +1159,12 @@ fn names_of(project: &Project, path: &str) -> Vec<String> {
     let declared = declarations(project.sources(), file, module).into_iter();
     let declared = declared.filter(|found| found.kind != Kind::Extend);
     let imported = module.items.iter().flat_map(|item| match &item.kind {
+        // This is the library itself.
+        mosaic_syntax::ast::ItemKind::Import(import)
+            if (import.path.first()).is_some_and(|first| first.name == "std") =>
+        {
+            Vec::new()
+        }
         mosaic_syntax::ast::ItemKind::Import(import) => {
             let names = import.names.iter().flatten();
             let names = names.map(|name| name.alias.unwrap_or(name.name));

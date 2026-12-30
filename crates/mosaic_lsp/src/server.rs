@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use mosaic_base::obj;
 use mosaic_check::package::Loader;
 use mosaic_check::{LOOK_STACK, Seen};
 
-use crate::analysis::{Background, Done, Job};
+use crate::analysis::{Background, Done, Early, Job};
 use crate::answers::{Answers, answer};
 use crate::diagnostics::Published;
 use crate::documents::{self, Document, Place};
@@ -23,9 +23,6 @@ use crate::library::Library;
 use crate::packages::Package;
 use crate::protocol::{Client, Problem, Reply, uri as uri_of};
 use crate::{capabilities, transport, uri};
-
-/// How long nothing has to change before a package is checked.
-const PAUSE: Duration = Duration::from_millis(25);
 
 /// When somebody types without a pause, a check that is out of date is finished after all if the last one is older.
 const OLD: Duration = Duration::from_millis(1500);
@@ -39,6 +36,7 @@ enum Event {
     /// A message that isn't JSON.
     Broken(String),
     Checked(Done),
+    Early(Early),
     /// Packages from repositories are there now.
     Fetched(u64),
     /// Nothing more can be heard, because the client is gone or for this reason.
@@ -96,7 +94,11 @@ fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result
         .name("listening".into())
         .spawn(move || listen(input, &listener.0, &listener.1))?;
     let done = events.clone();
-    let background = Background::start(move |result| done.send(Event::Checked(result)).is_ok());
+    let early = events.clone();
+    let background = Background::start(
+        move |result| done.send(Event::Checked(result)).is_ok(),
+        move |found| early.send(Event::Early(found)).is_ok(),
+    );
     let mut server = Server {
         output,
         events,
@@ -113,9 +115,13 @@ fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result
     server.run(&incoming)
 }
 
-/// What to do next. A panel that follows every key needs nothing that is checked, so it doesn't wait behind requests that do. Everything
-/// else stays in its order.
+/// What to do next. A panel that follows every key needs nothing that is checked, so it doesn't wait behind requests that do. Nor does what
+/// was found early. Everything else stays in its order.
 fn next_of(queue: &mut VecDeque<Event>) -> Option<Event> {
+    let is_early = |event: &Event| matches!(event, Event::Early(_));
+    if let Some(at) = queue.iter().position(is_early) {
+        return queue.remove(at);
+    }
     let is = |event: &Event, method: &str| match event {
         Event::Message(message) => message.get("method").and_then(Json::as_str) == Some(method),
         _ => false,
@@ -181,10 +187,12 @@ enum State {
 struct Check {
     /// The number of changes in the package that this is about.
     changes: u64,
-    /// When there was the last of them, if it hasn't been checked since then.
-    due: Option<Instant>,
+    /// There was one since the last check began.
+    is_due: bool,
     /// The check that is running, and what ends it.
     running: Option<(u64, Arc<AtomicBool>)>,
+    /// What ends the last look at a file that has changed.
+    first: Arc<AtomicBool>,
     /// When the last one was finished, or the package was opened.
     fresh: Instant,
 }
@@ -218,19 +226,9 @@ impl<W: Write> Server<W> {
                 None => {
                     self.start_checks();
                     self.answers.packages.iter_mut().for_each(Package::clean);
-                    match self.next_check() {
-                        None => match incoming.recv() {
-                            Ok(event) => event,
-                            Err(_) => return Ok(false),
-                        },
-                        Some(time) => {
-                            let left = time.saturating_duration_since(Instant::now());
-                            match incoming.recv_timeout(left) {
-                                Ok(event) => event,
-                                Err(RecvTimeoutError::Timeout) => continue,
-                                Err(RecvTimeoutError::Disconnected) => return Ok(false),
-                            }
-                        }
+                    match incoming.recv() {
+                        Ok(event) => event,
+                        Err(_) => return Ok(false),
                     }
                 }
             };
@@ -244,6 +242,7 @@ impl<W: Write> Server<W> {
                     self.send(obj! { "jsonrpc" => "2.0", "id" => Json::Null, "error" => error })?;
                 }
                 Event::Checked(done) => self.checked(done)?,
+                Event::Early(early) => self.found_early(early)?,
                 Event::Fetched(number) => {
                     let before = self.answers.packages.changes();
                     if let Some(package) = self.answers.packages.numbered(number) {
@@ -290,6 +289,16 @@ impl<W: Write> Server<W> {
                 }
             }
             self.note_changes();
+            let changes = |event: &Event| match event {
+                Event::Message(message) => {
+                    let method = message.get("method").and_then(Json::as_str);
+                    method == Some("textDocument/didChange")
+                }
+                _ => false,
+            };
+            if !queue.iter().any(changes) {
+                self.look_first();
+            }
         }
     }
 
@@ -610,35 +619,48 @@ impl<W: Write> Server<W> {
         for package in self.answers.packages.iter() {
             let new = || Check {
                 changes: package.changes,
-                due: Some(Instant::now()),
+                is_due: true,
                 running: None,
+                first: Arc::default(),
                 fresh: Instant::now(),
             };
             let check = self.checks.entry(package.number).or_insert_with(new);
             if check.changes != package.changes {
                 check.changes = package.changes;
-                check.due = Some(Instant::now());
+                check.is_due = true;
             }
         }
     }
 
-    /// When the next check is due.
-    fn next_check(&self) -> Option<Instant> {
-        let checks = self.checks.values();
-        // One that waits for the end of another check is started when that is done.
-        let checks = checks.filter(|c| c.running.is_none() || c.fresh.elapsed() <= OLD);
-        checks.filter_map(|c| Some(c.due? + PAUSE)).min()
+    /// Looks at the files that have just changed, which takes less time than checking their packages.
+    fn look_first(&mut self) {
+        for package in self.answers.packages.iter_mut() {
+            let Some(file) = package.take_changed_file() else {
+                continue;
+            };
+            let Some(check) = self.checks.get_mut(&package.number) else {
+                continue;
+            };
+            check.first.store(true, Ordering::Relaxed);
+            check.first = Arc::default();
+            let job = Job {
+                package: package.number,
+                changes: package.changes,
+                project: package.snapshot(),
+                stop: check.first.clone(),
+            };
+            self.background.look_first(file, job);
+        }
     }
 
     /// Starts the checks that are due.
     fn start_checks(&mut self) {
-        let now = Instant::now();
         let mut missing = Vec::new();
         for package in self.answers.packages.iter_mut() {
             let Some(check) = self.checks.get_mut(&package.number) else {
                 continue;
             };
-            if check.due.is_none_or(|due| due + PAUSE > now) {
+            if !check.is_due {
                 continue;
             }
             if let Some((_, stop)) = &check.running {
@@ -648,7 +670,7 @@ impl<W: Write> Server<W> {
                 }
                 stop.store(true, Ordering::Relaxed);
             }
-            check.due = None;
+            check.is_due = false;
             let stop = Arc::new(AtomicBool::new(false));
             check.running = Some((package.changes, stop.clone()));
             self.background.check(Job {
@@ -669,6 +691,22 @@ impl<W: Write> Server<W> {
                 let _ = events.send(Event::Fetched(number));
             });
         }
+    }
+
+    /// Tells what is wrong with a file that has just changed.
+    fn found_early(&mut self, early: Early) -> io::Result<()> {
+        let number = early.package;
+        let package = self.answers.packages.numbered(number);
+        if !package.is_some_and(|package| package.set_early(early)) {
+            return Ok(());
+        }
+        let messages = self.published.update(
+            &self.answers.packages,
+            number,
+            &self.answers.documents,
+            &self.answers.client,
+        );
+        self.publish(messages)
     }
 
     /// Takes in the result of a check.

@@ -578,6 +578,19 @@ fn a_terminal_turns_out_to_be_another_one() {
 }
 
 #[test]
+fn parts_of_a_text_have_a_background() {
+    let mut world = terminal(12, 3);
+    let span = |words: &str| view(NodeKind::Span).p(PropId::Text, super::string(words));
+    let words = [span("Read "), span("the whole book").fill(BLUE), span(".")];
+    world.add(text("").with(words));
+    let notes = everything(&mut world);
+    let filled: Vec<_> = notes.boxes.iter().map(|(area, _)| area.edges).collect();
+    // The space at the end of the line hangs past it.
+    assert_eq!(filled, [cells(5, 0, 8, 1), cells(0, 1, 10, 2)]);
+    assert_eq!(notes.order[0], format!("fill {BLUE:08x}"));
+}
+
+#[test]
 fn where_a_link_leads_is_painted() {
     let mut world = terminal(20, 3);
     let inner = view(NodeKind::Span)

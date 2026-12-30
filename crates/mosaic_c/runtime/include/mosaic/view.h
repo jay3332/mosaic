@@ -81,6 +81,7 @@ typedef struct {
   const char *text;          // what is in it, without what is being composed. Empty if the field hides its characters
   uint32_t from, to;         // where the selection starts, and where the caret is
   bool multiline;
+  bool enter_submits;        // of a field with many lines: phones write "Send" on Enter
 } mosaic_field;
 // False if no text field has the focus: a phone hides its keyboard. The texts are there until the next call of any function.
 bool mosaic_text_field(mosaic_view *view, mosaic_field *field);
@@ -144,6 +145,7 @@ typedef struct {
   size_t count;
   uint64_t focus;   // the item with the focus, or the first one
   const char *said; // something to read out now, or null
+  const char *aside; // something to read out as soon as there is time, or null
 } mosaic_tree;
 // Gives the tree as of the last mosaic_frame, and says whether something in it is different from the last call. It is there until the next call for
 // this instance. The first call makes the instance note what changes, which costs a little, until `tree` is null.

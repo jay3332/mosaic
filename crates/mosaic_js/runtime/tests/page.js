@@ -54,11 +54,11 @@ export const listen = () => {
   Object.entries({
     click: m.onClick, dblclick: m.onDoubleClick, contextmenu: m.onContextMenu, pointerdown: m.onPointerDown, pointermove: m.onPointerMove, pointerup: m.onPointerUp,
     pointercancel: m.onPointerCancel, mousedown: m.onMouseDown, pointerover: m.onPointerOver, pointerout: m.onPointerOut, keydown: m.onKeyDown,
-    focusin: m.onFocusIn, focusout: m.onFocusOut, input: m.onInput, compositionend: m.onComposed,
+    focusin: m.onFocusIn, focusout: m.onFocusOut, input: m.onInput, compositionend: m.onComposed, paste: m.onPaste,
   }).forEach(([type, f]) => on(type, f));
   document.addEventListener('click', m.onClickOutside, true);
   document.addEventListener('pointerdown', m.onPointed, true);
-  on('keydown', m.onScrollKey), on('mousedown', m.onPressed);
+  on('keydown', m.onScrollKey), on('mousedown', m.onPressed), on('keydown', m.onCommandKey), on('mousedown', m.onCommandPress);
   on('keyup', m.onKeyUp), on('focusin', m.onKeysMoved), on('focusout', m.onKeysMoved), on('focusin', m.onGroupFocus);
   addEventListener('resize', m.placeLayers), addEventListener('blur', m.onWindowLeft);
 };

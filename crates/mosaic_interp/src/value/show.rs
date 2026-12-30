@@ -5,6 +5,7 @@ use std::fmt::Write;
 use mosaic_ir::{Program, Ty, TyId, const_intrinsics};
 
 use super::Value;
+use crate::runtime::HIDDEN;
 
 /// The most that is shown of a value, in bytes, more or less.
 const MOST: usize = 2000;
@@ -112,6 +113,8 @@ fn write(program: &Program, ty: TyId, value: &Value, out: &mut String) {
                 );
             }
         }
+        // See `Value::hidden`.
+        (Ty::Struct(..), Value::Enum(..)) => out.push_str(HIDDEN),
         (Ty::Service(service, _), _) => out.push_str(program.services[*service].name.as_str()),
         _ => {
             let _ = write!(out, "{value:?}");

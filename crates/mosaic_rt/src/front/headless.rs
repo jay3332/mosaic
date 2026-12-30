@@ -18,9 +18,10 @@ use mosaic_scene::{Input, Size};
 
 use super::surface::Surface;
 use super::var;
-use crate::ops::{self, Answer, Sharing};
+use crate::ops::{self, Answer, Scheduled, Sharing};
 use crate::runtime::{at_work, with};
 use crate::services::clock::Fake;
+use crate::services::later::Planned;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
 
@@ -61,10 +62,12 @@ pub(super) struct Headless {
     pub now: f64,
     pub appearance: Appearance,
     pub clipboard: String,
+    /// The picture on the clipboard, when there is no text.
+    pub picture: Option<Vec<u8>>,
     /// What the front did for the program, as lines.
     pub done: Vec<String>,
     /// What the user chooses the next time that the program asks for files.
-    pub files: Vec<(String, Vec<u8>)>,
+    pub files: Vec<PathBuf>,
     /// When the window wants its next frame.
     next: Option<f64>,
     is_closed: bool,
@@ -113,6 +116,7 @@ impl Headless {
             now: 0.0,
             appearance,
             clipboard: String::new(),
+            picture: None,
             done: Vec::new(),
             files: Vec::new(),
             next: Some(0.0),
@@ -137,7 +141,7 @@ impl Headless {
 
     /// Somebody wants to see this place. False if the program has none like it.
     pub fn open_place(&mut self, place: &str) -> bool {
-        let is_place = turns::open_place(0, place);
+        let is_place = turns::arrive(0, place);
         self.settle();
         is_place
     }
@@ -284,14 +288,29 @@ impl Headless {
                     self.is_closed = true;
                 }
                 Wish::OpenUrl(url) => done(format!("opens {url}")),
+                Wish::FullScreen { ticket, window, on } => {
+                    done(format!("full screen: {}", if on { "on" } else { "off" }));
+                    turns::input(window, Input::WindowFull(on));
+                    answer(ticket, Answer::Done(true));
+                }
                 Wish::Copy { ticket, text } => {
                     done(format!("clipboard: {text}"));
                     self.clipboard = text;
+                    self.picture = None;
                     answer(ticket, Answer::Done(true));
                 }
                 Wish::Paste(ticket) => {
                     let text = Some(self.clipboard.clone()).filter(|text| !text.is_empty());
                     answer(ticket, Answer::Text(text));
+                }
+                Wish::CopyPicture { ticket, data } => {
+                    done(format!("clipboard: a picture of {} bytes", data.len()));
+                    self.clipboard.clear();
+                    self.picture = Some(data);
+                    answer(ticket, Answer::Done(true));
+                }
+                Wish::PastePicture(ticket) => {
+                    answer(ticket, Answer::Picture(self.picture.clone()));
                 }
                 Wish::Choose {
                     ticket,
@@ -301,6 +320,23 @@ impl Headless {
                     done(format!("asks for files: {}", types.join(" ")));
                     let mut files = std::mem::take(&mut self.files);
                     files.truncate(if many { usize::MAX } else { 1 });
+                    answer(ticket, Answer::Files(services::files::chosen(&files)));
+                }
+                Wish::Pick {
+                    ticket,
+                    name,
+                    is_folder,
+                } => {
+                    let what = if is_folder { "a folder" } else { "a place for" };
+                    done(format!("asks for {what} {name}").trim_end().to_owned());
+                    let mut files = std::mem::take(&mut self.files);
+                    files.truncate(1);
+                    let files = if is_folder {
+                        services::files::chosen(&files)
+                    } else {
+                        let places = files.iter().map(|path| services::files::chosen_place(path));
+                        places.collect()
+                    };
                     answer(ticket, Answer::Files(files));
                 }
                 Wish::SaveAs { ticket, name, data } => {
@@ -319,6 +355,14 @@ impl Headless {
                     done(format!("notification: {title}: {text}"));
                     answer(ticket, Answer::Done(true));
                 }
+                Wish::Plan(ticket, planned) => {
+                    let Planned {
+                        id, title, text, ..
+                    } = planned;
+                    done(format!("plans the notification {id}: {title}: {text}"));
+                    answer(ticket, Answer::Scheduled(Scheduled::WhileRunning));
+                }
+                Wish::Withdraw(id) => done(format!("takes back the notification {id}")),
                 Wish::Share {
                     ticket,
                     text,
@@ -337,10 +381,17 @@ impl Headless {
                 mosaic_scene::Ask::Copy(text) => {
                     self.done.push(format!("clipboard: {}", text.as_str()));
                     self.clipboard = text.as_str().to_owned();
+                    self.picture = None;
                 }
-                mosaic_scene::Ask::Paste => {
-                    let text = mosaic_scene::Str::new(&self.clipboard);
-                    turns::input(0, Input::Paste(text));
+                mosaic_scene::Ask::Paste { items } => {
+                    let picture = self.picture.as_deref().filter(|_| items);
+                    let input = match picture {
+                        Some(data) => {
+                            Input::PasteItems(vec![mosaic_scene::DropItem::Picture(data.into())])
+                        }
+                        None => Input::Paste(mosaic_scene::Str::new(&self.clipboard)),
+                    };
+                    turns::input(0, input);
                 }
                 mosaic_scene::Ask::Open(url) => {
                     self.done.push(format!("opens {}", url.as_str()));

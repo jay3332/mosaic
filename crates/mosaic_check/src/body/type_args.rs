@@ -5,7 +5,7 @@ use mosaic_ir::{Origin, Ty, TyId, TypeTable};
 
 use super::infer::{Arg, Given};
 use super::{Body, Direct};
-use crate::decl::Sig;
+use crate::decl::{Sig, Structural};
 use crate::text::count_of;
 
 impl<'a> Body<'_, 'a> {
@@ -180,6 +180,11 @@ impl<'a> Body<'_, 'a> {
             for (of, args) in &param.bounds {
                 let args = self.c.subst_all(args, type_args, None);
                 if self.c.implements(*arg, *of, &args, &self.env) {
+                    if Structural::of(*of) == Some(Structural::Codable)
+                        && !self.must_have_one_rest(*arg, given.name)
+                    {
+                        return;
+                    }
                     continue;
                 }
                 let not_binary = self.c.not_binary(*arg, *of, given.name, &self.env);

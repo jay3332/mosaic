@@ -85,7 +85,14 @@ impl<I: Idx, T> IndexVec<I, T> {
     }
     /// Every index.
     pub fn indices(&self) -> impl DoubleEndedIterator<Item = I> + ExactSizeIterator + use<I, T> {
-        (0..self.raw.len()).map(I::new)
+        self.indices_from(0)
+    }
+    /// The indexes of what came after the first `known` items.
+    pub fn indices_from(
+        &self,
+        known: usize,
+    ) -> impl DoubleEndedIterator<Item = I> + ExactSizeIterator + use<I, T> {
+        (known..self.raw.len()).map(I::new)
     }
 }
 

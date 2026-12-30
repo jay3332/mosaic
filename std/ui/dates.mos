@@ -34,8 +34,12 @@ export component Calendar {
 
 /// A day has room for two digits, also where controls are low. With its gap it is four cells of a terminal.
 const least_day = 28px
-/// How many years or months stand in a line.
+/// How many years or months stand in a line. Where there is little room, it is one year less.
 const across = 4
+/// The least width of a day, for fingers and pointers.
+const narrowest_day = 24px
+/// Room for a day such as "Dec 24, 2026" in a field. What stands beside the field in a `Flow` goes to the next line before there is less.
+const least_words = 90px
 
 /// The month itself. `takes_focus` is for one that opens: the keyboard goes to its day.
 component MonthView {
@@ -74,15 +78,22 @@ component MonthView {
   state brings_focus: bool = takes_focus
   /// The digits that were typed last.
   state typed = ""
-  state page_start: int = cursor.year - page + across + 1
+  /// The years that are shown end with the line below the one of this year, however many stand in a line.
+  state shown_year: int = cursor.year
 
   computed is_low = control.height < least_day
+  /// How wide it is where there is room for it.
+  computed wide = (max(control.height, least_day) + space.xs) * 7
+  /// It has less room, as with large text on a phone.
+  computed is_narrow = self.width > 0px && self.width < wide
+  computed years_across = if is_narrow { 3 } else { across }
   computed least_year = earliest?.year ?? 1
   computed most_year = latest?.year ?? 9999
   computed has_years = least_year < most_year
   computed has_months = has_years || earliest?.month != latest?.month || earliest == none
   /// How many years are shown at once. In a terminal a line less, so that all of it is as high as the days.
-  computed page = across * if is_low { 3 } else { 4 }
+  computed page = years_across * if is_low { 3 } else { 4 }
+  computed page_start = shown_year - page + years_across + 1
   computed first_year = max(min(page_start, most_year - page + 1), least_year)
   computed last_year = min(first_year + page - 1, most_year)
   /// The year that Tab reaches: the chosen one, if it is there.
@@ -96,7 +107,7 @@ component MonthView {
   }
   /// Months alone stand in four lines of three.
   computed months_across = if has_years { across } else { 3 }
-  computed lines = if has_years { 3 + (last_year - first_year + across) / across } else { 4 }
+  computed lines = if has_years { 3 + (last_year - first_year + years_across) / years_across } else { 4 }
   /// What the lines and the gaps in the years and in the months have.
   computed room = high - if has_years { 2 * space.sm } else { 0px }
   computed gaps = lines - if has_years { 2 } else { 1 }
@@ -161,13 +172,11 @@ component MonthView {
   }
   /// A few years to come, and more that have been.
   func show_year() {
-    if cursor.year < first_year || cursor.year >= first_year + page {
-      page_start = cursor.year - page + across + 1
-    }
+    if cursor.year < first_year || cursor.year >= first_year + page { shown_year = cursor.year }
   }
   func turn_page(years: int) {
     brings_focus = false
-    page_start = first_year + years
+    shown_year = first_year + years + page - years_across - 1
   }
   func choose_year(year: int) {
     place = cursor.plus_months((clamp(year, least_year, most_year) - cursor.year) * 12)
@@ -202,7 +211,9 @@ component MonthView {
   Column(
     role: .group,
     label: label,
-    width: (max(control.height, least_day) + space.xs) * 7,
+    width: wide,
+    min_width: narrowest_day * 7,
+    max_width: 100%,
     gap: space.sm,
     on key(k) {
       let months = if k.modifiers.shift { 12 } else { 1 }
@@ -232,63 +243,18 @@ component MonthView {
       return true
     },
   ) {
-    // The arrows stand above the last two days of a week.
-    Row(gap: space.xs, pad_end: space.xxs) {
-      if has_months {
-        Row(
-          role: .button,
-          hint: "Shows months and years",
-          expanded: shows_years,
-          height: control.height,
-          pad_x: space.sm,
-          gap: space.xs,
-          radius: radius.md,
-          cursor: .pointer,
-          animate: motion.quick,
-          when hovered && !disabled { set background = color.hover },
-          when pressed && !disabled { set background = color.press },
-          when disabled { set opacity = 50%; set cursor = .not_allowed },
-          on click => flip(),
-        ) {
-          Text(title, font: font.label.semibold, overflow: .ellipsis, live: .polite)
-          Icon(
-            .chevron_down,
-            size: 14px,
-            color: color.text_muted,
-            rotate: if shows_years { 180deg } else { 0deg },
-            animate: motion.quick,
-          )
-        }
-      } else {
-        Text(title, font: font.label.semibold, pad_x: space.sm)
+    if is_narrow {
+      // The month is never cut off: the arrows go below it.
+      Flow(gap: space.xs, justify: .between) {
+        heading()
+        Row(gap: space.xs) { arrows() }
       }
-      Spacer()
-      if !shows_years {
-        IconButton(
-          icon: .chevron_back,
-          label: "Previous month",
-          disabled: month <= (earliest ?? month.plus_days(-1)),
-          on click => turn(-1),
-        )
-        IconButton(
-          icon: .chevron_forward,
-          label: "Next month",
-          disabled: month.plus_months(1) > (latest ?? month.plus_months(1)),
-          on click => turn(1),
-        )
-      } else if most_year - least_year >= page {
-        IconButton(
-          icon: .chevron_back,
-          label: "Earlier years",
-          disabled: first_year == least_year,
-          on click => turn_page(-page),
-        )
-        IconButton(
-          icon: .chevron_forward,
-          label: "Later years",
-          disabled: first_year + page > most_year,
-          on click => turn_page(page),
-        )
+    } else {
+      // The arrows stand above the last two days of a week.
+      Row(gap: space.xs, pad_end: space.xxs) {
+        heading()
+        Spacer()
+        arrows()
       }
     }
     if shows_years {
@@ -297,7 +263,7 @@ component MonthView {
           Grid(
             role: .radio_group,
             label: "Year",
-            columns: across,
+            columns: years_across,
             gap: space.xs,
             line_gap: line_gap,
             on key(k) {
@@ -306,9 +272,9 @@ component MonthView {
               } else if k.leads_on(direction) {
                 go_year(year_at + 1)
               } else if k.is(.up) {
-                go_year(year_at - across)
+                go_year(year_at - years_across)
               } else if k.is(.down) {
-                go_year(year_at + across)
+                go_year(year_at + years_across)
               } else if k.is(.home) {
                 go_year(first_year)
               } else if k.is(.end) {
@@ -320,7 +286,7 @@ component MonthView {
               } else if k.is(.enter) || k.is(.space) {
                 choose_year(year_at)
                 focus.to("month ${cursor.month}")
-              } else if k.is(.character) {
+              } else if k.is(.character) && k.types(k.text) {
                 type_year(k.text)
               } else {
                 // Without a year there are no months to go to.
@@ -444,6 +410,67 @@ component MonthView {
       }
     }
   }
+
+  /// The month and the year, which lead to others.
+  func heading() -> View {
+    if has_months {
+      Row(
+        role: .button,
+        hint: "Shows months and years",
+        expanded: shows_years,
+        height: control.height,
+        pad_x: space.sm,
+        gap: space.xs,
+        radius: radius.md,
+        cursor: .pointer,
+        animate: motion.quick,
+        when hovered && !disabled { set background = color.hover },
+        when pressed && !disabled { set background = color.press },
+        when disabled { set opacity = 50%; set cursor = .not_allowed },
+        on click => flip(),
+      ) {
+        Text(title, font: font.label.semibold, overflow: .ellipsis, live: .polite)
+        Icon(
+          .chevron_down,
+          size: control.icon * 7 / 8,
+          color: color.text_muted,
+          rotate: if shows_years { 180deg } else { 0deg },
+          animate: motion.quick,
+        )
+      }
+    } else {
+      Text(title, font: font.label.semibold, pad_x: space.sm)
+    }
+  }
+  func arrows() -> View {
+    if !shows_years {
+      IconButton(
+        icon: .chevron_back,
+        label: "Previous month",
+        disabled: month <= (earliest ?? month.plus_days(-1)),
+        on click => turn(-1),
+      )
+      IconButton(
+        icon: .chevron_forward,
+        label: "Next month",
+        disabled: month.plus_months(1) > (latest ?? month.plus_months(1)),
+        on click => turn(1),
+      )
+    } else if most_year - least_year >= page {
+      IconButton(
+        icon: .chevron_back,
+        label: "Earlier years",
+        disabled: first_year == least_year,
+        on click => turn_page(-page),
+      )
+      IconButton(
+        icon: .chevron_forward,
+        label: "Later years",
+        disabled: first_year + page > most_year,
+        on click => turn_page(page),
+      )
+    }
+  }
 }
 
 /// A day, a month or a year.
@@ -495,7 +522,7 @@ component DateCell {
     Text(text, overflow: .ellipsis)
     if marked {
       Box(
-        size: 4px,
+        size: control.icon / 4,
         radius: radius.full,
         // Where a day is one line high, as in a terminal, it stands beside the number.
         align_self: if control.height < least_day { .end } else { .bottom },
@@ -566,6 +593,7 @@ export component DateField {
     error: error,
     named: true,
     width: if hide_label { .auto } else { .fill },
+    min_width: if hide_label { .auto } else { least_words + 2 * space.md },
     on label_click => focus.to("choice"),
   ) {
     Column(
@@ -678,6 +706,7 @@ export component DateRangeField {
     error: error,
     named: true,
     width: if hide_label { .auto } else { .fill },
+    min_width: if hide_label { .auto } else { least_words + 2 * space.md },
     on label_click => focus.to("choice"),
   ) {
     Column(
@@ -777,6 +806,7 @@ export component TimeField {
   state open = false
   /// What is being typed. It may be no time yet.
   state draft: string? = none
+  computed signs = max((value.map(t => t.text()) ?? placeholder).count, 5)
   computed every = max((step / 1min).round(), 1)
   /// The first hour of each half of the day, where people count to twelve, or of the whole day.
   computed parts: List<int> = if Locale.current().has_24_hours { [0] } else { [0, 12] }
@@ -809,12 +839,8 @@ export component TimeField {
     placeholder: placeholder,
     hint: hint,
     error: error,
-    // A digit is 9px wide, and beside them is the button.
-    width: if hide_label {
-      9px * max((value.map(t => t.text()) ?? placeholder).count, 5) + 64px
-    } else {
-      .fill
-    },
+    // About as wide as the digits. Beside them are the button and the room around both.
+    width: if hide_label { font.small.size * 9 / 14 * signs + control.target + 40px } else { .fill },
     on change(text) => draft = text,
     on submit => finish(),
     on blur => finish(),
@@ -967,6 +993,8 @@ component TimeCells {
   /// The half of the day that they are in, which is shown in place of the label.
   property part: Words = ""
   property children: View
+  /// What a `Popover` has at most, without the room at its sides.
+  computed room = max(min(font.small.size * 132 / 7, min(window.width, 400px) - 56px), 264px)
   Column(gap: space.xs) {
     Text(
       if part == "" { label } else { part },
@@ -978,9 +1006,9 @@ component TimeCells {
     Grid(
       role: .radio_group,
       label: if part == "" { label } else { "$label, $part" },
-      columns: 6,
+      columns: if room / 6 < font.small.size * 7 / 4 { 4 } else { 6 },
       gap: space.xs,
-      width: 264px,
+      width: room,
       focus_group: .both,
     ) { children }
   }
@@ -1052,6 +1080,40 @@ test "a time has an hour first, and then minutes" {
   view.find(.radio, ":15").click()
   expect view.events == [.change(Time(18, 30)), .change(Time(9, 15))]
   expect !view.has(.radio, ":15")
+}
+
+/// Texts and controls as they are with a text of 200 %.
+theme Twice: Base {
+  font { small = Font(look.font, size: 28px, line: 40px) }
+  control { height = 72px, target = 48px, icon = 32px }
+}
+
+component Alarm {
+  property large: bool
+  Row(theme: if large { Twice } else { Base }) {
+    TimeField(label: "Alarm", hide_label: true, value: Time(22, 30), on change(_) {})
+  }
+}
+
+test "minutes can be read with large text" {
+  for width in [320px, 390px] {
+    let view = render Alarm(large: true) with { locale: Locale.of("en-US") } at (width, 900px)
+    view.find(.button, "Alarm").click()
+    let minutes = view.find(.radio, ":55").bounds
+    // The colon and two digits of 17px.
+    expect minutes.width >= 44px
+    expect minutes.x + minutes.width <= width
+  }
+}
+
+test "a time without a label has room for its digits, also with large text" {
+  let english = Locale.of("en-US")
+  let usual = render Alarm(large: false) with { locale: english }
+  let large = render Alarm(large: true) with { locale: english }
+  let (before, after) =
+    (usual.find(.text_field, "Alarm").bounds.width, large.find(.text_field, "Alarm").bounds.width)
+  // Eight signs of 9px more.
+  expect after - before == 72px
 }
 
 test "a time can be typed" {
@@ -1180,6 +1242,26 @@ test "the keys go through the years, and Escape goes back to the days first" {
   expect !view.has(.button, "Sunday, January 24, 2021") && view.find(.button, "Day").focused
 }
 
+test "where there is little room, all days of a calendar are there and get narrower" {
+  let clock = TestClock(at: Date(2026, 9, 11).start())
+  let view = render Calendar(value: Date(2026, 9, 12)) with { clock }
+  view.resize(width: 400px, height: 600px)
+  expect view.find(.group, "Date").bounds.width == 280px
+  view.resize(width: 210px, height: 600px)
+  let first = view.find(.button, "Sunday, September 6, 2026").bounds
+  let last = view.find(.button, "Saturday, September 12, 2026").bounds
+  expect first.x >= 0px && last.x + last.width <= 210px
+  expect last.width >= 24px && last.height == control.height
+  // The month has a line of its own, and the arrows are still there.
+  let next = view.find(.button, "Next month").bounds
+  expect next.x + next.width <= 210px && next.y >= control.height
+  view.find(.button, "September 2026").click()
+  // Three years stand in a line, and there are some to come.
+  view.find(.radio, "2026").focus()
+  view.press(.up)
+  expect view.find(.radio, "2023").focused && view.has(.radio, "2029")
+}
+
 test "a calendar of one month has nothing to open" {
   let clock = TestClock(at: Date(2026, 12, 24).start())
   let view =
@@ -1295,4 +1377,14 @@ test "days of a range" {
   expect days.count == 3 && days.first == Date(2026, 2, 27)
   expect days.contains(Date(2026, 2, 28)) && !days.contains(Date(2026, 3, 2))
   expect DateRange.month(of: Date(2026, 2, 5)).count == 28
+}
+
+test "in a Flow, a day goes to the next line before nobody can read it" {
+  let view = render Flow(gap: space.md) {
+    TextField("Name", value: "", width: 200px, on change {})
+    DateField("Day", value: Date(year: 2026, month: 12, day: 24), on change {})
+  }
+  view.resize(width: 300px, height: 400px)
+  let name = view.find(.text_field, "Name")
+  expect view.find(.button, "Day").bounds.y > name.bounds.y + name.bounds.height
 }

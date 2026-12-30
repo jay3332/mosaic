@@ -17,6 +17,7 @@ use mosaic_syntax::ast::{self, Ident};
 use crate::decl::{ModuleId, OpaqueDeclId};
 
 /// What is known of an `extern` block, next to [`mosaic_ir::Extern`].
+#[derive(Clone)]
 pub(crate) struct ExternInfo<'a> {
     pub ast: &'a ast::Extern,
     pub module: ModuleId,
@@ -43,6 +44,7 @@ impl ExternInfo<'_> {
 }
 
 /// What a foreign function takes and gives.
+#[derive(Clone)]
 pub(crate) struct Head<'a> {
     pub ast: &'a ast::Func,
     /// Its place in the library.

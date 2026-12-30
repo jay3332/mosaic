@@ -18,7 +18,7 @@ use super::form::Form;
 use super::layout::{Look, looks};
 use super::look::{self, Setting};
 use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
-use super::state::{State, Val};
+use super::state::{Limit, State, Val};
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
 use super::when::{Marker, Set, When, can_meet, is_cut, may_be_cut, numbered, sets_to_see};
@@ -462,6 +462,9 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             }
         }
         state.in_scroll = self.web.is_in_scroll(view, state.place);
+        if state.limit(PropId::MinWidth) == Some(Limit::Hug) {
+            state.in_given_width = self.web.is_in_given_width(view);
+        }
         let setting = &self.settings[&self.web.node(view)];
         let mut looks = if kind == NodeKind::Span {
             vec![Look::default()]
@@ -1095,9 +1098,13 @@ fn joint_props(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<Vec<PropId>>
         P::Width,
         P::Height,
         P::MinWidth,
+        P::MinWidthSize,
         P::MaxWidth,
+        P::MaxWidthSize,
         P::MinHeight,
+        P::MinHeightSize,
         P::MaxHeight,
+        P::MaxHeightSize,
         P::Fill,
         P::Aspect,
         P::AlignSelf,
@@ -1319,6 +1326,16 @@ fn difference(given: &Given<'_>, wanted: &Given<'_>, same_classes: bool) -> Vec<
             new.map_or_else(|| usual.to_string(), Clone::clone),
         );
     }
+    // `flex: var(--fl) 1 0%` says nothing at all without its weight.
+    let flex = ["flex-grow", "flex-shrink", "flex-basis"];
+    let has_weight = |weight: &String| !weight.contains("var(");
+    if out.contains_key(flex[0]) && !given.plain.get(flex[0]).is_none_or(has_weight) {
+        for name in flex {
+            let value = wanted.plain.get(name);
+            let value = value.map_or_else(|| initial(name).to_string(), Clone::clone);
+            out.insert(name.into(), value);
+        }
+    }
     // The `::before` of an icon calculates with these, and it has rules of its own.
     if wanted.raw.contains_key("--by") {
         for helper in ["--icon", "--least"] {
@@ -1407,7 +1424,8 @@ fn initial(name: &str) -> &'static str {
         | "--edge-x"
         | "--edge-y"
         | "--fade"
-        | "white-space" => "inherit",
+        | "white-space"
+        | "white-space-collapse" => "inherit",
         "mix-blend-mode" | "align-items" | "justify-items" | "align-content"
         | "justify-content" | "word-break" => "normal",
         "transform-origin" | "object-position" => "50%",

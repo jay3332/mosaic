@@ -135,7 +135,7 @@ impl<'a> Body<'_, 'a> {
             self.not_codable(ty, part, call, "read from a file");
             return false;
         }
-        true
+        self.must_have_one_rest(ty, call)
     }
 
     /// The value of a file with data, as a constant.
@@ -209,7 +209,8 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn can_be_a_table(&self, ty: TyId) -> bool {
         match self.c.kind(ty) {
             Ty::Struct(..) => {
-                JsonForms::of(&self.c.program).form(self.c.kind(ty)) == JsonForm::Parts
+                let form = JsonForms::of(&self.c.program).form(self.c.kind(ty));
+                matches!(form, JsonForm::Parts | JsonForm::Rest)
             }
             Ty::Enum(..) | Ty::Map(..) => true,
             Ty::Optional(inner) => self.can_be_a_table(*inner),

@@ -12,7 +12,7 @@ export component TempoView {
   consume desk
 
   Column(width: .fill, height: .fill) {
-    Row(
+    Flow(
       width: .fill,
       gap: space.sm,
       pad_x: space.md,
@@ -30,7 +30,7 @@ export component TempoView {
     }
     Row(fill: true, width: .fill) {
       Column(width: keys_width, height: .fill) {
-        Box(width: .fill, height: ruler_height, border_bottom: color.line, border_end: color.line)
+        Box(width: .fill, height: ruler_height(), border_bottom: color.line, border_end: color.line)
         LaneAxis(lane: .tempo, levels: tempo_levels, fill: true, width: .fill)
       }
       Column(fill: true, height: .fill, clip: true, on resize(size) => desk.set_width(size.width / 1px)) {

@@ -7,6 +7,7 @@
 mod around;
 mod called;
 mod carrying;
+mod commands;
 mod contrast;
 mod date;
 mod dragging;
@@ -46,6 +47,7 @@ struct Look<'c> {
     themes: &'c [TokenValues],
     evaluator: &'c RefCell<Evaluator<'c>>,
     is_library: &'c dyn Fn(CompId) -> bool,
+    in_library: &'c dyn Fn(Span) -> bool,
     sources: &'c SourceMap,
     terminal: &'c InTerminal,
     of: CompId,
@@ -85,6 +87,7 @@ impl Checker<'_> {
         {
             let facts = Facts::of(&self.program);
             let is_library = |comp: CompId| self.project.is_std(self.program.comps[comp].span.file);
+            let in_library = |span: Span| self.project.is_std(span.file);
             let evaluator = RefCell::new(Evaluator::new(&self.program, STEPS));
             let terminal = self.in_terminal();
             let none = [evaluator.borrow_mut().tokens(|_| None)];
@@ -95,6 +98,7 @@ impl Checker<'_> {
                     themes: if themes.is_empty() { &none } else { themes },
                     evaluator: &evaluator,
                     is_library: &is_library,
+                    in_library: &in_library,
                     sources: &self.project.sources,
                     terminal: &terminal,
                     of: comp,
@@ -102,6 +106,7 @@ impl Checker<'_> {
                 };
                 look.small_controls();
                 look.only_dragged();
+                look.only_in_menus();
                 each_view(&self.program, comp, &mut look);
                 found.append(&mut look.found);
             }
@@ -143,6 +148,7 @@ impl Each for Look<'_> {
         self.silent(node, around);
         self.other_name(node);
         self.waits_for_key(node);
+        self.commands_of(node);
     }
 
     fn usage(&mut self, usage: &CompUse, around: &[Step<'_>]) {
@@ -151,6 +157,7 @@ impl Each for Look<'_> {
         self.no_ring_of(usage, around);
         self.other_name_of(usage);
         self.waits_for_key_of(usage);
+        self.commands_of_usage(usage);
         self.names_of_model(usage, around);
     }
 }

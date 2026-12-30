@@ -57,15 +57,13 @@ impl Known {
             }
             stays
         });
-        let clipboard = memory
-            .clipboard
-            .as_ref()
-            .map(|text| text.as_str().to_owned());
+        let picture = memory.copied_picture.as_ref();
+        let clipboard = match memory.clipboard.as_ref() {
+            Some(text) => Some(format!("{:?}", text.as_str())),
+            None => picture.map(|data| format!("a picture of {} bytes", data.len())),
+        };
         if clipboard != self.clipboard {
-            add(
-                "copied",
-                format!("{:?}", clipboard.as_deref().unwrap_or("")),
-            );
+            add("copied", clipboard.as_deref().unwrap_or("\"\"").to_owned());
             self.clipboard = clipboard;
         }
         for address in &memory.opened[self.opened..] {

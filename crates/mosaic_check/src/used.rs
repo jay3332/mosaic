@@ -1,7 +1,7 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_ir::{CompId, FuncId, GlobalId, ServiceId};
+use mosaic_ir::{CompId, EnumId, FuncId, GlobalId, ServiceId, StructId};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::ItemKind;
 
@@ -14,7 +14,7 @@ use crate::look::{Look, on_large_stack};
 use crate::project::Project;
 
 /// What checked code uses of the library.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Used<'a> {
     /// The code of the library waits until something uses it.
     is_on: bool,
@@ -24,10 +24,15 @@ pub(crate) struct Used<'a> {
     funcs: Set<FuncId>,
     globals: Set<GlobalId>,
     comps: Set<CompId>,
+    /// Types that values are read into, such as those out of JSON. What isn't there gets its default, though no code asks for that.
+    structs: Set<StructId>,
+    enums: Set<EnumId>,
     // What is left to look at.
     open_funcs: Vec<FuncId>,
     open_globals: Vec<GlobalId>,
     open_comps: Vec<CompId>,
+    open_structs: Vec<StructId>,
+    open_enums: Vec<EnumId>,
     /// Names of components and functions of the library that count as used.
     wanted: Set<Symbol>,
     /// What the themes and the translations of the program need was looked for.
@@ -36,6 +41,38 @@ pub(crate) struct Used<'a> {
     pub icons: &'a [(FileId, Parsed)],
     /// A message needs the names of all icons, so this check stops, and another one has them.
     pub lacks_icons: bool,
+}
+
+impl<'a> Used<'a> {
+    /// What is needed when the code of the library waits, or is checked with everything else.
+    pub fn new(is_on: bool) -> Self {
+        Self {
+            is_on,
+            ..Self::default()
+        }
+    }
+
+    /// While the library itself is declared, which needs the values of a few constants.
+    pub fn of_library(icons: &'a [(FileId, Parsed)]) -> Self {
+        Self {
+            icons,
+            ..Self::new(true)
+        }
+    }
+
+    /// The same with what the declarations of the library have used, if that matters.
+    pub fn after(self, library: Self) -> Self {
+        if !self.is_on {
+            return self;
+        }
+        Self {
+            is_on: true,
+            shown: self.shown,
+            wanted: self.wanted,
+            icons: self.icons,
+            ..library
+        }
+    }
 }
 
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
@@ -108,12 +145,13 @@ pub(crate) fn check_with(
     shown: Option<FileId>,
     icons: &[(FileId, Parsed)],
 ) -> Option<Checked> {
-    let mut checker = Checker::new(project, Look::default());
-    checker.used.is_on = true;
-    checker.used.shown = shown;
-    checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
-    checker.used.icons = icons;
-    Some(checker.run()?.checked)
+    let used = Used {
+        shown,
+        wanted: library.iter().map(|name| Symbol::new(name)).collect(),
+        icons,
+        ..Used::new(true)
+    };
+    Some(Checker::new(project, Look::default(), used).run()?.checked)
 }
 
 impl Checker<'_> {
@@ -173,6 +211,20 @@ impl Checker<'_> {
         }
     }
 
+    /// Notes that values of a type may come out of JSON.
+    pub fn reads_struct(&mut self, id: StructId) {
+        if self.is_of_library(self.structs[id].module) && self.used.structs.insert(id) {
+            self.used.open_structs.push(id);
+        }
+    }
+
+    /// The same for an enum.
+    pub fn reads_enum(&mut self, id: EnumId) {
+        if self.is_of_library(self.enums[id].module) && self.used.enums.insert(id) {
+            self.used.open_enums.push(id);
+        }
+    }
+
     /// Notes that code outside of components uses a service, such as `on stop` of an app or a function. For what components consume
     /// see [`Self::uses_defaults`].
     pub fn uses_service(&mut self, id: ServiceId) {
@@ -221,6 +273,10 @@ impl Checker<'_> {
                     }
                     self.member_code(id);
                 }
+            } else if let Some(id) = self.used.open_structs.pop() {
+                self.defaults_of_struct(id);
+            } else if let Some(id) = self.used.open_enums.pop() {
+                self.defaults_of_enum(id);
             } else if !self.uses_services() {
                 return;
             }

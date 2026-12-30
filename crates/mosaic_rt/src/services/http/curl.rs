@@ -3,8 +3,8 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_void};
 use std::sync::OnceLock;
 
-use super::{Call, Reply};
-use crate::ops::{Dropped, HttpProblem};
+use super::{Call, Reply, Taker};
+use crate::ops::HttpProblem;
 use crate::services::dl::Library;
 
 type Easy = *mut c_void;
@@ -44,6 +44,7 @@ const NOSIGNAL: c_int = 99;
 const TIMEOUT_MS: c_int = 155;
 const PROTOCOLS: c_int = 181;
 const REDIR_PROTOCOLS: c_int = 182;
+const SUPPRESS_CONNECT_HEADERS: c_int = 265;
 const EFFECTIVE_URL: c_int = 0x10_0001;
 const RESPONSE_CODE: c_int = 0x20_0002;
 /// `CURLPROTO_HTTP | CURLPROTO_HTTPS`
@@ -76,42 +77,92 @@ fn curl() -> Option<Curl> {
     })
 }
 
+/// What the functions get that libcurl calls.
+struct Taken<'a> {
+    curl: Curl,
+    easy: Easy,
+    taker: &'a mut dyn Taker,
+    headers: Vec<(String, String)>,
+    /// Whether the headers are complete. What a server adds behind the body counts nowhere.
+    has_head: bool,
+    /// Nothing more is wanted.
+    is_enough: bool,
+}
+
+impl Taken<'_> {
+    /// The headers are complete.
+    fn head(&mut self) {
+        self.has_head = true;
+        let (get, easy) = (self.curl.getinfo, self.easy);
+        let mut status: c_long = 0;
+        let mut url: *const c_char = std::ptr::null();
+        // SAFETY: these are the types of curl.h, and the address is copied while it is there.
+        let url = unsafe {
+            get(easy, RESPONSE_CODE, &raw mut status);
+            get(easy, EFFECTIVE_URL, &raw mut url);
+            match url.is_null() {
+                true => String::new(),
+                false => CStr::from_ptr(url).to_string_lossy().into_owned(),
+            }
+        };
+        // Before that, a server only says that it goes on.
+        if status >= 200 {
+            self.taker.head(Reply {
+                status: status as i32,
+                headers: std::mem::take(&mut self.headers),
+                body: Vec::new(),
+                url,
+            });
+        }
+    }
+}
+
+/// Ends the transfer when it is told that not all bytes were taken.
 unsafe extern "C" fn take_body(
     bytes: *const u8,
     size: usize,
     count: usize,
-    reply: *mut Reply,
+    taken: *mut Taken<'_>,
 ) -> usize {
     // SAFETY: libcurl calls this with as many bytes, and what was given with WRITEDATA.
-    unsafe {
-        let bytes = std::slice::from_raw_parts(bytes, size * count);
-        (*reply).body.extend_from_slice(bytes);
-        bytes.len()
+    let (taken, bytes) = unsafe { (&mut *taken, std::slice::from_raw_parts(bytes, size * count)) };
+    if taken.taker.part(bytes) {
+        return bytes.len();
     }
+    taken.is_enough = true;
+    0
 }
 
 unsafe extern "C" fn take_header(
     bytes: *const u8,
     size: usize,
     count: usize,
-    reply: *mut Reply,
+    taken: *mut Taken<'_>,
 ) -> usize {
     // SAFETY: as above, with HEADERDATA.
-    let (reply, line) = unsafe { (&mut *reply, std::slice::from_raw_parts(bytes, size * count)) };
+    let (taken, line) = unsafe { (&mut *taken, std::slice::from_raw_parts(bytes, size * count)) };
     let text = String::from_utf8_lossy(line);
     if text.starts_with("HTTP/") {
         // Of several answers, as with a redirect, the last one counts.
-        reply.headers.clear();
-    } else if let Some((name, value)) = text.split_once(':') {
-        let value = value.trim().to_owned();
-        reply.headers.push((name.trim().to_owned(), value));
+        taken.has_head = false;
+        taken.headers.clear();
+    } else if !taken.has_head {
+        if text.trim().is_empty() {
+            taken.head();
+        } else if let Some((name, value)) = text.split_once(':') {
+            let value = value.trim().to_owned();
+            taken.headers.push((name.trim().to_owned(), value));
+        }
     }
     line.len()
 }
 
-unsafe extern "C" fn goes_on(dropped: *const Dropped, _: i64, _: i64, _: i64, _: i64) -> c_int {
+/// Called about once in a second while nothing comes, and much more often otherwise.
+unsafe extern "C" fn goes_on(taken: *mut Taken<'_>, _: i64, _: i64, _: i64, sent: i64) -> c_int {
     // SAFETY: what was given with XFERINFODATA.
-    unsafe { (*dropped).is().into() }
+    let taker = unsafe { &mut *(*taken).taker };
+    taker.sent(sent.max(0) as u64);
+    taker.is_over().into()
 }
 
 fn c_string(text: &str) -> CString {
@@ -119,10 +170,9 @@ fn c_string(text: &str) -> CString {
     CString::new(text).unwrap_or_default()
 }
 
-pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem> {
+pub(super) fn send(call: &Call, taker: &mut dyn Taker) -> Result<(), HttpProblem> {
     let missing = || HttpProblem::Failed("This system has no libcurl".to_owned());
     let curl = curl().ok_or_else(missing)?;
-    let mut reply = Reply::default();
     let url = c_string(&call.url);
     let method = c_string(call.method);
     // SAFETY: everything that is passed stays there until the end of this function, and has the type that curl.h wants for the option.
@@ -131,6 +181,14 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
         if easy.is_null() {
             return Err(missing());
         }
+        let mut taken = Taken {
+            curl,
+            easy,
+            taker,
+            headers: Vec::new(),
+            has_head: false,
+            is_enough: false,
+        };
         let set = curl.setopt;
         let on: c_long = 1;
         set(easy, URL, url.as_ptr());
@@ -141,7 +199,9 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
         set(easy, REDIR_PROTOCOLS, WEB);
         // All that it knows.
         set(easy, ACCEPT_ENCODING, c"".as_ptr());
-        if call.timeout.is_finite() {
+        // Not what a proxy says about itself.
+        set(easy, SUPPRESS_CONNECT_HEADERS, on);
+        if call.timeout.is_finite() && !call.in_parts {
             // 0 would be no limit.
             set(easy, TIMEOUT_MS, call.timeout.clamp(1.0, 1e9) as c_long);
         }
@@ -178,32 +238,29 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             }
         }
         set(easy, HTTPHEADER, headers);
-        let body: unsafe extern "C" fn(*const u8, usize, usize, *mut Reply) -> usize = take_body;
-        let head: unsafe extern "C" fn(*const u8, usize, usize, *mut Reply) -> usize = take_header;
-        let progress: unsafe extern "C" fn(*const Dropped, i64, i64, i64, i64) -> c_int = goes_on;
-        let to = &raw mut reply;
+        let body: unsafe extern "C" fn(*const u8, usize, usize, *mut Taken<'_>) -> usize =
+            take_body;
+        let head: unsafe extern "C" fn(*const u8, usize, usize, *mut Taken<'_>) -> usize =
+            take_header;
+        let progress: unsafe extern "C" fn(*mut Taken<'_>, i64, i64, i64, i64) -> c_int = goes_on;
+        let to = &raw mut taken;
         set(easy, WRITEFUNCTION, body);
         set(easy, WRITEDATA, to);
         set(easy, HEADERFUNCTION, head);
         set(easy, HEADERDATA, to);
         set(easy, XFERINFOFUNCTION, progress);
-        set(easy, XFERINFODATA, std::ptr::from_ref(dropped));
+        set(easy, XFERINFODATA, to);
         set(easy, NOPROGRESS, 0 as c_long);
         let code = (curl.perform)(easy);
-        let mut status: c_long = 0;
-        (curl.getinfo)(easy, RESPONSE_CODE, &raw mut status);
-        let mut url: *const c_char = std::ptr::null();
-        (curl.getinfo)(easy, EFFECTIVE_URL, &raw mut url);
-        if !url.is_null() {
-            reply.url = CStr::from_ptr(url).to_string_lossy().into_owned();
-        }
         (curl.cleanup)(easy);
         (curl.free_all)(headers);
-        reply.status = status as i32;
         match code {
-            0 => Ok(reply),
+            0 => Ok(()),
+            _ if taken.is_enough => Ok(()),
             // No address for the proxy or the server, or nobody there.
             5..=7 => Err(HttpProblem::Offline),
+            // The connection broke in the middle.
+            18 | 55 | 56 | 92 if call.in_parts && taken.has_head => Err(HttpProblem::Offline),
             28 => Err(HttpProblem::Timeout),
             _ => {
                 let why = CStr::from_ptr((curl.strerror)(code)).to_string_lossy();

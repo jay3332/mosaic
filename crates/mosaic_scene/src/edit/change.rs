@@ -14,12 +14,13 @@ use crate::text::string;
 use crate::{EventData, Host, Scene, Str};
 
 use super::field::{
-    Composing, InputNode, Rights, after_cluster, editor, field, field_mut, line_break, prepare,
-    rights, selection_changed,
+    Composing, InputNode, Rights, after_cluster, counted, editor, field, field_mut, given,
+    line_break, prepare, rights, selection_changed, tell_selection,
 };
 use super::history::{Kind, Step, part, replaced};
 use super::moves::Selection;
 use super::told::told;
+use super::{Asked, Back};
 
 /// Text and what is selected in it.
 struct Before {
@@ -27,6 +28,8 @@ struct Before {
     selection: Selection,
     /// The part that text takes the place of, in characters: what is selected, or what was composed again.
     over: Range<usize>,
+    /// The program knows of what was composed already.
+    composed: bool,
 }
 
 /// A part of a text that an input method knows by its numbers.
@@ -74,8 +77,14 @@ fn from_end(text: &Str, distance: usize) -> Selection {
     Selection::new(at, at)
 }
 
-/// Tells the program about a new text, and gets the one it wants. `None` if the field is gone.
-fn ask(scene: &mut Scene, ix: u32, new: &Str, host: &mut dyn Host) -> Option<Str> {
+/// Tells the program about a new text and what is selected in it then, and gets the text it wants. `None` if the field is gone.
+fn ask(
+    scene: &mut Scene,
+    ix: u32,
+    new: &Str,
+    after: Selection,
+    host: &mut dyn Host,
+) -> Option<Str> {
     let id = scene.nodes.id(ix);
     // What happened before comes first. It can change the text too.
     if scene.deliver(host) {
@@ -84,15 +93,45 @@ fn ask(scene: &mut Scene, ix: u32, new: &Str, host: &mut dyn Host) -> Option<Str
         }
         prepare(scene, ix);
     }
-    if *new != field(scene, ix)?.value && scene.nodes[ix].listens(EventId::Change) {
-        host.event(scene, id, EventId::Change, &EventData::Text(new.clone()));
-        if scene.nodes.find(id) != Some(ix) {
-            return None;
+    let input = field(scene, ix)?;
+    if *new != input.value {
+        let text = new.clone();
+        let data = match input.given {
+            Some(_) => EventData::Edited {
+                text,
+                selection: counted(new, input.secure, after),
+            },
+            None => EventData::Text(text),
+        };
+        if scene.nodes[ix].listens(EventId::Change) {
+            host.event(scene, id, EventId::Change, &data);
+            if scene.nodes.find(id) != Some(ix) {
+                return None;
+            }
         }
     }
     let value = string(&scene.value(ix, PropId::Value));
-    field_mut(scene, ix)?.value = value.clone();
+    let given = given(scene, ix);
+    let input = field_mut(scene, ix)?;
+    input.value = value.clone();
+    input.given = given;
     Some(value)
+}
+
+/// If the program doesn't take a text, it hears again what was selected before.
+fn tell_back(scene: &mut Scene, ix: u32, old: (&Str, Selection), new: (&Str, Selection)) {
+    let Some(input) = field(scene, ix).filter(|input| input.given.is_some()) else {
+        return;
+    };
+    let count = |(text, selection): (&Str, Selection)| counted(text, input.secure, selection);
+    let (selection, told) = (count(old), count(new));
+    let back = (selection != told).then(|| Back {
+        text: old.0.clone(),
+        selection,
+        told,
+    });
+    let field = scene.nodes.id(ix);
+    scene.edit.asked.push(Asked { field, back });
 }
 
 /// Shows what the program made of a change that would have given the text `new` with the caret of `after`.
@@ -106,6 +145,9 @@ fn show(scene: &mut Scene, ix: u32, value: &Str, new: Str, after: Selection) {
             from_end(value, distance)
         };
         editor.refused = (!taken).then_some((new, distance));
+    }
+    if let Some(input) = field_mut(scene, ix) {
+        input.take_given();
     }
     scene.stale_text(ix);
     selection_changed(scene, ix);
@@ -121,11 +163,13 @@ fn before(scene: &mut Scene, ix: u32) -> Option<Before> {
             text: composing.base,
             selection: composing.before,
             over: composing.over,
+            composed: true,
         },
         None => Before {
             text: input.value.clone(),
             selection,
             over: selection.range(),
+            composed: false,
         },
     })
 }
@@ -144,11 +188,19 @@ fn change(
         return;
     };
     let (new, by, after) = put(&before.text, &range, by, rights);
-    let Some(value) = ask(scene, ix, &new, host) else {
+    if !before.composed && field(scene, ix).is_some_and(|input| input.value == new) {
+        // The same letters again, with the caret behind them.
+        tell_selection(scene, ix, after);
+    }
+    let Some(value) = ask(scene, ix, &new, after, host) else {
         return;
     };
     let taken = value == new;
     scene.edit.handles.by_touch = false;
+    if value == before.text && !taken {
+        let old = (&before.text, before.selection);
+        tell_back(scene, ix, old, (&new, after));
+    }
     show(scene, ix, &value, new, after);
     if value == before.text {
         return;
@@ -263,7 +315,10 @@ pub(super) fn compose(
     };
     if text.is_empty() {
         // As if it had never begun.
-        if let Some(value) = ask(scene, ix, &base, host) {
+        if field(scene, ix).is_some_and(|input| input.value == base) {
+            tell_selection(scene, ix, before);
+        }
+        if let Some(value) = ask(scene, ix, &base, before, host) {
             show(scene, ix, &value, base.clone(), before);
             if value != base
                 && let Some(editor) = editor(scene, ix)
@@ -282,6 +337,7 @@ pub(super) fn compose(
     let (from, to) = selection.unwrap_or((u32::MAX, u32::MAX));
     let selection = Selection::new(at(from), at(to));
     let range = over.start..over.start + count;
+    let over_end = range.end;
     let Some(editor) = editor(scene, ix) else {
         return;
     };
@@ -295,7 +351,10 @@ pub(super) fn compose(
         range,
     }));
     scene.edit.handles.by_touch = false;
-    if ask(scene, ix, &shown, host).is_some() {
+    // The input method can have its caret in the middle. The program hears where the text ends. A word that is only composed again tells
+    // nothing.
+    let end = Selection::new(over_end, over_end);
+    if ask(scene, ix, &shown, end, host).is_some() {
         scene.stale_text(ix);
         selection_changed(scene, ix);
     }
@@ -339,33 +398,55 @@ pub(super) fn settle(scene: &mut Scene, ix: u32) {
         let step = Step::between(&base, &value, before, editor.selection, Kind::Whole);
         editor.history.add(step);
     }
-    if new != value {
-        scene.raise(ix, EventId::Change, EventData::Text(new));
-    }
-}
-
-/// Goes one step back or forward in what the user did.
-pub(super) fn undo(scene: &mut Scene, ix: u32, undo: bool, host: &mut dyn Host) {
-    if rights(scene, ix).is_none() {
-        return;
-    }
     let Some(input) = field(scene, ix) else {
         return;
     };
-    let step = input.editor.as_ref().and_then(|e| e.history.next(undo));
-    let Some(step) = step.cloned() else {
+    let Some(given) = input.given else {
+        if new != value {
+            scene.raise(ix, EventId::Change, EventData::Text(new));
+        }
         return;
     };
+    if new != value {
+        let selection = counted(&new, input.secure, after);
+        tell_back(scene, ix, (&base, before), (&new, after));
+        let data = EventData::Edited {
+            text: new,
+            selection,
+        };
+        scene.raise(ix, EventId::Change, data);
+    } else if given == counted(&new, input.secure, end) {
+        // The program didn't want the caret elsewhere, so it is where the input method had it.
+        tell_selection(scene, ix, after);
+    }
+}
+
+/// Goes one step back or forward in what the user did. False if there is none.
+pub(super) fn undo(scene: &mut Scene, ix: u32, undo: bool, host: &mut dyn Host) -> bool {
+    if rights(scene, ix).is_none() {
+        return false;
+    }
+    let Some(input) = field(scene, ix) else {
+        return false;
+    };
+    let step = input.editor.as_ref().and_then(|e| e.history.next(undo));
+    let Some(step) = step.cloned() else {
+        return false;
+    };
+    let was = input.selection();
     let old = input.value.clone();
     let (new, after) = if undo {
         (step.undo(&old), step.before)
     } else {
         (step.redo(&old), step.after)
     };
-    let Some(value) = ask(scene, ix, &new, host) else {
-        return;
+    let Some(value) = ask(scene, ix, &new, after, host) else {
+        return true;
     };
     let (taken, same) = (value == new, value == old);
+    if same && !taken {
+        tell_back(scene, ix, (&old, was), (&new, after));
+    }
     show(scene, ix, &value, new, after);
     if let Some(editor) = editor(scene, ix) {
         if taken {
@@ -375,4 +456,5 @@ pub(super) fn undo(scene: &mut Scene, ix: u32, undo: bool, host: &mut dyn Host) 
             editor.history.clear();
         }
     }
+    true
 }

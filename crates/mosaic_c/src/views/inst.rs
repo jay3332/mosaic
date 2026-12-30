@@ -274,7 +274,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 // A service asks whether these are so for any window.
                 let is_everywhere = plan.comp.implements.is_some()
                     && (plan.cells.iter()).any(|of| {
-                        matches!(of.how, How::Around("visible" | "active" | "typing", _))
+                        matches!(
+                            of.how,
+                            How::Around("visible" | "active" | "typing" | "full_screen", _)
+                        )
                     });
                 let start = if is_everywhere {
                     "mos_around_everywhere()"
@@ -536,7 +539,17 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 None => format!("f->stale & {bit}"),
                 Some(mark) => format!("(f->stale & {bit} || {mark})"),
             });
-            t.line(&format!("if ({}) {get}(i);", test.join(" && ")));
+            let can_stop = matches!(piece.what, Provides::Context(_, code) if self.views.value_can_stop(plan.id, &code.expr));
+            if can_stop {
+                let now = self.named(&format!("{}_now", piece.name));
+                test.push(format!("!mos_has_value(i, {now}, NULL)"));
+                t.line(&format!(
+                    "if ({}) mos_put_off(i, {now});",
+                    test.join(" && ")
+                ));
+            } else {
+                t.line(&format!("if ({}) {get}(i);", test.join(" && ")));
+            }
             t.line(&format!(
                 "if (f->dirty & {bit}) news |= mos_source_changed(&self->{}.source, 1);",
                 piece.name
@@ -678,7 +691,15 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             .collect();
         // The innermost one of those around a place starts last.
         spots.sort_by_key(|(_, spot)| std::cmp::Reverse((spot.pos, std::cmp::Reverse(spot.end))));
-        if found.is_empty() && spots.is_empty() {
+        let looks_around = views.cx.services.looks_around();
+        // In the place of the frame that provides it: see `provider` in `mosaic/inst.h`.
+        let itself = (plan.comp.implements.as_ref())
+            .filter(|_| looks_around && self.is_instance())
+            .and_then(|implements| views.number(LinkTo::Service(implements.service)));
+        if let Some(number) = itself {
+            t.line(&format!("if (id == {number}) return f;"));
+        }
+        if found.is_empty() && spots.is_empty() && itself.is_none() {
             return Vec::new();
         }
         for (at, spot) in spots {
@@ -688,6 +709,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 spot.pos, spot.end
             ));
         }
+        let mut providers = Text::new(views);
         // The innermost one comes last.
         for piece in found.into_iter().rev() {
             let (to, is_service) = match piece.what {
@@ -725,8 +747,24 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 t.line(&format!("return {field};"));
             });
             t.braces(&test, &body);
+            providers.line(&format!(
+                "if ({field} && pos > {} && pos < {}) return (mos_frame *){field};",
+                piece.pos, piece.end
+            ));
         }
         t.line("return NULL;");
+        let mut entries = Vec::new();
+        if looks_around && !providers.out.is_empty() {
+            providers.line("return NULL;");
+            let start = self.start(&mut providers, "f", &["pos"]);
+            let name = self.named("provider");
+            self.add(
+                &format!("static mos_frame *{name}(mos_frame *f, uint32_t pos)"),
+                &start,
+                providers,
+            );
+            entries.push(("provider".into(), name));
+        }
         let start = self.start(&mut t, "f", &["pos", "id"]);
         let name = self.named("provided");
         self.add(
@@ -734,7 +772,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             &start,
             t,
         );
-        vec![("provided".into(), name)]
+        entries.push(("provided".into(), name));
+        entries
     }
 }
 

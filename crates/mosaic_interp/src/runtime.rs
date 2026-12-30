@@ -4,6 +4,7 @@ mod again;
 mod carry;
 mod cells;
 mod changes;
+mod commands;
 mod convert;
 mod cycles;
 mod drive;
@@ -53,7 +54,7 @@ use crate::drawing::Images;
 use crate::exec::TICKS;
 use crate::instance::{Level, Scope};
 use crate::plan::{Plans, ProvidePlan};
-use crate::platform::Platform;
+use crate::platform::{OperationId, Platform};
 use crate::stack::Stack;
 use crate::task::Task;
 use crate::views::NodeView;
@@ -76,6 +77,14 @@ use self::cells::Global;
 use self::theme::InForce;
 pub(crate) use self::windows::Seat;
 use self::windows::{Around, Window};
+
+/// The numbers of the connections for answers that come in parts.
+#[derive(Default)]
+pub(crate) struct HttpLines {
+    pub last: i32,
+    /// Those with which something was sent, and that nobody has closed.
+    pub open: Vec<i32>,
+}
 
 /// A running program: its instances, tasks and windows.
 ///
@@ -120,6 +129,10 @@ pub struct Runtime {
     shaders: pixels::Shaders,
     shader_runner: Option<&'static (dyn Any + Send + Sync)>,
     spirv: Option<Translate>,
+    /// The answers that come in parts.
+    pub(crate) http_lines: HttpLines,
+    /// The connections of `std/core/sockets.mos` that nobody has closed.
+    pub(crate) sockets: Vec<i32>,
     /// What tokens are for the drawing whose pixels are being computed.
     given_tokens: Rc<[(TokenId, Value)]>,
 
@@ -144,6 +157,8 @@ pub struct Runtime {
     removed_before: usize,
     /// What was removed and whose code still has to run, in this order.
     ending: VecDeque<remove::Removed>,
+    /// What has stopped so far, while [all code ends](Self::end_all_code).
+    stops: Option<Vec<Trap>>,
     /// Scopes and nodes that are about to go, for each removal that has begun behind those of the one around it.
     going: (Vec<Rc<Scope>>, Vec<Rc<NodeView>>),
     routes: Vec<Option<Rc<routes::Route>>>,
@@ -168,6 +183,8 @@ pub struct Runtime {
     rounds_left: u32,
     /// What the program has begun by itself last, for saying what doesn't come to an end.
     begun: Option<turns::Begun>,
+    /// The first thing that this round has put off.
+    is_put_off: Option<turns::PutOff>,
     /// How many passes over the views there have been.
     pass: u32,
     has_worked: bool,
@@ -178,7 +195,9 @@ pub struct Runtime {
     held: Vec<Rc<Task>>,
     /// Those that keep a window open with `window.closing`, with its number, in the order in which they began to wait.
     closing: Vec<(Rc<Task>, u32)>,
-    /// How many of them have gone on since the turn began to settle.
+    /// Wishes for a full screen, or for its end, that have no answer yet: which operation it is, and the window.
+    filling: Vec<(OperationId, u32, bool)>,
+    /// How many of those in `closing` have gone on since the turn began to settle.
     let_go: u32,
     wanted_focus: Option<(FocusWish, Option<Rc<Scope>>)>,
 
@@ -414,6 +433,7 @@ impl Runtime {
             titled: Vec::new(),
             removed_before: 0,
             ending: VecDeque::new(),
+            stops: None,
             going: Default::default(),
             routes: Vec::new(),
             theme_now: InForce::default(),
@@ -431,12 +451,14 @@ impl Runtime {
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
             begun: None,
+            is_put_off: None,
             pass: 0,
             has_worked: false,
             ready: VecDeque::new(),
             ready_outside: VecDeque::new(),
             held: Vec::new(),
             closing: Vec::new(),
+            filling: Vec::new(),
             let_go: 0,
             wanted_focus: None,
             time: 0.0,
@@ -471,6 +493,8 @@ impl Runtime {
             names: None,
             keeping: None,
             recorder: None,
+            http_lines: HttpLines::default(),
+            sockets: Vec::new(),
             watch: Default::default(),
             secrets: Default::default(),
             platform,

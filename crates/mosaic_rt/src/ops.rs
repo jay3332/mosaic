@@ -5,24 +5,16 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use crate::abi::{self, FileDone, FileError, FileResult, FileValue, Op, TextRef};
 use crate::core::{Aside, give_bytes, give_list, give_new, mos_finished};
-use crate::events::drop_items;
+use crate::events::give_file;
 use crate::runtime::with;
+use crate::services::disk::{Entry, Problem as FileProblem};
 
 /// Tells operations apart whose addresses are used again.
 pub(crate) type Ticket = u64;
-
-/// Why something with a file wasn't possible.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum FileProblem {
-    NotFound,
-    Denied,
-    Failed(String),
-    /// Something is there that may not be overwritten.
-    AlreadyExists,
-}
 
 /// What was in a file.
 #[derive(Debug)]
@@ -45,30 +37,35 @@ pub(crate) enum Sharing {
     Cancelled,
 }
 
-/// What a server answered.
+/// Why the screen doesn't stay on: the cases of the library's `NotAwake`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[allow(dead_code)] // Not every system has all of them.
+pub(crate) enum NotAwake {
+    Unsupported,
+    Refused,
+}
+
+/// Who shows a message at its time: the cases of the library's `Scheduled`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[allow(dead_code)] // Not every system has all of them.
+pub(crate) enum Scheduled {
+    BySystem,
+    WhileRunning,
+    Refused,
+}
+
+/// What a server answered, with any status: the library of the program decides what that means.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Answered {
     pub status: i32,
     /// In lower case, each once.
     pub headers: Vec<(String, String)>,
-    pub body: String,
+    pub body: Vec<u8>,
     /// The address that answered.
     pub url: String,
-    /// Whether the program asked for redirects themselves, and not for what is behind them.
-    pub takes_redirects: bool,
-}
-
-impl Answered {
-    /// Whether the program gets it as an answer, and not as the error of a server that refuses.
-    fn is_ok(&self) -> bool {
-        let has_place = || self.headers.iter().any(|(name, _)| name == "location");
-        let is_redirect = match self.status {
-            301 | 302 | 303 | 307 | 308 => has_place(),
-            // A browser tells a page only that there is one.
-            status => status == 0,
-        };
-        (200..300).contains(&self.status) || self.takes_redirects && is_redirect
-    }
+    pub took: Duration,
 }
 
 /// Why there is no answer.
@@ -88,17 +85,23 @@ pub(crate) enum Answer {
     /// Whether it was done.
     Done(bool),
     Shared(Sharing),
+    NotAwake(NotAwake),
+    Scheduled(Scheduled),
     /// Text of the clipboard.
     Text(Option<String>),
+    /// The picture on the clipboard, as a PNG file.
+    Picture(Option<Vec<u8>>),
     Http(Result<Answered, HttpProblem>),
+    HttpPart(Result<Vec<u8>, HttpProblem>),
     FileText(Result<Content<String>, FileProblem>),
     FileBytes(Result<Content<Vec<u8>>, FileProblem>),
-    FileNames(Result<Vec<String>, FileProblem>),
+    FileEntry(Result<Entry, FileProblem>),
+    FileEntries(Result<Vec<Entry>, FileProblem>),
     FileDone(Result<(), FileProblem>),
     /// Somebody else has changed what was waited for.
     Changed,
-    /// Files that the user has chosen, with their names.
-    Files(Vec<(String, Vec<u8>)>),
+    /// Files, or a folder, that the user has chosen.
+    Files(Vec<Entry>),
     /// Something of a service that only some programs have. The others don't need to know how it is given.
     Other(Give),
 }
@@ -123,12 +126,10 @@ pub(crate) enum Arrival {
     StorageProblem,
     /// Files, or a text, that were dropped here.
     #[cfg(any(feature = "desktop", target_family = "wasm"))]
-    Drop(
-        usize,
-        mosaic_scene::Point,
-        Vec<(String, Vec<u8>)>,
-        Option<String>,
-    ),
+    Drop(usize, mosaic_scene::Point, Vec<Entry>, Option<String>),
+    /// Files that were pasted here.
+    #[cfg(feature = "desktop")]
+    Paste(usize, Vec<Entry>),
 }
 
 struct Inbox {
@@ -303,6 +304,10 @@ pub(crate) struct Ops {
     listening: Vec<Ticket>,
     /// The calls of `window.closing()` with the place of their window, the oldest first.
     closing: Vec<(Ticket, usize)>,
+    /// The calls of `window.keep_awake()` with the place of their window.
+    awake: Vec<(Ticket, usize)>,
+    /// The calls of `window.menu_choice()` with the place of their window, and the menus.
+    pub menus: Vec<(Ticket, usize, String)>,
     /// Work that is given up when nobody waits for it.
     costly: HashMap<Ticket, Dropped>,
 }
@@ -319,7 +324,9 @@ impl Ops {
     /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        self.waiting.len() > self.frames.len() + self.closing.len() + self.listening()
+        let without_end =
+            self.closing.len() + self.awake.len() + self.menus.len() + self.listening();
+        self.waiting.len() > self.frames.len() + without_end
     }
 
     /// How much waits for something that others do, and that perhaps never comes.
@@ -339,6 +346,32 @@ impl Ops {
     pub fn add_closing(&mut self, op: *mut Op, window: usize) {
         let ticket = self.add(op);
         self.closing.push((ticket, window));
+    }
+
+    /// The program wants the screen to stay on as long as it waits here.
+    pub fn add_awake(&mut self, op: *mut Op, window: usize) {
+        let ticket = self.add(op);
+        self.awake.push((ticket, window));
+    }
+
+    /// The places of the windows for which the screen stays on.
+    #[cfg(any(feature = "desktop", target_family = "wasm"))]
+    pub fn awake(&self) -> impl Iterator<Item = usize> {
+        self.awake.iter().map(|(_, window)| *window)
+    }
+
+    /// Takes the calls of `window.keep_awake()`, to answer them.
+    #[cfg(any(feature = "desktop", target_family = "wasm"))]
+    pub fn take_awake(&mut self) -> Vec<Ticket> {
+        let all = std::mem::take(&mut self.awake);
+        all.into_iter().map(|(ticket, _)| ticket).collect()
+    }
+
+    /// The program waits until something is chosen in these menus.
+    #[cfg(all(feature = "desktop", target_os = "macos"))]
+    pub fn add_menus(&mut self, op: *mut Op, window: usize, menus: String) {
+        let ticket = self.add(op);
+        self.menus.push((ticket, window, menus));
     }
 
     /// Whether something waits until somebody wants to close a window.
@@ -362,10 +395,15 @@ impl Ops {
         told.into_iter().map(|(ticket, _)| ticket).collect()
     }
 
-    /// The tickets of everything that the program waits for, in no order.
+    /// The tickets of everything that the program waits for and that comes to an end, in no order.
     #[cfg(feature = "test")]
     pub fn all(&self) -> impl Iterator<Item = Ticket> {
-        self.waiting.keys().copied()
+        let without_end = |ticket: &Ticket| {
+            let mut all = self.closing.iter().chain(&self.awake);
+            all.any(|(other, _)| other == ticket)
+        };
+        let all = self.waiting.keys().copied();
+        all.filter(move |ticket| !without_end(ticket))
     }
 
     /// Whether the program still waits for this.
@@ -430,6 +468,8 @@ pub extern "C" fn mos_op_dropped(op: *mut Op) {
         rt.ops.frames.retain(|wait| wait.ticket != ticket);
         rt.ops.closing.retain(|(other, _)| *other != ticket);
         rt.ops.listening.retain(|other| *other != ticket);
+        rt.ops.awake.retain(|(other, _)| *other != ticket);
+        rt.ops.menus.retain(|(other, ..)| *other != ticket);
         if let Some(dropped) = rt.ops.costly.remove(&ticket) {
             dropped.0.store(true, Ordering::Relaxed);
         }
@@ -468,51 +508,85 @@ fn file_result<T, U>(
     }
 }
 
-fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
-    let error = |tag, value| abi::HttpResult {
-        tag: 1,
-        value: abi::HttpValue {
-            error: abi::HttpError { tag, value },
-        },
-    };
+fn http_error(problem: &HttpProblem) -> abi::HttpError {
     let nothing = abi::HttpErrorValue {
         failed: ptr::null_mut(),
     };
-    match result {
-        // The error of the standard library for a server that refuses.
-        Ok(answer) if !answer.is_ok() => {
-            let status = abi::Status {
-                code: answer.status,
-                body: give_new(&answer.body),
-            };
-            error(2, abi::HttpErrorValue { status })
+    let (tag, value) = match problem {
+        HttpProblem::Offline => (0, nothing),
+        HttpProblem::Timeout => (1, nothing),
+        HttpProblem::Failed(why) => {
+            let failed = give_new(why);
+            (3, abi::HttpErrorValue { failed })
         }
+    };
+    abi::HttpError { tag, value }
+}
+
+fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
+    match result {
         Ok(answer) => abi::HttpResult {
             tag: 0,
             value: abi::HttpValue {
                 ok: abi::Response {
                     status: answer.status,
                     headers: crate::core::give_dict(&answer.headers),
-                    body: give_new(&answer.body),
+                    body: give_bytes(&answer.body),
                     url: give_new(&answer.url),
+                    took: answer.took.as_secs_f64() * 1000.0,
                 },
             },
         },
-        Err(HttpProblem::Offline) => error(0, nothing),
-        Err(HttpProblem::Timeout) => error(1, nothing),
-        Err(HttpProblem::Failed(why)) => {
-            let failed = give_new(why);
-            error(3, abi::HttpErrorValue { failed })
-        }
+        Err(problem) => abi::HttpResult {
+            tag: 1,
+            value: abi::HttpValue {
+                error: http_error(problem),
+            },
+        },
     }
 }
 
-/// A file with its name, as programs get it.
-pub(crate) fn dropped_file((name, data): &(String, Vec<u8>)) -> mosaic_scene::DropItem {
-    mosaic_scene::DropItem::File {
-        name: mosaic_scene::Str::new(name),
-        data: data.as_slice().into(),
+fn http_part(result: &Result<Vec<u8>, HttpProblem>) -> abi::HttpPart {
+    match result {
+        Ok(bytes) => abi::HttpPart {
+            tag: 0,
+            value: abi::HttpPartValue {
+                ok: give_bytes(bytes),
+            },
+        },
+        Err(problem) => abi::HttpPart {
+            tag: 1,
+            value: abi::HttpPartValue {
+                error: http_error(problem),
+            },
+        },
     }
+}
+
+/// A file as views get it.
+pub(crate) fn dropped_file(file: &Entry) -> mosaic_scene::DropItem {
+    mosaic_scene::DropItem::File(mosaic_scene::FileEntry {
+        path: mosaic_scene::Str::new(&file.path),
+        name: mosaic_scene::Str::new(&file.name),
+        size: file.size,
+        changed: file.changed,
+        is_folder: file.is_folder,
+    })
+}
+
+/// Files as a list for the program.
+fn give_files(files: &[Entry]) -> *mut abi::List<abi::File> {
+    give_list(files.iter().map(give_entry))
+}
+
+fn give_entry(file: &Entry) -> abi::File {
+    give_file(
+        &file.path,
+        &file.name,
+        file.size,
+        file.changed,
+        file.is_folder,
+    )
 }
 
 /// Gives a result to an operation that waits. It must have the type that its function promises.
@@ -533,12 +607,19 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
         Answer::Frame(ms) => done(op, ms),
         Answer::Done(yes) => done(op, yes),
         Answer::Shared(how) => done(op, how as u8),
+        Answer::NotAwake(why) => done(op, why as u8),
+        Answer::Scheduled(who) => done(op, who as u8),
         Answer::Changed => done(op, ()),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
             done(op, text);
         }
+        Answer::Picture(data) => {
+            let data = data.as_deref().map_or(ptr::null_mut(), give_bytes);
+            done(op, data);
+        }
         Answer::Http(result) => done(op, http_result(&result)),
+        Answer::HttpPart(result) => done(op, http_part(&result)),
         Answer::FileText(result) => {
             done(
                 op,
@@ -558,12 +639,21 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
                 }
             }),
         ),
-        Answer::FileNames(result) => done(
-            op,
-            file_result(result, |names| {
-                give_list(names.iter().map(|name| give_new(name)))
-            }),
-        ),
+        Answer::FileEntry(result) => {
+            let value = match &result {
+                Ok(file) => abi::FileEntryValue {
+                    ok: give_entry(file),
+                },
+                Err(problem) => abi::FileEntryValue {
+                    error: file_error(problem),
+                },
+            };
+            let tag = result.is_err().into();
+            done(op, abi::FileEntry { tag, value });
+        }
+        Answer::FileEntries(result) => {
+            done(op, file_result(result, |files| give_files(&files)));
+        }
         Answer::FileDone(result) => {
             let nothing = FileError {
                 tag: 0,
@@ -578,10 +668,7 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
             );
         }
         Answer::Other(Give(give)) => give(op),
-        Answer::Files(files) => {
-            let items: Vec<_> = files.iter().map(dropped_file).collect();
-            done(op, drop_items(&items));
-        }
+        Answer::Files(files) => done(op, give_files(&files)),
     }
     crate::host::turn_is_over();
 }

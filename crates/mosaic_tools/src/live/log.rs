@@ -22,13 +22,14 @@ const LONG: usize = 200;
 const PAUSE: f64 = 5000.0;
 
 /// What people do. Other events, such as the pointer that comes to a view, are only told if something comes of them.
-const DONE: [&str; 6] = [
+const DONE: [&str; 7] = [
     "click",
     "double_click",
     "context_menu",
     "change",
     "submit",
     "drop",
+    "paste",
 ];
 
 /// See the [module](self). Times are those of whoever runs the program, in ms.

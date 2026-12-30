@@ -4,8 +4,8 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, HttpFailure, OperationId, Platform, Request, Sharing, SocketCall,
-    SocketNews,
+    Answer, FileFailure, HttpFailure, NotAwake, OperationId, Platform, Request, Scheduled, Sharing,
+    SocketCall, SocketNews,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -94,20 +94,39 @@ impl Platform for Outside {
         let denied = FileFailure::Denied;
         let answer = match request {
             Request::Http { .. } => Answer::Http(Err(HttpFailure::Offline)),
-            Request::ReadFile(_) => Answer::Bytes(Err(FileFailure::NotFound)),
-            Request::ListFolder(_) => Answer::Names(Err(FileFailure::NotFound)),
-            Request::WriteFile { .. } | Request::RemoveFile(_) => Answer::Done(Err(denied)),
+            Request::HttpPart { .. } => Answer::HttpPart(Err(HttpFailure::Offline)),
+            Request::ReadFile(_) | Request::ReadPart { .. } => {
+                Answer::Bytes(Err(FileFailure::NotFound))
+            }
+            Request::Entry(_) => Answer::Entry(Err(FileFailure::NotFound)),
+            Request::Entries(_) => Answer::Entries(Err(FileFailure::NotFound)),
+            Request::WriteFile { .. }
+            | Request::AppendFile { .. }
+            | Request::AlterFiles { .. }
+            | Request::RemoveFile(_) => Answer::Done(Err(denied)),
             // There is nobody else who could change something.
-            Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
-            Request::ChooseFiles { .. } => Answer::Files(Vec::new()),
+            Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_) => {
+                return Ok(());
+            }
+            Request::ChooseFiles { .. } | Request::ChooseFolder | Request::ChoosePlace(_) => {
+                Answer::Files(Vec::new())
+            }
             Request::AskToNotify
             | Request::Notify { .. }
+            | Request::FullScreen { .. }
             | Request::SaveAs(..)
+            | Request::CopyPicture(_)
             | Request::ShowAtPrompt => Answer::Agreed(false),
+            Request::Schedule { .. } => Answer::Scheduled(Scheduled::Refused),
+            Request::KeepAwake { .. } => Answer::NotAwake(NotAwake::Unsupported),
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
             Request::Socket(SocketCall::Open { .. }) => Answer::Socket(SocketNews::Offline),
             Request::Socket(_) => return Ok(()),
-            Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
+            Request::Picture(call) => Answer::Converted(call.work()),
+            Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
+            Request::ReadClipboard | Request::ReadInput | Request::MenuChoice { .. } => {
+                Answer::Text(None)
+            }
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))
             }

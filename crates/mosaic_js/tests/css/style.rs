@@ -3,7 +3,7 @@
 use mosaic_abi::{Align, Extent, NodeKind, Overflow, PropId};
 use mosaic_ir::builder::{boolean, float, int, make, string};
 use mosaic_ir::style::{Constant, Style, StyleValue};
-use mosaic_ir::{Expr, ExprKind, Sides, TypeTable};
+use mosaic_ir::{Const, Expr, ExprKind, Sides, TypeTable};
 use mosaic_js::css::Static;
 use mosaic_layout::{Edges, Tracks};
 
@@ -75,10 +75,10 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
         }
     }
     let numbers = [
-        (P::MinWidth, style.min_width),
-        (P::MaxWidth, style.max_width),
-        (P::MinHeight, style.min_height),
-        (P::MaxHeight, style.max_height),
+        (P::MinWidth, style.min_width.length()),
+        (P::MaxWidth, style.max_width.length()),
+        (P::MinHeight, style.min_height.length()),
+        (P::MaxHeight, style.max_height.length()),
         (P::LineGap, style.line_gap),
     ];
     out.extend(
@@ -87,6 +87,22 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
             .filter(|(_, v)| !v.is_nan())
             .map(|(prop, v)| (prop, float(v.into()))),
     );
+    // What isn't a length is written down twice, as the checker does it.
+    let others = [
+        (P::MinWidth, P::MinWidthSize, style.min_width),
+        (P::MaxWidth, P::MaxWidthSize, style.max_width),
+        (P::MinHeight, P::MinHeightSize, style.min_height),
+        (P::MaxHeight, P::MaxHeightSize, style.max_height),
+    ];
+    for (number, size, limit) in others {
+        let whole = match limit.as_part() {
+            _ if limit.is_hug() => Extent::Hug,
+            Some(part) => Extent::Ratio(part),
+            None => continue,
+        };
+        out.push((number, float(f64::NAN)));
+        out.push((size, extent(whole)));
+    }
     let numbers = [
         (P::Fill, style.fill),
         (P::Aspect, style.aspect),
@@ -162,6 +178,24 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
     }
     out.sort_by_key(|(prop, _)| *prop);
     out
+}
+
+/// What `node` says, to be read when its box is wrong.
+pub fn said(node: &Node) -> String {
+    let all = values(node);
+    let all = all.iter().map(|(prop, e)| format!("{prop:?} {}", short(e)));
+    all.collect::<Vec<_>>().join(", ")
+}
+
+fn short(e: &Expr) -> String {
+    let all = |parts: &[Expr]| parts.iter().map(short).collect::<Vec<_>>().join(" ");
+    match &e.kind {
+        ExprKind::Variant(case, parts) => format!("#{case}({})", all(parts)),
+        ExprKind::Struct(parts) | ExprKind::List(parts) => format!("[{}]", all(parts)),
+        ExprKind::Const(Const::Float(v)) => v.to_string(),
+        ExprKind::Const(Const::Int(v)) => v.to_string(),
+        _ => "?".into(),
+    }
 }
 
 /// A tree without the program that would make it. Each view has its kind in `data-v`.

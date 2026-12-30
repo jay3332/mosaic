@@ -18,13 +18,13 @@ use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
 use mosaic_tools::live::{self, Acted, Journal, Log, Origin, Trace, Watched};
 use mosaic_tools::report::count;
-use mosaic_tools::run::system::{Desk, Wish};
+use mosaic_tools::run::system::{Desk, Wish, chosen};
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::stage::OwnFonts;
 
 use crate::source::{self, Loaded};
 use crate::trouble::Trouble;
-use crate::world::{self, Place};
+use crate::world::Place;
 use crate::{keys, tell};
 
 /// What is around a program when it starts.
@@ -257,6 +257,9 @@ impl Preview {
         self.around.trace.forget_pictures();
         let has_other_fonts = self.fonts.replace(fonts.clone()) != fonts;
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
+        for trap in &restored.stops {
+            source::late_stop(&self.sources, trap, &self.missing);
+        }
         let usual = has_other_fonts.then(|| (self.around.fonts)());
         if let Some(fonts) = usual.filter(|fonts| fonts.as_cells().is_none()) {
             self.set_fonts(fonts);
@@ -385,13 +388,8 @@ impl Preview {
                 files,
                 text,
             }) => {
-                let files = world::read_all(&files).into_iter();
-                let mut items: Vec<_> = files
-                    .map(|(name, _, data)| DropItem::File {
-                        name,
-                        data: data.into(),
-                    })
-                    .collect();
+                let files = chosen(&files).into_iter();
+                let mut items: Vec<_> = files.map(DropItem::File).collect();
                 items.extend(text.map(|text| DropItem::Text(Str::new(&text))));
                 let position = point(position);
                 vec![Input::Drop { position, items }]

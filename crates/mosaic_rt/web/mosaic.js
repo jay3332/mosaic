@@ -11,7 +11,47 @@ const SIGNS = {
   Comma: ",", Period: ".", Slash: "/", IntlBackslash: "<",
 };
 const ACTIONS = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
+/** Why there is no answer: 0 no connection, 1 too slow, 2 something else. */
+const whyNot = (isLate, error) => isLate ? 1 : error instanceof TypeError ? 0 : 2;
+/** The first bytes of an answer, as many as are wanted. The rest isn't loaded. */
+const firstBytes = async (answer, most) => {
+  const reader = answer.body?.getReader(), parts = [];
+  let count = 0;
+  for (let part; count < most && (part = (await reader?.read())?.value); count += part.length) parts.push(part);
+  if (count >= most) reader?.cancel();
+  const all = new Uint8Array(Math.min(count, most));
+  let at = 0;
+  for (const part of parts) all.set(part.subarray(0, most - at), at), (at += part.length);
+  return all;
+};
+/** A browser sends each character of a header as one byte, and refuses others: with one for each byte of UTF-8, it sends UTF-8. */
+const inBytes = (text) => String.fromCharCode(...encoder.encode(text));
+/** Sends something as `fetch` does it, and says how much has left. Only this class knows it. It has no way not to follow an answer that leads elsewhere. */
+const sendCounting = (url, { method, headers, body, signal }, most, tell) => new Promise((resolve, reject) => {
+  const request = new XMLHttpRequest();
+  request.open(method, url);
+  request.responseType = "arraybuffer";
+  for (const [name, value] of headers) request.setRequestHeader(name, value);
+  request.upload.onprogress = ({ loaded }) => tell(loaded);
+  request.onprogress = ({ loaded }) => {
+    tell(0);
+    if (loaded < most) return;
+    reject(new Error("the answer is larger than the `max_size` of the request"));
+    request.abort();
+  };
+  request.onload = () => {
+    const lines = request.getAllResponseHeaders().split("\r\n").filter(Boolean);
+    resolve({
+      status: request.status, url: request.responseURL, body: new Blob([request.response]).stream(),
+      headers: lines.map((line) => [line.slice(0, line.indexOf(":")).toLowerCase(), line.slice(line.indexOf(":") + 1).trim()]),
+    });
+  };
+  request.onerror = () => reject(new TypeError("Failed to fetch"));
+  signal.onabort = () => { reject(signal.reason), request.abort(); };
+  request.send(body);
+});
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+const PNG = "image/png";
 const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric",
   card_number: "numeric", card_code: "numeric" };
 const FILLS = {
@@ -32,6 +72,10 @@ export async function start(canvas, source) {
   let wasm, kept = new Uint8Array();
   let asked = 0, timer = 0, hasField = false, composing = false, isOver = false;
   const cleanups = [];
+  // Answers that come in parts, by their numbers.
+  const answers = new Map();
+  // How many bytes have left of the bodies for which somebody wants to know it, by the same numbers.
+  const counts = new Map();
 
   // Texts and bytes from one side to the other.
   const bytes = (at, length) => new Uint8Array(wasm.memory.buffer, at, length);
@@ -83,6 +127,17 @@ export async function start(canvas, source) {
       return 1;
     }
   };
+  // Messages at a time, by their names.
+  const plans = new Map();
+  const withdraw = (id) => {
+    const plan = plans.get(id);
+    clearTimeout(plan?.timer);
+    plan?.shown?.close();
+    plans.delete(id);
+  };
+  // The number of the last wish to keep the screen on or not, and what the browser gives for it.
+  let awake = 0;
+  let lock = null;
   const mayNotify = async () => {
     const pressed = navigator.userActivation?.isActive !== false;
     const answer = "Notification" in window && (await Notification.requestPermission());
@@ -167,6 +222,63 @@ export async function start(canvas, source) {
       const found = await navigator.clipboard?.readText().catch(() => null);
       wasm.mos_page_clipboard(request, ...give(found));
     },
+    // Browsers give the files of other programs only to an event, which comes after a key that the program hasn't used.
+    paste_items: async (request) => {
+      if (!navigator.clipboard?.read) return imports.paste(request);
+      const all = await navigator.clipboard.read().catch(() => []);
+      const words = all.find((item) => item.types.includes("text/plain")), shot = all.find((item) => item.types.includes(PNG));
+      if (shot && !words) return wasm.mos_page_clipboard_picture(request, ...give(await (await shot.getType(PNG)).arrayBuffer()));
+      wasm.mos_page_clipboard(request, ...give(words ? await (await words.getType("text/plain")).text() : null));
+    },
+    copy_picture: async (request, at, length) => {
+      const picture = new Blob([new Uint8Array(wasm.memory.buffer, at, length)], { type: PNG });
+      let done = true;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ [PNG]: picture })]);
+      } catch (why) {
+        done = false;
+        console.warn(`clipboard.refused: the browser didn't take the picture. It does right after a press: ${why.message}`);
+      }
+      wasm.mos_page_done(request, done);
+    },
+    paste_picture: async (request) => {
+      let found = null;
+      try {
+        const shot = (await navigator.clipboard.read()).find((item) => item.types.includes(PNG));
+        if (shot) found = await (await shot.getType(PNG)).arrayBuffer();
+      } catch {}
+      wasm.mos_page_clipboard_picture(request, ...give(found));
+    },
+    fill_screen: async (request, on) => {
+      const pressed = navigator.userActivation?.isActive !== false;
+      await null; // The program is in the middle of something.
+      try {
+        if (!on !== !document.fullscreenElement) await (on ? document.documentElement.requestFullscreen() : document.exitFullscreen());
+      } catch {
+        if (!pressed) console.warn("window.refused: the browser didn't fill the screen. It does right after a press");
+      }
+      const isFull = !!document.fullscreenElement;
+      wasm.mos_page_full(isFull);
+      wasm.mos_page_done(request, isFull === !!on);
+    },
+    keep_awake: async (on) => {
+      const wish = ++awake;
+      lock?.release();
+      lock = null;
+      // It is asked again when the page is back.
+      const end = (refused) => wish === awake && !document.hidden && wasm.mos_page_not_awake(refused);
+      await null;
+      if (!on) return;
+      if (!navigator.wakeLock) return end(false);
+      try {
+        const got = await navigator.wakeLock.request();
+        if (wish !== awake) return got.release();
+        lock = got;
+        got.addEventListener("release", () => end(true));
+      } catch {
+        end(true);
+      }
+    },
     ask_to_notify: async (request) => wasm.mos_page_done(request, await mayNotify()),
     notify_user: async (request, title, titleLength, at, length) => {
       const [head, body] = [text(title, titleLength), text(at, length)];
@@ -178,6 +290,30 @@ export async function start(canvas, source) {
         wasm.mos_page_done(request, false); // Phones only allow it in a service worker.
       }
     },
+    plan_message: async (request, at, parts, length) => {
+      const [id, title, body] = words(parts, length);
+      withdraw(id);
+      const plan = {};
+      plans.set(id, plan);
+      // Chrome on phones only shows messages of a service worker, and says so when it is too late.
+      const may = (await mayNotify()) && !/Android.*Chrome/.test(navigator.userAgent);
+      const isThis = plans.get(id) === plan;
+      const look = () => {
+        const left = at - Date.now();
+        // Browsers have no longer timers than 24 days, and a computer may sleep.
+        if (left > 0) return (plan.timer = setTimeout(look, Math.min(left, 60000)));
+        try {
+          plan.shown = new Notification(title, { body, tag: id });
+        } catch {
+          return false;
+        }
+        return true;
+      };
+      const isPlanned = isThis && may && !!look();
+      if (isThis && !isPlanned) plans.delete(id);
+      wasm.mos_page_done(request, isPlanned);
+    },
+    withdraw_message: (at, length) => withdraw(words(at, length)[0]),
     share: async (request, at, length) => {
       const [title, message, url] = words(at, length);
       let how = navigator.share ? 0 : 1;
@@ -206,32 +342,67 @@ export async function start(canvas, source) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     },
-    send: async (request, at, length, body, bodyLength, timeout, redirects) => {
+    send: async (request, line, at, length, body, bodyLength, timeout, redirects, most) => {
       const [method, url, ...rest] = words(at, length);
       const headers = [];
       // A page can't choose its own name.
-      for (let i = 0; i < rest.length; i += 2) if (rest[i].toLowerCase() !== "user-agent") headers.push([rest[i], rest[i + 1]]);
-      const data = bodyLength && !/^(GET|HEAD)$/.test(method) ? bytes(body, bodyLength).slice() : undefined;
+      for (let i = 0; i < rest.length; i += 2) if (rest[i].toLowerCase() !== "user-agent") headers.push([rest[i], inBytes(rest[i + 1])]);
+      const data = bodyLength ? bytes(body, bodyLength).slice() : undefined;
       const stop = new AbortController();
-      const clock = timeout < 2 ** 31 ? setTimeout(() => stop.abort(), timeout) : 0;
+      let isLate = false, clock = 0;
+      const begin = () => {
+        clearTimeout(clock);
+        if (timeout < 2 ** 31) clock = setTimeout(() => { isLate = true, stop.abort(); }, timeout);
+      };
+      begin();
+      if (line) answers.set(line, { stop });
+      const tell = (count) => {
+        begin();
+        if (counts.has(line)) counts.set(line, Math.max(counts.get(line), count));
+      };
       try {
         // A page isn't told where an answer leads that it doesn't follow.
-        const answer = await fetch(url, { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" });
-        const all = new Uint8Array(await answer.arrayBuffer());
+        const how = { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" };
+        const answer = await (redirects && counts.has(line) ? sendCounting(url, how, most, tell) : fetch(url, how));
+        if (line && answers.has(line)) answers.get(line).reader = answer.body?.getReader();
+        const all = line ? "" : await firstBytes(answer, most);
         const said = [answer.url, ...[...answer.headers].flat()].map((word) => `${word}\0`).join("");
         wasm.mos_page_reply(request, answer.status, ...give(said), ...give(all));
       } catch (error) {
-        const kind = stop.signal.aborted ? 1 : error instanceof TypeError ? 0 : 2;
-        wasm.mos_page_no_reply(request, kind, ...give(String(error?.message ?? error)));
+        wasm.mos_page_no_reply(request, whyNot(isLate, error), ...give(String(error?.message ?? error)));
       } finally {
         clearTimeout(clock);
       }
+    },
+    next_part: async (request, line, timeout) => {
+      const { stop, reader } = answers.get(line);
+      let isLate = false;
+      const clock = timeout < 2 ** 31 ? setTimeout(() => { isLate = true, stop.abort(); }, timeout) : 0;
+      try {
+        let part;
+        do part = (await reader?.read())?.value; while (part?.length === 0);
+        wasm.mos_page_part(request, ...give(part ?? ""));
+      } catch {
+        // It broke in the middle.
+        wasm.mos_page_no_reply(request, +isLate, ...give(""));
+      } finally {
+        clearTimeout(clock);
+      }
+    },
+    left_of: (line) => {
+      if (!counts.has(line)) counts.set(line, 0);
+      return counts.get(line);
+    },
+    close_answer: (line) => {
+      counts.delete(line);
+      answers.get(line)?.stop.abort();
+      answers.delete(line);
     },
     fetch_picture: async (number, at, length) => {
       const answer = await fetch(text(at, length)).catch(() => null);
       wasm.mos_page_picture(number, ...give(answer?.ok ? await answer.arrayBuffer() : null));
     },
-    set_field: (isThere, area, kind, kindLength, multiline, at, length, from, to) => {
+    set_field: (isThere, area, kind, kindLength, multiline, enterSubmits, at, length, from, to) => {
       hasField = isThere;
       if (!isThere) {
         if (document.activeElement === field) canvas.focus({ preventScroll: true });
@@ -244,7 +415,7 @@ export async function start(canvas, source) {
       const name = text(kind, kindLength);
       field.inputMode = MODES[name] ?? "text";
       field.autocomplete = FILLS[name] ?? "off";
-      field.enterKeyHint = multiline ? "enter" : "done";
+      field.enterKeyHint = !multiline ? "done" : enterSubmits ? "send" : "enter";
       if (!composing) {
         const content = text(at, length);
         if (field.value !== content) field.value = content;
@@ -360,6 +531,7 @@ export async function start(canvas, source) {
     if (wasm.mos_page_stays()) event.preventDefault();
   });
   listen(document, "visibilitychange", () => wasm.mos_page_shown(!document.hidden));
+  listen(document, "fullscreenchange", () => wasm.mos_page_full(!!document.fullscreenElement));
   listen(canvas, "dragenter dragover", (e) => {
     e.preventDefault();
     isOver = true;

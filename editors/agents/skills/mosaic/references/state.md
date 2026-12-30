@@ -66,11 +66,7 @@ export service accounts {
 service Remote for accounts {
   consume http
   async func add(account: NewAccount) -> Result<void, HttpError> {
-    await http.post(
-      "https://api.example.com/accounts",
-      body: json.encode(account),
-      headers: ["Content-Type": "application/json"],
-    )?
+    await http.post("https://api.example.com/accounts", .json(account))?
     return .ok
   }
 }
@@ -90,7 +86,7 @@ struct User { id: int, name: string }
 
 async func load_user(id: int) -> Result<User, HttpError> needs { http } {
   let answer = await http.get("https://api.example.com/users/$id")?
-  return json.decode<User>(answer.body).map_error(e => .failed(e.message))
+  return json.decode<User>(answer.text).map_error(e => .failed(e.message))
 }
 
 component Profile {
@@ -108,11 +104,17 @@ component Profile {
 
 - A service that writes `firstName` or `first-name`: `json.decode<User>(text, names: .camel)`, or `.kebab`, `.pascal`. The same argument for `json.encode`.
 - `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing. A part of it becomes one of a type with `data.read<Track>()`, and `json.Json.of(track)` is the way back.
+- Before changing JSON that others write too, give the struct a field `rest: json.Rest = json.Rest()`. It gets every name that no other field has, and `json.encode` writes them back; without it they are lost. One for each struct.
 - Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
 - `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
 - `http.get(address, query: ["name": name])` for values in an address, never `"$address?name=$name"`: a `&` in a name would break it. `url.encode(text)` does the same for one piece of a path.
 - `Url.parse(text)` is a `Url?` with `scheme`, `host`, `port`, `path`, `query.get("page")`, `fragment`, and `text()` as the way back.
-- `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered.
+- `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered. An answer can have 100 MB; `max_size: 500mb` allows more. `.get` and `.head` take no body.
+- A body says what it is, and the `Content-Type` comes from that: `.json(value)`, `.text(words)`, `.bytes(data, type: "image/png")`, or `.form([("title", .text(title)), ("photo", .bytes(data, type: "image/jpeg"))])`. Of an answer, `answer.text` is the text and `answer.bytes` the bytes. Not `answer.body`: that is a `Body`, too.
+- An answer that comes word by word: `await http.events(Request(address, method: .post, body: .json(question)), event: e => words += e.data)` for server-sent events, `http.lines(request, line: text => …)` for one JSON value in each line, `http.parts(request, part: bytes => …)` for anything else. All give a `Result` at the end, whose body is empty. Leaving the component closes the connection. `timeout` is the longest silence for these.
+- Events that never end: `await http.subscribe(Request(address), event: e => news.push(e.data), problem: why => trouble = why)` with `consume http, clock, random`. It connects again by itself, with `Last-Event-ID` and growing pauses, so write no loop around `http.events`. It ends with 204, with most statuses from 400 to 499, or with the component. Only `.get`. `trouble` is an `HttpError?`, and `none` when it is connected again.
+- Something large that is sent: `await http.upload(request, sent: t => progress = t.share)` with `consume http, clock`. It gives the answer as `http.send` does.
+- A large file: `await http.download(Request(address), to: "films/cat.mp4", received: t => progress = t.share)`. `t.share` is a `Ratio?`. It is there when all of it is, and never half. On the web, it is in the storage of the site, where `files` finds it.
 - A server that speaks by itself: `import std.sockets.{Socket, socket}`, then `provide socket = Socket("wss://…", hello: "token $token") { Room() }` around the views, and in them `consume socket`, `while let text = await socket.next() { … }` in a `mount`, and `socket.send(text)`. It connects again by itself and sends later what was written meanwhile, so write no loop for that. `socket.connected` and `socket.problem` are for the view. Bytes: `send_bytes`, `next_bytes`.
 - Functions outside of components say which services they use: `needs { http, clock }`.
 - `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
@@ -243,6 +245,8 @@ A build for the web writes `404.html` (the view of `/*rest`), and with `site` al
 
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 
+With `schemes = ["com.example.shelf"]` in the `app`, the system opens `com.example.shelf:/books/7` with the program, at its route. Anybody can open such an address, so a page must not change, send or buy anything just because it is shown. For an answer, as after signing in, `await arrivals.place("/signed-in")` gives the whole place, and the router stays: compare the `state` in it with the one that you have sent, and go on waiting when it is another one. Files of the `file_types` of the `app` come from `await arrivals.opened()`, in a loop in `mount`.
+
 A `Scroll` with `Router()` in its block begins at the top for each new page, and is at the old place after going back or forward. `SidebarLayout` does the same. If your own component gets the page as `children`, write `PageScroll(fill: true) { children }` for it. `Link("Prices", href: "#prices")` and `router.push("/tea#prices")` lead to the view with `id: "prices"`.
 
 ## What stays after closing
@@ -284,10 +288,16 @@ test "keeps the list after closing" {
 
 ## The system
 
-These are services too: `storage` keeps small values between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
+These are services too: `storage` keeps small values between runs, `files` reads and writes files, and there are `clipboard`, `notifications`, `share` and `random`.
 - `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
+- Pictures: `on paste(items)` on the outermost view, or around a field, gets files, a picture or text on Ctrl+V, as `DropItem`s: `case picture(data)` has the bytes of a PNG file for `image.decode(data)` or `image.bytes(data)`. Text goes into the field that has the focus and isn't told. `await clipboard.read_picture()` is `Bytes?`, for a button and for a picture that has text with it. `await clipboard.write_picture(data)` is a `bool`; make `data` with `await pixels.png()` before the press.
 - A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and the next `save` puts it under `"key.old"`.
 - `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
+- A `File` has `path`, `name`, `size`, `changed: Instant?` and `is_folder`, and not its data. `files.choose(types: ["png"], many: true)` gives a `List<File>`, `choose_folder()` and `choose_place("note.txt")` a `File?`, and `on drop(items: List<DropItem>)` items such as `.file(file)`. Then `await files.read(file.path)` or `read_bytes`. `files.save_as(name, text.to_bytes())` saves once, everywhere: `choose_place` is `none` in Safari and Firefox.
+- `files.entries(folder)` lists a folder as `List<File>`, and `files.entry(path)` is one of them. There is no `files.list`. `make_folder`, `move` and `copy` also make the folders above. `move` and `copy` never overwrite.
+- Large files: `files.read_part(path, from: at, to: at + 4mb, whole_lines: true)?` until the part is empty, with `at += 1b * part.count`. `files.append(path, data)` writes at the end.
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
-- `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.
+- Tests: `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])`.
+- `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count. `files.changed(path, since: file)` ends when size or time are others than in `file`, at once if they are already.
+- `await notifications.schedule("Tea", at: clock.now() + 3min, id: "tea")` plans a message, and `notifications.withdraw("tea")` takes it back. It answers at once: `by_system`, `while_running` (say that the program has to stay open) or `refused`. The same `id` takes the place of the last one, so plan again at each start what matters.
 - `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

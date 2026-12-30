@@ -437,6 +437,17 @@ final class Tests: XCTestCase {
         tell("withdraw 3")
         until("it is gone") { !banner.exists }
         XCTAssertNil(find(["notice Notification"], 1))
+        // At a time, also when the program has ended by then.
+        tell("plan never 4000 Never|text")
+        waitFor("notice Notification(RequestId(4), Planned)")
+        tell("unplan never")
+        tell("plan soon 12000 Soon|text")
+        waitFor("notice Notification(RequestId(5), Planned)")
+        XCTAssertFalse(banner.waitForExistence(timeout: 1), "it is there before its time")
+        app.terminate()
+        XCTAssert(banner.waitForExistence(timeout: 40), "it comes although the program has ended")
+        picture("planned")
+        XCTAssert(banner.label.contains("Soon"), banner.label)
     }
 
     /// What the probe says for these bytes.

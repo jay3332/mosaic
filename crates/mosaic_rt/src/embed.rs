@@ -19,7 +19,7 @@ use mosaic_scene::{
 use self::access::Tree;
 use crate::abi::{App, Frame, Surroundings};
 use crate::front::surface::Surface;
-use crate::ops::{self, Answer, Arrival, Sharing};
+use crate::ops::{self, Answer, Arrival, Scheduled, Sharing};
 use crate::runtime::{self, Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance, Turns};
@@ -100,6 +100,7 @@ struct Field {
     from: u32,
     to: u32,
     multiline: bool,
+    enter_submits: bool,
 }
 
 /// A function of the other program, and what it gets.
@@ -231,6 +232,7 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             visible: true,
             active: true,
             typing: false,
+            full_screen: false,
         }
     });
     let place = turns::open_with(
@@ -371,7 +373,7 @@ fn after() {
             match ask {
                 Ask::Copy(text) => tell("copy", &text),
                 Ask::Open(url) => tell("open", &url),
-                Ask::Paste => {
+                Ask::Paste { .. } => {
                     let text = clipboard();
                     turns::input(place, Input::Paste(Str::new(&text)));
                 }
@@ -416,10 +418,20 @@ fn fulfill(wish: Wish) {
             let text = Some(clipboard()).filter(|text| !text.is_empty());
             answer(ticket, Answer::Text(text));
         }
+        // The other program only gives and takes text.
+        Wish::PastePicture(ticket) => answer(ticket, Answer::Picture(None)),
+        Wish::CopyPicture { ticket, .. } => answer(ticket, Answer::Done(false)),
         // Nobody can choose anything here.
-        Wish::Choose { ticket, .. } => answer(ticket, Answer::Files(Vec::new())),
+        Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
+            answer(ticket, Answer::Files(Vec::new()));
+        }
         Wish::SaveAs { ticket, .. } => answer(ticket, Answer::Done(false)),
+        // The window belongs to the other program.
+        Wish::FullScreen { ticket, .. } => answer(ticket, Answer::Done(false)),
         Wish::AskToNotify(ticket) => answer(ticket, Answer::Done(true)),
+        // The other program only hears of what is to be shown now.
+        Wish::Plan(ticket, _) => answer(ticket, Answer::Scheduled(Scheduled::Refused)),
+        Wish::Withdraw(_) => {}
         Wish::Notify {
             ticket,
             title,
@@ -814,6 +826,7 @@ unsafe extern "C" fn mosaic_text_field(item: *mut Item, field: *mut Field) -> bo
                 from: typing.state.selection.0,
                 to: typing.state.selection.1,
                 multiline: typing.state.multiline,
+                enter_submits: typing.state.enter_submits,
             };
         }
         true

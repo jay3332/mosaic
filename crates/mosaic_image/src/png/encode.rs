@@ -16,11 +16,23 @@ pub fn encode_png(pixels: &Pixels) -> Result<Vec<u8>, Error> {
     let all = pixels.data.as_chunks().0;
     let mut colors: Vec<[u8; 4]> = reserved(all.len())?;
     colors.extend(all.iter().map(|p| unpremultiply(*p)));
+    encode(pixels.width, pixels.height, &colors)
+}
+
+/// The same for pixels that aren't premultiplied, of which nothing is lost.
+pub fn encode_png_straight(pixels: &Pixels) -> Result<Vec<u8>, Error> {
+    if !pixels.is_valid() {
+        return Err(Error::Corrupt("size and data of the pixels disagree"));
+    }
+    encode(pixels.width, pixels.height, pixels.data.as_chunks().0)
+}
+
+fn encode(width: u32, height: u32, colors: &[[u8; 4]]) -> Result<Vec<u8>, Error> {
     let opaque = colors.iter().all(|p| p[3] == 255);
     let gray = opaque && colors.iter().all(|p| p[0] == p[1] && p[1] == p[2]);
 
     let mut chunks = Vec::new();
-    let (depth, kind, data) = match Palette::new(&colors) {
+    let (depth, kind, data) = match Palette::new(colors) {
         // A palette pays off when there are few colors for the number of pixels.
         Some(palette)
             if palette.colors.len() <= 16 || !gray && palette.colors.len() * 8 <= colors.len() =>
@@ -40,7 +52,7 @@ pub fn encode_png(pixels: &Pixels) -> Result<Vec<u8>, Error> {
             if !clear.is_empty() {
                 write_chunk(&mut chunks, b"tRNS", &clear);
             }
-            let (depth, data) = palette.pack(pixels.width as usize);
+            let (depth, data) = palette.pack(width as usize);
             (depth, 3, data)
         }
         _ => {
@@ -54,14 +66,14 @@ pub fn encode_png(pixels: &Pixels) -> Result<Vec<u8>, Error> {
             (
                 8,
                 kind,
-                filter(&samples, pixels.width as usize * channels, channels)?,
+                filter(&samples, width as usize * channels, channels)?,
             )
         }
     };
 
     let mut header = [0; 13];
-    header[..4].copy_from_slice(&pixels.width.to_be_bytes());
-    header[4..8].copy_from_slice(&pixels.height.to_be_bytes());
+    header[..4].copy_from_slice(&width.to_be_bytes());
+    header[4..8].copy_from_slice(&height.to_be_bytes());
     header[8] = depth;
     header[9] = kind;
     let mut file = b"\x89PNG\r\n\x1a\n".to_vec();

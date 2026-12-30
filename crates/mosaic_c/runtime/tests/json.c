@@ -243,6 +243,46 @@ fail:
   return mos_json_in(r, cases[out->tag].name);
 }
 
+// struct Settings { title: string, rest: Rest, volume: int? }, with whole numbers in the rest
+MOS_JSON_REST(Links, int32_t, MOS_WRITE_INT, mos_json_read_i32)
+typedef struct Settings { mos_str title; Links rest; mos_opt_i32 volume; } Settings;
+static void Settings_drop(Settings *x) { mos_str_drop(x->title), Links_drop(x->rest); }
+static void Settings_write(mos_writer *w, const Settings *x) {
+  static const char *const names[] = {"title", "volume"};
+  mos_json_open(w, '{');
+  MOS_JSON_NAME(w, "title"), mos_json_str(w, x->title);
+  if (x->volume.has) MOS_JSON_NAME(w, "volume"), mos_json_i64(w, x->volume.value);
+  Links_write_rest(w, &x->rest, names, 2);
+  mos_json_close(w, '}');
+}
+static bool Settings_read(mos_reader *r, Settings *out) {
+  static const char *const names[] = {"title", "volume"};
+  mos_spot at[2 + 1];
+  mos_json_rest rest;
+  if (!mos_json_fields_and_rest(r, names, 2, at, &rest)) return false;
+  out->rest = Links_new(0);
+  for (uint32_t i; (i = mos_json_entry(r, names, at, 2, &rest)) <= 2;) {
+    bool ok = false;
+    switch (i) {
+      case 0: ok = mos_json_read_str(r, &out->title); break;
+      case 1: ok = !(out->volume.has = !mos_json_null(r)) || mos_json_read_i32(r, &out->volume.value); break;
+      case 2:
+        if (!Links_read_rest(r, &rest, &out->rest)) goto fail;
+        continue;
+    }
+    if (!ok) { mos_json_in_field(r, names, at, i); goto fail; }
+  }
+  if (!mos_json_has(at[0])) { mos_json_no_field(r, "title"); goto fail; }
+  if (!mos_json_has(at[1])) out->volume.has = false;
+  mos_json_entries_drop(rest.entries);
+  return true;
+fail:
+  mos_json_entries_drop(rest.entries);
+  Links_drop(out->rest);
+  if (mos_json_has(at[0])) mos_str_drop(out->title);
+  return false;
+}
+
 typedef struct Pair { int32_t a; mos_str b; } Pair; // (int, string)
 static void Pair_drop(Pair *x) { mos_str_drop(x->b); }
 static void Pair_write(mos_writer *w, const Pair *x) {
@@ -314,7 +354,7 @@ static bool Trees_read(mos_reader *r, Trees *out) {
 
 // Any of these, by name.
 typedef union Any {
-  bool b; int32_t i; int64_t l; uint8_t byte; uint64_t u; double f; float f32; mos_char c; uint32_t color; mos_str s; Shape shape; Track track; Album album;
+  bool b; int32_t i; int64_t l; uint8_t byte; uint64_t u; double f; float f32; mos_char c; uint32_t color; mos_str s; Shape shape; Track track; Album album; Settings settings;
   Form form; Pair pair; Ints ints; Colors colors; Chars chars; IntSet set; Links links; Names names; Large large; Marks marks; uint8_t mark; Trees tree;
 } Any;
 #define NO_DROP(p) ((void)(p))
@@ -335,6 +375,7 @@ typedef union Any {
   X("Form", form, Form_read, Form_write, Form_drop) \
   X("Track", track, Track_read, Track_write, Track_drop) \
   X("Album", album, Album_read, Album_write, Album_drop) \
+  X("Settings", settings, Settings_read, Settings_write, Settings_drop) \
   X("(int, string)", pair, Pair_read, Pair_write, Pair_drop) \
   X("List<int>", ints, Ints_read, Ints_write, DROP(Ints)) \
   X("List<Color>", colors, Colors_read, Colors_write, DROP(Colors)) \
@@ -484,7 +525,8 @@ static void both_ways(void) {
     {"List<Color>", "[\"#000000\",\"#ffffff00\"]"}, {"List<char>", "[\"a\",\"\\\"\"]"}, {"Set<int>", "[3,1]"}, {"Map<string, int>", "{}"},
     {"Map<string, int>", "{\"2\":1,\"a b\":2,\"1\":3,\"\":4,\"\\n\":5}"}, {"Map<int, string>", "{\"-5\":\"x\",\"4\":\"y\"}"},
     {"Map<uint64, bool>", "{\"18446744073709551615\":true,\"0\":false}"}, {"Map<Mark, int>", "{\"high\":1}"}, {"Track", "{\"title\":\"A\",\"price\":1.5}"},
-    {"Track", "{\"title\":\"A\",\"price\":1.5,\"rating\":4}"}, {"Mark", "\"low\""}, {"Shape", "\"dot\""}, {"Shape", "{\"circle\":2.5}"},
+    {"Track", "{\"title\":\"A\",\"price\":1.5,\"rating\":4}"}, {"Settings", "{\"title\":\"A\"}"},
+    {"Settings", "{\"title\":\"A\",\"volume\":3,\"b\":1,\"2\":2,\"1\":3,\"rest\":4,\"\":5,\"\\n\":6}"}, {"Mark", "\"low\""}, {"Shape", "\"dot\""}, {"Shape", "{\"circle\":2.5}"},
     {"Shape", "{\"box\":{\"width\":1,\"height\":2}}"}, {"Form", "\"none\""}, {"Form", "{\"rect\":{\"0\":2.5,\"1\":1}}"},
     {"Form", "{\"rect\":{\"0\":2.5,\"1\":null}}"}, {"Form", "{\"named\":{\"size\":2.5,\"name\":\"n\"}}"}, {"Tree", "{\"kids\":[{\"kids\":[]},{\"kids\":[]}]}"},
   };
@@ -518,6 +560,8 @@ static void other_ways_to_write_the_same(void) {
     {"char", "\"\\uD83D\\uDE00\"", "\"\xF0\x9F\x98\x80\""}, {"List<int>", "[ 1 , 2 ]", "[1,2]"}, {"(int, string)", "[1,\"x\",{},3]", "[1,\"x\"]"},
     {"Track", "{\"x\":[{}],\"price\":\"wrong\",\"title\":\"A\",\"pri\\u0063e\":1,\"rating\":null}", "{\"title\":\"A\",\"price\":1}"},
     {"Track", "{\"\\ud800\":1,\"price\":1,\"title\":\"A\"}", "{\"title\":\"A\",\"price\":1}"},
+    {"Settings", "{\"b\":1,\"volume\":null,\"c\":2,\"title\":\"A\"}", "{\"title\":\"A\",\"b\":1,\"c\":2}"},
+    {"Settings", "{\"b\":[],\"title\":0,\"c\":\"\",\"\\u0062\":2,\"titl\\u0065\":\"A\",\"c\":3,\"b\":4}", "{\"title\":\"A\",\"b\":4,\"c\":3}"},
     {"Map<string, int>", "{\"a\":\"wrong\",\"b\":2,\"a\":1}", "{\"a\":1,\"b\":2}"},
     {"Map<string, int>", "{\"a\":1,\"b\":2,\"a\":3}", "{\"a\":3,\"b\":2}"},
     {"Map<string, int>", "{\"a\":[],\"b\":{},\"\\u0061\":true,\"b\":2,\"c\":3,\"a\":4,\"b\":5}", "{\"a\":4,\"b\":5,\"c\":3}"},
@@ -542,6 +586,9 @@ static void errors_say_where(void) {
     {"Album", "[]", "expected an object but found a list", ""},
     // The first in the order of the text, not of the declaration.
     {"Track", "{\"rating\":true,\"price\":true,\"title\":true}", NULL, "rating"}, {"Track", "{\"price\":true}", NULL, "price"},
+    {"Settings", "{\"title\":\"A\",\"b\":[1],\"volume\":true}", NULL, "b"}, {"Settings", "{\"title\":\"A\",\"volume\":true,\"b\":[1]}", NULL, "volume"},
+    {"Settings", "{\"b\":1}", "there is no \"title\"", "title"}, {"Settings", "{\"b\":\"\",\"title\":\"A\",\"b\":\"\"}", NULL, "b"}, {"Settings", "[]", NULL, ""},
+    {"Settings", "{\"title\":\"A\",\"\\ud83d\":1}", "the text has half of a character in it", ""},
     {"Track", "{\"rating\":1,\"title\":\"a\",\"price\":true}", NULL, "price"}, {"Mark", "\"middle\"", "there is no case \"middle\"", ""}, {"Mark", "{}", NULL, ""},
     {"Shape", "{}", "the object is empty", ""}, {"Shape", "[]", "expected a text or an object but found a list", ""}, {"Shape", "\"circle\"", "\"circle\" needs values", ""},
     {"Shape", "{\"dot\":1}", "\"dot\" has no values, so it is written as a text", ""}, {"Shape", "{\"circle\":\"x\"}", NULL, "circle"}, {"Shape", "{\"box\":1}", NULL, "box"},
@@ -573,6 +620,27 @@ static void deep_values(void) {
   fails("Tree", deeper, "lists and objects are nested too deep", "");
 }
 
+// What a field has isn't written a second time, also when the field is left out, and with other names.
+static void rest_without_fields(void) {
+  Any x = {.settings = {mos_str_utf8("A", 1), Links_new(0), {.has = false}}};
+  static const char *const keys[] = {"volume", "b", "title", "Title", "vol"};
+  for (int i = 0; i < 5; i++) {
+    mos_str key = mos_str_utf8(keys[i], strlen(keys[i]));
+    Links_put(&x.settings.rest, key, i);
+    mos_str_drop(key);
+  }
+  mos_str s = written("Settings", &x, false);
+  CHECK(same(s, "{\"title\":\"A\",\"b\":1,\"Title\":3,\"vol\":4}"), "%.*s", FAKE_TEXT(s));
+  mos_str_drop(s);
+  mos_writer w;
+  mos_json_begin(&w, false);
+  w.names = MOS_NAMES_PASCAL;
+  Settings_write(&w, &x.settings);
+  s = mos_json_text(&w);
+  CHECK(same(s, "{\"Title\":\"A\",\"volume\":0,\"b\":1,\"title\":2,\"vol\":4}"), "%.*s", FAKE_TEXT(s));
+  mos_str_drop(s), Settings_drop(&x.settings);
+}
+
 // Time must not grow faster than the text.
 static void many_entries_that_are_wrong(void) {
   static const char entry[] = "\"a\":[],";
@@ -595,6 +663,7 @@ int main(void) {
   other_ways_to_write_the_same();
   errors_say_where();
   deep_values();
+  rest_without_fields();
   many_entries_that_are_wrong();
   NO_BLOCKS_LEFT();
   return 0;

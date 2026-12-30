@@ -216,6 +216,7 @@ impl<'a> Checker<'a> {
                     guarded: &guarded,
                     last,
                     is_asked: false,
+                    command: None,
                 }
             } else {
                 self.guard_of_other(handler);

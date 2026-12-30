@@ -232,7 +232,16 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
             4 => Extent::Px(0.0),
             _ => Extent::Px(r.below(900) as f32 / 7.0),
         }),
+        // The second line is the same limit where it isn't a length.
+        P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight if one_in(r, 3) => f(f32::NAN),
         P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight => f(r.below(120) as f32),
+        P::MinWidthSize | P::MaxWidthSize | P::MinHeightSize | P::MaxHeightSize => {
+            Value::Extent(match r.below(4) {
+                0 => Extent::Hug,
+                1 => Extent::Auto,
+                _ => Extent::Ratio(0.25 * r.below(6) as f32),
+            })
+        }
         P::Fill => f(r.below(3) as f32),
         P::Aspect => f(0.5 + r.below(4) as f32 / 2.0),
         P::OffsetX | P::OffsetY => f(r.below(80) as f32 / 3.0 - 13.0),
@@ -319,6 +328,11 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
         P::Underline | P::Strikethrough | P::Selectable if texts => Value::Bool(one_in(r, 2)),
         P::Value | P::Placeholder if kind == NodeKind::TextInput => text(r),
         P::MaxLength => Value::I32(r.below(8) as i32),
+        P::SelectionStart if kind == NodeKind::TextInput && one_in(r, 3) => {
+            Value::I32(r.below(8) as i32)
+        }
+        P::SelectionStart => Value::Unset,
+        P::SelectionEnd => Value::I32(r.below(8) as i32),
         P::Source if kind == NodeKind::Image => Value::Image(ImageRef(r.below(4))),
         P::Data if kind == NodeKind::Icon => Value::Icon(Rc::new(Icon {
             name: "check".into(),

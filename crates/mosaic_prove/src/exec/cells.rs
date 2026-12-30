@@ -211,6 +211,7 @@ impl Machine<'_> {
         let other = match name.as_str() {
             "window.visible" => "window.visible of another window",
             "window.active" => "window.active of another window",
+            "window.full_screen" => "window.full_screen of another window",
             _ => return self.environment_cell(name, ty),
         };
         let here = self.environment_cell(name, ty);

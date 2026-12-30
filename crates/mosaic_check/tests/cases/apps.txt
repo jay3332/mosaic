@@ -62,13 +62,13 @@ app Small {
   window Main { Home() }
 }
 >> app.setting 3:3 `name`: an app has no setting `name`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`
 >>   fix (likely): use `title`: 3:3 `name` -> `title`
 >> app.setting 4:3 `verison`: an app has no setting `verison`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`
 >>   fix (likely): use `version`: 4:3 `verison` -> `version`
 >> app.setting 5:3 `colour`: an app has no setting `colour`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`
 
 ## the same setting twice
 component Home { "Home" }
@@ -128,7 +128,7 @@ app Small {
   window Main { Home() }
 }
 >> app.setting 3:3 `text_size`: an app has no setting `text_size`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`
 >>   fix (likely): use `text_scale`: 3:3 `text_size` -> `text_scale`
 
 ## targets that don't exist
@@ -484,6 +484,45 @@ app Blog {
 >> site.address 3:10 `"https://ana.example/?a=b"`: `site` is where the pages begin, so it has no '?'
 >>   note: for example `site = "https://ana.example"`
 >>   fix (likely): use `https://ana.example`: 3:10 `"https://ana.example/?a=b"` -> `"https://ana.example"`
+
+## addresses that the system opens
+component Home { Text("Home") }
+app Todo {
+  schemes = ["todo", "com.example.todo"]
+  once = false
+  route "/" => Home()
+}
+
+## a scheme with its colon
+component Home { Text("Home") }
+app Todo { schemes = ["todo:"]; route "/" => Home() }
+>> app.setting 2:23 `"todo:"`: a scheme is what stands before the colon of an address, and "todo:" has one
+>>   note: for example `schemes = ["todo"]`, for addresses such as `todo:/lists/7`
+>>   fix (likely): use `todo`: 2:23 `"todo:"` -> `"todo"`
+
+## a scheme that others have
+component Home { Text("Home") }
+app Todo { schemes = ["todo", "https"]; route "/" => Home() }
+>> app.setting 2:31 `"https"`: `https:` belongs to the system and to browsers
+>>   note: for example `schemes = ["todo"]`, for addresses such as `todo:/lists/7`
+
+## files that nothing asks for
+component Home { Text("Home") }
+app Todo {
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]
+  route "/" => Home()
+}
+>> warning app.files_unasked 3:16 `[FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]`: the system opens these files with the program, and the program never asks for them
+>>   note: `await arrivals.opened()` gives them
+
+## an ending with its dot
+component Home { Text("Home") }
+app Todo {
+  file_types = [FileType("To-do list", endings: [".todo"], mime: "application/x-todo")]
+  route "/" => Home()
+}
+>> app.setting 3:17 `FileType("To-do list", endings: [".todo"], mime: "application/x-todo")`: an ending is written without the dot, unlike ".todo"
+>>   note: for example `FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)`
 
 ## a whole address without a site
 component Home { Text(url.full("/a")) }

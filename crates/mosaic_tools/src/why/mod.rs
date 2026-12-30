@@ -36,7 +36,7 @@ pub(crate) mod value;
 use std::rc::Rc;
 
 use mosaic_base::{SourceMap, Span};
-use mosaic_interp::tools::Secrets;
+use mosaic_interp::tools::{Secrets, hide_secrets};
 
 pub(crate) use answer::{columns, notes_json, notes_text, place_of};
 pub use place::{Question, Which};
@@ -205,10 +205,11 @@ impl Reason {
 
     /// Takes passwords out of the values. What is written in the source stays.
     fn hide(&mut self, secrets: &Secrets) {
-        secrets.hide_in(&mut self.value);
+        hide_secrets(secrets, &mut self.value);
         let said = self.chain.iter_mut().filter_map(|said| said.value.as_mut());
         let used = self.uses.iter_mut().filter_map(|used| used.value.as_mut());
-        said.chain(used).for_each(|value| secrets.hide_in(value));
+        said.chain(used)
+            .for_each(|value| hide_secrets(secrets, value));
     }
 
     /// Whether two properties have the same reason, so that one line is enough for both.
@@ -250,7 +251,7 @@ impl Why {
         let mut looker = Looker::new(workspace, &mut stage);
         let all = looker.layers(found.node);
         // What stands at the place of the question. Layers further out are about the same view.
-        let view = looker.view(found.node, &all);
+        let mut view = looker.view(found.node, &all);
         let place = found
             .place
             .or(all.first().map(|layer| layer.span))
@@ -260,12 +261,9 @@ impl Why {
             Some(name) => looker.about(found.node, &all, name.as_str())?,
             None => looker.overview(found.node, &all),
         };
-        let mut view = view;
         let secrets = stage.session().secrets();
-        if !secrets.is_empty() {
-            secrets.hide(&view);
-            reasons.iter_mut().for_each(|reason| reason.hide(&secrets));
-        }
+        hide_secrets(&secrets, &mut view);
+        reasons.iter_mut().for_each(|reason| reason.hide(&secrets));
         Ok(Self {
             name,
             around: described,

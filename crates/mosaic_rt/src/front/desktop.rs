@@ -3,31 +3,61 @@
 #[cfg(feature = "embed")]
 mod library;
 
+use std::cell::Cell;
+
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
-    App, Damage, Dialog, DialogKind, Event, Metrics, Notice, NotificationEvent, Options,
-    PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
+    App, Content, Damage, Dialog, DialogKind, Event, Form, Metrics, Notice, NotificationEvent,
+    Offer, Options, PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
 };
 
 use super::keys;
 use super::title::Title;
 use crate::abi::{self, c_text};
-use crate::ops::{self, Answer, Arrival, Sharing, Ticket, arrive, finish};
-use crate::runtime::{at_work, with};
+use crate::ops::{self, Answer, Arrival, NotAwake, Scheduled, Sharing, Ticket, arrive, finish};
+use crate::runtime::{Main, at_work, with};
+use crate::services::later::{Planned, Plans};
 use crate::services::{self, Wish, files};
 use crate::turns::{self, Appearance, Turns};
+
+/// What reads and writes more than text on the clipboard.
+struct Paster {
+    forms: fn(&mut Shell) -> RequestId,
+    read: fn(&mut Shell, Form) -> RequestId,
+    offer: fn(&mut Shell, Vec<Offer>),
+}
+
+/// Only programs with pictures on the clipboard, or views with `paste`, have the code.
+static PASTER: Main<Cell<Option<&'static Paster>>> = Main::new(Cell::new(None));
+
+/// The program has one of those.
+pub(crate) fn may_paste() {
+    PASTER.set(Some(&Paster {
+        forms: Shell::clipboard_forms,
+        read: Shell::read_clipboard_as,
+        offer: Shell::offer_clipboard,
+    }));
+}
 
 /// What the answer to a question to the system is for.
 enum Waiting {
     /// `clipboard.read_text`
     Text(Ticket),
+    /// `clipboard.read_picture`
+    Picture(Ticket),
     /// A text field.
     Paste,
+    /// Views that want files and pictures, too. First comes in which forms something is there, and then the best of them.
+    PasteItems,
     Files(Ticket),
+    /// Where a file is to be.
+    Place(Ticket),
     Save(Ticket, Vec<u8>),
     /// Whether somebody will see it.
     Notification(Ticket),
+    /// Who shows it at its time.
+    Plan(Ticket, Planned),
 }
 
 /// A window of the program.
@@ -50,6 +80,62 @@ struct View {
     name: Named,
 }
 
+type Keeper = fn(&mut Shell, bool);
+
+/// Keeps the screen on. Only programs that can ask for it have the code.
+static KEEPER: Main<Cell<Option<Keeper>>> = Main::new(Cell::new(None));
+
+/// The program has `window.keep_awake`.
+pub(crate) fn may_keep_awake() {
+    KEEPER.set(Some(Shell::keep_awake));
+}
+
+/// Shows the menus of the window with the keyboard in the bar of the system. Only programs that have some have the code.
+#[cfg(target_os = "macos")]
+static MENUS: Main<Cell<Option<fn(&mut Program, &mut Shell)>>> = Main::new(Cell::new(None));
+
+/// The program has `window.menu_choice`.
+#[cfg(target_os = "macos")]
+pub(crate) fn may_have_menus() {
+    MENUS.set(Some(Program::show_menus));
+}
+
+/// What shows messages at a time.
+struct Planner {
+    plan: fn(&mut Program, &mut Shell, Ticket, Planned),
+    withdraw: fn(&mut Program, &mut Shell, &str),
+    /// Shows those whose time has come, and says when to look again.
+    look: fn(&mut Program, &mut Shell) -> Option<f64>,
+}
+
+/// Only programs that can plan messages have the code.
+static PLANNER: Main<Cell<Option<&'static Planner>>> = Main::new(Cell::new(None));
+
+/// The program has `notifications.schedule`.
+pub(crate) fn may_plan() {
+    PLANNER.set(Some(&Planner {
+        plan: Program::plan,
+        withdraw: Program::withdraw,
+        look: Program::show_due,
+    }));
+}
+
+/// The latest time of a message, in ms since 1970, that every system can count to: more than a thousand years from now.
+const LATEST: f64 = 4e13;
+
+/// Longest wait for a window that is to fill the screen, or to end that, in ms. macOS takes a second for it, and a window manager may just not
+/// do it.
+const FILLING: f64 = 3000.0;
+
+/// A window that is to fill the screen, or not any more, and hasn't said yet that it does.
+struct Filling {
+    ticket: Ticket,
+    window: WindowId,
+    on: bool,
+    /// When it is too late.
+    until: f64,
+}
+
 /// The program with its windows.
 struct Program {
     app: &'static abi::App,
@@ -67,6 +153,14 @@ struct Program {
     graphics: mosaic_shell::gpu::Graphics,
     /// What was asked for, each with the place of the window that wants it.
     waiting: Vec<(RequestId, usize, Waiting)>,
+    filling: Vec<Filling>,
+    /// The screen stays on.
+    is_awake: bool,
+    /// The menus in the bar of the system.
+    #[cfg(target_os = "macos")]
+    menus: String,
+    /// Messages for later that the system doesn't show by itself.
+    plans: Plans<RequestId>,
     /// End after the first picture, to measure how long it takes.
     once: bool,
     /// Why there is no window.
@@ -190,6 +284,8 @@ impl Program {
 
     /// Does what the program and its scene want from the system, and plans what comes next.
     fn after(&mut self, cx: &mut Shell) {
+        let now = cx.now();
+        self.filled(|wish| (wish.until <= now).then_some(false));
         loop {
             #[cfg(feature = "embed")]
             self.follow(cx);
@@ -212,6 +308,16 @@ impl Program {
                 break;
             }
         }
+        #[cfg(target_os = "macos")]
+        if let Some(show_menus) = MENUS.get() {
+            show_menus(self, cx);
+        }
+        if let Some(keep_awake) = KEEPER.get() {
+            let wanted = services::wants_awake();
+            if std::mem::replace(&mut self.is_awake, wanted) != wanted {
+                keep_awake(cx, wanted);
+            }
+        }
         let now = cx.now();
         let all = self.turns.have_passed() || turns::waits_for_frame();
         let mut later = turns::timer_at();
@@ -228,15 +334,124 @@ impl Program {
                 cx.request_frame(view.window);
             }
         }
+        if let Some(planner) = PLANNER.get()
+            && let Some(at) = (planner.look)(self, cx)
+        {
+            later = Some(later.map_or(at, |other| other.min(at)));
+        }
+        for wish in &self.filling {
+            later = Some(later.map_or(wish.until, |at| at.min(wish.until)));
+        }
         cx.wake_at(later);
+    }
+
+    fn plan(&mut self, cx: &mut Shell, ticket: Ticket, planned: Planned) {
+        self.withdraw(cx, &planned.id);
+        let ms = match planned.at.is_nan() {
+            true => 0.0,
+            false => planned.at.clamp(0.0, LATEST),
+        };
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(ms / 1000.0);
+        let notification = mosaic_shell::Notification {
+            title: planned.title.clone(),
+            text: planned.text.clone(),
+            ..mosaic_shell::Notification::default()
+        };
+        let request = cx.plan_notification(&planned.id, at, notification);
+        self.waiting
+            .push((request, 0, Waiting::Plan(ticket, planned)));
+    }
+
+    fn withdraw(&mut self, cx: &mut Shell, id: &str) {
+        // The system hasn't answered yet for this one.
+        let is_it = |what: &Waiting| matches!(what, Waiting::Plan(_, planned) if planned.id == id);
+        while let Some(at) = self.waiting.iter().position(|(.., what)| is_it(what)) {
+            if let (.., Waiting::Plan(ticket, _)) = self.waiting.swap_remove(at) {
+                finish(ticket, Answer::Scheduled(Scheduled::Refused));
+            }
+        }
+        if let Some(request) = self.plans.take_back(id) {
+            cx.withdraw_notification(request);
+        }
+        cx.withdraw_planned(id);
+    }
+
+    fn show_due(&mut self, cx: &mut Shell) -> Option<f64> {
+        let now = services::clock::since_1970();
+        while let Some(planned) = self.plans.take_due(now) {
+            let request = cx.show_notification(mosaic_shell::Notification {
+                title: planned.title,
+                text: planned.text,
+                ..mosaic_shell::Notification::default()
+            });
+            self.plans.was_shown(planned.id, request);
+        }
+        self.plans.wait(now).map(|ms| cx.now() + ms)
+    }
+
+    /// If no window has the keyboard, the bar isn't seen, and stays as it is.
+    #[cfg(target_os = "macos")]
+    fn show_menus(&mut self, cx: &mut Shell) {
+        let menus = with(|rt| {
+            let place = rt.windows.iter().position(|window| window.around.active)?;
+            let mut all = rt.ops.menus.iter();
+            Some(
+                all.find(|(_, window, _)| *window == place)
+                    .map(|(.., menus)| menus.clone()),
+            )
+        });
+        let Some(menus) = menus.map(Option::unwrap_or_default) else {
+            return;
+        };
+        if self.menus != menus {
+            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus));
+            self.menus = menus;
+        }
+    }
+
+    /// Answers the wishes for a full screen for which `answer` knows something.
+    fn filled(&mut self, answer: impl Fn(&Filling) -> Option<bool>) {
+        let mut answers = Vec::new();
+        self.filling.retain(|wish| {
+            let known = answer(wish);
+            answers.extend(known.map(|yes| (wish.ticket, yes)));
+            known.is_none()
+        });
+        for (ticket, yes) in answers {
+            finish(ticket, Answer::Done(yes));
+        }
+    }
+
+    fn fill_screen(&mut self, cx: &mut Shell, ticket: Ticket, place: usize, on: bool) {
+        #[cfg(feature = "embed")]
+        let is_library = self.is_library;
+        #[cfg(not(feature = "embed"))]
+        let is_library = false;
+        let Some(window) = self.window_at(place).filter(|_| !is_library) else {
+            return finish(ticket, Answer::Done(false));
+        };
+        let is_so = with(|rt| rt.windows[place].around.full_screen) == on;
+        if is_so && self.filling.iter().all(|wish| wish.window != window) {
+            return finish(ticket, Answer::Done(true));
+        }
+        self.filling.push(Filling {
+            ticket,
+            window,
+            on,
+            until: cx.now() + FILLING,
+        });
+        cx.set_fullscreen(window, on);
     }
 
     fn answer(&mut self, cx: &mut Shell, window: WindowId, place: usize, ask: Ask) {
         match ask {
             Ask::Copy(text) => cx.write_clipboard(&text),
-            Ask::Paste => {
-                let request = cx.read_clipboard();
-                self.waiting.push((request, place, Waiting::Paste));
+            Ask::Paste { items } => {
+                let paster = PASTER.get().filter(|_| items);
+                self.waiting.push(match paster {
+                    Some(paster) => ((paster.forms)(cx), place, Waiting::PasteItems),
+                    None => (cx.read_clipboard(), place, Waiting::Paste),
+                });
             }
             Ask::Cursor(cursor) => cx.set_cursor(window, keys::cursor(cursor)),
             Ask::TextInput(state) => {
@@ -272,6 +487,7 @@ impl Program {
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
+            Wish::FullScreen { ticket, window, on } => self.fill_screen(cx, ticket, window, on),
             Wish::Copy { ticket, text } => {
                 cx.write_clipboard(&text);
                 finish(ticket, Answer::Done(true));
@@ -279,6 +495,18 @@ impl Program {
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
                 self.waiting.push((request, 0, Waiting::Text(ticket)));
+            }
+            Wish::CopyPicture { ticket, data } => {
+                if let Some(paster) = PASTER.get() {
+                    (paster.offer)(cx, vec![Content::Png(data).into()]);
+                }
+                finish(ticket, Answer::Done(true));
+            }
+            Wish::PastePicture(ticket) => {
+                if let Some(paster) = PASTER.get() {
+                    let request = (paster.read)(cx, Form::Png);
+                    self.waiting.push((request, 0, Waiting::Picture(ticket)));
+                }
             }
             Wish::Choose {
                 ticket,
@@ -310,6 +538,30 @@ impl Program {
                 );
                 self.waiting.push((request, 0, Waiting::Files(ticket)));
             }
+            Wish::Pick {
+                ticket,
+                name,
+                is_folder,
+            } => {
+                let request = cx.open_dialog(
+                    self.views.first().map(|view| view.window),
+                    Dialog {
+                        kind: if is_folder {
+                            DialogKind::Folder
+                        } else {
+                            DialogKind::Save
+                        },
+                        name,
+                        ..Dialog::default()
+                    },
+                );
+                let what = if is_folder {
+                    Waiting::Files(ticket)
+                } else {
+                    Waiting::Place(ticket)
+                };
+                self.waiting.push((request, 0, what));
+            }
             Wish::SaveAs { ticket, name, data } => {
                 let request = cx.open_dialog(
                     self.views.first().map(|view| view.window),
@@ -334,6 +586,16 @@ impl Program {
                 });
                 self.waiting
                     .push((request, 0, Waiting::Notification(ticket)));
+            }
+            Wish::Plan(ticket, planned) => {
+                if let Some(planner) = PLANNER.get() {
+                    (planner.plan)(self, cx, ticket, planned);
+                }
+            }
+            Wish::Withdraw(id) => {
+                if let Some(planner) = PLANNER.get() {
+                    (planner.withdraw)(self, cx, &id);
+                }
             }
             Wish::Share {
                 ticket,
@@ -365,6 +627,8 @@ impl Program {
         };
         let (_, place, what) = self.waiting.swap_remove(at);
         match what {
+            // These get something else than a text: see `pasted`.
+            Waiting::PasteItems | Waiting::Picture(_) => {}
             Waiting::Text(ticket) => finish(ticket, Answer::Text(text)),
             Waiting::Paste => {
                 if let Some(text) = text {
@@ -374,13 +638,17 @@ impl Program {
             Waiting::Files(ticket) => ops::work("files", move || {
                 arrive(Arrival::Answer(
                     ticket,
-                    Answer::Files(files::read_all(&paths)),
+                    Answer::Files(files::chosen(&paths)),
                 ));
             }),
+            Waiting::Place(ticket) => {
+                let place = paths.first().map(|path| files::chosen_place(path));
+                finish(ticket, Answer::Files(place.into_iter().collect()));
+            }
             Waiting::Save(ticket, data) => match paths.into_iter().next() {
                 None => finish(ticket, Answer::Done(false)),
                 Some(path) => ops::work("files", move || {
-                    let done = files::replace(&path, &data)
+                    let done = services::disk::replace(&path, &data, true)
                         .inspect_err(|why| {
                             let line = format!("{}: {why}", path.display());
                             crate::stop::warn("files.not_saved", &line);
@@ -390,18 +658,73 @@ impl Program {
                 }),
             },
             Waiting::Notification(ticket) => finish(ticket, Answer::Done(false)),
+            Waiting::Plan(ticket, _) => finish(ticket, Answer::Scheduled(Scheduled::Refused)),
+        }
+    }
+
+    /// In which forms something is on the clipboard, for somebody who pastes.
+    fn found_forms(&mut self, cx: &mut Shell, request: RequestId, forms: &[Form]) {
+        let mut waiting = self.waiting.iter();
+        if let Some(at) = waiting.position(|(other, ..)| *other == request) {
+            let (_, place, what) = self.waiting.swap_remove(at);
+            if let (Some(paster), Some(form)) = (PASTER.get(), Form::to_paste(forms)) {
+                self.waiting.push(((paster.read)(cx, form), place, what));
+            }
+        }
+    }
+
+    /// What was asked for in one form.
+    fn pasted(&mut self, request: RequestId, content: Option<Content>) {
+        let mut waiting = self.waiting.iter();
+        let Some(at) = waiting.position(|(other, ..)| *other == request) else {
+            return;
+        };
+        let (_, place, what) = self.waiting.swap_remove(at);
+        if let Waiting::Picture(ticket) = what {
+            let picture = match content {
+                Some(Content::Png(data)) => Some(data),
+                _ => None,
+            };
+            return finish(ticket, Answer::Picture(picture));
+        }
+        match content {
+            Some(Content::Files(paths)) => ops::work("files", move || {
+                arrive(Arrival::Paste(place, files::chosen(&paths)));
+            }),
+            Some(Content::Text(text)) => {
+                turns::input(place, Input::Paste(mosaic_scene::Str::new(&text)));
+            }
+            Some(Content::Png(data)) => {
+                let picture = mosaic_scene::DropItem::Picture(data.into());
+                turns::input(place, Input::PasteItems(vec![picture]));
+            }
+            _ => {}
         }
     }
 
     /// The first word about a notification answers the operation that has shown it.
-    fn notified(&mut self, request: RequestId, shown: bool) {
-        let at = self.waiting.iter().position(|(other, _, what)| {
-            *other == request && matches!(what, Waiting::Notification(_))
-        });
-        if let Some(at) = at
-            && let (.., Waiting::Notification(ticket)) = self.waiting.swap_remove(at)
-        {
-            finish(ticket, Answer::Done(shown));
+    fn notified(&mut self, request: RequestId, event: NotificationEvent) {
+        let is_it = |what: &Waiting| matches!(what, Waiting::Notification(_) | Waiting::Plan(..));
+        let mut waiting = self.waiting.iter();
+        let Some(at) = waiting.position(|(other, _, what)| *other == request && is_it(what)) else {
+            return;
+        };
+        match self.waiting.swap_remove(at).2 {
+            Waiting::Notification(ticket) => {
+                finish(ticket, Answer::Done(event != NotificationEvent::Refused));
+            }
+            Waiting::Plan(ticket, planned) => {
+                let who = match event {
+                    NotificationEvent::Planned => Scheduled::BySystem,
+                    NotificationEvent::Unplanned => {
+                        self.plans.add(planned);
+                        Scheduled::WhileRunning
+                    }
+                    _ => Scheduled::Refused,
+                };
+                finish(ticket, Answer::Scheduled(who));
+            }
+            _ => {}
         }
     }
 
@@ -641,7 +964,7 @@ impl App for Program {
                         files,
                         text,
                     } => ops::work("files", move || {
-                        let files = files::read_all(&files);
+                        let files = files::chosen(&files);
                         arrive(Arrival::Drop(place, point(position), files, text));
                     }),
                 }
@@ -656,6 +979,10 @@ impl App for Program {
             Event::State(state) => {
                 let is_shown = !state.hidden || state.covered;
                 self.input(cx, window, place, Input::WindowShown(is_shown));
+                self.input(cx, window, place, Input::WindowFull(state.fullscreen));
+                self.filled(|wish| {
+                    (wish.window == window && wish.on == state.fullscreen).then_some(true)
+                });
             }
             Event::Moved(_) | Event::Modifiers(_) => {}
         }
@@ -707,7 +1034,7 @@ impl App for Program {
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
         if let Notice::Open(addresses) = &notice {
-            super::places::arrived(addresses);
+            super::places::arrived(self.app, addresses);
         }
         if !self.is_open {
             return;
@@ -735,16 +1062,38 @@ impl App for Program {
                 {
                     cx.focus_window(view.window);
                 }
-                self.notified(request, event != NotificationEvent::Refused);
+                self.notified(request, event);
             }
-            Notice::Open(_) => super::places::show(),
-            // Programs have no way to ask for the last five yet.
-            Notice::Resumed
-            | Notice::Sleep
-            | Notice::Wake
-            | Notice::Ending
-            | Notice::ClipboardForms(..)
-            | Notice::ClipboardContent(..) => {}
+            Notice::NotAwake(why) => {
+                self.is_awake = false;
+                services::not_awake(match why {
+                    mosaic_shell::NotAwake::Unsupported => NotAwake::Unsupported,
+                    mosaic_shell::NotAwake::Refused => NotAwake::Refused,
+                });
+            }
+            #[cfg(target_os = "macos")]
+            Notice::Menu(number) => {
+                let ticket = with(|rt| {
+                    let mut all = rt.ops.menus.iter();
+                    let at = all.position(|(.., menus)| *menus == self.menus)?;
+                    Some(rt.ops.menus.remove(at).0)
+                });
+                if let Some(ticket) = ticket {
+                    finish(ticket, Answer::Text(Some(number.to_string())));
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            Notice::Menu(_) => {}
+            Notice::Open(_) => {
+                if let Some(view) = self.views.first() {
+                    cx.focus_window(view.window);
+                }
+                super::places::show();
+            }
+            Notice::ClipboardForms(request, forms) => self.found_forms(cx, request, &forms),
+            Notice::ClipboardContent(request, content) => self.pasted(request, content),
+            // Programs have no way to ask for the last three yet.
+            Notice::Resumed | Notice::Sleep | Notice::Wake | Notice::Ending => {}
         }
         self.views
             .iter()
@@ -840,24 +1189,29 @@ fn choice(app: &abi::App) -> mosaic_shell::gpu::Choice {
 
 /// Runs the program in a window. If that isn't possible, it hasn't started.
 pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
-    run_with(app, |_| {})
+    run_with(app, app.once, |_| {})
 }
 
 /// Shows the instances of a library that have a window.
 #[cfg(feature = "embed")]
 pub(super) fn run_library(app: &'static abi::App) -> Result<(), String> {
-    run_with(app, |program| {
+    run_with(app, false, |program| {
         program.is_library = true;
         program.is_open = true;
     })
 }
 
-fn run_with(app: &'static abi::App, change: impl FnOnce(&mut Program)) -> Result<(), String> {
+fn run_with(
+    app: &'static abi::App,
+    is_once: bool,
+    change: impl FnOnce(&mut Program),
+) -> Result<(), String> {
     // SAFETY: the program has C strings there.
     let (id, name) = unsafe { (c_text(app.id), c_text(app.name)) };
     let options = Options {
         id: id.to_owned(),
         name: name.to_owned(),
+        once: is_once.then(|| super::places::to_hand_over(app)),
         ..Options::default()
     };
     let failed = std::rc::Rc::default();
@@ -873,6 +1227,11 @@ fn run_with(app: &'static abi::App, change: impl FnOnce(&mut Program)) -> Result
         #[cfg(feature = "gpu")]
         graphics: mosaic_shell::gpu::Graphics::new(choice(app)),
         waiting: Vec::new(),
+        filling: Vec::new(),
+        is_awake: false,
+        #[cfg(target_os = "macos")]
+        menus: String::new(),
+        plans: Plans::new(),
         once: super::var("MOSAIC_ONCE").is_some(),
         failed: std::rc::Rc::clone(&failed),
     };

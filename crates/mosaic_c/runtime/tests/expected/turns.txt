@@ -101,3 +101,8 @@ what is done in a root view
   turns 2
   focused 0
   turns 3
+a value that is missing until the views are updated
+  item 11
+  no item 1
+  is there 0
+  has a value 0

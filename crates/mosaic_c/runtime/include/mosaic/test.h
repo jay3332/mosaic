@@ -104,10 +104,15 @@ void mos_test_hold(mos_test_view view, uint32_t key, bool shift, bool control, b
 void mos_test_release(mos_test_view view, uint32_t key, mos_at at);
 void mos_test_hide(mos_test_view view, mos_at at);
 bool mos_test_close(mos_test_view view, mos_at at);
+bool mos_test_open(mos_test_view view, mos_str address, mos_at at);
+void mos_test_open_files(mos_test_view view, const mos_list *paths, mos_at at);
 void mos_test_show(mos_test_view view, mos_at at);
 void mos_test_shortcut(mos_test_view view, mos_str text, bool shift, mos_at at);
 void mos_test_press_text(mos_test_view view, mos_str text, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_type(mos_test_view view, mos_str text, mos_at at);
+void mos_test_select(mos_test_view view, int32_t from, int32_t to, mos_at at);
+void mos_test_compose(mos_test_view view, mos_str text, mos_at at);
+void mos_test_finish(mos_test_view view, mos_str text, mos_at at);
 void mos_test_settle(mos_test_view view, mos_at at);
 void mos_test_resize(mos_test_view view, double width, double height, mos_at at);
 void mos_test_restart(mos_test_view view, mos_at at);
@@ -120,6 +125,7 @@ void mos_found_hover(mos_found of, mos_at at);
 void mos_found_focus(mos_found of, mos_at at);
 void mos_found_type(mos_found of, mos_str text, mos_at at);
 void mos_found_drag(mos_found of, double x, double y, double over, mos_opt_u32 to, mos_at at);
+void mos_test_paste(mos_test_view view, const mos_list *items, mos_at at); // of `mos_drop_item`
 void mos_found_drop(mos_found of, const mos_list *items, mos_at at); // of `mos_drop_item`
 void mos_found_scroll(mos_found of, double x, double y, mos_at at);
 void mos_found_pull(mos_found of, double by, mos_at at);
@@ -174,13 +180,14 @@ bool mos_tell_next(mos_str *to, uint32_t *count);
 // What the library calls ---------------------------------------------------------------------------------------------
 
 // Opens a window for a `render`, as mos_window_open does.
-mos_frame *mos_test_open(mos_view view, const mos_test_level *level, mos_node root, const mos_surroundings *around);
+mos_frame *mos_test_make(mos_view view, const mos_test_level *level, mos_node root, const mos_surroundings *around);
 // For `view.restart()`, when the window has closed: ends the services that the program had for itself there and that nothing on another screen uses, the
 // last made first, each in a turn. What the test has given belongs to the test, and so do the clock and the random numbers.
 void mos_test_end_services(mos_test_view view);
 // Opens another window with the same, which takes the place of the one that has closed.
 mos_frame *mos_test_open_again(mos_test_view view, mos_node root, const mos_surroundings *around);
 // The body, which is outside of turns.
+bool mos_test_may_go(void); // what a task waits for with `until` holds now, also if only the code of the test has seen the change
 bool mos_test_is_settled(void); // the code of the test has changed nothing that the program has to follow
 void mos_test_start(mos_task *(*run)(void));
 bool mos_test_is_over(void);

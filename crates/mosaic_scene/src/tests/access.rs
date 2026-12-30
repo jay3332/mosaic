@@ -521,6 +521,26 @@ fn shortcuts_choose_nothing() {
 }
 
 #[test]
+fn keys_of_commands() {
+    use crate::System;
+    let mut world = World::new(400.0, 400.0);
+    let keys = |keys: &str| button("Save").p(PropId::CommandKeys, Value::Str(keys.into()));
+    let node = world.add(column().with([keys("Mod+Alt+Shift+S"), keys("F5"), keys("")]));
+    for (system, right) in [
+        (System::Apple, ["Command+Option+Shift+S", "F5", ""]),
+        (System::Windows, ["Ctrl+Alt+Shift+S", "F5", ""]),
+    ] {
+        world.scene.set_system(system);
+        world.frame();
+        let tree = world.scene.access_tree();
+        for (at, right) in right.into_iter().enumerate() {
+            let item = tree.get(world.child(node, at)).expect("a button");
+            assert_eq!(&*item.keys, right);
+        }
+    }
+}
+
+#[test]
 fn what_can_be_done() {
     let mut world = World::new(400.0, 400.0);
     world.add(

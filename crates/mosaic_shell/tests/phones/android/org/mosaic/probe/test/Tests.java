@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
 public final class Tests extends Instrumentation {
     private static final String[] TESTS = {
         "pictures", "waiting", "animation", "fingers", "pen", "mouse", "keys", "keyboard", "turning", "sizes", "appearance", "textSize", "background",
-        "goingBack", "killed", "addresses", "accessibility", "exploring", "dialogs", "notifications", "clipboard",
+        "goingBack", "killed", "addresses", "accessibility", "exploring", "dialogs", "notifications", "later", "awake", "clipboard",
     };
     private static final String PROBE = "org.mosaic.probe";
     private static final String ACTIVITY = PROBE + "/dev.mosaic.MosaicActivity";
@@ -1037,6 +1037,60 @@ public final class Tests extends Instrumentation {
         check(anywhere("Gone") == null, "the one that was withdrawn is there");
         check(find(500, "notice Notification") == null, "nothing more comes for it");
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+    }
+
+    /** Those at a time, which the system shows also when the program has ended by then. */
+    private void later() throws Exception {
+        if (Build.VERSION.SDK_INT >= 33) {
+            shell("pm grant " + PROBE + " android.permission.POST_NOTIFICATIONS");
+        }
+        probe("");
+        shell("cmd statusbar collapse");
+        tell("plan+soon+3000+Soon%7Ctext%0Aplan+never+4000+Never%7Ctext%0Aunplan+never");
+        waitFor("notice Notification(RequestId(1), Planned)");
+        waitFor("notice Notification(RequestId(2), Planned)");
+        SystemClock.sleep(6000);
+        openShade("planned", "Soon");
+        check(anywhere("Soon") != null, "it is there when its time has come");
+        check(anywhere("Never") == null, "one that was taken back is there");
+        shell("cmd statusbar collapse");
+        // Also after it has been shown.
+        tell("unplan+soon%0Aplan+after+20000+After%7Ctext");
+        waitFor("notice Notification(RequestId(3), Planned)");
+        String pid = shell("pidof " + PROBE);
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
+        waitFor("notice Suspended");
+        until("the process is gone", () -> {
+            shell("am kill --user 0 " + PROBE);
+            return !pid.equals(shell("pidof " + PROBE));
+        });
+        // Inexact alarms may be late by three quarters of the time.
+        SystemClock.sleep(36_000);
+        openShade("after", "After");
+        check(anywhere("After") != null, "it comes although the program has ended");
+        check(anywhere("Soon") == null, "the one that was taken away is there");
+        tapOn("After");
+        waitFor("start Appearance");
+        waitFor("Focus(true)");
+    }
+
+    private void awake() throws Exception {
+        probe("");
+        check(!staysOn(), "nobody has asked yet");
+        tell("awake+on");
+        until("the screen stays on", this::staysOn);
+        tell("awake+off");
+        until("it may go dark again", () -> !staysOn());
+    }
+
+    /** Whether a window keeps the screen on. */
+    private boolean staysOn() {
+        for (String line : shell("dumpsys power").split("\n")) {
+            if (line.trim().startsWith("SCREEN_BRIGHT_WAKE_LOCK")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // The clipboard in several forms.

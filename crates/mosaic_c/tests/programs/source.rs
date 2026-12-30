@@ -23,6 +23,8 @@ pub struct Case {
     pub shows: Option<String>,
     /// More modules of a single file: the name of each, and the file that has it.
     pub modules: Vec<(&'static str, PathBuf)>,
+    /// A text of its files, and what stands there instead.
+    pub instead: Option<(&'static str, &'static str)>,
     /// The files that it shows: the name of each, and the folder that has it.
     pub assets: Vec<(&'static str, PathBuf)>,
 }
@@ -62,6 +64,7 @@ impl Case {
             path: path.to_owned(),
             shows: None,
             modules: Vec::new(),
+            instead: None,
             assets: Vec::new(),
         }
     }
@@ -81,6 +84,15 @@ impl Case {
         for (name, file) in &self.modules {
             let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
             loaded.project.add_file(loaded.packages[0].id, name, text);
+        }
+        if let Some((old, new)) = self.instead {
+            let changed = {
+                let mut files = loaded.project.sources().iter();
+                let has_it = files.find(|(_, file)| file.text.contains(old));
+                has_it.map(|(id, file)| (id, file.text.replace(old, new)))
+            };
+            let (id, text) = changed.ok_or_else(|| format!("no file has `{old}`"))?;
+            loaded.project.set_file(id, text);
         }
         if let Some((_, folder)) = self.assets.first() {
             let package = loaded.packages[0].id;

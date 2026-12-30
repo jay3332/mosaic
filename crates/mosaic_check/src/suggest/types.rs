@@ -250,7 +250,6 @@ pub(super) const TYPES: &[Foreign] = &[
         "What views look like isn't a value. Pass colors and sizes, or write a `template` with `set` and `when`.",
     ),
     same("Dp", "px"),
-    same("Pixels", "px"),
     near(
         "CGFloat",
         "px",

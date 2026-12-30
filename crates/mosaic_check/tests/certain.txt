@@ -101,6 +101,7 @@ trait.missing_member: write `…`
 try.type: remove the `…`
 try.type: use `…`
 type.arguments: write `…`
+type.mismatch: a `…` has single quotes
 type.mismatch: add one item with `…`
 type.mismatch: leave out the type
 type.mismatch: put it into a text
@@ -111,6 +112,7 @@ type.mismatch: use `…`
 type.mismatch: write `…`
 type.mismatch: write it without a fraction
 type.mismatch: write it without quotes
+type.not_describable: use `…`
 type.not_describable: write `…`
 type.not_optional: replace `…` first
 type.not_optional: use `…`
@@ -124,6 +126,7 @@ type.operator: use `…`
 type.operator: write `…`
 type.parameters: add `…` for what isn't used
 type.unknown_implied: use `…`
+type.unknown_member: `…` is a member of its text
 type.unknown_member: call it: `…`
 type.unknown_member: call the function `…`
 type.unknown_member: leave out `…`

@@ -218,7 +218,7 @@ impl Hidden {
             for (number, ask) in asks {
                 match ask {
                     Ask::Copy(text) => self.clipboard = Some(text),
-                    Ask::Paste => {
+                    Ask::Paste { .. } => {
                         if let Some(text) = self.clipboard.clone()
                             && self.shown.use_window(number)
                         {
@@ -237,7 +237,7 @@ impl Hidden {
                         }
                     }
                     // Tools hear of them.
-                    Wish::Title(..) | Wish::Open(_) => {}
+                    Wish::Title(..) | Wish::Open(_) | Wish::Sleep(_) => {}
                     Wish::Copy(text) => self.clipboard = Some(Str::new(&text)),
                     Wish::Paste(id) => {
                         self.shown

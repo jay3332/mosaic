@@ -21,8 +21,11 @@ import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipException;
 
 /** What Mosaic's services need from Android. Called by crates/mosaic_rt/src/services/android.rs. */
 final class Services implements Application.ActivityLifecycleCallbacks {
@@ -35,6 +38,11 @@ final class Services implements Application.ActivityLifecycleCallbacks {
     private static int messages;
     /** How often an activity came to the front. */
     private static int resumed;
+    /** Connections whose answers come in parts, by their numbers. Null until there is one. */
+    private static final Map<Integer, HttpURLConnection> open = new HashMap<>();
+    /** How many bytes of their bodies have left. */
+    private static final Map<Integer, Integer> sent = new HashMap<>();
+    private static int opened;
 
     private Services() {}
 
@@ -69,17 +77,23 @@ final class Services implements Application.ActivityLifecycleCallbacks {
      * Sends a request and waits for the answer.
      *
      * @param headers a name, its value, and so on
-     * @param redirects whether an answer that leads elsewhere is followed
+     * @param redirects whether an answer that leads elsewhere is followed, which is only for what is asked without a body and without secrets
+     * @param most how many bytes of the answer are wanted
+     * @param number from `begin` for an answer in parts: `next` gives its body, and `timeout` is that of each step. Otherwise 0
      * @return the status, the headers as names and values, the body, and the address that answered
      */
-    static Object[] send(String address, String method, String[] headers, byte[] body, int timeout, boolean redirects) throws IOException {
-        long end = System.nanoTime() + timeout * 1_000_000L;
+    static Object[] send(String address, String method, String[] headers, byte[] body, int timeout, boolean redirects, int most, int number) throws IOException {
+        long end = System.nanoTime() + (number == 0 ? timeout * 1_000_000L : Long.MAX_VALUE / 2);
         // The class follows redirects, but not from http to https, which are the most common ones.
         for (int followed = 0; ; followed++) {
             HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+            boolean stays = false;
             try {
-                connection.setConnectTimeout(left(end));
-                connection.setReadTimeout(left(end));
+                if (number != 0) {
+                    keep(number, connection);
+                }
+                connection.setConnectTimeout(Math.min(timeout, left(end)));
+                connection.setReadTimeout(Math.min(timeout, left(end)));
                 setMethod(connection, method);
                 connection.setInstanceFollowRedirects(false);
                 connection.setUseCaches(false);
@@ -90,10 +104,19 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                     connection.setDoOutput(true);
                     connection.setFixedLengthStreamingMode(body.length);
                     try (OutputStream out = connection.getOutputStream()) {
-                        out.write(body);
+                        for (int at = 0; at < body.length; ) {
+                            int count = Math.min(body.length - at, 1 << 16);
+                            out.write(body, at, count);
+                            at += count;
+                            synchronized (open) {
+                                if (open.containsKey(number)) {
+                                    sent.put(number, at);
+                                }
+                            }
+                        }
                     }
                 }
-                connection.setReadTimeout(left(end));
+                connection.setReadTimeout(Math.min(timeout, left(end)));
                 int status = connection.getResponseCode();
                 String to = connection.getHeaderField("Location");
                 boolean isRedirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
@@ -105,15 +128,7 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                     if (!next.getProtocol().equals("http") && !next.getProtocol().equals("https")) {
                         throw new IOException("The server sent the program to an address that isn't a web address");
                     }
-                    if (!sameServer(new URL(address), next)) {
-                        headers = withoutSecrets(headers);
-                    }
                     address = next.toString();
-                    // As browsers do it.
-                    if (status == 303 && !method.equals("HEAD") || (status == 301 || status == 302) && method.equals("POST")) {
-                        method = "GET";
-                        body = new byte[0];
-                    }
                     continue;
                 }
                 List<String> got = new ArrayList<>();
@@ -125,10 +140,73 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                         }
                     }
                 }
-                return new Object[] {new int[] {status}, got.toArray(new String[0]), read(connection, status, end), address};
+                stays = number != 0;
+                byte[] all = stays ? new byte[0] : read(connection, status, end, most);
+                return new Object[] {new int[] {status}, got.toArray(new String[0]), all, address};
             } finally {
-                connection.disconnect();
+                if (!stays) {
+                    connection.disconnect();
+                }
             }
+        }
+    }
+
+    /** The number for an answer in parts, which `close` ends at any time. */
+    static int begin() {
+        synchronized (open) {
+            open.put(++opened, null);
+            return opened;
+        }
+    }
+
+    private static void keep(int number, HttpURLConnection connection) throws IOException {
+        synchronized (open) {
+            if (!open.containsKey(number)) {
+                throw new IOException("closed");
+            }
+            open.put(number, connection);
+        }
+    }
+
+    /** How many bytes of the body have left that goes with this number. */
+    static int sent(int number) {
+        synchronized (open) {
+            Integer count = sent.get(number);
+            return count == null ? 0 : count;
+        }
+    }
+
+    /** Waits for more of an answer. Nothing at its end. */
+    static byte[] next(int number) throws IOException {
+        HttpURLConnection connection;
+        synchronized (open) {
+            connection = open.get(number);
+        }
+        if (connection == null) {
+            return new byte[0];
+        }
+        try {
+            InputStream in = body(connection, connection.getResponseCode());
+            byte[] part = new byte[1 << 16];
+            int count = in == null ? -1 : in.read(part);
+            return Arrays.copyOf(part, Math.max(count, 0));
+        } catch (SocketTimeoutException | ZipException error) {
+            throw error;
+        } catch (IOException error) {
+            // It broke in the middle.
+            throw new ConnectException(error.toString());
+        }
+    }
+
+    /** Ends an answer in parts, also while another thread waits for something of it. */
+    static void close(int number) {
+        HttpURLConnection connection;
+        synchronized (open) {
+            connection = open.remove(number);
+            sent.remove(number);
+        }
+        if (connection != null) {
+            connection.disconnect();
         }
     }
 
@@ -138,24 +216,6 @@ final class Services implements Application.ActivityLifecycleCallbacks {
             throw new SocketTimeoutException();
         }
         return (int) Math.min(ms, Integer.MAX_VALUE);
-    }
-
-    private static boolean sameServer(URL a, URL b) {
-        int portA = a.getPort() < 0 ? a.getDefaultPort() : a.getPort();
-        int portB = b.getPort() < 0 ? b.getDefaultPort() : b.getPort();
-        return a.getHost().equalsIgnoreCase(b.getHost()) && a.getProtocol().equals(b.getProtocol()) && portA == portB;
-    }
-
-    /** Another server must not get what is meant for the first one. */
-    private static String[] withoutSecrets(String[] headers) {
-        List<String> rest = new ArrayList<>();
-        for (int i = 0; i < headers.length; i += 2) {
-            if (!headers[i].equalsIgnoreCase("Authorization") && !headers[i].equalsIgnoreCase("Cookie")) {
-                rest.add(headers[i]);
-                rest.add(headers[i + 1]);
-            }
-        }
-        return rest.toArray(new String[0]);
     }
 
     private static void setMethod(HttpURLConnection connection, String method) throws IOException {
@@ -168,20 +228,24 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private static byte[] read(HttpURLConnection connection, int status, long end) throws IOException {
-        InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+    private static InputStream body(HttpURLConnection connection, int status) throws IOException {
+        return status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+    }
+
+    private static byte[] read(HttpURLConnection connection, int status, long end, int most) throws IOException {
+        InputStream in = body(connection, status);
         ByteArrayOutputStream all = new ByteArrayOutputStream();
         if (in != null) {
             byte[] part = new byte[1 << 16];
-            for (int count; (count = in.read(part)) >= 0; ) {
-                all.write(part, 0, count);
+            for (int count; all.size() < most && (count = in.read(part)) >= 0; ) {
+                all.write(part, 0, Math.min(count, most - all.size()));
                 connection.setReadTimeout(left(end));
             }
         }
         return all.toByteArray();
     }
 
-    /** What an error of `send` means: 0 no connection, 1 too slow, 2 something else. */
+    /** What an error of `send` or `next` means: 0 no connection, 1 too slow, 2 something else. */
     static int kind(Throwable error) {
         if (error instanceof SocketTimeoutException) {
             return 1;

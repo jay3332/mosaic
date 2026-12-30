@@ -224,6 +224,28 @@ impl Made {
         })
     }
 
+    /// Runs it until nothing is under way, with servers on this machine in reach, and gives what it prints. It may let a few seconds pass in between, as
+    /// before it connects again: the time of the program only goes on in a `wait`.
+    pub fn run_with_server(&self) -> Result<String, String> {
+        const PAUSE: &str = "wait 1000\nfinish\n";
+        let path = self.folder.join("script.txt");
+        let script = format!("finish\n{}", PAUSE.repeat(5));
+        std::fs::write(&path, script).map_err(|e| e.to_string())?;
+        let mut command = self.command();
+        command
+            .env("MOSAIC_SCRIPT", &path)
+            // Its files are in here, too, where there is such a place.
+            .env("XDG_DATA_HOME", self.folder.join("data"))
+            .env("NO_PROXY", "127.0.0.1,localhost");
+        let done = Self::output(&mut command)?;
+        let errors = String::from_utf8_lossy(&done.stderr);
+        if !done.status.success() || !errors.is_empty() {
+            return Err(format!("{}\n{errors}", done.status));
+        }
+        let printed = String::from_utf8_lossy(&done.stdout).replace("> finish\n", "");
+        Ok(printed.replace("> wait 1000\n", ""))
+    }
+
     fn picture(&self, step: usize) -> PathBuf {
         self.folder.join(format!("{step}.png"))
     }

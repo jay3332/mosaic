@@ -18,6 +18,9 @@ impl Checker<'_> {
             ("cli", "show") if Some(module) == self.lang.cli => self.lang.cli_show,
             ("storage", "save") if self.modules[module].is_std => self.lang.storage_save,
             ("storage", "load") if self.modules[module].is_std => self.lang.storage_load,
+            ("http", "download") if self.modules[module].is_std => self.lang.http_download,
+            ("http", "subscribe") if self.modules[module].is_std => self.lang.http_subscribe,
+            ("http", "upload") if self.modules[module].is_std => self.lang.http_upload,
             _ => None,
         }
     }

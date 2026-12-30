@@ -135,6 +135,15 @@ impl<'p> Gen<'p> {
         if let Some(same) = in_test.flatten().or_else(|| direct(name)) {
             return self.call(same, args, at);
         }
+        // They need nothing but the browser. A test has to know that it waits for one.
+        if let Some(steps) = beside_the_page(name) {
+            let steps = self.call(steps, args, at);
+            return if self.options.entry == Entry::Tests {
+                self.call("countSteps", vec![steps], at)
+            } else {
+                steps
+            };
+        }
         if let Some(text) = self.locale_intrinsic(name, &mut args, at) {
             return text;
         }
@@ -390,6 +399,11 @@ impl<'p> Gen<'p> {
                 let args = vec![next(), next()];
                 self.call("zoneOffset", args, at)
             }
+            "notifications.schedule" => {
+                let (title, text, moment, id) = (next(), next(), next(), next());
+                let moment = self.part(moment, types[2], 0);
+                self.call("planNotice", vec![title, text, moment, id], at)
+            }
             "files.save_as" => {
                 let args = vec![next(), next()];
                 let saved = self.call("saveFile", args, at);
@@ -427,7 +441,7 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
-            "testsocket.settle" => self.call("testSettle", Vec::new(), at),
+            "testhttp.settle" | "testsocket.settle" => self.call("testSettle", Vec::new(), at),
             // The last argument only says that the size depends on the fonts.
             "text_size" => {
                 let args = vec![next(), next(), next(), next()];
@@ -577,7 +591,10 @@ pub(super) fn big(value: i128) -> js::Expr {
 /// What the outside is in tests: nothing but memory.
 fn in_test(name: &str) -> Option<&'static str> {
     Some(match name {
-        "http.send" => "testSend",
+        "http.exchange" => "testSend",
+        "http.open" => "testOpen",
+        "http.hear" => "testNever",
+        "http.hang_up" => "idle",
         "storage.get" => "testGet",
         "storage.set" => "testSet",
         "storage.remove" => "testRemove",
@@ -585,20 +602,40 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.read_bytes" => "testReadBytes",
         "files.write" | "files.write_bytes" => "testWrite",
         "files.remove" => "testRemoveFile",
-        "files.list" => "testList",
-        "files.choose" => "testChoose",
+        "files.read_part" => "testReadPart",
+        "files.append" => "testAppend",
+        "files.entry" => "testEntry",
+        "files.entries" => "testEntries",
+        "files.alter" => "testAlter",
+        "files.differs" => "testDiffers",
+        "files.choose" | "files.pick" => "testChoose",
         "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
-        "share.send" => "testShare",
-        "files.changed" | "storage.changed" => "testNever",
+        "share.send" | "notifications.schedule" => "testShare",
+        "notifications.withdraw" => "idle",
+        "storage.changed" | "window.keep_awake" => "testNever",
         "next_turn" => "testNextTurn",
+        "window.announce" => "testSay",
         "window.closing" => "testClosing",
+        "window.menu_choice" => "noMenus",
+        "window.set_full_screen" => "testFill",
         "clipboard.read_text" => "testPaste",
         "clipboard.write_text" => "testCopy",
+        "clipboard.read_picture" => "testPastePicture",
+        "clipboard.write_picture" => "testCopyPicture",
         "window.close" | "window.open_url" => "idle",
         "system.language" => "testLanguage",
         "wire.open" => "testSocket",
         "wire.close" => "idle",
         "wire.receive" | "wire.send" | "wire.send_bytes" | "wire.online" => "testNever",
+        _ => return None,
+    })
+}
+
+/// Works that the browser does while the program goes on.
+fn beside_the_page(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "decode_picture" => "decodePicture",
+        "encode_picture" => "encodePicture",
         _ => return None,
     })
 }
@@ -620,6 +657,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "char.is_letter" => "isLetter",
         "char.is_space" => "isSpace",
         "instant_iso" => "isoInstant",
+        "page_is_on_apple" => "isApple",
         "instant_parse" => "parseInstant",
         "date_iso" => "isoDate",
         "date_parse" => "parseDay",
@@ -666,23 +704,38 @@ fn direct(name: &str) -> Option<&'static str> {
         "next_turn" => "nextTurn",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",
-        "http.send" => "send",
+        "http.exchange" => "send",
+        "http.new_line" => "newAnswer",
+        "http.open" => "openAnswer",
+        "http.is_there" => "hasAnswer",
+        "http.hear" => "hearAnswer",
+        "http.left" => "leftOf",
+        "http.hang_up" => "closeAnswer",
         "storage.get" => "getKept",
         "storage.set" => "setKept",
         "storage.remove" => "removeKept",
         "storage.changed" => "keptChanged",
-        "files.changed" => "fileChanged",
         "files.read" => "readText",
         "files.read_bytes" => "readBytes",
         "files.write" | "files.write_bytes" => "writeFile",
         "files.remove" => "removeFile",
-        "files.list" => "listFiles",
+        "files.read_part" => "readPartOf",
+        "files.append" => "appendFile",
+        "files.entry" => "fileEntry",
+        "files.entries" => "fileEntries",
+        "files.alter" => "alterFiles",
+        "files.differs" => "fileDiffers",
         "files.choose" => "openFiles",
+        "files.pick" => "pickPlace",
         "notifications.ask" => "askToNotify",
         "notifications.show" => "showNotice",
+        "notifications.withdraw" => "withdrawNotice",
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
+        "clipboard.read_picture" => "readPicture",
+        "clipboard.write_picture" => "writePicture",
+        "window.announce" => "sayText",
         "wire.open" => "openLine",
         "wire.receive" => "receiveLine",
         "wire.send" | "wire.send_bytes" => "sendLine",
@@ -690,6 +743,9 @@ fn direct(name: &str) -> Option<&'static str> {
         "wire.online" => "online",
         "window.close" => "closeWindow",
         "window.closing" => "stayOpen",
+        "window.keep_awake" => "keepAwake",
+        "window.menu_choice" => "noMenus",
+        "window.set_full_screen" => "fillScreen",
         "window.open_url" => "openUrl",
         "focus.clear" => "clearFocus",
         "system.language" => "language",

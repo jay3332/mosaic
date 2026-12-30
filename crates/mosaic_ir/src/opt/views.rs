@@ -11,7 +11,8 @@ use super::shape::{as_bool, binds, binds_cells, boolean};
 use super::value::from_expr;
 use crate::{
     Attr, Block, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Expr, ExprKind,
-    Handler, HandlerEvent, Node, Pattern, PatternVar, Program, Rule, StyleCond, Ty, View, mono,
+    FuncBody, Handler, HandlerEvent, Node, Pattern, PatternVar, Program, Rule, StyleCond, Ty, View,
+    mono,
 };
 
 /// Picks branches of views and drops rules that never apply. Blocks that this leaves unused are taken out by
@@ -275,6 +276,13 @@ impl Views<'_> {
         self.list(id, &mut node.children);
         self.direction(&mut node.attrs);
         self.carrying(&mut node.attrs, &mut node.handlers);
+        self.commands(&mut node.attrs, &mut node.handlers);
+        selection(node);
+        // Where nothing is below it, that is the default.
+        node.attrs.retain(|attr| {
+            !matches!(attr.prop, PropId::Disabled | PropId::EnterSubmits)
+                || as_bool(&attr.value.expr) != Some(false)
+        });
         self.rules(&mut node.attrs, &mut node.rules);
         for usage in node
             .comp
@@ -289,6 +297,7 @@ impl Views<'_> {
     fn usage(&self, usage: &mut CompUse) {
         self.direction(&mut usage.outer);
         self.carrying(&mut usage.outer, &mut usage.outer_handlers);
+        self.commands(&mut usage.outer, &mut usage.outer_handlers);
         self.rules(&mut usage.outer, &mut usage.outer_rules);
     }
 
@@ -302,11 +311,45 @@ impl Views<'_> {
         });
     }
 
+    /// Leaves out what is said of a command that is always `none`, and the handlers for its keys, which use none then. So a component that
+    /// can have a command costs nothing where nobody gives it one.
+    fn commands(&self, attrs: &mut Vec<Attr>, handlers: &mut Vec<Handler>) {
+        attrs.retain(|attr| match attr.prop {
+            PropId::CommandKeys | PropId::Disabled => !is_none(&attr.value),
+            PropId::CommandOff => !is_none(&attr.value) && as_bool(&attr.value.expr) != Some(false),
+            _ => true,
+        });
+        handlers.retain(|handler| {
+            let is_deaf = || match &self.program.funcs[handler.func].body {
+                FuncBody::Expr(body) => as_bool(body) == Some(false),
+                _ => false,
+            };
+            let is_for_keys = matches!(
+                handler.event,
+                HandlerEvent::Scene(EventId::Shortcut | EventId::HasShortcut)
+            );
+            !is_for_keys || !is_deaf()
+        });
+    }
+
     /// Where all runs from left to right, a view doesn't have to say it.
     fn direction(&self, attrs: &mut Vec<Attr>) {
         if self.given.is_left_to_right {
             attrs.retain(|attr| attr.prop != PropId::Direction || !self.droppable(&attr.value));
         }
+    }
+}
+
+/// Leaves out a `selection` that is always `none`, and the handler that hears of another one. So a field costs nothing more where nobody
+/// asks for it.
+fn selection(node: &mut Node) {
+    use PropId as P;
+    let is_about =
+        |prop: PropId| matches!(prop, P::SelectionStart | P::SelectionEnd | P::CaretFirst);
+    (node.attrs).retain(|attr| !is_about(attr.prop) || !is_none(&attr.value));
+    if !node.attrs.iter().any(|attr| attr.prop == P::SelectionStart) {
+        let hears = HandlerEvent::Scene(EventId::SelectionChange);
+        node.handlers.retain(|handler| handler.event != hears);
     }
 }
 

@@ -493,6 +493,14 @@ impl State {
 /// The system tells nothing about it but what is `Suspended` here.
 pub(crate) fn watch_session(_: &mut dyn Backend) {}
 
+pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
+    if let Some(mtm) = MainThreadMarker::new() {
+        let app = UIApplication::sharedApplication(mtm);
+        // SAFETY: the method takes a boolean.
+        let _: () = unsafe { msg_send![&app, setIdleTimerDisabled: Bool::new(on)] };
+    }
+}
+
 pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
     forms::offer(offers);
 }

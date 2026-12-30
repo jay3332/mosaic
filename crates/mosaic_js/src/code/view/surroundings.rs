@@ -46,6 +46,7 @@ fn seen(name: &str) -> Option<(i64, &'static str)> {
     Some(match name {
         "window.visible" => (1, "_visible"),
         "window.active" => (2, "_active"),
+        "window.full_screen" => (4, "_full"),
         _ => return None,
     })
 }
@@ -142,7 +143,7 @@ impl<'p> Gen<'p> {
         });
     }
 
-    /// `window.visible` and `window.active`: of the window that a component is in, and for a service of any window.
+    /// `window.visible`, `window.active` and `window.full_screen`: of the window that a component is in, and for a service of any window.
     pub(in crate::code) fn declare_sight(&mut self, comp: CompId) {
         let of = &self.program.comps[comp];
         let (mut mask, mut bit) = (0, 0);
@@ -153,6 +154,9 @@ impl<'p> Gen<'p> {
             {
                 let bits = self.cells().bits(id).map_or(0, |(_, bits)| bits);
                 mask |= flag;
+                if member == "_full" {
+                    self.uses(Of::FULL);
+                }
                 if bit == 0 {
                     bit = bits;
                 }
@@ -179,7 +183,7 @@ impl<'p> Gen<'p> {
         for (id, member, bits) in found {
             cells.bind(id, js::Expr::from(sight).member(member));
             if bits != 0 {
-                // One bit for both of them, since they often change together.
+                // One bit for all of them, since they often change together.
                 cells.set_bits(id, bit);
             }
         }
@@ -445,6 +449,7 @@ impl<'p> Gen<'p> {
     pub(super) fn declare_watches(&mut self, comp: CompId) {
         let program = self.program;
         for watch in &program.comps[comp].watches {
+            self.may_put_off(comp, &watch.value.expr);
             let known = self.waits_for_size(&watch.value);
             let waits = known.is_some();
             let read = self.read_when_known(comp, &watch.value, known);

@@ -173,15 +173,23 @@ impl<'c, 'p> Views<'c, 'p> {
             let from = plan.from.get(&cell).cloned().unwrap_or_default();
             let tells = plan.tells.get(&cell).map(|bit| bit | plan.any());
             let mark = plan.mark_of(Remembered::Cell(cell), bit);
+            let clear = match &mark {
+                None => format!("self->inst.frame.stale &= ~(uint32_t){bit_name};"),
+                Some(mark) => format!("{mark} = false;"),
+            };
+            // If it stops, and somebody puts it off, the value is still missing.
+            let can_stop = self.cell_can_stop(comp, cell);
             let body = t.aside(1, |t| {
-                t.line(&match &mark {
-                    None => format!("self->inst.frame.stale &= ~(uint32_t){bit_name};"),
-                    Some(mark) => format!("{mark} = false;"),
-                });
+                if !can_stop {
+                    t.line(&clear);
+                }
                 for look in links_of(plan, &from) {
                     t.line(&format!("{look};"));
                 }
-                let value = t.value(&site, code, "value");
+                let mut value = t.value(&site, code, "value");
+                if can_stop {
+                    value = t.after(value, &clear);
+                }
                 self.store_computed(t, value, &place, &flag, tells, plan);
                 if plan.may_stop & bit != 0 {
                     t.line(&format!("self->heard &= ~(uint32_t){bit_name};"));

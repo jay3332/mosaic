@@ -148,6 +148,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             visible: true,
             active: true,
             typing: false,
+            full_screen: false,
         }
     });
     make_window(scene, size, around, |root, around| {
@@ -175,6 +176,7 @@ pub(crate) fn open_unseen() {
             visible: true,
             active: true,
             typing: false,
+            full_screen: false,
         }
     });
     // SAFETY: the program has this window, and nothing of it runs.
@@ -366,7 +368,7 @@ pub(crate) fn tell_closing(is_meant: impl Fn(usize) -> bool) -> bool {
     is_free
 }
 
-/// Changes whether a window can be seen or has the keyboard, and tells the program, which is a turn. Nothing has the keyboard that can't be seen.
+/// Changes whether a window can be seen, has the keyboard or fills the screen, and tells the program, which is a turn. Nothing has the keyboard that can't be seen.
 fn sight(window: usize, change: impl FnOnce(&mut Window)) {
     let changed = with(|rt| {
         let this = &mut rt.windows[window];
@@ -431,6 +433,7 @@ pub(crate) fn input(window: usize, input: Input) -> bool {
     match input {
         Input::WindowFocus(on) => sight(window, |this| this.has_keyboard = on),
         Input::WindowShown(on) => sight(window, |this| this.around.visible = on),
+        Input::WindowFull(on) => sight(window, |this| this.around.full_screen = on),
         _ => {}
     }
     act(window, |scene, program| scene.input(input, program))
@@ -451,26 +454,84 @@ pub(crate) fn act<R>(window: usize, f: impl FnOnce(&mut Scene, &mut Program) -> 
 
 /// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it in this window. False if the address isn't one of a
 /// place, or the program has no routes.
-pub(crate) fn open_place(window: usize, address: &str) -> bool {
-    let Some(Address::Inside(path)) = Address::read(address) else {
-        return false;
-    };
-    let (push, frame) = with(|rt| {
-        let shown = rt.windows.get(window);
-        (
-            rt.app.push,
-            shown.map_or(std::ptr::null_mut(), |shown| shown.frame),
-        )
-    });
-    let Some(push) = push else {
+fn open_place(window: usize, address: &str) -> bool {
+    match Address::read(address) {
+        Some(Address::Inside(path)) => tell_place(window, path, |app| app.push),
+        _ => false,
+    }
+}
+
+/// The same for somebody outside of the program, who can also give an address with one of its schemes, as in `notes:/notes/7`.
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
+pub(crate) fn arrive(window: usize, address: &str) -> bool {
+    match Address::read(address) {
+        Some(Address::Inside(path)) => arrive_at(window, path),
+        _ => arrive_by_scheme(window, address),
+    }
+}
+
+/// The system opens an address of the program, in this window. False if it has another scheme, or the program has no routes and doesn't wait for one.
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "headless",
+    feature = "test"
+))]
+pub(crate) fn arrive_by_scheme(window: usize, address: &str) -> bool {
+    let place = with(|rt| rt.app.place_of(address));
+    place.is_some_and(|place| arrive_at(window, &format!("/{place}")))
+}
+
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "headless",
+    feature = "test"
+))]
+fn arrive_at(window: usize, path: &str) -> bool {
+    tell_place(window, path, |app| app.arrive.or(app.push))
+}
+
+fn tell_place(
+    window: usize,
+    path: &str,
+    how: impl FnOnce(&abi::App) -> Option<unsafe extern "C" fn(*mut abi::Frame, abi::TextRef)>,
+) -> bool {
+    let (tell, frame) = with(|rt| (how(rt.app), frame_of(rt.windows.get(window))));
+    let Some(tell) = tell else {
         return false;
     };
     let path = give_new(path);
     // SAFETY: nothing of the program runs. The text is only lent to it, so it is freed here.
     unsafe {
-        push(frame, path);
+        tell(frame, path);
         drop(take(path));
     }
+    settle();
+    true
+}
+
+fn frame_of(window: Option<&Window>) -> *mut abi::Frame {
+    window.map_or(std::ptr::null_mut(), |window| window.frame)
+}
+
+/// The system opens these files with the program. False if the program never asks for files.
+///
+/// # Safety
+/// `paths` is a list of strings of the program, and is only lent.
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "headless",
+    feature = "test"
+))]
+pub(crate) unsafe fn arrive_files(window: usize, paths: *mut abi::List<abi::TextRef>) -> bool {
+    let (tell, frame) = with(|rt| (rt.app.arrive_files, frame_of(rt.windows.get(window))));
+    let Some(tell) = tell else {
+        return false;
+    };
+    // SAFETY: nothing of the program runs, and the caller promises the rest.
+    unsafe { tell(frame, paths) };
     settle();
     true
 }
@@ -601,6 +662,11 @@ pub(crate) fn arrivals() {
                 let text = text.map(|text| DropItem::Text(Str::new(&text)));
                 items.extend(text);
                 input(window, Input::Drop { position, items });
+            }
+            #[cfg(feature = "desktop")]
+            Arrival::Paste(window, files) => {
+                let items = files.iter().map(ops::dropped_file).collect();
+                input(window, Input::PasteItems(items));
             }
         }
     }

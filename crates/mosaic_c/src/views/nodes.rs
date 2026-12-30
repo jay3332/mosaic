@@ -290,6 +290,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if matches!(event, EventId::Appear | EventId::Disappear | EventId::Drop) {
                 continue;
             }
+            if event == EventId::Paste {
+                t.line("mos_takes_paste();");
+            }
             let name = self.handler(t, &layer.name, handler, event);
             entries.push(format!("{{{}, {name}}}", event_name(event)));
         }
@@ -319,7 +322,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let name = self.views.global(format!("{start}_{}", event.name()));
         let func = handler.func;
         let ret = self.views.cx.program.funcs[func].ret;
-        let is_answer = event == EventId::Key
+        let is_answer = event.is_answered()
             && matches!(self.views.cx.program.types.get(ret), Ty::Bool)
             && !self.views.cx.program.funcs[func].is_async;
         let mut body = Text::new(self.views);
@@ -331,7 +334,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if !call.is_empty() {
                 body.line(&format!("{call};"));
             }
-            body.line(if event == EventId::Key {
+            body.line(if event.is_answered() {
                 "return false;"
             } else {
                 "return true;"

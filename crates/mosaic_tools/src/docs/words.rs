@@ -74,6 +74,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Countdown", "timer clock deadline time left"),
     ("Date.at", "today current now"),
     ("Date.days_since", "difference between"),
+    (
+        "Date.start",
+        "midnight moment instant timestamp from day time",
+    ),
     ("Date.text", "format"),
     ("DateField", "datepicker date picker input"),
     ("DateRange", "period span days between"),
@@ -145,6 +149,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Markdown", "commonmark md richtext formatted chat html"),
     ("Material", "meshstandardmaterial pbr shiny glossy"),
     ("Menu", "dropdown context right click actions"),
+    ("MenuBar", "menubar file edit settings preferences desktop"),
     ("MenuButton", "dropdown kebab more"),
     ("Mesh", "cube ball geometry boxgeometry solid"),
     ("Model", "3d gltf glb mesh object import usdz obj"),
@@ -173,6 +178,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Ratio", "percent percentage fraction share"),
     ("Regex", "regexp regular expression pattern"),
     (
+        "Rest",
+        "unknown extra keep preserve passthrough flatten extensiondata additionalproperties catchall",
+    ),
+    (
         "Result",
         "error failure try success catch errorboundary throw throws exception raise boundary",
     ),
@@ -192,6 +201,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("RowList", "listbox items listview selectable multiselect"),
     ("Scene3D", "3d threejs webgl scenekit realitykit"),
     ("Scroll", "scrollable scrollview overflow infinite"),
+    (
+        "Scroll.stick_to_end",
+        "chat messages log newest bottom follow autoscroll stay",
+    ),
     ("SearchField", "search input filter"),
     ("Segments", "segmented control toggle button group"),
     ("Select", "dropdown picker choice option"),
@@ -209,13 +222,19 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Slider", "range track volume"),
     ("Socket", "websocket realtime chat"),
     ("Spacer", "gap push flexible space"),
-    ("Span", "rich inline highlight colored"),
+    (
+        "Span",
+        "rich inline highlight colored mark marked background",
+    ),
     ("Sparkline", "mini chart trend graph"),
     (
         "Spinner",
         "loading loader busy wait progress indicator progressview circularprogressindicator",
     ),
-    ("SplitPane", "resizable splitter divider panels"),
+    (
+        "SplitPane",
+        "resizable splitter divider panels split view splitview",
+    ),
     ("Stat", "metric kpi number figure"),
     ("Steps", "stepper wizard progress"),
     (
@@ -262,6 +281,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("View.clip", "overflow hidden"),
     ("View.column_span", "gridcolumn colspan"),
     (
+        "View.disabled",
+        "disable button enabled deactivate inactive",
+    ),
+    (
         "View.enter",
         "animation keyframes animatepresence animatedvisibility animatedswitcher transitiongroup",
     ),
@@ -307,13 +330,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("ago", "relative time date"),
     (
         "app",
-        "materialapp navhost navigationstack routerview gorouter param params parameters",
+        "materialapp navhost navigationstack routerview gorouter param params parameters icon favicon manifest",
     ),
     ("asset.bytes", "read file binary include embed pdf download"),
     ("asset.names", "list folder directory files readdir glob"),
     ("asset.text", "read file include embed raw content"),
     ("asset.value", "read file json toml data parse load import"),
-    ("async", "promise future concurrent"),
+    (
+        "async",
+        "promise future concurrent cancel abort abortcontroller stop",
+    ),
     (
         "async computed",
         "await suspense futurebuilder streambuilder useeffect usequery producestate swr task",
@@ -334,7 +360,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     (
         "clock.sleep",
-        "wait delay timeout pause debounce throttle settimeout",
+        "wait delay second timeout pause debounce throttle settimeout",
     ),
     ("clock.utc_offset", "timezone zone"),
     (
@@ -359,8 +385,19 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("extend", "extension impl method"),
     ("extern", "ffi foreign native bindings"),
     ("files", "disk filesystem folder directory"),
+    ("files.append", "tail log"),
+    ("files.changed", "watch observe follow"),
+    ("files.choose", "filepicker openfile"),
+    ("files.choose_folder", "directory filepicker"),
+    ("files.choose_place", "saveas filepicker destination"),
+    ("files.copy", "duplicate cp"),
+    ("files.entries", "ls readdir listdir directory"),
+    ("files.entry", "stat exists modified metadata"),
+    ("files.make_folder", "mkdir directory"),
+    ("files.move", "rename mv"),
     ("files.read", "read file text"),
-    ("float.money", "currency price"),
+    ("files.read_part", "chunk stream seek range"),
+    ("float.money", "currency price write format"),
     (
         "focus",
         "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref input field",
@@ -380,8 +417,12 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "if",
         "condition conditional ternary display hide velse vif visibility vshow",
     ),
+    (
+        "image.decode",
+        "getimagedata bitmap exif thumbnail width height dimensions",
+    ),
     ("import", "module include require"),
-    ("int.money", "currency price"),
+    ("int.money", "currency price write format"),
     ("json.decode", "parse deserialize read fetchjson"),
     ("json.encode", "stringify serialize write"),
     ("lambda", "closure arrow anonymous function"),
@@ -400,6 +441,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("none", "null nil undefined"),
     ("notifications", "push alert"),
+    (
+        "notifications.schedule",
+        "plan later reminder remind alarm timed local notification alarmmanager",
+    ),
     (
         "on",
         "click handler onchange onclick onpressed ontap ontapgesture von",
@@ -464,6 +509,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "interface protocol typeclass generic generics constraint inheritance abstract",
     ),
     ("tuple", "pair"),
+    ("type", "alias typedef newtype refinement constraint valid"),
     (
         "watch",
         "effect useeffect observe onchange launchedeffect watcheffect debounce",
@@ -474,5 +520,17 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "window",
         "background foreground lifecycle minimized pagevisibility suspend visibility",
     ),
+    (
+        "window.announce",
+        "screen reader say speak aria arialive live region accessibility announcement voiceover talkback",
+    ),
+    (
+        "window.keep_awake",
+        "wake lock wakelock screen on sleep dim idle keep screen on",
+    ),
     ("window.open_url", "tab browser external link"),
+    (
+        "window.set_full_screen",
+        "fullscreen requestfullscreen immersive kiosk",
+    ),
 ];
