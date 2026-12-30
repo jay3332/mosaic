@@ -57,10 +57,13 @@ component PieceView {
   computed is_file = style.link != "" && !has_scheme(style.link)
 
   if piece.text == "✓" {
-    // In a window this comes from another font, and is a bit wider than a cell.
-    Row(width: cell_width()) {
-      Text(piece.text, width: cell_width() * 2, color: palette.ink(style.ink))
-    }
+    // In a window this comes from another font, where it is half again as wide as a cell.
+    Text(
+      piece.text,
+      width: cell_width(),
+      color: palette.ink(style.ink),
+      font: font.code.with(size: font.code.size * 0.65),
+    )
   } else if is_file {
     Text(
       kept(piece.text),
