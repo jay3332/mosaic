@@ -135,6 +135,9 @@ impl<'c, 'p> Views<'c, 'p> {
         if plan.has_given() {
             lines.push("uint32_t given".into());
         }
+        if plan.seeks_root() {
+            lines.push("mos_node asked".into());
+        }
         if plan.uses_size {
             lines.push("mos_size size".into());
             lines.push("bool has_size".into());

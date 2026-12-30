@@ -45,6 +45,7 @@ pub(super) const OLD: &str = "The files have mistakes since they were changed, s
 pub(super) const ALL: Look = Look {
     inside: None,
     most: u32::MAX,
+    named: false,
 };
 
 /// What somebody would see, once for each of the surroundings and each window.

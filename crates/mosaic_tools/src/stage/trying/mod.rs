@@ -6,6 +6,7 @@ mod refusal;
 mod steps;
 #[cfg(test)]
 mod tests;
+mod wait;
 
 use std::collections::HashSet;
 use std::convert::Infallible;
@@ -13,18 +14,21 @@ use std::convert::Infallible;
 use mosaic_interp::tools::Action;
 use mosaic_live::{
     Changed, Happened, Look, Lost, Moment, Named, Place, Problem, Program, Question, Sent, Stop,
-    Until, Wait,
 };
 use mosaic_scene::Size;
 
 pub(crate) use self::changes::{called, parts};
 use super::seen::ALL;
-use super::{File, Film, Notes, Picture, Play, Refusal, Stage, Subject, Surroundings, Tree};
-use crate::live::{act_of, named};
+use super::{
+    File, Film, Notes, Picture, Play, Refusal, Stage, Subject, Surroundings, Tree, TreeLine,
+};
+use crate::live::{SECRET, act_of, named, without_text};
 use crate::workspace::Workspace;
 
+pub(super) use answer::{difference, state_json, time};
 pub use changes::{Changes, Moved, Part, ViewChange};
 pub use steps::{Steps, Told};
+pub use wait::Came;
 
 /// A program that somebody tries: on a [`Stage`], or one that is running. On a stage it stays as it is between two actions, so there can be
 /// more later.
@@ -118,6 +122,8 @@ pub struct Step {
     pub refused: Option<String>,
     /// Why there was no answer. Then nothing is known about what came of the action.
     pub lost: Option<Lost>,
+    /// What came of waiting for something.
+    pub came: Option<Came>,
     /// States with another value.
     pub states: Vec<Changed>,
     /// Events that components of the program sent, in order.
@@ -161,7 +167,7 @@ impl Stage {
     /// Why an action can't be done now, as far as that is known before: in the words of an [`Attempt`], and without beginning one.
     pub(crate) fn refusal(&mut self, action: &Action) -> Option<String> {
         let mut moment = self.answer(&Question {
-            look: Some(ALL),
+            look: Some(Look { named: true, ..ALL }),
             find: Found::names(action),
             ..Question::default()
         });
@@ -188,6 +194,10 @@ impl<P: Program> Attempt<P> {
         around: Option<Surroundings>,
     ) -> Result<Self, Lost> {
         let with_notes = around.is_some();
+        let look = Look {
+            named: true,
+            ..look
+        };
         let mut moment = program.ask(&Question {
             window,
             look: Some(look.clone()),
@@ -268,7 +278,9 @@ impl<P: Program> Attempt<P> {
             lost: Some(lost),
             ..Step::default()
         });
-        step.action.clone_from(&told.text);
+        if step.action.is_empty() {
+            step.action.clone_from(&told.text);
+        }
         if let Some(film) = &mut self.film {
             let end = if step.is_done() {
                 ""
@@ -303,30 +315,29 @@ impl<P: Program> Attempt<P> {
             step.refused = Some(ended.to_owned());
             return Ok(step);
         }
+        if self.types_secret(action, &found) {
+            step.action = without_text(action).unwrap_or_default();
+        }
         if let Some(refused) = refusal::before(action, &found, &self.seen) {
             step.refused = Some(refused);
             return Ok(step);
         }
         let view = found.the_one();
         let about = About::of(action, &found.all, &self.seen.moment);
-        let wait = match action {
-            Action::Wait(ms) => Some(Wait {
-                until: Until::Over,
-                within: *ms,
-            }),
-            _ => None,
-        };
         // What has happened by itself since the last answer belongs to this one.
         let since = last.as_ref().unwrap_or(&self.seen).moment.entry;
         let mut now = self.program.ask(&Question {
             window: Some(self.seen.moment.window),
             act: act_of(action, view),
-            wait,
+            wait: wait::of(action),
             look: Some(self.look.clone()),
             notes: self.with_notes,
             since: Some(since),
             ..Question::default()
         })?;
+        if now.is_secret {
+            step.action = without_text(action).unwrap_or_default();
+        }
         if let Some(refused) = &now.refused {
             let covered = refusal::covered(refused, view, &self.seen);
             step.refused = Some(covered.unwrap_or_else(|| refused.why.clone()));
@@ -355,7 +366,8 @@ impl<P: Program> Attempt<P> {
             step.changes.without_scrolls(&about.around);
         }
         // Nobody has to hear about the same moment twice, and whoever waits knows that something comes.
-        let is_told = now.next == was.next || matches!(action, Action::Wait(_));
+        let waits = matches!(action, Action::Wait(_) | Action::WaitFor(..));
+        let is_told = now.next == was.next || waits;
         let next = now.next.filter(|_| !is_told);
         step.goes_on = next.map(|next| (next - now.now).max(0.0));
         // Whoever clicks a button knows that it has the focus then.
@@ -364,6 +376,15 @@ impl<P: Program> Attempt<P> {
         let is_plain = focus.is_some_and(|focus| about.inside.contains(focus));
         if is_new && (!is_plain || step.is_without_effect()) {
             step.focus = Some(name_of(&now.focus, &seen.tree));
+        }
+        if let (Action::WaitFor(what, _), Some(waited)) = (action, &now.waited) {
+            let is_alone = self.with_notes;
+            match wait::came(what, waited, &seen, is_alone) {
+                Ok(came) => step.came = Some(came),
+                // Why the program has stopped is said by itself.
+                Err(why) if step.stop.is_none() => step.refused = Some(why),
+                Err(_) => {}
+            }
         }
         if step.is_without_effect() {
             step.why = refusal::without_effect(action, view, &seen);
@@ -458,8 +479,58 @@ impl<P: Program> Attempt<P> {
                 }
             }
         }
-        self.tried.left = all.map(|told| told.text.clone()).collect();
+        let left: Vec<&Told> = all.collect();
+        let left = left.into_iter().map(|told| self.left(told));
+        self.tried.left = left.collect();
         Ok(())
+    }
+
+    /// An action that nobody has tried, as it is written. Without its text, if that may be a password: its field may not even be there yet.
+    fn left(&mut self, told: &Told) -> String {
+        let text = match &told.action {
+            Action::Type(..) => {
+                let question = Question {
+                    window: Some(self.seen.moment.window),
+                    find: Found::names(&told.action),
+                    ..Question::default()
+                };
+                let found = self.program.ask(&question);
+                let found = found.map_or(Vec::new(), |moment| moment.found);
+                let found = Found::of(&told.action, found);
+                let is_known =
+                    found.the_one().is_some() && !self.types_secret(&told.action, &found);
+                (!is_known).then(|| without_text(&told.action)).flatten()
+            }
+            _ => None,
+        };
+        text.unwrap_or_else(|| told.text.clone())
+    }
+
+    /// Whether an action types into a field for a password, as far as can be seen.
+    fn types_secret(&self, action: &Action, found: &Found) -> bool {
+        let views = match action {
+            Action::Type(Some(_), _) => [&found.all[..], &found.fields].concat(),
+            Action::Type(None, _) | Action::Press(_) => self
+                .seen
+                .moment
+                .focus
+                .first()
+                .copied()
+                .into_iter()
+                .collect(),
+            _ => return false,
+        };
+        let lines = &self.seen.moment.views;
+        views.iter().any(|view| {
+            let Some(at) = lines.iter().position(|line| line.number == *view) else {
+                return false;
+            };
+            let depth = lines[at].depth;
+            let inside = lines[at + 1..].iter().take_while(|line| line.depth > depth);
+            std::iter::once(&lines[at])
+                .chain(inside)
+                .any(|line| line.states.contains(&SECRET))
+        })
     }
 
     /// What was done until now.

@@ -32,7 +32,7 @@ None.
 
 ## For others
 - **Limits, for the layout, the web and C.** `min_width: 50%` sets `MinWidth` to NaN and the new property `MinWidthSize` to the whole value. It counts only where the number is NaN, so a rule that sets a length replaces it. The scene doesn't look at it yet: until then such a limit does nothing. The prover takes one as any limit.
-- **`self.hovered` in JavaScript and C** says that it is missing. Both can make a selector or a rule of it where it stands in a `when`; elsewhere it is a cell, `CellKind::SelfIs`.
+- **`self.hovered` in JavaScript and C** said that it was missing when this was written. Both have it now: see [`native-states`](native-states.md). Both could still make a selector or a rule of it where it stands in a `when`; now it is a cell everywhere, `CellKind::SelfIs`.
 - **`on stop` in JavaScript and C** says that it is missing.
 - (152) made two functions of `examples/ports/uptime` wrong: they read `storage`, so the service says `needs {}` about them now. (153) made two `?.` there needless.
 - `on stop` isn't `async` and doesn't run in tests.

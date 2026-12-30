@@ -150,9 +150,13 @@ fn made(
     let mut command = compiler.command();
     command.args(&objects).arg("-o").arg(&new);
     // The core has more in it than a device can do. What the program doesn't use must not ask for it.
-    command.args(match cfg!(target_os = "macos") {
-        true => &["-Wl,-dead_strip"][..],
-        false => &["-Wl,--gc-sections", "-lm"],
+    command.args(if cfg!(target_os = "macos") {
+        &["-Wl,-dead_strip"][..]
+    } else if cfg!(windows) {
+        // This linker looks for everything first, and only then leaves out what nobody uses.
+        &["-Wl,/OPT:REF,/FORCE:UNRESOLVED"][..]
+    } else {
+        &["-Wl,--gc-sections", "-lm"]
     });
     if cfg!(target_os = "linux") {
         command.arg("-lpthread");

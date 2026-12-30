@@ -3,8 +3,6 @@
 use std::io::{self, ErrorKind, Read, Write};
 use std::time::Duration;
 
-use mosaic_base::json::Json;
-
 /// How long nothing may come in the middle of something.
 const PAUSE: Duration = Duration::from_secs(10);
 
@@ -48,7 +46,7 @@ pub(crate) fn write(to: &mut impl Write, text: &str, pixels: &[u8]) -> io::Resul
     to.flush()
 }
 
-/// Waits for the start of something for so long, or for ever.
+/// Waits for the start of something for so long, or for ever, and gives the text and the pixels.
 ///
 /// # Errors
 /// [`ErrorKind::TimedOut`] if nothing came in time, [`ErrorKind::UnexpectedEof`] if the other side is gone, and
@@ -57,7 +55,7 @@ pub(crate) fn read(
     from: &mut impl Timed,
     most: Most,
     wait: Option<Duration>,
-) -> io::Result<(Json, Vec<u8>)> {
+) -> io::Result<(String, Vec<u8>)> {
     let mut first = [0; 1];
     from.wait_at_most(wait)?;
     from.read_exact(&mut first).map_err(late)?;
@@ -84,7 +82,7 @@ pub(crate) fn read(
     fill(from, &mut text, json)?;
     fill(from, &mut picture, pixels)?;
     let text = String::from_utf8(text).map_err(|why| wrong(why.to_string()))?;
-    Ok((Json::parse(&text).map_err(wrong)?, picture))
+    Ok((text, picture))
 }
 
 /// Reads until there are so many bytes.
@@ -114,8 +112,6 @@ fn late(why: io::Error) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use mosaic_base::obj;
-
     use super::*;
 
     /// Gives a few bytes at a time.
@@ -144,21 +140,21 @@ mod tests {
         }
     }
 
-    fn read_from(bytes: &[u8], most: Most) -> io::Result<(Json, Vec<u8>)> {
+    fn read_from(bytes: &[u8], most: Most) -> io::Result<(String, Vec<u8>)> {
         read(&mut Slow(bytes), most, None)
     }
 
     #[test]
     fn what_is_written_comes_back_in_small_parts() {
-        let json = obj! { "a" => "\u{1f600}", "b" => vec![1, 2] };
+        let text = "{\"a\": \"\u{1f600}\", \"b\": [1, 2]}".to_owned();
         let mut bytes = Vec::new();
-        write(&mut bytes, &json.to_string(), &[1, 2, 3, 4]).expect("a `Vec` takes all");
+        write(&mut bytes, &text, &[1, 2, 3, 4]).expect("a `Vec` takes all");
         write(&mut bytes, "null", &[]).expect("a `Vec` takes all");
         let mut slow = Slow(&bytes);
         let first = read(&mut slow, ANSWER, None).expect("the first");
-        assert_eq!(first, (json, vec![1, 2, 3, 4]));
+        assert_eq!(first, (text, vec![1, 2, 3, 4]));
         let second = read(&mut slow, ANSWER, None).expect("the second");
-        assert_eq!(second, (Json::Null, Vec::new()));
+        assert_eq!(second, ("null".to_owned(), Vec::new()));
         let end = read(&mut slow, ANSWER, None).expect_err("there is no more");
         assert_eq!(end.kind(), ErrorKind::UnexpectedEof);
     }
@@ -171,15 +167,11 @@ mod tests {
         let picture = [2, 0, 0, 0, 1, 0, 0, 0, b'{', b'}', 7];
         let why = read_from(&picture, QUESTION).expect_err("no question has pixels");
         assert_eq!(why.kind(), ErrorKind::InvalidData);
-        for text in [&b"{"[..], b"\xff\xff"] {
-            let mut bytes = (text.len() as u32).to_le_bytes().to_vec();
-            bytes.extend([0; 4]);
-            bytes.extend(text);
-            let why = read_from(&bytes, QUESTION).expect_err("not JSON");
-            assert_eq!(why.kind(), ErrorKind::InvalidData);
-            // Something is missing.
-            let why = read_from(&bytes[..bytes.len() - 1], QUESTION).expect_err("no end");
-            assert_eq!(why.kind(), ErrorKind::UnexpectedEof);
-        }
+        let binary = [2, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff];
+        let why = read_from(&binary, QUESTION).expect_err("not a text");
+        assert_eq!(why.kind(), ErrorKind::InvalidData);
+        // Something is missing.
+        let why = read_from(&binary[..9], QUESTION).expect_err("no end");
+        assert_eq!(why.kind(), ErrorKind::UnexpectedEof);
     }
 }

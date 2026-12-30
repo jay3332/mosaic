@@ -38,6 +38,7 @@ unsafe extern "C" {
     #[cfg(feature = "test")]
     pub(crate) fn mos_begun() -> *const c_char;
     pub(crate) fn mos_resized(cx: *mut c_void, size: Size);
+    pub(crate) fn mos_state_changed(cx: *mut c_void, holds: u32);
     pub(crate) fn mos_mounted() -> bool;
     pub(crate) fn mos_item_around(frame: *mut c_void, item: *mut Item) -> bool;
     pub(crate) fn mos_node_after(frame: *mut c_void, pos: u32) -> u32;
@@ -367,6 +368,7 @@ mod stand_ins {
         mos_handles();
         mos_begun() -> *const c_char;
         mos_resized(*mut c_void, Size);
+        mos_state_changed(*mut c_void, u32);
         mos_mounted() -> bool;
         mos_item_around(*mut c_void, *mut Item) -> bool;
         mos_node_after(*mut c_void, u32) -> u32;
