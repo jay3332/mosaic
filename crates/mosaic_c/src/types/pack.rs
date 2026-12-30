@@ -1,4 +1,4 @@
-//! Values that go to functions in Rust and JavaScript, and come back. How they are packed is written in the runtime's `foreign.h`.
+//! Values that go to functions in Rust, Swift and JavaScript, and come back. How they are packed is written in the runtime's `foreign.h`.
 
 use std::fmt::Write;
 

@@ -131,6 +131,6 @@ If you may not open these files, `docs` has them too: the tool with the words `r
 | [input.md](references/input.md) | Keyboard, focus, carrying things to other places, drag, accessibility |
 | [testing.md](references/testing.md) | Tests and fakes |
 | [translating.md](references/translating.md) | More than one language: `languages/de.toml`, `Words`, forms for numbers. Read before translating |
-| [targets.md](references/targets.md) | Terminal, speed, calling C, Rust and JavaScript |
+| [targets.md](references/targets.md) | Terminal, speed, calling C, Rust, Swift and JavaScript |
 
 To make something look good, use the skill `mosaic-design`. To turn React, SwiftUI, Tailwind or HTML into Mosaic, use `mosaic-port`.

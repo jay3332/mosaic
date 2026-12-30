@@ -33,7 +33,7 @@ long each step takes for a large random program.
 | `names.rs`, `items.rs` | Names in C. `Item` is one piece of a C file: a type, a function, an operation of a type |
 | `file.rs` | Puts pieces into files. A piece is written right before the first one that needs it, so nothing is written that isn't used |
 | `parallel.rs`, `maps.rs` | Work on several processors. Quick maps |
-| `types/` | `layout`: how each type looks in C. `define`: its declaration. `owners`: keep, drop, copy and set. `ops`: `==`, order, hash. `json`. `pack`: for Rust and JavaScript. `show`: for tests |
+| `types/` | `layout`: how each type looks in C. `define`: its declaration. `owners`: keep, drop, copy and set. `ops`: `==`, order, hash. `json`. `pack`: for Rust, Swift and JavaScript. `show`: for tests |
 | `code/` | Function bodies; see below |
 | `services.rs` | Which functions a call of a service runs, where the library's own answer is only a function |
 | `host.rs` | The trait `Host`: everything that needs an instance of a component |
@@ -76,7 +76,7 @@ strong it binds (`prec`), who owns the value (`Own`), and what evaluating it doe
 | `task.rs`, `platform.rs` | Async functions as state machines. Services that the platform has |
 | `intrinsic.rs`, `lanes.rs`, `kernel.rs` | The library, and kernels |
 | `locale.rs` | Functions that write texts in the language of somebody, and the text with the tables that they get |
-| `externs/` | Foreign libraries: `c`, `packed` for Rust and JavaScript, and `rust` with the Rust side. `later` is for async functions of all of them, `callback` for function values that they get |
+| `externs/` | Foreign libraries: `c`, `packed` for Rust, Swift and JavaScript, `rust` with the Rust side, and `swift` with the Swift side. `later` is for async functions of all of them, `callback` for function values that they get |
 | `tidy.rs` | Finds variables that nothing reads, once a function is finished, so that no compiler warns |
 
 ## Views
