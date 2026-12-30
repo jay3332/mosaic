@@ -1952,6 +1952,10 @@ export service window {
   async intrinsic func keep_awake() -> NotAwake
   /// Opens a web address in the browser.
   intrinsic func open_url(url: string)
+  /// What `MenuBar` of `std.ui` is made of: it shows these menus in the bar of the system as long as something waits here and the window has
+  /// the keyboard, and gives the number of what was chosen in there. `none` where the system has no bar for all programs, which only macOS has.
+  /// `mosaic_shell` says how the menus are written.
+  async intrinsic func menu_choice(menus: string) -> string?
 }
 
 /// Where the keyboard is.

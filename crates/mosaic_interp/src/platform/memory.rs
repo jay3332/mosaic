@@ -404,6 +404,7 @@ impl Platform for Memory {
             }
             // Nobody says no.
             Request::KeepAwake { .. } => return Ok(()),
+            Request::MenuChoice { .. } => Answer::Text(None),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,

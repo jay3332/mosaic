@@ -83,6 +83,8 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         waiting: Vec::new(),
         filling: Vec::new(),
         awake: Vec::new(),
+        menus: Vec::new(),
+        shown_menus: String::new(),
         is_awake: false,
         renderer: Renderer::new(),
         is_first: true,
@@ -141,6 +143,10 @@ struct Windows {
     filling: Vec<Filling>,
     /// What keeps the screen on, each with the number of its window.
     awake: Vec<(OperationId, u32)>,
+    /// What waits for a choice in menus, with its window.
+    menus: Vec<(OperationId, u32, String)>,
+    /// Those in the bar of the system.
+    shown_menus: String,
     is_awake: bool,
     renderer: Renderer,
     /// Nobody has seen anything yet.
@@ -208,6 +214,7 @@ impl Windows {
             self.waiting.clear();
             self.filling.clear();
             self.awake.clear();
+            self.menus.clear();
         }
         match result {
             Ok(()) => self.arrange(cx),
@@ -341,6 +348,16 @@ impl Windows {
             .any(|(_, number)| shown.use_window(*number) && shown.can_be_seen());
         if std::mem::replace(&mut self.is_awake, wanted) != wanted {
             cx.keep_awake(wanted);
+        }
+        if Shell::HAS_MENU_BAR && shown.is_in_front() {
+            let mut all = self.menus.iter();
+            let menus =
+                all.find(|(_, number, _)| shown.use_window(*number) && shown.has_keyboard());
+            let menus = menus.map_or("", |(.., menus)| menus.as_str());
+            if self.shown_menus != menus {
+                cx.set_menus(&mosaic_shell::MenuEntry::read(menus));
+                self.shown_menus = menus.to_owned();
+            }
         }
         let has_tool = shown.has_tool();
         for view in &mut self.views {
@@ -501,7 +518,13 @@ impl Windows {
                 self.fill_screen(cx, id, window, on);
             }
             Wish::Ask(id, Request::KeepAwake { window }) => self.awake.push((id, window)),
-            Wish::Sleep(id) => self.awake.retain(|(other, _)| *other != id),
+            Wish::Ask(id, Request::MenuChoice { window, menus }) if Shell::HAS_MENU_BAR => {
+                self.menus.push((id, window, menus.to_string()));
+            }
+            Wish::Sleep(id) => {
+                self.awake.retain(|(other, _)| *other != id);
+                self.menus.retain(|(other, ..)| *other != id);
+            }
             Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
                     kind: DialogKind::Save,
@@ -797,6 +820,15 @@ impl App for Windows {
             Notice::ClipboardForms(request, forms) => self.found_forms(cx, request, &forms),
             Notice::ClipboardContent(request, content) => self.pasted(request, content, now),
             Notice::Dialog(request, paths) => self.answered(request, None, &paths, now),
+            Notice::Menu(number) => {
+                let mut all = self.menus.iter();
+                let at = all.position(|(.., menus)| *menus == self.shown_menus);
+                if let (Some(at), Some(shown)) = (at, &mut self.shown) {
+                    let (asked, ..) = self.menus.remove(at);
+                    let number = number.to_string();
+                    shown.answer(asked, Answer::Text(Some(number.as_str().into())), now);
+                }
+            }
             Notice::NotAwake(why) => {
                 self.is_awake = false;
                 let why = match why {

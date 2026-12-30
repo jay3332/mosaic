@@ -44,6 +44,8 @@ So that all of them feel like one library:
 
 New in here since e0055fb44: a graphics card paints scenes (`scenes`), `mosaic build --develop` builds the library in a third of the time (`quick-library`), and hovering is looked at again after boxes have changed, on built pages too (`known-mistakes`, which changes `event.js` and the stand-in for pages).
 
+**About `all-together`** (30 December): it merges with `joined` without a conflict, on `local/menus`. Please look at four things in it. The test `bodies` of `mosaic_interp` lacks `required-features = ["check"]`. `Rest` was missing in `mosaic_low`. Both are repaired on `local/menus`. And three tests of `mosaic_tools` fail there: `examples_mean_what_was_asked_for` (`examples/chat.mos`), `questions_find_what_they_mean` ("wait a second" finds `arrivals`), and `examples_of_the_language_are_right` ("image has 438"). I haven't touched those three. `MOS_INTERFACE` 54 is mine, for `window.menu_choice`.
+
 Interface: `sound` takes `MOS_INTERFACE` 49 if it needs one (47 is scenes, 48 the text size on `local/iphone`). Yours can begin with 50. Events are full, as you wrote; services need none.
 
 ## Work that stopped on 25 December and was never continued

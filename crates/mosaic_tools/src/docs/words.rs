@@ -145,6 +145,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Markdown", "commonmark md richtext formatted chat html"),
     ("Material", "meshstandardmaterial pbr shiny glossy"),
     ("Menu", "dropdown context right click actions"),
+    ("MenuBar", "menubar file edit settings preferences desktop"),
     ("MenuButton", "dropdown kebab more"),
     ("Mesh", "cube ball geometry boxgeometry solid"),
     ("Model", "3d gltf glb mesh object import usdz obj"),

@@ -745,29 +745,123 @@ export component MenuBar {
   /// Opens what people can choose, such as `Command("Settings…", keys: Shortcut(","), run: () => is_choosing = true)`. It is the last command
   /// of the first menu.
   property settings: Command? = none
+  consume system
   /// Which menu is open.
   state open: int? = none
+  /// Only macOS has a bar for the menus of all programs, and not where the program is a part of another one.
+  state is_in_window = system.platform() != "macos"
   computed shown = with_settings(menus, settings)
+  computed all = menus.flat_map(menu => menu.all()).concat(if let one = settings { [one] } else { [] })
 
-  Row(
-    role: .menu_bar,
-    label: "Menu bar",
-    commands: shown.flat_map(menu => menu.all()),
-    focus_group: .horizontal,
-    pad: space.xs,
-  ) {
-    for (i, menu) in shown.enumerated() key i {
-      BarTitle(
-        menu: menu,
-        is_open: open == i,
-        on open => open = i,
-        on close => if open == i { open = none },
-        // Once one is open, the pointer goes from one to the next.
-        on pointed => if open != none { open = i },
-        on along(by) => open = (i + by + shown.count) % shown.count,
-      )
+  if !is_in_window {
+    Box(commands: all) {
+      // Whatever changes in the menus, a new one tells it.
+      for said in [for_system(menus, settings)] key said {
+        SystemMenus(said: said, on choose(number) => run_of(all, number), on missing => is_in_window = true)
+      }
+    }
+  } else {
+    Row(role: .menu_bar, label: "Menu bar", commands: all, focus_group: .horizontal, pad: space.xs) {
+      for (i, menu) in shown.enumerated() key i {
+        BarTitle(
+          menu: menu,
+          is_open: open == i,
+          on open => open = i,
+          on close => if open == i { open = none },
+          // Once one is open, the pointer goes from one to the next.
+          on pointed => if open != none { open = i },
+          on along(by) => open = (i + by + shown.count) % shown.count,
+        )
+      }
     }
   }
+}
+
+func run_of(all: List<Command>, number: int) needs {} {
+  if let command = all.get(number) {
+    if !command.disabled { command.run() }
+  }
+}
+
+/// Shows menus in the bar of the system as long as it is there.
+component SystemMenus {
+  property said: string
+  event choose(number: int)
+  /// There is no such bar.
+  event missing()
+  consume window
+  mount {
+    while true {
+      let answer = await window.menu_choice(said) else {
+        missing()
+        return
+      }
+      if let number = int.parse(answer) { choose(number) }
+    }
+  }
+}
+
+/// The menus as `mosaic_shell` reads them. Each command has its place among all of them as its number, and the settings come last.
+func for_system(menus: List<BarMenu>, settings: Command?) -> string {
+  var text = ""
+  var number = 0
+  for menu in menus {
+    text += said_of(menu, number)
+    number += menu.all().count
+  }
+  if let last = settings { text += "settings\t${entry_of(last, number)}" }
+  return text
+}
+
+func said_of(menu: BarMenu, from: int) -> string {
+  var text = "menu\t${in_a_line(menu.title)}\n"
+  for (i, command) in menu.commands.enumerated() {
+    if i > 0 && menu.commands[i - 1].group != command.group { text += "line\n" }
+    text += "item\t${entry_of(command, from + i)}"
+  }
+  if !menu.commands.is_empty && !menu.menus.is_empty { text += "line\n" }
+  var number = from + menu.commands.count
+  for inner in menu.menus {
+    text += said_of(inner, number)
+    number += inner.all().count
+  }
+  return text + "end\n"
+}
+
+func entry_of(command: Command, number: int) -> string {
+  let keys = if let one = command.keys { written(one) } else { "" }
+  let on = if command.disabled { "off" } else { "on" }
+  return "$number\t$on\t$keys\t${in_a_line(command.title)}\n"
+}
+
+func written(keys: Shortcut) -> string {
+  let held = [(keys.command, "c"), (keys.shift, "s"), (keys.alt, "a")]
+  let key = if keys.named == .character { keys.text } else { keys.named.name }
+  return "${held.filter(h => h.0).map(h => h.1).join("")} $key"
+}
+
+func in_a_line(text: string) -> string = text.replace("\n", " ").replace("\t", " ")
+
+test "the bar of the system gets all menus as text" {
+  let does = () => {}
+  let menus = [
+    BarMenu(
+      "File",
+      [
+        Command("New", group: "a", keys: Shortcut("n"), run: does),
+        Command("Again", keys: Shortcut.key(.f5), run: does),
+      ],
+      menus: [BarMenu("Share", [Command("Mail", disabled: true, run: does)])],
+    ),
+    BarMenu("Edit", [Command("Undo", keys: Shortcut("z", shift: true), run: does)]),
+  ]
+  let settings = Command("Settings…", keys: Shortcut(","), run: does)
+  expect for_system(menus, settings).trim().lines()
+    == [
+      "menu\tFile", "item\t0\ton\tc n\tNew", "line", "item\t1\ton\t f5\tAgain", "line", "menu\tShare",
+      "item\t2\toff\t\tMail", "end", "end", "menu\tEdit", "item\t3\ton\tcs z\tUndo", "end",
+      "settings\t4\ton\tc ,\tSettings…",
+    ]
 }
 
 /// The menus with the settings at the end of the first one, in a group of its own.
