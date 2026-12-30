@@ -414,6 +414,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 "tell" => (", uint32_t cells", &["cells"]),
                 "resized" => (", mos_size size", &["size"]),
                 "states" => (", uint32_t holds", &["holds"]),
+                "seek" => (", mos_node root", &["root"]),
                 _ => ("", &[]),
             };
             for name in others {
@@ -443,6 +444,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         add(self, "resized", "void", t);
         let t = self.states();
         add(self, "states", "void", t);
+        let t = self.seek();
+        add(self, "seek", "bool", t);
         let t = self.title();
         add(self, "title", "mos_str", t);
         if !plan.comp.mounts.is_empty() {
@@ -637,6 +640,29 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 plan.bit_names(plan.stales(source))
             ));
         }
+        t
+    }
+
+    /// The root view is what a function or a slot gives, and can be another one now.
+    fn seek(&self) -> Text<'v, 'c, 'p> {
+        let mut t = Text::new(self.views);
+        if !self.plan.seeks_root() {
+            return t;
+        }
+        t.line("if (root == self->asked) return false;");
+        t.line("self->asked = root;");
+        let watch = t.aside(1, |t| {
+            self.watch_states(t, "root", false);
+            t.line("return false;");
+        });
+        t.braces("if (root)", &watch);
+        let cells = self.plan.states.iter();
+        let holds: Vec<String> = cells
+            .map(|(cell, _)| format!("self->{}", self.plan.cells[*cell].field))
+            .collect();
+        t.line(&format!("if (!({})) return false;", holds.join(" || ")));
+        t.line(&format!("{}(i, 0);", self.named("states")));
+        t.line("return true;");
         t
     }
 

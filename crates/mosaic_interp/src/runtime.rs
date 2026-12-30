@@ -214,6 +214,8 @@ pub struct Runtime {
     /// How many frames there were.
     frame_count: u64,
     just_sized: Vec<Rc<Scope>>,
+    /// Instances whose root view went away while the pointer, a press or the focus was in it.
+    rootless: Vec<Weak<Scope>>,
 
     // Tests and tools
     usual: drive::Usual,
@@ -448,6 +450,7 @@ impl Runtime {
             is_sizing: false,
             frame_count: 0,
             just_sized: Vec::new(),
+            rootless: Vec::new(),
             usual: drive::Usual::default(),
             is_test: false,
             is_body: false,

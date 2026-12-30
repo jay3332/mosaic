@@ -400,7 +400,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         });
         if !end.is_empty() || self.root_changes() && is_root {
             if self.root_changes() && is_root {
-                end.push_str(&format!("    {ROOT} = 0;\n"));
+                end.push_str(&body.aside(1, |t| self.lose_root(t)));
             }
             end.push_str("    return;\n");
             body.braces("if (!root)", &end);
@@ -460,6 +460,18 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
+    /// `f->root` is gone, and maybe there is no other one. Then nothing is done in it.
+    pub(super) fn lose_root(&self, t: &mut Text<'v, 'c, 'p>) {
+        t.line(&format!("{ROOT} = 0;"));
+        if self.is_instance() && !self.plan.states.is_empty() {
+            let cells = self.plan.states.iter();
+            let holds: Vec<String> = cells
+                .map(|(cell, _)| format!("self->{}", self.plan.cells[*cell].field))
+                .collect();
+            t.line(&format!("if ({}) mos_root_gone(f);", holds.join(" || ")));
+        }
+    }
+
     /// Asks for what the component wants to know of its root view: the size, and whether the pointer, a press or the focus is in it. If the
     /// instance `is_new`, it knows nothing yet. Otherwise it can know that from another root.
     pub(super) fn watch_root(&self, t: &mut Text<'v, 'c, 'p>, root: &str, is_new: bool) {
@@ -475,6 +487,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 "mos_node_watch_size({root}, self, {width}, {height}, {knows});"
             ));
         }
+        self.watch_states(t, root, is_new);
+    }
+
+    /// The same for the pointer, a press and the focus alone.
+    pub(super) fn watch_states(&self, t: &mut Text<'v, 'c, 'p>, root: &str, is_new: bool) {
+        let plan = self.plan;
         if !plan.states.is_empty() {
             let all = |one: &dyn Fn(CellId, &str) -> String| {
                 let all = plan.states.iter();

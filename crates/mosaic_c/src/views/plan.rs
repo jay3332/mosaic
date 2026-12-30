@@ -485,6 +485,11 @@ impl<'p> Plan<'p> {
             .map(|(_, name)| name.as_str())
     }
 
+    /// Whether it asks for the states of a root view that others make, so that it has to look for that one.
+    pub fn seeks_root(&self) -> bool {
+        !self.states.is_empty() && self.frames[0].yields == Yield::Many
+    }
+
     /// Whether the value of a property can be left out by whoever makes an instance.
     pub fn given(&self, cell: CellId) -> Option<u32> {
         match self.cells[cell].how {

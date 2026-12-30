@@ -32,7 +32,7 @@ pub(crate) fn plan<'p>(
     let mut fields = Names::default();
     for name in [
         "inst", "block", "shown", "shows", "on", "cx", "given", "dress", "dress_cx", "source",
-        "calls", "has_size", "size", "heard", "is_old",
+        "calls", "asked", "has_size", "size", "heard", "is_old",
     ] {
         fields.reserve(name);
     }
@@ -250,6 +250,7 @@ const PARTS: &[&str] = &[
     "rules",
     "run",
     "same",
+    "seek",
     "seen",
     "set",
     "shader",

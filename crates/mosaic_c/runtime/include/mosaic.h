@@ -630,7 +630,9 @@ void mos_resized(void *cx, mos_size size);
 // For each that asked with mos_node_watch_state and for which something else holds now: all that it wants to know and that holds. Then mos_settle, all in
 // one turn, which comes before the events that belong to it.
 void mos_state_changed(void *cx, uint32_t holds);
-bool mos_mounted(void);  // after a layout without new sizes: a turn with `mount` and `appear` of what is new. True when something ran and may need another layout
+// After a layout without new sizes: a turn with `mount` and `appear` of what is new, and one for components that have lost their root view while something
+// held in it. True when something ran and may need another layout.
+bool mos_mounted(void);
 void mos_finished(mos_op *op, void *result);           // moves the result out of `result`; a whole turn
 double mos_wake_at(void);                              // when the next timer is due, by mos_time, or infinity
 void mos_wake(double now); // a turn for each timer that is due by then, but not for those that these turns start

@@ -118,6 +118,8 @@ static void row_sort(row *r) {
 // Making and removing -------------------------------------------------------------------------------------------------
 
 static row queue, later, unseen; // to update in this pass and in the next, and frames that wait for their first layout
+static row rootless;             // instances whose root went away while the pointer, a press or the focus was in it
+static row seeking;              // instances with a `seek`
 static row titled;               // instances that say a title for their window
 static bool title_due;           // something has changed since the windows got their titles
 static mos_frame place;          // not a frame, but where the pass is: at view `pos`, or item `index` of it, of the frame `up`. Null between passes
@@ -136,6 +138,7 @@ void *mos_frame_new(const mos_kind *kind, uint8_t flags, mos_frame *up, uint32_t
   f->pos = (uint16_t)pos;
   f->parent = parent;
   if (kind->mounted || kind->disappear) f->flags |= MOS_FRAME_UNSEEN, row_add(&unseen, f);
+  if (kind->seek) row_add(&seeking, f);
   if (kind->title) row_add(&titled, f), title_due = true;
   return f;
 }
@@ -496,7 +499,36 @@ void mos_settle(void) {
 bool mos_test_is_settled(void) { return !(ending_count || mos_tasks_ready() || queue.count || later.count); }
 #endif
 
-bool mos_mounted(void) {
+void mos_root_gone(mos_frame *f) {
+  if (!removed(f)) row_add(&rootless, f);
+}
+// Who has another root view, or none any more.
+static bool tell_roots(void) {
+  bool any = false;
+  uint32_t left = 0;
+  for (uint32_t i = 0; i < seeking.count; i++) {
+    mos_frame *f = seeking.items[i];
+    if (removed(f)) {
+      mos_frame_drop(f);
+      continue;
+    }
+    seeking.items[left++] = f;
+    any |= f->kind->seek((mos_inst *)f, mos_node_first(f));
+  }
+  seeking.count = left;
+  row now = rootless;
+  rootless = (row){NULL, 0, 0, 0, false};
+  for (uint32_t i = 0; i < now.count; i++) {
+    mos_frame *f = now.items[i];
+    if (!removed(f) && !f->root) f->kind->states((mos_inst *)f, 0), any = true;
+    mos_frame_drop(f);
+  }
+  row_free(&now);
+  if (any) mos_settle();
+  return any;
+}
+
+static bool run_unseen(void) {
   if (!unseen.count) return false;
   row now = unseen;
   unseen = (row){NULL, 0, 0, 0, false};
@@ -513,6 +545,10 @@ bool mos_mounted(void) {
   row_free(&now);
   if (ran) mos_settle();
   return ran;
+}
+bool mos_mounted(void) {
+  bool ran = run_unseen();
+  return tell_roots() || ran;
 }
 
 void mos_resized(void *cx, mos_size size) {
@@ -725,8 +761,8 @@ void mos_end(void) {
   globals = NULL, global_room = 0;
   if (endings) mos_free(endings, ending_room * sizeof *endings);
   endings = NULL, ending_room = 0;
-  row *rows[] = {&queue, &later, &unseen, &titled};
-  for (int i = 0; i < 4; i++) {
+  row *rows[] = {&queue, &later, &unseen, &rootless, &seeking, &titled};
+  for (int i = 0; i < 6; i++) {
     for (uint32_t j = 0; j < rows[i]->count; j++) mos_frame_drop(rows[i]->items[j]);
     row_free(rows[i]);
   }
