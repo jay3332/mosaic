@@ -135,6 +135,71 @@ export component App {
 
 `watch` is for things *outside* of the program's own values: keeping, sending, playing a sound. If you want to use it to set another state, a `computed` is almost always better.
 
+## Take it back
+
+`History<T>` is a value that can go back to what it was. Call `step()` before a change, and `undo()` brings back what was there:
+
+```mosaic
+struct Item {
+  name: string
+  is_done: bool = false
+}
+
+export component List {
+  state items: History<List<Item>> = History([Item("Bread"), Item("Milk"), Item("Apples")])
+  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !items.can_undo, run: () => items.undo())
+  computed redo = Command(
+    "Redo",
+    keys: Shortcut("z", shift: true),
+    more_keys: [Shortcut("y")],
+    disabled: !items.can_redo,
+    run: () => items.redo(),
+  )
+
+  func set_done(at: int, is_done: bool) {
+    items.step()
+    items.value[at].is_done = is_done
+  }
+
+  func clear_done() {
+    items.step()
+    items.value.remove_where(item => item.is_done)
+  }
+
+  Column(pad: space.xl, gap: space.lg, commands: [undo, redo]) {
+    for (i, item) in items.value.enumerated() key item.name {
+      Checkbox(label: item.name, value: item.is_done, on change(v) => set_done(i, v))
+    }
+    Row(gap: space.sm) {
+      Button(command: undo)
+      Button(command: redo)
+      Button(disabled: !items.value.any(item => item.is_done), on click => clear_done()) {
+        "Remove what is done"
+      }
+    }
+  }
+}
+
+test "what was removed comes back" {
+  let view = render List()
+  view.find(.checkbox, "Milk").click()
+  view.find(.button, "Remove what is done").click()
+  expect !view.has(.checkbox, "Milk")
+  view.shortcut("z")
+  expect view.find(.checkbox, "Milk").checked == true
+  view.shortcut("z")
+  expect view.find(.checkbox, "Milk").checked == false
+  expect view.find(.button, "Undo").disabled
+}
+```
+
+- **One step is what a person sees as one change.** "Remove what is done" is one, however many things go. For something that is dragged, call `step()` when it begins, and not for each movement.
+- **What is in one history goes back together.** Leave out what nobody wants to undo, such as which page is open or what is selected.
+- A new change ends what could be redone.
+- To know whether something has to be saved, compare: `items.value != saved`. After an undo back to the saved state, there is nothing to save any more.
+- It keeps 200 steps. They cost little memory, because only what has changed is there twice.
+- A `TextField` has an undo of its own, and Ctrl+Z in it goes to that one first. For a text that your program edits itself, `History<EditedText>` makes one step of each word: `text.step(more, over)`, then `text.value.write(more, over)`.
+
 ## Services that come with Mosaic
 
 | Service | For |
