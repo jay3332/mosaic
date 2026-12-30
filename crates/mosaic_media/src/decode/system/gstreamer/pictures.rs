@@ -132,7 +132,7 @@ impl Film {
             let bytes = std::slice::from_raw_parts(map.data, map.size);
             // Where the parts are, as `gst_video_info_set_format` says for I420.
             let row = width.next_multiple_of(4);
-            let half = width.next_multiple_of(2) / 2;
+            let half = width.div_ceil(2);
             let half = half.next_multiple_of(4);
             let rows = height.next_multiple_of(2);
             let (blue, red) = (row * rows, row * rows + half * rows / 2);

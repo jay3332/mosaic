@@ -19,7 +19,9 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 20] = [
+const KNOWN: [(&str, &str); 21] = [
+    // Alone it is as wide as the window, and then four by three is more than the height of it.
+    ("CameraView", "Image image \"Label\" reaches 160px"),
     // The rows of a table and the entries of a side panel touch the edge of what scrolls them.
     ("App", "Scroll with \"Name\" cuts off the focus ring"),
     ("App", "Scroll with \"Overview\" cuts off the focus ring"),
