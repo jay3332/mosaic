@@ -24,6 +24,7 @@ stack-size=1048576
 --export=mos_page_located
 --export=mos_page_stays
 --export=mos_page_clipboard
+--export=mos_page_spoken
 --export=mos_page_clipboard_picture
 --export=mos_page_done
 --export=mos_page_told

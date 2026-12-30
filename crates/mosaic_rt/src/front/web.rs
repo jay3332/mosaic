@@ -176,23 +176,23 @@ struct Page {
 }
 
 /// What the page says about the place of the device.
-enum Heard {
+enum Located {
     Allowed(Result<(), NoLocation>),
-    Located(Result<Place, NoLocation>),
+    At(Result<Place, NoLocation>),
 }
 
 /// Follows what the program wants to know about that place, after something that the page has said.
-type Finder = fn(Option<Heard>);
+type Finder = fn(Option<Located>);
 
 /// Only programs that can ask for it have the code.
 static FINDER: Main<Cell<Option<Finder>>> = Main::new(Cell::new(None));
 
 /// The program has `location`.
 pub(crate) fn may_locate() {
-    FINDER.set(Some(|heard| {
-        match heard {
-            Some(Heard::Allowed(answer)) => services::location::answered(answer),
-            Some(Heard::Located(found)) => services::location::found(found),
+    FINDER.set(Some(|said| {
+        match said {
+            Some(Located::Allowed(answer)) => services::location::answered(answer),
+            Some(Located::At(found)) => services::location::found(found),
             None => {}
         }
         services::location::follow(
@@ -546,8 +546,8 @@ fn answer(ask: Ask) {
     }
 }
 
-pub(super) fn feel(tap: Tap) {
-    page!(tap(tap as u32));
+pub(super) fn feel(what: Tap) {
+    page!(tap(what as u32));
 }
 
 fn fulfill(wish: Wish) {
@@ -981,7 +981,7 @@ fn no_location(why: u32) -> Option<NoLocation> {
 extern "C" fn mos_page_may_locate(why: u32) {
     event(|| {
         if let Some(find) = FINDER.get() {
-            find(Some(Heard::Allowed(no_location(why).map_or(Ok(()), Err))));
+            find(Some(Located::Allowed(no_location(why).map_or(Ok(()), Err))));
         }
         true
     });
@@ -996,7 +996,7 @@ extern "C" fn mos_page_located(why: u32, latitude: f64, longitude: f64, accuracy
             None => Place::checked(latitude, longitude, accuracy, at).map(Ok),
         };
         if let (Some(find), Some(found)) = (FINDER.get(), found) {
-            find(Some(Heard::Located(found)));
+            find(Some(Located::At(found)));
         }
         true
     });

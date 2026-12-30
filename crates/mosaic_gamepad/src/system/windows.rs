@@ -432,7 +432,8 @@ fn watch(desk: &Desk) {
             let device = devices.iter_mut().find(|device| device.id == shake.device);
             if let Some(device) = device {
                 vibrate(device, shake.strong, shake.weak);
-                let time = Duration::from_secs_f64((shake.ms / 1000.0).clamp(0.0, 3600.0));
+                let time = Duration::try_from_secs_f64((shake.ms / 1000.0).clamp(0.0, 3600.0));
+                let time = time.unwrap_or_default();
                 device.until = Some(Instant::now() + time);
             }
         }

@@ -7,6 +7,7 @@ use std::ptr::null_mut;
 use std::sync::{Arc, OnceLock};
 
 use windows_sys::Win32::Foundation::{E_NOINTERFACE, E_POINTER, S_OK};
+use windows_sys::Win32::System::Com::{CLSIDFromString, CoRegisterClassObject};
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
 };
@@ -23,18 +24,6 @@ const CALLBACK: GUID = GUID::from_u128(0x53e31837_6600_4a81_9395_75cffe746f94);
 
 /// `CLASS_E_NOAGGREGATION`
 const NO_PARTS: HRESULT = 0x8004_0110_u32 as i32;
-
-#[link(name = "ole32")]
-unsafe extern "system" {
-    fn CLSIDFromString(text: PCWSTR, id: *mut GUID) -> HRESULT;
-    fn CoRegisterClassObject(
-        class: *const GUID,
-        object: *mut c_void,
-        context: u32,
-        flags: u32,
-        number: *mut u32,
-    ) -> HRESULT;
-}
 
 /// Where clicks go.
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();

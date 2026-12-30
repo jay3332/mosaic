@@ -321,6 +321,7 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         return true;
     }
 
+    private static final Object SPEAKING = new Object();
     /** The voice of the system. Null until a text is read aloud. */
     private static TextToSpeech voice;
     /** What the voice said about its start, or 1 as long as it hasn't. */
@@ -336,6 +337,13 @@ final class Services implements Application.ActivityLifecycleCallbacks {
      * main thread, on which the voice says that it is ready.
      */
     static int speak(String text, String language) throws InterruptedException {
+        // Not the lock of the others: the voice may take seconds to start, and the next text can come meanwhile.
+        synchronized (SPEAKING) {
+            return speakAlone(text, language);
+        }
+    }
+
+    private static int speakAlone(String text, String language) throws InterruptedException {
         if (voice == null) {
             started = 1;
             voice = new TextToSpeech(app, how -> started = how);
