@@ -25,6 +25,7 @@ const g = add(b: 2)
 >>   note: its parameters: `a: int`, `b: int`, `c: int`
 >> call.arguments 5:18 `a: 2`: `a` is given twice
 >>   5:15 `1`: the first time here
+>>   note: its parameters: `a: int`, `b: int`, `c: int`
 >> call.order 6:21 `2`: an argument without a name can't follow one with a name
 >>   fix (likely): name it `b`: 6:21 `` -> `b: `
 >> type.mismatch 7:15 `"a"`: this is a `string`, and an `int` is expected

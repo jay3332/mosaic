@@ -88,14 +88,17 @@ impl<'a> Body<'_, 'a> {
             if let Some(first) = by[param] {
                 *failed = true;
                 let name = sig.params[param].name;
-                self.report(
-                    Diagnostic::error(
-                        "call.arguments",
-                        arg.span,
-                        format!("`{name}` is given twice"),
-                    )
-                    .label(first, "the first time here"),
-                );
+                let diagnostic = Diagnostic::error(
+                    "call.arguments",
+                    arg.span,
+                    format!("`{name}` is given twice"),
+                )
+                .label(first, "the first time here");
+                // The first time, its place said that it is this one.
+                self.report(match param < next {
+                    true => diagnostic.note(format!("its parameters: {}", self.c.show_params(sig))),
+                    false => diagnostic,
+                });
                 continue;
             }
             by[param] = Some(arg.span);
