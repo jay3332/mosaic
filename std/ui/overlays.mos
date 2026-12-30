@@ -904,7 +904,7 @@ component BarTitle {
       return true
     },
   ) {
-    Text(menu.title)
+    Text(menu.title, max_lines: 1)
     if is_open {
       MenuPanel(
         label: menu.title,
