@@ -1,5 +1,8 @@
 //! Pages that need the day or the size of a text: what they have before the script runs, and that nothing moves after it.
 
+import std.time.{Date}
+import std.ui.{Link}
+
 struct Letter { from: string, sent: Date }
 
 service Post {

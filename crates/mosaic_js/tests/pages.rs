@@ -1033,7 +1033,8 @@ fn what_is_as_wide_as_the_window_needs_no_script() {
     SidebarLayout(title: \"Studio\", fill: true, navigation: NavItem(\"Projects\", href: \"/\")) { \"None yet\" }
     Text(\"Playing\")
   }
-}";
+}
+import std.ui.{NavItem, SidebarLayout}";
     assert!(only(source).contains("Projects"));
 
     // On a route, the router tells where it is.
