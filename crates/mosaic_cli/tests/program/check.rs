@@ -234,7 +234,9 @@ app Small {
   window Main(title: \"Small\") { App() }
 }
 
-export component App { Text(\"Hello\") }
+export component App {
+  Text(\"Hello\")
+}
 
 "
     .to_owned();
