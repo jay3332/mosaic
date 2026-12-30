@@ -389,7 +389,7 @@ impl Gen {
             let ty = self.near_type(2);
             let value = self.alone_of(&ty, 1);
             let mut views = Vec::new();
-            let arms = self.arms(&ty, 1, &mut |g, _| {
+            let arms = self.arms(&value, &ty, 1, &mut |g, _| {
                 views.push(g.view_block(inner));
                 Block::new()
             });

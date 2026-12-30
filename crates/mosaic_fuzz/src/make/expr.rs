@@ -475,12 +475,28 @@ impl Gen {
     fn match_expr(&mut self, ty: &Type, d: u32) -> Expr {
         let on = self.near_type(2);
         let value = self.alone_of(&on, d);
-        let arms = self.arms(&on, d, &mut |g, d| g.value_block(ty, d));
+        let arms = self.arms(&value, &on, d, &mut |g, d| g.value_block(ty, d));
         Expr::new(Kind::Match(Box::new(Match { on: value, arms })), ty.clone())
     }
 
     /// Arms for every value of a type, each reached by some.
     pub(crate) fn arms(
+        &mut self,
+        on: &Expr,
+        ty: &Type,
+        d: u32,
+        body: &mut dyn FnMut(&mut Self, u32) -> Block,
+    ) -> Vec<Arm> {
+        let outer = self.matched.len();
+        if let (Kind::Var(id), Type::Optional(_)) = (&on.kind, ty) {
+            self.matched.push(*id);
+        }
+        let arms = self.arms_of(ty, d, body);
+        self.matched.truncate(outer);
+        arms
+    }
+
+    fn arms_of(
         &mut self,
         ty: &Type,
         d: u32,
