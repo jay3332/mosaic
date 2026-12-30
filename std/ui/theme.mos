@@ -184,7 +184,7 @@ export theme Base {
     /// The ring of what touches an edge that would cut it off. None, because `shadow.focus` draws it inside.
     focus_edge: Color = .clear
     /// Behind selected text.
-    selection: Color = color.accent.faded(if look.dark { 45% * stronger(1.0, 0.55) } else { 25% })
+    selection: Color = color.accent.faded(if look.dark { 38% * stronger(1.0, 0.65) } else { 25% })
     /// Laid over anything under the pointer.
     hover: Color = color.text.faded(if look.dark { 8% } else { 5% })
     /// Laid over anything being pressed.
@@ -704,13 +704,8 @@ theme Stone: Base {
 }
 
 test "controls and words can be seen on whatever they stand, in light and dark" {
-  let weak = (shades: string) => weak_colors(shades, words: 4.5, parts: 3.0)
-  for dark in [false, true] {
-    expect weak((render Shades() with { dark: dark }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: Violet }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: Leaf }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: Sand }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: Stone }).text) == []
+  for theme in [Base, Base.dark, Violet, Violet.dark, Leaf, Leaf.dark, Sand, Sand.dark, Stone, Stone.dark] {
+    expect weak_colors((render Shades() with { theme: theme }).text, words: 4.5, parts: 3.0) == []
   }
 }
 
@@ -732,12 +727,18 @@ theme StrongStone: Stone {
 }
 
 test "with more contrast, words stand out 7 to 1 and controls 4.5 to 1" {
-  let weak = (shades: string) => weak_colors(shades, words: 7.0, parts: 4.5)
-  for dark in [false, true] {
-    expect weak((render Shades() with { dark: dark, theme: Strong }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: StrongViolet }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: StrongLeaf }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: StrongSand }).text) == []
-    expect weak((render Shades() with { dark: dark, theme: StrongStone }).text) == []
+  for theme in [
+    Strong,
+    Strong.dark,
+    StrongViolet,
+    StrongViolet.dark,
+    StrongLeaf,
+    StrongLeaf.dark,
+    StrongSand,
+    StrongSand.dark,
+    StrongStone,
+    StrongStone.dark,
+  ] {
+    expect weak_colors((render Shades() with { theme: theme }).text, words: 7.0, parts: 4.5) == []
   }
 }

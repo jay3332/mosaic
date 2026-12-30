@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mosaic_abi::{MORE_CONTRAST, TEXT_SIZES, follows_text};
+use mosaic_abi::{TEXT_SIZES, follows_text};
 use mosaic_base::{BitSet, Idx};
 
 use super::eval::{Eval, Tokens};
@@ -524,11 +524,8 @@ fn contrast(program: &mut Program, sizes: bool) -> Option<TokenId> {
 /// Themes as they are where the person wants more contrast.
 fn with_contrast(written: &[Theme], token: TokenId) -> Vec<Theme> {
     let mut more = written.to_vec();
-    for value in more
-        .iter_mut()
-        .filter_map(|theme| theme.values.get_mut(token))
-    {
-        value.kind = ExprKind::Const(Const::Bool(true));
+    for theme in &mut more {
+        theme.values[token].kind = ExprKind::Const(Const::Bool(true));
     }
     more
 }
