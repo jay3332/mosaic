@@ -364,7 +364,7 @@ impl Runtime {
         let reads =
             |field: &str| self.parts.has(Part::AGAIN) || asked.fields.contains(&Symbol::new(field));
         for (name, text) in MODULES {
-            let text = with_parts(text, self.parts, &reads);
+            let text = with_parts(name, text, self.parts, &reads);
             let items = read::module(&text, &mut script.vars).unwrap_or_else(|(at, what)| {
                 let line = text[..at].matches('\n').count() + 1;
                 panic!("{name}.js, line {line} without the parts that aren't used: {what}")
@@ -523,8 +523,8 @@ impl Visit for Used<'_> {
     }
 }
 
-/// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field.
-fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
+/// The text of a module without the lines of other parts, and without those that end in `//?$field` if the program never names that field.
+fn with_parts(module: &str, text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
     let mut kept = String::with_capacity(text.len());
     for line in text.lines() {
         let part = line.rsplit_once("//?").map(|(_, part)| part.trim());
@@ -544,7 +544,8 @@ fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String 
             kept.push('\n');
         }
     }
-    if parts.has(Part::GUEST) {
+    // `part` says what the others get instead, and means the page itself with these words.
+    if parts.has(Part::GUEST) && module != "part" {
         for (from, to) in WORDS {
             kept = kept.replace(from, to);
         }
@@ -676,6 +677,18 @@ mod tests {
         for (from, _) in WORDS {
             let mut modules = MODULES.iter().filter(|(name, _)| *name != "part");
             assert!(modules.any(|(_, text)| text.contains(from)), "`{from}`");
+        }
+    }
+
+    #[test]
+    fn only_the_module_of_parts_sees_the_page() {
+        let mut parts = Parts::default();
+        parts.add(Part::GUEST);
+        parts.add(Part::LAYER);
+        let word = "document.activeElement";
+        for (name, text) in MODULES {
+            let kept = with_parts(name, text, parts, &|_| true);
+            assert_eq!(kept.contains(word), *name == "part", "{name}");
         }
     }
 
