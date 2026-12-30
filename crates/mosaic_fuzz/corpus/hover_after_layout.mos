@@ -1,0 +1,40 @@
+// Chapter 13, "Hovering": what the pointer is on is looked for after every frame that has changed boxes. The mouse stays where it is, first a click moves the
+// views, and then what a `computed` waited for. On pages nobody looked before the mouse moved again.
+component App {
+  consume clock
+  state big = false
+  async func text() -> string {
+    await clock.sleep(10ms)
+    return ""
+  }
+  async computed found = text()
+  Column {
+    match found {
+      case .loading => Box(width: 100px, height: 40px)
+      case .ready(_) => {}
+    }
+    Box(id: "a", label: "a", width: 100px, height: if big { 80px } else { 40px }, on click => big = !big, on hover(inside) => print("a $inside"))
+    Box(id: "b", width: 100px, height: 40px, on hover(inside) => print("b $inside"))
+    Box(id: "c", width: 100px, height: 40px, on hover(inside) => print("c $inside"))
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.by_id("a").hover()
+  clock.advance(20ms)
+  print("later")
+  view.by_id("a").click()
+  view.by_id("a").click()
+}
+
+// prints "a true"
+// prints "a false"
+// prints "b true"
+// prints "later"
+// prints "b false"
+// prints "a true"
+// prints "a false"
+// prints "b true"
+// ends

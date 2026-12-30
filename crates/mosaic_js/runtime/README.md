@@ -77,6 +77,8 @@ Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or
 
 Several listeners for one type run in the order in which they were added.
 
+Those for `pointerover` also begin `noteMouse`: after each frame in which something has changed, `lookUnder` asks what is under a mouse that stays where it is, and sends `pointerout` and `pointerover` if it is something else. Chrome does so only after scrolling. `:hover` in style sheets can't be told, and follows with the next movement.
+
 ## 2. Components
 
 A component is a function that gets its owner and its properties, and gives an *instance*. Cells are local variables.

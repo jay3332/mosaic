@@ -33,7 +33,7 @@ wayland = ["mosaic_shell?/wayland"]
 # For screen readers.
 accessibility = ["mosaic_shell?/accessibility", "mosaic_scene?/accesskit"]
 # Painting with the graphics processor.
-gpu = ["mosaic_shell?/gpu", "dep:mosaic_gpu"]
+gpu = ["mosaic_shell?/gpu", "dep:mosaic_gpu", "mosaic_space?/gpu"]
 # Kernels with `impl gpu` on the graphics card, for programs that have one in a work.
 kernels = ["runtime", "dep:mosaic_compute"]
 # Recordings with the microphone, for programs that make some.

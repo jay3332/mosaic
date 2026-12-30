@@ -151,7 +151,7 @@ static void leave_works(void) {
 #if defined(__linux__)
   CHECK(late < early + early / 4 + 4000, "it grows: %ld kB, and then %ld", early, late);
 #else
-  MOS_UNUSED(late);
+  MOS_UNUSED(early), MOS_UNUSED(late);
 #endif
   for (int i = 0; i < 200; i++) drop_block(&ours[i]);
   mos_strs_drop(words);

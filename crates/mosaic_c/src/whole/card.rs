@@ -106,6 +106,17 @@ mod tests {
     }
 
     #[test]
+    fn scenes_need_it() {
+        let mut mac = on("aarch64-apple-darwin", Optimize::Balanced);
+        let ball = "scene3d.Scene3D(\"A ball\", size: 90px) { scene3d.Mesh(.sphere(1)) }";
+        let (card, text) = of(ball, "import scene3d\n", &mac).expect("a reason");
+        assert!(matches!(card, Card::Shows(CardUse::Scene, _)), "{card:?}");
+        assert!(text.contains("Scene3D"), "{text}");
+        mac.renderer = Renderer::Software;
+        assert_eq!(of(ball, "import scene3d\n", &mac), None);
+    }
+
+    #[test]
     fn what_is_asked_for() {
         let of = |content: &str, options: &Options| of(content, "", options).map(|(card, _)| card);
         let levels = [

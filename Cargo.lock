@@ -1174,6 +1174,7 @@ dependencies = [
  "mosaic_3d",
  "mosaic_abi",
  "mosaic_base",
+ "mosaic_gpu",
 ]
 
 [[package]]
