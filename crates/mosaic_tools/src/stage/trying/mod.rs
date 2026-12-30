@@ -11,7 +11,7 @@ mod wait;
 use std::collections::HashSet;
 use std::convert::Infallible;
 
-use mosaic_interp::tools::Action;
+use mosaic_interp::tools::{Action, Handed};
 use mosaic_live::{
     Changed, Happened, Look, Lost, Moment, Named, Place, Problem, Program, Question, Sent, Stop,
 };
@@ -488,7 +488,7 @@ impl<P: Program> Attempt<P> {
     /// An action that nobody has tried, as it is written. Without its text, if that may be a password: its field may not even be there yet.
     fn left(&mut self, told: &Told) -> String {
         let text = match &told.action {
-            Action::Type(..) => {
+            Action::Type(..) | Action::Paste(_, Handed::Text(_)) => {
                 let question = Question {
                     window: Some(self.seen.moment.window),
                     find: Found::names(&told.action),
@@ -509,8 +509,10 @@ impl<P: Program> Attempt<P> {
     /// Whether an action types into a field for a password, as far as can be seen.
     fn types_secret(&self, action: &Action, found: &Found) -> bool {
         let views = match action {
-            Action::Type(Some(_), _) => [&found.all[..], &found.fields].concat(),
-            Action::Type(None, _) | Action::Press(_) => self
+            Action::Type(Some(_), _) | Action::Paste(Some(_), Handed::Text(_)) => {
+                [&found.all[..], &found.fields].concat()
+            }
+            Action::Type(None, _) | Action::Paste(None, Handed::Text(_)) | Action::Press(_) => self
                 .seen
                 .moment
                 .focus
@@ -580,7 +582,11 @@ impl Found {
             return Vec::new();
         };
         let mut names = vec![named(target).0];
-        if let (Action::Type(..), Named::Text(text)) = (action, &names[0]) {
+        let is_for_fields = matches!(
+            action,
+            Action::Type(..) | Action::Paste(..) | Action::Select(..)
+        );
+        if let (true, Named::Text(text)) = (is_for_fields, &names[0]) {
             names.push(Named::Field(text.clone()));
         }
         names

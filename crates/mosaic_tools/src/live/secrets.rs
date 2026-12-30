@@ -1,7 +1,7 @@
 //! What is typed into a field for a password stays in the program: tools hear `•••`, wherever it has gone from there. See
 //! [`Secrets`](mosaic_interp::tools::Secrets).
 
-use mosaic_interp::tools::{Action, Given, HIDDEN, Session};
+use mosaic_interp::tools::{Action, Given, HIDDEN, Handed, Session};
 use mosaic_live::{Changed, Difference, Moment, Sent};
 use mosaic_scene::{NamedKey, NodeId};
 
@@ -108,6 +108,9 @@ pub(crate) fn without_text(action: &Action) -> Option<String> {
     Some(match action {
         Action::Type(None, _) => format!("type {HIDDEN}"),
         Action::Type(Some(target), _) => format!("type {target} {HIDDEN}"),
+        Action::Paste(None, Handed::Text(_)) => format!("paste {HIDDEN}"),
+        Action::Paste(Some(target), Handed::Text(_)) => format!("paste {target} {HIDDEN}"),
+        Action::Drop(target, Handed::Text(_)) => format!("drop {target} {HIDDEN}"),
         Action::Press(keys) if keys.named == NamedKey::Character => format!("press {HIDDEN}"),
         Action::Set(cell, _) => format!("set {cell} {HIDDEN}"),
         _ => return None,
@@ -117,14 +120,16 @@ pub(crate) fn without_text(action: &Action) -> Option<String> {
 /// Whether an action types into a field for a password. Ask before it is done.
 pub(crate) fn types_secret(session: &mut Session, action: &Action) -> bool {
     let views = match action {
-        Action::Type(Some(target), _) => {
+        Action::Type(Some(target), _) | Action::Paste(Some(target), Handed::Text(_)) => {
             let mut views = session.find(target);
             if let mosaic_live::Named::Text(text) = super::named(target).0 {
                 views.extend(session.fields(&text));
             }
             views
         }
-        Action::Type(None, _) => session.scene().focused().into_iter().collect(),
+        Action::Type(None, _) | Action::Paste(None, Handed::Text(_)) => {
+            session.scene().focused().into_iter().collect()
+        }
         Action::Press(keys) if keys.named == NamedKey::Character => {
             session.scene().focused().into_iter().collect()
         }
@@ -142,7 +147,9 @@ fn has_field(session: &mut Session, view: NodeId) -> bool {
 /// Whether an action has a password in it, whatever it is typed into or set. Ask after it was done.
 pub(super) fn has_secret(session: &Session, action: &Action) -> bool {
     let text = match action {
-        Action::Type(_, text) => text.clone(),
+        Action::Type(_, text)
+        | Action::Paste(_, Handed::Text(text))
+        | Action::Drop(_, Handed::Text(text)) => text.clone(),
         Action::Set(_, Given::Json(value)) => value.to_string(),
         _ => return false,
     };
