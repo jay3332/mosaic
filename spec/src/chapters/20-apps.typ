@@ -230,7 +230,7 @@ An app without a `window` has one with `Router()` as its content.
 
 === Windows that open later <apps-more-windows>
 
-`window.open(which: AppWindow)` opens a window of the app, or brings it to the front if it is open. A value of `AppWindow` is one of the windows that the `app` of the package declares. `.settings` is `window Settings`, and `.note_list` is `window NoteList`: the name of the value is that of the window with small letters, and with `_` where a new word begins. Such a value can be kept, compared and given on, and `number()` is its place in the `app`, from 0.
+`window.open(which: AppWindow)` opens a window of the app, or brings it to the front if it is open. A value of `AppWindow` is one of the windows that the `app` of the package declares. `.settings` is `window Settings`, and `.note_list` is `window NoteList`: the name of the value is that of the window with small letters, and with `_` where a new word begins. Such a value can be kept, compared and given on.
 
 ```mosaic
 app Notes {
@@ -252,7 +252,8 @@ component App {
 - Elsewhere, and in tests, it _covers_ the first window. So it does in a program that is a part of another one. The content is then in a modal layer that is as large as the first window, with the role `.dialog` and the title of the window as its label, and with a button that closes it. Escape closes it too, and so does going back on Android. `window.width` and the other values are those of the first window.
 - Several can cover the first one. The one that was opened last is in front, and `window.open` puts one that is there already in front. `window.open` with the first window asks all that cover it to close.
 - `window.close()` and `window.closing()` of an instance in a window that covers are about what covers. A press on its button, Escape and going back want to close it like the button of a window. If the first window is to be closed, the calls of `closing()` in it end too, as when the program ends.
-- In a test, each component that is rendered has the windows of the `app` of the package.
+- When what covers has closed, the view that had the focus before has it again.
+- In a test, each component that is rendered has the windows of the `app` of the package. One that a tool shows alone, without the `app`, has none: `window.open` does nothing there.
 
 == Programs for the command line <apps-run>
 

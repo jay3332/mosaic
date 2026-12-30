@@ -371,8 +371,9 @@ impl Windows {
         }
         if Shell::HAS_MENU_BAR && shown.is_in_front() {
             let mut all = self.menus.iter();
-            let menus =
-                all.find(|(_, number, _)| shown.use_window(*number) && shown.has_keyboard());
+            let own = all.find(|(_, number, _)| shown.use_window(*number) && shown.has_keyboard());
+            // A window without menus, such as one for settings, keeps those of the first one.
+            let menus = own.or_else(|| self.menus.iter().find(|(_, number, _)| *number == 0));
             let menus = menus.map_or("", |(.., menus)| menus.as_str());
             if self.shown_menus != menus {
                 cx.set_menus(&mosaic_shell::MenuEntry::read(menus));

@@ -1424,6 +1424,7 @@ app Notes {
 >>   services.mos `at`: declared here
 >>   note: a function of `core.services` can make it for others
 >> type.mismatch 7:41 `"/settings"`: this is a `string`, and an `AppWindow` is expected
+>>   note: a window of the `app` is written like `.settings`; `window.open_url` opens an address in the browser
 
 ## a window that nobody opens
 component Home { Text("a") }

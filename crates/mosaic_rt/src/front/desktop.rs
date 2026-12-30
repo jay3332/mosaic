@@ -529,16 +529,14 @@ impl Program {
         self.messages.heard(request, what)
     }
 
-    /// If no window has the keyboard, the bar isn't seen, and stays as it is.
+    /// If no window has the keyboard, the bar isn't seen, and stays as it is. A window without menus, such as one for settings, keeps those of the
+    /// first one.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     fn show_menus(&mut self, cx: &mut Shell) {
         let menus = with(|rt| {
             let place = rt.windows.iter().position(|window| window.around.active)?;
-            let mut all = rt.ops.menus.iter();
-            Some(
-                all.find(|(_, window, _)| *window == place)
-                    .map(|(.., menus)| menus.clone()),
-            )
+            let of = |place| rt.ops.menus.iter().find(|(_, window, _)| *window == place);
+            Some(of(place).or_else(|| of(0)).map(|(.., menus)| menus.clone()))
         });
         let Some(menus) = menus.map(Option::unwrap_or_default) else {
             return;

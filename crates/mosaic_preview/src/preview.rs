@@ -571,6 +571,8 @@ impl Preview {
             self.begin_view(number, None);
             self.use_window(shown);
             self.settle();
+        } else if self.session.setup().component.is_some() {
+            tell::note("A component alone has no other windows. `mosaic run <file>` shows the `app` with all of them.");
         }
     }
 

@@ -954,7 +954,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 **Then**
 
 9. **Caret and selection of a field** (medium): built, `selection` and `on selection_change` of a `TextInput` ([report](../work/local/field-selection.md)), and a `Layer` at the caret.
-10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
+10. **Several windows** (medium; [one of each that the `app` declares](menus.md#windows-that-open-later) is built): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
 11. **Choosing several rows of a `Tree`** (small): built, `chosen: bind picked`.
 12. **HTTP that lasts** (medium): built. A `Socket` (`std.sockets`), answers in parts ([report](../work/local/http-parts.md)), and event streams that connect again ([report](../work/local/http-again.md)).
 13. **`InputKind`** (small): built. `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, and `card_name`, `card_number`, `card_expiry` and `card_code`.

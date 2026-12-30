@@ -103,6 +103,12 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return;
         }
+        if value.ty == TypeTable::STR && self.c.is_app_window(to) {
+            self.report(diagnostic.note(
+                "a window of the `app` is written like `.settings`; `window.open_url` opens an address in the browser",
+            ));
+            return;
+        }
         let is_share = self.c.below_optionals(to) == TypeTable::RATIO;
         let diagnostic = match self.whole_division(value) {
             Some([a, _, _]) if is_share && self.is_percent(a) => {

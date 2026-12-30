@@ -63,14 +63,16 @@ test "the settings open with their keys and share what they change" {
   expect !view.has(.dialog) && view.text.contains("LOUD")
 }
 
-test "the cross and Escape close them" {
+test "the cross and Escape close them, and the focus goes back" {
   let view = render Home()
   view.find(.button, "Settings…").click()
   view.find(.button, "Close").click()
   expect !view.has(.dialog)
-  view.find(.button, "Settings…").click()
+  view.find(.button, "Ask").focus()
+  view.shortcut(",")
+  expect !view.find(.button, "Ask").focused
   view.press(.escape)
-  expect !view.has(.dialog)
+  expect !view.has(.dialog) && view.find(.button, "Ask").focused
 }
 
 test "a window that asks stays" {
@@ -107,11 +109,11 @@ test "several cover each other, and asking again puts one in front" {
 component Opens {
   property which: AppWindow
   consume window
-  Button(on click => window.open(which)) { "Open number ${which.number()}" }
+  Button(on click => window.open(which)) { if which == .settings { "Settings" } else { "Another one" } }
 }
 
 test "a window is a value" {
   let view = render Opens(.asks)
-  view.find(.button, "Open number 2").click()
+  view.find(.button, "Another one").click()
   expect view.has(.dialog, "Later")
 }

@@ -1,6 +1,6 @@
 # The menu bar, and settings
 
-Status: steps 1 to 3 are built, 30 December 2026: see [the report](../work/local/menus.md), and step 4 too: see [its report](../work/local/settings-window.md). Asked for by the owner. It needs `Command`, whose keys views hear.
+Status: steps 1 to 3 are built, 30 December 2026: see [the report](../work/local/menus.md), and step 4 too: see [its report](../work/local/settings-window.md). [The guide](../guide/12-screens.md#the-menu-bar-and-settings) says how a program uses them. Asked for by the owner. It needs `Command`, whose keys views hear.
 
 ## What was there before
 
@@ -26,7 +26,7 @@ component Main {
 
 | Where | What is seen |
 | --- | --- |
-| macOS, in a window | Nothing in the window. The menus stand in the bar of the system between those of the program and *Window*, while the window has the keyboard. `settings` is in the program's own menu below *About* |
+| macOS, in a window | Nothing in the window. The menus stand in the bar of the system between those of the program and *Window*, while the window has the keyboard, or another one of the program that has no menus itself, such as the settings. `settings` is in the program's own menu below *About* |
 | Windows, Linux, pages | A row of `Menu` buttons where `MenuBar` is, with the arrow keys, Alt and roles that menu bars have there. `settings` is the last item of the first menu |
 | Phones | The row, because nothing else is there without a keyboard. On an iPad with one, the system shows the same menus besides: while Command is held, and on newer ones in a bar at the top. A menu whose title the system has too, such as *Edit*, comes first in that one |
 | Terminals | The row |
@@ -43,13 +43,16 @@ The keys of these commands are heard like those of `commands:` on the view aroun
 
 ## Settings
 
-`settings` is a `Command`, so a program chooses itself what it opens: a dialog, a route, or later a window of its own. The rest is there: values in `storage`, `SettingsLayout`-like pages out of `Section` and `Field`s, and accents and text size of the user from `system`.
+`settings` is a `Command`, so a program chooses itself what it opens: a window of its own, a dialog or a route. The rest is there: values in `storage`, `SettingsLayout`-like pages out of `Section` and `Field`s, and accents and text size of the user from `system`.
 
 A window of its own is one of the `app`: see [windows that open later](#windows-that-open-later).
 
 ## Windows that open later
 
 ```mosaic
+import std.input.{Command, Shortcut}
+import std.ui.{MenuBar}
+
 app Notes {
   window Main { App() }
   window Settings(width: 480px, height: 560px) { SettingsPage() }
@@ -63,13 +66,13 @@ component App {
 ```
 
 - **The first window is the program, and the others open when they are asked for.** There is no argument that says "later", so nobody can forget it, and the rule is the same on all targets. Before, all windows opened at the start on desktops, and on phones and pages nobody ever saw the second one. A program that wants two windows at the start calls `window.open` in a `mount`.
-- **`window.open(.settings)`** opens the window, or brings it to the front if it is open. There is at most one of each.
-- **The name is checked.** The function takes an `AppWindow`, a type whose values are the windows of the `app` of the package: `window NoteList` is `.note_list`. A name that isn't there is an error with the names that are. A package that is used by others has no windows, so its components take an event or a `Command`. No import of the `app` is needed, and a type with the name `Settings` isn't in the way.
+- **`window.open(.settings)`** opens the window, or brings it to the front if it is open. There is at most one of each. `window.open("https://…")`, which programs in JavaScript have, is an error that names `window.open_url`.
+- **The name is checked.** The function takes an `AppWindow`, a type whose values are the windows of the `app` of the package: `window NoteList` is `.note_list`. Such a value can be compared and handed on, and says nothing else about itself. A name that isn't there is an error with the names that are. A package that is used by others has no windows, so its components take an event or a `Command`. No import of the `app` is needed, and a type with the name `Settings` isn't in the way.
 - **A window that nobody opens** is a warning.
 - **State** is shared through services, as between any two components: both windows see the same `settings`, `storage` and `toasts`. A window has no parameters. What it is about belongs in a service, which outlives it.
 - **Closing** it removes its content and nothing else. Closing the first window ends the program, as before. `window.close()` and `window.closing()` are about the window of the component that calls them.
 
-**Where a program has only one window** (pages, phones, terminals, devices, a program inside another one, and tests), the new window covers the first one: a dialog as large as the window, with its title and a cross at the top. Escape and Back close it. The content is the same component, `window.width` is true in it, and `window.close()` and `window.closing()` are about what covers and not about the program. So every window can be reached on every target, and a program needs no second way.
+**Where a program has only one window** (pages, phones, terminals, devices, a program inside another one, and tests), the new window covers the first one: a dialog as large as the window, with its title and a cross at the top. Escape closes it, and Back on Android, which is Escape there; the button of a browser that goes back is about places and closes no dialog either. The focus goes back to where it was. The content is the same component, `window.width` is true in it, and `window.close()` and `window.closing()` are about what covers and not about the program. So every window can be reached on every target, and a program needs no second way.
 
 **A test** sees what a phone shows, because the rendered component has the windows of the `app`, too:
 
@@ -80,6 +83,8 @@ test "the settings have a window" {
   expect view.has(.dialog, "Settings")
 }
 ```
+
+**The tools.** `mosaic render`, `mosaic tree`, `mosaic why` and `mosaic audit` look at all windows of the `app` as if each was open, also at one that nobody has asked for, because whoever looks wants to miss none. `mosaic try` begins with the first window, and another one covers it when a step opens it: the answer has the dialog in it, and `click "Close"` works. `mosaic run file.mos:Component` shows a component alone, which has no other windows, and says so when it asks for one.
 
 **How it is made.** The checker makes a component of the content of each window, as before. Beside the content of the first one, and beside what a test renders, it puts one `WindowCover` of the library for each other window. That is an `if` with a `Layer` in it, so it costs nothing until it is needed. An intrinsic function says whether the system has opened a window; if not, the library notes the window as covering. `WindowCover` provides the service `window` anew for its content, which is how `close` and `closing` know what they are about. So the runtimes for pages, phones and terminals need nothing new.
 

@@ -1955,9 +1955,8 @@ export enum NotAwake {
 /// One of the windows that the `app` declares: `.settings` is `window Settings { … }`, and `.note_list` is `window NoteList { … }`. It can be
 /// kept and handed on like any value, such as in a property of a button.
 export struct AppWindow {
-  private at: int
   /// Its place among the windows of the `app`.
-  func number() -> int = at
+  private at: int
 }
 
 /// Windows of the `app` that cover the first one, because there is only one here. The one in front is the last.
@@ -2020,7 +2019,7 @@ export service window {
   /// windows share is in a service. In a page, on phones and in terminals, which have one window, the new one covers it until somebody closes
   /// it, and so it does in tests, where `view.has(.dialog, "Settings")` finds it by its title.
   func open(which: AppWindow) {
-    if !open_window(which.number()) { window_covers.show(which.number()) }
+    if !open_window(which.at) { window_covers.show(which.at) }
   }
   /// Has a screen reader say something that isn't on the screen, such as what a filter has found. It says it when it has finished what it is
   /// saying, or with `urgent` at once, in the middle of that: only for what can't wait. What is on the screen doesn't need this: a text that
