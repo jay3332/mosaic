@@ -743,6 +743,8 @@ pub unsafe extern "C" fn mos_notifications_withdraw(id: TextRef) {
 pub unsafe extern "C" fn mos_share_send(op: *mut Op, text: TextRef, title: TextRef, url: TextRef) {
     // SAFETY: the caller promises it.
     let [text, title, url] = unsafe { [text, title, url].map(|s| borrow(s).to_owned()) };
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_share();
     wish_for(op, |ticket| Wish::Share {
         ticket,
         text,

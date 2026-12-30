@@ -19,7 +19,7 @@ use crate::ops::{
     self, Answer, Answered, Arrival, HttpProblem, NotAwake, Scheduled, Sharing, Ticket, arrive,
     finish,
 };
-use crate::runtime::{Main, at_work, with};
+use crate::runtime::{Hook, Main, at_work, with};
 use crate::services::disk::Entry;
 use crate::services::http::{Call, Reply};
 use crate::services::messages::{Heard, Message, Open, Tells};
@@ -185,11 +185,11 @@ enum Located {
 type Finder = fn(Option<Located>);
 
 /// Only programs that can ask for it have the code.
-static FINDER: Main<Cell<Option<Finder>>> = Main::new(Cell::new(None));
+static FINDER: Hook<Finder> = Hook::new();
 
 /// The program has `location`.
 pub(crate) fn may_locate() {
-    FINDER.set(Some(|said| {
+    FINDER.set(|said| {
         match said {
             Some(Located::Allowed(answer)) => services::location::answered(answer),
             Some(Located::At(found)) => services::location::found(found),
@@ -199,7 +199,7 @@ pub(crate) fn may_locate() {
             |_, _| page!(ask_location()),
             |exact| page!(locate(exact.map_or(0, |exact| 1 + u32::from(exact)))),
         );
-    }));
+    });
 }
 
 static PAGE: Main<std::cell::LazyCell<Page>> = Main::new(std::cell::LazyCell::new(Page::default));
@@ -243,11 +243,11 @@ static MESSAGES: Main<Messenger> = Main::new(Messenger {
 });
 
 /// Only programs that have such messages have the code.
-static MESSENGER: Main<Cell<Option<&'static Messenger>>> = Main::new(Cell::new(None));
+static MESSENGER: Hook<&'static Messenger> = Hook::new();
 
 /// The program has `notifications.ask`, or messages that lead to a place in it.
 pub(crate) fn may_tell() {
-    MESSENGER.set(Some(&MESSAGES));
+    MESSENGER.set(&MESSAGES);
 }
 
 fn next_request() -> u32 {
