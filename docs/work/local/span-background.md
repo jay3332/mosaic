@@ -1,7 +1,7 @@
 # A background for a part of a text
 
-Status: working
-Updated: 2026-12-29 21:14 UTC
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: `crates/mosaic_scene/src/{paint,restyle}.rs`, `crates/mosaic_scene/src/cells/mod.rs`, `crates/mosaic_text/src/paragraph/runs.rs`, `crates/mosaic_js/src/css/look.rs`, `crates/mosaic_check/src/body/view/text.rs`, chapter 12
 
 `Span("lighthouse", background: color.selection, radius: 2px)`: search hits, marked words, code in a sentence. The first half of number 18 in [additions.md](../../design/additions.md#what-is-still-missing).
@@ -17,6 +17,7 @@ Paths: `crates/mosaic_scene/src/{paint,restyle}.rs`, `crates/mosaic_scene/src/ce
 ## How it was tested
 
 - Pictures in windows with two lines and two colors (`marks_behind_letters`), cells in terminals, and `looks/marks.mos`: the same pixels in Chromium as in the interpreter, for two lines, a gradient, corners, another font and `raise`.
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Questions
 

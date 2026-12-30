@@ -37,6 +37,7 @@ SETS = [
     ["gif", "runtime"],
     ["svg", "runtime"],
     ["kernels"],
+    ["space"],
     ["desktop"],
     ["desktop", "x11"],
     ["desktop", "wayland"],

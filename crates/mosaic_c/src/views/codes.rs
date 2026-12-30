@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use mosaic_abi::ValueKind;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     CellKind, Code, CompId, Component, Expr, ExprKind, FuncId, Program, ServiceId, TokenId,
@@ -125,13 +126,18 @@ fn is_plain(e: &Expr) -> bool {
     }
 }
 
-/// The tokens that these components choose for slots.
-pub(crate) fn chosen_tokens(program: &Program, comps: &HashSet<CompId>) -> BTreeSet<TokenId> {
-    struct Find(BTreeSet<TokenId>);
+/// The tokens that these components choose for slots, and whether it is for a thing in space.
+pub(crate) fn chosen_tokens(
+    program: &Program,
+    comps: &HashSet<CompId>,
+) -> BTreeSet<(TokenId, bool)> {
+    struct Find(BTreeSet<(TokenId, bool)>);
     impl Visitor for Find {
         fn attr(&mut self, attr: &mosaic_ir::Attr) {
             let e = super::style::bare(&attr.value.expr);
-            reads::each_computed(e, false, &mut |token| _ = self.0.insert(token), &mut |_| {});
+            let in_space = attr.prop.kind() == ValueKind::Numbers;
+            let mut add = |token| _ = self.0.insert((token, in_space));
+            reads::each_computed(e, false, &mut add, &mut |_| {});
             read::walk_code(self, &attr.value);
         }
     }

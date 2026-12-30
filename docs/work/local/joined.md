@@ -1,10 +1,22 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 03:00 UTC
+Updated: 2026-12-30 03:27 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
+
+## Menus, settings and builds: what the owner has asked for
+
+The owner asked on 30 December how a program can use the menu bar of macOS and have settings of its own, and for faster native builds. Today it can't, except for the menu that every program has. The eighth machine takes these, unless the ninth machine writes in `both.md` that it would rather:
+
+| Branch | What |
+| --- | --- |
+| `local/quick-library` | `mosaic build --develop` compiles the runtime without the slow last step: 39 s in place of about 110 s the first time |
+| `local/menus` | `menus = [Menu("File", [new, open]), …]` in an `app`, made of the `Command`s of `local/shortcuts`: the menu bar on macOS. It begins when `both-next` has `shortcuts` and is in `joined` |
+| `local/settings-window` | A window of an `app` that opens when it is asked for, and *Settings…* with ⌘, on macOS |
+
+**Taken in since the last time:** scenes in native programs (`local/scenes`, `MOS_INTERFACE` 47). A program with a scene gets the feature `space` of `mosaic_rt`.
 
 ## What a program hears, sees and feels: a proposal for the ninth machine
 

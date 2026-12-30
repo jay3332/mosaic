@@ -1,7 +1,7 @@
 # Bodies of requests and answers
 
-Status: working
-Updated: 2026-12-29 22:08 UTC
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: std/core/services.mos (`Body`, `Request`, `Response`, `http`), `http.exchange` in mosaic_interp, mosaic_tools, mosaic_c, mosaic_rt and mosaic_js, `body/sent.rs` in mosaic_check, docs/design/cores.md section 10, chapter 15 of `spec`
 
 The first half of step 8 of [cores.md](../../design/cores.md#10-http).
@@ -80,6 +80,7 @@ Before the review:
 
 - Try run 52451213867 (`1016d73d3`, `mosaic_check mosaic_interp mosaic_js`): two failures. One was the measuring test, the other a row in `lists.mos`, which `both-next` has changed since. `bodies.mos` passed in the interpreter and on a page. The expected texts of the checker are taken over.
 - Tool run 52441289039 (`bab599082`): the tests of the library and of the changed examples, the site, two chapters of the guide, and the files of the skill.
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Not confirmed
 

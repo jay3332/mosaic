@@ -189,7 +189,7 @@ impl Runtime {
             name: cell.name,
             kind,
             ty: mosaic_ir::print::ty(&self.program, cell.ty),
-            shown: crate::value::show(&self.program, cell.ty, &value),
+            shown: crate::value::show(&self.program, cell.ty, &self.told(scope, id, &value)),
             data: Data::of(&self.program, cell.ty, &value),
             inputs: (kind == CellRole::Load)
                 .then(|| self.load_inputs(scope, id))

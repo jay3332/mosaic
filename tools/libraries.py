@@ -13,8 +13,8 @@ from pathlib import Path
 
 BUILD = Path(__file__).absolute().parents[1] / "crates/mosaic_rt/tools/build.py"
 # As in `features` of crates/mosaic_c/src/whole/library.rs, where a test compares them.
-WINDOW = "images,shaping,desktop,accessibility,kernels"
-WINDOW_LINUX = "images,shaping,picture-emoji,desktop,accessibility,x11,wayland,kernels"
+WINDOW = "images,shaping,desktop,accessibility,kernels,space"
+WINDOW_LINUX = "images,shaping,picture-emoji,desktop,accessibility,x11,wayland,kernels,space"
 TERMINAL = "images,terminal,kernels"
 LINE = "command-line,kernels"
 ASKS = "images,terminal,command-line,kernels"
