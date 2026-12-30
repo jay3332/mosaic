@@ -107,6 +107,8 @@ pub(crate) struct Runtime {
     pub sheet: Sheet,
     pub nodes: Nodes,
     pub windows: Vec<Window>,
+    /// The app can open its other windows. Otherwise the first one shows what is in them.
+    pub has_windows: bool,
     /// Who keeps the things in space of a window, once the program shows some.
     #[cfg(feature = "space")]
     pub space: Option<fn() -> Box<dyn mosaic_abi::Space>>,
@@ -182,6 +184,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         sheet: Sheet::new(app),
         nodes: Nodes::default(),
         windows: Vec::new(),
+        has_windows: false,
         ruler: None,
         images: Images::default(),
         #[cfg(feature = "gpu")]

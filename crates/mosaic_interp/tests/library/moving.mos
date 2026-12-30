@@ -1,0 +1,47 @@
+// Pictures of a `player`, where only the clock goes on. They have their sizes at once here, and in a browser when it has loaded them.
+import std.media.{Media, player}
+
+const film = Media.url("https://example.com/film.mp4").with(
+  length: 10s,
+  size: Size(320px, 180px),
+  cover: image.pixels([255, 0, 0, 255], width: 1),
+)
+const song = Media.url("https://example.com/song.mp3").with(length: 10s)
+
+component Screen {
+  consume player
+  Column(align: .start) {
+    Image(player.picture, label: "The film")
+    Button(on click => player.play(film)) { "Film" }
+    Button(on click => player.play(song)) { "Song" }
+    Button(on click => player.prepare(film)) { "Prepare" }
+    Button(on click => player.resume()) { "Go on" }
+    Text("${player.playing} ${player.length ?? 0ms} ${player.position}")
+  }
+}
+
+test "a picture is there while it plays" {
+  let clock = TestClock()
+  let view = render Screen() with { clock }
+  expect view.find(.image, "The film").bounds.width == 1px
+  view.find(.button, "Film").click()
+  expect view.find(.image, "The film").bounds.width == 320px
+  // It stays at the end.
+  clock.advance(11s)
+  expect view.text.contains("false")
+  expect view.find(.image, "The film").bounds.width == 320px
+  view.find(.button, "Song").click()
+  expect view.find(.image, "The film").bounds.width == 1px
+}
+
+test "what is prepared waits" {
+  let clock = TestClock()
+  let view = render Screen() with { clock }
+  view.find(.button, "Prepare").click()
+  clock.advance(3s)
+  expect view.text.contains("false 10000ms 0ms")
+  expect view.find(.image, "The film").bounds.width == 320px
+  view.find(.button, "Go on").click()
+  clock.advance(3s)
+  expect view.text.contains("true 10000ms 3000ms")
+}

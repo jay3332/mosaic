@@ -21,6 +21,12 @@ pub trait Input: Send {
     fn is_near(&self) -> bool {
         true
     }
+
+    /// Where it is on the disk, if it is there: Apple's systems read the pictures of videos themselves.
+    #[cfg(target_vendor = "apple")]
+    fn path(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 impl Input for Box<dyn Input> {
@@ -34,6 +40,11 @@ impl Input for Box<dyn Input> {
 
     fn is_near(&self) -> bool {
         (**self).is_near()
+    }
+
+    #[cfg(target_vendor = "apple")]
+    fn path(&self) -> Option<std::path::PathBuf> {
+        (**self).path()
     }
 }
 
@@ -79,6 +90,11 @@ impl Input for File {
 
     fn length(&mut self) -> Option<u64> {
         self.metadata().ok().map(|metadata| metadata.len())
+    }
+
+    #[cfg(all(target_vendor = "apple", feature = "picture"))]
+    fn path(&self) -> Option<std::path::PathBuf> {
+        crate::picture::apple::path_of(self)
     }
 }
 

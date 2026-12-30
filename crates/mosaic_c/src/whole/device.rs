@@ -49,7 +49,7 @@ pub fn translate_for_device(
         ..options.clone()
     };
     let app = program.app.as_ref().ok_or(Error::NothingToShow)?;
-    let (at, windows) = (app.span, app.windows.len());
+    let at = app.span;
     let one = |span, text: String| Err(Error::Problems(vec![Problem { span, text }]));
     if let Some(func) = app.on_stop {
         let text = "it never stops, so `on stop` has nothing to do".to_owned();
@@ -58,13 +58,7 @@ pub fn translate_for_device(
     if app.is_command {
         return one(at, "it has no command line for `run`".to_owned());
     }
-    if windows > 1 {
-        return one(
-            at,
-            format!("it has one display, and this app has {windows} windows"),
-        );
-    }
-    let program = ready(program, &options, Some(Symbol::new("device")))?;
+    let (program, _) = ready(program, &options, Some(Symbol::new("device")))?;
     let output = written(&program, sources, &options, Roots::app_of(&program));
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));

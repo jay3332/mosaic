@@ -193,6 +193,13 @@ pub(super) const TABLE: &Table = &[
         act!(|cx, a| cx.platform().withdraw(a[0].as_str())),
     ),
     ("next_turn", Later(|_, _| Ok(Wait::Done(Value::Void)))),
+    (
+        "open_window",
+        Now(|cx, a| {
+            let window = a[0].as_int() as u32;
+            Ok(cx.platform().open_window(window).into())
+        }),
+    ),
     ("page_is_on_apple", Now(|_, _| Ok(false.into()))),
     (
         "random.float",

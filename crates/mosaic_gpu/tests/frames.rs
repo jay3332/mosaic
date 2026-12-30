@@ -286,6 +286,39 @@ fn nothing_is_sent_or_allocated_twice() {
     assert!(d.mean < 0.3 && d.flat <= 4, "{d:?}");
 }
 
+/// The pictures of a video are written where the one before was, also if they are small enough for the place of icons.
+#[test]
+fn a_video_keeps_its_place() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let target = target(&gpu);
+    let mut parts = vec![IRect::new(0, 0, WIDTH as i32, HEIGHT as i32)];
+    let color = |i: u32, number: u64| 0xff00_0000 | ((i * 6) << 8) | (number as u32 * 100);
+    let sizes = [(1, 200, 120), (2, 24, 24)];
+    for i in 0..40 {
+        let images = sizes.map(|(number, width, height)| {
+            let pixels = vec![color(i, number); (width * height) as usize];
+            Image::live(number, Pixmap::from_pixels(width, height, pixels).unwrap())
+        });
+        let stats = paint(&gpu, target, &mut parts, &mut |p| {
+            for (image, x) in images.iter().zip([0.0, 100.0]) {
+                p.image(image, Rect::new(x, 0.0, 100.0, 60.0), 1.0);
+            }
+        });
+        if i > 4 {
+            // The large one is shown at half its size, so that is what is sent.
+            let all = (100 * 60 + 24 * 24) * 4;
+            assert!((all..all + 6000).contains(&stats.bytes), "{stats:?}");
+        }
+        let picture = read(&gpu, target);
+        for (number, x) in [(1, 50), (2, 150)] {
+            let seen = picture.pixels()[(30 * WIDTH + x) as usize];
+            assert_eq!(seen, color(i, number), "{i} {number}");
+        }
+    }
+}
+
 #[test]
 fn memory_is_freed_and_comes_back() {
     let Some(gpu) = common::gpu() else {

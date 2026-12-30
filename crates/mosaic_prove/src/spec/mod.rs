@@ -470,7 +470,12 @@ impl Machine<'_> {
                 continue;
             }
             frame.set(*name, item.clone());
+            let before = out.len();
             self.tuples(q, rest, &when, frame, side, needs, out);
+            if let Value::Node(id) = item {
+                let own = out[before..].iter().map(|holds| (*id, holds.clone()));
+                self.asked_of.extend(own);
+            }
         }
     }
 

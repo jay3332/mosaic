@@ -18,6 +18,8 @@ use crate::threads::{self, Sender, channel};
 unsafe extern "C" {
     static AVAudioSessionCategoryAmbient: &'static NSString;
     static AVAudioSessionCategoryPlayback: &'static NSString;
+    #[cfg(feature = "record")]
+    static AVAudioSessionCategoryPlayAndRecord: &'static NSString;
     static AVAudioSessionInterruptionNotification: &'static NSString;
     static AVAudioSessionInterruptionTypeKey: &'static NSString;
     static AVAudioSessionInterruptionOptionKey: &'static NSString;
@@ -27,6 +29,8 @@ unsafe extern "C" {
 
 /// The program plays music now, so others stop and the switch for silence doesn't count.
 static IS_TAKEN: AtomicBool = AtomicBool::new(false);
+/// The microphone is open, and nothing may change what it needs.
+static RECORDS: AtomicBool = AtomicBool::new(false);
 
 fn session() -> Option<Retained<AnyObject>> {
     // SAFETY: the class has this, and it is an object.
@@ -37,6 +41,7 @@ fn session() -> Option<Retained<AnyObject>> {
 /// silent.
 pub(crate) fn prepare() {
     if !IS_TAKEN.load(Ordering::Relaxed)
+        && !RECORDS.load(Ordering::Relaxed)
         && let Some(session) = session()
     {
         let no_error: *mut *mut AnyObject = std::ptr::null_mut();
@@ -93,6 +98,9 @@ fn change() {
 fn apply(is_taken: bool) {
     /// Those who had to stop hear that they can go on.
     const TELL_OTHERS: usize = 1;
+    if RECORDS.load(Ordering::Relaxed) {
+        return;
+    }
     let Some(session) = session() else {
         return;
     };
@@ -109,6 +117,34 @@ fn apply(is_taken: bool) {
             let _: Bool =
                 msg_send![&session, setCategory: AVAudioSessionCategoryAmbient, error: no_error];
         }
+    }
+}
+
+/// Lets the microphone be heard, or gives it back afterwards. Without one, this is `false`.
+#[cfg(all(feature = "record", not(target_os = "macos")))]
+pub(crate) fn record(begins: bool) -> bool {
+    /// What is played meanwhile doesn't come out of the small loudspeaker for the ear.
+    const LOUD: usize = 8;
+    RECORDS.store(begins, Ordering::Relaxed);
+    if !begins {
+        change();
+        return true;
+    }
+    let Some(session) = session() else {
+        return false;
+    };
+    let no_error: *mut *mut AnyObject = std::ptr::null_mut();
+    // SAFETY: these are the documented types, and `false` stands for any error.
+    unsafe {
+        let is_set: Bool = msg_send![
+            &session,
+            setCategory: AVAudioSessionCategoryPlayAndRecord,
+            withOptions: LOUD,
+            error: no_error
+        ];
+        let is_active: Bool = msg_send![&session, setActive: Bool::YES, error: no_error];
+        let is_there: Bool = msg_send![&session, isInputAvailable];
+        is_set.as_bool() && is_active.as_bool() && is_there.as_bool()
     }
 }
 

@@ -3,6 +3,7 @@
 //! What needs a window or a terminal is a [`Wish`], which the front carries out after the turn. What takes time runs on another thread. The
 //! rest is done at once.
 
+pub(crate) mod camera;
 pub(crate) mod clock;
 pub(crate) mod disk;
 #[cfg(test)]
@@ -16,11 +17,13 @@ pub(crate) mod later;
 pub(crate) mod location;
 #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 pub(crate) mod messages;
+pub(crate) mod microphone;
 pub(crate) mod pictures;
 pub(crate) mod secrets;
 pub(crate) mod socket;
 mod speech;
 pub(crate) mod storage;
+pub(crate) mod tape;
 pub(crate) mod tell;
 #[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.
 pub(crate) mod watch;
@@ -62,6 +65,8 @@ use crate::runtime::{Focus, Window, with};
 pub(crate) enum Wish {
     /// The title of the window at this place.
     Title(usize, String),
+    /// The window with this number in the app opens, or comes to the front.
+    Window(u16),
     /// The window at this place closes.
     Close(usize),
     OpenUrl(String),
@@ -172,7 +177,12 @@ pub(crate) fn refuse(wish: &Wish) {
             }
         }
         Wish::Share { ticket, .. } => finish(*ticket, Answer::Shared(Sharing::Cancelled)),
-        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Tap(_) | Wish::Withdraw(_) => {}
+        Wish::Title(..)
+        | Wish::Window(_)
+        | Wish::Close(_)
+        | Wish::OpenUrl(_)
+        | Wish::Tap(_)
+        | Wish::Withdraw(_) => {}
     }
 }
 
@@ -354,6 +364,18 @@ pub unsafe extern "C" fn mos_window_announce(inside: Number, text: TextRef, urge
     });
     // A page has only a picture of this program, and a terminal only its letters.
     !crate::front::has_cells() && !cfg!(target_family = "wasm")
+}
+
+/// `window.open`, which shows the window inside of the first one where this is false.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_window_of_app(number: i32) -> bool {
+    let has_windows = with(|rt| rt.has_windows);
+    if let Ok(number) = u16::try_from(number)
+        && has_windows
+    {
+        wish(Wish::Window(number));
+    }
+    has_windows
 }
 
 /// `window.close`

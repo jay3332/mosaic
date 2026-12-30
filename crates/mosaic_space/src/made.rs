@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use mosaic_3d::{
-    Background, Cover, Edge, Environment, Light, Look, Material, Mesh, Parts, Picture, Pictures,
-    Place, Shape, Textures, Vec3, vec3,
+    Background, Cover, Edge, Environment, Light, Line, Look, Material, Mesh, Parts, Picture,
+    Pictures, Place, Shape, Textures, Vec3, vec3,
 };
 
 use mosaic_abi::{Between, NodeKind, Pixels, PropId};
@@ -328,6 +328,21 @@ pub(crate) fn light(mut n: Numbers, mut color: Numbers, way: Vec3) -> Light {
     }
 }
 
+/// What a line looks like, whose color is that of its material.
+pub(crate) fn line(mut n: Numbers, mut color: Numbers) -> Line {
+    let width = n.length();
+    let count = n.next().max(0.0) as usize;
+    let (color, opacity) = color.color();
+    Line {
+        // A place whose numbers aren't all there isn't one.
+        points: (n.0.as_chunks::<3>().0.iter().take(count))
+            .map(|&place| Vec3::from(place))
+            .collect(),
+        color: [color.x, color.y, color.z, opacity],
+        width,
+    }
+}
+
 /// See [`mosaic_abi::Space::between`]. Nothing if all of them are the same.
 pub(crate) fn between(kind: NodeKind, prop: PropId, from: &[f32], to: &[f32]) -> Vec<Between> {
     use mosaic_abi::Kept as K;
@@ -375,6 +390,12 @@ pub(crate) fn between(kind: NodeKind, prop: PropId, from: &[f32], to: &[f32]) ->
                 _ => 0,
             };
             for at in 1..=count {
+                add(at, K::Plain, from[at], to[at]);
+            }
+        }
+        // All but the number of places, which is the same.
+        PropId::Path if same_length => {
+            for at in (0..to.len()).filter(|at| *at != 1) {
                 add(at, K::Plain, from[at], to[at]);
             }
         }
@@ -662,6 +683,19 @@ mod tests {
     }
 
     #[test]
+    fn lines() {
+        let line = |numbers: &[f32]| line(Numbers(numbers), Numbers(&WHITE));
+        let two = line(&[3.0, 2.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        assert_eq!((two.width, two.color), (3.0, [1.0; 4]));
+        assert_eq!(two.points, [vec3(1.0, 2.0, 3.0), vec3(4.0, 5.0, 6.0)]);
+        // Half of a place, more of them than there are, and fewer than nothing.
+        assert_eq!(line(&[3.0, 2.0, 1.0, 2.0, 3.0, 4.0]).points.len(), 1);
+        assert_eq!(line(&[3.0, 1e30, 1.0, 2.0, 3.0]).points.len(), 1);
+        assert_eq!(line(&[3.0, -1.0, 1.0, 2.0, 3.0]).points, []);
+        assert_eq!(line(&[]).points, []);
+    }
+
+    #[test]
     fn what_moves() {
         use mosaic_abi::Kept as K;
         let of = |kind, prop, from: &[f32], to: &[f32]| -> Vec<(u32, K, f32, f32)> {
@@ -707,6 +741,17 @@ mod tests {
         assert_eq!(mesh(PropId::Shape, &land, &higher).len(), 2);
         higher[4] = 2.0;
         assert_eq!(mesh(PropId::Shape, &land, &higher), []);
+        // Each number of a line but how many places it has. If that changes, nothing is between them.
+        let route = [2.0, 1.0, 0.0, 0.0, 0.0];
+        let all = of(
+            NodeKind::Stroke,
+            PropId::Path,
+            &route,
+            &[4.0, 1.0, 0.0, 5.0, 0.0],
+        );
+        assert_eq!((all.len(), all[0]), (4, plain(0, 2.0, 4.0)));
+        assert_eq!(all[2], plain(3, 0.0, 5.0));
+        assert_eq!(of(NodeKind::Stroke, PropId::Path, &route, &[2.0, 0.0]), []);
         // Something red that fades keeps its red. How it is covered changes at once.
         let mut red = WHITE;
         (red[1], red[2]) = (0.0, 0.0);

@@ -181,3 +181,15 @@ component Marks {
     assert self.children[0].top == self.children[1].top + 8px  // proved
   }
 }
+
+/// A string with letters in it isn't empty, whatever else is in it.
+component Prefixed {
+  property name: string
+  Text("to ${name}")
+  spec {
+    assert "to ${name}" != ""  // proved
+    assert "to ${name}${name}" != "to "  // refuted
+    assert "to ${name}" == "to " || name != ""  // proved
+    assert "a${name}a" != "a"  // proved
+  }
+}

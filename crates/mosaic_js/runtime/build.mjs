@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { modules, parts, reserved, shortened } from './names.js';
+import { modules, parts, reserved, shortened, words } from './names.js';
 
 const here = dirname(fileURLToPath(import.meta.url)), bench = resolve(here, '../../../bench/web');
 const find = createRequire(join(bench, 'package.json')).resolve, load = name => import(pathToFileURL(find(name)));
@@ -12,11 +12,15 @@ const find = createRequire(join(bench, 'package.json')).resolve, load = name => 
 /** The source of a runtime module with only these parts. */
 export const source = (name, used) => {
   const flags = 1 | (used.includes('WATCH') && 2) | (used.includes('ASYNC') && 4);
-  return readFileSync(join(here, 'src', name + '.js'), 'utf8').split('\n').filter(line => {
+  const text = readFileSync(join(here, 'src', name + '.js'), 'utf8').split('\n').filter(line => {
     const part = /\/\/\?(\w+)\s*$/.exec(line)?.[1];
     if (part && !(part in parts)) throw Error(`${name}.js: ${part} is not in names.js`);
     return !part || used.includes(part);
   }).join('\n').replace(/export const ALL = \d/, 'export const ALL = ' + flags);
+  if (!used.includes('GUEST') || name === 'part') return text;
+  // Imports may come twice, but not with the same names.
+  const known = /import \{([^}]*)\} from '.\/part.js'/.exec(text)?.[1] ?? '', more = ['activeHere', 'atPoint', 'everywhere', 'hear', 'goesTo', 'guests', 'watchRoots'].filter(name => !known.includes(name));
+  return `import { ${more} } from './part.js'; ` + words.reduce((text, [from, to]) => text.replaceAll(from, to), text);
 };
 /** Gives properties short names, the most used first. */
 export const shorten = code => {
@@ -36,7 +40,7 @@ export const shorten = code => {
 /** A program as one script: a file, or `contents`. */
 export const bundle = async (entry, used, { small = true, format = 'iife', contents } = {}) => {
   const { rolldown } = await load('rolldown'), { minify } = await load('rolldown/utils');
-  const use = used === 'all' ? Object.keys(parts) : used, src = join(here, 'src') + '/';
+  const use = used === 'all' ? Object.keys(parts).filter(p => p !== 'GUEST') : used, src = join(here, 'src') + '/';
   const build = await rolldown({
     input: entry || 'start',
     platform: 'browser',

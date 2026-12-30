@@ -1149,6 +1149,7 @@ fn a_radio_button_with_a_drawing_needs_no_outline() {
         let radio = view(NodeKind::Box).size(32.0, 32.0).fill(0xf4f4_f6ff);
         let radio = radio.middle().is(Role::Radio).called("Thin");
         let radio = radio.p(PropId::Checked, Value::Enum(Tristate::Off as u8));
+        let radio = radio.p(PropId::FocusRing, Value::Color(LIGHT.accent));
         let drawing = view(NodeKind::Canvas).size(20.0, 20.0);
         let mut world = World::new(300.0, 300.0);
         world.host.draw = Some(Box::new(move |_, canvas, _| {

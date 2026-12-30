@@ -89,6 +89,7 @@ impl Space for Toy {
             width,
             height,
             room: [x, y, w, h],
+            scale: _,
         } = *shot;
         self.note(format!(
             "{scene} as {width} by {height}, {w} by {h} at {x}, {y}"

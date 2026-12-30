@@ -172,6 +172,8 @@ struct Triangles {
     indices: Buffer,
     /// Whether indices have 32 bits.
     large: bool,
+    /// Every movement of the camera makes a new one.
+    passing: bool,
     count: u32,
 }
 
@@ -504,11 +506,12 @@ impl GpuPainter {
         let now = self.frame;
         let old = |used: u64| used + KEPT < now;
         self.meshes.retain(|_, m| {
-            if old(m.used) {
+            let gone = old(m.used) || m.it.passing && m.used + 1 < now;
+            if gone {
                 device.free_buffer(m.it.vertices);
                 device.free_buffer(m.it.indices);
             }
-            !old(m.used)
+            !gone
         });
         // Every movement makes a new one.
         self.poses.retain(|_, p| {
@@ -570,7 +573,7 @@ impl GpuPainter {
         view: &View,
         target: Texture,
     ) -> Result<(), Error> {
-        scene.update();
+        scene.prepare(view);
         let mut view = *view;
         let info = device.info();
         view.quality.shadows = view.quality.shadows.min(info.max_texture);
@@ -784,6 +787,7 @@ impl GpuPainter {
             vertices,
             indices,
             large,
+            passing: mesh.passing,
             count: mesh.indices().len() as u32,
         };
         self.meshes.insert(mesh.id(), Kept { it, used: now });

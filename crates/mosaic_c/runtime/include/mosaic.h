@@ -430,6 +430,7 @@ void mos_takes_paste(void); // a view with `on paste` is there: files and pictur
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 bool mos_window_announce(mos_node inside, mos_str text, bool urgent); // whether a screen reader can be told here
+bool mos_window_of_app(int32_t number); // opens that window of the app or brings it to the front, unless there is only one window here
 void mos_window_close(mos_node inside);
 void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants to close it, and it stays open. Then mos_window_close closes it
 void mos_window_keep_awake(mos_op *op, mos_node inside); // the case of `NotAwake`. The screen stays on as long as this waits
@@ -496,6 +497,7 @@ mos_image mos_image_bytes(mos_bytes data);
 mos_str mos_about_model(mos_bytes data); // what is in the file of a model, as JSON
 mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue and alpha of each, not multiplied
 mos_image mos_image_values(const mos_list *data, int32_t width); // of `float`: one number for each
+mos_image mos_image_still(double width, double height); // gray, or one clear pixel for 0
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
 typedef struct MOS_ALIASES mos_request { mos_str url; uint8_t method; mos_dict headers; mos_bytes body; double timeout; bool redirects; int32_t most; } mos_request;
@@ -541,6 +543,60 @@ void mos_socket_send(mos_op *op, int32_t line, mos_str text);                   
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data);            // nothing, when it has left
 void mos_socket_close(int32_t line);
 void mos_socket_online(mos_op *op); // nothing, when the network is back
+
+// Players of recordings, and short sounds. The program gives a number to each of them, and to each recording that a player gets.
+typedef struct MOS_ALIASES mos_tape_news {
+  uint8_t what; // `What` of the library
+  int32_t number;
+  double place, width, height;
+  mos_str text;
+} mos_tape_news;
+bool mos_tape_has_volume(void);
+void mos_tape_load(int32_t line, int32_t number, mos_str address, double place, bool runs);
+void mos_tape_follow(int32_t line, int32_t number, mos_str address);
+void mos_tape_run(int32_t line, bool runs);
+void mos_tape_move(int32_t line, double place);
+void mos_tape_adjust(int32_t line, double volume, double speed);
+void mos_tape_close(int32_t line);
+void mos_tape_next(mos_op *op, int32_t line);  // mos_tape_news
+void mos_tape_place(mos_op *op, int32_t line); // double
+void mos_tape_begin(int32_t sound, mos_str address, double volume, double speed, double side, double moment);
+void mos_tape_end(int32_t sound, double fade);
+void mos_tape_loudness(double volume);
+void mos_tape_hold(mos_str address, mos_bytes data); // what the next call with this address means
+void mos_tape_show(int32_t line, mos_str title, mos_str by, mos_str album, mos_image cover, double length, double place, double speed, bool runs, bool has_next); // `cover` can be null
+void mos_tape_show_nothing(int32_t line);
+void mos_tape_films(void);                // before the first call: players get pictures too
+mos_image mos_tape_picture(int32_t line); // stays the same while what it shows changes
+
+// Recordings with the microphone. The program gives a number to each.
+typedef struct MOS_ALIASES mos_heard {
+  uint8_t what; // `Sense` of the library
+  double level, place;
+  mos_bytes data;
+  mos_str text;
+} mos_heard;
+void mos_microphone_open(int32_t number, double at_most, mos_str reason); // `reason` is empty where the system shows it
+void mos_microphone_close(int32_t number, bool keep);
+void mos_microphone_news(mos_op *op, int32_t number); // mos_heard
+
+// The camera. The program gives a number to each time that it is open, and one is open at most.
+typedef struct MOS_ALIASES mos_camera_sees {
+  uint8_t what; // `Seen` of the library
+  double width, height;
+  bool is_front, has_back, has_front;
+  mos_str text;
+} mos_camera_sees;
+typedef struct MOS_ALIASES mos_shot {
+  mos_bytes data; // empty if there is no photo
+  double width, height;
+  mos_str text;
+} mos_shot;
+void mos_camera_start(int32_t number, bool front, mos_str reason); // `reason` is empty where the system shows it
+void mos_camera_stop(int32_t number);
+void mos_camera_news(mos_op *op, int32_t number);  // mos_camera_sees
+mos_image mos_camera_sight(void);                  // like `mos_tape_picture`
+void mos_camera_shoot(mos_op *op, int32_t number); // mos_shot
 
 // Gamepads, each with a number that stays the same while it is connected.
 typedef struct MOS_ALIASES mos_pad_news {
@@ -703,6 +759,7 @@ typedef struct mos_app {
   // `router.step_back`: a person goes back with the button or the gesture of a phone. False if there is nowhere to go. With `only_asks` it stays. Like
   // `push` otherwise.
   bool (*step_back)(struct mos_frame *window, bool only_asks);
+  void (*films)(void); // `mos_tape_films` in a program that shows what its players play. Null if they are only heard, and then it has no code for more
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

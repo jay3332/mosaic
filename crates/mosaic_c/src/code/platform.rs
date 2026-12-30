@@ -26,6 +26,9 @@ pub(crate) const SEES: Fx = Fx {
 
 /// Functions that give their result at once.
 const NOW: &[(&str, &str, Fx)] = &[
+    ("camera.sight", "mos_camera_sight", SEES),
+    ("camera.start", "mos_camera_start", ACTS),
+    ("camera.stop", "mos_camera_stop", ACTS),
     ("cli.fact", "mos_cli_fact", Fx::NONE),
     ("cli.finish", "mos_cli_finish", ACTS),
     ("cli.given", "mos_cli_given", Fx::NONE),
@@ -41,7 +44,10 @@ const NOW: &[(&str, &str, Fx)] = &[
     // On a page, the first call says that somebody will ask, so it stays also where nobody looks at the number.
     ("http.left", "mos_http_left", ACTS),
     ("http.new_line", "mos_http_line", ACTS),
+    ("microphone.close", "mos_microphone_close", ACTS),
+    ("microphone.open", "mos_microphone_open", ACTS),
     ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
+    ("open_window", "mos_window_of_app", ACTS),
     ("pad_port.axes", "mos_pad_axes", SEES),
     ("pad_port.rumble", "mos_pad_rumble", ACTS),
     ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
@@ -52,6 +58,20 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("storage.set", "mos_storage_set", ACTS),
     ("system.language", "mos_system_language", SEES),
     ("system.platform", "mos_system_platform", SEES),
+    ("tape.adjust", "mos_tape_adjust", ACTS),
+    ("tape.begin", "mos_tape_begin", ACTS),
+    ("tape.close", "mos_tape_close", ACTS),
+    ("tape.end", "mos_tape_end", ACTS),
+    ("tape.follow", "mos_tape_follow", ACTS),
+    ("tape.has_volume", "mos_tape_has_volume", SEES),
+    ("tape.hold", "mos_tape_hold", ACTS),
+    ("tape.load", "mos_tape_load", ACTS),
+    ("tape.loudness", "mos_tape_loudness", ACTS),
+    ("tape.move", "mos_tape_move", ACTS),
+    ("tape.picture", "mos_tape_picture", SEES),
+    ("tape.run", "mos_tape_run", ACTS),
+    ("tape.show", "mos_tape_show", ACTS),
+    ("tape.show_nothing", "mos_tape_show_nothing", ACTS),
     ("window.open_url", "mos_window_open_url", ACTS),
     ("wire.close", "mos_socket_close", ACTS),
     ("zone_now", "mos_clock_now", SEES),
@@ -61,6 +81,8 @@ const NOW: &[(&str, &str, Fx)] = &[
 
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
 const LATER: &[(&str, &str, &str)] = &[
+    ("camera.news", "mos_camera_news", "mos_camera_sees"),
+    ("camera.shoot", "mos_camera_shoot", "mos_shot"),
     ("cli.chunk", "mos_cli_chunk", "mos_str"),
     ("cli.screen", "mos_cli_screen", "bool"),
     (
@@ -102,6 +124,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ("http.open", "mos_http_open", "mos_http_result"),
     ("location.allowed", "mos_location_allowed", "int32_t"),
     ("location.measured", "mos_location_measured", "mos_located"),
+    ("microphone.news", "mos_microphone_news", "mos_heard"),
     ("next_turn", "mos_next_turn", "uint8_t"),
     (
         "notifications.question",
@@ -130,6 +153,8 @@ const LATER: &[(&str, &str, &str)] = &[
     ("share.send", "mos_share_send", "uint8_t"),
     ("speech.utter", "mos_speech_utter", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
+    ("tape.news", "mos_tape_next", "mos_tape_news"),
+    ("tape.place", "mos_tape_place", "double"),
     ("vault.get", "mos_secrets_get", "mos_secret_told"),
     ("vault.remove", "mos_secrets_remove", "mos_secret_told"),
     ("vault.set", "mos_secrets_set", "mos_secret_told"),

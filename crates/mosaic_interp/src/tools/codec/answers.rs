@@ -343,6 +343,9 @@ fn read_socket(json: &Json) -> Option<SocketNews> {
     })
 }
 
+/// What a recording has before its samples.
+const WAVE_HEAD: usize = 44;
+
 /// A recording is for others too, so it never has the text. Who replays one that was read from a file gets dots.
 fn secret(told: &SecretTold) -> Json {
     match told {
@@ -436,6 +439,52 @@ fn answer(answer: &Answer) -> Json {
         Answer::Chosen(what) => one("chosen", what.number().into()),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Socket(news) => one("socket", socket(news)),
+        Answer::Tape(news) => one(
+            "tape",
+            list([
+                (news.what as u32).into(),
+                news.number.into(),
+                num(news.place),
+                news.text.as_str().into(),
+                num(news.size.0),
+                num(news.size.1),
+            ]),
+        ),
+        Answer::Camera(sight) => one(
+            "camera",
+            list([
+                (sight.what as u32).into(),
+                num(sight.width),
+                num(sight.height),
+                sight.is_front.into(),
+                sight.has[0].into(),
+                sight.has[1].into(),
+                sight.text.as_str().into(),
+            ]),
+        ),
+        // Nobody who looks into a program sees what was there. A photo becomes a gray one of the same size.
+        Answer::Photo(shot) => one(
+            "photo",
+            list([
+                (!shot.data.is_empty()).into(),
+                num(shot.width),
+                num(shot.height),
+                shot.text.as_str().into(),
+            ]),
+        ),
+        Answer::Place(place) => one("place", num(*place)),
+        Answer::Microphone(heard) => one(
+            "microphone",
+            list([
+                (heard.what as u32).into(),
+                num(heard.level),
+                num(heard.place),
+                // Nobody who looks into a program hears what was said. The file stays as long.
+                hex(&heard.data[..heard.data.len().min(WAVE_HEAD)]).into(),
+                (heard.data.len() as u32).into(),
+                heard.text.as_str().into(),
+            ]),
+        ),
         Answer::Pad(news) => one("pad", pad(news)),
         Answer::Secret(told) => one("secret", secret(told)),
         Answer::Converted(made) => one("converted", result(made, converted, picture_failure)),
@@ -536,6 +585,61 @@ fn read_answer(json: &Json) -> Option<Answer> {
         }
         "text" => Answer::Text(text(value)),
         "socket" => Answer::Socket(read_socket(value)?),
+        "tape" => match value.as_arr()? {
+            [what, number, place, text, width, height] => Answer::Tape(TapeNews {
+                what: *TapeWhat::ALL.get(usize::try_from(what.as_i64()?).ok()?)?,
+                number: number.as_i64()?.try_into().ok()?,
+                place: read_num(place)?,
+                size: (read_num(width)?, read_num(height)?),
+                text: string(text)?,
+            }),
+            _ => return None,
+        },
+        "camera" => match value.as_arr()? {
+            [what, width, height, is_front, has_back, has_front, text] => Answer::Camera(Sight {
+                what: *Seen::ALL.get(usize::try_from(what.as_i64()?).ok()?)?,
+                width: read_num(width)?,
+                height: read_num(height)?,
+                is_front: is_front.as_bool()?,
+                has: [has_back.as_bool()?, has_front.as_bool()?],
+                text: string(text)?,
+            }),
+            _ => return None,
+        },
+        "photo" => match value.as_arr()? {
+            [is_there, width, height, text] => {
+                let (width, height) = (read_num(width)?, read_num(height)?);
+                let gray = format!(
+                    "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}'><rect width='100%' height='100%' fill='#808080'/></svg>"
+                );
+                Answer::Photo(Shot {
+                    data: if is_there.as_bool()? {
+                        gray.into_bytes()
+                    } else {
+                        Vec::new()
+                    },
+                    width,
+                    height,
+                    text: string(text)?,
+                })
+            }
+            _ => return None,
+        },
+        "place" => Answer::Place(read_num(value)?),
+        "microphone" => match value.as_arr()? {
+            [what, level, place, head, size, text] => Answer::Microphone(Heard {
+                what: *Sense::ALL.get(usize::try_from(what.as_i64()?).ok()?)?,
+                level: read_num(level)?,
+                place: read_num(place)?,
+                data: {
+                    let mut data = from_hex(head.as_str()?)?;
+                    data.resize(usize::try_from(size.as_i64()?).ok()?, 0);
+                    data
+                },
+                text: string(text)?,
+            }),
+            _ => return None,
+        },
         "pad" => Answer::Pad(read_pad(value)?),
         "secret" => Answer::Secret(read_secret(value)?),
         "converted" => Answer::Converted(read_result(value, read_converted, read_picture_failure)?),

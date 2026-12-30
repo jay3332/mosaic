@@ -477,6 +477,7 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
         threads: !cx.apart.is_empty(),
         kernels,
         space,
+        sound: Vec::new(),
     }
 }
 
@@ -563,6 +564,7 @@ fn assemble_parts(
         threads: !cx.apart.is_empty(),
         kernels,
         space,
+        sound: Vec::new(),
     }
 }
 

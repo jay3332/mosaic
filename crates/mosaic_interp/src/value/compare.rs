@@ -213,6 +213,7 @@ pub(crate) fn same_image(a: &Image, b: &Image) -> bool {
         (Image::Values(width, a), Image::Values(other, b)) => {
             width == other && (a.same(b) || a.len() == b.len() && float_bits(a).eq(float_bits(b)))
         }
+        (Image::Live(a), Image::Live(b)) => a == b,
         _ => false,
     }
 }
@@ -316,6 +317,7 @@ fn hash_deep(value: &Value, depth: u32) -> u64 {
             Image::Bytes(bytes) => mix(16, bytes.len() as u64),
             Image::Pixels(width, colors) => mix(mix(19, *width as u64), colors.len() as u64),
             Image::Values(width, values) => mix(mix(20, *width as u64), values.len() as u64),
+            Image::Live(line) => mix(21, *line as u64),
         },
         V::Theme(theme) => mix(17, u64::from(theme.id.0)),
         // Can't be keys.

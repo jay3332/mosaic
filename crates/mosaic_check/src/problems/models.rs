@@ -85,11 +85,11 @@ impl Look<'_> {
         }
     }
 
-    fn is_of_library(&self, comp: CompId, name: &str) -> bool {
+    pub(super) fn is_of_library(&self, comp: CompId, name: &str) -> bool {
         self.program.comps[comp].name == name && (self.is_library)(comp)
     }
 
-    fn prop<'u>(&self, usage: &'u CompUse, name: &str) -> Option<&'u Expr> {
+    pub(super) fn prop<'u>(&self, usage: &'u CompUse, name: &str) -> Option<&'u Expr> {
         let cells = &self.program.comps[usage.comp].cells;
         let mut given = usage.props.iter();
         let found = given.find(|(cell, _)| cells[*cell].name == name);

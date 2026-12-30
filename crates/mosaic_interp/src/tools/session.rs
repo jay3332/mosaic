@@ -257,6 +257,14 @@ impl Session {
         Ok(session)
     }
 
+    /// Opens all windows of the app, so that each can be looked at. By itself a program has only the first one.
+    pub fn open_windows(&mut self) {
+        let mut others = 1..;
+        while others.next().is_some_and(|at| self.runtime.open_window(at)) {}
+        self.fit(None);
+        let _ = self.runtime.settle_now();
+    }
+
     /// Tells every window how large it is: as it was, or all of them like this.
     fn fit(&mut self, size: Option<Size>) {
         for window in self.runtime.windows().collect::<Vec<_>>() {

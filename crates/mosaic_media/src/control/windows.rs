@@ -5,12 +5,32 @@ use std::ptr::null_mut;
 use std::sync::Arc;
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{HWND, S_OK};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, S_OK};
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Shell::SHCreateMemStream;
+use windows_sys::Win32::UI::WindowsAndMessaging::{EnumThreadWindows, IsWindowVisible};
 use windows_sys::core::{GUID, HRESULT, IInspectable_Vtbl, IUnknown_Vtbl};
 
 use super::{Ask, Changed, Panel, Shown, Wish};
 use crate::windows::com::{self, Com, Object, Unused, cast};
+
+/// The first window of this thread that somebody can see.
+pub(super) fn own_window() -> Option<*mut c_void> {
+    unsafe extern "system" fn look(window: HWND, found: LPARAM) -> i32 {
+        // SAFETY: the window is there, and the other one is the pointer from below.
+        unsafe {
+            if IsWindowVisible(window) == 0 {
+                return 1;
+            }
+            *(found as *mut HWND) = window;
+        }
+        0
+    }
+    let mut found: HWND = null_mut();
+    // SAFETY: the pointer is valid during the call, which is as long as the function is called.
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(look), &raw mut found as LPARAM) };
+    (!found.is_null()).then_some(found.cast())
+}
 
 /// A text of the Windows Runtime. Null is the empty one.
 type RawText = *mut c_void;

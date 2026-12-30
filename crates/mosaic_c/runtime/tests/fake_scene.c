@@ -892,6 +892,11 @@ void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
 bool mos_page_is_on_apple(void) { return false; }
+
+bool mos_window_of_app(int32_t number) {
+  (void)number;
+  return false;
+}
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
 mos_strs mos_cli_given(void) { return (mos_strs)mos_list_new(0, sizeof(mos_str)); }
 bool mos_cli_fact(uint8_t about) { return MOS_UNUSED(about), false; }
@@ -911,6 +916,7 @@ static mos_image new_image(int32_t width, const void *data, uint32_t count) {
 mos_image mos_image_url(mos_str address) { return new_image(-1, address->text, address->bytes); }
 mos_image mos_image_bytes(mos_bytes data) { return new_image(-2, data->at, data->head.count); }
 mos_image mos_image_pixels(mos_bytes data, int32_t width) { return new_image(width, data->at, data->head.count); }
+mos_image mos_image_still(double width, double height) { return new_image(-1, "still", (uint32_t)(width * height > 0 ? 5 : 0)); }
 mos_image mos_image_values(const mos_list *data, int32_t width) {
   mos_image image = new_image(width, (const char *)data + sizeof *data, data->count * (uint32_t)sizeof(float));
   ((fake_image *)image)->is_values = true;
@@ -958,6 +964,35 @@ void mos_socket_send(mos_op *op, int32_t line, mos_str text) { MOS_UNUSED(op), M
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(data); }
 void mos_socket_close(int32_t line) { MOS_UNUSED(line); }
 void mos_socket_online(mos_op *op) { MOS_UNUSED(op); }
+bool mos_tape_has_volume(void) { return true; }
+void mos_tape_load(int32_t line, int32_t number, mos_str address, double place, bool runs) { MOS_UNUSED(place), printf("  tape %d: %d %.*s %d\n", (int)line, (int)number, FAKE_TEXT(address), runs); }
+void mos_tape_follow(int32_t line, int32_t number, mos_str address) { MOS_UNUSED(line), MOS_UNUSED(number), MOS_UNUSED(address); }
+void mos_tape_run(int32_t line, bool runs) { printf("  tape %d: %s\n", (int)line, runs ? "runs" : "waits"); }
+void mos_tape_move(int32_t line, double place) { printf("  tape %d: at %g\n", (int)line, place); }
+void mos_tape_adjust(int32_t line, double volume, double speed) { MOS_UNUSED(line), MOS_UNUSED(volume), MOS_UNUSED(speed); }
+void mos_tape_close(int32_t line) { MOS_UNUSED(line); }
+void mos_tape_next(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
+void mos_tape_place(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
+void mos_tape_begin(int32_t sound, mos_str address, double volume, double speed, double side, double moment) {
+  MOS_UNUSED(volume), MOS_UNUSED(speed), MOS_UNUSED(side), MOS_UNUSED(moment), printf("  sound %d: %.*s\n", (int)sound, FAKE_TEXT(address));
+}
+void mos_tape_end(int32_t sound, double fade) { MOS_UNUSED(sound), MOS_UNUSED(fade); }
+void mos_tape_loudness(double volume) { MOS_UNUSED(volume); }
+void mos_tape_hold(mos_str address, mos_bytes data) { MOS_UNUSED(address), MOS_UNUSED(data); }
+void mos_tape_show(int32_t line, mos_str title, mos_str by, mos_str album, mos_image cover, double length, double place, double speed, bool runs, bool has_next) {
+  MOS_UNUSED(line), MOS_UNUSED(title), MOS_UNUSED(by), MOS_UNUSED(album), MOS_UNUSED(cover), MOS_UNUSED(length), MOS_UNUSED(place), MOS_UNUSED(speed), MOS_UNUSED(runs), MOS_UNUSED(has_next);
+}
+void mos_tape_show_nothing(int32_t line) { MOS_UNUSED(line); }
+void mos_tape_films(void) {}
+mos_image mos_tape_picture(int32_t line) { return MOS_UNUSED(line), mos_image_still(0, 0); }
+void mos_camera_start(int32_t number, bool front, mos_str reason) { MOS_UNUSED(reason), printf("  camera %d: %s\n", (int)number, front ? "front" : "back"); }
+void mos_camera_stop(int32_t number) { MOS_UNUSED(number); }
+void mos_camera_news(mos_op *op, int32_t number) { MOS_UNUSED(op), MOS_UNUSED(number); }
+mos_image mos_camera_sight(void) { return mos_image_still(0, 0); }
+void mos_camera_shoot(mos_op *op, int32_t number) { MOS_UNUSED(op), MOS_UNUSED(number); }
+void mos_microphone_open(int32_t number, double at_most, mos_str reason) { MOS_UNUSED(reason), printf("  microphone %d: %g ms\n", (int)number, at_most); }
+void mos_microphone_close(int32_t number, bool keep) { MOS_UNUSED(number), MOS_UNUSED(keep); }
+void mos_microphone_news(mos_op *op, int32_t number) { MOS_UNUSED(op), MOS_UNUSED(number); }
 void mos_pad_next(mos_op *op) { MOS_UNUSED(op); }
 void mos_pad_axes(int32_t pad, mos_pad_state *state) { MOS_UNUSED(pad), *state = (mos_pad_state){0}; }
 void mos_pad_rumble(int32_t pad, double strong, double weak, double time) { MOS_UNUSED(pad), MOS_UNUSED(strong), MOS_UNUSED(weak), MOS_UNUSED(time); }

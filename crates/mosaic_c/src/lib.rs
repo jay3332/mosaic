@@ -64,6 +64,8 @@ pub struct Output {
     pub kernels: bool,
     /// Whether it shows things in space or reads models, and needs the part of the library for that.
     pub space: bool,
+    /// The parts of the library that it needs to be heard, if it plays something.
+    pub sound: Vec<&'static str>,
 }
 
 /// What other programs need of a library.

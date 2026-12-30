@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::{fmt, io};
 
 use crate::decode::Input;
@@ -28,6 +28,25 @@ impl Source {
             open: Arc::new(open),
             is_near: false,
         }
+    }
+
+    /// Something that comes as a whole, such as from the network. As long as somebody has it, it isn't loaded again: the sound and the pictures of a video are
+    /// read by two.
+    pub fn whole(
+        name: &str,
+        load: impl Fn() -> io::Result<Arc<[u8]>> + Send + Sync + 'static,
+    ) -> Self {
+        let known = Mutex::new(None::<Weak<[u8]>>);
+        Self::new(name, move || {
+            // The second one waits here until the first one has loaded it.
+            let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(bytes) = known.as_ref().and_then(Weak::upgrade) {
+                return Ok(Box::new(bytes));
+            }
+            let bytes = load()?;
+            *known = Some(Arc::downgrade(&bytes));
+            Ok(Box::new(bytes))
+        })
     }
 
     /// A file.

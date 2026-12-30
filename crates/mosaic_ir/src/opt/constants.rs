@@ -420,7 +420,7 @@ fn fold_themes(
 }
 
 /// The tokens that follow the size of text, and those that are made from them in some theme.
-fn growing(program: &Program) -> BitSet {
+pub fn growing(program: &Program) -> BitSet {
     #[derive(Default)]
     struct Used {
         tokens: Vec<TokenId>,
