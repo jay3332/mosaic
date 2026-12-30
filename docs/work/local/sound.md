@@ -69,33 +69,22 @@ The microphone does the same, and the lock screen shows nothing any more.
 - `crates/mosaic_c/tests/golden/views.c` wasn't written anew on `local/menus`, where the examples of `std/ui` got three themes called `Twice`. Themes that a program doesn't use have no table, only a name.
 - Tests in native programs waited for ever for news that perhaps never comes. No service could show it before, since sockets fail in tests. Repaired in `crates/mosaic_rt/src/testing`.
 
-## Since the merge with the other services
+## Finished by the tenth machine
 
-Tool 52705808355 compiles the command `mosaic` for Linux (31e0c036b). The commits after it only change a library test and this report. With that command, in the interpreter:
+`local/six-together` is in here. A processor with 16 threads on Linux, shared with others, and Chromium without a window.
 
-- `media.mos` (7), `microphone.mos` (6), `player_bar.mos` (3) and `examples/memos.mos` (3) pass.
-- The new warning about a long sound at the start comes with the text that `sound.txt` expects, and only for the long one of three.
-- A build for Android without a `microphone_reason` ends with `app.reason`.
+**Compiled for the first time:** `mosaic_rt` with `sound`, `microphone` and all decoders for Linux, macOS, iOS, Windows and Android (there also as a library without windows), each with clippy, and `Services.java` with all other files in Java, against the classes of Android 14. Nothing of it had to be changed.
 
-**Not compiled since:** `mosaic_rt` with sound or the microphone, the C header with its stand-in `fake_scene.c`, `Services.java`, all tests in Rust, and everything for other systems than Linux.
+**Repaired:**
 
-**Not run since:** pages, native programs, the tests of all crates, and Android.
+1. **No native program could record.** A merge had put `microphone.news` at a wrong place in a table that is searched by halves (`mosaic_c/src/code/platform.rs`), so a build ended with "can't be waited for". `tables_are_sorted` and `a_program_records` say so, but nobody had run them.
+2. **Words about a problem were too dim on dark**, in `PlayerBar` and in `memos.mos`: 3.48:1 with `color.danger`, which is for backgrounds. They have `color.text_danger` now. `mosaic audit` found it.
+3. An example in chapter 15 had lost its end in a merge, and with it two tests of the syntax. The test of the specification has real recordings now, because the compiler reads how long they are.
+4. `it_compiles_for_every_front` didn't compile. It also tries command lines with all sounds, windows with short sounds only, and windows with the microphone only now.
+5. `position` has seven meanings in `mosaic docs`, and only six were shown. What a name means elsewhere keeps some room now.
+6. `hushAtStop` belongs to what needs the page, and names stood twice in `mosaic_tools/src/fonts/letters.rs`.
 
-- `mosaic audit examples/memos.mos` didn't finish within about 90 seconds on a small, busy computer, and was ended. Whether it is only slow isn't known. A small program with a `PlayerBar` wasn't audited either.
-- The programs in `docs/guide/11-async.md` weren't checked: `python3 docs/guide/check.py --mosaic PATH 11-async.md`.
-
-**New or changed tests:**
-
-| Where | What | Has run |
-| --- | --- | --- |
-| `mosaic_interp/tests/library/player_bar.mos` | a bar says why nothing plays | in the interpreter only |
-| `mosaic_check/tests/cases/sound.txt` | a short one may ring by itself, and a long one not. Written by hand | the program, not the case |
-| `mosaic_js/runtime/tests/sound.page.js` | a program that has stopped is silent | no |
-| `mosaic_js/runtime/tests/microphone.page.js` | a program that has stopped hears nobody | no |
-| `mosaic_tools/src/build/uses.rs` | recordings with an address need the network, and data doesn't | no |
-| `mosaic_c/tests/programs/sound.rs` | `what_a_program_plays` also with `Media.bytes` | no |
-
-**Without a test:** that a native program and `mosaic run` are silent after a stop, also a library whose program goes on, and the dialog with the reason on Android.
+**`mosaic audit examples/memos.mos` ends**, in 1.2 s: with this state, with the very program of *Tool* 52705808355 that was tried before, without a terminal, with an empty home, on one processor, and eight times in a row. With older versions of the example and one with an `app` it is the same. So what took longer than 116 s was the computer. A small program with a `PlayerBar` takes 0.6 s.
 
 ## How it was tested before the merge
 
