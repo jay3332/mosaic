@@ -1,41 +1,17 @@
 //! Programs with one mistake, and programs in two forms.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Instant;
 
-use super::run::{Tally, quietly};
+use super::run::Tally;
 use super::{Options, chosen};
+use crate::caught::{caught, each, quietly};
 use crate::change::changed;
 use crate::compare::Finding;
-use crate::compare::mistakes::mistakes;
-use crate::compare::parts::{Pair, Parts, TOGETHER, panicked, same};
+use crate::compare::mistakes::judged;
+use crate::compare::parts::{Pair, Parts, TOGETHER, same};
 use crate::make::{Case, any};
 use crate::mistake::{Finder, Mistake, Rule, mistake, rules};
 use crate::shrink::Limits;
-
-fn judged(all: &[Mistake]) -> Vec<Option<Finding>> {
-    let one = |mistake: &Mistake| {
-        let found = catch_unwind(AssertUnwindSafe(|| {
-            mistakes(std::slice::from_ref(mistake)).remove(0)
-        }));
-        found.unwrap_or_else(|panic| {
-            let why = panicked(&*panic);
-            let source = mistake
-                .wrong
-                .iter()
-                .map(|f| f.text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            Some(Finding {
-                kind: format!("mistake {}: {}", mistake.code, why.kind),
-                detail: format!("{source}\n{}", why.detail),
-            })
-        })
-    };
-    // If the checker panics for one, all are looked at alone.
-    catch_unwind(AssertUnwindSafe(|| mistakes(all)))
-        .unwrap_or_else(|_| all.iter().map(one).collect())
-}
 
 /// Tries the texts of all rules without anything around them. Those that are open are only counted,
 /// and named if they are kept by now.
@@ -70,20 +46,10 @@ pub(super) fn rules_alone(o: &Options) -> bool {
     tally.is_empty()
 }
 
-/// Compares both forms of programs. If something panics for one, all are looked at alone.
+/// Compares both forms of programs.
 fn compared(parts: &mut Parts, pairs: &[Pair]) -> Vec<Option<Finding>> {
-    let mut look = |pairs: &[Pair]| {
-        catch_unwind(AssertUnwindSafe(|| same(parts, pairs))).map_err(|p| panicked(&*p))
-    };
-    look(pairs).unwrap_or_else(|_| {
-        let alone = pairs
-            .iter()
-            .map(|pair| match look(std::slice::from_ref(pair)) {
-                Ok(mut found) => found.remove(0),
-                Err(finding) => Some(finding),
-            });
-        alone.collect()
-    })
+    let source = |pair: &Pair| format!("{}\n// changed\n{}", pair.old.source(), pair.new.source());
+    each(pairs, |pairs| same(parts, pairs), Some, source)
 }
 
 /// A program and another form of it.
@@ -104,16 +70,16 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
     let mut pairs: Vec<(u64, Pair)> = Vec::new();
     quietly(|| {
         for seed in o.from..o.from + o.count {
-            let made = catch_unwind(AssertUnwindSafe(|| {
+            let made = caught(|| {
                 let case = any(seed, o.set);
                 if is_change {
                     pairs.extend(pair(case, seed).map(|p| (seed, p)));
                 } else {
                     mistaken.extend(mistake(&case, seed, &all).map(|m| (seed, m)));
                 }
-            }));
-            if let Err(panic) = made {
-                tally.add(seed, panicked(&*panic));
+            });
+            if let Err(finding) = made {
+                tally.add(seed, finding);
             }
             if mistaken.len() + pairs.len() < TOGETHER && seed + 1 < o.from + o.count {
                 continue;
@@ -174,15 +140,15 @@ pub(super) fn shrink(o: &Options) -> Result<(), String> {
     let mut parts = o.parts()?;
     let mut look = |cases: &[Case]| -> Vec<Option<Finding>> {
         if kind == "changed" {
-            let one = |case: &Case| match catch_unwind(|| pair(case.clone(), seed)) {
+            let one = |case: &Case| match caught(|| pair(case.clone(), seed)) {
                 Ok(pair) => compared(&mut parts, &[pair?]).remove(0),
-                Err(panic) => Some(panicked(&*panic)),
+                Err(finding) => Some(finding),
             };
             return cases.iter().map(one).collect();
         }
         let made: Vec<Option<Mistake>> = cases
             .iter()
-            .map(|case| catch_unwind(|| mistake(case, seed, &all)).ok().flatten())
+            .map(|case| caught(|| mistake(case, seed, &all)).ok().flatten())
             .collect();
         let mut found = judged(&made.iter().flatten().cloned().collect::<Vec<_>>()).into_iter();
         made.iter()

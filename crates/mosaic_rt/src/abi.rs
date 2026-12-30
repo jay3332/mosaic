@@ -541,6 +541,7 @@ pub struct Seen {
 pub struct Wheel {
     pub delta: Point,
     pub modifiers: Modifiers,
+    pub position: Point,
 }
 
 /// `mos_key`
@@ -1251,6 +1252,7 @@ pub struct App {
     pub schemes: *const *const c_char,
     pub once: bool,
     pub size_themes: u8,
+    pub step_back: Option<unsafe extern "C" fn(window: *mut Frame, only_asks: bool) -> bool>,
     pub films: Option<unsafe extern "C" fn()>,
 }
 

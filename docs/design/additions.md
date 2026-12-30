@@ -28,7 +28,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | partly: the language and the library, and about half of the rules | 1 | large |
 | [20](#20-what-four-more-programs-asked-for) | What can be hit, names in an extension, a last moment to save, kernels and `pixel` that read data, `font.measure` | partly: what can be hit, and half of the events and the library are missing | 1 | medium |
 | [22](#22-a-table-is-one-stop-for-tab) | A `Table` is one stop for Tab, and the arrow keys go through its cells | written, not compiled yet | 1 | medium |
-| [23](#23-the-microphone) | `microphone.record`, `Media.bytes` | built | 5 | large |
+| [24](#24-the-microphone) | `microphone.record`, `Media.bytes` | built | 5 | large |
 
 *Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
 Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
@@ -81,7 +81,7 @@ Column(
 
 **Messages.**
 
-- `event.guard`: a guard on another event. "`click` can't have a condition: only a `key` is offered to others when it is false." The fix asks in the handler.
+- `event.guard`: a guard on another event. `wheel` and `drop` can have one by now, too. "`click` can't have a condition: only a `key` is offered to others when it is false." The fix asks in the handler.
 - `event.duplicate`: a `key` handler after one without a guard. "This never runs, because the handler before it takes every key." In a phase it is `gesture.handler`, as for any second handler there.
 - `key.typed` (warning): `k.types(…)`, or plain Space, on a view between a `TextInput` and its edge. "This takes the letter from the `TextInput` in `Main`. Use a `TextField`, or put the field into a component of its own."
 
@@ -671,7 +671,7 @@ In this order, each after two real programs have used what comes before it.
 1. **Carrying, second half.** Lines in place of room where items take the type too, such as folders: the first and last quarter mean before and after, the middle the item itself. Several at once: `carry: Carry(entry, chosen: …)` and `on drop(entries: List<Entry>, before: Entry?)`, always one call; if several are carried, only a `drop` for a list is a target. It is designed together with `Chosen<K>` below. Files that go out to other programs (`out`) come last, system by system; until then, `files.save_as` and `share`.
 2. **Sound on native systems.** A new crate `mosaic_media`: a mixer and small decoders for WAV, MP3 and FLAC, and for the rest what the system has: AVFoundation, Media Foundation, `MediaPlayer`, on Linux GStreamer if it is there. Then the lock screen and media keys, which need no line in a program: they show `title`, `by`, `album` and `cover`, and call `toggle`, `next`, `previous` and `seek`. `background` of a reachable `Player` tells the bundler what to declare.
 3. **Video.** Built as [video](video.md) says. The first idea was: `player.picture` is an `image`, so `Image(player.picture, label: …)` shows a video with corners, motion and shaders. In the first version only `Image` moves; elsewhere it is the cover, with the warning `media.picture`. `Video(source, label:, muted: false, repeat: false)` and `Captions` with a warning for a video without them. There is no `Clip`: a silent `Video` that repeats is one. Needs `window.set_full_screen`.
-4. **Microphone.** Designed in [23](#23-the-microphone).
+4. **Microphone.** Designed in [24](#24-the-microphone).
 5. **The camera** is part of [video](video.md). Calls are packages, over an image that others paint.
 
 ## 17 What five translated programs asked for
@@ -951,7 +951,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 4. **Real files** (medium): built ([report](../work/local/files.md), [design](cores.md#9-files)). `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
 5. **Notifications** (small): at a time built, `notifications.schedule(…, at:, id:)` and `withdraw(id)` ([report](../work/local/announce.md)). Buttons, answers and `to:` a route are being built, as [`asks-the-system.md`](asks-the-system.md#messages-with-an-answer) has them.
 6. **Arrow keys by place in a `.both` group** (small): built.
-7. **The text size that the user has chosen** (medium): [designed](asks-the-system.md#the-color-and-the-text-size-of-the-user), as one line in an `app`.
+7. **The text size that the user has chosen** (medium): [built](asks-the-system.md#the-color-and-the-text-size-of-the-user), without a line in the `app`.
 8. **Languages** (large): built ([languages.md](languages.md)).
 
 **Then**
@@ -973,7 +973,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Can wait**
 
-22. Pinch and zoom; facts of a page for search engines; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), `secrets` in the system's keychain ([design](secrets.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
+22. Zooming with two fingers: built, `Zoomable` and the gesture `Pinch` ([design](pinch.md)). Missing: facts of a page for search engines; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), `secrets` in the system's keychain ([design](secrets.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
 
 **Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system and sensors: packages over `extern`, because no two systems have the same.
 
@@ -1051,7 +1051,19 @@ Where the pattern leaves a choice:
 
 A `RowList` has a stop for each row that has controls, as before. The list that a `Table` with a `row` becomes in a narrow window is one.
 
-## 23 The microphone
+## 23 A `Select` for a finger is a sheet
+
+A list that opens below its field has little room on a phone: the field is often in the lower half, the hand covers the names, and with the keyboard open there is no room at all. Phones show such a list at the bottom, over the whole width. So does `Select` now, without a word in the program.
+
+- **When.** A finger has opened it, and the window is narrower than 600px, which is where a `Sheet` comes from the bottom, too. A mouse, a pen and the keyboard get the list below the field as before, also in a narrow window. So does an `Assistive` press, whose list needs no room for a finger. It is decided anew each time that it opens.
+- **What it is.** The `Sheet` of the library with the `label` as its title, and in it the same entries: a `.list_box` with an `.option` for each, `selected` for the chosen one. Around it is the `.dialog` of the sheet. A test that looks for `.combo_box` and `.option` finds them as before, and what `view.find(…).click()` does is a mouse.
+- **An entry is 44px high** or more, which a finger hits. "Clear" is a button at the end of the sheet.
+- **It closes** with a choice, the cross, Escape or a press beside it, and the field gets the focus back.
+- **The same on every target**, also on pages. A `<select>` of the browser would open the list of the system, but can't have a `row`.
+
+`Combobox`, `DateField` and `Menu` stay as they are: the first two need the field while they are open, and a menu belongs to its button.
+
+## 24 The microphone
 
 **What for.** Voice messages, memos, and what somebody hums. A call or a meter that listens for hours isn't this.
 

@@ -631,7 +631,7 @@ pub struct App {
     pub terminal_theme: ThemeId,
     /// Theme for terminals with a dark background.
     pub terminal_dark_theme: ThemeId,
-    /// `text_scale = system.text_scale`: fonts and controls follow the size of text that the person has chosen.
+    /// Fonts and controls follow the size of text that the person has chosen, unless the program says `text_scale = 1`.
     pub follows_text_size: bool,
     /// How many themes there are for one size of text, if [`opt::OptOptions::sizes`] has made them for all: those of the next step of
     /// [`mosaic_abi::TEXT_SIZES`] come behind them, in the same order. Otherwise 0.

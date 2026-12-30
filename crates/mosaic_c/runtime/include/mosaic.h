@@ -153,8 +153,8 @@ typedef struct MOS_ALIASES mos_space_drag {
   struct { mos_hit value; bool has; } over;
   mos_place began, taken, eye, way;
 } mos_space_drag;
-typedef struct MOS_ALIASES mos_camera_state { mos_size size; mos_place middle; double radius, height; bool in_scroll; } mos_camera_state;
-typedef struct MOS_ALIASES mos_wheel { mos_point delta; mos_modifiers modifiers; } mos_wheel;
+typedef struct MOS_ALIASES mos_seen { mos_size size; mos_place middle; double radius, height; bool in_scroll; } mos_seen;
+typedef struct MOS_ALIASES mos_wheel { mos_point delta; mos_modifiers modifiers; mos_point position; } mos_wheel;
 typedef struct MOS_ALIASES mos_key { uint8_t named; mos_str text; mos_modifiers modifiers; bool repeated, command; mos_str base; } mos_key;
 enum {
   MOS_KEY_CHARACTER, MOS_KEY_ENTER, MOS_KEY_TAB, MOS_KEY_SPACE, MOS_KEY_ESCAPE, MOS_KEY_BACKSPACE, MOS_KEY_DELETE, MOS_KEY_UP, MOS_KEY_DOWN,
@@ -268,9 +268,9 @@ void mos_number_color(mos_color value); // red, green, blue and alpha from 0 to 
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
 // `data` depends on the event: mos_pointer for clicks and pointers, bool for hover, mos_drag, mos_wheel, mos_key, mos_size for
-// resize, mos_hit and mos_space_drag for clicks, pointers and drags of things in space, mos_camera_state for measure, double for wheel_zoom,
+// resize, mos_hit and mos_space_drag for clicks, pointers and drags of things in space, mos_seen for measure,
 // mos_scroll_position, mos_pull, mos_drop_items for drop and paste, mos_str for change, mos_text_range for selection_change, and
-// null for the rest. True means that a key was used. Typing in a field with a selection is one turn with both, `change` last.
+// null for the rest. True means that a key or the wheel was used. Typing in a field with a selection is one turn with both, `change` last.
 typedef struct mos_handler {
   uint32_t event; // MOS_ON_…
   bool (*call)(void *cx, const void *data);
@@ -750,6 +750,9 @@ typedef struct mos_app {
   // For a program that follows the size of text of the system: how many of `themes` there are for one size. Behind them they come again in the same
   // order for each larger one, in the steps of `TEXT_SIZES` in mosaic_abi. Everywhere else a theme is one of the first ones. Otherwise 0.
   uint8_t size_themes;
+  // `router.step_back`: a person goes back with the button or the gesture of a phone. False if there is nowhere to go. With `only_asks` it stays. Like
+  // `push` otherwise.
+  bool (*step_back)(struct mos_frame *window, bool only_asks);
   void (*films)(void); // `mos_tape_films` in a program that shows what its players play. Null if they are only heard, and then it has no code for more
 } mos_app;
 

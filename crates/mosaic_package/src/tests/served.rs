@@ -1,0 +1,646 @@
+//! A list as files: made from repositories, and read from a folder and from a server that may be anybody's.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+use std::{fs, thread};
+
+use super::stores::Folder;
+use crate::lock::LockedVersion;
+use crate::publish::{Job, Published, day_of};
+use crate::site::{MOST_JSON, hash_of};
+use crate::web::Host;
+use crate::{Files, List, Listed, Problem, Store, Version};
+
+const V1: Version = Version::new(1, 0, 0);
+const V2: Version = Version::new(2, 0, 0);
+
+fn v(text: &str) -> Version {
+    Version::parse(text).unwrap()
+}
+
+impl Folder {
+    /// Commits a version of a package, which needs others.
+    fn tagged(&self, name: &str, version: &str, needs: &[&str]) {
+        let mut text = format!("name = \"{name}\"\nversion = \"{version}\"\n\n[dependencies]\n");
+        for other in needs {
+            let url = self.url(other);
+            text += &format!("{other} = {{ git = \"{url}\", version = \"1.0.0\" }}\n");
+        }
+        self.write(&format!("{name}/mosaic.toml"), &text);
+        self.write(
+            &format!("{name}/src/{name}.mos"),
+            &format!("// {version}\n"),
+        );
+        self.commit(name, &[&format!("v{version}")]);
+    }
+
+    /// Puts a package into the list, with the repository of another folder.
+    fn propose(&self, name: &str, repository: &str, more: &str) {
+        let url = self.url(repository);
+        let text = format!("about = \"About {name}\"\ngit = \"{url}\"\n{more}");
+        self.write(&format!("list/packages/{name}.toml"), &text);
+    }
+
+    fn publish(&self) -> Published {
+        self.publish_if(&|_, _| Ok(()))
+    }
+
+    fn publish_if(
+        &self,
+        check: &(dyn Fn(&Listed, Version) -> Result<(), String> + Sync),
+    ) -> Published {
+        let job = Job {
+            list: &self.at("list"),
+            files: &self.at("files"),
+            cache: &self.at("job"),
+            day: "2026-05-15",
+            others: true,
+            check,
+        };
+        job.run().unwrap()
+    }
+
+    /// All files for the server, by their paths.
+    fn made(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut made = BTreeMap::new();
+        for entry in fs::read_dir(self.at("files")).unwrap() {
+            let place = entry.unwrap().path();
+            let name = place.file_name().unwrap().to_str().unwrap().to_owned();
+            if place.is_file() {
+                made.insert(name, fs::read(place).unwrap());
+                continue;
+            }
+            for entry in fs::read_dir(&place).unwrap() {
+                let place = entry.unwrap().path();
+                let file = place.file_name().unwrap().to_str().unwrap();
+                made.insert(format!("{name}/{file}"), fs::read(&place).unwrap());
+            }
+        }
+        made
+    }
+
+    /// A cache in which nothing is yet, with a list at a place.
+    fn with_list(&self, place: &str) -> Store {
+        let _ = fs::remove_dir_all(self.at("cache"));
+        Store {
+            files: Some(place.to_owned()),
+            ..self.store()
+        }
+    }
+
+    /// `charts` with two versions, of which the second one needs `colors`.
+    fn two() -> Self {
+        let folder = Self::new("served");
+        folder.tagged("colors", "1.0.0", &[]);
+        folder.tagged("charts", "1.0.0", &[]);
+        folder.tagged("charts", "2.0.0", &["colors"]);
+        folder.propose("charts", "charts", "words = [\"plot\"]\n");
+        folder.propose("colors", "colors", "");
+        folder
+    }
+}
+
+/// What a server answers.
+type Answers = BTreeMap<String, Vec<u8>>;
+/// What a server was asked for, in this order.
+type Asked = Arc<Mutex<Vec<String>>>;
+
+fn fine(body: &[u8]) -> Vec<u8> {
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    [head.as_bytes(), body].concat()
+}
+
+/// A server that gives out what stands in a table, as long as the test runs. Gives its address, the table, and what it was asked for.
+fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Asked) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let (answers, asked) = (Arc::new(Mutex::new(answers)), Arc::default());
+    let shared: (_, Asked) = (Arc::clone(&answers), Arc::clone(&asked));
+    let answer = move |mut stream: TcpStream| {
+        let (mut head, mut part) = (Vec::<u8>::new(), [0; 1024]);
+        while !head.ends_with(b"\r\n\r\n") {
+            match stream.read(&mut part) {
+                Ok(count @ 1..) => head.extend(&part[..count]),
+                _ => return,
+            }
+        }
+        let head = String::from_utf8(head).unwrap();
+        let path = head.split(' ').nth(1).unwrap().trim_start_matches('/');
+        shared.1.lock().unwrap().push(path.to_owned());
+        let answer = shared.0.lock().unwrap().get(path).cloned();
+        let missing = b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\nno".to_vec();
+        // Who has enough doesn't wait for the end.
+        let _ = stream.write_all(&answer.unwrap_or(missing));
+    };
+    thread::spawn(move || listener.incoming().flatten().for_each(answer));
+    (address, answers, asked)
+}
+
+fn serve_files(files: &BTreeMap<String, Vec<u8>>) -> (String, Arc<Mutex<Answers>>, Asked) {
+    let answers = files
+        .iter()
+        .map(|(path, bytes)| (path.clone(), fine(bytes)));
+    serve(answers.collect())
+}
+
+fn told(published: &Published) -> Vec<String> {
+    let told = published.told.iter();
+    told.map(|(name, version, why)| match version {
+        Some(version) => format!("{name} {version}: {why}"),
+        None => format!("{name}: {why}"),
+    })
+    .collect()
+}
+
+#[test]
+fn what_is_there_stays() {
+    let folder = Folder::two();
+    let first = folder.publish();
+    assert_eq!(first.number, Some(1));
+    let expected = [("charts", V1), ("charts", V2), ("colors", V1)];
+    let expected = expected.map(|(name, version)| (name.to_owned(), version));
+    assert_eq!(first.added, expected);
+    assert!(first.told.is_empty() && first.mistakes.is_empty());
+    let before = folder.made();
+    let paths: Vec<&str> = before.keys().map(String::as_str).collect();
+    let expected = [
+        "charts/1.0.0.tar.gz",
+        "charts/2.0.0.tar.gz",
+        "charts/versions.json",
+        "colors/1.0.0.tar.gz",
+        "colors/versions.json",
+        "list.json",
+        "state.json",
+    ];
+    assert_eq!(paths, expected);
+
+    // Nothing is new, on another day, too.
+    let nothing = folder.publish();
+    assert_eq!(nothing, Published::default());
+    assert_eq!(folder.made(), before);
+
+    // A tag that moves changes nothing, and a new version adds a line.
+    folder.write("charts/src/charts.mos", "// other\n");
+    folder.commit("charts", &["v1.0.0"]);
+    folder.tagged("charts", "2.1.0", &[]);
+    let second = folder.publish();
+    assert_eq!(second.added, [("charts".to_owned(), v("2.1.0"))]);
+    assert_eq!(
+        told(&second),
+        ["charts 1.0.0: its tag names another commit now, and the version stays as it was"]
+    );
+    let after = folder.made();
+    let different: Vec<&str> = after
+        .iter()
+        .filter(|(path, bytes)| before.get(*path) != Some(*bytes))
+        .map(|(path, _)| &**path)
+        .collect();
+    let expected = [
+        "charts/2.1.0.tar.gz",
+        "charts/versions.json",
+        "list.json",
+        "state.json",
+    ];
+    assert_eq!(different, expected);
+    let lines = |files: &BTreeMap<String, Vec<u8>>| -> Vec<String> {
+        let text = String::from_utf8(files["charts/versions.json"].clone()).unwrap();
+        text.lines().map(str::to_owned).collect()
+    };
+    let (old, mut new) = (lines(&before), lines(&after));
+    assert!(new.remove(1).starts_with("{\"version\":\"2.1.0\","));
+    assert_eq!(new, old);
+}
+
+/// Whoever is stopped has written an archive or a line that no state names.
+#[test]
+fn stopped_in_the_middle() {
+    let folder = Folder::two();
+    folder.publish();
+    let whole = folder.made();
+    fs::remove_file(folder.at("files/state.json")).unwrap();
+    fs::remove_file(folder.at("files/list.json")).unwrap();
+    fs::remove_file(folder.at("files/colors/versions.json")).unwrap();
+    assert_eq!(folder.publish().number, Some(1));
+    assert_eq!(folder.made(), whole);
+}
+
+/// Somebody has written into the files, or a later Mosaic has, and what this one doesn't know would be lost.
+#[test]
+fn files_of_somebody_else() {
+    let folder = Folder::two();
+    folder.publish();
+    for path in ["files/charts/versions.json", "files/list.json"] {
+        let text = fs::read_to_string(folder.at(path)).unwrap();
+        fs::write(folder.at(path), text.replacen("[\n{", "[\n{\"more\":1,", 1)).unwrap();
+        let job = Job {
+            list: &folder.at("list"),
+            files: &folder.at("files"),
+            cache: &folder.at("job"),
+            day: "2026-05-15",
+            others: true,
+            check: &|_, _| Ok(()),
+        };
+        let why = job.run().unwrap_err().to_string();
+        assert!(why.contains("it isn't as this command writes it"), "{why}");
+        fs::write(folder.at(path), text).unwrap();
+    }
+}
+
+#[test]
+fn versions_that_are_not_taken() {
+    let folder = Folder::two();
+    folder.tagged("stranger", "1.0.0", &[]);
+    // Not in the list.
+    folder.tagged("maps", "1.0.0", &["stranger"]);
+    folder.propose("maps", "maps", "");
+    folder.tagged("other", "1.0.0", &[]);
+    folder.propose("sounds", "other", "");
+    folder.tagged("late", "1.0.0", &[]);
+    folder.commit("late", &["v1.1.0"]);
+    folder.propose("late", "late", "");
+    folder.propose("nowhere", "nowhere", "");
+    let published = folder.publish_if(&|package, version| match (&*package.name, version) {
+        ("charts", V2) => Err("`mosaic check` finds something".into()),
+        _ => Ok(()),
+    });
+    let names: Vec<String> = published
+        .added
+        .iter()
+        .map(|(name, version)| format!("{name} {version}"))
+        .collect();
+    assert_eq!(names, ["charts 1.0.0", "colors 1.0.0", "late 1.0.0"]);
+    let told = told(&published);
+    for (told, expected) in told.iter().zip([
+        "charts 2.0.0: it can't be used: `mosaic check` finds something",
+        "late 1.1.0: it can't be used: its `mosaic.toml` has the version 1.0.0",
+        "maps 1.0.0: it can't be used: it needs `stranger`, which isn't in the list",
+        "nowhere: its repository can't be asked: `git` says: ",
+        "sounds 1.0.0: it can't be used: its `mosaic.toml` calls it `other`",
+    ]) {
+        assert!(told.starts_with(expected), "{told}");
+    }
+    assert_eq!(told.len(), 5);
+    let list = List::read(&folder.at("files")).unwrap();
+    let names: Vec<&str> = list.packages.iter().map(|one| &*one.name).collect();
+    assert_eq!(names, ["charts", "colors", "late"]);
+}
+
+#[test]
+fn a_name_belongs_to_somebody() {
+    let folder = Folder::two();
+    folder.publish();
+    // Who was there first keeps the name, and two new ones that look alike both wait.
+    folder.tagged("co_lors", "1.0.0", &[]);
+    folder.propose("co_lors", "co_lors", "");
+    folder.tagged("tool", "1.0.0", &[]);
+    folder.propose("tool", "tool", "");
+    folder.tagged("t00l", "1.0.0", &[]);
+    folder.propose("t00l", "t00l", "");
+    folder.propose("graphs", "charts", "");
+    let published = folder.publish();
+    assert_eq!(published.added, []);
+    assert_eq!(
+        told(&published),
+        [
+            "co_lors: its name looks like `colors`, which is taken",
+            "graphs: its repository is the one of `charts`",
+            "t00l: it has to wait until its file is right",
+            "tool: it has to wait until its file is right",
+        ]
+    );
+    assert_eq!(published.mistakes.len(), 6);
+    assert_eq!(published.number, None);
+    for name in ["co_lors", "graphs", "t00l", "tool"] {
+        fs::remove_file(folder.at(&format!("list/packages/{name}.toml"))).unwrap();
+    }
+
+    // Given to somebody else: only what `mosaic update` doesn't choose by itself.
+    folder.git("charts", &["clone", "--quiet", ".", "../new"], b"");
+    for version in ["1.5.0", "2.5.0", "3.0.0"] {
+        let text = format!("name = \"charts\"\nversion = \"{version}\"\n");
+        folder.write("new/mosaic.toml", &text);
+        folder.commit("new", &[&format!("v{version}")]);
+    }
+    folder.propose("charts", "new", "");
+    let published = folder.publish();
+    assert_eq!(published.added, [("charts".to_owned(), v("3.0.0"))]);
+    assert_eq!(folder.publish(), Published::default());
+    // Gone from the list, but still there for those who use it.
+    fs::remove_file(folder.at("list/packages/charts.toml")).unwrap();
+    let before = folder.made();
+    assert_eq!(folder.publish(), Published::default());
+    assert_eq!(folder.made(), before);
+}
+
+/// With the keys of whoever runs this, a list could make a private repository public.
+#[test]
+fn only_what_everybody_can_read() {
+    let folder = Folder::two();
+    let job = Job {
+        list: &folder.at("list"),
+        files: &folder.at("files"),
+        cache: &folder.at("job"),
+        day: "2026-05-15",
+        others: false,
+        check: &|_, _| Ok(()),
+    };
+    let published = job.run().unwrap();
+    assert_eq!(published.added, []);
+    assert_eq!(published.told.len(), 2);
+    assert!(told(&published)[0].contains("only repositories at an `https://` address"));
+}
+
+fn get(store: &Store, url: &str, version: Version) -> Result<Files, Problem> {
+    store.get(url, &[(version, None)]).remove(0)
+}
+
+#[test]
+fn the_same_files_without_the_repository() {
+    let folder = Folder::two();
+    folder.publish();
+    let url = folder.url("charts");
+    let from_git = folder.get("charts", "2.0.0").unwrap();
+    fs::rename(folder.at("charts"), folder.at("gone")).unwrap();
+    let (address, _, asked) = serve_files(&folder.made());
+    let place = folder.at("files").to_string_lossy().into_owned();
+    for place in [&address, &format!("{address}/"), &place] {
+        let store = folder.with_list(place);
+        // `.git` and `/` at the end are the same repository.
+        let files = get(&store, &format!("{url}.git/"), V2).unwrap();
+        assert_eq!(
+            (&files.commit, &files.hash),
+            (&from_git.commit, &from_git.hash)
+        );
+        assert!(files.folder.join("src/charts.mos").is_file());
+        assert_eq!(store.versions(&url), Ok(vec![V1, V2]));
+        let names: Vec<String> = store
+            .list(place)
+            .unwrap()
+            .packages
+            .into_iter()
+            .map(|one| {
+                let version = one.version.unwrap();
+                format!("{} {version} {:?}", one.name, one.words)
+            })
+            .collect();
+        assert_eq!(names, ["charts 2.0.0 [\"plot\"]", "colors 1.0.0 []"]);
+        // With an entry in `mosaic.lock`, and one that nobody has.
+        let one = get(&store, &url, V1).unwrap();
+        let mut locked = LockedVersion {
+            git: url.clone(),
+            version: V1,
+            commit: one.commit.clone(),
+            hash: one.hash.clone(),
+        };
+        let store = folder.with_list(place);
+        assert_eq!(store.get(&url, &[(V1, Some(&locked))]), [Ok(one)]);
+        locked.hash = from_git.hash.clone();
+        let store = folder.with_list(place);
+        assert!(store.get(&url, &[(V1, Some(&locked))])[0].is_err());
+    }
+    // Everything is there now, so nobody is asked.
+    let store = folder.with_list(&address);
+    get(&store, &url, V2).unwrap();
+    let count = asked.lock().unwrap().len();
+    get(&store, &url, V2).unwrap();
+    let offline = Store {
+        offline: true,
+        ..store
+    };
+    get(&offline, &url, V2).unwrap();
+    assert_eq!(asked.lock().unwrap().len(), count);
+}
+
+#[test]
+fn a_withdrawn_version() {
+    let folder = Folder::two();
+    folder.publish();
+    folder.propose(
+        "charts",
+        "charts",
+        "[withdrawn]\n\"2.0.0\" = \"loses data\"\n\"7.0.0\" = \"x\"\n",
+    );
+    let published = folder.publish();
+    assert_eq!(published.withdrawn, [("charts".to_owned(), V2)]);
+    assert_eq!(
+        told(&published),
+        ["charts 7.0.0: it is withdrawn, but isn't there"]
+    );
+    let store = folder.with_list(&folder.at("files").to_string_lossy());
+    let url = folder.url("charts");
+    assert_eq!(store.versions(&url), Ok(vec![V1]));
+    let why = store.withdrawn(&url, |version| version.major == 2);
+    assert_eq!(
+        why.as_deref(),
+        Some("version 2.0.0 was withdrawn: loses data")
+    );
+    // Whoever has it goes on.
+    get(&store, &url, V2).unwrap();
+}
+
+/// Nothing wrong from a server is ever used: the repository is asked instead, and without one there is an error that says why.
+#[test]
+fn a_server_that_lies() {
+    let folder = Folder::two();
+    folder.publish();
+    let made = folder.made();
+    let url = folder.url("charts");
+    let whole = fine(&made["charts/2.0.0.tar.gz"]);
+    let other = fine(&made["charts/1.0.0.tar.gz"]);
+    let elsewhere = |to: &str| {
+        format!(
+            "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .into_bytes()
+    };
+    let text = |path: &str| String::from_utf8(made[path].clone()).unwrap();
+    let versions = text("charts/versions.json");
+    let state = text("state.json");
+    let endless = [
+        b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_vec(),
+        vec![b' '; 1 << 20],
+    ]
+    .concat();
+    let cases: Vec<(&str, Vec<u8>, &str)> = vec![
+        (
+            "charts/2.0.0.tar.gz",
+            whole[..whole.len() - 7].to_vec(),
+            "can't be read",
+        ),
+        (
+            "charts/2.0.0.tar.gz",
+            fine(&made["charts/2.0.0.tar.gz"][..99]),
+            "or only a part of it",
+        ),
+        ("charts/2.0.0.tar.gz", other, "names, or only a part of it"),
+        ("charts/2.0.0.tar.gz", endless, "sends more than"),
+        (
+            "charts/2.0.0.tar.gz",
+            elsewhere("http://127.0.0.1:1/x"),
+            "leads to `http://127.0.0.1:1/x`, which isn't followed",
+        ),
+        (
+            "charts/2.0.0.tar.gz",
+            elsewhere("file:///etc/passwd"),
+            "which isn't followed",
+        ),
+        (
+            "charts/2.0.0.tar.gz",
+            b"HTTP/1.1 500 No\r\nConnection: close\r\n\r\n".to_vec(),
+            "has the answer 500",
+        ),
+        ("charts/2.0.0.tar.gz", b"hello".to_vec(), "can't be read"),
+        (
+            "charts/versions.json",
+            fine(versions.replace("2.0.0", "2.0.1").as_bytes()),
+            "isn't the one that `state.json` names",
+        ),
+        (
+            "charts/versions.json",
+            fine(b""),
+            "isn't the one that `state.json` names",
+        ),
+        (
+            "list.json",
+            fine(&made["state.json"]),
+            "isn't the one that `state.json` names",
+        ),
+        (
+            "state.json",
+            fine(&made["state.json"][..80]),
+            "it isn't JSON",
+        ),
+        (
+            "state.json",
+            fine(state.replace("\"format\":1", "\"format\":2").as_bytes()),
+            "it is for a newer `mosaic`",
+        ),
+        (
+            "state.json",
+            fine(
+                state
+                    .replace("\"format\":1", "\"format\":1,\"format\":2")
+                    .as_bytes(),
+            ),
+            "has a field twice",
+        ),
+    ];
+    for (path, answer, expected) in cases {
+        let (address, answers, _) = serve_files(&made);
+        answers.lock().unwrap().insert(path.to_owned(), answer);
+        let files = get(&folder.with_list(&address), &url, V2).unwrap();
+        assert!(files.folder.join("src/charts.mos").is_file());
+        fs::rename(folder.at("charts"), folder.at("gone")).unwrap();
+        let why = get(&folder.with_list(&address), &url, V2).unwrap_err();
+        fs::rename(folder.at("gone"), folder.at("charts")).unwrap();
+        assert!(why.to_string().contains(expected), "{path}: {why}");
+        // Nothing of it is left behind.
+        if let Ok(work) = fs::read_dir(folder.at("cache/packages/work")) {
+            assert_eq!(work.count(), 1, "{path}");
+        }
+    }
+}
+
+/// Files that fit together, but say something that can't be.
+#[test]
+fn a_list_that_makes_no_sense() {
+    let folder = Folder::two();
+    folder.publish();
+    let list = fs::read_to_string(folder.at("files/list.json")).unwrap();
+    let state = fs::read_to_string(folder.at("files/state.json")).unwrap();
+    let first = list.lines().nth(1).unwrap();
+    for (new, expected) in [
+        (
+            list.replacen(first, &format!("{first}\n{first}"), 1),
+            "the package `charts` is there twice",
+        ),
+        (
+            list.replace("\"colors\"", "\"alpha\""),
+            "aren't in the order of their names",
+        ),
+        (
+            list.replace("\"charts\"", "\"../charts\""),
+            "`name` is missing, or isn't what it should be",
+        ),
+        (
+            list.replace("file:///", "ext::sh "),
+            "`git` is missing, or isn't what it should be",
+        ),
+        (list.replace("About", "\\u001b"), "`about` is a single line"),
+    ] {
+        fs::write(folder.at("files/list.json"), &new).unwrap();
+        let old = hash_of(list.as_bytes());
+        let state = state.replace(&old, &hash_of(new.as_bytes()));
+        fs::write(folder.at("files/state.json"), state).unwrap();
+        let why = folder.store().list(&folder.at("files").to_string_lossy());
+        let why = why.unwrap_err().to_string();
+        assert!(why.contains(expected), "{expected}: {why}");
+    }
+}
+
+/// While the files change, a reader can have the state from before.
+#[test]
+fn a_new_state_after_the_last_question() {
+    let folder = Folder::two();
+    folder.publish();
+    let (address, answers, _) = serve_files(&folder.made());
+    let store = folder.with_list(&address);
+    let url = folder.url("charts");
+    assert_eq!(store.versions(&url), Ok(vec![V1, V2]));
+    folder.tagged("charts", "2.1.0", &[]);
+    folder.publish();
+    let new = folder.made().into_iter();
+    *answers.lock().unwrap() = new.map(|(path, bytes)| (path, fine(&bytes))).collect();
+    assert_eq!(store.versions(&url), Ok(vec![V1, V2, v("2.1.0")]));
+}
+
+#[test]
+fn which_servers_can_be_asked() {
+    for (address, is_good) in [
+        ("https://packages.example", true),
+        ("https://mirror.example/mosaic/", true),
+        ("http://127.0.0.1:8080", true),
+        ("http://localhost/mosaic", true),
+        ("http://[::1]:80", true),
+        ("http://packages.example", false),
+        ("http://127.0.0.1.example", false),
+        ("http://ana@127.0.0.1", false),
+        ("http://127.0.0.1@packages.example", false),
+        ("ftp://packages.example", false),
+        ("file:///srv/list", false),
+        ("https://ana:secret@packages.example", false),
+        ("https://packages.example/?a", false),
+        ("https://packages.example/a b", false),
+        ("https://", false),
+        ("-o/x", false),
+        ("list", false),
+    ] {
+        assert_eq!(Host::server(address).is_some(), is_good, "{address}");
+    }
+    // Something that isn't there is no mistake.
+    let (address, ..) = serve(Answers::new());
+    let host = Host::server(&address).unwrap();
+    assert_eq!(host.get("state.json", MOST_JSON), Ok(None));
+    assert_eq!(host.get("../x", 0), Ok(None));
+}
+
+#[test]
+fn days() {
+    for (days, expected) in [
+        (0, "1970-01-01"),
+        (59, "1970-03-01"),
+        (11_016, "2000-02-29"),
+        (20_588, "2026-05-15"),
+        (47_540, "2100-02-28"),
+        (47_541, "2100-03-01"),
+    ] {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(days * 86_400 + 86_399);
+        assert_eq!(day_of(time), expected);
+    }
+}

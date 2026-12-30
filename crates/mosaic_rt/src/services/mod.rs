@@ -410,7 +410,8 @@ pub unsafe extern "C" fn mos_window_menu_choice(op: *mut Op, menus: TextRef, ins
     if crate::front::has_own_window() {
         crate::front::desktop::may_have_menus();
         // SAFETY: the caller promises it.
-        let menus = unsafe { borrow(menus) }.to_owned();
+        let text = unsafe { borrow(menus) }.to_owned();
+        let menus = crate::ops::Menus { text, view: inside };
         let window = window_of(inside);
         return with(|rt| rt.ops.add_menus(op, window, menus));
     }

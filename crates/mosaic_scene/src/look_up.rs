@@ -1,9 +1,10 @@
 //! Questions about what is on the screen, for tests and tools.
 
 use mosaic_abi::{EventId, PropId};
+use mosaic_paint::Rect;
 
 use crate::geometry::When;
-use crate::node::Flags;
+use crate::node::{Content, Flags};
 use crate::sheet::Group;
 use crate::{NodeId, Point, Scene, Size, Value};
 
@@ -54,6 +55,36 @@ impl Scene {
         );
         let right = (all.x + all.width).min(clip.right as f32 / s);
         let bottom = (all.y + all.height).min(clip.bottom as f32 / s);
+        (left < right && top < bottom)
+            .then(|| (Point::new(left, top), Size::new(right - left, bottom - top)))
+    }
+
+    /// The same, and for a `Text` only as far as its lines go, which can be narrower than its box.
+    pub fn visible_words(&self, node: NodeId) -> Option<(Point, Size)> {
+        let (at, size) = self.visible_part(node)?;
+        let ix = self.nodes.find(node)?;
+        let own = &self.nodes[ix];
+        let Content::Text(text) = &own.content else {
+            return Some((at, size));
+        };
+        let geometry = self.geometry();
+        let [top, right, _, left] = geometry.insets(own);
+        let width = own.rect().width - left - right;
+        text.block.settle(&mut self.fonts.borrow_mut(), width);
+        let paragraph = text.block.paragraph.borrow();
+        let lines = paragraph.lines().iter();
+        let (from, to) = lines.fold((f32::MAX, f32::MIN), |(from, to), line| {
+            (from.min(line.x()), to.max(line.x() + line.width()))
+        });
+        let (from, to) = (from + left, to + left);
+        if from >= to {
+            return None;
+        }
+        let words = Rect::new(from, top, to - from, paragraph.size().height);
+        let words = geometry.window_of(ix, When::Now).bounds(&words);
+        let (left, top) = (at.x.max(words.left), at.y.max(words.top));
+        let right = (at.x + size.width).min(words.right);
+        let bottom = (at.y + size.height).min(words.bottom);
         (left < right && top < bottom)
             .then(|| (Point::new(left, top), Size::new(right - left, bottom - top)))
     }

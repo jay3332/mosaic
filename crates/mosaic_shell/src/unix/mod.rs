@@ -498,7 +498,7 @@ pub(crate) trait Desktop: Backend {
 pub(crate) fn run(options: Options, mut app: Box<dyn App>) -> Result<(), Error> {
     let single = match single::begin(&options) {
         Start::IsElsewhere => return Ok(()),
-        Start::Goes(single) => single,
+        Start::Goes(single) => single.map(|single| *single),
     };
     let mut shell = Shell::new(connect(options)?);
     shell.backend.common().single = single;

@@ -862,7 +862,7 @@ The service `location` of the module `std.location` finds out where the device i
   [`follow(precision, moved)`], [Calls `moved` with the place, and with each new one after that. It only ends if nothing more comes, and gives the reason],
 )
 
-A `Place` has a `latitude` from -90 to 90 and a `longitude` from -180 to 180, in degrees of WGS 84, an `accuracy`, and the moment `at` which it was measured. The accuracy is the radius in meters of a circle around the place in which the device most likely is.
+A `Place` has a `latitude` from -90 to 90 and a `longitude` from -180 to 180, in degrees of WGS 84, an `accuracy`, and the moment `at` which it was measured. The accuracy is the radius in meters of a circle around the place in which the device most likely is. `a.distance(b)` is the number of meters between two places on a ball with the mean radius of the earth, 6371008.8 m.
 The `precision` is what the program needs. With `.rough`, which is the default, that is a few kilometers. With `.exact` it is the best that the device can. A place can be more or less exact than that, since the person decides too.
 
 - The person is asked by the first call, and never at the start of the program. Where the system shows no reason itself, which is only so on Android, the program shows the `location_reason` of its `app` (#sec("apps-declaration")) if the person has said no before.

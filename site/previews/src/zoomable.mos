@@ -1,0 +1,20 @@
+//! paint 354 300
+//! wide 612 300
+
+export component Preview {
+  Column(height: .fill, pad: space.lg) {
+    Zoomable(label: "Seats", height: 220px) {
+      Column(size: 100%, align: .center, justify: .center, gap: space.xs, background: color.surface_sunken) {
+        for row in ["A", "B", "C", "D", "E"] {
+          Row(gap: space.xs, align: .center) {
+            for seat in 1..8 {
+              Box(size: 24px, radius: radius.sm, background: color.fill, align: .center) {
+                Text("$row$seat", font: font.small)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

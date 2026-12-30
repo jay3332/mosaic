@@ -83,7 +83,7 @@ pub(crate) struct Appearance {
     pub reduced_motion: bool,
     pub right_to_left: bool,
     pub can_hover: bool,
-    /// The size of text that the user wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program without `text_scale` doesn't follow it.
+    /// The size of text that the user wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program with `text_scale = 1` doesn't follow it.
     pub text_size: u8,
 }
 
@@ -525,6 +525,22 @@ fn tell_place(
     }
     settle();
     true
+}
+
+/// A person goes back in this window with the button or the gesture of a phone. False if there is nowhere to go, or the program has no places. With
+/// `only_asks`, it stays where it is.
+#[cfg(any(feature = "desktop", feature = "headless"))]
+pub(crate) fn step_back(window: usize, only_asks: bool) -> bool {
+    let (step, frame) = with(|rt| (rt.app.step_back, frame_of(rt.windows.get(window))));
+    let Some(step) = step else {
+        return false;
+    };
+    // SAFETY: nothing of the program runs.
+    let is_somewhere = unsafe { step(frame, only_asks) };
+    if !only_asks {
+        settle();
+    }
+    is_somewhere
 }
 
 fn frame_of(window: Option<&Window>) -> *mut abi::Frame {

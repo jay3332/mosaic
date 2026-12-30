@@ -14,6 +14,8 @@ pub enum FromOutside {
     Push,
     /// `router.visit(places)`: a person goes back or forward with the buttons of a browser.
     Visit,
+    /// `router.step_back(only_asks)`: a person goes back with the button or the gesture of a phone.
+    StepBack,
     /// `arrivals.arrive(path)`: the system has opened an address of the program. Without the service it is [`Self::Push`].
     Arrive,
     /// `arrivals.arrive_files(paths)`: the system has opened files with the program.
@@ -28,6 +30,7 @@ impl FromOutside {
         match self {
             Self::Push => ("router", "router.push"),
             Self::Visit => ("router", "router.visit"),
+            Self::StepBack => ("router", "router.step_back"),
             Self::Arrive => ("arrivals", "arrivals.arrive"),
             Self::ArriveFiles => ("arrivals", "arrivals.arrive_files"),
             Self::Travelled => ("time_zone", "time_zone.travelled"),

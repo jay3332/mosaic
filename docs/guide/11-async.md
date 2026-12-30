@@ -595,6 +595,7 @@ test "the shops are looked for where the device is" {
 - `now()` finds a rough place, within a few kilometers. That is enough for the weather and for shops, and more people allow it. Only a map that shows the way needs `now(.exact)`.
 - To follow the device, let a component wait: `mount { problem = await location.follow(.exact, new => place = new) }`. It ends with the component, and nothing is measured while nobody can see the program.
 - For phones and the Mac, your `app` says why you want to know, as `location_reason = "To show the shops near you."`. The person reads that when they are asked. Without it, Mosaic doesn't build the app for them, and tells you the line to write.
+- `place.distance(other)` is how many meters lie between two places. Streets are longer.
 - Always have another way, such as a field for the name of a town. Some people say no, and some devices don't know it.
 
 Where somebody is says a lot about them. Keep only the place that you need now, and no list of places. Send it to a server only if the person expects that, in a body and not in an address, because addresses are written into logs. Mosaic helps: its tools and recordings show `•••` instead of the numbers.

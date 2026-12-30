@@ -41,6 +41,7 @@ const LATER: &str = "A `watch` does something a while after the last change, bec
 const PARSE: &str =
     "`int.parse(text)` and `float.parse(text)` give `none` if the text is not a number.";
 const TEXT: &str = "Values go into a text with `$`: `\"$count of ${items.count}\"`. Numbers and dates have functions for how people write them: `price.money(\"EUR\")`, `count.text()`, `date.text()`.";
+const WRITTEN: &str = "Numbers and dates have functions for how people write them: `x.text(digits: 1)`, `price.money(\"EUR\")`, `date.text()`.";
 const LIST: &str =
     "A list is written `[1, 2, 3]`, an empty one `[]`, and `List.filled(3, 0)` repeats a value.";
 const MAP: &str = "A map is written `[\"a\": 1, \"b\": 2]`, and an empty one `[:]`.";
@@ -674,6 +675,9 @@ pub(super) const MEMBERS: &[Foreign] = &[
     near("equals", "a == b", "Values are compared with `==`."),
     near("eq", "a == b", "Values are compared with `==`."),
     // Numbers
+    near("format", "text()", WRITTEN),
+    near("formatted", "text()", WRITTEN),
+    near("toLocaleString", "text()", WRITTEN),
     same("toFixed", "fixed"),
     same("toStringAsFixed", "fixed"),
     like("rounded_to", "fixed"),

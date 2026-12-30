@@ -279,6 +279,11 @@ declare_class!(
         fn scroll_wheel(&self, event: &NSEvent) {
             self.on_wheel(event);
         }
+
+        #[method(magnifyWithEvent:)]
+        fn magnify(&self, event: &NSEvent) {
+            self.on_magnify(event);
+        }
     }
 
     // SAFETY: the types are those of the protocol.
@@ -688,6 +693,39 @@ impl View {
                 ..pointer
             }));
         }
+    }
+
+    /// Two fingers that move apart or together on a trackpad, as browsers and Windows tell of them: a wheel with Control.
+    fn on_magnify(&self, event: &NSEvent) {
+        self.update_modifiers(event);
+        // SAFETY: this kind of event has all of these.
+        let (more, phase, place, time) = unsafe {
+            (
+                event.magnification(),
+                event.phase(),
+                event.locationInWindow(),
+                event.timestamp() * 1000.0,
+            )
+        };
+        let is = |flag: NSEventPhase| phase.0 & flag.0 != 0;
+        let phase = if is(NSEventPhase::Began) {
+            WheelPhase::Started
+        } else if is(NSEventPhase::Ended) || is(NSEventPhase::Cancelled) {
+            WheelPhase::Ended
+        } else {
+            WheelPhase::Moved
+        };
+        self.send(Event::Wheel(Wheel {
+            delta: Point::new(0.0, (-100.0 * more.max(-0.9).ln_1p()) as f32),
+            unit: WheelUnit::Pixels,
+            phase,
+            position: self.position(place),
+            modifiers: Modifiers {
+                control: true,
+                ..self.ivars().modifiers.get()
+            },
+            time,
+        }));
     }
 
     fn on_wheel(&self, event: &NSEvent) {

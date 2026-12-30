@@ -12,6 +12,7 @@ use mosaic_abi::Spoken;
 use crate::abi::{self, FileDone, FileError, FileResult, FileValue, Op, TextRef};
 use crate::core::{Aside, give_bytes, give_list, give_new, mos_finished};
 use crate::events::give_file;
+use crate::nodes::Number;
 use crate::runtime::with;
 use crate::services::disk::{Entry, Problem as FileProblem};
 
@@ -27,6 +28,16 @@ pub(crate) enum Content<T> {
     Bytes(Aside, usize),
     /// So many bytes and characters.
     Text(Aside, usize, usize),
+}
+
+/// Menus for the bar of the system.
+#[derive(Clone, Debug)]
+#[allow(dead_code)] // Not every system has one.
+pub(crate) struct Menus {
+    /// As `mosaic_shell` reads them.
+    pub text: String,
+    /// The view that they belong to.
+    pub view: Number,
 }
 
 /// How sharing ended: the cases of the library's `ShareResult`.
@@ -328,7 +339,7 @@ pub(crate) struct Ops {
     /// The calls of `window.keep_awake()` with the place of their window.
     awake: Vec<(Ticket, usize)>,
     /// The calls of `window.menu_choice()` with the place of their window, and the menus.
-    pub menus: Vec<(Ticket, usize, String)>,
+    pub menus: Vec<(Ticket, usize, Menus)>,
     /// Work that is given up when nobody waits for it.
     costly: HashMap<Ticket, Dropped>,
     /// What ends when it is dropped, such as a voice.
@@ -409,7 +420,7 @@ impl Ops {
 
     /// The program waits until something is chosen in these menus.
     #[cfg(all(feature = "desktop", any(target_os = "macos", target_os = "ios")))]
-    pub fn add_menus(&mut self, op: *mut Op, window: usize, menus: String) {
+    pub fn add_menus(&mut self, op: *mut Op, window: usize, menus: Menus) {
         let ticket = self.add(op);
         self.menus.push((ticket, window, menus));
     }

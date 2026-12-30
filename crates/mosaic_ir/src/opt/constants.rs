@@ -11,7 +11,7 @@ use super::eval::{Eval, Tokens};
 use super::evaluate::MOST_WORK;
 use super::shape::binds_cells;
 use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
-use super::{Budget, OptLevel, OptOptions};
+use super::{Budget, OptLevel, OptOptions, Sizes};
 use crate::{
     Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
     Program, Rule, Spec, Theme, Token, TokenId, TyId, guards, mono, print, stacks,
@@ -45,15 +45,15 @@ impl Constants {
         };
         let globals = fold_globals(program, &work);
         // Without themes for each size of text, whoever runs the program makes texts larger, and has to work out what is made from them.
-        let grows =
-            !options.sizes && (program.app.as_ref()).is_some_and(|app| app.follows_text_size);
+        let grows = options.sizes == Sizes::Running
+            && (program.app.as_ref()).is_some_and(|app| app.follows_text_size);
         let growing = if grows {
             growing(program)
         } else {
             BitSet::new()
         };
-        let written =
-            (is_first && options.sizes && has_sizes(program)).then(|| program.themes.raw.clone());
+        let written = (is_first && options.sizes == Sizes::Each && has_sizes(program))
+            .then(|| program.themes.raw.clone());
         let mut themes = fold_themes(program, &globals, &work, &growing);
         if let Some(written) = written {
             add_sizes(program, written);
@@ -478,7 +478,8 @@ fn has_sizes(program: &mut Program) -> bool {
     let Some(app) = &mut program.app else {
         return false;
     };
-    app.follows_text_size &= is_possible;
+    // Tests and what other programs have in them only know the usual size.
+    app.follows_text_size &= is_possible && !app.windows.is_empty();
     app.follows_text_size
 }
 

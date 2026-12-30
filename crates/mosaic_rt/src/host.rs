@@ -156,6 +156,12 @@ impl Host for Program {
         })
     }
 
+    /// Nothing on pages, whose motor only hums.
+    fn came_loose(&mut self) {
+        #[cfg(not(target_family = "wasm"))]
+        crate::front::tap(mosaic_abi::Tap::Impact);
+    }
+
     fn may_drop(
         &mut self,
         scene: &mut Scene,

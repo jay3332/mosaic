@@ -997,8 +997,8 @@ component Editor {
     ),
     error(
         "event.guard",
-        "Only handlers for `key` and `drop` have a condition",
-        "A key goes on to the next handler if the condition is false, and a view that is carried to the next target. Every other event arrives in any case, so ask in the handler: `on click { if ready { … } }`. The condition of a `drop` is asked while the view is still on its way: what other programs bring, and `before`, are known only when it is let go.",
+        "Only handlers for `key`, `wheel` and `drop` have a condition",
+        "A key and the wheel go on to the next handler if the condition is false, and a view that is carried to the next target. Every other event arrives in any case, so ask in the handler: `on click { if ready { … } }`. The condition of a `drop` is asked while the view is still on its way: what other programs bring, and `before`, are known only when it is let go.",
         r#"
 component Save {
   event save()

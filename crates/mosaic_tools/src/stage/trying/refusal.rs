@@ -24,6 +24,7 @@ pub(super) fn target_of(action: &Action) -> Option<&Target> {
         | Action::Focus(target)
         | Action::Drag(target, _)
         | Action::Scroll(target, _)
+        | Action::Pinch(target, _)
         | Action::Drop(target, _)
         | Action::Type(Some(target), _)
         | Action::Paste(Some(target), _)

@@ -1,8 +1,8 @@
 //! Pictures of what is in a window: each by itself, or all on one sheet with labels.
 
 mod answer;
-// As for `logged`: a page has no cells of a terminal.
-#[cfg(not(target_family = "wasm"))]
+// There is no terminal in a browser, so `Play::is_in_cells` never holds there.
+#[cfg_attr(target_family = "wasm", path = "no_cells.rs")]
 mod cells;
 mod film;
 mod pen;
@@ -23,7 +23,6 @@ use self::still::{Still, most_of, paint};
 use super::{Notes, Play, Refusal, Stage, Subject, Surroundings, seen};
 use crate::workspace::Workspace;
 
-#[cfg(not(target_family = "wasm"))]
 pub(super) use cells::{fonts as terminal_fonts, in_cells};
 
 pub use answer::{File, Rendered};

@@ -10,7 +10,7 @@ use mosaic_syntax::ast::{self, Ident};
 
 use super::signature::{Declared, Members, view_sig};
 use super::{CellInfo, Sort, ViewSig, ViewTarget, Written};
-use crate::body::Handling;
+use crate::body::{Handling, goes_on};
 use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId, TypeParams};
 use crate::index::{DefinitionId, DefinitionKind};
@@ -179,13 +179,6 @@ impl<'a> Checker<'a> {
         let every = self.every(ViewKind::Flat);
         let mut found: Vec<Handler> = Vec::new();
         let mut names: Vec<Ident> = Vec::new();
-        let keys = ast.handlers.iter().filter(|h| h.event.name == "key");
-        let keys: Vec<&'a ast::Handler> = keys.collect();
-        let last = keys.iter().copied().find(|h| h.guard.is_none());
-        let is_behind = |h: &ast::Handler| last.is_some_and(|l| l.span.start < h.span.start);
-        let guarded = keys.iter().copied();
-        let guarded = guarded.filter(|h| h.guard.is_some() && !is_behind(h));
-        let guarded: Vec<&'a ast::Handler> = guarded.collect();
         self.phase_here(&every, ast);
         for handler in &ast.handlers {
             let name = handler.event;
@@ -202,7 +195,14 @@ impl<'a> Checker<'a> {
                 continue;
             };
             self.index.refer(name.span, event.def);
-            let handling = if name.name == "key" {
+            let same = ast.handlers.iter().filter(|h| h.event.name == name.name);
+            let same: Vec<&'a ast::Handler> = same.collect();
+            let last = same.iter().copied().find(|h| h.guard.is_none());
+            let is_behind = |h: &ast::Handler| last.is_some_and(|l| l.span.start < h.span.start);
+            let guarded = same.iter().copied();
+            let guarded = guarded.filter(|h| h.guard.is_some() && !is_behind(h));
+            let guarded: Vec<&'a ast::Handler> = guarded.collect();
+            let handling = if goes_on(name.name) {
                 if let Some(last) = last.filter(|_| handler.guard.is_some() && is_behind(handler)) {
                     self.report(Checker::never_asked("gesture.handler", handler, last));
                     continue;

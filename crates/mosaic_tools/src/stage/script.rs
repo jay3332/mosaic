@@ -13,7 +13,7 @@ use mosaic_interp::Look;
 use mosaic_interp::tools::{Given, Setup};
 use mosaic_ir::expr::Const;
 use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::opt::{OptOptions, Sizes, opt};
 use mosaic_ir::view::CellKind;
 use mosaic_ir::{App, ExprKind, Program, ThemeId};
 use mosaic_scene::Size;
@@ -352,12 +352,13 @@ impl Play {
     }
 
     /// Whether a [`Stage`](super::Stage) shows it in the cells of a terminal: if somebody wants that, or it is only made for one. A test
-    /// runs as with `mosaic test`, which knows only windows, and a page has no terminal.
+    /// runs as with `mosaic test`, which knows only windows, and so does the playground in a browser.
     pub fn is_in_cells(&self) -> bool {
+        if cfg!(target_family = "wasm") {
+            return false;
+        }
         let is_test = matches!(self.subject, Subject::Test { .. });
-        !cfg!(target_family = "wasm")
-            && !is_test
-            && (self.around.terminal || is_only_in_cells(&self.program))
+        !is_test && (self.around.terminal || is_only_in_cells(&self.program))
     }
 
     /// The size of the window: what was asked for, that of the window of the app, or that of a phone for a component.
@@ -499,6 +500,7 @@ fn take(
     }
     let options = OptOptions {
         keep_unused: true,
+        sizes: Sizes::Running,
         ..OptOptions::default()
     };
     Ok((opt(program, &options), component))

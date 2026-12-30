@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, Interaction};
+use mosaic_abi::{EventId, Interaction, Tap};
 use mosaic_ir::outside::FromOutside;
 use mosaic_scene::{
     ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, Items, NodeId, Scene, Size,
@@ -326,6 +326,10 @@ impl Host for Runtime {
             rt.end_sizes();
             rt.event_for(&view, event, data)
         })
+    }
+
+    fn came_loose(&mut self) {
+        self.platform.tap(Tap::Impact);
     }
 
     fn may_drop(

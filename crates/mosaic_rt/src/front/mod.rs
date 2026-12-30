@@ -20,6 +20,8 @@ mod prompt;
 mod script;
 #[cfg(any(feature = "headless", feature = "embed", target_family = "wasm"))]
 pub(crate) mod surface;
+#[cfg(feature = "desktop")]
+mod swipe;
 #[cfg(feature = "terminal")]
 mod terminal;
 #[cfg(feature = "desktop")]

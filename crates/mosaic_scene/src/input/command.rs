@@ -160,6 +160,12 @@ impl Scene {
         owner.is_none_or(|owner| focused.is_some_and(|ix| self.contains(owner, ix)))
     }
 
+    /// Whether keys get to the commands of a view, wherever the focus is. They don't while something modal is in front of it.
+    pub fn hears_keys_at(&self, view: NodeId) -> bool {
+        let ix = self.there(view);
+        ix.is_some_and(|ix| self.are_there_for_keys(ix, self.front_modal()))
+    }
+
     /// The part of this that isn't about the focus.
     fn are_there_for_keys(&self, ix: u32, modal: Option<usize>) -> bool {
         // A view is disabled while its command is. That one still keeps the key from others.

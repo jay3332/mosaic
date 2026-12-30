@@ -202,7 +202,7 @@ fn structs_are_the_same_in_c() {
         velocity,
         size
     );
-    same!(out, abi::Wheel, "mos_wheel", delta, modifiers);
+    same!(out, abi::Wheel, "mos_wheel", delta, modifiers, position);
     same!(
         out,
         abi::Key,
@@ -451,6 +451,7 @@ fn structs_are_the_same_in_c() {
         travelled,
         right_to_left,
         size_themes,
+        step_back,
         films
     );
     same!(
