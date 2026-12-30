@@ -44,11 +44,11 @@ static bool List_contains_lambda_string(const struct Fn_string_bool_data *fn, mo
   return mos_str_eq(x, c->item);
 }
 
-static mos_opt_i32 List_find_index_string(const mos_str *self_at, uint32_t self_count, Fn_string_bool test) {
-  for (int32_t i = 0; i < (int32_t)self_count; i++) {
-    if (test->call(test, self_at[i])) return (mos_opt_i32){.value = i, .has = true};
+static bool List_any_string(const mos_str *self_at, uint32_t self_count, Fn_string_bool test) {
+  MOS_EACH_OF(mos_str, x, self_at, self_count) {
+    if (test->call(test, *x)) return true;
   }
-  return (mos_opt_i32){0};
+  return false;
 }
 
 List_Todo f_shown(List_Todo todos, const Filter *filter) {
@@ -59,8 +59,7 @@ List_Todo f_shown(List_Todo todos, const Filter *filter) {
       case FILTER_ALL: t1 = true; break;
       case FILTER_WITH_TAG: {
         List_contains_lambda_string_data t2 = {{MOS_FN_BORROWED, List_contains_lambda_string}, filter->as.with_tag};
-        mos_opt_i32 t3 = List_find_index_string(x->tags->at, x->tags->head.count, &t2.fn);
-        t1 = t3.has;
+        t1 = List_any_string(x->tags->at, x->tags->head.count, &t2.fn);
         break;
       }
       default: t1 = x->done == filter->as.done; break;
