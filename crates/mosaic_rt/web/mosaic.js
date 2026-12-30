@@ -287,6 +287,7 @@ export async function start(canvas, source) {
         isOver = true;
         clearInterval(clock);
         voices?.removeEventListener("voiceschanged", begin);
+        for (const type of ends) removeEventListener(type, leave);
         if (said.length) voices.cancel();
       };
       const end = (how) => {
@@ -295,6 +296,12 @@ export async function start(canvas, source) {
         spoken.delete(request);
         if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");
         wasm.mos_page_spoken(request, how);
+      };
+      // Some browsers read on when the page is left, or when the program has stopped, which nothing may call then.
+      const ends = ["pagehide", "error", "unhandledrejection"];
+      const leave = (e) => {
+        if (e.type === "pagehide") end(0);
+        else if ((e.error ?? e.reason) instanceof WebAssembly.RuntimeError) stop();
       };
       const begin = () => {
         const all = voices.getVoices();
@@ -317,6 +324,7 @@ export async function start(canvas, source) {
       if (isOver) return;
       if (!voices) return end(1);
       if (navigator.userActivation?.hasBeenActive === false) return end(2);
+      for (const type of ends) addEventListener(type, leave);
       voices.addEventListener("voiceschanged", begin);
       clock = setInterval(() => {
         seconds++;

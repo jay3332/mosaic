@@ -1,17 +1,90 @@
 //! Linux and BSD: speech-dispatcher, which screen readers use too. It speaks lines of text over a socket, the protocol SSIP. If nobody listens there, it is
 //! started as its own library does it.
+//!
+//! It reads what it has got to the end, also when the program is gone. So every end of a program has to say that nobody wants to hear more.
 
 use std::io::{ErrorKind, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::{PAUSE, Spoken, Stop, tags};
 
 /// How long it may take to answer a line.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+/// Makes it silent, and says goodbye.
+const SILENCE: &[u8] = b"CANCEL SELF\r\nQUIT\r\n";
+
+/// The connection of the text that is being read, or -1.
+static SOCKET: AtomicI32 = AtomicI32::new(-1);
+
+/// How many texts [`Signals`] is there for.
+static READING: Mutex<u32> = Mutex::new(0);
+
+fn reading() -> MutexGuard<'static, u32> {
+    READING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Ctrl+C, a terminal that is closed, and a system that ends programs.
+const SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
+extern "C" fn ended(signal: libc::c_int) {
+    let socket = SOCKET.load(Ordering::Acquire);
+    let how = libc::MSG_NOSIGNAL | libc::MSG_DONTWAIT;
+    // SAFETY: a signal may call all three. What is raised ends the program as soon as this is over.
+    unsafe {
+        libc::send(socket, SILENCE.as_ptr().cast(), SILENCE.len(), how);
+        libc::signal(signal, libc::SIG_DFL);
+        libc::raise(signal);
+    }
+}
+
+/// As long as a text is read, signals that end the program make the voice silent first. Where the program has its own way with a signal, that stays: it
+/// can end as always then.
+struct Signals(libc::c_int);
+
+impl Signals {
+    fn new(socket: &UnixStream) -> Self {
+        let mut reading = reading();
+        *reading += 1;
+        SOCKET.store(socket.as_raw_fd(), Ordering::Release);
+        replace(libc::SIG_DFL, ended as extern "C" fn(libc::c_int) as usize);
+        Self(socket.as_raw_fd())
+    }
+}
+
+impl Drop for Signals {
+    fn drop(&mut self) {
+        let mut reading = reading();
+        *reading -= 1;
+        // The next text may have begun.
+        let _ = SOCKET.compare_exchange(self.0, -1, Ordering::AcqRel, Ordering::Relaxed);
+        if *reading == 0 {
+            replace(ended as extern "C" fn(libc::c_int) as usize, libc::SIG_DFL);
+        }
+    }
+}
+
+/// Changes what the signals do, where they do `old`.
+fn replace(old: libc::sighandler_t, new: libc::sighandler_t) {
+    for signal in SIGNALS {
+        // SAFETY: the structures are plain data, and `ended` does only what a signal may do.
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(signal, std::ptr::null(), &raw mut action) == 0
+                && action.sa_sigaction == old
+            {
+                action.sa_sigaction = new;
+                libc::sigaction(signal, &raw const action, std::ptr::null_mut());
+            }
+        }
+    }
+}
 
 /// Why nothing was said.
 enum Problem {
@@ -218,6 +291,8 @@ fn speak_over(socket: UnixStream, text: &str, language: &str, stop: &Stop) -> Sp
     if socket.set_read_timeout(Some(PAUSE)).is_err() {
         return Spoken::Failed;
     }
+    // Dropped before the socket.
+    let signals = Signals::new(&socket);
     let mut line = Line {
         socket,
         rest: Vec::new(),
@@ -226,10 +301,11 @@ fn speak_over(socket: UnixStream, text: &str, language: &str, stop: &Stop) -> Sp
     let spoken = line.speak(text, language);
     let last: &[u8] = match spoken {
         // Otherwise it would speak on: it is another program.
-        Err(Problem::Stopped) => b"CANCEL SELF\r\nQUIT\r\n",
+        Err(Problem::Stopped) => SILENCE,
         _ => b"QUIT\r\n",
     };
     let _ = line.write(last);
+    drop(signals);
     spoken.unwrap_or(Spoken::Failed)
 }
 
@@ -243,6 +319,8 @@ pub(crate) fn speak(text: &str, language: &str, stop: &Stop) -> Spoken {
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+    use std::os::unix::process::ExitStatusExt;
     use std::thread::JoinHandle;
 
     use super::*;
@@ -253,35 +331,38 @@ mod tests {
         says: &'static str,
     ) -> (UnixStream, JoinHandle<Vec<String>>) {
         let (ours, theirs) = UnixStream::pair().expect("two ends");
-        let thread = std::thread::spawn(move || {
-            let mut to = theirs.try_clone().expect("another one");
-            let mut heard = Vec::new();
-            let mut is_text = false;
-            for line in BufReader::new(theirs).lines() {
-                let Ok(line) = line else { break };
-                let answer = match line.as_str() {
-                    "." if is_text => {
-                        is_text = false;
-                        format!("225-7\r\n225 OK MESSAGE QUEUED\r\n{says}")
-                    }
-                    _ if is_text => String::new(),
-                    "SPEAK" => {
-                        is_text = true;
-                        "230 OK RECEIVING DATA\r\n".to_owned()
-                    }
-                    "LIST SYNTHESIS_VOICES" => voices.to_owned(),
-                    "CANCEL SELF" => "213 OK CANCELED\r\n".to_owned(),
-                    "QUIT" => "231 HAPPY HACKING\r\n".to_owned(),
-                    _ => "208 OK\r\n".to_owned(),
-                };
-                heard.push(line);
-                if to.write_all(answer.as_bytes()).is_err() {
-                    break;
+        (
+            ours,
+            std::thread::spawn(move || listen(theirs, voices, says)),
+        )
+    }
+
+    fn listen(theirs: UnixStream, voices: &str, says: &str) -> Vec<String> {
+        let mut to = theirs.try_clone().expect("another one");
+        let mut heard = Vec::new();
+        let mut is_text = false;
+        for line in BufReader::new(theirs).lines() {
+            let Ok(line) = line else { break };
+            let answer = match line.as_str() {
+                "." if is_text => {
+                    is_text = false;
+                    format!("225-7\r\n225 OK MESSAGE QUEUED\r\n{says}")
                 }
-            }
-            heard
-        });
-        (ours, thread)
+                _ if is_text => String::new(),
+                "SPEAK" => {
+                    is_text = true;
+                    "230 OK RECEIVING DATA\r\n".to_owned()
+                }
+                "LIST SYNTHESIS_VOICES" => voices.to_owned(),
+                "CANCEL SELF" => "213 OK CANCELED\r\n".to_owned(),
+                "QUIT" => "231 HAPPY HACKING\r\n".to_owned(),
+                _ => "208 OK\r\n".to_owned(),
+            };
+            heard.push(line);
+            // Whoever is gone gets no answers, but may have said something before.
+            let _ = to.write_all(answer.as_bytes());
+        }
+        heard
     }
 
     const VOICES: &str = "249-Anna\tde\tnone\r\n249-Joe\ten-US\tnone\r\n249 OK VOICE LIST SENT\r\n";
@@ -332,6 +413,52 @@ mod tests {
             heard.ends_with(&["CANCEL SELF".to_owned(), "QUIT".to_owned()]),
             "{heard:?}"
         );
+    }
+
+    /// This test runs itself again as the program that is ended.
+    #[test]
+    fn a_program_that_is_ended_is_silent() {
+        const INSIDE: &str = "MOSAIC_SPEECH_INSIDE";
+        if std::env::var_os(INSIDE).is_some() {
+            speak("A long story", "en", &Stop::default());
+            return;
+        }
+        for signal in SIGNALS {
+            let path = format!("mosaic-speech-{}-{signal}", std::process::id());
+            let path = std::env::temp_dir().join(path);
+            let listener = UnixListener::bind(&path).expect("a socket");
+            listener.set_nonblocking(true).expect("it needn't wait");
+            let mut program = Command::new(std::env::current_exe().expect("this program"))
+                .args([
+                    "--exact",
+                    "system::tests::a_program_that_is_ended_is_silent",
+                ])
+                .env(INSIDE, "1")
+                .env("SPEECHD_ADDRESS", format!("unix_socket:{}", path.display()))
+                .stdout(Stdio::null())
+                .spawn()
+                .expect("it starts");
+            let socket = (0..200).find_map(|_| {
+                std::thread::sleep(PAUSE);
+                listener.accept().ok()
+            });
+            let (socket, _) = socket.expect("it speaks");
+            socket.set_nonblocking(false).expect("it waits");
+            let other = std::thread::spawn(move || {
+                listen(socket, VOICES, "701-7\r\n701-1\r\n701 BEGIN\r\n")
+            });
+            std::thread::sleep(Duration::from_millis(500));
+            // SAFETY: it wasn't waited for, so the number is still that of the program.
+            unsafe { libc::kill(program.id() as libc::pid_t, signal) };
+            let status = program.wait().expect("it ends");
+            assert_eq!(status.signal(), Some(signal));
+            let heard = other.join().expect("it has listened");
+            assert!(
+                heard.ends_with(&["CANCEL SELF".to_owned(), "QUIT".to_owned()]),
+                "{heard:?}"
+            );
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     #[test]

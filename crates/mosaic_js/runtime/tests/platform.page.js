@@ -642,6 +642,9 @@ test('texts that are read aloud', async () => {
     let o;
     program(up => { o = child(up), o._n = document.createElement('div'); return o });
     turn(() => start(o, m.readAloud('A long story', 'en'))), await pause(5), same(said.length, 1), turn(() => m.kill(o)), same(log, ['cancel']);
+    // Nor when the page is left, or the program has stopped. An error of something else is none of its business.
+    said.length = log.length = 0, { over } = starts('A long story', 'en'), await pause(5), dispatchEvent(new Event('error')), same(log, []);
+    dispatchEvent(new Event('pagehide')), same([await over, log], [0, ['cancel']]);
     browser({}, false), same([await read('Hi', 'en'), warned.splice(0)], [2, ['speech.refused']]);
     browser(undefined), same(await read('Hi', 'en'), 1);
   } finally {

@@ -2,6 +2,7 @@
 import { isPng } from './bytes.js';
 import { setContext } from './env.js';
 import { isExternal, isInternal } from './router.js';
+import { stopped } from './stop.js';
 import { wait } from './task.js';
 import { fromBytes, toBytes } from './text.js';
 import { top, turn } from './tree.js';
@@ -438,7 +439,7 @@ export const tapDevice = tap => {
 };
 /**
  * `speech.utter`, with a case of `Spoken`: 0 done, 1 unsupported, 2 refused, 3 no_voice, 4 failed. Browsers end long texts early, so they get single sentences,
- * and not every browser tells the end.
+ * and not every browser tells the end. Some read on when the page is left, or when the program has stopped.
  */
 export function* readAloud(text, language) {
   const voices = globalThis.speechSynthesis;
@@ -446,8 +447,9 @@ export function* readAloud(text, language) {
   const how = navigator.userActivation?.hasBeenActive === false ? 2 : yield wait(done => {
     const said = [], main = tag => tag.split(/[-_]/)[0].toLowerCase().replace(/^no$/, 'nb'),
       fits = voice => 2 * (voice.lang.replace('_', '-').toLowerCase() === language.toLowerCase()) + voice.default,
-      stop = () => { isOver = true, clearInterval(clock), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel() },
+      stop = () => { isOver = true, clearInterval(clock), ends.forEach(type => removeEventListener(type, leave)), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel() },
       end = how => { isOver || (stop(), done(how)) },
+      ends = ['pagehide', 'error', 'unhandledrejection'], leave = e => { (e.type === 'pagehide' || stopped._by) && end(0) },
       begin = () => {
         const all = voices.getVoices();
         // Some browsers only load them when somebody asks.
@@ -470,7 +472,7 @@ export function* readAloud(text, language) {
       said.length ? (hasBegun ? voices.speaking || voices.pending : seconds <= 10) || end(hasBegun ? 0 : 4) : begin();
     }, 1000);
     // In a turn of its own, because it may be over at once.
-    voices.addEventListener('voiceschanged', begin), queueMicrotask(() => isOver || begin());
+    ends.forEach(type => addEventListener(type, leave)), voices.addEventListener('voiceschanged', begin), queueMicrotask(() => isOver || begin());
     return stop;
   });
   if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");

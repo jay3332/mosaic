@@ -18,7 +18,7 @@ use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
 use mosaic_tools::live::{self, Acted, Journal, Log, Origin, Trace, Watched};
 use mosaic_tools::report::count;
-use mosaic_tools::run::system::{Desk, Wish, chosen};
+use mosaic_tools::run::system::{Desk, Wish, chosen, hush};
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::stage::OwnFonts;
 
@@ -519,6 +519,7 @@ impl Preview {
             let missing = &self.missing;
             self.stop = Some(source::stop(&self.sources, trap, missing, was_ended));
             self.is_told = true;
+            hush();
         }
     }
 

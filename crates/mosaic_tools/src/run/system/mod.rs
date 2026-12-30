@@ -509,6 +509,11 @@ impl System {
     }
 }
 
+/// Makes the program silent that has stopped. It is still shown, so its [`System`] stays.
+pub fn hush() {
+    mosaic_speech::stop_all();
+}
+
 /// Another run of the program plans its own messages, and nobody waits for answers any more.
 impl Drop for System {
     fn drop(&mut self) {
@@ -521,11 +526,9 @@ impl Drop for System {
         for call in self.requests.values().chain(self.pictures.values()) {
             call.give_up();
         }
-        if !self.voices.is_empty() {
-            self.voices.clear();
-            // The command may end right after its program.
-            mosaic_speech::finish();
-        }
+        self.voices.clear();
+        // The command may end right after its program, also for a voice whose task was cancelled just now.
+        mosaic_speech::finish();
     }
 }
 

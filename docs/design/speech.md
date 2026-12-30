@@ -40,6 +40,7 @@ export enum SpeechError {
 - **It isn't for screen readers.** People who use one hear the program already, in their voice and at their speed, and would hear both at once. What they are to be told goes through `window.announce`. The documentation says so in its first lines.
 - **The language is that of the text.** Without one, it is the language of the program, which is right for all of its own texts. A French word in a German program needs `language: "fr"`: a German voice would read it by German rules. A voice of the same language from another region is fine, one of another language never is: that is `.no_voice`.
 - **It waits, and ends with its task.** `say` gives its result when the last word was said. When the task is cancelled, such as by `first`, `within` or the end of a component, the voice stops in the middle of the word.
+- **It is silent when the program is gone,** however that ends. Most voices are a part of the program. speech-dispatcher isn't, and reads what it has got to the end, so it is told: at the usual end, at a stop, and by a handler for signals that is only there while a text is read. Pages are left with `pagehide`.
 - **One after another.** A second `say` waits for the first, and one that is cancelled while it waits is never heard. The queue is written in Mosaic, so it is the same everywhere, and the systems only get one text at a time.
 - **Nobody is asked**, and no system has a permission for it.
 

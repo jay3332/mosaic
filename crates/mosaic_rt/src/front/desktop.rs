@@ -976,6 +976,13 @@ impl Program {
     }
 }
 
+/// On phones, and when somebody logs out of macOS, this is all that is heard of the end: `run` doesn't come back.
+impl Drop for Program {
+    fn drop(&mut self) {
+        crate::stop::hush();
+    }
+}
+
 impl App for Program {
     fn start(&mut self, cx: &mut Shell) {
         let waker = cx.waker();
