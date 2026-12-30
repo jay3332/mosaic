@@ -424,7 +424,7 @@ fn a_tool_uses_every_window() {
 
 /// Both windows have a command with ⌘, or Ctrl and a comma, and only the first one has one with S, in its menus.
 const SETTINGS: &str = "import std.input.{Command, Shortcut}
-import std.ui.{BarMenu, MenuBar}
+import std.ui.{BarMenu, MenuBar, Button, TextField}
 
 app Two {
   window Main { Home() }

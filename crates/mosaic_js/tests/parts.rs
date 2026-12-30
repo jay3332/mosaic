@@ -22,6 +22,7 @@ export component Radio {
     if player.playing { \"pause\" } else { \"play\" }
   }
 }
+import std.media.{Media, player}
 ";
 
 /// Why there is no script.
@@ -183,6 +184,7 @@ export component Hears { consume microphone
 export component Speaks { consume reader
   Button(on click => await reader.read()) { \"a\" } }
 export component Quiet { Text(\"a\") }
+import std.media.{Media, camera, microphone, player, sounds}
 ";
     let (output, _) = build(source, true).expect("it can be built");
     let script = output.text("index.js").expect("a script");

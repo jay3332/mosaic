@@ -1,6 +1,8 @@
 //! Pairs of the same view in places of many widths. The first keeps the longest word whole with a length that the script finds, the second lets the
 //! browser do it: `WholeWords`, and the title of a `Page`.
 
+import std.ui.{Base, Button, Heading, Page, Stat, WholeWords}
+
 const texts: List<string> = [
   "Send me the plan",
   "Benachrichtigungen",

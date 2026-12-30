@@ -4,6 +4,7 @@ import std.files.{FileError}
 import std.num.{Random}
 import std.test.{TestClock, TestRandom}
 import std.ui.{Button}
+import std.binary.{Bytes}
 
 component Services {
   consume clock

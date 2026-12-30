@@ -1,5 +1,7 @@
 //! Buttons that only have a picture, in three corners of the window. Nothing else in this program opens anything, so its script has only what tooltips need.
 
+import std.ui.{IconButton}
+
 component Main {
   state count = 0
   Column(height: 100%, justify: .between) {

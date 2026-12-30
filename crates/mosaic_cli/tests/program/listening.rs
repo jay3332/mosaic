@@ -36,6 +36,7 @@ async func main(args: List<string>) -> int needs { arrivals, cli } {
   let _ = await cli.line()
   return 0
 }
+import std.app.{arrivals}
 "#;
 
 fn line(from: &mut BufReader<ChildStdout>) -> String {

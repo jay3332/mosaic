@@ -2,7 +2,7 @@
 
 import std.locale.{Locale}
 import std.time.{Time}
-import std.ui.{Base, Button, ListRow, MenuButton, MenuItem, TimeField}
+import std.ui.{Base, Button, Checkbox, ListRow, MenuButton, MenuItem, RadioGroup, Stat, TimeField}
 
 theme Twice: Base {
   font {

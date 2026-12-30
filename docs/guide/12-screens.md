@@ -394,6 +394,9 @@ Two things in it look as if they could be left out, and must not be:
 `mosaic run` doesn't tell the system about `schemes`, and some services don't take them. On computers there is another way: `arrivals.listen` has an address such as `http://127.0.0.1:51004/signed-in` for as long as its function runs. The browser shows a short page there, which says that one can go back to the program, and `arrivals.place` gets the place as always. The system chooses another port each time, so the service has to allow any. On pages and phones `listen` gives `none` at once.
 
 ```mosaic
+import std.app.{arrivals}
+import std.url.{UrlQuery}
+
 /// The answer of the service, or `none` where there is no such address.
 async func answer_here(state: string) -> string? needs { arrivals, window } = await arrivals.listen(
   "/signed-in",

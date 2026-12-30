@@ -268,6 +268,7 @@ component Main {
     ColorField(label: "Tint", value: tint, swatches: [("Red", #dc2626), ("Blue", #2563eb)], on change(to) => tint = to)
   }
 }
+import std.ui.{Button, ColorField, Divider, Progress, Segments, Slider, Switch, Tabs}
 "#;
 
 #[test]
