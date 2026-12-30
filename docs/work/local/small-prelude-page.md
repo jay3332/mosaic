@@ -1,6 +1,6 @@
 # The small prelude: what changes in a program
 
-Updated: 2026-12-30
+Updated: 2026-12-30 17:10 UTC
 
 For the owner and for the other machines. The whole plan is `docs/work/small-prelude.md`, and how the switch was made and tested is in `docs/work/local/prelude-switch.md`.
 
@@ -11,7 +11,7 @@ For the owner and for the other machines. The whole plan is `docs/work/small-pre
 - **Types:** `bool`, `char`, `string`, `void`, `never` and the numbers; `px`, `fr`, `deg`, `Color`, `Duration`, `Ratio`, `ByteSize`; `List`, `Map`, `Set`; `View`, `TextPart`; `Result`, `Load`; `Equatable`, `Hashable`, `Codable`, `Comparable`, `Order`, `Describable`
 - **Functions:** `min`, `max`, `run`, `panic`, `print`, `asset`; and `image`
 - **Views without a look:** `Row`, `Column`, `Box`, `Grid`, `Flow`, `Scroll`, `Spacer`, `Text`, `Span`, `TextInput`, `Image`, `Icon`, `Layer`, `Router`, and for them `Border`, `Font`, `Transition`
-- **Behind `consume`, `needs`, `provide` and `with`:** `clock`, `random`, `http`, `storage`, `files`, `notifications`, `share`, `clipboard`, `router`, `window`, `focus`, `system`, `log`, `locale`. Newer services are imported: `toasts`, `arrivals`, `gamepad`, `haptics`, `location`, `secrets`, `speech`
+- **Behind `consume`, `needs`, `provide` and `with`:** `clock`, `random`, `http`, `storage`, `files`, `notifications`, `share`, `clipboard`, `router`, `window`, `focus`, `system`, `log`, `locale`. Newer services are imported: `toasts`, `arrivals`, `gamepad`, `haptics`, `location`, `secrets`, `socket`, `speech`
 
 Members, names behind a dot such as `.center`, and templates of an imported component (`use Primary`) need no import either. What a program declares itself wins over a name of the library.
 
@@ -39,13 +39,11 @@ The editor offers the same, and writes the import when a name is completed. `mos
 
 An import that nothing uses is a warning, and `mosaic fix` takes it out.
 
-## What changes in the look
+## Tokens and themes
 
-This is the part that `mosaic fix` can't decide alone.
-
-- **Tokens:** `space.md`, `color.accent` and most others belong to the theme `Base`. A file knows them as soon as it imports anything from `std.ui`. Without that, the message is ``there is no token `space.md` here``, and the fix is `import std.ui.{Base}`.
-- **An own theme** without a parent extends `Plain`, which has only 8 tokens. If it gives a token of `Base`, the fix writes `theme Mine: Base`.
-- **An app without `theme`** looks like `Plain`, and not like `Base`. **That is no error, so nothing tells you.** Components such as `Button` keep their design, but the ground, the text and the font of the window are those of `Plain`. To keep the look from before, write `theme = Base` in the `app`, with `import std.ui.{Base}`.
+- **Tokens** such as `space.md` and `color.accent` belong to the theme `Base`. A file knows them as soon as it imports anything from `std.ui`, or if the package has a theme of its own that extends `Base`. Otherwise the message is ``there is no token `space.md` here``, and the fix imports `Base`.
+- **A theme of your own** without a parent extends `Plain`, which has only 8 tokens: ground, text, focus ring, font, three motions, and light or dark. If such a theme gives a value to a token of `Base`, the fix writes `theme Mine: Base`.
+- **An app without `theme`** has `Plain` now and not `Base`. It should look the same: the 8 tokens have the same values in both, and a component of the library takes all others from `Base`.
 
 ## For a branch from before the switch
 

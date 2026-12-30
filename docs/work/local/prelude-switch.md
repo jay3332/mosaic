@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
 Status: has `six-together` at `66f6d1965` with all imports, compiles (Tool 52709794125, `390982413`), and all programs pass with its command. Next the tests, when the main agent says so
-Updated: 2026-12-30 09:45 UTC
+Updated: 2026-12-30 17:10 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -46,7 +46,7 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 | `Leaving` | `std.app` |
 | `DateRange` | `std.time` |
 | `Pull` | `std.input` |
-| `UnsavedChanges`, `AmountField`, `CodeField`, `PullToRefresh`, `control_taps` | `std.ui` |
+| `UnsavedChanges`, `AmountField`, `CodeField`, `PullToRefresh`, `control_taps`, `FocusInside`, `Pinch`, `Pinched`, `Zoom`, `Zoomable` | `std.ui` |
 | `arrivals`, `FileType`, `NotAwake`, `Scheduled` | `std.app` |
 | `Pixels`, `ImageError` | `std.style` |
 | `File` | `std.files`; that of `std.markdown` is called `Document` |
@@ -71,7 +71,7 @@ None of them joins the prelude or the services behind words. `subscribe` and `up
 
 `tap_for` gives the tap of a control and is only for the library. It stands in `core/haptics_controls.mos`, a part of `std.haptics` that no program can import, as `core/cli_options.mos` is one of `std.cli`.
 
-Apart from `control_taps`, `six-together` brought no new name: `text_scale` is a setting of an app, `edition` one of the manifest, `closes_others` a property, and the menus and the keys of tables belong to views that are there already.
+No names, although they came with `six-together`: `text_scale` is a setting of an app, `edition` one of the manifest, `closes_others` a property, and the menus and the keys of tables belong to views that are there already.
 
 ## How it was tested
 
@@ -99,6 +99,8 @@ The run wrote four expected texts, which were read: five fixes bring the import 
 - The programs of the guide (128), the tutorials (17) and the skills (38) have no problems. `mosaic fmt --check` and `spec/check_grammar.py` find nothing. A second run of the script finds no import that is missing.
 - All 1,811 cases of `mosaic_check` were compared. Two files have to change with the switch: `names` (`Shape` is in `std.scene3d` too, so its import from `limits` is only likely, and the lists of modules have the five new ones) and `std_modules` (`File` is in `std.files` now, so `import std.markdown.{File}` is sent there). Two more cases in `files` differ only because the comparison names its files in another way.
 
+**With the command of Tool 52783182077** (`56e351962`, with `all-next` at `cc402cfa2`): `check` and `test` pass for the same packages, examples and files, with `private_user.mos` as the only exception, and so do the programs of the guide (132), the tutorials (17) and the skills (38) and `spec/check_grammar.py`. `fmt --check` found `std/ui/overlays.mos`, which is formatted since. Then `six-together` came in at `48714cafe`, which needed no import and has no new name.
+
 **Not run:** the tests of all other crates.
 
 **To run:**
@@ -117,7 +119,15 @@ None that stops the work.
 
 ## For others
 
-**A branch that was made before the switch** gets its imports from `~/mosaic-work/tmp/sweep/branch.sh`, once `local/both-next` has the switch. Commit everything, `git fetch`, and start the script in the worktree of the branch. It takes in `origin/local/both-next`, settles the conflicts that are only about imports, and adds what the branch's own programs lack: in files and packages, blocks of documents and comments, strings in Rust, and cases of tests. It also puts new names of `std` into the tables of chapter 7. If a conflict needs a person, it says `BY HAND`: put it right, `git add` the file and start the script again. It makes two commits and pushes nothing. Tests that make their programs from pieces stand in `~/mosaic-work/tmp/sweep/by_hand`: the script leaves them alone and names them when they have changed. Read its last lines: `LOOK` and `words` are places that it can't change itself, such as a string with `{{` for `format!`, and `newer?` is a program with mistakes that aren't about names, mostly because the command is older than the library of the branch. The command and its commit stand in `~/mosaic-work/tmp/sweep/command`. A newer one can be given with `MOSAIC=<command> BUILT_FROM=<commit>`. A new name also needs a module: `MODULES` and `ELSEWHERE` in `library.rs` say it. Expected texts need `update=true` afterwards. Tried without pushing on `announce`, `json-rest` and `examples-audit`: less than three minutes each, no conflict left for a person. `words` names one place in `announce`, in `crates/mosaic_shell/tests/session.rs`, which is right as it is: `NotAwake` is only in a line that the test waits for.
+**A branch that was made before the switch** gets its imports from `~/mosaic-work/tmp/sweep/branch.sh`. What changes in a program is on one page in `docs/work/local/small-prelude-page.md`.
+
+1. Commit everything, and start the script in the worktree of the branch. Without an argument it takes in the newest `local/six-together`; another commit can be given.
+2. It settles the conflicts that are only about imports, lists of names in `use` and expected texts. If others are left, it names them with their lines and ends with the code 2. Put them right, `git add` them, and start it again. In `crates/mosaic_check/src/library.rs` the side of the switch is right, and new files and names go into its tables `MODULES` and `ELSEWHERE`.
+3. It adds what the branch's own programs lack: in packages and files, blocks of documents and comments, strings in Rust, and cases of the checker. It makes two commits and pushes nothing.
+4. It ends with a list of what a person has to look at, each kind with a line that says what to do. The list is also in the file that it names. Read the second commit too: a name that two modules have can get the wrong one.
+5. Then a Tool, and the tests of the branch with `update=true`.
+
+It asks a command for what is missing, and that is the one that the file `command` beside it names, with its commit. A newer one can be given with `MOSAIC=<command> BUILT_FROM=<commit>`. If the command is older than the library of the branch, the list has "OTHER MISTAKES", which aren't about imports. On another machine the folder `sweep` has to be copied, and it needs `small.sh`, `dup-methods.py` and `dup-known.txt` from `~/mosaic-work/bin`, and `env.sh`.
 
 - A test that makes a program from pieces can ask `mosaic_check::imports_for(code)` for the imports.
 - In a package with a token of its own beside one of `Base`, code of a theme that extends `Base` gets the own one too.
