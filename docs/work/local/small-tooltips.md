@@ -1,7 +1,7 @@
 # Smaller pages with tooltips
 
 Status: working
-Updated: 2026-12-30 11:09 UTC
+Updated: 2026-12-30 11:10 UTC
 Paths: std/ui/basics.mos, std/ui/fields.mos, std/ui/navigation.mos, std/ui/overlays.mos, crates/mosaic_js/src/css/look.rs, crates/mosaic_js/src/first/visitor.rs, crates/mosaic_js/tests/controls.rs, crates/mosaic_js/src/runtime.rs, crates/mosaic_js/src/explain.rs, crates/mosaic_js/src/code/view/, crates/mosaic_js/src/first/page.rs, crates/mosaic_js/runtime/, crates/mosaic_js/tests/left_out.rs
 
 An `IconButton` has a tooltip, so nearly every page has the code for one. That code brought along much that only dialogs and popups need. The generator leaves it out now, and a few other things that usual pages don't use.
@@ -84,9 +84,9 @@ One page for each component, without anything else on it. Bytes are packed with 
 | `Countdown` | the time | waits | 7950 | 7950 |
 | a text of the program with `longest_word` | measured text | waits | 2615 | 2615 |
 
-All others that were tried have it, 70 of them, among them `Switch`, `Select`, `TextField`, `Table`, `Tabs`, `ListRow`, `NumberField` and `DateField`. A `Chart` is there without what is painted in it.
+All others that were tried have it, 82 of them, among them `Switch`, `Select`, `TextField`, `Table`, `Tabs`, `ListRow`, `NumberField` and `DateField`. A `Chart` is there without what is painted in it.
 
-**One thing looks different**, in `Stat` and `Section`: a word longer than 240px that stands beside something else in a `Row` breaks now, where it took its full width before and pushed the rest away or out of the window. With usual text such a number has about 17 digits. With text at 200 %, `$1,204,000.00` is one.
+**One thing looks different**, in `Stat` and `Section`: a word longer than 240px that stands beside something else in a `Row` breaks now, where it took its full width before and pushed the rest away or out of the window. With usual text such a number has about 16 signs. With text at 200 %, `$1,204,000.00` is one.
 
 ## What browsers do by themselves
 
