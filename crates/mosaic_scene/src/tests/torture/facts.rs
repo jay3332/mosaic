@@ -157,8 +157,9 @@ fn of_input(scene: &Scene, program: &Program) -> Result<(), String> {
             None => 0,
         };
         let found = node.state & mine;
+        // What was taken out and put back while pictures were asked for has it again in the next frame.
         check!(
-            found == wanted,
+            found == wanted || found == 0 && !scene.is_settled(),
             "state of {:?} is {found:b} and not {wanted:b}",
             scene.nodes.id(ix)
         );
