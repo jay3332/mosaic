@@ -1,7 +1,7 @@
 # After the windows
 
 Status: working
-Updated: 2026-12-30 16:03 UTC
+Updated: 2026-12-30 16:09 UTC
 Paths: `crates/mosaic_shell/src/apple/macos/`, `crates/mosaic_media/src/apple.rs`, `crates/mosaic_bundle/src/macos/ios.rs`, `crates/mosaic_tools/src/stage/`, `crates/mosaic_rt/android/java/dev/mosaic/`
 
 `local/seven-together` (`d8521546c`) with `local/all-next` (`9064f38a6`), and three small things on top. Then `local/six-together` (`48714cafe`) and `local/video` (`27ff85cfd`).
@@ -46,8 +46,8 @@ What each needs:
 
 ## How it was tested
 
-- *Tool* 52781350198 on `9b1db086d`: the command builds on Linux.
-- With that command: `mosaic try x.mos:First` says the sentence after each of two clicks, and with the whole `app` the second window opens as before.
+- *Tool* 52781350198 on `9b1db086d`, and 52787440752 on `71481ffe6` with video and `local/six-together`: the command builds on Linux.
+- With the first one: `mosaic try x.mos:First` says the sentence after each of two clicks, and with the whole `app` the second window opens as before.
 
 ## Not confirmed
 
