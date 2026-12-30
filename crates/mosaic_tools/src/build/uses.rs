@@ -49,7 +49,8 @@ impl Uses {
         uses.asks.sort_by_key(|ask| ask.service);
         uses.asks.dedup();
         // Only Android wants to know that.
-        uses.network |= target == "android" && has_addresses && loads_pictures(program);
+        uses.network =
+            uses.network || target == "android" && has_addresses && loads_pictures(program);
         uses
     }
 }
