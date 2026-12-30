@@ -260,3 +260,11 @@ test "several at once" {
   view.shortcut("z", shift: true)
   expect !view.has(.button, "Mark as paid")
 }
+
+test "a chosen row shows what can be done with it, and the search waits" {
+  let view = render App(start: samples(5))
+  view.find(.checkbox, "Choose 2").click()
+  expect view.find(.checkbox, "Choose 2").checked && !view.find(.checkbox, "Choose 3").checked
+  for status in Status.cases { expect view.has(.button, "Mark as ${status.title.lower()}") }
+  expect !view.has(.search_field, "Find a customer")
+}
