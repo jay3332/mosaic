@@ -939,6 +939,12 @@ impl<'a> Body<'_, 'a> {
             Ty::Refined(_) => diagnostic.note(format!(
                 "a `match` doesn't look at the condition of `{shown}`; `case _` can be the last arm"
             )),
+            Ty::Enum(id, _)
+                if self.is_drop_item(*id)
+                    && (coverage.missing.iter()).any(|m| m.pattern.starts_with("picture")) =>
+            {
+                diagnostic.note(super::dropped::PASTED)
+            }
             _ => diagnostic,
         };
         let mut patterns: Vec<&str> = Vec::new();

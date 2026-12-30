@@ -15,6 +15,7 @@
 | A price, a weight, a length | `AmountField("Price", value: bind price, currency: "EUR")` with a `float?`; it reads `12,50` and `12.50` | `TextField` and `float.parse`, which knows only the point |
 | Short text, or a number: `NumberField(label: "Minutes", value: bind minutes, high: 120, step: 15)` | `TextField`, `SearchField`, `NumberField` | `TextInput`, which has no look |
 | Long text, a message | `TextArea`. With `enter_submits: true` Enter sends it, as in a chat | |
+| What is selected in a field, names after `@`, a smiley at the caret | `selection: bind selection` with `state selection = TextRange()` on every text field, `selection.after(more)` for the caret, and `Layer(anchor: .caret)` for the list, whose rows have `role: .option` and `selected:` | `Popover` for such a list, which takes the focus |
 | Yes or no in a form, several of a few things | `Checkbox` | |
 | A setting that acts at once | `Switch` | A switch that needs "Save" |
 | One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining: `row:` shows a view for each | `Select` |

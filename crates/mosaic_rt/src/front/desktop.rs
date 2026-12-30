@@ -8,8 +8,8 @@ use std::cell::Cell;
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
-    App, Damage, Dialog, DialogKind, Event, Metrics, Notice, NotificationEvent, Options,
-    PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
+    App, Content, Damage, Dialog, DialogKind, Event, Form, Metrics, Notice, NotificationEvent,
+    Offer, Options, PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
 };
 
 use super::keys;
@@ -21,12 +21,35 @@ use crate::services::later::{Planned, Plans};
 use crate::services::{self, Wish, files};
 use crate::turns::{self, Appearance, Turns};
 
+/// What reads and writes more than text on the clipboard.
+struct Paster {
+    forms: fn(&mut Shell) -> RequestId,
+    read: fn(&mut Shell, Form) -> RequestId,
+    offer: fn(&mut Shell, Vec<Offer>),
+}
+
+/// Only programs with pictures on the clipboard, or views with `paste`, have the code.
+static PASTER: Main<Cell<Option<&'static Paster>>> = Main::new(Cell::new(None));
+
+/// The program has one of those.
+pub(crate) fn may_paste() {
+    PASTER.set(Some(&Paster {
+        forms: Shell::clipboard_forms,
+        read: Shell::read_clipboard_as,
+        offer: Shell::offer_clipboard,
+    }));
+}
+
 /// What the answer to a question to the system is for.
 enum Waiting {
     /// `clipboard.read_text`
     Text(Ticket),
+    /// `clipboard.read_picture`
+    Picture(Ticket),
     /// A text field.
     Paste,
+    /// Views that want files and pictures, too. First comes in which forms something is there, and then the best of them.
+    PasteItems,
     Files(Ticket),
     /// Where a file is to be.
     Place(Ticket),
@@ -385,9 +408,12 @@ impl Program {
     fn answer(&mut self, cx: &mut Shell, window: WindowId, place: usize, ask: Ask) {
         match ask {
             Ask::Copy(text) => cx.write_clipboard(&text),
-            Ask::Paste => {
-                let request = cx.read_clipboard();
-                self.waiting.push((request, place, Waiting::Paste));
+            Ask::Paste { items } => {
+                let paster = PASTER.get().filter(|_| items);
+                self.waiting.push(match paster {
+                    Some(paster) => ((paster.forms)(cx), place, Waiting::PasteItems),
+                    None => (cx.read_clipboard(), place, Waiting::Paste),
+                });
             }
             Ask::Cursor(cursor) => cx.set_cursor(window, keys::cursor(cursor)),
             Ask::TextInput(state) => {
@@ -431,6 +457,18 @@ impl Program {
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
                 self.waiting.push((request, 0, Waiting::Text(ticket)));
+            }
+            Wish::CopyPicture { ticket, data } => {
+                if let Some(paster) = PASTER.get() {
+                    (paster.offer)(cx, vec![Content::Png(data).into()]);
+                }
+                finish(ticket, Answer::Done(true));
+            }
+            Wish::PastePicture(ticket) => {
+                if let Some(paster) = PASTER.get() {
+                    let request = (paster.read)(cx, Form::Png);
+                    self.waiting.push((request, 0, Waiting::Picture(ticket)));
+                }
             }
             Wish::Choose {
                 ticket,
@@ -551,6 +589,8 @@ impl Program {
         };
         let (_, place, what) = self.waiting.swap_remove(at);
         match what {
+            // These get something else than a text: see `pasted`.
+            Waiting::PasteItems | Waiting::Picture(_) => {}
             Waiting::Text(ticket) => finish(ticket, Answer::Text(text)),
             Waiting::Paste => {
                 if let Some(text) = text {
@@ -581,6 +621,46 @@ impl Program {
             },
             Waiting::Notification(ticket) => finish(ticket, Answer::Done(false)),
             Waiting::Plan(ticket, _) => finish(ticket, Answer::Scheduled(Scheduled::Refused)),
+        }
+    }
+
+    /// In which forms something is on the clipboard, for somebody who pastes.
+    fn found_forms(&mut self, cx: &mut Shell, request: RequestId, forms: &[Form]) {
+        let mut waiting = self.waiting.iter();
+        if let Some(at) = waiting.position(|(other, ..)| *other == request) {
+            let (_, place, what) = self.waiting.swap_remove(at);
+            if let (Some(paster), Some(form)) = (PASTER.get(), Form::to_paste(forms)) {
+                self.waiting.push(((paster.read)(cx, form), place, what));
+            }
+        }
+    }
+
+    /// What was asked for in one form.
+    fn pasted(&mut self, request: RequestId, content: Option<Content>) {
+        let mut waiting = self.waiting.iter();
+        let Some(at) = waiting.position(|(other, ..)| *other == request) else {
+            return;
+        };
+        let (_, place, what) = self.waiting.swap_remove(at);
+        if let Waiting::Picture(ticket) = what {
+            let picture = match content {
+                Some(Content::Png(data)) => Some(data),
+                _ => None,
+            };
+            return finish(ticket, Answer::Picture(picture));
+        }
+        match content {
+            Some(Content::Files(paths)) => ops::work("files", move || {
+                arrive(Arrival::Paste(place, files::chosen(&paths)));
+            }),
+            Some(Content::Text(text)) => {
+                turns::input(place, Input::Paste(mosaic_scene::Str::new(&text)));
+            }
+            Some(Content::Png(data)) => {
+                let picture = mosaic_scene::DropItem::Picture(data.into());
+                turns::input(place, Input::PasteItems(vec![picture]));
+            }
+            _ => {}
         }
     }
 
@@ -959,13 +1039,10 @@ impl App for Program {
                 }
                 super::places::show();
             }
-            // Programs have no way to ask for the last five yet.
-            Notice::Resumed
-            | Notice::Sleep
-            | Notice::Wake
-            | Notice::Ending
-            | Notice::ClipboardForms(..)
-            | Notice::ClipboardContent(..) => {}
+            Notice::ClipboardForms(request, forms) => self.found_forms(cx, request, &forms),
+            Notice::ClipboardContent(request, content) => self.pasted(request, content),
+            // Programs have no way to ask for the last three yet.
+            Notice::Resumed | Notice::Sleep | Notice::Wake | Notice::Ending => {}
         }
         self.views
             .iter()

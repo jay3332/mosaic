@@ -55,7 +55,8 @@ Since a test looks for things by their role and name, it goes on working when yo
 |---|---|
 | `find(role, name)`, `find_all(role)`, `has(role, name)` | `click()`, `click(at: Point(8px, 4px))`, `context_menu()`, `double_click()`, `type("…")`, `hover()`, `drag(by)` |
 | `text`, all words that a screen reader finds | `text`, `value`, `label` |
-| `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")`, `press_text("t", Modifiers(alt: true))` | `checked`, `selected`, `disabled`, `focused` |
+| `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")`, `press_text("t", Modifiers(alt: true))`, `select(0, 3)`, `compose("に")`, `finish("日本")` | `checked`, `selected`, `disabled`, `focused` |
+| `paste([.picture(data)])`, as with Ctrl+V while this is on the clipboard | |
 | `spoken`, what is read aloud, and `title`, what `page(title: …)` says | `bounds`, where it is without motion |
 | `announced`, what was read aloud with `window.announce`, or while keys moved something | |
 | `events`, what it told its parent | `shown`, how it is painted at this moment |
@@ -266,7 +267,7 @@ test "still has the books of yesterday" {
 
 A test may use services directly, without `consume`.
 
-Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`. What was planned for later is in `notifications.scheduled`, and with `TestNotifications(until: clock.until)` it is shown when your `TestClock` has come to its time. And `TestFiles([path: data], chosen: [path])` is a [disk](10-shared-state.md#files) on which somebody chooses files.
+Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)`, which has a `text` and a `picture`, and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`. What was planned for later is in `notifications.scheduled`, and with `TestNotifications(until: clock.until)` it is shown when your `TestClock` has come to its time. And `TestFiles([path: data], chosen: [path])` is a [disk](10-shared-state.md#files) on which somebody chooses files.
 
 ## Closing and opening again
 

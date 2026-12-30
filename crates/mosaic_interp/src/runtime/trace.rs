@@ -803,7 +803,8 @@ fn describe(data: &EventData) -> String {
         EventData::Scroll { offset, .. } => format!("to {}, {}", offset.x, offset.y),
         EventData::Drop(items) => format!("{} items", items.len()),
         EventData::Carried(_) => "what a view carries".to_owned(),
-        EventData::Text(text) => format!("{text:?}"),
+        EventData::Text(text) | EventData::Edited { text, .. } => format!("{text:?}"),
+        EventData::Range(range) => format!("{} to {}", range.start, range.end),
         EventData::Hit(hit) => format!("at {}", in_space(hit.at)),
         EventData::SpaceDrag(drag) => {
             let offset = drag.pointer.offset;

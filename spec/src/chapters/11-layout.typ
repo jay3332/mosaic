@@ -488,10 +488,11 @@ A layer _belongs to a view_ if its anchor doesn't refer to the window, so also w
   [`.below_end`], [below the parent, `gap` away, with the same end],
   [`.below_center`, `.above_center`], [below or above the parent, `gap` away, with the same middle],
   [`.after`, `.before`], [after the end or before the start of the parent, `gap` away, with the same top],
+  [`.caret`], [as `.below`, for the line with the caret instead of the parent, `gap` away, and its start at the caret. That is the `TextInput` with the focus, if it is in the parent. If there is none, it is `.below`],
   [`.pointer`], [its top start corner `gap` after the pointer sideways, and at the height of the pointer. The pointer counts where it was when the layer was made],
 )
 
-*Flipping.* For the anchors that refer to the parent, and sideways for `.pointer`, let $r$ be the space on the side that is asked for, from the parent to the edge of the window, less `gap`, and $r'$ the space on the opposite side, also less `gap`. If the layer is larger than $r$ and $r' > r$, it goes to the opposite side.
+*Flipping.* For the anchors that refer to the parent or the caret, and sideways for `.pointer`, let $r$ be the space on the side that is asked for, from there to the edge of the window, less `gap`, and $r'$ the space on the opposite side, also less `gap`. If the layer is larger than $r$ and $r' > r$, it goes to the opposite side.
 
 *Staying inside.* At last $x$ becomes $max(0, min(x, W - w))$ for the width $W$ of the window, and $y$ likewise. If the layer is larger than the window, its top start corner is in sight.
 

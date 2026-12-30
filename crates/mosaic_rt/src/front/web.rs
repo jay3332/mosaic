@@ -63,6 +63,10 @@ unsafe extern "C" {
     /// With 0 nobody waits for whether it works.
     fn copy(request: u32, text: *const u8, length: usize);
     fn paste(request: u32);
+    /// Gives a text, or else a picture.
+    fn paste_items(request: u32);
+    fn copy_picture(request: u32, data: *const u8, length: usize);
+    fn paste_picture(request: u32);
     fn ask_to_notify(request: u32);
     fn fill_screen(request: u32, on: bool);
     fn keep_awake(on: bool);
@@ -93,6 +97,8 @@ unsafe extern "C" {
         most: usize,
     );
     fn next_part(request: u32, line: i32, timeout: f64);
+    /// How many bytes of the body have left that is sent with this `line`. Asked before `send`, so that it counts them.
+    fn left_of(line: i32) -> i32;
     fn close_answer(line: i32);
     fn fetch_picture(number: u32, url: *const u8, length: usize);
     /// Shows or hides the keyboard, and tells it about the field.
@@ -102,6 +108,7 @@ unsafe extern "C" {
         kind: *const u8,
         kind_length: usize,
         multiline: bool,
+        enter_submits: bool,
         text: *const u8,
         length: usize,
         from: u32,
@@ -122,6 +129,7 @@ macro_rules! page {
 enum Waiting {
     Text(Ticket),
     Paste,
+    Picture(Ticket),
     Files(Ticket),
     Done(Ticket),
     Shared(Ticket),
@@ -257,10 +265,15 @@ pub(crate) fn http_send(op: *mut Op, line: i32, call: &Call) {
 
 /// Answers that come in parts.
 pub(crate) mod flow {
-    use super::{Call, Op, PAGE, Waiting, close_answer, http_send, next_part, wait_for, with};
+    use super::{
+        Call, Op, PAGE, Waiting, close_answer, http_send, left_of, next_part, wait_for, with,
+    };
 
     pub(crate) fn open(op: *mut Op, line: i32, call: Call) {
-        close(line);
+        // After a redirect. But the page keeps what it counts for a new one.
+        if is_there(line) {
+            close(line);
+        }
         PAGE.lines.borrow_mut().push(line);
         http_send(op, line, &call);
     }
@@ -277,11 +290,14 @@ pub(crate) mod flow {
         }
     }
 
+    pub(crate) fn left(line: i32) -> i32 {
+        page!(left_of(line))
+    }
+
     pub(crate) fn close(line: i32) {
-        if is_there(line) {
-            PAGE.lines.borrow_mut().retain(|other| *other != line);
-            page!(close_answer(line));
-        }
+        PAGE.lines.borrow_mut().retain(|other| *other != line);
+        // It can also know one that was never opened, from `left`.
+        page!(close_answer(line));
     }
 }
 
@@ -358,7 +374,8 @@ fn after() {
 fn answer(ask: Ask) {
     match ask {
         Ask::Copy(text) => page!(copy(0, text.as_ptr(), text.len())),
-        Ask::Paste => page!(paste(wait_for(Waiting::Paste))),
+        Ask::Paste { items: false } => page!(paste(wait_for(Waiting::Paste))),
+        Ask::Paste { items: true } => page!(paste_items(wait_for(Waiting::Paste))),
         Ask::Cursor(cursor) => {
             let name = cursor.name();
             page!(set_cursor(name.as_ptr(), name.len()));
@@ -371,6 +388,7 @@ fn answer(ask: Ask) {
                     std::ptr::null(),
                     nothing,
                     0,
+                    false,
                     false,
                     nothing,
                     0,
@@ -388,6 +406,7 @@ fn answer(ask: Ask) {
                 kind.as_ptr(),
                 kind.len(),
                 state.multiline,
+                state.enter_submits,
                 text.as_ptr(),
                 text.len(),
                 from,
@@ -411,6 +430,11 @@ fn fulfill(wish: Wish) {
             page!(fill_screen(wait_for(Waiting::Done(ticket)), on));
         }
         Wish::Paste(ticket) => page!(paste(wait_for(Waiting::Text(ticket)))),
+        Wish::CopyPicture { ticket, data } => {
+            let request = wait_for(Waiting::Done(ticket));
+            page!(copy_picture(request, data.as_ptr(), data.len()));
+        }
+        Wish::PastePicture(ticket) => page!(paste_picture(wait_for(Waiting::Picture(ticket)))),
         Wish::Choose {
             ticket,
             types,
@@ -804,6 +828,24 @@ extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
                 if let Some(text) = text {
                     turns::input(0, Input::Paste(Str::new(&text)));
                 }
+            }
+            _ => {}
+        }
+        page!(ask_frame());
+        true
+    });
+}
+
+/// The picture on the clipboard: null if there is none, or if the page may not read it.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_picture(request: u32, data: *mut u8, length: usize) {
+    let data = (!data.is_null()).then(|| taken(data, length));
+    event(|| {
+        match (answered(request), data) {
+            (Some(Waiting::Picture(ticket)), data) => finish(ticket, Answer::Picture(data)),
+            (Some(Waiting::Paste), Some(data)) => {
+                let picture = mosaic_scene::DropItem::Picture(data.into());
+                turns::input(0, Input::PasteItems(vec![picture]));
             }
             _ => {}
         }

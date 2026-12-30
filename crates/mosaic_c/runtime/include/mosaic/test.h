@@ -110,6 +110,9 @@ void mos_test_show(mos_test_view view, mos_at at);
 void mos_test_shortcut(mos_test_view view, mos_str text, bool shift, mos_at at);
 void mos_test_press_text(mos_test_view view, mos_str text, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_type(mos_test_view view, mos_str text, mos_at at);
+void mos_test_select(mos_test_view view, int32_t from, int32_t to, mos_at at);
+void mos_test_compose(mos_test_view view, mos_str text, mos_at at);
+void mos_test_finish(mos_test_view view, mos_str text, mos_at at);
 void mos_test_settle(mos_test_view view, mos_at at);
 void mos_test_resize(mos_test_view view, double width, double height, mos_at at);
 void mos_test_restart(mos_test_view view, mos_at at);
@@ -122,6 +125,7 @@ void mos_found_hover(mos_found of, mos_at at);
 void mos_found_focus(mos_found of, mos_at at);
 void mos_found_type(mos_found of, mos_str text, mos_at at);
 void mos_found_drag(mos_found of, double x, double y, double over, mos_opt_u32 to, mos_at at);
+void mos_test_paste(mos_test_view view, const mos_list *items, mos_at at); // of `mos_drop_item`
 void mos_found_drop(mos_found of, const mos_list *items, mos_at at); // of `mos_drop_item`
 void mos_found_scroll(mos_found of, double x, double y, mos_at at);
 void mos_found_pull(mos_found of, double by, mos_at at);

@@ -40,6 +40,14 @@ const server = http.createServer((request, response) => {
     if (name.startsWith('lead/')) return answer(+name.slice(5), 'moved', { Location: '/seen' });
     const seen = `${request.method}, ${type ?? 'nothing'}, ${Buffer.concat(parts).length} bytes`;
     if (inParts[name]) return void send(response, name);
+    if (name === 'live') {
+      // Goes on behind the event that the program has already.
+      const last = Buffer.from(request.headers['last-event-id'] ?? '', 'latin1').toString();
+      if (last && last !== '日') return answer(204);
+      response.writeHead(200, { 'Content-Type': 'text/event-stream', ...last && { 'Content-Length': 1000 } });
+      response.write(last ? 'id: 2\ndata: b\n\n' : 'retry: 100\nid: 日\ndata: a\n\n');
+      return void pause(50).then(() => last ? response.destroy() : response.end());
+    }
     if (name === 'on') {
       isClosed = false, response.writeHead(200);
       const timer = setInterval(() => response.write('x'), 5);

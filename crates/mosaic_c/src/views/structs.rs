@@ -211,6 +211,9 @@ impl<'c, 'p> Views<'c, 'p> {
                 if self.needs_flag(ty) {
                     lines.push(format!("bool has_{}_for_{i}", load.name));
                 }
+                if self.cell_can_stop(plan.id, *input) {
+                    lines.push(format!("bool lacks_{}_for_{i}", load.name));
+                }
             }
         }
     }

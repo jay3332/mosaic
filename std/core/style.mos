@@ -680,6 +680,9 @@ export enum Anchor {
   case window_top_start
   /// The lower left corner of the window.
   case window_bottom_start
+  /// Under the line with the caret of the text field that has the focus, as a list of names while somebody writes one. The field is in the view that the
+  /// layer is written in. If none has the focus there, this is `.below`. A press in the layer leaves the focus in the field.
+  case caret
 }
 
 /// What a view is, for screen readers, tests and tools. It changes neither how the view looks nor what it does. The finished

@@ -1,0 +1,231 @@
+//! What is selected in a text field, for a program that wants to know it, and layers at the caret.
+
+component Held {
+  property start: string = "Hello"
+  /// What it makes of a text, or `none` for what stays.
+  property takes: (string) -> string? = text => text
+  state text = start
+  state selection = TextRange.at(0)
+  state log: List<string> = []
+  Column {
+    TextInput(
+      text,
+      label: "Text",
+      selection: selection,
+      on selection_change(new) {
+        log.push("${new.start}-${new.end}")
+        selection = new
+      },
+      on change(new) {
+        log.push(new)
+        if let taken = takes(new) { text = taken }
+      },
+    )
+    Button(on click => selection = TextRange(1, 3)) { "Select" }
+    Button(
+      on click {
+        text = "${text.slice(0, selection.start)}, ${text.slice(selection.end)}"
+        selection = selection.after(", ")
+      },
+    ) { "Comma" }
+    Text(log.join(" "), id: "log")
+    Text("${selection.start}-${selection.end}", id: "place")
+    Text(text.slice(selection.start, selection.end), id: "chosen")
+  }
+}
+
+test "a program knows what is selected" {
+  let view = render Held()
+  view.find(.text_field).focus()
+  view.select(1, 3)
+  expect view.by_id("log").text == "1-3"
+  expect view.by_id("chosen").text == "el"
+  // The place comes before the text, and both in one turn.
+  view.type("u")
+  expect view.by_id("log").text == "1-3 2-2 Hulo"
+  view.press(.right)
+  expect view.by_id("place").text == "3-3"
+  view.press(.backspace)
+  expect view.find(.text_field).value == "Huo"
+  expect view.by_id("place").text == "2-2"
+}
+
+test "a program selects" {
+  let view = render Held()
+  view.find(.text_field).focus()
+  view.find(.button, "Select").click()
+  view.find(.text_field).focus()
+  view.type("a")
+  expect view.find(.text_field).value == "Halo"
+  // It hears of nothing that it has done itself.
+  expect view.by_id("log").text == "2-2 Halo"
+  view.find(.button, "Comma").click()
+  expect view.find(.text_field).value == "Ha, lo"
+  view.find(.text_field).focus()
+  view.type("x")
+  expect view.find(.text_field).value == "Ha, xlo"
+}
+
+test "a text that isn't taken gives the place back" {
+  let view = render Held(start: "12", takes: text => if text.count > 3 { none } else { text })
+  view.find(.text_field).focus()
+  view.select(1, 1)
+  view.type("3")
+  expect view.by_id("place").text == "2-2"
+  view.type("4")
+  expect view.find(.text_field).value == "132"
+  expect view.by_id("log").text == "1-1 2-2 132 3-3 1342 2-2"
+}
+
+test "a text that becomes shorter has its caret at the end" {
+  let view = render Held(start: "", takes: text => text.replace("--", "-"))
+  view.find(.text_field).focus()
+  view.type("a--")
+  expect view.find(.text_field).value == "a-"
+  view.type("b")
+  expect view.find(.text_field).value == "a-b"
+}
+
+test "what is composed has its end" {
+  let view = render Held(start: "ab")
+  view.find(.text_field).focus()
+  view.select(1, 1)
+  view.compose("に")
+  view.compose("にほ")
+  expect view.by_id("place").text == "3-3"
+  view.finish("日本")
+  expect view.find(.text_field).value == "a日本b"
+  expect view.by_id("place").text == "3-3"
+  view.compose("x")
+  view.finish("")
+  expect view.find(.text_field).value == "a日本b"
+}
+
+test "a character is never cut" {
+  let view = render Held(start: "e\u{301}x")
+  view.find(.text_field).focus()
+  view.press(.right)
+  expect view.by_id("place").text == "2-2"
+}
+
+/// The fields of the library hand it on.
+component Fields {
+  state name = TextRange.at(0)
+  state note = TextRange.at(0)
+  state query = TextRange.at(0)
+  Column {
+    TextField(label: "Name", value: "Ana", selection: bind name)
+    TextArea(label: "Note", value: "One\nTwo", selection: bind note)
+    SearchField(label: "Search", value: "query", selection: bind query)
+    Text("${name.end} ${note.end} ${query.end}", id: "ends")
+  }
+}
+
+test "the fields of the library have a selection" {
+  let view = render Fields()
+  view.find(.text_field, "Name").focus()
+  view.select(0, 2)
+  view.find(.text_field, "Note").focus()
+  view.select(4, 5)
+  view.find(.search_field, "Search").focus()
+  view.select(3, 3)
+  expect view.by_id("ends").text == "2 5 3"
+}
+
+/// Somebody who writes `@` names a person.
+component Chat {
+  property people: List<string> = ["Ana", "Anton", "Bea"]
+  event send(text: string)
+  state text = ""
+  state selection = TextRange()
+  state at = 0
+  computed name: TextRange? = named(text, selection)
+  computed found: List<string> = if let range = name {
+    people.filter(p => p.lower().starts_with(text.slice(range.start + 1, range.end).lower()))
+  } else {
+    []
+  }
+
+  func finish(person: string, over: TextRange) {
+    let more = "@$person "
+    text = "${text.slice(0, over.start)}$more${text.slice(over.end)}"
+    selection = over.after(more)
+    at = 0
+  }
+
+  Column(width: 300px) {
+    TextArea(
+      label: "Message",
+      value: bind text,
+      selection: bind selection,
+      enter_submits: true,
+      on submit {
+        send(text)
+        text = ""
+      },
+      on key(k) if k.is(.up) && !found.is_empty => at = max(at - 1, 0),
+      on key(k) if k.is(.down) && !found.is_empty => at = min(at + 1, found.count - 1),
+      on key(k) if k.is(.enter), let person = found.get(at), let range = name => finish(person, over: range),
+    )
+    if let range = name, !found.is_empty {
+      Layer(anchor: .caret) {
+        Column(role: .list_box, label: "People") {
+          for (i, person) in found.enumerated() key person {
+            Row(role: .option, label: person, selected: i == at, on click => finish(person, over: range)) {
+              Text(person)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// The word with `@` that the caret is behind.
+func named(text: string, selection: TextRange) -> TextRange? {
+  if !selection.is_empty { return none }
+  let before = text.slice(0, selection.start)
+  let word = before.split(" ").last ?? ""
+  if !word.starts_with("@") { return none }
+  return TextRange(selection.start - word.count, selection.start)
+}
+
+test "somebody is named with the keys" {
+  let view = render Chat()
+  let field = view.find(.text_field, "Message")
+  field.focus()
+  view.type("Hi @an")
+  expect view.find_all(.option).count == 2
+  view.press(.down)
+  expect view.find(.option, "Anton").selected
+  // This Enter is for the list, and the next one for the message.
+  view.press(.enter)
+  expect field.value == "Hi @Anton "
+  expect view.events == []
+  view.type("!")
+  view.press(.enter)
+  expect view.events == [.send("Hi @Anton !")]
+  expect field.value == ""
+}
+
+test "a press in the list leaves the focus in the field" {
+  let view = render Chat()
+  let field = view.find(.text_field, "Message")
+  field.focus()
+  view.type("@b")
+  view.find(.option, "Bea").click()
+  expect field.focused
+  expect field.value == "@Bea "
+  view.type("x")
+  expect field.value == "@Bea x"
+}
+
+test "Shift and Enter begin a new line" {
+  let view = render Chat()
+  view.find(.text_field, "Message").focus()
+  view.type("a")
+  view.press(.enter, modifiers: Modifiers(shift: true))
+  view.type("b")
+  expect view.events == []
+  expect view.find(.text_field, "Message").value == "a\nb"
+}

@@ -151,6 +151,20 @@ pub(crate) unsafe fn free_texts(list: *mut List<TextRef>) {
     }
 }
 
+/// Frees a `Bytes` that [`give_bytes`] has made, unless the program has kept it.
+///
+/// # Safety
+/// The caller owns the list.
+pub(crate) unsafe fn free_bytes(list: *mut List<u8>) {
+    // SAFETY: the size is that which the core uses for lists.
+    unsafe {
+        if left(list) {
+            let size = size_of::<List<u8>>() + (*list).room as usize;
+            mos_free(list.cast(), size);
+        }
+    }
+}
+
 /// Makes a `Bytes` for the program.
 pub(crate) fn give_bytes(bytes: &[u8]) -> *mut List<u8> {
     assert!(bytes.len() <= MOST, "a list has at most 2^31 items");

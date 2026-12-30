@@ -27,6 +27,13 @@ pub enum Form {
 }
 
 impl Form {
+    /// The one that a program pastes which takes files, text and pictures. Files come first, because some systems give their names as text. Text comes
+    /// before a picture, because spreadsheets and word processors give both.
+    pub fn to_paste(forms: &[Self]) -> Option<Self> {
+        let wanted = [Self::Files, Self::Text, Self::Png];
+        wanted.into_iter().find(|form| forms.contains(form))
+    }
+
     /// Whether the systems can have it. Longer names would end the connection to a Wayland server, and Windows takes no more either.
     pub(crate) fn is_usable(&self) -> bool {
         let Self::Other(name) = self else {
@@ -217,6 +224,21 @@ mod tests {
         assert_eq!(Offer::from(text()).form, Form::Text);
         assert_eq!(Offer::later(Form::Png, || None).content(), None);
         assert_eq!(Offer::later(Form::Png, || panic!("a test")).content(), None);
+    }
+
+    #[test]
+    fn what_is_pasted_first() {
+        let first = |forms: &[Form]| Form::to_paste(forms);
+        assert_eq!(
+            first(&[Form::Text, Form::Png, Form::Files]),
+            Some(Form::Files)
+        );
+        assert_eq!(
+            first(&[Form::Png, Form::Html, Form::Text]),
+            Some(Form::Text)
+        );
+        assert_eq!(first(&[Form::Html, Form::Png]), Some(Form::Png));
+        assert_eq!(first(&[Form::Html, Form::Other("a/b".into())]), None);
     }
 
     #[test]

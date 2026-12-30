@@ -966,7 +966,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Then**
 
-9. **Caret and selection of a field** (medium): `selection: bind selection` on `TextInput`, for mentions and smileys. Positions count scalar values like `slice`, and are always between two clusters.
+9. **Caret and selection of a field** (medium): built, `selection: bind selection` on `TextInput` and the fields of the library, for mentions and smileys, with `Layer(anchor: .caret)` ([design](typing.md#5-the-selection-of-a-textinput)). Positions count scalar values like `slice`, and are always between two clusters.
 10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
 11. **Choosing several rows of a `Tree`** (small): built, `chosen: bind picked`.
 12. **HTTP that lasts** (medium): built. A `Socket` is in `std.sockets`, and an answer that comes in parts is for `http.parts`, `http.lines`, `http.events` and `http.download` ([cores](cores.md#10-http)).

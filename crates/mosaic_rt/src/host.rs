@@ -90,6 +90,8 @@ impl Host for Program {
         ];
         let holding = states.into_iter().filter(|what| scene.is(node, *what));
         let now = holding.fold(0, |all, what| all | 1 << what as u32);
+        #[cfg(feature = "test-host")]
+        let now = crate::test_host::holding(self.node(node)).unwrap_or(now);
         let mut is_news = false;
         self.asking(node, now, &mut |_| is_news = true);
         if !is_news {
@@ -131,9 +133,18 @@ impl Host for Program {
                     carry::put_down(self.window as u16, node, carried);
                     false
                 }
-                EventData::Drop(items) => {
+                EventData::Drop(items) if event == EventId::Drop => {
                     carry::take_from_outside(node, items);
                     // A gesture can hear of it too.
+                    offer(node, event, data)
+                }
+                EventData::Edited { selection, .. } => {
+                    // So that a handler for `change` can want the caret elsewhere.
+                    offer(
+                        node,
+                        EventId::SelectionChange,
+                        &EventData::Range(*selection),
+                    );
                     offer(node, event, data)
                 }
                 _ => offer(node, event, data),

@@ -66,6 +66,14 @@ pub(crate) fn waits_for_picture(_: &Scene) -> bool {
     false
 }
 
+pub(crate) fn next_step(_: &Scene) -> Option<f64> {
+    None
+}
+
+pub(crate) fn played(_: &Scene) -> impl Iterator<Item = NodeId> + '_ {
+    std::iter::empty()
+}
+
 pub(crate) fn box_of_thing(_: &Geometry<'_>, _: u32, _: When) -> Rect {
     Rect::default()
 }

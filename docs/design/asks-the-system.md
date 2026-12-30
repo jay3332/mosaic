@@ -229,6 +229,31 @@ service clipboard {
 - `.html` that was read is a text of somebody else. Nothing in the library shows it as HTML.
 - **Left out:** forms that are made only when somebody pastes them. The shells can do it, but code would run at a time that no turn has, and on iOS they are made at once anyway. It can come when a program needs it.
 
+### Pictures first
+
+Pictures come before the rest of this section, because a chat can't do without them. `Clip`, `write`, `forms` and `read` stay as they are above, and don't change what is here.
+
+```mosaic
+service clipboard {
+  async func read_picture() -> Bytes?
+  async func write_picture(data: Bytes) -> bool
+}
+
+enum DropItem { case text(string), case file(File), case picture(Bytes) }
+
+Column(on paste(items) => await attach(items)) { … }
+```
+
+- **Reading.** `read_picture` gives the bytes of a PNG file, whatever the other program has copied: systems and browsers convert it. The bytes come from strangers, so they go to `image.decode`, whose limits hold, or to `image.bytes`. The library doesn't look into them.
+- **Writing.** `write_picture` takes the bytes of a PNG file, as `Pixels.png()` makes them. Something else isn't copied, and the answer is `false`.
+- **A no is a value.** `none` stands for no picture, for a person who doesn't allow it, for a browser that wants a press first, and for a place without pictures, such as a terminal. A program can't do more about one than about another. `write_picture` says `false` then, as `write_text` does.
+- **`on paste(items)`** is an event of every view, with the `List<DropItem>` of `on drop`. Ctrl+V or Command+V asks from the focus outward, and without a focus the outermost view. The innermost view with a handler gets it, also one around a field. Browsers don't ask the person for this.
+- **Files first, then text, then pictures**, as in [typing](typing.md#4-copying-and-pasting). A text goes into the field that has the focus, and only without one to `on paste`, as `.text`. So the cells of a spreadsheet, which bring a picture of themselves, stay a text.
+- **`.picture(data)` and no `File`:** a picture on the clipboard is in no file. Writing one for it would leave screenshots on the disk, and somebody would have to delete them. A `match` over `DropItem` needs the new case.
+- **Files from a file manager** are `.file`, read with `files.read_bytes`, as dropped ones. Browsers give a copied picture as a file with the name `image.png`; that one is a `.picture`.
+- **Tests.** `TestClipboard` has a `picture`, and `view.paste([.picture(data)])` does what the keys do while this is on the clipboard.
+- **Left out:** a condition, as `on drop` has it. The handler can look at the items itself.
+
 ## What is selected, and the middle button
 
 Linux only. The setting `middle_button = true` of an `app` lets its texts and fields take part: what is selected can be pasted with the middle button, here and in other programs. Without the setting nothing is offered and nothing is read, so a password that was selected stays where it is. A field that hides what is typed never takes part.

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use mosaic_check::{Project, imports_for};
 use mosaic_interp::platform::Memory;
-use mosaic_interp::tools::{Action, Outcome, Session, Setup, TestOptions, run_tests};
+use mosaic_interp::tools::{Action, Outcome, Report, Session, Setup, TestOptions, run_tests};
 use mosaic_interp::{Look, Options};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -18,6 +18,9 @@ use mosaic_scene::Size;
 const REACH: &str = include_str!("space/reach.mos");
 const RAIN: &str = include_str!("space/rain.mos");
 const TOWER: &str = include_str!("space/tower.mos");
+const MODEL: &str = include_str!("space/model.mos");
+const PRODUCT: &str = include_str!("space/product.mos");
+const PREVIEW: &str = include_str!("space/preview.mos");
 const CHART: &str = include_str!("space/chart.mos");
 /// The first page of a product, from the design.
 const LANDING: &str = include_str!("space/landing.mos");
@@ -115,12 +118,128 @@ fn a_tower_can_be_built() {
     passes("tower.mos", TOWER, 1);
 }
 
+const CHAIR: &[u8] = include_bytes!("../../mosaic_3d/tests/chair.glb");
+
+/// A project with a program and the model of a chair, and the folder that they are in.
+fn with_chair(name: &str, source: &str) -> (Project, PathBuf) {
+    let folder = folder(name);
+    std::fs::write(folder.join("chair.glb"), CHAIR).expect("a file");
+    let mut project = Project::single("main.mos", source);
+    let package = project.root().expect("the program is in one");
+    project.set_place(package, &folder, "");
+    (project, folder)
+}
+
+/// Models from files: their clips, poses, colors and parts. The other two programs are in the design.
+#[test]
+fn models_do_what_the_program_says() {
+    for (name, source, count) in [
+        ("model", MODEL, 6),
+        ("product", PRODUCT, 1),
+        ("preview", PREVIEW, 2),
+    ] {
+        let (project, folder) = with_chair(name, source);
+        let program = compile(&project, OptLevel::Release);
+        let options = TestOptions {
+            assets: HashMap::from([("chair.glb".to_owned(), folder.join("chair.glb"))]),
+            ..TestOptions::default()
+        };
+        let report = run_tests(&program, project.sources(), &options, &mut |_| ());
+        all_passed(&report, count);
+    }
+}
+
+/// A clip goes on by itself, and fades into the next one. Colors and materials are found by their names.
+#[test]
+fn a_model_moves_and_wears_other_colors() {
+    let source = r##"
+import scene3d.{Camera, Material, Model, Scene3D}
+component App {
+  state slides = false
+  state is_green = false
+  Column(align: .start) {
+    Scene3D(.decorative, size: 300px, background: #ffffff, camera:
+      Camera(tilt: 0deg, look_at: float3(0, 1, 0), shows: 1.5, parallel: true)) {
+      Model(
+        asset("chair.glb"),
+        at: float3(-1, 0, 0),
+        clip: if slides { "Slide" } else { none },
+        colors: if is_green { ["Fabric": #00ff00] } else { [:] },
+        materials: ["Wood": Material(#000000, lit: false)],
+        animate: linear(500ms),
+      )
+    }
+    Button(on click => slides = !slides) { "Slide" }
+    Button(on click => is_green = true) { "Green" }
+  }
+}"##;
+    let (project, folder) = with_chair("clips", source);
+    let program = Rc::new(compile(&project, OptLevel::Release));
+    let begin = |still: bool| {
+        let setup = Setup {
+            component: Some("App".to_owned()),
+            size: Size::new(300.0, 400.0),
+            still,
+            ..Setup::default()
+        };
+        let mut platform = Memory::default();
+        let file = folder.join("chair.glb");
+        platform.assets.insert("chair.glb".to_owned(), file);
+        let options = Options::default();
+        let session = Session::start(program.clone(), Box::new(platform), setup, options);
+        session.expect("the setup is right")
+    };
+    let is_there = |[r, g, b, _]: [u8; 4]| r.min(g).min(b) < 200;
+    let mut session = begin(false);
+    near(span(&mut session, 300, is_there), (9, 102));
+    assert_eq!(session.next(), None, "nothing moves");
+    keep("chair", &session.picture());
+    // The leg is black, without any light on it.
+    assert_eq!(session.picture().get(56, 230), 0xff00_0000);
+
+    click(&mut session, "Slide");
+    session.advance(250.0).expect("it goes on");
+    // Half of the clip counts, which has moved it by 0.5.
+    near(span(&mut session, 300, is_there), (9 + 23, 102 + 23));
+    session.advance(500.0).expect("it goes on");
+    // There are 30 pictures in a second, so the last one is a little old: and it begins with the first of them: 53 ms are 10px here.
+    let went = |session: &mut Session, way: i32| {
+        let found = span(session, 300, is_there).expect("it is there").0 - 9;
+        assert!(
+            (way - 12..way + 2).contains(&found),
+            "{found} instead of {way}"
+        );
+    };
+    went(&mut session, 141);
+    session.advance(500.0).expect("it goes on");
+    went(&mut session, 47);
+
+    click(&mut session, "Green");
+    session.advance(500.0).expect("it goes on");
+    session.advance(20.0).expect("it goes on");
+    let picture = session.picture();
+    let green = (0..300).filter(|x| {
+        let [r, g, b, _] = picture.get(*x, 100).to_le_bytes();
+        g > 200 && r < 130 && b < 130
+    });
+    assert!(green.count() > 80, "the fabric is green");
+
+    // In tests, a clip stands at its beginning.
+    let mut session = begin(true);
+    click(&mut session, "Slide");
+    near(span(&mut session, 300, is_there), (9, 102));
+}
+
 /// Runs so many tests in a program.
 fn passes(name: &str, source: &str, count: usize) {
     let project = Project::single(name, source);
     let program = compile(&project, OptLevel::Release);
     let options = TestOptions::default();
     let report = run_tests(&program, project.sources(), &options, &mut |_| ());
+    all_passed(&report, count);
+}
+
+fn all_passed(report: &Report, count: usize) {
     assert_eq!(report.results.len(), count);
     let wrong = report.results.iter();
     let wrong = wrong.filter(|result| !matches!(result.outcome, Outcome::Passed));

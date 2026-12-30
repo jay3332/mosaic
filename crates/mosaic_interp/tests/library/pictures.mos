@@ -80,6 +80,35 @@ test "what can't be read is an answer" {
   }
 }
 
+/// Shows the last picture that was pasted.
+component Pasted {
+  state said = ""
+  Column(
+    on paste(items) {
+      for item in items {
+        if let .picture(data) = item {
+          said = match await image.decode(data) {
+            case ok(pixels) => "${pixels.width} by ${pixels.height}"
+            case error(e) => e.message
+          }
+        }
+      }
+    },
+  ) { Text(said, id: "said") }
+}
+
+test "what is pasted can be anything" {
+  let view = render Pasted()
+  let file = (await Pixels(2, data: [255, 0, 0, 255, 0, 0, 255, 255]).png()).value ?? []
+  view.paste([.picture(file)])
+  expect view.by_id("said").text == "2 by 1"
+  // It begins like a PNG file, and isn't one.
+  view.paste([.picture(file.slice(0, 8).concat("nothing of the kind".to_bytes()))])
+  expect view.by_id("said").text != "" && view.by_id("said").text != "2 by 1"
+  view.paste([.picture([])])
+  expect view.by_id("said").text == ImageError.unknown(none).message
+}
+
 test "what is no picture can't be a file" {
   for pixels in [Pixels(0, data: []), Pixels(3, data: [1, 2, 3, 4]), Pixels(-1, data: [1, 2, 3, 4])] {
     match await pixels.png() {

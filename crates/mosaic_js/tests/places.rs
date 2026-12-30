@@ -261,6 +261,20 @@ fn answers_in_parts() {
 }
 
 #[test]
+fn streams_and_uploads() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/bodies.js");
+    let source = include_str!("../../mosaic_interp/tests/http/again.mos");
+    let expected = include_str!("../../mosaic_interp/tests/http/again.txt");
+    for is_dev in [true, false] {
+        let printed = common::node(&page(source, "again", "/", is_dev), script, &[]);
+        assert_eq!(printed, expected, "{is_dev}");
+    }
+}
+
+#[test]
 fn a_site_works_without_a_script() {
     if !common::has_browser() {
         return;

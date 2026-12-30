@@ -55,6 +55,11 @@ trait Taker: Send {
     fn part(&mut self, bytes: &[u8]) -> bool;
     /// Asked now and then, also while nothing comes: whether nobody waits any more.
     fn is_over(&mut self) -> bool;
+    /// So many bytes of the body of the request have left.
+    fn sent(&mut self, _count: u64) {}
+    /// Takes what knows that at any moment, where [`Taker::sent`] is only told at the end.
+    #[cfg(target_os = "android")]
+    fn on_count(&mut self, _count: std::sync::Arc<dyn Fn() -> u64 + Send + Sync>) {}
     /// Takes what ends the loading at once, where nobody can ask while nothing comes.
     #[cfg(target_os = "android")]
     fn on_close(&mut self, _stop: Box<dyn FnOnce() + Send>) {}
@@ -266,6 +271,12 @@ pub extern "C" fn mos_http_is_there(line: i32) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_http_hear(op: *mut Op, line: i32, timeout: f64) {
     flow::hear(op, line, timeout);
+}
+
+/// `http.left`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_http_left(line: i32) -> i32 {
+    flow::left(line)
 }
 
 /// `http.hang_up`

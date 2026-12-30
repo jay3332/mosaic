@@ -147,6 +147,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Menu", "dropdown context right click actions"),
     ("MenuButton", "dropdown kebab more"),
     ("Mesh", "cube ball geometry boxgeometry solid"),
+    ("Model", "3d gltf glb mesh object import usdz obj"),
     ("Motion", "animation easing curve"),
     ("Motions", "animation transition property"),
     ("NavItem", "sidebar menu link navigation"),

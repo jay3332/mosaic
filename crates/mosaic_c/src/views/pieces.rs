@@ -640,7 +640,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         t.line(&format!("{field}.in = &self->inst;"));
                         t.line(&format!("{field}.get = {get};"));
                         // It is a piece of the views like any other, also if nobody reads it.
-                        t.line(&format!("{get}(&self->inst);"));
+                        t.line(&if self.views.value_can_stop(self.plan.id, &code.expr) {
+                            let now = self.named(&format!("{}_now", provide.name));
+                            format!("{now}(&self->inst, NULL);")
+                        } else {
+                            format!("{get}(&self->inst);")
+                        });
                     }
                 });
                 if !is_lazy {

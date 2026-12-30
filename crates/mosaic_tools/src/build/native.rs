@@ -97,6 +97,7 @@ pub fn build(
             .permissions
             .push((mosaic_bundle::Permission::Internet, String::new()));
     }
+    about.copies_pictures = target == "android" && uses(checked, false, "clipboard.write_picture");
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
         about.files.clone_from(files);
@@ -158,6 +159,14 @@ pub fn build(
             cache: &cache,
             program: &program,
         };
+        #[cfg(feature = "quick")]
+        if options.quick {
+            if let Err(found) = super::quick::build(workspace, checked, &whole)? {
+                return Ok(Err(found));
+            }
+            programs.push(program);
+            continue;
+        }
         let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
         match built {
             Ok(built) => {
@@ -316,6 +325,11 @@ fn shown_letters(
 
 /// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
 pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
+    uses(checked, is_library, "http.")
+}
+
+/// Whether something that isn't left out of a program for Android calls a function of the system whose name begins like this.
+fn uses(checked: &Checked, is_library: bool, start: &str) -> bool {
     let only = MonoOptions {
         target: Some(Symbol::new("android")),
         exported: is_library,
@@ -324,7 +338,7 @@ pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
     let left = mono_with(checked.program.clone(), &only);
     left.is_ok_and(|program| {
         program.funcs.iter().any(
-            |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with("http.")),
+            |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with(start)),
         )
     })
 }

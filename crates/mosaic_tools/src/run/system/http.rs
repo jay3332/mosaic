@@ -12,6 +12,8 @@ use mosaic_interp::platform::HttpFailure;
 
 /// Written behind everything else on the error output of `curl`, with the address that has answered.
 const MARK: &str = "mosaic-url:";
+/// The same with how many bytes of the body were sent.
+pub(super) const MARK_SENT: &str = "mosaic-sent:";
 
 /// What is sent.
 #[derive(Clone, Debug)]
@@ -26,6 +28,8 @@ pub(super) struct Call {
     pub redirects: bool,
     /// How many bytes of the answer are wanted, after it was unpacked. The rest isn't loaded.
     pub most: usize,
+    /// Whether the error output says how much of the body has left: parts of the whole in percent, each behind `\r`, and the number at the end.
+    pub counts: bool,
 }
 
 /// What comes back.
@@ -90,9 +94,12 @@ impl Call {
 
     /// The options for `curl`. It reads them from its input, because everybody on this computer can see the arguments of a program.
     fn options(&self, head: &Path, body: Option<&Path>) -> String {
-        let mut out = String::from(
-            "silent\nshow-error\nno-buffer\ncompressed\ngloboff\nsuppress-connect-headers\n",
-        );
+        let mut out =
+            String::from("show-error\nno-buffer\ncompressed\ngloboff\nsuppress-connect-headers\n");
+        out.push_str(match self.counts {
+            true => "progress-bar\n",
+            false => "silent\n",
+        });
         if self.redirects {
             out.push_str("location\nmax-redirs = 20\n");
         }
@@ -105,9 +112,13 @@ impl Call {
         option("proto-redir", "=http,https");
         // Not in front of the body: what a server sends as headers behind it would be a part of it.
         option("dump-header", &head.display().to_string());
+        let sent = match self.counts {
+            true => format!("{MARK_SENT}%{{size_upload}}\\n"),
+            false => String::new(),
+        };
         option(
             "write-out",
-            &format!("%{{stderr}}{MARK}%{{url_effective}}\\n"),
+            &format!("%{{stderr}}{MARK}%{{url_effective}}\\n{sent}"),
         );
         if self.timeout.is_finite() {
             let seconds = self.timeout.clamp(1.0, 1e9) / 1000.0;
@@ -211,7 +222,10 @@ pub(super) fn failure(code: Option<i32>, told: &str) -> HttpFailure {
 /// `curl: (35) Something` as `Something`.
 fn reason(told: &str) -> String {
     let mut lines = told.lines().filter(|line| !line.starts_with(MARK));
-    let line = lines.next().unwrap_or("the request failed").trim();
+    // The bar of an upload can stand in front of it.
+    let said = lines.clone().find(|line| line.starts_with("curl: "));
+    let line = said.or_else(|| lines.next());
+    let line = line.unwrap_or("the request failed").trim();
     let line = line.strip_prefix("curl: ").unwrap_or(line);
     match line
         .strip_prefix('(')
@@ -347,6 +361,7 @@ mod tests {
             timeout: 20_000.0,
             redirects: true,
             most: 1_000_000,
+            counts: false,
         }
     }
 

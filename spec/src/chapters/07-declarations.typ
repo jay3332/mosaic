@@ -38,9 +38,11 @@ The program is the package that is built, its dependencies, their dependencies, 
 
 *Pictures.* `asset("photos/cat.png")` is a picture in the package of the module where this is written. It comes with the program, on every target.
 The path starts at the folder of the package, has `/` between its parts, and is written like the file, also in upper and lower case. Its ending says what the file is: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`, in upper or lower case.
+With the ending `.glb` it is a model instead, a `ModelData` of `std.scene3d`, which has what the file says about itself (@space-models).
 
 #error-rule("asset.missing")[The package has no file with the path in `asset(path)`. Or the path is empty, is an address, has a `\`, starts with `/` or `./`, or leads out of the package.]
-#error-rule("asset.kind")[The file in `asset(path)` doesn't have one of the endings of pictures.]
+#error-rule("asset.kind")[The file in `asset(path)` doesn't have one of these endings.]
+#error-rule("asset.model")[A file with the ending `.glb` isn't a model in the format glTF 2.0 that is complete by itself, has more than 256 MB, or needs something that isn't supported.]
 
 === Dependencies and versions <declarations-dependencies>
 

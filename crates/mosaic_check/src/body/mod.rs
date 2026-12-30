@@ -54,6 +54,7 @@ mod loops;
 mod meant;
 mod members;
 mod mismatch;
+mod model;
 mod moments;
 mod motions;
 mod named_signs;

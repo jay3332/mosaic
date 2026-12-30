@@ -2,6 +2,7 @@
 import { turn } from './tree.js';
 import { baseOf, isApple, isDisabled, isHere, isLink, keyData, keyNumber, nearest, outOf, tell } from './event.js';
 import { FOCUSABLE, focusing } from './focus.js';
+import { hasStep, isAtCaret } from './field.js';
 import { frontLayer, isBehind } from './layer.js';
 
 /** `el` asks `hears(key)` whether a command of its has a key, which does it. `data-keys` finds these elements in the order of the page. */
@@ -45,6 +46,8 @@ export const isUsed = (e, el) => {
   // With nothing to copy, the key is free.
   if (base === 'c' && command && !shift && !alt) return !!(writes ? el.selectionEnd > el.selectionStart : getSelection()?.toString());
   if (!writes) return false;
+  // With nothing to undo it is, too.
+  if (/^[yz]$/.test(base) && command && !alt && !hasStep(el, base === 'y' || shift)) return false;                    //?HISTORY
   if (key === 1) return el.localName !== 'input' && !command;
   if (!key || key === 3) {
     // Option writes signs, and Alt writes nothing on other systems. Some have Control and Alt for AltGr.
@@ -106,12 +109,14 @@ const commit = owner => {
   const left = focusing._nodes.filter(n => n === owner || !n.contains(owner));
   tell(left, n => n._blur), tell(left, n => n._focus);
 };
-/** `mousedown`: a press on a view with a `command` leaves the focus in the field where somebody writes, which takes over what was typed. */
+/** `mousedown`: a press on a view with a `command` leaves the focus in the field where somebody writes, which takes over what was typed. So does one in a layer at its caret. */
 export const onCommandPress = e => {
   const el = document.activeElement;
   if (!el || !isWriting(el)) return;
   const owner = nearest(e.target, n => n._command || n.matches?.(FOCUSABLE));
-  if (!owner?._command) return;
+  if (!owner?._command
+    && !isAtCaret(e.target, el)                                                                                       //?CARET
+  ) return;
   e.preventDefault();
   if (el._composing) {
     // That ends what an input method composes. The program doesn't hear that the focus was away.
@@ -120,5 +125,7 @@ export const onCommandPress = e => {
     el.blur(), el.focus();
     types.forEach(type => removeEventListener(type, hide, true));
   }
+  // It has only been in the layer, and the focus hasn't left what is around that.
+  if (!owner?._command) return;                                                                                       //?CARET
   commit(owner);
 };
