@@ -1,7 +1,7 @@
 // `files`: folders, parts of files, and what the person chooses or drops. `service.js` has the functions for whole files, and `outside.js` what tests have.
 import { noBytes } from './bytes.js';
 import { foldersAbove, altered, hasPath, fileResult, finish, inside, isFolder, later, noFile, pathOf } from './outside.js';
-import { changing, fileChanged, fileError, chosenHere, inFolder, isGiven, removeFile, settled, stepsOf, withFile, wroteFile } from './service.js';
+import { changing, fileChanged, fileError, chosenHere, inFolder, inOrderOfCalls, isGiven, removeFile, settled, stepsOf, withFile, wroteFile } from './service.js';
 import { wait } from './task.js';
 import { compareText } from './text.js';
 import { share } from './value.js';
@@ -51,17 +51,15 @@ export const readPartOf = (path, from, to, whole) => withFile(path, false, async
   for (let at = start + count, end = 0, more; !end && (more = await read(at, at += 65536)).length;) parts.push((end = more.indexOf(10) + 1) ? more.subarray(0, end) : more);
   return new Uint8Array(await new Blob(parts).arrayBuffer());
 });
-/** Only one page of the site at a time does this, so that nobody else changes the same in between. */
-export const oneAtATime = f => navigator.locks.request('new files', f);
 export function* appendFile(path, data) {
   // As in `writeFile`.
   share(data);
-  return yield* withFile(path, true, (folder, name) => oneAtATime(async () => {
+  return yield* withFile(path, true, async (folder, name) => {
     const handle = await folder.getFileHandle(name, { create: true }), { size } = await handle.getFile(), file = await handle.createWritable({ keepExistingData: true });
     await file.write({ type: 'write', position: size, data });
     await file.close();
     wroteFile(path, await handle.getFile());
-  }));
+  }, inOrderOfCalls);
 }
 export const copyInto = async (from, folder, name) => {
   if (from.kind === 'file') {
@@ -90,7 +88,7 @@ export function* alterFiles(change, from, to) {
   if (replaces && old.join('/') === steps.join('/')) return { _tag: 0, _0: undefined };
   const intoItself = `a folder can't be ${change === 2 ? 'copied' : 'moved'} into itself`;
   if (isFolder && old.every((step, i) => step === steps[i])) return { _tag: 1, _0: { _tag: 2, _0: intoItself } };
-  const done = yield* withFile(to, true, (folder, name) => oneAtATime(async () => {
+  const done = yield* withFile(to, true, async (folder, name) => {
     // Another page may have been faster.
     if (!replaces && await handleIn(folder, name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
     const there = await inFolder(from, false, handleIn);
@@ -104,7 +102,7 @@ export function* alterFiles(change, from, to) {
       throw e;
     }
     wroteFile(to), forget(to);
-  }));
+  }, inOrderOfCalls);
   if (done._tag || change === 2) return done;
   // The old one goes only when the new one is complete.
   let why;

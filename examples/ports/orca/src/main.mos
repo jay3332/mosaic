@@ -200,6 +200,7 @@ export component Main {
     on drop(items: List<DropItem>) => await dropped(items),
   ) {
     Box(
+      use FocusInside,
       fill: true,
       clip: true,
       id: "grid",
@@ -207,7 +208,6 @@ export component Main {
       label: "Grid of ${client.orca.width} by ${client.orca.height} letters",
       focusable: true,
       autofocus: true,
-      focus_ring: .clear,
       on resize(size) => room = size,
       on pointer_down {
         // What is typed stays in the prompt, while the mouse selects where it will go.

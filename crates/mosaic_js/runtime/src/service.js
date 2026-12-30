@@ -195,9 +195,14 @@ export const inFolder = async (path, create, f) => {
   for (const step of steps) folder = await folder.getDirectoryHandle(step, { create });
   return f(folder, name);
 };
-/** The same, and gives a `Result`. */
-export function* withFile(path, create, f) {
-  const result = yield* settled(inFolder(path, create, f));
+/**
+ * The same for what comes in the order of the calls, also of those whose task has ended meanwhile: removing a file comes after what is still added to it. Only one
+ * page of the site at a time does this, so that nobody else changes the same in between.
+ */
+export const inOrderOfCalls = async (...all) => navigator.locks.request('new files', () => inFolder(...all));
+/** One of the two, and gives a `Result`. */
+export function* withFile(path, create, f, open = inFolder) {
+  const result = yield* settled(open(path, create, f));
   if (result._tag) result._0 = fileError(result._0);
   return result;
 }
@@ -221,26 +226,20 @@ export function* writeFile(path, data, overwrite) {
   // Another turn could change them while the file is opened.
   share(data);
   return yield* withFile(path, true, async (folder, name) => {
-    const write = async () => {
-      const handle = await folder.getFileHandle(name, { create: true }), file = await handle.createWritable();
-      await file.write(data);
-      await file.close();
-      wroteFile(path, await handle.getFile());
-    };
-    if (overwrite) return write();
-    // Only one page of the site at a time makes new files, so that two can't both find that there is none.
-    await navigator.locks.request('new files', async () => {
-      if (await folder.getFileHandle(name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
-      await write();
-    });
-  });
+    // Two can't both find that there is none.
+    if (!overwrite && await folder.getFileHandle(name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
+    const handle = await folder.getFileHandle(name, { create: true }), file = await handle.createWritable();
+    await file.write(data);
+    await file.close();
+    wroteFile(path, await handle.getFile());
+  }, overwrite ? inFolder : inOrderOfCalls);
 }
-export const removeFile = path => withFile(path, false, (folder, name) => navigator.locks.request('new files', async () => {
-  // Not a whole folder: that could be one that the person has chosen. What is still written to this file comes first.
+export const removeFile = path => withFile(path, false, async (folder, name) => {
+  // Not a whole folder: that could be one that the person has chosen.
   await folder.getFileHandle(name);
   await folder.removeEntry(name);
   wroteFile(path);
-}));
+}, inOrderOfCalls);
 /** Hands a file to the user, who gets it in the folder for downloads or is asked where to put it. The page isn't told. */
 export const saveFile = (name, data, type = 'application/octet-stream') => {
   const link = document.createElement('a');
