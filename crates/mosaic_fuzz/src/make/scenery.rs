@@ -88,15 +88,25 @@ impl Gen {
             (Gen::carried, true),
             (Gen::spans, false),
         ];
-        let kinds: Vec<_> = (KINDS.iter().chain(system::KINDS).chain(many::KINDS))
-            .filter(|(_, is_measured)| self.set.measures || !is_measured)
-            .map(|(kind, _)| *kind)
-            .collect();
+        let measures = self.set.measures;
+        let of = |all: &[&[Kind]]| -> Vec<_> {
+            (all.iter().copied().flatten())
+                .filter(|(_, is_measured)| measures || !is_measured)
+                .map(|(kind, _)| *kind)
+                .collect()
+        };
+        // Two in three are of the views and their layout, however many kinds there are of the rest.
+        let kinds = [
+            of(&[KINDS]),
+            of(&[KINDS]),
+            of(&[system::KINDS, many::KINDS]),
+        ];
         let (mut items, mut calls, mut steps) = (vec![CORNERS.to_string()], Vec::new(), Vec::new());
         let mut given = Vec::new();
         for _ in 0..count {
             let name = self.type_name();
-            let kind = *self.rng.pick(&kinds);
+            let kinds = self.rng.pick(&kinds);
+            let kind = *self.rng.pick(kinds);
             let scene = kind(self, &name);
             for item in scene.items {
                 if !items.contains(&item) {
