@@ -24,6 +24,20 @@ impl Body<'_> {
                     return;
                 }
             }
+            if let Some(value) = self.cx.fields.get(self.cx.program, a.ty, i as u32)
+                && let Some(value) = to_expr(self.cx.program, value, e.ty, e.span)
+            {
+                // What the struct comes from may still stop the program.
+                let mut before = Vec::new();
+                if !self.droppable(a) {
+                    before.push(Stmt {
+                        span: a.span,
+                        kind: StmtKind::Expr(take(a)),
+                    });
+                }
+                *e = block(before, Some(value), e.ty, e.span);
+                return;
+            }
         }
         if !self.fold(e) {
             self.hoist(e);

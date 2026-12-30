@@ -144,6 +144,9 @@ fn screen<'a>(first: &Browser<'a>, script: &'a Script, place: &str) -> Result<'a
         first.waits_for(what);
         Vec::new()
     });
+    if first.scrolls_with_keys() {
+        first.waits_for("a key");
+    }
     let waits = first.waits.borrow().clone();
     let mut still = None;
     if first.assumed.borrow().is_empty() && waits.is_empty() {

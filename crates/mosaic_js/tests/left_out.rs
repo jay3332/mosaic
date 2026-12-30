@@ -408,6 +408,11 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
         "component Main { Scroll { Text(\"a\", height: 2000px) } }",
     ),
     (
+        "something that scrolls sideways",
+        false,
+        "component Main { Scroll(axis: .horizontal) { Text(\"a\", width: 2000px) } }",
+    ),
+    (
         "all that can lead somewhere",
         false,
         "component Main { Column {

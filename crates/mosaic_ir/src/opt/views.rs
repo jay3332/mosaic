@@ -8,11 +8,11 @@ use mosaic_base::{BitSet, Idx};
 use super::eval::Eval;
 use super::facts::Facts;
 use super::shape::{as_bool, binds, binds_cells, boolean};
-use super::value::from_expr;
+use super::value::{from_expr, is_constant};
 use crate::{
     Attr, Block, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Expr, ExprKind,
     FuncBody, Handler, HandlerEvent, Node, Pattern, PatternVar, Program, Rule, StyleCond, Ty, View,
-    mono,
+    Watch, mono,
 };
 
 /// Picks branches of views and drops rules that never apply. Blocks that this leaves unused are taken out by
@@ -129,8 +129,14 @@ fn component(
             comp.cells[*cell].block = Some(id);
         }
     }
-    comp.watches
-        .retain(|w| !super::value::is_constant(&w.value.expr));
+    let does_nothing = |watch: &Watch| match &program.funcs[watch.func].body {
+        FuncBody::Expr(body) => facts.droppable(program, Some(id), body),
+        _ => false,
+    };
+    comp.watches.retain(|watch| {
+        let value = &watch.value.expr;
+        !(is_constant(value) || does_nothing(watch) && facts.droppable(program, Some(id), value))
+    });
     moved
 }
 
