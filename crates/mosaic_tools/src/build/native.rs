@@ -52,7 +52,7 @@ pub fn build(
         return Ok(Err(vec![found]));
     }
     let uses = match target {
-        "ios" | "macos" | "android" if !in_terminal => Uses::of(checked, target, false),
+        "ios" | "macos" | "android" if !in_terminal => Uses::of(checked, target, None),
         _ => Uses::default(),
     };
     let unsaid = mosaic_check::reasons(workspace.project(), &checked.program, target, &uses.asks);
