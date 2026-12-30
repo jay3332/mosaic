@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 63 // changes whenever something here changes
+#define MOS_INTERFACE 64 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -578,6 +578,7 @@ typedef struct MOS_ALIASES mos_file_entries { uint8_t tag; union { mos_file_list
 typedef struct MOS_ALIASES mos_file_done { uint8_t tag; union { mos_file_error error; } as; } mos_file_done;
 void mos_files_read(mos_op *op, mos_str path);        // mos_file_text
 void mos_files_read_bytes(mos_op *op, mos_str path);  // mos_file_bytes
+void mos_files_whole_path(mos_op *op, mos_str path);  // mos_file_text
 void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite);        // mos_file_done
 void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwrite); // mos_file_done
 void mos_files_remove(mos_op *op, mos_str path);

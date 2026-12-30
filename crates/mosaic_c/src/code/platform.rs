@@ -87,6 +87,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ("files.read_part", "mos_files_part", "mos_file_bytes"),
     ("files.remove", "mos_files_remove", "mos_file_done"),
     ("files.save_as", "mos_files_save_as", "bool"),
+    ("files.whole_path", "mos_files_whole_path", "mos_file_text"),
     ("files.write", "mos_files_write", "mos_file_done"),
     (
         "files.write_bytes",

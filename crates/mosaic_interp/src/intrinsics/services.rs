@@ -90,6 +90,10 @@ pub(super) const TABLE: &Table = &[
         Later(|_, a| wait(Request::SaveAs(path(a), bytes(&a[1])), agreed)),
     ),
     (
+        "files.whole_path",
+        Later(|_, a| wait(Request::WholePath(path(a)), text_of_file)),
+    ),
+    (
         "files.write",
         Later(|cx, a| write(cx, a, a[1].as_str().as_bytes().to_vec())),
     ),

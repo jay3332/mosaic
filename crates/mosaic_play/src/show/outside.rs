@@ -97,7 +97,7 @@ impl Platform for Outside {
         let answer = match request {
             Request::Http { .. } => Answer::Http(Err(HttpFailure::Offline)),
             Request::HttpPart { .. } => Answer::HttpPart(Err(HttpFailure::Offline)),
-            Request::ReadFile(_) | Request::ReadPart { .. } => {
+            Request::ReadFile(_) | Request::ReadPart { .. } | Request::WholePath(_) => {
                 Answer::Bytes(Err(FileFailure::NotFound))
             }
             Request::Entry(_) => Answer::Entry(Err(FileFailure::NotFound)),

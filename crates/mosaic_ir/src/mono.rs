@@ -41,7 +41,10 @@ use crate::{
     Expr, ExprKind, Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global,
     GlobalId, JsonOp, Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId,
     Service, ServiceId, Struct, StructId, Test, Token, Ty, TyId, TypeTable, background, direction,
-    effects, guards, locale, offsets, shape, text, visit::write,
+    effects, guards,
+    json::{self, JsonForms},
+    locale, offsets, shape, text,
+    visit::write,
 };
 use rewrite::Rewrite;
 
@@ -838,6 +841,8 @@ impl<'a> Mono<'a> {
             self.decodes |= name.as_str().ends_with("decode");
             if name == shape::SHAPE_OF {
                 f.body = self.shape_of(args, f.span);
+            } else if name == json::FIELD_NAMES {
+                f.body = self.field_names(args, f.span);
             }
         }
         self.rewrite(args, |r| {
@@ -845,6 +850,25 @@ impl<'a> Mono<'a> {
             r.whole_func(&mut f);
         });
         self.new.funcs[new] = f;
+    }
+
+    /// The names of the fields of the only type argument, as a text.
+    fn field_names(&self, args: &Args, span: Span) -> FuncBody {
+        // As in `shape_of`: the old program has the fields already.
+        let mut ty = args.params.first().map(|ty| self.new.types.get(*ty));
+        while let Some(Ty::Refined(id)) = ty {
+            ty = Some(self.new.types.get(self.new.refined[*id].base));
+        }
+        let names = match ty {
+            Some(Ty::Struct(id, _)) => {
+                let (id, args, _) = &self.origins.structs[*id];
+                let old = Ty::Struct(*id, args.clone());
+                JsonForms::of(&self.old).field_names(&self.old, &old)
+            }
+            _ => String::new(),
+        };
+        let text = ExprKind::Const(Const::Str(Symbol::new(&names)));
+        FuncBody::Expr(Expr::new(text, TypeTable::STR, span))
     }
 
     /// The shape of the only type argument, as a text.

@@ -279,6 +279,8 @@ MOS_NORETURN MOS_COLD void mos_stop_counts(uint32_t first, uint32_t other, mos_a
 // calls that are too deep and not checked write over the data of the program.
 extern MOS_PER_THREAD const char *mos_stack_end;
 void mos_stack_ends(const char *end); // says it for the thread that calls
+// The first call of a new thread. Without MOS_THREADS only functions of C run there, and `mos_stack_end` stays that of the program.
+void mos_thread_begins(const char *stack_end);
 #if defined(MOS_THREADS)
 // When nobody waits for a work any more, the window says to its threads that their stacks end here. So each check of the depth fails, too.
 #define MOS_ALL_STACK ((const char *)UINTPTR_MAX)

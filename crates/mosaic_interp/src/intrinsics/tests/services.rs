@@ -93,6 +93,10 @@ fn files() {
         Ok(Value::ok(Value::bytes(vec![0xc3, 0xa9])))
     );
     assert_eq!(
+        call("files.whole_path", &["./new/../notes/b.db".into()]),
+        Ok(Value::ok("/notes/b.db".into()))
+    );
+    assert_eq!(
         call("files.append", &["b".into(), Value::bytes(vec![7])]),
         Ok(Value::ok(Value::Void))
     );

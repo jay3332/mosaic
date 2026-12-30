@@ -45,6 +45,10 @@ name: [two.txt]
 its folder: [b a/b//]
 not there: [none]
 in a file: [none]
+whole path: [yes]
+whole path in a new folder: [yes]
+which is there: [d/e/]
+whole path in a file: [none]
 parts
 append
 look

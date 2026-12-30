@@ -418,6 +418,15 @@ pub(crate) fn make_above(place: &Path, make: Make) -> Result<(), Problem> {
     }
 }
 
+/// `files.whole_path`: a path that means the same to every program.
+pub(crate) fn whole_path(place: &Path, make: Make) -> Result<String, Problem> {
+    let place = std::path::absolute(place)?;
+    make_above(&place, make)?;
+    let path = place.to_str();
+    path.map(str::to_owned)
+        .ok_or_else(|| failed("its name isn't Unicode"))
+}
+
 /// `files.append`. Gives how the file is then.
 pub(crate) fn append(place: &Path, bytes: &[u8], make: Make) -> Result<Metadata, Problem> {
     make_above(place, make)?;

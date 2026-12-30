@@ -224,6 +224,21 @@ pub unsafe extern "C" fn mos_files_read(op: *mut Op, path: TextRef) {
     });
 }
 
+/// `files.whole_path`
+///
+/// # Safety
+/// `path` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_files_whole_path(op: *mut Op, path: TextRef) {
+    // SAFETY: the caller promises it.
+    let path = place(unsafe { borrow(path) });
+    let make = make_folder();
+    start_in_order(op, move || {
+        let whole = path.and_then(|path| disk::whole_path(&path, make));
+        Answer::FileText(whole.map(Content::Copied))
+    });
+}
+
 /// `files.read_bytes`
 ///
 /// # Safety
