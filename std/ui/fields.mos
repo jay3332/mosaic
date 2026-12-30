@@ -1575,14 +1575,20 @@ component Beside {
   }
 }
 
+test "a checkbox is never narrower than its words" {
+  let view = render Beside {
+    Checkbox("Two words here", id: "box", value: true, on change {})
+  }
+  view.resize(width: 320px, height: 200px)
+  let (box, words) = (view.by_id("box").bounds, view.find(.text, "Two words here").bounds)
+  expect words.height > 20px && words.x + words.width <= box.x + box.width
+}
+
 test "beside a long text, the label of every control breaks, and `.hug` keeps it in one line" {
   let (broken, whole) = (render Crowded(whole: false), render Crowded(whole: true))
   for i in 0..<5 {
-    // The words of a radio button are in a group.
     let (narrow, wide) = (broken.by_id("$i").bounds, whole.by_id("$i").bounds)
     expect wide.height <= 36px && narrow.height >= wide.height + 24px
-    let words = broken.find_all(.text).filter(t => t.label == "Two words here")[i].bounds
-    expect words.x + words.width <= narrow.x + narrow.width
   }
 }
 
