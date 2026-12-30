@@ -14,7 +14,7 @@ use crate::look::{Look, on_large_stack};
 use crate::project::Project;
 
 /// What checked code uses of the library.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Used<'a> {
     /// The code of the library waits until something uses it.
     is_on: bool,
@@ -36,6 +36,38 @@ pub(crate) struct Used<'a> {
     pub icons: &'a [(FileId, Parsed)],
     /// A message needs the names of all icons, so this check stops, and another one has them.
     pub lacks_icons: bool,
+}
+
+impl<'a> Used<'a> {
+    /// What is needed when the code of the library waits, or is checked with everything else.
+    pub fn new(is_on: bool) -> Self {
+        Self {
+            is_on,
+            ..Self::default()
+        }
+    }
+
+    /// While the library itself is declared, which needs the values of a few constants.
+    pub fn of_library(icons: &'a [(FileId, Parsed)]) -> Self {
+        Self {
+            icons,
+            ..Self::new(true)
+        }
+    }
+
+    /// The same with what the declarations of the library have used, if that matters.
+    pub fn after(self, library: Self) -> Self {
+        if !self.is_on {
+            return self;
+        }
+        Self {
+            is_on: true,
+            shown: self.shown,
+            wanted: self.wanted,
+            icons: self.icons,
+            ..library
+        }
+    }
 }
 
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
@@ -108,12 +140,13 @@ pub(crate) fn check_with(
     shown: Option<FileId>,
     icons: &[(FileId, Parsed)],
 ) -> Option<Checked> {
-    let mut checker = Checker::new(project, Look::default());
-    checker.used.is_on = true;
-    checker.used.shown = shown;
-    checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
-    checker.used.icons = icons;
-    Some(checker.run()?.checked)
+    let used = Used {
+        shown,
+        wanted: library.iter().map(|name| Symbol::new(name)).collect(),
+        icons,
+        ..Used::new(true)
+    };
+    Some(Checker::new(project, Look::default(), used).run()?.checked)
 }
 
 impl Checker<'_> {

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
+use mosaic_base::{Diagnostic, FileId, IndexVec, Span, Symbol};
 use mosaic_ir::{
     Code, CompId, ContextId, EnumId, Expr, ExprKind, ExternId, Func, FuncBody, FuncId, Global,
     GlobalId, OpaqueId, Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
@@ -13,6 +13,7 @@ use mosaic_syntax::ast;
 
 use crate::apps::Apps;
 use crate::assets::{Asset, Seen};
+use crate::collect::ModuleTree;
 use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
@@ -29,6 +30,7 @@ use crate::kernels::Kernels;
 use crate::lang::Lang;
 use crate::look::{Here, Look, Looked, look};
 use crate::project::Project;
+use crate::shared::Known;
 use crate::templates::Templates;
 use crate::themes::Themes;
 use crate::tokens::Tokens;
@@ -65,6 +67,7 @@ impl Checked {
 }
 
 /// A constant.
+#[derive(Clone)]
 pub(crate) struct GlobalInfo<'a> {
     pub ast: &'a ast::Const,
     pub module: ModuleId,
@@ -93,6 +96,7 @@ pub(crate) enum GlobalState {
 }
 
 /// A service as others see it.
+#[derive(Clone)]
 pub(crate) struct ServiceInfo<'a> {
     pub place: Place<&'a ast::Service>,
     /// Functions and cells by name.
@@ -112,8 +116,11 @@ pub(crate) enum ServiceMember {
 }
 
 /// Everything about the program that is being checked.
+#[derive(Clone)]
 pub(crate) struct Checker<'a> {
     pub project: &'a Project,
+    /// What was there before the files that are declared now, or were declared last.
+    pub known: Known,
     /// What an editor asks.
     pub look: Look<'a>,
     /// The declarations that [`Look::code`] is about.
@@ -125,6 +132,7 @@ pub(crate) struct Checker<'a> {
     pub index: SemanticIndex,
 
     pub modules: IndexVec<ModuleId, Module<'a>>,
+    pub tree: ModuleTree,
     /// What the files of the library know: all of it, except for the parts that nothing else in it uses.
     pub library: Map<Symbol, Entry>,
     /// What every module knows without an import.
@@ -143,6 +151,8 @@ pub(crate) struct Checker<'a> {
     pub views: Map<OtherId, Arc<ViewSig>>,
     /// Everything with instances, as in [`Program::comps`].
     pub comps: IndexVec<CompId, CompInfo<'a>>,
+    /// Which kind of view each component shows, as far as its root says so.
+    pub view_kinds: Map<CompId, mosaic_ir::ViewKind>,
     pub tokens: Tokens<'a>,
     pub themes: Themes<'a>,
     pub templates: Templates<'a>,
@@ -328,10 +338,11 @@ pub fn check(project: &Project) -> Checked {
 }
 
 impl<'a> Checker<'a> {
-    pub fn new(project: &'a Project, look: Look<'a>) -> Self {
-        project.listed.clear();
+    /// One that knows nothing, not even the library.
+    pub fn empty(project: &'a Project, look: Look<'a>) -> Self {
         Self {
             project,
+            known: Known::default(),
             look,
             only: None,
             here: Here::default(),
@@ -339,6 +350,7 @@ impl<'a> Checker<'a> {
             diagnostics: Vec::new(),
             index: SemanticIndex::default(),
             modules: IndexVec::new(),
+            tree: ModuleTree::default(),
             library: Map::default(),
             prelude: Map::default(),
             behind_words: Map::default(),
@@ -351,6 +363,7 @@ impl<'a> Checker<'a> {
             others: IndexVec::new(),
             views: Map::default(),
             comps: IndexVec::new(),
+            view_kinds: Map::default(),
             tokens: Tokens::default(),
             themes: Themes::default(),
             templates: Templates::default(),
@@ -399,7 +412,7 @@ impl<'a> Checker<'a> {
             codable: Set::default(),
             codable_blocks: Set::default(),
             lang: Lang::default(),
-            notes: crate::language::Notes::new(project),
+            notes: Default::default(),
             texts: Texts::default(),
             translations: Vec::new(),
             tags: Vec::new(),
@@ -449,13 +462,16 @@ impl<'a> Checker<'a> {
 
     /// Does everything. `None` if it was stopped.
     pub fn run(mut self) -> Option<Looked> {
-        self.take_syntax();
+        // Names, then types, then code: each step only needs what the ones before it have found. Those of the library are there.
+        let project = self.project;
+        let mut files: Vec<FileId> = project.files().filter(|f| !project.is_std(*f)).collect();
+        self.take_syntax(&files);
         self.find_only();
-        // Names, then types, then code: each step only needs what the ones before it have found.
-        self.collect();
-        self.signatures();
-        self.declare_templates();
-        self.declarations();
+        if let Some(looked_at) = self.look.files {
+            let needed = crate::needed::needed(project, looked_at, self.look.is_first);
+            files.retain(|file| needed.contains(file));
+        }
+        self.declare(&files);
         self.prepare_facts();
         self.declare_theme_uses();
         self.bodies();

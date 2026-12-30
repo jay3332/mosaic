@@ -13,7 +13,7 @@ use crate::text::{is_inside, list_of_names};
 const MOST_PLACES: usize = 5;
 
 /// Files with mistakes in how they are written, and what is known about those places.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Broken {
     /// The places of the mistakes.
     places: Map<FileId, Vec<Span>>,
@@ -141,8 +141,8 @@ impl Broken {
 
 impl<'a> Checker<'a> {
     /// Takes what the parser found.
-    pub fn take_syntax(&mut self) {
-        for file in self.project.files() {
+    pub fn take_syntax(&mut self, files: &[FileId]) {
+        for file in files.iter().copied() {
             let parsed = self.parsed(file);
             let text = &self.project.sources().file(file).text;
             self.broken.note(file, text, &parsed.diagnostics);
@@ -245,7 +245,6 @@ impl<'a> Checker<'a> {
         let dead: Vec<Span> = dead.map(|edit| edit.span).collect();
         self.diagnostics.retain(|d| {
             let at = d.span;
-            let is_unused = matches!(d.code, "import.unused" | "name.unused" | "needs.unused");
             let follows = confused
                 .iter()
                 .any(|c| c.file == at.file && c.start <= at.start && at.end <= c.end);
@@ -262,7 +261,7 @@ impl<'a> Checker<'a> {
                 "name.unknown" | "type.unknown_member" | "import.unknown_item" | "component.root"
             ) && lost.contains(&at.file);
             let missing_import = d.code == "name.unknown" && self.broken.imports.contains(&at.file);
-            let is_moot = is_unused
+            let is_moot = is_unused(d)
                 && (partial.contains(&at.file)
                     || wrong.contains(&(at.file, at.start))
                     || dead.iter().any(|dead| is_inside(at, *dead)));
@@ -326,13 +325,15 @@ impl<'a> Checker<'a> {
     }
 
     /// Two errors that the same change repairs are one mistake, such as a `let` that is assigned twice. The first one shows
-    /// the places of the others.
+    /// the places of the others. Those in other files stay, because whoever reads a file wants to see what is wrong with it.
     fn once_for_each_fix(&mut self) {
-        let mut firsts: Map<(Span, String), usize> = Map::default();
+        let mut firsts: Map<(FileId, Span, String), usize> = Map::default();
         let mut kept: Vec<Diagnostic> = Vec::with_capacity(self.diagnostics.len());
         for diagnostic in self.diagnostics.drain(..) {
             let edit = match diagnostic.fixes.first().map(|fix| &fix.edits[..]) {
-                Some([edit]) if diagnostic.is_error() => (edit.span, edit.text.clone()),
+                Some([edit]) if diagnostic.is_error() => {
+                    (diagnostic.span.file, edit.span, edit.text.clone())
+                }
                 _ => {
                     kept.push(diagnostic);
                     continue;
@@ -384,6 +385,11 @@ impl<'a> Checker<'a> {
             }
         }
     }
+}
+
+/// Whether something only says that nothing uses a name.
+pub(crate) fn is_unused(d: &Diagnostic) -> bool {
+    matches!(d.code, "import.unused" | "name.unused" | "needs.unused")
 }
 
 /// What is said about a function inside of a function that changes these variables: as a value, it can't.

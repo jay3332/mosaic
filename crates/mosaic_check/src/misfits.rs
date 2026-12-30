@@ -3,6 +3,7 @@
 //! Either the type or the value is wrong. If it is the type, all uses of the name are right, and each of them would get an
 //! error too. So nothing is said about the uses before it is decided.
 
+use mosaic_base::source::SourceMap;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Ty, TyId};
 use mosaic_syntax::ast::{self, ExprKind, FuncBody, ItemKind, MemberKind, StmtKind, TypeMember};
@@ -119,23 +120,13 @@ impl<'a> Checker<'a> {
             "type.operator" if is_number && !is_written_number => true,
             _ => d.message.contains(&quoted),
         };
-        let is_about = |d: &Diagnostic, used: &Span| {
-            // `step: 1`, `left = 25min` and `left.clock_text()`, where the name stands before what is wrong.
-            let is_near =
-                used.file == d.span.file && (used.end..used.end + NEAR).contains(&d.span.start);
-            let is_before = || {
-                let between = sources.slice(Span::new(used.file, used.end, d.span.start));
-                matches!(between.trim(), ":" | "=" | "." | "?.")
-            };
-            is_inside(*used, d.span) || is_near && is_before()
-        };
         let follows = |d: &Diagnostic| {
-            (d.code.starts_with("type.") || d.code == "bind.type")
+            is_about_types(d)
                 && !typed
                     .values
                     .iter()
                     .any(|value| is_inside(d.span, value.span))
-                && uses.iter().any(|used| is_about(d, used))
+                && uses.iter().any(|used| is_about(sources, d, used))
                 && fits(d)
         };
         let (left_out, mut kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.diagnostics)
@@ -173,6 +164,22 @@ impl<'a> Checker<'a> {
                 || self.known_in(module).contains_key(&name)
         })
     }
+}
+
+/// Whether something is wrong with a type, which can follow from another mistake.
+pub(crate) fn is_about_types(d: &Diagnostic) -> bool {
+    d.code.starts_with("type.") || d.code == "bind.type"
+}
+
+/// Whether something is wrong with the use of a name.
+pub(crate) fn is_about(sources: &SourceMap, d: &Diagnostic, used: &Span) -> bool {
+    // `step: 1`, `left = 25min` and `left.clock_text()`, where the name stands before what is wrong.
+    let is_near = used.file == d.span.file && (used.end..used.end + NEAR).contains(&d.span.start);
+    let is_before = || {
+        let between = sources.slice(Span::new(used.file, used.end, d.span.start));
+        matches!(between.trim(), ":" | "=" | "." | "?.")
+    };
+    is_inside(*used, d.span) || is_near && is_before()
 }
 
 /// The names with a written type and a value in an item.

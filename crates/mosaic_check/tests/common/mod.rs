@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod asked;
+pub mod changes;
 pub mod dice;
 
 use mosaic_base::{Diagnostic, Fix};

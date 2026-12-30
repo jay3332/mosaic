@@ -43,14 +43,19 @@ let said: Vec<Json> = answers.ask(message);
 ## How it works
 
 **What is checked when.** Checking a package takes longer the larger it is, and somebody who types waits for the next answer only. So there
-are three kinds of checks, all made by `mosaic_check::look`:
+are four kinds of checks, all made by `mosaic_check::look`:
 
 - Hover, definitions, completion and signatures check the code of one declaration: that around the cursor. Of all others they need what can be seen from
   outside, and the checker finds that out only for names that are used. Completion keeps the result while more letters of the same word are typed, and
   the others keep it until something changes.
 - Other requests about a document, such as colors and hints, check all code of that document.
-- 25 ms after the last change, the whole package is checked on another thread. This gives the diagnostics of all files. A check that is out
-  of date is stopped, unless the last complete one is older than 1.5 s. When it is there, requests use it as well.
+- After each change, the whole package is checked on another thread, with the code of the library that it uses. This gives the diagnostics of all
+  files. A check that is out of date is stopped, unless the last complete one is older than 1.5 s. When it is there, requests use it as well.
+- Before that, another thread looks at the document that has changed: `mosaic_check::first_look`. What is wrong with its code by itself is told at
+  once, without a version. The version comes with the complete answer, which has all of it too. What only the last complete one knew stays until then.
+
+What programs see of the library from outside is found once. Every check begins with a copy of it (`Look::is_kept`), unless somebody has changed
+the library. The copies for the next key press are made after each check.
 
 References and renaming need every file with the name in it, and check just those if the whole package isn't checked yet.
 

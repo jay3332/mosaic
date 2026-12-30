@@ -18,6 +18,9 @@ define_index! {
     PackageId;
 }
 
+/// The library alone.
+static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
+
 /// A package: a folder with modules.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Package {
@@ -104,8 +107,14 @@ impl Default for Project {
 impl Project {
     /// A project with nothing but the standard library, whose files have the first ids in every project.
     pub fn new() -> Self {
-        static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
         ONLY_STD.clone()
+    }
+
+    /// The same with one of the preludes.
+    pub(crate) fn with_prelude(is_small: bool) -> Self {
+        let mut project = Self::new();
+        project.has_small_prelude = is_small;
+        project
     }
 
     fn with_std() -> Self {
@@ -471,6 +480,19 @@ impl Project {
     /// Whether a file has the icons of the library. They are half of its text. The list of all of them, in `icons/all.mos`, isn't one.
     pub(crate) fn has_icons(&self, file: FileId) -> bool {
         self.is_std(file) && self.files[FileIx(file.0)].path == "icons/lucide.mos"
+    }
+
+    /// Whether the files of the library are those that this program was built with.
+    pub(crate) fn has_usual_library(&self) -> bool {
+        let usual = &ONLY_STD.files;
+        // A file with another text has a new place for its syntax tree.
+        let is_usual = |(a, b): (&File, &File)| !a.removed && Arc::ptr_eq(&a.parsed, &b.parsed);
+        self.files.iter().zip(usual.iter()).all(is_usual)
+            && self
+                .files
+                .iter()
+                .skip(usual.len())
+                .all(|file| file.package != STD_PACKAGE)
     }
 
     /// Tokens, comments and syntax tree of a file.

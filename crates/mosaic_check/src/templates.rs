@@ -19,6 +19,7 @@ use crate::decl::{Def, ModuleId, OtherId, Sig, TypeDef, TypeParams};
 use crate::hash::{Map, Set};
 use crate::library::home_of;
 use crate::members::Env;
+use crate::shared::added;
 use crate::text::similar;
 use crate::types::{TypeScope, Wanted};
 
@@ -28,7 +29,7 @@ define_index! {
 }
 
 /// All templates of a program.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Templates<'a> {
     pub infos: IndexVec<TemplateId, TemplateInfo<'a>>,
     /// Those of a module, by name.
@@ -40,6 +41,7 @@ pub(crate) struct Templates<'a> {
 }
 
 /// What is known of a template.
+#[derive(Clone)]
 pub(crate) struct TemplateInfo<'a> {
     pub item: OtherId,
     pub ast: &'a ast::Template,
@@ -67,7 +69,7 @@ pub(crate) enum Used {
 impl<'a> Checker<'a> {
     /// Resolves the heads of all templates.
     pub fn declare_templates(&mut self) {
-        for id in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+        for id in added!(self.others) {
             if let ItemKind::Template(ast) = &self.others[id].item.kind {
                 self.declare_template(id, ast);
             }
