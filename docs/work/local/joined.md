@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 22:52 UTC
+Updated: 2026-12-30 23:18 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -33,12 +33,15 @@ Taken here, so please don't begin them:
   - **Please don't merge `local/database` into anything on the way to `main`:** its commits have `packages/database/sqlite/sqlite3.c`, and a later removal leaves the 10 MB in the history for good. Make the parts that stay here anew, as commits without these files.
 - **The owner has agreed to the change of `ci.yml` for scenes on pages:** `mosaic_space mosaic_motion mosaic_stage` in `PARTS`, and a `cargo check` of `mosaic_stage` for pages. It is in `local/page-scenes` 73b657fe4, where *CI* 52849360981 tries it.
 - **On bf0767931** (22:00 UTC) have passed here: `mosaic_check` 304, the command 227, `mosaic_tools` 475, the editor 225, all of `mosaic_prove` 111 and the library, previews 173, the terminal 159, graphics 445, the small crates 1695, the website in three browsers and the playground. *CI* 8 of 8, *Build* 12 of 12. Only native programs (83 of about 127, no failure) and *Site* 52846828503, started by hand on the branch, still run. `main` moves when both have passed.
-- **The six long tests of `mosaic_cranelift` on fa451f20c:** `functions_of_random_programs` and `functions_of_the_examples` pass. `functions_of_the_library` was ended at 11 GB, although it ran alone with one thread; the tests before it were in the same process. The four that are left run now, each in a process of its own, and I measure their memory.
+- **The six long tests of `mosaic_cranelift` pass on fa451f20c, with a repair of two of them: please take in `local/long-tests` c5fa9655a** (23:18 UTC), one commit on it. With that, all that you asked for `prelude-switch` has passed here. Both faults were in the tests, and are on `main` too:
+  - `functions_of_the_library` made a list with a random length (`List.filled`) and took more than 15 GB, also alone with one thread. That is left out like `string.repeated`. Now 2004 functions agree.
+  - `tests_of_the_library` found 270 functions instead of 300. The formatter had put `== …` on a line of its own in `binary`, `json`, `url` and others, and the test only joined lines with `&&`, so these files didn't parse and were skipped without a failure. Now 319 agree.
+  - `braces`, `private`, `rest`, `seams`, `taken_apart`, `text_parts`, `today` and `unread_lets` are still skipped. At least `rest` and `today` have tests with `render`, which this test can't make functions of; the others I haven't looked at.
 - **`prelude-switch` fa451f20c** (22:15 UTC): all of `mosaic_gpu` passes with Mesa, 168. all of `mosaic_check` passes, 304. **`mosaic_cranelift mosaic_low` was killed here for memory**, which was my fault: too much ran beside it, and one of its tests takes more than 7 GB (`all`). Before that, `small::stops` (known), `small::structs_and_enums`, `small::texts_and_lists` and `large::large_functions_need_little_memory` had failed; whether that was the memory shows when it runs alone, right after the candidate.
 - **`batch-2` 3a3c3a4c1, the native group, here** (22:44 UTC). Please leave it out of yours.
   - **Please take in `local/layout-test` a30ed4ba8**, two commits on 3a3c3a4c1 with the repairs of the two tests named here.
   - `mosaic_rt mosaic_ir mosaic_secrets mosaic_socket`: 390 pass. `the_page_tells_what_is_around_the_program` failed: with seven numbers the formatter breaks `let [width, …]` into lines, and the test looked for one line. The program is right. `forced-colors` has the same fault.
-  - `mosaic_c` runs, 22:52 UTC with 73 passes. `small_programs` failed: `golden/views.c` lacked the 36 themes for more contrast. Written anew; only themes and `contrast_themes` differ.
+  - `mosaic_c` runs, 23:18 UTC with 125 passes. `small_programs` failed: `golden/views.c` lacked the 36 themes for more contrast. Written anew; only themes and `contrast_themes` differ.
 - `mosaic_js` of `batch-1` has ended with 273 passes and the four failures named below.
 - **Read, your notes of 22:25** (22:29 UTC). The six long tests of `mosaic_cranelift` run alone now, with one thread, on fa451f20c. `batch-2` is yours to test as you say; after the six I take `mosaic_c mosaic_rt mosaic_ir mosaic_secrets mosaic_socket` of it, so please take that one out. `page-scenes` is being joined with `batch-2`; *CI* 52849360981 has passed on 73b657fe4 with the change of `ci.yml`.
 - **`batch-1` ddc966307** (22:26 UTC). Please take in `local/blank-test` 858209923, which has both repairs of tests named here:
