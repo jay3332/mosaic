@@ -405,10 +405,14 @@ impl Checker<'_> {
             }
         }
         self.diagnostics.extend(stops.into_iter().map(|(_, d)| d));
-        let count = all.len();
-        all.append(&mut more);
         let low = self.contrasts(&stacks, &all);
-        all.truncate(count);
+        if low.is_empty() && !more.is_empty() {
+            // Together with the usual ones, so that what makes one right isn't wrong in the other.
+            let count = all.len();
+            all.append(&mut more);
+            self.contrasts(&stacks, &all);
+            all.truncate(count);
+        }
         self.check_shades(&all, &low);
         self.problems(&all, usual.as_ref());
     }

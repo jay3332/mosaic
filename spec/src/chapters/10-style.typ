@@ -71,6 +71,8 @@ The name of a theme is a value of the type `Theme`. For a theme $T$, `T.dark` is
 A program has a light theme and a dark one. `theme` in `app` names the first, and is `Base` without it. `dark_theme` names the second, and is `theme.dark` without it, or `theme` itself if that or a theme that it extends says `look.dark`: `look { dark = false }` is a theme that is always light. The dark one is in force while the system or the user asks for dark colors.
 The value `dark`, in conditions and expressions, is `look.dark` of the theme in force.
 
+*More contrast.* While the person asks the system for more contrast, `look.high_contrast` is `true` in all themes, whatever a theme says, and the tokens that are made from it follow. Otherwise it is what the theme says, and `false` in `Base`. It changes while the program runs, as between light and dark. A page asks for `(prefers-contrast: more)`. A terminal and a device have no such setting.
+
 === The theme of a part <style-parts>
 
 At every place, one theme is #term("theme in force")[in force]. It is the program's light or dark theme, unless a call on the way there has the universal argument `theme`:

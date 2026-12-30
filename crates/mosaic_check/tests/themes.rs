@@ -95,6 +95,29 @@ fn code_can_be_read_with_every_hue() {
     }
 }
 
+/// What a theme says stays with colors of `Base` that are others where people want more contrast. Without mistakes in the usual form it is told.
+#[test]
+fn themes_can_be_read_with_more_contrast() {
+    let told = |color: &str| -> Vec<String> {
+        let project = project(&format!(
+            "theme Tide {{ look {{ dark = true }}; color {{ on_accent = {color} }} }}\n\
+             component Page {{ Column(theme: Tide) {{ Text(\"a\") }} }}"
+        ));
+        let found = check_all(&project).diagnostics;
+        found.into_iter().map(|found| found.message).collect()
+    };
+    let found = told("#ffffff");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("where people want more contrast"),
+        "{found:?}"
+    );
+    let own = "if look.high_contrast { color.accent.readable() } else { #ffffff }";
+    assert_eq!(told(own), Vec::<String>::new());
+    let wrong = told("#404040");
+    assert!(!wrong[0].contains("where people want"), "{wrong:?}");
+}
+
 #[test]
 fn a_list_of_all_tokens() {
     let project = project(

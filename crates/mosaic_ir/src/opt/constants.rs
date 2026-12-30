@@ -53,7 +53,7 @@ impl Constants {
             BitSet::new()
         };
         let sizes = is_first && options.sizes == Sizes::Each && has_sizes(program);
-        let contrast = (is_first).then(|| contrast(program, sizes)).flatten();
+        let contrast = is_first.then(|| contrast(program, sizes)).flatten();
         let written = (sizes || contrast.is_some()).then(|| program.themes.raw.clone());
         let mut themes = fold_themes(program, &globals, &work, &growing);
         if let Some(written) = written {
