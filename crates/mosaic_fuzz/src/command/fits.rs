@@ -12,7 +12,7 @@ use mosaic_prove::prove::Prover;
 use super::Options;
 
 /// Asks it of each component of a package or a file, or of those with this in their name, also in the library: `fits <path> [name]`. Shows how
-/// long each answer took and what stands in the way. Says whether all of them fit.
+/// long each answer took and what stands in the way, and with a name how much the solver has to know. Says whether all of them fit.
 pub(super) fn fits(o: &Options) -> Result<bool, String> {
     let path = o.words.get(1).ok_or("which package or file?")?;
     let project = load(Path::new(path)).project;
@@ -47,12 +47,18 @@ pub(super) fn fits(o: &Options) -> Result<bool, String> {
         }
         let start = Instant::now();
         let found = checker.component(id);
-        println!(
+        print!(
             "{}: {} findings in {:.1?}",
             comp.name,
             found.len(),
             start.elapsed()
         );
+        // To make it once more takes a while.
+        if o.words.len() > 2 {
+            let facts = prover.case(id, &[], 1).machine.g.cx.solver.facts().len();
+            print!(", {facts} facts");
+        }
+        println!();
         for found in &found {
             print!("{}", render::text(sources, found, false));
         }

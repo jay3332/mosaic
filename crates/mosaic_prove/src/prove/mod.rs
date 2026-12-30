@@ -59,8 +59,8 @@ const FIRST_ROUND: u64 = 300_000;
 /// All parts of a statement together that need more facts may take as many steps as this many that are too hard.
 const HARD_PARTS: u64 = 4;
 
-/// How many steps of the solver take as long as to choose a fact for a question and to read it.
-const STEPS_TO_READ: u64 = 100;
+/// A component with more facts than this for all sizes of text isn't made again for each of them. To make it takes longer than its questions.
+const MOST_FACTS_APART: usize = 8_000;
 
 /// How often a component is made again because its conditions say more about what it gets: first how many items a list has, and then which.
 const MOST_ROUNDS: u32 = 2;
@@ -98,7 +98,7 @@ pub struct Prover<'p> {
     pub(crate) assumed: Assumed,
     /// Whoever asks only wants to know whether something is proved, so no run to a later state is looked for in which it is wrong.
     pub(crate) only_proofs: bool,
-    /// How many steps all questions together may still take, if they have a limit: see [`Prover::decide_by_size`]. To read facts counts, too.
+    /// How many steps all questions together may still take, if they have a limit: see [`Prover::decide_by_size`].
     left: Option<Rc<Cell<u64>>>,
     /// The languages that answers are about, by their places in the program.
     languages: Range<usize>,
@@ -199,6 +199,11 @@ impl Group<'_> {
     fn grows(&self) -> bool {
         let mut cases = self.cases.iter().flatten();
         cases.any(|case| case.machine.environment.grows.get())
+    }
+
+    fn is_large(&self) -> bool {
+        let mut cases = self.cases.iter().flatten();
+        cases.any(|case| case.machine.g.cx.solver.facts().len() > MOST_FACTS_APART)
     }
 }
 
@@ -555,6 +560,7 @@ impl<'p> Prover<'p> {
             || self.assumed.usual_texts
             || is_about_states(self.program, &statement.expr)
             || !shared.groups.iter().any(Group::grows)
+            || shared.groups.iter().any(Group::is_large)
         {
             return together;
         }
@@ -734,15 +740,9 @@ impl<'p> Prover<'p> {
         let mut wrong = None;
         // Many small questions are easier than a large one. Each is asked with few facts first, and with all only if that isn't enough. Both
         // have their own time, and when that is over, nothing is asked about the parts that are left.
-        let most = self.most_steps();
+        let most = (self.left.as_ref()).map_or_else(|| self.most_steps(), |left| left.get());
         let (mut read, mut taken) = (0, 0);
-        let start = work(cx);
         for part in parts_of(cx, &goal) {
-            let left = self.left.as_ref();
-            if left.is_some_and(|left| work(cx) - start >= left.get()) {
-                too_hard.push(part);
-                break;
-            }
             if read < FIRST_ROUND {
                 let before = cx.solver.facts_read();
                 let proof = cx.prove_near(&part);
@@ -776,7 +776,7 @@ impl<'p> Prover<'p> {
             }
         }
         if let Some(left) = &self.left {
-            left.set(left.get().saturating_sub(work(cx) - start));
+            left.set(most.saturating_sub(taken));
         }
         let Some(model) = wrong else {
             return if too_hard.is_empty() {
@@ -846,11 +846,6 @@ fn parts_of(cx: &Cx, goal: &Formula) -> Vec<Formula> {
         }
     }
     parts
-}
-
-/// How much work the solver has had until now, in steps.
-fn work(cx: &Cx) -> u64 {
-    cx.solver.steps_taken() + cx.solver.facts_read() * STEPS_TO_READ
 }
 
 pub(crate) fn stats(cx: &Cx, steps: usize) -> Stats {
