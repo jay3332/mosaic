@@ -60,6 +60,52 @@ fn nested_scrolls_take_turns() {
     assert_eq!((stage.offset("c").y, stage.offset("a").y), (0.0, 0.0));
 }
 
+/// A handler that doesn't use it leaves it to what is around it, and then to a scroll.
+#[test]
+fn a_wheel_that_is_not_used_goes_on() {
+    let inner = block(200.0, 50.0, RED).on(EventId::Wheel);
+    let middle = column().on(EventId::Wheel).with([inner, tall()]);
+    let mut stage = Stage::new(scroll(Axis::Vertical, middle));
+    stage.wheel(10.0, 10.0, 0.0, 5.0);
+    assert_eq!(stage.log(), ["c wheel"]);
+    let [middle, inner] = ["b", "c"].map(|name| stage.node(name));
+    stage.host.passes = vec![inner];
+    stage.wheel(10.0, 10.0, 0.0, 5.0);
+    assert_eq!(stage.log(), ["c wheel", "b wheel"]);
+    assert_eq!(stage.offset("a").y, 0.0);
+    stage.host.passes = vec![inner, middle];
+    stage.wheel(10.0, 10.0, 0.0, 5.0);
+    assert_eq!(stage.log(), ["c wheel", "b wheel"]);
+    assert_eq!(stage.offset("a").y, 5.0);
+}
+
+/// Two fingers on a trackpad are such a wheel, and nothing scrolls because they move apart.
+#[test]
+fn a_wheel_with_control_scrolls_nothing() {
+    let inner = block(100.0, 50.0, RED).on(EventId::Wheel);
+    let mut stage = Stage::new(scroll(Axis::Vertical, column().with([inner, tall()])));
+    let node = stage.node("c");
+    stage.host.passes = vec![node];
+    let input = Input::Wheel {
+        time: stage.now,
+        position: Point::new(30.0, 20.0),
+        delta: Point::new(0.0, 40.0),
+        precise: true,
+        modifiers: Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+    };
+    stage.input(input);
+    assert_eq!(stage.offset("a").y, 0.0);
+    let calls = stage.host.take();
+    let place = calls.iter().find_map(|call| match call {
+        Call::Event(_, _, EventData::Wheel { position, .. }) => Some(*position),
+        _ => None,
+    });
+    assert_eq!(place, Some(Point::new(30.0, 20.0)));
+}
+
 #[test]
 fn a_wheel_goes_by_its_larger_direction() {
     let inner = scroll(Axis::Horizontal, block(1000.0, 100.0, RED));

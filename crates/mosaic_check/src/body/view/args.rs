@@ -14,6 +14,7 @@ use super::super::infer::Given;
 use super::block::is_path;
 use super::carry::is_drop;
 use super::command::Commanded;
+use super::guard::goes_on;
 use crate::checker::Checker;
 use crate::comps::{Change, EventSig, InstanceKind, ViewSig, ViewTarget};
 use crate::decl::{Def, OtherId, ParamSig};
@@ -39,7 +40,7 @@ pub(super) struct Use<'a> {
     /// Arguments that every view takes.
     pub universal: Vec<Value<'a>>,
     pub handlers: Vec<Handled<'a>>,
-    /// Handlers for `key` with a condition. If there is no other one, the first of them stands in `handlers`, too.
+    /// Handlers for `key` and `wheel` with a condition. If there is no other one for the event, the first of them stands in `handlers`, too.
     pub guarded: Vec<&'a ast::Handler>,
     /// What it says with `command` and `commands`.
     pub commands: Commanded,
@@ -225,8 +226,8 @@ impl<'a> Body<'_, 'a> {
                         continue;
                     };
                     self.c.index.refer(name.span, call.event(event).def);
-                    if matches!(event, EventOf::Every(_)) && name.name == "key" {
-                        self.key_handler(&mut call, event, handler);
+                    if matches!(event, EventOf::Every(_)) && goes_on(name.name) {
+                        self.one_of_several(&mut call, event, handler);
                         events.entry(name.name).or_insert(name.span);
                         continue;
                     }
@@ -276,8 +277,8 @@ impl<'a> Body<'_, 'a> {
         call
     }
 
-    /// One of the handlers for `key`: any number with a condition, and then one without.
-    fn key_handler(&mut self, call: &mut Use<'a>, event: EventOf, ast: &'a ast::Handler) {
+    /// One of the handlers for `key` or `wheel`: any number with a condition, and then one without.
+    fn one_of_several(&mut self, call: &mut Use<'a>, event: EventOf, ast: &'a ast::Handler) {
         let handled = call.handlers.iter_mut().find(|h| h.event == event);
         match handled {
             Some(first) if first.ast.guard.is_none() => {
@@ -286,7 +287,7 @@ impl<'a> Body<'_, 'a> {
                     None => Diagnostic::error(
                         "event.duplicate",
                         ast.event.span,
-                        "`key` has a handler already",
+                        format!("`{}` has a handler already", ast.event.name),
                     )
                     .label(first.ast.event.span, "the first one is here")
                     .note("one handler can do both, one after the other"),

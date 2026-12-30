@@ -334,7 +334,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if !call.is_empty() {
                 body.line(&format!("{call};"));
             }
-            body.line(if event.is_answered() {
+            body.line(if event.is_answered() && !event.is_used_silently() {
                 "return false;"
             } else {
                 "return true;"

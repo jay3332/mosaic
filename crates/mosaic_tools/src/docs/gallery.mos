@@ -157,6 +157,16 @@ component Gallery {
     // PullToRefresh
     PullToRefresh(height: 160px, on refresh => city = "Oslo") { ListRow("Invoice") }
 
+    // Zoomable
+    Zoomable(label: "The way to the station", height: 240px) {
+      Image(
+        image.url("https://example.com/way.png"),
+        label: "The way to the station",
+        size: 100%,
+        fit: .contain,
+      )
+    }
+
     // Carousel
     Carousel("Rooms", item_width: 160px) {
       for room in ["Kitchen", "Hall", "Attic", "Cellar"] {

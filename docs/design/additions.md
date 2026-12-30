@@ -80,7 +80,7 @@ Column(
 
 **Messages.**
 
-- `event.guard`: a guard on another event. "`click` can't have a condition: only a `key` is offered to others when it is false." The fix asks in the handler.
+- `event.guard`: a guard on another event. `wheel` and `drop` can have one by now, too. "`click` can't have a condition: only a `key` is offered to others when it is false." The fix asks in the handler.
 - `event.duplicate`: a `key` handler after one without a guard. "This never runs, because the handler before it takes every key." In a phase it is `gesture.handler`, as for any second handler there.
 - `key.typed` (warning): `k.types(…)`, or plain Space, on a view between a `TextInput` and its edge. "This takes the letter from the `TextInput` in `Main`. Use a `TextField`, or put the field into a component of its own."
 
@@ -970,7 +970,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Can wait**
 
-22. Pinch and zoom; facts of a page for search engines; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), `secrets` in the system's keychain ([design](secrets.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
+22. Zooming with two fingers: built, `Zoomable` and the gesture `Pinch` ([design](pinch.md)). Missing: facts of a page for search engines; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), `secrets` in the system's keychain ([design](secrets.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
 
 **Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system and sensors: packages over `extern`, because no two systems have the same.
 

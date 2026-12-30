@@ -261,6 +261,11 @@ fn action(action: &Action) -> Json {
         Action::Pad(name) => list(["pad".into(), name.as_str().into()]),
         Action::Drag(target, by) => list(["drag".into(), self::target(target), point(*by)]),
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
+        Action::Pinch(target, times) => list([
+            "pinch".into(),
+            self::target(target),
+            num(f64::from(*times)),
+        ]),
         Action::Paste(target, handed) => list([
             "paste".into(),
             target.as_ref().map(self::target).into(),
@@ -314,6 +319,7 @@ fn read_action(json: &Json) -> Option<Action> {
         ("pad", [name]) => Action::Pad(string(name)?),
         ("drag", [target, by]) => Action::Drag(read_target(target)?, read_point(by)?),
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
+        ("pinch", [target, times]) => Action::Pinch(read_target(target)?, read_small(times)?),
         ("paste", [target, handed]) => {
             let target = match target {
                 Json::Null => None,

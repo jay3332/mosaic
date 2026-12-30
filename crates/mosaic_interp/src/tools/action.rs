@@ -39,6 +39,8 @@ pub enum Action {
     Drag(Target, Point),
     /// `scroll <view> 300` or `scroll <view> 0,300`: how far the content goes on, down or to the right.
     Scroll(Target, Point),
+    /// `pinch <view> 2`: two fingers that end twice as far apart. With less than 1, they come together.
+    Pinch(Target, f32),
     /// `paste "text"` as with the shortcut, while this is on the clipboard. In `paste <view> "text"`, the view gets the focus first.
     Paste(Option<Target>, Handed),
     /// `drop <view> file notes.txt`: from another program.
@@ -180,7 +182,7 @@ impl Action {
     }
 
     /// The words that actions begin with.
-    pub const VERBS: [&str; 18] = [
+    pub const VERBS: [&str; 19] = [
         "click",
         "double_click",
         "context_menu",
@@ -192,6 +194,7 @@ impl Action {
         "pad",
         "drag",
         "scroll",
+        "pinch",
         "paste",
         "drop",
         "select",
@@ -280,6 +283,16 @@ impl Action {
                     "drag" => Self::Drag(target, by),
                     _ => Self::Scroll(target, by),
                 }
+            }
+            "pinch" => {
+                let example = "a view and how many times as far apart two fingers end: `pinch \"Plan\" 2`, or `pinch \"Plan\" 0.5`";
+                let Some((times, target)) = rest.split_last() else {
+                    return Err(needs(example));
+                };
+                let times = times.plain().and_then(|text| text.parse::<f32>().ok());
+                let times = times.filter(|times| times.is_finite() && *times > 0.0);
+                let times = times.ok_or_else(|| needs(example))?;
+                Self::Pinch(Target::of(target, verb)?, times)
             }
             "paste" => {
                 let (target, handed) = Handed::of(rest).ok_or_else(|| {
@@ -436,7 +449,11 @@ impl Action {
             }
             Self::Scroll(target, by) => {
                 let node = find(session, target)?;
-                Hands::new(session).scroll(node, *by)
+                Hands::new(session).scroll(node, *by, Modifiers::default())
+            }
+            Self::Pinch(target, times) => {
+                let node = find(session, target)?;
+                Hands::new(session).pinch(node, *times)
             }
             Self::Paste(target, handed) => {
                 let items = handed.items()?;
@@ -519,6 +536,7 @@ impl fmt::Display for Action {
             Self::Pad(name) => write!(f, "pad {name}"),
             Self::Drag(target, by) => write!(f, "drag {target} {},{}", by.x, by.y),
             Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
+            Self::Pinch(target, times) => write!(f, "pinch {target} {times}"),
             Self::Paste(None, handed) => write!(f, "paste {handed}"),
             Self::Paste(Some(target), handed) => write!(f, "paste {target} {handed}"),
             Self::Drop(target, handed) => write!(f, "drop {target} {handed}"),
@@ -1060,7 +1078,7 @@ mod tests {
             r##"click #save; double_click "Ana \"A\" de; Vries"; hover button; focus button "x" 2"##,
         );
         same(r#"context_menu list_item "Milk"; press menu"#);
-        same(r#"drag slider "Volume" 100,-2.5; scroll list 0,300; resize 390x844"#);
+        same(r#"drag slider "Volume" 100,-2.5; scroll list 0,300; pinch image "Plan" 0.5; resize 390x844"#);
         same(
             r#"press shift+tab; press control+page_up; press a; press +; shortcut "s"; shortcut "shift+z""#,
         );
@@ -1105,6 +1123,8 @@ mod tests {
         assert!(wrong("click Save").contains("A text needs quotes"));
         assert!(wrong("click").contains("needs a view"));
         assert!(wrong("scroll 300").contains("a view in what scrolls"));
+        assert!(wrong("pinch list").contains("how many times"));
+        assert!(wrong("pinch list 0").contains("how many times"));
         assert!(wrong("press entr").contains("enter, tab"));
         assert!(wrong("press hyper+a").contains("shift, control, alt, meta"));
         for text in [

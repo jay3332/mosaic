@@ -28,11 +28,23 @@ export component Scene3D {
     tilt: (camera.tilt + 90deg * (by.y / seen.size.height)).clamp(-89deg, 89deg),
   )
   /// What is in the middle stays under the finger.
-  func moved(by: Point) -> Camera {
-    let unit = 2 * far * half_angle.tan() / camera.zoom / (seen.size.shortest / 1px)
-    let way = camera.up * (by.y / 1px) - camera.right * (by.x / 1px)
+  func moved(by: Point, from: Camera) -> Camera {
+    let unit = 2 * far * half_angle.tan() / from.zoom / (seen.size.shortest / 1px)
+    let way = from.up * (by.y / 1px) - from.right * (by.x / 1px)
     let around = if camera.follow == "" { .zero } else { seen.middle }
-    return camera.with(look_at: seen.limited(middle + way * unit + around) - around)
+    return from.with(look_at: seen.limited(middle + way * unit + around) - around)
+  }
+  /// One finger or the mouse turns. Two fingers, or the mouse with Shift, move, and two fingers and the wheel come closer.
+  func pinched(p: Pinched) {
+    if p.fingers == 0 {
+      camera_change(camera.nearer(p.times))
+      return
+    }
+    if p.let_go { return }
+    // Right is right in every language here.
+    let by = if direction is .right_to_left { Point(-p.by.x, p.by.y) } else { p.by }
+    let moves = p.fingers > 1 || p.modifiers.shift
+    camera_change(if moves { moved(by, from: camera.nearer(p.times)) } else { turned(by) })
   }
 
   // One that nobody can turn hears nothing, so that presses and the wheel are for what is around it.
@@ -46,7 +58,6 @@ export component Scene3D {
       distance: far / camera.zoom,
       parallel: camera.parallel,
       environment: environment,
-      wheel_zooms: .unset,
       on measure(now) => seen = now,
     ) { children }
   } else {
@@ -59,14 +70,12 @@ export component Scene3D {
       distance: far / camera.zoom,
       parallel: camera.parallel,
       environment: environment,
-      wheel_zooms: if wheel_zooms { .on } else { .off },
       on measure(now) => seen = now,
-      on wheel_zoom(times) => camera_change(camera.nearer(times)),
-      use Hands(
-        in_scroll: seen.in_scroll,
-        on turn(by) => camera_change(turned(by)),
-        on move(by) => camera_change(moved(by)),
-        on pinch(times) => camera_change(camera.nearer(times)),
+      use Pinch(
+        pulls: if seen.in_scroll { .horizontal } else { .both },
+        wheel_zooms: wheel_zooms,
+        yields: true,
+        on change(p) => pinched(p),
       ),
     ) {
       children
@@ -78,7 +87,10 @@ export component Scene3D {
             tilt: (camera.tilt + 15deg * y).clamp(-89deg, 89deg),
           )),
           // A tenth of the picture.
-          on move(x, y) => camera_change(moved(Point(-x * seen.size.width / 10, y * seen.size.height / 10))),
+          on move(x, y) => camera_change(moved(
+            Point(-x * seen.size.width / 10, y * seen.size.height / 10),
+            from: camera,
+          )),
           on zoom(times) => camera_change(camera.nearer(times)),
         )
       }
@@ -148,80 +160,6 @@ struct Seen {
   }
 }
 
-/// One finger or the mouse turns. Two fingers, or the mouse with Shift, move, and two fingers come closer.
-gesture Hands(in_scroll: bool) {
-  event turn(by: Point)
-  event move(by: Point)
-  event pinch(times: float)
-  /// In the window, because there `x` grows to the right in every language.
-  state places: Map<int, Point> = [:]
-  state start: Point = .zero
-  state moves = false
-
-  /// The middle of the fingers, and how far the first two are apart.
-  func measured() -> (Point, px) {
-    let all = places.values
-    if all.count < 2 { return (all.first ?? .zero, 0px) }
-    return (Point((all[0].x + all[1].x) / 2, (all[0].y + all[1].y) / 2), max(all[0].distance(all[1]), 1px))
-  }
-
-  when idle {
-    on pointer_down(p) {
-      places = [p.id: p.window_position]
-      start = p.window_position
-      moves = p.modifiers.shift
-      go pressed
-    }
-  }
-  when pressed {
-    on pointer_down(p) {
-      places[p.id] = p.window_position
-      claim()
-      go pulling
-    }
-    on pointer_move(p) {
-      let way = p.window_position - start
-      let far = way.x.abs() > way.y.abs() || !(p.kind is .touch && in_scroll)
-      if far && p.window_position.distance(start) > if p.kind is .mouse { 3px } else { 10px } { go near }
-    }
-    on pointer_up => go idle
-  }
-  // What is under the pointer comes first: a thing that hears `drag` takes the press before the next movement.
-  when near {
-    on pointer_down(p) {
-      places[p.id] = p.window_position
-      claim()
-      go pulling
-    }
-    on pointer_move(p) {
-      claim()
-      pull(p)
-      go pulling
-    }
-    on pointer_up => go idle
-  }
-  when pulling {
-    on pointer_down(p) {
-      places[p.id] = p.window_position
-      claim()
-    }
-    on pointer_move(p) => pull(p)
-    on pointer_up(p) {
-      places.remove(p.id)
-      if places.is_empty { go idle }
-    }
-  }
-
-  func pull(p: Pointer) {
-    if places[p.id] == none { return }
-    let (from, before) = measured()
-    places[p.id] = p.window_position
-    let (to, after) = measured()
-    if before > 0px { pinch(after / before) }
-    if moves || before > 0px { move(to - from) } else { turn(to - from) }
-  }
-}
-
 /// Turns the camera without a pointer. It lies behind everything, so a press beside all things gives it the keyboard.
 component TurnKeys {
   property turn: deg
@@ -270,13 +208,9 @@ intrinsic component SceneView {
   property distance: float
   property parallel: bool
   property environment: Environment
-  /// `.on` if the wheel alone comes closer, `.off` if only with a key, and `.unset` if it never does.
-  property wheel_zooms: Tristate
   property children: ScenePart
   /// After the layout, if something in it is new.
   event measure(seen: Seen)
-  /// The wheel comes closer, so many times.
-  event wheel_zoom?(times: float)
 }
 
 /// Flat views as large as the scene, behind all things.

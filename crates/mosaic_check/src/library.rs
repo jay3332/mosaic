@@ -386,6 +386,7 @@ pub const MODULES: [Public; 36] = [
             "ui.panes",
             "ui.pickers",
             "ui.theme",
+            "ui.zoom",
         ],
         main: "ui.basics",
     },

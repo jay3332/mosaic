@@ -309,7 +309,7 @@
     [`Tracks`], [enum], [`count(int)`, `fit(min: px, most: int = 0)`, `list(List<Extent>)`, `fill(min: px, most: int = 0)`],
     [`Transition`], [struct], [`opacity: Ratio = 100%`, `offset_x: Offset = 0px`, `offset_y: Offset = 0px`, `scale: float = 1.0`, `rotate: deg = 0deg`, `collapse: bool = false`, `motion: Motions? = none`, `delay: Duration = 0ms`, `repeats: Repeat = .once`, `with_parent: bool = false`],
     [`Tristate`], [enum], [`unset`, `off`, `on`, `mixed`],
-    [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`],
+    [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`, `position: Point = .zero`],
   )
 }
 

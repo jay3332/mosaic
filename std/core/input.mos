@@ -98,8 +98,10 @@ export struct Drag {
 export struct Wheel {
   /// How far to go. More than `0px` in `y` is down, toward the end of a page.
   delta: Point
-  /// Whether Shift, Control and so on are held down.
+  /// Whether Shift, Control and so on are held down. Two fingers on a trackpad that move apart or together are a wheel with Control, too.
   modifiers: Modifiers = Modifiers()
+  /// Where the pointer is, relative to the view's top start corner.
+  position: Point = .zero
 }
 
 /// A finger pulls a `Scroll` down beyond its start.

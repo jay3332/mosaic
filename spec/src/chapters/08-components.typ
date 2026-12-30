@@ -176,7 +176,7 @@ The name of an event without a call is a function value, as in `run: retry`. Cal
 #error-rule("event.unheard", severity: "warning")[An event is called directly in a `defer` that stands directly in the block of a `mount`, or in the handler of `disappear` for a view that is there as long as the component: a view that isn't in an `if`, `match`, `for` or in the children of another component. By then the component is removed (#sec("execution-life")).]
 #error-rule("event.unknown")[A handler names an event that neither the component nor a view has.]
 #error-rule("event.duplicate")[Two handlers for the same event are in one call. Of the universal `key`, there can be any number with a condition (#sec("input-keys")), and after them one without. The same is true of the universal `drop` for each type that is taken (#sec("input-carry")).]
-#error-rule("event.guard")[A handler for something else than the universal `key` or `drop` has a condition. Or the condition of a `drop` uses `before` or what comes from another program.]
+#error-rule("event.guard")[A handler for something else than the universal `key`, `wheel` or `drop` has a condition. Or the condition of a `drop` uses `before` or what comes from another program.]
 #error-rule("event.parameters")[A handler has more parameters than the event. Or an event is passed on with `on name` alone, and the component's own event has more parameters, or one with a type that the value doesn't fit.]
 #error-rule("event.forward")[`on name` stands alone, and the code belongs to no component with an event of that name. Or the event is the universal `key`.]
 

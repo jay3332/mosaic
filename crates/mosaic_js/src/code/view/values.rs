@@ -885,6 +885,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "found.drop" => "dropOnto",
         "found.scroll" => "scrollBy",
         "found.pull" => "pullBy",
+        "found.pinch" => "pinchBy",
         "found.text" => "textIn",
         "found.label" => "labelOf",
         "found.value" => "valueOf",
