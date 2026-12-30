@@ -757,6 +757,9 @@ component Deck {
     Button(on click => sounds.play(asset("coin.wav"), side: -0.5)) { "Coin" }
     Button(on click => player.play_all(songs)) { "Play" }
     if let song = player.media { Text(song.title) }
+  }
+}
+```]
 
 == Gamepads <async-gamepads>
 
