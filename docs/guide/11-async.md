@@ -341,6 +341,176 @@ test "what is written without a connection arrives later" {
 - Who this is belongs into `hello`, the first message of every connection: `Socket(url, hello: "token $token")`. An address ends up in the logs of servers.
 - For bytes there are `send_bytes` and `next_bytes`. A browser doesn't notice when a server is gone without a word, so a server should send something now and then.
 
+## Play something
+
+`asset("rain.mp3")` is a recording that comes with your program, and knows how long it is. `player` plays it, and `PlayerBar` has all that people need for it: play and pause, the bar with the time, and how loud it is.
+
+```mosaic
+import std.media.{Media, PlayerBar, player}
+
+const songs = [
+  Media.url("https://example.org/rain.mp3").with(title: "Rain", length: 3min),
+  Media.url("https://example.org/tides.mp3").with(title: "Tides", length: 200s),
+]
+
+component Record {
+  consume player
+  Column(gap: space.sm) {
+    for (at, song) in songs.enumerated() {
+      Button(on click => player.play_all(songs, from: at)) { song.title }
+    }
+    Text("Now: ${player.media?.title ?? "nothing"}")
+    PlayerBar()
+  }
+}
+
+test "the second song begins after the first" {
+  let clock = TestClock()
+  let view = render Record() with { clock }
+  view.find(.button, "Rain").click()
+  clock.advance(181s)
+  expect view.text.contains("Now: Tides")
+}
+```
+
+- `player` is there without a `provide`, and every view can follow it: `player.playing`, `player.position`, `player.waiting` while data is on its way, and `player.problem` with a `message`.
+- Tests are silent. A recording goes by the `clock`, so three minutes of music take no time.
+- For short sounds that may overlap there is `sounds`: `sounds.play(asset("coin.wav"), volume: 60%)`. What is longer than 30 seconds belongs into `player`.
+- Begin only when somebody presses something. Browsers refuse everything else, and then `player.blocked` is `true`. People who use a screen reader can't hear it over sound that begins by itself.
+- Not everybody hears it. Show the text of what is said, and say with words or an icon what a sound says: `mosaic audit` asks you about both.
+- [`examples/memos.mos`](../../examples/memos.mos) is a small program with recordings of its own.
+
+## Show a video
+
+`Video` has everything that people need: the picture, the bar, captions, and a button that fills the screen. Give it a `label` for those who can't see it, and `captions` for those who can't hear it:
+
+```mosaic
+import std.media.{Media, Video, player}
+
+const said = """
+WEBVTT
+
+00:01.000 --> 00:03.500
+Fold the paper in half.
+"""
+
+component Lesson {
+  Video(Media.url("https://example.org/crane.mp4"), label: "Folding a paper crane", captions: said)
+}
+
+component Stage {
+  consume player
+  Column(gap: space.sm) {
+    Image(player.picture, label: "The band on the stage", aspect: 16.0 / 9.0, radius: radius.lg)
+    Button("Play", on click => player.play(Media.url("https://example.org/band.mp4")))
+  }
+}
+```
+
+- In a program of your own, the video is `asset("crane.mp4")` and its captions are `asset.text("crane.vtt")`. A video that comes with the program knows its size, so nothing jumps when it is there.
+- If nobody speaks in it, write `captions: none`. Without either, `mosaic check` reminds you.
+- `autoplay: true` begins without sound, and not for people who want less motion. For a short silent one that goes round: `Video(clip, label: "…", muted: true, repeat: true, autoplay: true)`.
+- With a player of your own, `player.picture` is an image like any other: with corners, a shadow, or in a `Canvas`. `player.prepare(media)` shows the first picture and waits.
+- `.mp4` with H.264 plays everywhere. On Linux it needs GStreamer, which most desktops have.
+
+## Record something
+
+`microphone.record` asks for the permission, listens until `microphone.stop()`, and gives a `Media`, which `player` can play:
+
+```mosaic
+import std.media.{Media, microphone, player}
+import std.test.{TestMicrophone}
+
+component Memo {
+  consume microphone
+  consume player
+  state memo: Media? = none
+  state problem = ""
+  Row(gap: space.sm) {
+    if microphone.recording {
+      Progress(label: "Loudness", value: microphone.level)
+      Button("Stop", on click => microphone.stop())
+    } else {
+      Button(
+        "Record",
+        on click {
+          match await microphone.record(at_most: 1min) {
+            case ok(made) => memo = made
+            case error(why) => problem = "${why.message}"
+          }
+        },
+      )
+    }
+    if let memo = memo { Button("Listen", on click => player.play(memo)) }
+    Text(problem)
+  }
+}
+
+test "a memo can be heard" {
+  let clock = TestClock()
+  let view = render Memo() with { clock }
+  view.find(.button, "Record").click()
+  clock.advance(2s)
+  view.find(.button, "Stop").click()
+  expect view.has(.button, "Listen")
+}
+
+test "somebody doesn't want to be recorded" {
+  let view = render Memo() with { microphone: TestMicrophone(fails: .refused) }
+  view.find(.button, "Record").click()
+  expect view.text.contains("The microphone isn't allowed")
+}
+```
+
+- The microphone is only open while `record` waits. If the view goes away, it closes, and nothing is kept.
+- Show that you listen, and how loud it is: `microphone.level` goes from 0% to 100%.
+- A recording is a WAV file with 48 kB for each second. `memo.data` has it, for `files.save_as("memo.wav", data)` or to send it to a server.
+- Pages can record only with HTTPS, or on your own computer.
+- For phones and the Mac, your `app` says why it records, as `microphone_reason = "To record what you say in a note."`. The person reads that when they are asked.
+
+## See something
+
+`CameraView` shows what the camera sees, and `camera.photo()` takes a photo of it:
+
+```mosaic
+import std.media.{CameraView, Snapshot, camera}
+import std.test.{TestCamera}
+
+component Receipt {
+  consume camera
+  state photo: Snapshot? = none
+  Column(gap: space.md) {
+    if let taken = photo {
+      Image(taken.picture, label: "Your receipt", width: 300px)
+      Button("Again", on click => photo = none)
+    } else {
+      CameraView(label: "What the camera sees")
+      Button("Take a photo", disabled: !camera.is_open, on click { photo = (await camera.photo()).value })
+      if let why = camera.problem { Text(why.message) }
+    }
+  }
+}
+
+test "a photo is shown" {
+  let view = render Receipt()
+  view.find(.button, "Take a photo").click()
+  expect view.has(.image, "Your receipt")
+}
+
+test "somebody doesn't want to be seen" {
+  let view = render Receipt() with { camera: TestCamera(fails: .refused) }
+  expect view.text.contains("The camera isn't allowed")
+}
+```
+
+- The camera is open as long as the `CameraView` is shown, and not a moment longer. Nothing has to be closed. When somebody goes to another program, its light goes out too.
+- Show it after a press, and not at the start: then people know why they are asked.
+- `side: .front` is the camera that looks at the person. That picture is mirrored, as people know it, but a photo isn't.
+- [`examples/receipts.mos`](../../examples/receipts.mos) is a small program that keeps photos.
+- `photo.data` is a JPEG file, for `files.save_as("receipt.jpg", photo.data)` or to send it to a server.
+- Pages can see only with HTTPS, or on your own computer.
+- For phones and the Mac, your `app` says why, as `camera_reason = "To photograph your receipts."`.
+
 ## Read a text aloud
 
 `speech.say` reads a text with a voice of the system, and is over with its last word. Here it reads one step of a recipe after the other, for somebody whose hands are in the dough:

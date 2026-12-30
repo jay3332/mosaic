@@ -79,7 +79,7 @@ What the language and the library need for it:
 - **`access.no_label` for lists, tables and trees** that can be used. **`access.other_name`** for a control whose `label` lacks its visible words. **`access.only_drag`**, unless the same change can be made by a click or a key in the same component. **`access.heading_jump`** as a hint.
 - **The language of a part**, `lang: "fr"` on any view (3.1.2), if there isn't one yet.
 - **The focus isn't covered**: when it moves, the view with it is scrolled out from under bars that stay. The layout knows them.
-- **Films**, when they come ([additions.md 16](additions.md#16-later-steps)): captions belong to the player, and a film without them is a warning.
+- **Films** ([video.md](video.md)): captions belong to `Video`, and one that says nothing about them gets the warning `access.captions`. A spoken description (1.2.5) has no place of its own yet; the report asks a person.
 - **Fields know what they are for** (1.3.5): built, as cases of `InputKind` for names, addresses and cards.
 
 The list of all 55 with its group is the first thing to write. It belongs into the repository as data, because the report, the messages and the documentation come from it.

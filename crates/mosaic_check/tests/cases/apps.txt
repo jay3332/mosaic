@@ -24,6 +24,8 @@ app Notes {
   window Main(width: 960px, height: 640px, min_width: 320px) { Router() }
   window Second(title: "More") { Column { NoteList(); Router() } }
 }
+>> warning window.unopened 22:10 `Second`: nothing opens the window `Second`
+>>   note: only the first window is there at the start; `window.open(.second)` opens this one, in a command or in the `mount` of a component
 
 ## an app without a window
 component Home { "Home" }
@@ -718,10 +720,12 @@ component Card { property name: string
 >>   note: files are read when the program is built; give the component the picture itself, with `asset(…)` where it is used
 >> asset.constant 5:17 `name`: this path is only known when the program runs: `name` is a property
 >>   note: files are read when the program is built; give the component the picture itself, with `asset(…)` where it is used
->> asset.kind 6:17 `"song.wav"`: no kind of asset has the ending `.wav`
->>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>> type.mismatch 6:11 `asset("song.wav")`: this is a `Media`, and an `image` is expected
+>> asset.missing 6:17 `"song.wav"`: the package has no file `song.wav`
+>>   note: the path starts at the folder of `mosaic.toml`
 >> asset.kind 7:17 `"logo"`: an asset has an ending that says what it is
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: sounds and videos end with `.mp3`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.opus`, `.mp4` and `.webm`, and models with `.glb`
 >> asset.missing 8:17 `"../logo.png"`: an asset is a file inside of the package
 >>   note: the path starts at the folder of `mosaic.toml`, and can't lead out of it
 >> asset.missing 9:17 `"/logo.png"`: the path starts at the folder of `mosaic.toml`, and has `/` between folders
@@ -945,6 +949,7 @@ component Card { Column { Image(asset("notes.md"), label: "Notes"); Image(asset(
 // file: folder.png/logo.png
 >> asset.kind 1:39 `"notes.md"`: no kind of asset has the ending `.md`
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: sounds and videos end with `.mp3`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.opus`, `.mp4` and `.webm`, and models with `.glb`
 >>   note: `asset.text("notes.md")` is the text of a file
 >> asset.missing 1:81 `"folder.png"`: `folder.png` is a folder, and not a file
 >>   note: `asset.names("folder.png")` are the files in it
@@ -1244,7 +1249,12 @@ app Hello {
   window C() { Few() }
   window D() { Side() }
 }
-import std.ui.{Button, Page, SidebarLayout}
+>> warning window.unopened 31:10 `B`: nothing opens the window `B`
+>>   note: only the first window is there at the start; `window.open(.b)` opens this one, in a command or in the `mount` of a component
+>> warning window.unopened 32:10 `C`: nothing opens the window `C`
+>>   note: only the first window is there at the start; `window.open(.c)` opens this one, in a command or in the `mount` of a component
+>> warning window.unopened 33:10 `D`: nothing opens the window `D`
+>>   note: only the first window is there at the start; `window.open(.d)` opens this one, in a command or in the `mount` of a component
 
 ## the last moment needs a service that nothing provides
 service log_of { func add(x: string) }
@@ -1403,3 +1413,88 @@ import std.ui.{Button}
 >> warning provide.outer 17:31 `store.save()`: `store` here isn't the one that this block provides
 >>   note: a component doesn't see what it provides itself, only the components inside do
 >>   note: put what is inside into a component of its own, which consumes it
+
+## windows that open later
+struct Settings { dark: bool = false }
+component SettingsPage {
+  consume window
+  Button("Done", on click => window.close())
+}
+component Tools {
+  property which: AppWindow
+  consume window
+  Button("Tools", on click => window.open(which))
+}
+component Home {
+  consume window
+  state settings = Settings()
+  let choose = Command("Settings…", keys: Shortcut(","), run: () => window.open(.settings))
+  Column {
+    Button(command: choose)
+    Tools(which: .note_list)
+    Button("Back", on click => window.open(if settings.dark { .main } else { .settings }))
+  }
+}
+app Notes {
+  title = "Notes"
+  window Main { Home() }
+  window Settings(title: "Settings", width: 480px) { SettingsPage() }
+  window NoteList { Text("Notes") }
+}
+test "the settings open" {
+  let view = render Home()
+  view.shortcut(",")
+  expect view.has(.dialog, "Settings")
+}
+
+## windows that aren't there, or that nobody opens
+component Home {
+  consume window
+  Column {
+    Button("a", on click => window.open(.setings))
+    Button("b", on click => window.open(.unheard_of))
+    Button("c", on click => window.open(AppWindow(1)))
+    Button("d", on click => window.open("/settings"))
+  }
+}
+app Notes {
+  window Main { Home() }
+  window Settings { Text("a") }
+}
+>> window.unknown 4:42 `setings`: the app `Notes` has no window `.setings`
+>>   fix (likely): use `.settings`: 4:42 `setings` -> `settings`
+>> window.unknown 5:42 `unheard_of`: the app `Notes` has no window `.unheard_of`
+>>   note: it has `.main` and `.settings`
+>> export.private_member 6:41 `AppWindow`: only the module `core.services` can make an `AppWindow`, because the field `at` is private and has no default
+>>   services.mos `at`: declared here
+>>   note: a function of `core.services` can make it for others
+>> type.mismatch 7:41 `"/settings"`: this is a `string`, and an `AppWindow` is expected
+>>   note: a window of the `app` is written like `.settings`; `window.open_url` opens an address in the browser
+
+## a window that nobody opens
+component Home { Text("a") }
+app Notes {
+  window Main { Home() }
+  window Settings { Text("a") }
+}
+>> warning window.unopened 4:10 `Settings`: nothing opens the window `Settings`
+>>   note: only the first window is there at the start; `window.open(.settings)` opens this one, in a command or in the `mount` of a component
+
+## windows in a package without an app
+component Home {
+  consume window
+  Button("a", on click => window.open(.settings))
+}
+>> window.unknown 3:40 `settings`: this package has no `app`, so it has no windows to open
+>>   note: let whoever uses it say what opens, with an `event` or a `Command`
+
+## two windows that are the same value
+component Home { Text("a") }
+app Notes {
+  window Main { Home() }
+  window NoteList { Text("a") }
+  window Note_List { Text("a") }
+}
+>> app.window 5:10 `Note_List`: `window.open(.note_list)` could mean this window and another one
+>>   4:10 `NoteList`: the other one is here
+>> warning naming.case 5:10 `Note_List`: window names are written in UpperCamelCase, unlike `Note_List`

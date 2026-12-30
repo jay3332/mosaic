@@ -596,6 +596,27 @@ intrinsic component Lamp {
   property material: Material
 }
 
+/// A line, as wide from afar as from near, and in exactly its color: for axes, a route, or what belongs together. Of what things accept it
+/// has `at`, `animate`, `enter`, `exit` and `id`. Presses go through it.
+export component Line {
+  /// It goes from one to the next. If the last one is the first one again, its ends are joined.
+  property points: List<float3>
+  /// Exactly so, whatever light there is. What is behind it is seen through one with an opacity.
+  property color: Color
+  /// In the picture, from everywhere. A line with a body is a `Mesh` with the shape `.rod`.
+  property width: px = 2px
+
+  Stroke(path: (width, points), material: Material(color))
+}
+
+/// What [Line] is made of.
+intrinsic component Stroke {
+  /// Its width, and its points.
+  property path: (px, List<float3>)
+  /// Its color is that of the line.
+  property material: Material
+}
+
 /// Flat views at a place, in their own size and toward the viewer. What hears nothing in it lets presses through. Of
 /// what things accept it has `at`, `opacity`, `animate`, `enter`, `exit`, `id`, `hidden` and `inert`.
 export intrinsic component Pin {

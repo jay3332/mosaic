@@ -99,7 +99,9 @@ export const setInputKind = (el, kind) => {
   const [mode, fill = ''] = INPUT_KINDS[kind].split(',');
   el.inputMode = mode;
   el.autocomplete = fill;
-  el.role = mode === 'search' ? 'searchbox' : null;
+  // Any other role is one that the program has given it.
+  if (mode === 'search') el.role = 'searchbox';
+  else if (el.role === 'searchbox') el.role = null;
 };
 /** For `input` on the document. The handler gets the text, and what it doesn't take is undone. */
 export const onInput = e => {

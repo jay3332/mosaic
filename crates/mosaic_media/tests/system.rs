@@ -52,7 +52,7 @@ fn purity(samples: &[f32]) -> f64 {
 }
 
 #[test]
-fn a_tone_is_heard() {
+fn a_tone_is_decoded() {
     let Some(mut decoder) = open(TONE) else {
         return;
     };

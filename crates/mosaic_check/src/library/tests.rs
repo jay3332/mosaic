@@ -8,7 +8,7 @@ use mosaic_syntax::ast::{ItemKind, Template, ThemeEntry, TypeKind};
 
 use super::{
     APART, BEHIND_WORDS, ELSEWHERE, EVERYTHING, Home, MODULES, OTHER_WORDS, PRELUDE, WORDS_IN,
-    home_of, homes, is_part, module_called, name_of,
+    home_of, homes, is_inside, is_part, module_called, name_of,
 };
 use crate::{Project, check};
 
@@ -111,7 +111,7 @@ fn every_export_has_one_home() {
     let project = Project::new();
     let mut wrong = Vec::new();
     for (file, name, _) in exports(&project) {
-        let is_inside = is_part(&file);
+        let is_inside = is_part(&file) || is_inside(name);
         let tables = [
             is_inside,
             PRELUDE.contains(&name),

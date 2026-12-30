@@ -2,7 +2,7 @@
 
 You have a program with React, and want one part of it in Mosaic. This page puts a component in, gives it values, hears its events, and ships it. It works in the same way with Vue, Svelte, or no framework at all.
 
-> **What exists today.** Mosaic makes whole pages for browsers. It can't make a React component or a web component yet: `mosaic build --lib --target web` says so. So the component is a small page of its own here, and React shows it in a frame. What that means for you is [at the end](#what-a-frame-can-and-cant-do).
+> **What exists today.** There are two ways. `mosaic build --lib --target web` makes an element, `<books-review>`, which React 19 can use like any other: [chapter 18](18-other-languages.md#into-a-page-of-somebody-else) has all about it. It is smaller and is as high as its content, but it can't have dialogs, menus, pictures or a `router` yet. This page shows the other way, which can have everything: the component is a small page of its own, and React shows it in a frame. What that means for you is [at the end](#what-a-frame-can-and-cant-do). A finished component for React, with its own types, doesn't exist yet.
 
 The example is `Review`: the title of a book, and stars to give. React says which book it is and how many stars it has, and hears how many somebody gives.
 

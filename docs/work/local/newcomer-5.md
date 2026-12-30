@@ -1,6 +1,6 @@
 # Five programs of a newcomer, with everything of both machines
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 08:10 UTC
 Paths: crates/mosaic_{base,check,cli,lsp,tools}, crates/mosaic_interp/tests/library, std/{core,ui}, docs/{guide,design}, spec
 

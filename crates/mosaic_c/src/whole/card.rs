@@ -60,7 +60,8 @@ mod tests {
         let mut errors = (checked.diagnostics.iter()).filter(|d| d.severity == Severity::Error);
         assert_eq!(errors.next().map(|d| &d.message), None);
         let system = Symbol::new(options.target.system.name());
-        let program = crate::whole::ready(checked.program, options, Some(system)).expect("ready");
+        let (program, _) =
+            crate::whole::ready(checked.program, options, Some(system)).expect("ready");
         let card = Card::of(&program, options)?;
         let text = match card {
             Card::Shows(_, span) => project.sources().slice(span).to_owned(),

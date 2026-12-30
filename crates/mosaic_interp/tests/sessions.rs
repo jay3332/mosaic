@@ -338,6 +338,7 @@ app Two {
 }
 ";
     let mut session = start(source, Setup::default());
+    assert!(session.runtime().open_window(1));
     for (window, width) in [(0, 500.0), (1, 200.0)] {
         assert!(session.use_window(window));
         session.input(Input::Resize {

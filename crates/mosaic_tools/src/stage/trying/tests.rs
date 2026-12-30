@@ -266,6 +266,43 @@ import std.ui.{Button}
     assert_eq!(program.looks, 5);
 }
 
+const TWO: &str = "\
+component First {
+  consume window
+  Button(\"More\", on click => window.open(.sound))
+}
+app Two {
+  window Main(width: 300px, height: 200px) { First() }
+  window Sound(title: \"Sound\") { Text(\"loud\") }
+}
+";
+
+#[test]
+fn a_component_alone_has_no_other_windows() {
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", TWO)]);
+    let subject = Subject::find(&workspace, "First").unwrap();
+    let around = Surroundings::default();
+    let mut attempt = Attempt::begin(&workspace, &subject, &around).unwrap();
+    let steps = Steps::read("click \"More\"; click \"More\"").unwrap();
+    attempt.act_all(&steps, true);
+    let text = attempt.end().text(Default::default());
+    let said = "> click \"More\"\n  asked for another window, which only the whole `app` has: ";
+    assert_eq!(text.matches(said).count(), 2, "{text}");
+}
+
+/// Here another window covers the first one, as on a phone.
+#[test]
+fn a_window_that_opens_later() {
+    let tried = tried(TWO, "click \"More\"; click \"Close\"");
+    let answer = tried.text(Default::default());
+    assert!(answer.contains("dialog \"Sound\""), "{answer}");
+    assert!(
+        tried.steps.iter().all(|step| step.refused.is_none()),
+        "{answer}"
+    );
+}
+
 const HORN: &str = "\
 component App {
   state is_loud = false
@@ -333,7 +370,12 @@ app Two {
 import std.ui.{Button, Switch}
 ";
     let steps = "click \"Add\"; click \"Loud\"; click \"Add\"; click \"Close\"; click \"Add\"";
-    let tried = tried(text, steps);
+    let mut stage = stage(text);
+    stage.begin_try();
+    stage.session().open_windows();
+    let mut attempt = Attempt::running(&mut stage, None).unwrap();
+    attempt.act_all(&Steps::read(steps).unwrap(), true);
+    let tried = attempt.end();
     let windows: Vec<_> = tried
         .steps
         .iter()

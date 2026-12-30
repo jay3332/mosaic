@@ -1,0 +1,898 @@
+//! Sound and video: short sounds with `sounds`, and songs, talks and films with a `player`.
+//!
+//! ```mosaic
+//! import std.media.{player, sounds}
+//!
+//! component Page {
+//!   consume player, sounds
+//!   Row(gap: space.sm) {
+//!     Button(on click => sounds.play(asset("coin.wav"))) { "Take the coin" }
+//!     Button(on click => player.play(asset("song.mp3"))) { "Play the song" }
+//!   }
+//! }
+//! ```
+
+import core.services.{Instant, clock, system}
+import core.tasks.{until}
+
+/// A recording, and what people should know about it. `asset("song.mp3")` is one, and knows its length.
+///
+/// ```mosaic
+/// const song = asset("songs/needle.mp3").with(title: "Needle", by: "Ana Lind")
+/// ```
+export struct Media {
+  /// Where it is. Two with the same address are the same recording for a `player`, whatever their titles are.
+  address: string
+  title: string = ""
+  /// Who made it.
+  by: string = ""
+  /// What it is a part of.
+  album: string = ""
+  /// A picture for it, which lock screens show too.
+  cover: image? = none
+  /// How long it is. `none` if nobody knows it yet.
+  length: Duration? = none
+  /// The size of its picture, if it is a video.
+  size: Size? = none
+  /// All of it, if it is in memory: what `microphone.record` gives, or a file that somebody has chosen.
+  data: Bytes? = none
+
+  /// A recording that isn't part of the program: `Media.url("https://radio.example/news.mp3")`.
+  static func url(address: string) -> Media = Media(address)
+
+  /// A recording in memory: `Media.bytes(file.data)`. Equal data is the same recording.
+  static func bytes(data: Bytes) -> Media = Media(address_of(data), data: data)
+}
+
+/// Something that is the same for equal data only. It looks at some hundred places, because a recording can have millions.
+func address_of(data: Bytes) -> string {
+  let step = max(1, data.count / 400)
+  var sum: int64 = 7
+  var at = 0
+  while let byte = data.get(at) {
+    sum = (sum * 257 + int64(byte)) % 1000000007
+    at += step
+  }
+  return "memory:${data.count}-$sum"
+}
+
+/// The same for what a microphone has given. A native program sees by it that it needs nothing for other kinds of files.
+func wave_address(data: Bytes) -> string = address_of(data)
+
+/// Why something can't be played.
+export enum PlayError {
+  /// There is no connection to where it is.
+  case offline
+  /// There is nothing at its address.
+  case not_found
+  /// It is of a kind that can't be played here, or there is no way to play anything.
+  case unsupported
+  /// Anything else, in words of the system.
+  case failed(message: string)
+
+  /// For people.
+  computed message: Words = match self {
+    case offline => "No connection"
+    case not_found => "The recording isn't there any more"
+    case unsupported => "This can't be played here"
+    case failed(m) => m
+  }
+}
+
+/// What a `player` does at the end of a recording.
+export enum Replay {
+  /// It goes on with the next one, and ends after the last.
+  case off
+  /// After the last one comes the first again.
+  case all
+  /// The same one begins again.
+  case one
+}
+
+/// A short sound that was begun with `sounds.play`.
+export struct Playing {
+  private number: int
+  /// Ends it, also before it has begun. With `fade`, it gets softer for this long. If it is over, nothing happens.
+  func stop(fade: Duration = 0ms) needs { sounds } { sounds.stop(self, fade: fade) }
+}
+
+/// Short sounds, which may overlap: a click, a coin, a bell. `sounds.play(asset("coin.wav"))` is all that it needs.
+///
+/// At most 32 sound at once, and then the oldest ends. A sound whose data isn't there after 200ms is left out, because a late click is worse than none.
+/// While no window is visible, nothing sounds, unless the `app` has `provide sounds = Sounds(background: true)`. What is longer than some seconds is for
+/// a `player`.
+export service sounds {
+  consume tape
+  /// Whether they go on while no window is visible.
+  property background: bool = false
+  /// How loud all of them are, in the whole program.
+  state volume: Ratio = 100%
+
+  private computed may_sound: bool = background || window.visible
+  watch may_sound {
+    if !may_sound { tape.end(0, 0ms) }
+  }
+
+  /// Plays a sound now, or at the moment `at`.
+  ///
+  /// `speed` changes how high it is, too. `side` goes from -1, only the left ear, to 1, only the right one.
+  ///
+  /// For a row of beats, begin half a second ahead, because the device may have to be opened first, and give each one its own moment:
+  /// `sounds.play(tick, at: clock.now() + 500ms)`. One that would begin more than 200ms late is left out.
+  func play(
+    sound: Media,
+    volume: Ratio = 100%,
+    speed: float = 1.0,
+    side: float = 0.0,
+    at: Instant? = none,
+  ) -> Playing {
+    if !may_sound { return Playing(0) }
+    let number = tape.new_line()
+    let moment = if let at = at { at.ms } else { 0.0 }
+    let loudness = float(clamp(volume, 0%, 100%))
+    if let data = sound.data { tape.hold(sound.address, data) }
+    tape.begin(number, sound.address, loudness, speed, clamp(side, -1.0, 1.0), moment)
+    return Playing(number)
+  }
+  /// How loud all of them are, those that sound now too.
+  func set_volume(to: Ratio) {
+    volume = clamp(to, 0%, 100%)
+    tape.loudness(float(volume))
+  }
+  /// Ends one of them. `playing.stop()` does the same.
+  func stop(playing: Playing, fade: Duration = 0ms) {
+    if playing.number != 0 { tape.end(playing.number, max(fade, 0ms)) }
+  }
+}
+
+/// `sounds` that go on while no window is visible: `provide sounds = Sounds(background: true)` in the `app`.
+export service Sounds for sounds {}
+
+/// Remembers which sounds were played, in a test.
+///
+/// ```mosaic
+/// import std.test.{TestSounds}
+///
+/// test "a coin rings" {
+///   let sounds = TestSounds()
+///   let view = render Game() with { sounds }
+///   view.find(.button, "Take the coin").click()
+///   expect sounds.played == [asset("coin.wav")]
+/// }
+/// ```
+export service TestSounds for sounds {
+  /// What was played, the oldest first.
+  state played: List<Media> = []
+  func play(
+    sound: Media,
+    volume: Ratio = 100%,
+    speed: float = 1.0,
+    side: float = 0.0,
+    at: Instant? = none,
+  ) -> Playing {
+    played.push(sound)
+    return Playing(0)
+  }
+}
+
+/// Plays long recordings, one after the other: songs, talks, books. Everybody who consumes it can follow it, and it goes on when a screen goes away.
+///
+/// `consume player` is the one of the program. `provide player = Player() { … }` gives a part of it one of its own, which ends with that part.
+///
+/// Of all players that aren't muted, only the last that was asked is heard, and the others are paused. A phone call or another program pauses them, too.
+export service player {
+  consume tape, clock
+
+  /// Whether it is heard together with others, such as rain below a voice.
+  property mix: bool = false
+  /// Whether it goes on while no window is visible. Otherwise it is silent then, and goes on when one is visible again.
+  property background: bool = false
+
+  /// What it plays, one after the other.
+  state queue: List<Media> = []
+  /// Which one of them it is at.
+  state at: int = 0
+  /// Whether it should play. That is what the person wants, so the icon of a button follows it.
+  state playing: bool = false
+  /// Whether nothing can be heard because there is no data yet.
+  state waiting: bool = false
+  /// Whether the browser has refused to begin, because nobody has pressed anything yet. A play button is all that it needs.
+  state blocked: bool = false
+  /// Whether the last one is over.
+  state ended: bool = false
+  state muted: bool = false
+  /// Why it has stopped. `resume` tries again.
+  state problem: PlayError? = none
+  /// Where it is.
+  state position: Duration = 0ms
+  /// How long the one is that it is at. `none` until it is known.
+  state length: Duration? = none
+  /// The size of its picture, if it has one.
+  state size: Size? = none
+  state volume: Ratio = 100%
+  /// How fast it plays. The pitch stays the same.
+  state speed: float = 1.0
+  /// What comes after the end of a recording.
+  state repeat: Replay = .off
+  /// Whether `volume` does anything. Browsers on iPhone and iPad leave it to the buttons at the side.
+  state has_volume: bool = tape.has_volume()
+
+  /// The one that it is at.
+  computed media: Media? = queue.get(at)
+  /// How much of it was heard, 0% as long as nobody knows its length.
+  computed progress: Ratio =
+    if let all = length, all > 0ms { clamp(position / all * 100%, 0%, 100%) } else { 0% }
+  /// Whether `next` leads to something.
+  computed has_next: bool = after != none
+  /// The picture of what plays: `Image(player.picture, label: "The band on the stage", aspect: 16.0 / 9.0)`. It moves without any work of the program. For a
+  /// recording without one it is the `cover`, and until something is there, it is clear.
+  computed picture: image = if pictured == number && line != 0 {
+    if is_silent {
+      let size = size ?? Size(640px, 360px)
+      still_picture(size.width, size.height)
+    } else {
+      tape.picture(line)
+    }
+  } else if let cover = media?.cover {
+    cover
+  } else {
+    still_picture(0px, 0px)
+  }
+
+  /// Plays this one, and nothing after it.
+  func play(media: Media) { play_all([media]) }
+  /// Plays these, beginning with the one at `from`.
+  func play_all(queue: List<Media>, from: int = 0) {
+    if queue.is_empty { return stop() }
+    self.queue = queue
+    begin(clamp(from, 0, queue.count - 1))
+  }
+  /// Loads this one and stays at its beginning, so that its `picture`, `length` and `size` are there. `resume` plays it.
+  func prepare(media: Media) {
+    playing = false
+    queue = [media]
+    choose(0)
+    load()
+  }
+  /// Changes what it plays without a break: if the one that it is at is still in there, it plays on.
+  func set_queue(queue: List<Media>) {
+    let old = media
+    self.queue = queue
+    if queue.is_empty { return stop() }
+    var found: int? = none
+    for (i, other) in queue.enumerated() {
+      if other.address != old?.address { continue }
+      if let best = found, (i - at).abs() >= (best - at).abs() { continue }
+      found = i
+    }
+    if let found = found {
+      at = found
+      return
+    }
+    choose(min(at, queue.count - 1))
+    if playing { load() }
+  }
+  /// Plays if it doesn't, and pauses if it does.
+  func toggle() {
+    if playing { pause() } else { resume() }
+  }
+  func pause() { playing = false }
+  /// Goes on. After a problem it tries again, and after the end the last one begins again.
+  func resume() {
+    if queue.is_empty { return }
+    if ended { return begin(at) }
+    playing = true
+    blocked = false
+    if is_loaded {
+      claim()
+    } else {
+      number += 1
+      load()
+    }
+  }
+  /// Goes to a place.
+  func seek(to: Duration) {
+    if media == none { return }
+    position = max(to, 0ms)
+    if let end = length { position = min(position, end) }
+    since = clock.now()
+    ended = false
+    moves += 1
+    if is_loaded { tape.move(line, position) }
+  }
+  /// Begins the next one. After the last, that is the first if `repeat` is `.all`, and otherwise nothing happens.
+  func next() {
+    if let after = after { begin(after) }
+  }
+  /// Begins the one before if this one has played for less than 3s, and otherwise this one again.
+  func previous() {
+    if position < 3s && at > 0 { begin(at - 1) } else { seek(0ms) }
+  }
+  /// Pauses, and empties the queue.
+  func stop() {
+    playing = false
+    queue = []
+    choose(0)
+    if line != 0 { tape.load(line, number, "", 0ms, runs: false) }
+  }
+  func set_volume(to: Ratio) {
+    volume = clamp(to, 0%, 100%)
+    adjust()
+  }
+  func set_muted(to: bool) {
+    muted = to
+    if playing { claim() }
+    adjust()
+  }
+  /// From 0.25 to 4.
+  func set_speed(to: float) {
+    keep_up()
+    speed = clamp(to, 0.25, 4.0)
+    moves += 1
+    adjust()
+  }
+  func set_repeat(to: Replay) { repeat = to }
+  /// Goes on when what plays now is over: at its end, after `stop`, when something goes wrong, or when something else begins. If nothing plays, at once.
+  async func finished() {
+    if !playing { return }
+    let mine = number
+    await until(() => number != mine || ended || problem != none)
+  }
+
+  // All that a player does is here. Below it, `tape` plays a single recording, and says what becomes of it. In a test nothing is there that could play:
+  // then the recording goes by the clock.
+
+  /// What comes when this one is over, or after `next`.
+  private computed after: int? =
+    if at + 1 < queue.count { at + 1 } else if repeat == .all && !queue.is_empty { 0 } else { none }
+  /// The number of this player for `tape`, and 0 until it needs one.
+  private state line = 0
+  /// Counts what has begun, so that late news about something else is known.
+  private state number = 0
+  /// Whether `tape` has the one that it is at.
+  private state is_loaded = false
+  /// Whether nothing can be heard here, and only the clock goes on.
+  private state is_silent = false
+  /// The last of them that has shown a picture.
+  private state pictured = -1
+  /// Counts what makes the place another one than the time says.
+  private state moves = 0
+  /// When `position` was right.
+  private state since: Instant = Instant(0.0)
+  /// Whether time has passed for it since then.
+  private state went = false
+  private computed runs: bool = playing && (background || window.visible)
+
+  /// Why nothing can be played, and how long it takes until it does: for `TestPlayer`.
+  private func fault() -> PlayError? = none
+  private func delay() -> Duration = 0ms
+
+  private func begin(index: int) {
+    choose(index)
+    playing = true
+    load()
+  }
+  /// Goes to the beginning of another one, or of the same.
+  private func choose(index: int) {
+    number += 1
+    moves += 1
+    at = index
+    position = 0ms
+    since = clock.now()
+    length = media?.length
+    size = media?.size
+    waiting = false
+    blocked = false
+    ended = false
+    problem = none
+    is_loaded = false
+  }
+  private func load() {
+    let media = media else { return }
+    if line == 0 {
+      line = tape.new_line()
+      hear()
+    }
+    if playing { claim() }
+    adjust()
+    problem = none
+    waiting = true
+    is_loaded = true
+    if let data = media.data { tape.hold(media.address, data) }
+    tape.load(line, number, media.address, position, runs)
+  }
+  /// Now this one is heard, and no other.
+  private func claim() {
+    if !mix && !muted && line != 0 { tape.take(line) }
+  }
+  private func adjust() {
+    if line != 0 {
+      tape.adjust(line, if muted { 0.0 } else { float(volume) }, speed)
+    }
+  }
+
+  watch tape.sounding {
+    if playing && !mix && !muted && tape.sounding != line { playing = false }
+  }
+  watch runs {
+    if is_loaded { tape.run(line, runs) }
+  }
+  // What comes next is told ahead, so that there is no gap.
+  watch (number, is_loaded, repeat, at, queue) {
+    if is_loaded {
+      let then = if repeat == .one { at } else { after ?? -1 }
+      let next = queue.get(then)
+      if let data = next?.data { tape.hold(next?.address ?? "", data) }
+      tape.follow(line, number + 1, next?.address ?? "")
+    }
+  }
+  mount {
+    defer {
+      if line != 0 { tape.close(line) }
+    }
+  }
+
+  /// Lock screens, the keys for media and the buttons of headphones belong to the one that is heard.
+  private computed has_keys: bool = line != 0 && !mix && tape.sounding == line && media != none
+  watch (has_keys, media, length, runs && !waiting, moves, speed, has_next) {
+    if has_keys, let media = media {
+      tape.show(
+        line,
+        media.title,
+        media.by,
+        media.album,
+        media.cover,
+        length ?? 0ms,
+        position,
+        speed,
+        runs && !waiting,
+        has_next,
+      )
+    } else if line != 0 {
+      tape.show_nothing(line)
+    }
+  }
+
+  /// The time goes on.
+  watch (runs && !waiting && is_loaded, moves) {
+    let goes = runs && !waiting && is_loaded
+    keep_up()
+    went = goes
+    while goes {
+      var step = if window.visible { 100ms } else { 1s }
+      if is_silent { step = min(step, ((length ?? 0ms) - position) / speed) }
+      await clock.sleep(step)
+      keep_up()
+      if is_silent {
+        if position >= (length ?? 0ms) { return over() }
+      } else {
+        position = await tape.place(line)
+      }
+    }
+    if is_loaded && !is_silent && !ended { position = await tape.place(line) }
+  }
+  /// Without a tape, the clock says where it is.
+  private func keep_up() {
+    let now = clock.now()
+    if is_silent && went {
+      position = min(position + (now - since) * speed, length ?? 0ms)
+    }
+    since = now
+  }
+
+  private func over() {
+    if repeat == .one {
+      begin(at)
+    } else if let after = after {
+      begin(after)
+    } else {
+      playing = false
+      ended = true
+      is_loaded = false
+      position = length ?? position
+    }
+  }
+  private func fail(why: PlayError) {
+    playing = false
+    waiting = false
+    is_loaded = false
+    problem = why
+  }
+
+  private async func hear() {
+    while true {
+      let news = await tape.news(line)
+      match news.what {
+        case followed if news.number == number + 1 {
+          choose(if repeat == .one { at } else { after ?? at })
+          is_loaded = true
+        }
+        case pause => pause()
+        case resume => resume()
+        case toggle => toggle()
+        case next => next()
+        case previous => previous()
+        case seek => seek(news.place)
+        case stop => pause()
+        case _ if news.number != number {}
+        case ready {
+          waiting = false
+          if news.place > 0ms { length = news.place }
+          if news.width > 0px {
+            size = Size(news.width, news.height)
+            pictured = number
+          }
+        }
+        case waits => waiting = true
+        case ended => over()
+        case blocked {
+          playing = false
+          waiting = false
+          blocked = true
+        }
+        case offline => fail(.offline)
+        case not_found => fail(.not_found)
+        case unsupported => fail(.unsupported)
+        case failed => fail(.failed(news.text))
+        case silent => spawn pretend()
+        case _ {}
+      }
+    }
+  }
+  private async func pretend() {
+    let mine = number
+    is_silent = true
+    if delay() > 0ms { await clock.sleep(delay()) }
+    if number != mine { return }
+    if let why = fault() { return fail(why) }
+    length = length ?? 1min
+    waiting = false
+    if size != none { pictured = number }
+  }
+}
+
+/// What a video or a camera shows where there is none, such as in a test: gray in this size, or one clear pixel for 0px. Pages always get the pixel, because
+/// there is always a video.
+export intrinsic func still_picture(width: px, height: px) -> image
+
+/// A player of its own: `provide player = Player() { … }`, or `provide player = Player(background: true)` in the `app` for one that goes on while no window is
+/// visible.
+export service Player for player {}
+
+/// A `player` in a test. Nothing is heard, and a recording lasts as long as its `length`, or 1min, by the `TestClock`. Every `player` in a test is like that.
+/// This one can also fail, or need some time before it begins.
+///
+/// ```mosaic
+/// import std.test.{TestPlayer}
+///
+/// test "says when there is no connection" {
+///   let view = render Radio() with { player: TestPlayer(fails: .offline) }
+///   view.find(.button, "Play").click()
+///   expect view.text.contains("No connection")
+/// }
+/// ```
+export service TestPlayer for player {
+  /// Why nothing can be played.
+  property fails: PlayError? = none
+  /// How long it takes until something can be heard.
+  property waits: Duration = 0ms
+  private func fault() -> PlayError? = fails
+  private func delay() -> Duration = waits
+}
+
+/// What has happened to a recording, or what somebody wants who isn't at the window. (abi)
+enum What {
+  /// It can be heard from here on, and lasts for `place`, if that isn't 0.
+  case ready
+  /// There is no data at the moment.
+  case waits
+  case ended
+  /// The one that was given to `follow` has begun.
+  case followed
+  /// The browser wants somebody to press something first.
+  case blocked
+  case offline
+  case not_found
+  case unsupported
+  case failed
+  /// Nothing here can play it, and that is as it should be.
+  case silent
+  /// On a lock screen, with the keys for media, or because a call comes in.
+  case pause
+  case resume
+  case toggle
+  case next
+  case previous
+  case seek
+  case stop
+}
+
+/// (abi)
+struct News {
+  what: What
+  /// The one that it is about.
+  number: int = 0
+  place: Duration = 0ms
+  width: px = 0px
+  height: px = 0px
+  text: string = ""
+}
+
+/// Why nothing was recorded.
+export enum MicrophoneError {
+  /// The person or the system has said no.
+  case refused
+  /// Nothing here can record, such as a page without HTTPS.
+  case unsupported
+  /// This computer or phone has no microphone.
+  case not_found
+  /// `cancel` was called, or somebody else began to record.
+  case cancelled
+  /// Anything else, in words of the system.
+  case failed(message: string)
+
+  /// For people.
+  computed message: Words = match self {
+    case refused => "The microphone isn't allowed. You can change that in the settings"
+    case unsupported => "Nothing can be recorded here"
+    case not_found => "There is no microphone"
+    case cancelled => "Nothing was recorded"
+    case failed(m) => m
+  }
+}
+
+/// Records what somebody says. The person is asked by the system the first time, and the microphone is only open while `waiting` or `recording`.
+///
+/// ```mosaic
+/// import std.media.{Media, microphone}
+///
+/// component Memo {
+///   event recorded(memo: Media)
+///   consume microphone
+///   Button(
+///     on click {
+///       if microphone.recording { return microphone.stop() }
+///       if let memo = (await microphone.record(at_most: 2min)).value { recorded(memo) }
+///     },
+///   ) { if microphone.recording { "Stop" } else { "Record" } }
+/// }
+/// ```
+///
+/// A program for iOS, macOS or Android says in its `app` why it wants to record: `microphone_reason = "To record what you say in a note."`.
+export service microphone {
+  consume clock, system, tape, microphone_reason
+  /// Whether the system asks the person, or the device begins.
+  state waiting = false
+  /// Whether it is listening now.
+  state recording = false
+  /// How loud it is, new every 100ms: 0% is -60 dB and less, 100% as loud as possible.
+  state level: Ratio = 0%
+  /// How long the recording is.
+  state position: Duration = 0ms
+
+  /// Records until `stop`, or for `at_most`. It gives a WAV file with one channel, which `player` can play and whose `data` can be saved or sent. If the code
+  /// that waits for it is cancelled, nothing is kept. What a player plays pauses first.
+  async func record(at_most: Duration = 2min) -> Result<Media, MicrophoneError> {
+    cancel()
+    number += 1
+    let mine = number
+    tape.take(0)
+    waiting = true
+    position = 0ms
+    ending = .goes
+    defer {
+      close(mine, keep: false)
+      if number == mine {
+        waiting = false
+        recording = false
+        level = 0%
+      }
+    }
+    // Only there does the program show it itself, to somebody who has said no before. Elsewhere it isn't in the program at all.
+    let reason = if system.platform() == "android" { microphone_reason } else { "" }
+    open(mine, max(at_most, 0ms), reason)
+    while true {
+      let what = await news(mine)
+      match what.what {
+        case begun => begin()
+        case level {
+          level = 100% * what.level
+          position = what.place
+        }
+        case done => return .ok(recorded(what.data, what.place))
+        case refused => return .error(.refused)
+        case unsupported => return .error(.unsupported)
+        case not_found => return .error(.not_found)
+        case cancelled => return .error(.cancelled)
+        case failed => return .error(.failed(what.text))
+        case silent => return await pretend(mine, at_most)
+      }
+    }
+  }
+  /// Ends the recording, and `record` gives it. Before it has begun, nothing is recorded.
+  func stop() {
+    if waiting { return cancel() }
+    if !recording { return }
+    ending = .stops
+    close(number, keep: true)
+  }
+  /// Ends the recording, and `record` gives `.cancelled`.
+  func cancel() {
+    if !waiting && !recording { return }
+    ending = .is_cancelled
+    close(number, keep: false)
+  }
+
+  /// Counts the recordings, so that nothing happens for one that is over.
+  private state number = 0
+  /// How it ends in a test, where only the clock goes on.
+  private state ending: Ending = .goes
+  /// Why nothing can be recorded, and how loud somebody speaks: for `TestMicrophone`.
+  private func fault() -> MicrophoneError? = none
+  private func how_loud() -> Ratio = 0%
+
+  private func begin() {
+    waiting = false
+    recording = true
+  }
+  private func recorded(data: Bytes, length: Duration) -> Media {
+    position = length
+    return Media(wave_address(data), length: length, data: data)
+  }
+  private async func pretend(mine: int, at_most: Duration) -> Result<Media, MicrophoneError> {
+    if ending != .goes || number != mine { return .error(.cancelled) }
+    if let why = fault() { return .error(why) }
+    begin()
+    level = how_loud()
+    spawn tick(mine, at_most)
+    await until(() => ending != .goes || number != mine)
+    if ending != .stops || number != mine { return .error(.cancelled) }
+    return .ok(recorded(silence(position), position))
+  }
+  private async func tick(mine: int, at_most: Duration) {
+    let start = clock.now()
+    while recording && number == mine && ending == .goes {
+      if position >= at_most {
+        ending = .stops
+        return
+      }
+      await clock.sleep(min(100ms, at_most - position))
+      if recording && number == mine && ending == .goes { position = min(clock.now() - start, at_most) }
+    }
+  }
+
+  private intrinsic func open(number: int, at_most: Duration, reason: string)
+  /// Ends it. With `keep`, what there is comes as `.done`, otherwise whoever waits hears that it is `.cancelled`.
+  private intrinsic func close(number: int, keep: bool)
+  private async intrinsic func news(number: int) -> Heard
+}
+
+/// The `microphone_reason` of the `app`.
+context microphone_reason: Words = ""
+
+/// Remembers nothing and hears nothing, in a test. A recording is silence, and as long as `record` was waiting by the `clock`. Every `microphone` in a test
+/// is like that. This one can also fail, or show how loud somebody speaks.
+///
+/// ```mosaic
+/// import std.test.{TestMicrophone}
+///
+/// test "says what to do without a permission" {
+///   let view = render Memo() with { microphone: TestMicrophone(fails: .refused) }
+///   view.find(.button, "Record").click()
+///   expect view.text.contains("isn't allowed")
+/// }
+/// ```
+export service TestMicrophone for microphone {
+  /// Why nothing can be recorded.
+  property fails: MicrophoneError? = none
+  /// What `level` is while it records.
+  property loudness: Ratio = 0%
+  private func fault() -> MicrophoneError? = fails
+  private func how_loud() -> Ratio = loudness
+}
+
+enum Ending {
+  case goes
+  case stops
+  case is_cancelled
+}
+
+/// What has happened to a recording. (abi)
+enum Sense {
+  case begun
+  case level
+  case done
+  case refused
+  case unsupported
+  case not_found
+  case cancelled
+  case failed
+  /// Nothing here can record, and that is as it should be.
+  case silent
+}
+
+/// (abi)
+struct Heard {
+  what: Sense
+  /// From 0 to 1.
+  level: float = 0.0
+  /// How long it is.
+  place: Duration = 0ms
+  data: Bytes = []
+  text: string = ""
+}
+
+/// A WAV file in which nothing is heard, as a microphone gives it.
+func silence(length: Duration) -> Bytes {
+  let size = 2 * (length / 1ms * 24.0).round()
+  var file = "RIFF".to_bytes()
+  write(size + 36, bytes: 4, to: &file)
+  file.append("WAVEfmt ".to_bytes())
+  // Samples as they are and one channel, how many of them in a second, and how many bytes.
+  for (number, bytes) in [(16, 4), (1, 2), (1, 2), (24000, 4), (48000, 4), (2, 2), (16, 2)] {
+    write(number, bytes: bytes, to: &file)
+  }
+  file.append("data".to_bytes())
+  write(size, bytes: 4, to: &file)
+  file.append(List.filled(size, 0))
+  return file
+}
+func write(number: int, bytes: int, mutating to: Bytes) {
+  var rest = number
+  for _ in 0..<bytes {
+    to.push(uint8.from(rest % 256) ?? 0)
+    rest /= 256
+  }
+}
+
+/// What every platform can do: play single recordings, and short sounds. The program gives a number to each player, to each recording that it begins,
+/// and to each short sound.
+service tape {
+  /// The player that is heard, of those that aren't heard together with others.
+  state sounding = 0
+  private state last = 0
+  /// A number for a player or a short sound.
+  func new_line() -> int {
+    last += 1
+    return last
+  }
+  func take(line: int) { sounding = line }
+
+  intrinsic func has_volume() -> bool
+  /// The next call that names this address means this data.
+  intrinsic func hold(address: string, data: Bytes)
+  /// Plays another recording in place of the one before, or nothing if there is no address.
+  intrinsic func load(line: int, number: int, address: string, place: Duration, runs: bool)
+  /// Says what comes after it, so that nobody hears a gap. Where that can't be, it does nothing.
+  intrinsic func follow(line: int, number: int, address: string)
+  intrinsic func run(line: int, runs: bool)
+  intrinsic func move(line: int, place: Duration)
+  intrinsic func adjust(line: int, volume: float, speed: float)
+  intrinsic func close(line: int)
+  /// Waits for what happens next. Only one call at a time for each player.
+  async intrinsic func news(line: int) -> News
+  async intrinsic func place(line: int) -> Duration
+  /// What a player shows, which is the same picture for as long as there is this player. It is only made while somebody sees it.
+  intrinsic func picture(line: int) -> image
+
+  /// Begins a short sound. `moment` is 0 for at once.
+  intrinsic func begin(sound: int, address: string, volume: float, speed: float, side: float, moment: float)
+  /// Ends a short sound, or all of them for 0.
+  intrinsic func end(sound: int, fade: Duration)
+  intrinsic func loudness(volume: float)
+  /// What lock screens show, and that the keys for media are for this player now.
+  intrinsic func show(
+    line: int,
+    title: string,
+    by: string,
+    album: string,
+    cover: image?,
+    length: Duration,
+    place: Duration,
+    speed: float,
+    runs: bool,
+    has_next: bool,
+  )
+  /// They are for this player no more.
+  intrinsic func show_nothing(line: int)
+}

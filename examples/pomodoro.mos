@@ -1,4 +1,6 @@
-//! A timer: async work, custom drawing, and a test that controls time.
+//! A timer: async work, custom drawing, a window for its settings, and a test that controls time.
+
+import std.input.{Command, Shortcut}
 
 import std.drawing.{Canvas, Size, Stroke}
 import std.test.{TestClock}
@@ -8,8 +10,28 @@ enum Phase {
   case focus
   case rest
   computed title: string = match self { case focus => "Focus", case rest => "Break" }
-  computed length: Duration = match self { case focus => 25min, case rest => 5min }
   computed next: Phase = match self { case focus => .rest, case rest => .focus }
+}
+
+/// How long the phases are, in minutes. Both windows know it.
+service lengths {
+  consume storage
+  state focus: int = storage.load("focus") ?? 25
+  state rest: int = storage.load("rest") ?? 5
+
+  func of(phase: Phase) -> Duration = 1min * (match phase { case focus => focus, case rest => rest })
+  func set(phase: Phase, minutes: int) {
+    match phase {
+      case focus {
+        focus = minutes
+        storage.save("focus", minutes)
+      }
+      case rest {
+        rest = minutes
+        storage.save("rest", minutes)
+      }
+    }
+  }
 }
 
 draw TimerRing(part: Ratio, tint: Color, track: Color) {
@@ -31,12 +53,30 @@ draw TimerRing(part: Ratio, tint: Color, track: Color) {
 app Pomodoro {
   title = "Pomodoro"
   window Main { App() }
+  window Settings(title: "Settings", width: 400px, height: 320px) { SettingsPage() }
+}
+
+component SettingsPage {
+  consume lengths
+  Page(title: "Lengths") {
+    for (phase, label) in [(Phase.focus, "Focus, in minutes"), (Phase.rest, "Break, in minutes")] key label {
+      NumberField(
+        label: label,
+        low: 1,
+        high: 90,
+        value: if phase is .focus { lengths.focus } else { lengths.rest },
+        on change(minutes) => lengths.set(phase, minutes),
+      )
+    }
+  }
 }
 
 export component App {
-  consume clock
+  consume clock, lengths, window
   state phase: Phase = .focus
-  state left: Duration = 25min
+  state over: Duration = 0s
+  /// Another length counts at once, also while the time runs.
+  computed left = max(0s, lengths.of(phase) - over)
   state running = false
   state finished = 0
 
@@ -45,12 +85,15 @@ export component App {
 
   func change_to(next: Phase) {
     phase = next
-    left = next.length
+    over = 0s
     running = false
   }
 
   /// A phone on its side has no room for the buttons below the ring, so they are beside it.
   computed is_low = self.height < ring + 200px && self.width >= ring + 300px
+
+  computed choose =
+    Command("Settings…", icon: .settings, keys: Shortcut(","), run: () => window.open(.settings))
 
   // For windows that are too small for both.
   Scroll(width: .fill, height: .fill) {
@@ -71,7 +114,7 @@ export component App {
 
   func face() -> View = Box(size: ring, align: .center) {
     TimerRing(
-      part: 1x * (left / phase.length),
+      part: 1x * (left / lengths.of(phase)),
       tint: if phase is .focus { color.accent } else { color.success },
       track: color.line,
       size: ring,
@@ -97,6 +140,7 @@ export component App {
       }
       Button(use Large, on click => change_to(phase)) { "Reset" }
       Button(use Large, on click => change_to(phase.next)) { "Skip" }
+      IconButton(use Large, command: choose)
     }
     Text(
       if finished == 1 { "1 round finished" } else { "$finished rounds finished" },
@@ -107,7 +151,7 @@ export component App {
   watch running {
     while running {
       await clock.sleep(1s)
-      left -= 1s
+      over += 1s
       if left <= 0s {
         if phase is .focus { finished += 1 }
         change_to(phase.next)
@@ -131,4 +175,13 @@ test "everything fits into a phone on its side" {
   let view = render App()
   view.resize(812px, 375px)
   for name in ["Start", "Reset", "Skip"] { expect view.find(.button, name).bounds.bottom <= 375px }
+}
+
+test "the settings have a window, and what is chosen there counts at once" {
+  let view = render App()
+  view.shortcut(",")
+  expect view.has(.dialog, "Settings")
+  view.find(.stepper, "Focus, in minutes").type("50\n")
+  view.press(.escape)
+  expect !view.has(.dialog) && view.text.contains("50:00")
 }

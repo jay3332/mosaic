@@ -134,16 +134,19 @@ component TrackRow {
       return k.is(.menu)
     },
   ) {
-    Box(
-      size: 40px,
-      align: .center,
-      radius: radius.full,
-      background: color.surface_sunken,
-      border: Border(track_tint(track, color.line), 2px),
-      color: if is_chosen { color.text } else { color.text_muted },
-      on double_click => open_browser(),
-    ) {
-      Icon(category_of(patch.program, track.is_rhythm).icon, size: 18px)
+    // With large text, the buttons need the room.
+    if self.width == 0px || self.width >= font.small.size * 13 {
+      Box(
+        size: 40px,
+        align: .center,
+        radius: radius.full,
+        background: color.surface_sunken,
+        border: Border(track_tint(track, color.line), 2px),
+        color: if is_chosen { color.text } else { color.text_muted },
+        on double_click => open_browser(),
+      ) {
+        Icon(category_of(patch.program, track.is_rhythm).icon, size: 18px)
+      }
     }
     Column(fill: true, min_width: 0px, gap: space.xxs) {
       Row(gap: space.sm, align: .baseline, width: .fill) {

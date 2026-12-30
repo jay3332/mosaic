@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use mosaic_check::{Project, check};
+use mosaic_check::{Project, check, load};
 use mosaic_ir::mono::mono;
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::style::{Layer, Styles};
@@ -16,8 +16,11 @@ use super::trees::Rng;
 
 /// A program as backends get it.
 pub fn program(source: &str) -> Program {
-    let project = Project::single("main.mos", source);
-    let checked = check(&project);
+    compile(&Project::single("main.mos", source))
+}
+
+fn compile(project: &Project) -> Program {
+    let checked = check(project);
     if let Some(d) = checked.diagnostics.iter().find(|d| d.is_error()) {
         panic!("{}", mosaic_base::render::text(project.sources(), d, false));
     }
@@ -284,7 +287,7 @@ fn every_style_sheet_is_right() {
         .iter()
         .filter(|path| path.extension().is_some_and(|e| e == "mos"))
     {
-        let program = program(&std::fs::read_to_string(path).expect("source"));
+        let program = compile(&load(path).project);
         put(
             &path.file_stem().expect("a name").to_string_lossy(),
             &|is_readable| {

@@ -39,6 +39,7 @@ use crate::{Motion, NodeId, Point, Scene, Value};
 
 pub use moments::Shown;
 
+#[cfg(feature = "space")]
 pub(crate) use flight::Leg;
 pub(crate) use mix::Numbers;
 

@@ -478,38 +478,90 @@ export component App {
 
 ## The menu bar and settings
 
-A program for the desktop puts everything that it can do into a `MenuBar` at the top of its window:
+A program for the desktop puts everything that it can do into a `MenuBar` at the top of its window, and what people can choose into a window of its own:
 
 ```mosaic
 import std.input.{Command, Shortcut}
-import std.ui.{BarMenu, Dialog, MenuBar}
+import std.ui.{BarMenu, MenuBar, Page, Switch}
 
-component Main {
-  state notes = ["Milk"]
-  state is_choosing = false
-  computed create = Command("New note", keys: Shortcut("n"), run: () => notes.push("A note"))
+app Notes {
+  title = "Notes"
+  window Main(width: 640px, height: 480px) { NotePage() }
+  window Settings(title: "Settings", width: 400px, height: 240px) { SettingsPage() }
+}
+
+/// What people have chosen. Both windows see it.
+service settings {
+  consume storage
+  state newest_first: bool = storage.load("newest_first") ?? false
+
+  func set_newest_first(on: bool) {
+    newest_first = on
+    storage.save("newest_first", on)
+  }
+}
+
+component SettingsPage {
+  consume settings
+  Page(title: "The list") {
+    Switch(
+      label: "Newest first",
+      value: settings.newest_first,
+      on change(on) => settings.set_newest_first(on),
+    )
+  }
+}
+
+component NotePage {
+  consume settings, window
+  state notes = ["Note 1", "Note 2"]
+  computed shown = if settings.newest_first { notes.reversed() } else { notes }
+  computed create = Command("New note", keys: Shortcut("n"), run: () => notes.push("Note ${notes.count + 1}"))
   computed clear = Command("Delete all", group: "delete", disabled: notes.is_empty, run: () => notes = [])
-  computed choose = Command("Settings…", keys: Shortcut(","), run: () => is_choosing = true)
+  computed choose = Command("Settings…", keys: Shortcut(","), run: () => window.open(.settings))
 
   Column(align: .stretch) {
     MenuBar(menus: [BarMenu("File", [create, clear])], settings: choose)
-    for note in notes key note { Text(note) }
-    if is_choosing {
-      Dialog("Settings", on close => is_choosing = false) { "What people can choose stands here." }
+    Column(pad: space.lg, gap: space.sm) {
+      for note in shown key note { Text(note) }
     }
   }
 }
+
+test "the settings open with their keys" {
+  let view = render NotePage()
+  view.shortcut(",")
+  expect view.has(.dialog, "Settings")
+  view.find(.switch, "Newest first").click()
+  view.press(.escape)
+  expect !view.has(.dialog) && view.text.contains("Note 2\nNote 1")
+}
 ```
 
-On macOS, nothing of it is in the window. The menus are in the bar at the top of the screen, and `settings` is in the menu with the name of the program, where people look for it. Everywhere else it is a row of menus. The keys work in both cases, also while the menus are closed.
+`Shortcut(",")` is ⌘, on Apple's systems and Ctrl+, on others. The keys of all commands work while the menus are closed. A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu.
 
 In programs for Windows and Linux, F10 or Alt brings the keyboard into the row, and Alt+F opens *File*. On pages these keys belong to the browser, and Tab leads there. While a `Dialog` is open, nobody can choose these commands, neither with their keys nor in the bar of macOS.
 
-A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu. What people have chosen belongs into [`storage`](10-shared-state.md).
+Only the first window is there at the start. `window.open(.settings)` opens `window Settings`, or brings it to the front if it is open already. The same program looks right everywhere:
+
+| Where | The menus | The settings |
+|---|---|---|
+| macOS | In the bar at the top of the screen, and nothing in the window. *Settings…* is in the menu with the name of the program. *Edit* and *Window* come by themselves | A window of their own |
+| Windows and Linux | A row at the top of the window. *Settings…* comes last in the first menu | A window of their own |
+| Phones and tablets | The same row. An iPad with a keyboard also shows them as its own menus | They cover the first window, with their title and a cross. Going back on Android closes them |
+| Pages | The same row. A browser keeps some keys for itself, such as Ctrl+N | They cover the page. The cross and Escape close them. The button of the browser that goes back doesn't: it leaves the page or goes to the place before |
+| Terminals | The same row | They cover the first window. Escape closes them |
+
+If the row is too much for a phone, because there are buttons for everything, write `if system.platform() == "macos" { MenuBar(…) }` and give the command to a button: `IconButton(command: choose)`, with an `icon` in the command. Then the keys belong into `commands: […]` of the view around everything.
 
 ## Several windows
 
-On a computer a program can have more than one `window`, each with a name and a size. All are opened at the start, and closing the first one ends the program. In a browser and on a phone there is only the first.
+A program can have as many windows as it declares, and one of each. The rules are those of the settings above:
+
+- `window NoteList` is `.note_list` in `window.open`. A name that isn't there is an error, and a window that nobody opens is a warning. For a window that is there from the start, call `window.open` in the `mount` of the first one.
+- What two windows share is in a [service](10-shared-state.md). A window gets no properties.
+- `window.close()` closes the window that calls it, and [`window.closing()`](../design/asks-the-system.md#before-a-window-closes) waits until somebody wants to close it. This is so too where it covers another one. Closing the first window ends the program.
+- A test has one window, so there the others cover it, as on a phone: `view.has(.dialog, "Settings")` finds one by its title. `mosaic render` and `mosaic tree` show all windows of a program, and `mosaic try` opens them as a phone does: `mosaic try src/main.mos 'click "File"; click "Settings…"'`.
 
 ---
 

@@ -572,7 +572,7 @@ static const mos_app app = {
   .constant_count = 9, .theme_count = 24, .token_count = 7, .window_count = 1, .dark_theme = 1,
   .terminal_theme = 2, .terminal_dark_theme = 3, .fidelity = 1, .enter_motion = 1 + T_motion_enter, .exit_motion = 1 + T_motion_exit,
   .surface_token = 1 + T_color_surface, .settle_token = 1 + T_motion_settle, .color_token = 1 + T_color_text, .font_token = 1 + T_font_body,
-  .focus_token = 1 + T_color_focus, .size_themes = 4
+  .focus_token = 1 + T_color_focus, .size_themes = 4, .films = mos_tape_films
 };
 int main(int argc, char **argv) { return mos_main(&app, argc, argv); }
 

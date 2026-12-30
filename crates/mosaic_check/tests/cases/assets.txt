@@ -30,6 +30,7 @@ const m = asset.text("$folder/../../notes.md")
 >>   fix (likely): write `photos`: 15:23 `"photo"` -> `"photos"`
 >> asset.kind 17:17 `"$folder/cat.txt"`: `photos/cat.txt`: no kind of asset has the ending `.txt`
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: sounds and videos end with `.mp3`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.opus`, `.mp4` and `.webm`, and models with `.glb`
 >>   note: `asset.text("photos/cat.txt")` is the text of a file
 >> asset.missing 18:22 `"$folder/../../notes.md"`: `photos/../../notes.md`: an asset is a file inside of the package
 >>   note: the path starts at the folder of `mosaic.toml`, and can't lead out of it
@@ -51,6 +52,7 @@ component Gallery {
 // file: photos/cat.txt
 >> asset.kind 7:37 `"photos/$name"`: `photos/cat.txt`: no kind of asset has the ending `.txt`
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: sounds and videos end with `.mp3`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.opus`, `.mp4` and `.webm`, and models with `.glb`
 >>   note: `asset.text("photos/cat.txt")` is the text of a file
 >>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
 >> asset.missing 9:77 `"photos/${photo.file}"`: the package has no file `photos/dog.png`
@@ -223,10 +225,12 @@ component Gallery {
 // file: photos/dog.txt
 >> asset.kind 2:53 `"photos/$name"`: `photos/cat.txt`: no kind of asset has the ending `.txt`
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: sounds and videos end with `.mp3`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.opus`, `.mp4` and `.webm`, and models with `.glb`
 >>   note: `asset.text("photos/cat.txt")` is the text of a file
 >>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
 >> asset.kind 2:53 `"photos/$name"`: `photos/dog.txt`: no kind of asset has the ending `.txt`
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: sounds and videos end with `.mp3`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.opus`, `.mp4` and `.webm`, and models with `.glb`
 >>   note: `asset.text("photos/dog.txt")` is the text of a file
 >>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
 

@@ -1,6 +1,6 @@
 # What a table costs a page
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 08:28 UTC
 Paths: `std/ui/lists.mos`, `std/core/collections.mos`, `crates/mosaic_ir/src/opt*`, `crates/mosaic_js/src/code/in_step.rs`, `crates/mosaic_js/src/first/`, `crates/mosaic_js/runtime/src/scroll.js`, `crates/mosaic_tools/src/build/spare.rs`, `crates/mosaic_tools/src/audit/sideways.rs`, `crates/mosaic_interp/src/runtime.rs`, `docs/design/cores.md` (section 12)
 

@@ -28,6 +28,7 @@ fn main() {
                 width,
                 height,
                 room: [0, 0, width, height],
+                scale: 1.0,
             };
             // Something moves for two seconds, as often as pictures come.
             let (begun, mut times, mut turn) = (Instant::now(), Vec::new(), 0.0);

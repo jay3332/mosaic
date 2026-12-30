@@ -222,6 +222,44 @@ component Part {
 "#;
 
 #[test]
+fn windows_open_when_they_are_asked_for() {
+    let source = THREE.replace(
+        "component Part {",
+        "intrinsic func open_window(at: int) -> bool\ncomponent Part {",
+    );
+    let source = source.replace("shared.add()", "print(\"${open_window(1)}\")");
+    let source = source.replace("name == \"third\"", "name == \"first\"");
+    let open = |shown: &Shown| shown.rt.windows().collect::<Vec<_>>();
+    let mut shown = Shown::alone(&source);
+    assert_eq!(open(&shown), [0]);
+    assert_eq!(shown.printed(), "first begins");
+    shown.click(0, 50.0, 50.0);
+    assert_eq!(shown.printed(), "true");
+    assert_eq!(common::memory(&mut shown.rt).windows_opened, [1]);
+    assert!(shown.rt.open_window(1), "it opens");
+    assert!(!shown.rt.open_window(1), "it is open");
+    assert!(!shown.rt.open_window(3), "there is none");
+    shown.resize(1, 300.0, 200.0);
+    shown.frame(0.0);
+    assert_eq!(open(&shown), [0, 1]);
+    assert_eq!(shown.rt.window_info(1).expect("a window").name, "Second");
+    assert_eq!(shown.printed(), "second begins");
+    shown.click(1, 50.0, 50.0);
+    assert_eq!(shown.labels(1), "second 1 0");
+    // Closing it doesn't end the program, and it begins anew when it opens again.
+    assert!(shown.rt.close(1));
+    assert_eq!(open(&shown), [0]);
+    assert!(shown.rt.open_window(1));
+    shown.resize(1, 300.0, 200.0);
+    shown.frame(0.0);
+    assert_eq!(shown.printed(), "second ends; second begins");
+    assert_eq!(shown.labels(1), "second 0 0");
+    assert!(!shown.rt.close(0));
+    assert!(!shown.rt.open_window(2), "the program has ended");
+    assert_eq!(shown.printed(), "second ends; first ends");
+}
+
+#[test]
 fn windows_need_a_frame_when_something_has_happened() {
     let mut shown = Shown::new(THREE);
     let stale = |shown: &Shown| [0, 1, 2].map(|window| shown.rt.is_stale(window));
@@ -252,10 +290,10 @@ fn closed_windows_stay_closed_in_a_changed_program() {
         .replace("window First", "window Main");
     let open = |shown: &Shown| shown.rt.windows().collect::<Vec<_>>();
     shown.change(&changed);
-    assert_eq!(open(&shown), [0, 1, 2]);
+    assert_eq!(open(&shown), [0, 2], "nobody has opened the new one");
     assert_eq!(
         shown.printed(),
-        "second ends; first ends; first begins; new begins; second begins"
+        "second ends; first ends; first begins; second begins"
     );
     assert_eq!(shown.labels(2), "second 1 1");
     // It is known also after it was closed for two versions.

@@ -9,9 +9,9 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
-    Alteration, Answer, Chosen, FileEntry, FileFailure, HttpFailure, HttpResponse, OperationId,
-    Platform, Request, Scheduled, SecretAsk, SecretTold, Sharing, SocketCall, StorageProblem,
-    decode_picture, made_picture,
+    Alteration, Answer, Chosen, FileEntry, FileFailure, Heard, HttpFailure, HttpResponse,
+    OperationId, Platform, Request, Scheduled, SecretAsk, SecretTold, Seen, Sense, Sharing, Shot,
+    Sight, Silence, SocketCall, StorageProblem, TapeCall, decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -50,6 +50,10 @@ pub struct Memory {
     pub tapped: Vec<Tap>,
     /// Titles that the program gave to windows, in order.
     pub titles: Vec<(u32, String)>,
+    /// The program can have more than one window.
+    pub has_windows: bool,
+    /// What it wanted to open.
+    pub windows_opened: Vec<u32>,
     /// Windows that the program wanted to close.
     pub closed: Vec<u32>,
     /// What stands in for foreign functions.
@@ -83,6 +87,9 @@ pub struct Memory {
     watching: Vec<(OperationId, Watched)>,
     /// What was changed while nobody waited.
     unseen: Vec<Watched>,
+    silence: Silence,
+    /// What the program has asked of its players and sounds.
+    pub tapes: Vec<TapeCall>,
 }
 
 /// Answers for one kind of request.
@@ -118,6 +125,8 @@ impl Default for Memory {
             opened: Vec::new(),
             tapped: Vec::new(),
             titles: Vec::new(),
+            has_windows: false,
+            windows_opened: Vec::new(),
             closed: Vec::new(),
             assets: HashMap::new(),
             foreign: Table::default(),
@@ -139,6 +148,8 @@ impl Default for Memory {
             ready: VecDeque::new(),
             watching: Vec::new(),
             unseen: Vec::new(),
+            silence: Silence::default(),
+            tapes: Vec::new(),
         }
     }
 }
@@ -458,6 +469,14 @@ impl Platform for Memory {
                 ));
             }
             Request::Socket(call) => return no_network(&call),
+            Request::NewsOfTape(line) => {
+                self.silence.wait(id, line);
+                return Ok(());
+            }
+            Request::PlaceOfTape(_) => Answer::Place(0.0),
+            Request::NewsOfCamera(_) => Answer::Camera(Sight::new(Seen::Silent)),
+            Request::Photo(_) => Answer::Photo(Shot::default()),
+            Request::NewsOfMicrophone(_) => Answer::Microphone(Heard::new(Sense::Silent)),
             Request::Secret(name, ask) => Answer::Secret(self.secret(&name, ask)),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
@@ -493,10 +512,19 @@ impl Platform for Memory {
     }
 
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
-        self.ready.pop_front()
+        self.ready.pop_front().or_else(|| {
+            let (id, news) = self.silence.next_news()?;
+            Some((id, Answer::Tape(news)))
+        })
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        self.silence.call(&call);
+        self.tapes.push(call);
     }
 
     fn cancel(&mut self, id: OperationId) {
+        self.silence.cancel(id);
         self.ready.retain(|(other, _)| *other != id);
         self.watching.retain(|(other, _)| *other != id);
     }
@@ -534,6 +562,13 @@ impl Platform for Memory {
 
     fn set_title(&mut self, window: u32, title: &str) {
         self.titles.push((window, title.to_owned()));
+    }
+
+    fn open_window(&mut self, window: u32) -> bool {
+        if self.has_windows {
+            self.windows_opened.push(window);
+        }
+        self.has_windows
     }
 
     fn close_window(&mut self, window: u32) {

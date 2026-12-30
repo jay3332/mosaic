@@ -21,6 +21,8 @@ pub struct Services {
     made: BitSet,
     /// Functions of services that are started somewhere without an `await`.
     loose: HashSet<(ServiceId, u32)>,
+    /// Functions of services that are called somewhere.
+    called: HashSet<(ServiceId, u32)>,
     /// Functions that need their instance.
     instance: BitSet,
     /// Functions outside of components that look at values of the theme. They get what is around the code that calls them.
@@ -57,6 +59,7 @@ impl Services {
             program,
             is_awaited: false,
             found: HashSet::new(),
+            called: HashSet::new(),
         };
         read::walk_program(&mut loose, program);
         let mut split = Split {
@@ -71,6 +74,7 @@ impl Services {
             plain: BitSet::new(),
             made: found.0,
             loose: loose.found,
+            called: loose.called,
             instance: BitSet::new(),
             themed: BitSet::new(),
             placed: BitSet::new(),
@@ -112,6 +116,11 @@ impl Services {
     /// Whether a function gets the instance that it belongs to, or what is around the code that calls it.
     pub fn has_instance(&self, func: FuncId) -> bool {
         self.instance.contains(func.index()) || self.is_themed(func) || self.is_placed(func)
+    }
+
+    /// Whether code of the program calls this function of a service.
+    pub fn is_called(&self, service: ServiceId, method: u32) -> bool {
+        self.called.contains(&(service, method))
     }
 
     /// Whether a function belongs to no component, but needs the instance that calls it.
@@ -464,16 +473,20 @@ impl Scan<'_> {
     }
 }
 
-/// Looks for functions of services that nobody waits for.
+/// Looks for functions of services that are called, and for those that nobody waits for.
 struct Loose<'p> {
     program: &'p Program,
     /// The next expression is what an `await` waits for.
     is_awaited: bool,
     found: HashSet<(ServiceId, u32)>,
+    called: HashSet<(ServiceId, u32)>,
 }
 
 impl Visitor for Loose<'_> {
     fn expr(&mut self, e: &Expr) {
+        if let ExprKind::CallService(service, method, _) = &e.kind {
+            self.called.insert((*service, *method));
+        }
         let is_awaited =
             std::mem::replace(&mut self.is_awaited, matches!(e.kind, ExprKind::Await(_)));
         match &e.kind {

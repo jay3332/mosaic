@@ -200,7 +200,7 @@ impl Written<'_> {
             }
         };
         match bytes.len() as u64 {
-            size if size > LONGEST => Err(Unreadable::Long(size)),
+            size if size > LONGEST && self.wanted != Wanted::Model => Err(Unreadable::Long(size)),
             _ => Ok(bytes),
         }
     }
@@ -278,6 +278,7 @@ impl Written<'_> {
                 let diagnostic = error(format!("`{path}` isn't text in UTF-8: byte {at} can't be read"));
                 match kind(path) {
                     Some("image") => diagnostic.note(format!("`asset({path:?})` is the picture")),
+                    Some("Media") => diagnostic.note(format!("`asset({path:?})` is the recording")),
                     Some(_) => diagnostic.note(format!("`asset({path:?})` is the model")),
                     None => diagnostic
                         .note("editors can save a text in UTF-8")

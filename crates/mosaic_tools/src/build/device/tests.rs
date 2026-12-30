@@ -457,14 +457,35 @@ fn random_numbers() {
     assert_eq!(look(1), look(1));
 }
 
+/// Another window covers the first one, and its button closes it.
 #[test]
-fn an_app_with_more_than_a_display() {
-    let home = "component Home { \"a\" }\n";
-    let two = "app Small {\n  window Main { Home() }\n  window Other { Home() }\n}\n";
-    refused(
-        &format!("{two}{home}"),
-        &[("it has one display, and this app has 2 windows", 1)],
+fn a_window_that_opens_later() {
+    let program = played(
+        "app Small {
+  window Main { Home() }
+  window More(title: \"More\") { Text(\"more\") }
+}
+component Home {
+  consume window
+  Box(width: .fill, height: .fill, background: #cc0000, on click => window.open(.more)) { \"home\" }
+}
+",
     );
+    let press = |x, y| {
+        [
+            Step::Down(x, y),
+            Step::Up(x, y),
+            Step::Wait(1000),
+            Step::Look,
+        ]
+    };
+    let steps = [&[Step::Look][..], &press(40, 100), &press(300, 20)].concat();
+    let looks = program.run(WIDTH, HEIGHT, &steps).expect("it runs");
+    let count = |at: usize| looks[at].views.len();
+    assert!(count(1) > count(0) + 3, "it is there");
+    assert_ne!(looks[1].display, looks[0].display);
+    let other = (looks[2].display.iter().zip(&looks[0].display)).filter(|(a, b)| a != b);
+    assert_eq!(other.count(), 0, "it is closed, {:?}", looks[2].views);
 }
 
 /// Plays a program whose main file has this in it.

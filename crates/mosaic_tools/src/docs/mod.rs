@@ -12,7 +12,7 @@ mod words;
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
 use mosaic_check::Project;
-use mosaic_check::library::{MODULES, Public, is_apart, is_part};
+use mosaic_check::library::{MODULES, Public, is_apart, is_inside, is_part};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -202,6 +202,9 @@ impl<'a> Library<'a> {
                 if found.kind == Kind::Extend && hidden.contains(&found.name) {
                     continue;
                 }
+                if package.is_none() && is_inside(&found.name) {
+                    continue;
+                }
                 if !is_open && found.parts.iter().any(|part| part.is_private) {
                     found.parts.retain(|part| !part.is_private);
                     if found.kind == Kind::Extend && found.parts.is_empty() {
@@ -375,17 +378,15 @@ impl<'a> Library<'a> {
         self.project.sources()
     }
 
-    /// Finds things by their name: `Button`, `text field`, `List.sorted`, `sorted`, `color.accent`, `draw`.
+    /// Finds things by their name: `Button`, `text field`, `List.sorted`, `sorted`, `color.accent`, `draw`, `files.File`.
     pub fn named(&self, name: &str) -> Vec<Topic> {
-        // `std.ui.Button` is `Button`, and `std.json.encode` is `json.encode`.
-        if let Some((module, item)) =
-            (name.strip_prefix("std.")).and_then(|rest| rest.split_once('.'))
-        {
-            let found = self.named(&format!("{module}.{item}"));
-            return match found.is_empty() {
-                true => self.named(item),
-                false => found,
-            };
+        let placed = self.named_in_place(name);
+        if !placed.is_empty() {
+            return placed;
+        }
+        // What is known without an import has no place: `std.prelude.Row`.
+        if let Some((_, item)) = (name.strip_prefix("std.")).and_then(|rest| rest.split_once('.')) {
+            return self.named(item);
         }
         let language = self.language.iter().enumerate();
         let language = language
@@ -460,20 +461,70 @@ impl<'a> Library<'a> {
         found
     }
 
+    /// What has a name in the module or package that stands in front of it: `markdown.Document`, `std.time.Date`.
+    fn named_in_place(&self, question: &str) -> Vec<Topic> {
+        let Some((place, name)) = bare(question).rsplit_once('.') else {
+            return Vec::new();
+        };
+        let pages = self.pages.iter().enumerate();
+        let pages = pages.filter(|(_, page)| {
+            let own = self.place(page);
+            own.is_some_and(|(of, own)| of == place && own == name)
+        });
+        pages.map(|(i, _)| Topic::Page(i)).collect()
+    }
+
+    /// The module or package of a page, without `std`, and the name that it has there. Nothing for what stands in the prelude, and for what is
+    /// only added to a type of others.
+    fn place<'p>(&self, page: &'p Page) -> Option<(String, &'p str)> {
+        if let Some(package) = &page.package {
+            return Some((package.clone(), &page.name));
+        }
+        // Functions of some modules have the module in their name.
+        if let Some((module, name)) = page.name.rsplit_once('.') {
+            return Some((bare(module).to_owned(), name));
+        }
+        let declared = page.declarations.iter().find(|d| d.kind != Kind::Extend);
+        let path = declared.and_then(|d| self.project.import_path(&page.name, d.file, d.file));
+        let module = match &page.import {
+            Some(import) => bare(import).to_owned(),
+            None => bare(&path?).to_owned(),
+        };
+        Some((module, &page.name))
+    }
+
+    /// What to ask for to get this page alone: its name, or `ui.Button` if something else has the same one.
+    pub fn question(&self, page: &Page) -> String {
+        let mut same = self.pages.iter().filter(|other| other.name == page.name);
+        match self.place(page) {
+            Some((place, name)) if same.nth(1).is_some() => format!("{place}.{name}"),
+            _ => page.name.clone(),
+        }
+    }
+
+    /// The name of a topic, which nothing else has if it is a whole page.
+    fn full_name(&self, topic: Topic) -> String {
+        match topic {
+            Topic::Page(page) => self.question(&self.pages[page]),
+            _ => self.name(topic),
+        }
+    }
+
     /// Whether a page is about something that only tests use.
     fn is_for_tests(&self, page: &Page) -> bool {
         let file = page.declarations[0].file;
         self.sources().file(file).path == "std/core/test.mos"
     }
 
-    /// Whether two topics have the same name or, as the children of several containers, the same description.
+    /// Whether two topics are the same by their name or, as the children of several containers, the same description.
     fn says_same(&self, a: Topic, b: Topic) -> bool {
         let package = |topic| self.page(topic).and_then(|page| page.package.as_ref());
         let has_same_docs = || {
             let (a, b) = (self.part(a)?.1, self.part(b)?.1);
             Some(!a.docs.is_empty() && (&a.name, &a.docs) == (&b.name, &b.docs))
         };
-        package(a) == package(b) && (self.name(a) == self.name(b) || has_same_docs() == Some(true))
+        package(a) == package(b)
+            && (self.full_name(a) == self.full_name(b) || has_same_docs() == Some(true))
     }
 
     /// Whether a topic is an argument or an event of a view that each target implements.
@@ -638,15 +689,6 @@ impl<'a> Library<'a> {
             return Ok(Docs::tokens(self));
         }
         let found = self.search(question);
-        if named.is_empty()
-            && let Some(sound) = sound_in(question)
-            && !found
-                .iter()
-                .any(|topic| self.name(*topic).to_lowercase().contains(&sound))
-        {
-            return Err(Failure::usage("there is nothing for sounds yet")
-                .hint("On the web, a function in JavaScript can play one: `mosaic docs extern`."));
-        }
         if named.is_empty() && found.is_empty() {
             let failure = Failure::usage(format!("nothing is documented about `{question}`"));
             let language = self.language.iter().flat_map(|entry| &entry.names);
@@ -663,11 +705,9 @@ impl<'a> Library<'a> {
     }
 }
 
-/// The word of a question that asks for sounds.
-fn sound_in(question: &str) -> Option<String> {
-    let sounds = ["sound", "sounds", "audio", "music", "mp3", "wav"];
-    let mut words = question.split_whitespace().map(str::to_lowercase);
-    words.find(|word| sounds.contains(&&**word))
+/// The path of a module of the library without `std`, which not every one has.
+fn bare(module: &str) -> &str {
+    module.strip_prefix("std.").unwrap_or(module)
 }
 
 /// What the name of a function begins with if it is only found through something else.

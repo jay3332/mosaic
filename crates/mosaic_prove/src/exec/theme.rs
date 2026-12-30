@@ -4,8 +4,10 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use mosaic_base::Idx;
+use mosaic_abi::follows_text;
+use mosaic_base::{BitSet, Idx, Span};
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, TokenValues};
+use mosaic_ir::opt::growing;
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::visit::read::{self, Visitor};
 use mosaic_ir::{CompId, CompUse, Const, Expr, ExprKind, Program, ThemeId, TokenId, Ty};
@@ -32,6 +34,8 @@ pub(crate) struct WorkedOut {
     /// What tokens are in each theme.
     tokens: RefCell<HashMap<PileId, TokenValues>>,
     named: OnceCell<Named>,
+    /// The tokens that aren't the same at all sizes of text.
+    growing: OnceCell<BitSet>,
 }
 
 /// What code of the program names.
@@ -72,6 +76,21 @@ impl WorkedOut {
             stacks.table(program, &mut Evaluator::new(program, MOST_WORK), pile)
         });
         constant(&table.constant(id)?)
+    }
+
+    /// The value of a token in one of these themes as code that says it outright, also if it has parts, such as a font.
+    fn written(
+        &self,
+        program: &Program,
+        stacks: &Stacks,
+        pile: PileId,
+        id: TokenId,
+    ) -> Option<Expr> {
+        let evaluator = &mut Evaluator::new(program, MOST_WORK);
+        let mut known = self.tokens.borrow_mut();
+        let table = known.entry(pile);
+        let table = table.or_insert_with(|| stacks.table(program, evaluator, pile));
+        evaluator.written(table, id, Span::default())
     }
 }
 
@@ -212,7 +231,19 @@ impl Machine<'_> {
         }
     }
 
+    /// Takes down whether a token that is looked at follows the size of text.
+    pub(super) fn may_grow(&self, id: TokenId) {
+        let all = self
+            .worked_out
+            .growing
+            .get_or_init(|| growing(self.program));
+        if all.contains(id.index()) {
+            self.environment.grows.set(true);
+        }
+    }
+
     fn token_of(&mut self, part: &Rc<PartTheme>, id: TokenId) -> Value {
+        self.may_grow(id);
         if let Some(value) = part.tokens.borrow().get(&id) {
             return value.clone();
         }
@@ -244,7 +275,19 @@ impl Machine<'_> {
     /// The value of a token in one of these themes, whose conditions exclude each other and of which one holds.
     pub(super) fn one_of_themes(&mut self, themes: &[(Formula, PileId)], id: TokenId) -> Value {
         let (program, stacks) = (self.program, self.stacks.clone());
+        let known = self.worked_out.clone();
+        let name = program.tokens[id].name;
         let values = themes.iter().map(|(_, pile)| {
+            if stacks.step(*pile) > 0 && follows_text(name.as_str()) {
+                // What the theme says is for text of the usual size.
+                return match known.written(program, &stacks, *pile, id) {
+                    Some(own) => self.expr(&own, &mut Frame::default()),
+                    None => {
+                        let what = format!("`{name}` with larger text");
+                        self.any(&what, program.tokens[id].ty)
+                    }
+                };
+            }
             let own = stacks.value(program, *pile, id).expect("it is checked");
             // It is made from other tokens of the same theme. With only that one in force these are constants, so a search for a color that
             // can be read ends where it does in a run. Otherwise each step of it would be a question about both themes.

@@ -236,3 +236,63 @@ import std.ui.{Button}
         assert!(script.contains("-gradient("), "{paint}:\n{script}");
     }
 }
+
+/// Sound is in a page that plays, and the microphone in one that records.
+#[test]
+fn only_what_is_heard_has_sound() {
+    let page = |uses: &str, press: &str| {
+        let (_, script) = compile(&format!(
+            "import std.media.{{Media, microphone, player, sounds}}\n\
+             export component App {{\n  {uses}\n  state n = 0\n  Button(\"Press $n\", on click {{\n    n += 1\n    {press}\n  }})\n}}\n"
+        ));
+        ["AudioContext", "mediaSession", "getUserMedia"].map(|name| script.contains(name))
+    };
+    assert_eq!(page("", ""), [false; 3]);
+    let sound = "sounds.play(Media.url(\"/a.wav\"))";
+    assert_eq!(page("consume sounds", sound), [true, false, false]);
+    let music = "player.play(Media.url(\"/a.wav\"))";
+    assert_eq!(page("consume player", music), [false, true, false]);
+    let memo = "let _ = await microphone.record()";
+    // It decodes what the browser has recorded.
+    assert_eq!(page("consume microphone", memo), [true, false, true]);
+}
+
+/// Pictures that move are in a page that shows some: a player that is only heard has none, and neither has a photo that is only taken.
+#[test]
+fn only_what_is_seen_has_video() {
+    let page = |uses: &str, press: &str, shows: &str| {
+        let (_, script) = compile(&format!(
+            "import std.media.{{CameraView, Media, Video, camera, player}}\n\
+             export component App {{\n  {uses}\n  state n = 0\n  Column {{\n    Button(\"Press $n\", on click {{\n      n += 1\n      {press}\n    }})\n    \
+             Image(image.url(\"/photo$n.jpg\"), label: \"A photo\")\n    {shows}\n  }}\n}}\n"
+        ));
+        let names = ["requestVideoFrameCallback", "getUserMedia", "mediaSession"];
+        // An image that only has addresses stays an <img>.
+        let before = script.split("alt=\"A photo\"").next().expect("a part");
+        let plain = (before.rsplit('<').next()).is_some_and(|tag| tag.starts_with("img "));
+        (names.map(|name| script.contains(name)), plain)
+    };
+    let film = "player.play(Media.url(\"/a.mp4\"))";
+    assert_eq!(page("", "", ""), ([false, false, false], true));
+    assert_eq!(
+        page("consume player", film, ""),
+        ([false, false, true], true)
+    );
+    let seen = "Image(player.picture, label: \"The film\", width: 320px, aspect: 2.0)";
+    assert_eq!(
+        page("consume player", film, seen),
+        ([true, false, true], true)
+    );
+    let whole = "Video(Media.url(\"/a.mp4\"), label: \"The film\", captions: none)";
+    assert_eq!(page("", "", whole), ([true, false, true], true));
+    let looks = "CameraView(label: \"The camera\")";
+    assert_eq!(
+        page("consume camera", "", looks),
+        ([true, true, false], true)
+    );
+    let photo = "let _ = await camera.photo()";
+    assert_eq!(
+        page("consume camera", photo, ""),
+        ([false, true, false], true)
+    );
+}

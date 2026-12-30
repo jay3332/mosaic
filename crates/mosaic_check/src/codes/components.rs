@@ -257,6 +257,48 @@ component Save {
 }
 "#,
     ),
+    warning(
+        "access.captions",
+        "The video says nothing about captions",
+        "Whoever can't hear a video, or watches it where it has to be silent, reads what is said in it. Give `Video` the text of a WebVTT file, which most programs for editing videos can write. A video in which nobody speaks and no other sound matters needs none: then write `captions: none`, so that whoever reads the program sees that somebody has thought of it. With `muted: true` nothing is asked.",
+        r#"
+import std.media.{Media, Video}
+component Lesson {
+  Video(Media.url("https://example.com/crane.mp4"), label: "Folding a paper crane")
+}
+"#,
+        r#"
+import std.media.{Media, Video}
+const words = "WEBVTT\n\n00:01.000 --> 00:03.000\nFold it once"
+component Lesson {
+  Video(Media.url("https://example.com/crane.mp4"), label: "Folding a paper crane", captions: words)
+}
+"#,
+    ),
+    warning(
+        "access.unasked_sound",
+        "The program makes sound before anybody has asked for it",
+        "Whoever hears a screen reader can't understand it any more when a song begins at the same time, and has to find the button that ends it without help. Everybody else is surprised, and browsers don't let a page begin before somebody has pressed something: then `player.blocked` is `true`. Begin when a button is pressed. A silent video may begin by itself after `player.set_muted(true)`, and so may a sound of `sounds` that is no longer than 3 seconds.",
+        r#"
+import std.media.{Media, player}
+component Page {
+  consume player
+  mount { player.play(Media("song.mp3")) }
+  Text("Needle")
+}
+
+app Needle { window Main(title: "Needle") { Page() } }
+"#,
+        r#"
+import std.media.{Media, player}
+component Page {
+  consume player
+  Button("Play", on click => player.play(Media("song.mp3")))
+}
+
+app Needle { window Main(title: "Needle") { Page() } }
+"#,
+    ),
     error(
         "bind.property",
         "The property can't be bound",

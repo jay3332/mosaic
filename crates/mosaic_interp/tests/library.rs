@@ -4,6 +4,8 @@
 mod common;
 #[path = "library/sockets/joined.rs"]
 mod joined;
+#[path = "library/media/joined.rs"]
+mod media;
 
 use std::rc::Rc;
 
@@ -927,6 +929,17 @@ fn services() {
 }
 
 #[test]
+fn sound() {
+    check("media.mos", include_str!("library/media.mos"), "");
+    check("microphone.mos", include_str!("library/microphone.mos"), "");
+    check("player_bar.mos", include_str!("library/player_bar.mos"), "");
+    check("video.mos", include_str!("library/video.mos"), "");
+    check("moving.mos", include_str!("library/moving.mos"), "");
+    check("camera.mos", include_str!("library/camera.mos"), "");
+    check("media_rules.mos", &media::media_rules(), "");
+}
+
+#[test]
 fn gamepad() {
     check("gamepad.mos", include_str!("library/gamepad.mos"), "");
 }
@@ -1786,6 +1799,15 @@ answer: false, full screen: false";
 fn windows_that_fill_the_screen() {
     check("full.mos", include_str!("library/full.mos"), FULL);
     check("full_each.mos", include_str!("library/full_each.mos"), "");
+}
+
+#[test]
+fn windows_that_open_later() {
+    check(
+        "more_windows.mos",
+        include_str!("library/more_windows.mos"),
+        "",
+    );
 }
 
 #[test]

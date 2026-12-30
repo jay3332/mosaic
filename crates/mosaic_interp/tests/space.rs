@@ -22,6 +22,7 @@ const MODEL: &str = include_str!("space/model.mos");
 const PRODUCT: &str = include_str!("space/product.mos");
 const PREVIEW: &str = include_str!("space/preview.mos");
 const CHART: &str = include_str!("space/chart.mos");
+const WALK: &str = include_str!("space/walk.mos");
 /// The first page of a product, from the design.
 const LANDING: &str = include_str!("space/landing.mos");
 
@@ -105,6 +106,12 @@ fn a_landing_page_looks_the_same_every_time() {
 #[test]
 fn things_can_be_reached() {
     passes("reach.mos", REACH, 9);
+}
+
+/// Lines go through what can be pressed, come and go, and end where the program says.
+#[test]
+fn a_walk_is_drawn_with_lines() {
+    passes("walk.mos", WALK, 2);
 }
 
 /// The programs of the design, with their own tests.
@@ -596,6 +603,55 @@ component App {
     click(&mut session, "Blue");
     let blue = of(&session.picture(), 6);
     assert!(blue[0].1 > 200 && blue[0].0 < 40, "{blue:?}");
+}
+
+/// Lines are as wide from everywhere, and move with `animate`. The box around everything has them in it.
+#[test]
+fn lines_are_as_wide_from_everywhere() {
+    let source = r#"
+component App {
+  state far = false
+  state right = false
+  let x = if right { 0.5 } else { 0.0 }
+  Column(align: .start) {
+    Scene3D(
+      .decorative,
+      camera: Camera(tilt: 0deg, look_at: float3.zero, shows: if far { 6 } else { 1 }),
+      size: 200px,
+      background: #ffffff,
+    ) {
+      Line(points: [float3(x, -9, 0), float3(x, 9, 0)], color: #ff0000, width: 8px, animate: linear(1s))
+    }
+    Scene3D(.decorative, camera: Camera(tilt: 0deg, parallel: true), size: 100px, background: #ffffff) {
+      Line(points: [float3(-3, 5, 0), float3(-3, 7, 0), float3(-1, 7, 0)], color: #0000ff80, width: 4px)
+    }
+    Button(on click => far = !far) { "Far" }
+    Button(on click => right = !right) { "Right" }
+  }
+}"#;
+    let mut session = start_with(source, Size::new(200.0, 400.0), false);
+    let colored = |pixel: [u8; 4]| pixel[1] < 128;
+    let picture = session.picture();
+    keep("lines", &picture);
+    assert_eq!(span(&mut session, 200, colored), Some((96, 103)));
+    assert_eq!(picture.get(100, 100), RED);
+    // The camera has found the other one: it is at both edges of the room that everything has, and as strong at its corner.
+    let half = |x: i32, y: i32| picture.get(x, y).to_le_bytes() == [127, 127, 255, 255];
+    let found = (200..300).flat_map(|y| (0..100).map(move |x| (x, y)));
+    let found: Vec<_> = found.filter(|(x, y)| half(*x, *y)).collect();
+    assert!(found.len() > 200, "{}", found.len());
+    click(&mut session, "Far");
+    assert_eq!(span(&mut session, 200, colored), Some((96, 103)));
+    click(&mut session, "Far");
+    click(&mut session, "Right");
+    session.advance(500.0).expect("it goes on");
+    let (from, to) = span(&mut session, 200, colored).expect("a line");
+    // Between two pixels it is in one more.
+    assert!((7..=8).contains(&(to - from)), "{from} {to}");
+    session.advance(600.0).expect("it goes on");
+    let (last, _) = span(&mut session, 200, colored).expect("a line");
+    // Halfway it was half of the way from the middle.
+    assert!((last - 96 - 2 * (from - 96)).abs() <= 1, "{from} {last}");
 }
 
 /// A floor of only shadows shows what is behind the scene, but for the shadow. It isn't a part of everything that the camera sees.

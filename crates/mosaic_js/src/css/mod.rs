@@ -11,7 +11,8 @@
 //! [`Css::put`] says that a view can be directly in another one, whatever blocks and slots are between them, and [`Css::put_in_window`] that it is outermost.
 //! What the views around and in a view are decides which classes it gets, so all of them have to be known before anything can be written.
 //! A component that is used in several places has one view for each node, and is in all of these places.
-//! The window is `<body>`, which needs the class [`WINDOW_CLASS`]: what is in it is placed as in a `Column`.
+//! The window is `<body>`, which needs the class [`WINDOW_CLASS`]: what is in it is placed as in a `Column`. In a shadow root it is an element of its own: see
+//! [`Options::is_part`].
 //!
 //! # Elements
 //!
@@ -101,6 +102,9 @@ use web::Child;
 /// The class of `<body>`.
 pub const WINDOW_CLASS: &str = "C";
 
+/// The class of the element that has the place of `<html>` and `<body>` in a shadow root. It is as strong as `:root`.
+pub(crate) const PART_CLASS: &str = "root";
+
 /// What the sheet depends on besides the views.
 #[derive(Clone)]
 pub struct Options<'p> {
@@ -114,8 +118,23 @@ pub struct Options<'p> {
     pub themes: Vec<ThemeId>,
     /// The program has gestures that claim a press.
     pub can_claim: bool,
+    /// It is for shadow roots in pages of others. In each is an `<m-body class="root C">` in place of the page, with an attribute `data-dark` that is always
+    /// there.
+    pub is_part: bool,
     /// The address of an image, by its path.
     pub address: Rc<dyn Fn(&str) -> String + 'p>,
+}
+
+impl Options<'_> {
+    /// The element that windows are in.
+    pub(crate) const fn window(&self) -> &'static str {
+        if self.is_part { "m-body" } else { "body" }
+    }
+
+    /// The selector for what is around everything.
+    pub(crate) const fn root(&self) -> &'static str {
+        if self.is_part { ".root" } else { ":root" }
+    }
 }
 
 impl Default for Options<'_> {
@@ -126,6 +145,7 @@ impl Default for Options<'_> {
             sets_dark: false,
             themes: Vec::new(),
             can_claim: false,
+            is_part: false,
             address: Rc::new(str::to_string),
         }
     }
@@ -152,7 +172,7 @@ const MOST_WAYS: usize = 256;
 impl<'p> Css<'p> {
     /// A page without views.
     pub fn new(program: &'p Program, options: Options<'p>) -> Self {
-        let themes = Themes::new(program, &options.themes, options.sets_dark);
+        let themes = Themes::new(program, &options);
         Self {
             program,
             read: Reader::new(themes, options.address.clone(), options.can_mirror),

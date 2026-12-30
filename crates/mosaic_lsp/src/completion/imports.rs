@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_check::library::{MODULES, Public};
+use mosaic_check::library::{Home, MODULES, Public};
 use mosaic_check::{Project, add_import};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::{Ident, Item, ItemKind};
@@ -97,8 +97,19 @@ pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<E
 fn names_of_public(project: &Project, public: &Public) -> Vec<Entry> {
     let files = project.files().filter(|file| project.is_std(*file));
     let mut items: HashMap<&str, &Item> = HashMap::new();
-    for (name, item) in files.flat_map(|file| exported(project, file)) {
-        items.entry(name.name.as_str()).or_insert(item);
+    for file in files {
+        for (name, item) in exported(project, file) {
+            let name = name.name.as_str();
+            // Another module can have something else with this name.
+            match project.home(name, file) {
+                Some(Home::Module(of)) if of == public.name => {
+                    items.insert(name, item);
+                }
+                _ => {
+                    items.entry(name).or_insert(item);
+                }
+            }
+        }
     }
     let entries = public.names().map(|name| {
         let item = items.get(name);

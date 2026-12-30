@@ -169,6 +169,25 @@ pub(crate) fn has_own_size(state: &State<'_, '_>) -> bool {
     }
 }
 
+/// Whether the size of the picture in an image says how wide or how high the image is.
+pub(crate) fn is_as_large_as_it_is(state: &State<'_, '_>) -> bool {
+    let is_given = |prop| {
+        matches!(
+            state.size(prop),
+            Size::Px(_) | Size::Fill(_) | Size::Part(..)
+        )
+    };
+    let sides = [PropId::Width, PropId::Height].map(is_given);
+    let known = sides.into_iter().filter(|is_given| *is_given).count();
+    let has_ratio = state.is_positive(PropId::Aspect);
+    let hugs = LIMITS
+        .iter()
+        .any(|(_, prop)| state.limit(*prop) == Some(Limit::Hug));
+    let is_whole =
+        known + usize::from(has_ratio) >= 2 || has_ratio && state.is_positive(PropId::Fill);
+    hugs || !is_whole
+}
+
 /// Whether the height of a view follows from a width that may be larger than the visible part of a scroll.
 pub(crate) fn follows_wide(kind: NodeKind, state: &State<'_, '_>) -> bool {
     has_ratio(kind, state)

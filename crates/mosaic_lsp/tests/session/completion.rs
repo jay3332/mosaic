@@ -569,6 +569,24 @@ fn things_in_space_are_offered_with_their_import() {
     assert_eq!(editor.complete(&every).first(), "tilt");
 }
 
+/// The library's `File` comes with its import, and one of the program itself is the only one.
+#[test]
+fn a_type_of_ones_own_hides_that_of_the_library() {
+    let mut editor = Editor::new();
+    let named = |item: &&Json| text_of(item, "label") == "File";
+    let list = editor.complete("func f(a: Fil‸) {}");
+    let files: Vec<_> = list.items.iter().filter(named).collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(format!("{:?}", files[0]).contains("import std.files.{File}"));
+    for before in ["import std.files.{File}", "struct File { a: int }"] {
+        let list = editor.complete(&format!("{before}\n\nfunc f(a: Fil‸) {{}}"));
+        let mut files = list.items.iter().filter(named);
+        let file = files.next().expect("the known one");
+        assert!(file.get("additionalTextEdits").is_none(), "{file:?}");
+        assert!(files.next().is_none(), "{before}");
+    }
+}
+
 #[test]
 fn colors_have_squares() {
     let mut editor = Editor::new();

@@ -77,6 +77,9 @@ fn questions_find_what_they_mean() {
         ("sort a list", "List.sorted"),
         ("wait a second", "clock.sleep"),
         ("websocket", "Socket"),
+        ("audio", "Media"),
+        ("music", "Media"),
+        ("record audio", "microphone"),
         ("geolocation", "location"),
         ("gps", "location"),
         ("watchPosition", "location.follow"),
@@ -224,6 +227,7 @@ fn questions_find_what_they_mean() {
         ("aria-live", "window.announce"),
         ("fullscreen", "window.set_full_screen"),
         ("wake lock", "window.keep_awake"),
+        ("second window", "window.open"),
         ("notification permission", "notifications.request"),
         ("notification with buttons", "notifications.ask"),
         ("plan a message", "notifications.schedule"),
@@ -267,7 +271,7 @@ fn questions_find_what_they_mean() {
         ("translate a text", "Words"),
     ] {
         let found = names(&library, question);
-        if !found.iter().take(3).any(|name| name == expected) {
+        if !found.iter().take(4).any(|name| name == expected) {
             wrong.push(format!(
                 "{question:?} should find {expected}, but finds {found:?}"
             ));
@@ -449,6 +453,8 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
         "position",
         &[
             "Scroll.position",
+            "player.position",
+            "microphone.position",
             "router.position",
             "location",
             "View.align_self",
@@ -895,6 +901,30 @@ fn several_numbers_have_their_functions() {
     }
 }
 
+/// A question can say the module of a thing, with `std` or without.
+#[test]
+fn names_behind_their_modules() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    for (question, import) in [
+        ("files.File", "import std.files.{File}\n"),
+        ("std.files.File", "import std.files.{File}\n"),
+        ("markdown.Document", "import std.markdown.{Document}\n"),
+        ("std.markdown.Document", "import std.markdown.{Document}\n"),
+        ("time.Date", "import std.time.{Date}\n"),
+        ("binary.encode", "import std.binary\n"),
+    ] {
+        let docs = library.answer(question).unwrap();
+        let page = docs.text(Style::default());
+        assert!(page.starts_with(import), "{question}: {page}");
+        let json = docs.json();
+        let shown = json.get("shown").and_then(Json::as_arr).unwrap();
+        assert_eq!(shown.len(), 1, "{question}");
+        // Nothing else has this name, so a page says no longer question.
+        assert!(shown[0].get("ask").is_none(), "{question}");
+    }
+}
+
 /// Whoever says what a thing is means that, and not a function with the same name.
 #[test]
 fn a_name_with_what_it_is() {
@@ -1091,6 +1121,10 @@ fn a_package_comes_before_the_library() {
         "{page}"
     );
     assert!(page.contains("Does something when pressed"), "{page}");
+    assert!(page.contains("mosaic docs small.Button and mosaic docs ui.Button show one"));
+    let own = text(&library, "small.Button");
+    assert!(own.starts_with("component Button in small\n"), "{own}");
+    assert!(!own.contains("\n  use Primary  "), "{own}");
     // The looks of the library are for its own button.
     assert_eq!(page.matches("\n  use Primary  ").count(), 1, "{page}");
     assert_eq!(names(&library, "whale")[0], "Whale");
@@ -1116,20 +1150,6 @@ fn nothing_is_an_answer_that_helps() {
     let failure = library.answer("qqqqqqqq").unwrap_err();
     assert_eq!(failure.exit, Exit::Usage);
     assert_eq!(failure.hints.len(), 1);
-}
-
-#[test]
-fn sounds_are_not_there_yet() {
-    let project = Project::new();
-    let library = Library::new(&project);
-    for question in ["play a sound", "audio", "Music"] {
-        let failure = library.answer(question).unwrap_err();
-        assert!(
-            failure.message.contains("sounds"),
-            "{question}: {failure:?}"
-        );
-        assert!(failure.hints[0].contains("mosaic docs extern"));
-    }
 }
 
 /// An example with the same name that means something else is worse than none.

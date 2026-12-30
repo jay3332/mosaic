@@ -158,7 +158,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 36] = [
+pub const MODULES: [Public; 37] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -280,6 +280,18 @@ pub const MODULES: [Public; 36] = [
         main: MARKDOWN,
     },
     Public {
+        name: "media",
+        about: "Sound, video, the microphone and the camera",
+        files: &[
+            "core.media",
+            "core.camera",
+            "core.captions",
+            "ui.player",
+            "ui.video",
+        ],
+        main: "core.media",
+    },
+    Public {
         name: "num",
         about: "More kinds of numbers",
         files: &[
@@ -399,7 +411,7 @@ pub const MODULES: [Public; 36] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 43] = [
+const ELSEWHERE: [(&str, &str, &str); 48] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -428,11 +440,16 @@ const ELSEWHERE: [(&str, &str, &str); 43] = [
     ("core.services", "Scheduled", "app"),
     ("core.services", "MessageAnswer", "app"),
     ("core.services", "Leaving", "app"),
+    ("core.services", "AppWindow", "app"),
     ("core.services", "arrivals", "app"),
     ("core.services", "FileType", "app"),
     ("core.services", "Problem", "app"),
     ("core.secrets", "TestSecrets", "test"),
     ("core.sockets", "TestSocket", "test"),
+    ("core.media", "TestSounds", "test"),
+    ("core.media", "TestPlayer", "test"),
+    ("core.media", "TestMicrophone", "test"),
+    ("core.camera", "TestCamera", "test"),
     ("core.location", "TestLocation", "test"),
     ("core.haptics", "TestHaptics", "test"),
     ("core.speech", "TestSpeech", "test"),
@@ -445,8 +462,16 @@ const ELSEWHERE: [(&str, &str, &str); 43] = [
     ("", "Words", "locale"),
 ];
 
+/// What only the library itself needs, although a file exports it that has things for programs as well.
+const INSIDE: [&str; 4] = [
+    "CoveringWindow",
+    "WindowCover",
+    "still_picture",
+    "window_covers",
+];
+
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 65] = [
+const OTHER_WORDS: [(&str, &str); 69] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -487,6 +512,10 @@ const OTHER_WORDS: [(&str, &str); 65] = [
     ("socket", "sockets"),
     ("websocket", "sockets"),
     ("ws", "sockets"),
+    ("sound", "media"),
+    ("sounds", "media"),
+    ("audio", "media"),
+    ("music", "media"),
     ("gamepads", "gamepad"),
     ("controller", "gamepad"),
     ("joystick", "gamepad"),
@@ -605,9 +634,14 @@ pub(crate) fn meant_module(word: &str) -> Option<&'static str> {
         .map(|(_, name)| *name)
 }
 
+/// Whether only the library itself needs something that its files export.
+pub fn is_inside(name: &str) -> bool {
+    INSIDE.contains(&name)
+}
+
 /// Where programs find something that a file of the library exports. `None` for what only the library itself uses.
 pub(crate) fn home_of(file: &str, name: &str) -> Option<Home> {
-    if is_part(file) {
+    if is_inside(name) || is_part(file) {
         return None;
     }
     if PRELUDE.contains(&name) {

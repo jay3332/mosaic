@@ -483,6 +483,51 @@ fn makes_programs() {
     }
 }
 
+/// Without works in the background a program has one place for where its stack ends, and C runs on another thread.
+#[test]
+#[ignore = "takes some minutes the first time, and needs a C compiler"]
+fn knows_its_stack_after_a_call_of_c() {
+    let main = "import std.cli.{cli}
+
+extern c \"twice.h\" link \"twice\" {
+  async func twice(n: int) -> int
+}
+app Small {
+  run = main
+}
+async func main(args: List<string>) -> int needs { cli } {
+  let few = await twice(2)
+  cli.print(dots(few))
+  cli.print(dots(few * 10000000))
+  return 0
+}
+func dots(n: int) -> string = if n == 0 { \"\" } else { \".${dots(n - 1)}\" }
+";
+    let manifest = [
+        MANIFEST,
+        "[link.twice]\ninclude = [\"c\"]\nsources = [\"c/twice.c\"]\n",
+    ]
+    .concat();
+    let folder = Folder::new(&[
+        ("mosaic.toml", &manifest),
+        ("src/main.mos", main),
+        ("c/twice.h", "int twice(int n);\n"),
+        ("c/twice.c", "int twice(int n) { return n * 2; }\n"),
+    ]);
+    let ran = folder.run(&["build"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let name = format!("small{}", std::env::consts::EXE_SUFFIX);
+    let program = folder
+        .path()
+        .join("dist")
+        .join(std::env::consts::OS)
+        .join(name);
+    let ran = Ran::of(Command::new(program).output().expect("it starts"));
+    assert_eq!(ran.code, Some(70), "{}{}", ran.out, ran.err);
+    assert_eq!(ran.out.trim_end(), "....", "{}", ran.err);
+    assert!(ran.err.contains("program.too_deep"), "{}", ran.err);
+}
+
 #[test]
 fn says_what_it_leaves_out() {
     let folder = Folder::package(&APP.replace("terminal", "android"));
@@ -888,7 +933,9 @@ fn libraries_need_something_to_give() {
     let message = "exports nothing that other programs can use";
     assert!(ran.err.contains(message), "{}", ran.err);
     let ran = folder.run(&["build", "--lib", "-t", "web"]);
-    assert!(ran.err.contains("can't be made yet"), "{}", ran.err);
+    assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+    let no_component = "exports no component that a page can use";
+    assert!(ran.err.contains(no_component), "{}", ran.err);
     // It isn't made for this system instead.
     let system = if cfg!(target_os = "linux") {
         "windows"
@@ -904,6 +951,55 @@ fn libraries_need_something_to_give() {
     folder.write("src/main.mos", "export func f() -> int = \"no\"\n");
     let ran = folder.run(&["build", "--lib"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+}
+
+/// A package for npm with an element for each component, and what isn't in it is said.
+#[test]
+fn makes_elements_for_pages() {
+    let folder = Folder::new(&[("my-counter.mos", LIBRARY)]);
+    let ran = folder.run(&["build", "my-counter.mos", "--lib", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("<my-counter-counter>"), "{}", ran.out);
+    assert!(ran.out.contains("`twice`"), "{}", ran.out);
+    let read = |path: &str| folder.read(&format!("dist/my-counter/lib-web/{path}"));
+    let script = read("index.js");
+    assert!(script.contains("my-counter-counter"), "{script}");
+    let manifest = read("package.json");
+    for part in [
+        "\"name\": \"my-counter\"",
+        "\"version\": \"0.0.0\"",
+        "\"type\": \"module\"",
+        "\"types\": \"./index.d.ts\"",
+    ] {
+        assert!(manifest.contains(part), "no {part} in {manifest}");
+    }
+    let types = read("index.d.ts");
+    assert!(types.contains("step?: number"), "{types}");
+    let place = folder.path().join("dist/my-counter/lib-web");
+    assert!(!place.join("index.html").exists(), "there is no page");
+}
+
+/// What a part of another page can't have yet is an error with its place, and nothing is written.
+#[test]
+fn says_what_elements_cant_have() {
+    let folder =
+        Folder::package("export component Note {\n  Layer(anchor: .window) { Text(\"a\") }\n}\n");
+    let ran = folder.run(&["build", "--lib", "-t", "web"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let said = [&*ran.out, &*ran.err].concat();
+    assert!(said.contains("main.mos:2:3"), "{said}");
+    assert!(said.contains("can't have this yet: `Layer`"), "{said}");
+    assert!(said.contains("send an event"), "{said}");
+    assert!(!folder.path().join("dist/lib-web/index.js").exists());
+    // The message names what can be taken instead.
+    let folder = Folder::package(
+        "import std.ui.{TextField}\n\nexport component Note {\n  state text = \"\"\n  TextField(label: \"a\", value: bind text, error: text)\n}\n",
+    );
+    let ran = folder.run(&["build", "--lib", "-t", "web"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let said = [&*ran.out, &*ran.err].concat();
+    assert!(said.contains("main.mos:5:3"), "{said}");
+    assert!(said.contains("a view that is always there"), "{said}");
 }
 
 /// As [`makes_programs`], with another library: `MOSAIC_EMBED_LIBRARY`.
