@@ -67,6 +67,8 @@ jobs:
       - if: always()
         run: cargo test -p mosaic_layout
       - if: always()
+        run: cargo fmt -p mosaic_js -p mosaic_layout --check && cargo clippy -p mosaic_js -p mosaic_layout --all-targets --no-deps -- -D warnings
+      - if: always()
         run: |
           for kinds in "" "limits" "grids limits"; do
             python3 spec/model/check_layout.py 1 6000 $kinds || failed=1
