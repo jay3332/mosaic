@@ -1,5 +1,5 @@
 # Packages for editors
-Status: ready
+Status: working
 Updated: 2026-12-30 06:49 UTC
 Paths: editors/. Outside of them, each in a commit of its own: `editors/vscode/src/server.ts`, `editors/vscode/test/server.test.mjs`
 
