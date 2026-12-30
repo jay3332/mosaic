@@ -364,7 +364,9 @@ static void set(uint32_t n, uint32_t slot, value v) {
   }
   drop_value(at);
   *at = v;
-  mcu_mark(n, v.from == COPY ? LOOK | REPAINT : LOOK, LOOK_BELOW); // a copy can lie where another one was
+  // A text or a copy can lie where another one was, for example after two changes before a frame.
+  mcu_mark(n, v.from == COPY || v.from == TEXT ? LOOK | REPAINT : LOOK, LOOK_BELOW);
+  if (v.from == TEXT) mcu_mark(n, SIZE, SIZE_BELOW);
 }
 void mos_set_f32(mos_node n, uint32_t slot, double x) { set(n, slot, (value){MOS_CONST, 0, {.f32 = (float)x}}); }
 void mos_set_i32(mos_node n, uint32_t slot, int32_t x) { set(n, slot, (value){MOS_CONST, 0, {.i32 = x}}); }
