@@ -1,5 +1,5 @@
-//! What the checker itself looks for in a text in Markdown: its pictures, which the program has to come with, where its first heading ends, which parts
-//! can have an address that changes, its tags, and HTML, which Markdown shows as text here.
+//! What the checker itself looks for in a text in Markdown: its pictures, which the program has to come with, its links to other texts, where its first
+//! heading ends, which parts can have an address that changes, its tags, and HTML, which Markdown shows as text here.
 //!
 //! `markdown.mos` reads Markdown, and this only finds places. What it takes for a picture by mistake is packed and never shown. What it doesn't find
 //! keeps the address that the text has.
@@ -7,10 +7,12 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-/// The address of a picture in a text.
+/// The address of a picture in a text, or of a link to another text.
 #[derive(PartialEq, Eq, Debug)]
 pub(crate) struct Address {
+    /// Of a link only the path, without what stands behind `?` or `#`.
     pub place: Range<usize>,
+    pub is_link: bool,
     /// Without the signs that only Markdown needs, as `markdown.with_links` gives it.
     pub text: String,
 }
@@ -21,8 +23,8 @@ const POINTS: [&str; 3] = ["- ", "* ", "+ "];
 /// How many brackets can be open in an address.
 const MOST_OPEN: usize = 32;
 
-/// The addresses of all pictures, and those that a name stands for, as in `[pot]: rice.jpg`.
-pub(crate) fn pictures(text: &str) -> Vec<Address> {
+/// The addresses of all pictures and of all links to files that end with `.md`, and those that a name stands for, as in `[pot]: rice.jpg`.
+pub(crate) fn addresses(text: &str) -> Vec<Address> {
     let mut found = Vec::new();
     let mut fence: Option<Fence> = None;
     // The lines that belong together, in which a piece of code can go on in the next line.
@@ -114,6 +116,16 @@ impl Fence {
     }
 }
 
+/// The address of a link, if it leads to another text.
+fn link(mut address: Address, text: &str) -> Option<Address> {
+    let path = path_of(&address.text)?;
+    let written = &text[address.place.clone()];
+    let count = written.find(['?', '#']).unwrap_or(written.len());
+    address.place.end = address.place.start + count;
+    address.is_link = true;
+    (super::ending(&path)? == "md").then_some(address)
+}
+
 /// `[pot]: rice.jpg`, for a picture that is `![A pot][pot]`. Most of such addresses are those of links, so the ending says whether it is one.
 fn named(text: &str, start: usize, end: usize, found: &mut Vec<Address>) {
     let line = &text[start..end];
@@ -123,12 +135,18 @@ fn named(text: &str, start: usize, end: usize, found: &mut Vec<Address>) {
     let Some(name) = line.find("]:") else {
         return;
     };
-    let address = address(&text[..end], start + name + 2).map(|(address, _)| address);
+    let Some((address, _)) = address(&text[..end], start + name + 2) else {
+        return;
+    };
     let is_picture = |path: String| super::kind(&path).is_some();
-    found.extend(address.filter(|address| path_of(&address.text).is_some_and(is_picture)));
+    if path_of(&address.text).is_some_and(is_picture) {
+        found.push(address);
+    } else {
+        found.extend(link(address, text));
+    }
 }
 
-/// Finds `![A pot](rice.jpg)` in lines that belong together.
+/// Finds `![A pot](rice.jpg)` and `[beans](beans.md)` in lines that belong together.
 fn in_lines(text: &str, lines: Range<usize>, found: &mut Vec<Address>) {
     let text = &text[..lines.end];
     let bytes = text.as_bytes();
@@ -153,14 +171,17 @@ fn in_lines(text: &str, lines: Range<usize>, found: &mut Vec<Address>) {
             }
             b'[' => open.push(false),
             b']' => {
-                if open.pop() == Some(true)
+                if let Some(is_picture) = open.pop()
                     && bytes.get(at + 1) == Some(&b'(')
                     && let Some((address, after)) = address(text, at + 2)
                     && is_end(&text[after..])
                 {
-                    at = address.place.end;
-                    found.push(address);
-                    continue;
+                    if is_picture {
+                        at = address.place.end;
+                        found.push(address);
+                        continue;
+                    }
+                    found.extend(link(address, text));
                 }
             }
             _ => {}
@@ -225,8 +246,12 @@ fn address(text: &str, at: usize) -> Option<(Address, usize)> {
             (start..start + end, start + end)
         }
     };
-    let text = plain(&text[place.clone()]);
-    (!text.is_empty()).then_some((Address { place, text }, after))
+    let address = Address {
+        text: plain(&text[place.clone()]),
+        place,
+        is_link: false,
+    };
+    (!address.text.is_empty()).then_some((address, after))
 }
 
 /// The first place where something stands that ends an address. It gets the sign, and how many `(` are open there.
@@ -631,19 +656,20 @@ mod tests {
     use super::*;
 
     fn found(text: &str) -> Vec<String> {
-        let found = pictures(text).into_iter();
-        found.map(|address| address.text).collect()
+        let found = addresses(text).into_iter();
+        let pictures = found.filter(|address| !address.is_link);
+        pictures.map(|address| address.text).collect()
     }
 
     #[test]
     fn pictures_and_their_places() {
         let text =
             "Look: ![a *pot*](rice.jpg) and [![x](<a b.png>)](to.md)\n\n[pot]: <c.png> \"C\"";
-        let places: Vec<&str> = pictures(text)
+        let places: Vec<&str> = addresses(text)
             .into_iter()
             .map(|found| &text[found.place])
             .collect();
-        assert_eq!(places, ["rice.jpg", "a b.png", "c.png"]);
+        assert_eq!(places, ["rice.jpg", "a b.png", "to.md", "c.png"]);
         for (text, address) in [
             ("![](a.png)", "a.png"),
             ("![]( a.png )", "a.png"),
@@ -701,6 +727,23 @@ mod tests {
     }
 
     #[test]
+    fn links_to_other_texts() {
+        let text = "[a](b.md#c) [d *e*](<f g.MD?h> \"I\") `[j](k.md)`\n[l]: ../m%20n.md#o\n\n\
+                    [p](q) [r](/s.md) [t](https://u.v/w.md) [x](#y.md) \\[z](a.md)\n```\n[b](c.md)\n```\n";
+        let found = addresses(text).into_iter();
+        let links = found.map(|found| (found.is_link, &text[found.place], found.text));
+        let links: Vec<_> = links.collect();
+        assert_eq!(
+            links,
+            [
+                (true, "b.md", "b.md#c".to_owned()),
+                (true, "f g.MD", "f g.MD?h".to_owned()),
+                (true, "../m%20n.md", "../m%20n.md#o".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
     fn tags_and_html() {
         assert!(HTML.is_sorted());
         let found = |text: &str| {
@@ -749,7 +792,7 @@ mod tests {
     fn anything_can_stand_there() {
         let signs = [
             "[", "]", "(", ")", "!", "`", "```", "~~~", "\\", "<", ">", "\n", " ", "é", "a.png",
-            ":", "#", "- ", "1. ", "=", "&amp;", "%4",
+            "a.md", ":", "#", "- ", "1. ", "=", "&amp;", "%4",
         ];
         let mut seed = 3u32;
         for _ in 0..20_000 {
@@ -758,8 +801,9 @@ mod tests {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 text += signs[(seed >> 16) as usize % signs.len()];
             }
-            for address in pictures(&text) {
-                assert_eq!(plain(&text[address.place.clone()]), address.text, "{text}");
+            for address in addresses(&text) {
+                let written = plain(&text[address.place.clone()]);
+                assert!(address.is_link || written == address.text, "{text}");
                 _ = path_of(&address.text);
             }
             _ = &text[after_heading(&text)..];
@@ -773,14 +817,14 @@ mod tests {
         }
         // Nor may it take much longer than the text is long.
         for part in [
-            "`", "![", "`a``b", "![a](", "[a]:", "\\", "(", "> ", "<a ", "<!--",
+            "`", "![", "`a``b", "![a](", "[a](b.md", "[a]:", "\\", "(", "> ", "<a ", "<!--",
         ] {
-            _ = pictures(&part.repeat(100_000));
+            _ = addresses(&part.repeat(100_000));
             _ = parts(&part.repeat(100_000), false);
             _ = others(&part.repeat(100_000));
         }
         let more: String = (1..1_000).map(|count| "`".repeat(count) + " ").collect();
-        assert!(pictures(&more).is_empty());
+        assert!(addresses(&more).is_empty());
     }
 
     #[test]
