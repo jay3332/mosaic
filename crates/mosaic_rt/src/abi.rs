@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 47;
+pub const INTERFACE: u32 = 56;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -1163,6 +1163,7 @@ impl App {
     }
 
     /// The place that an address with one of the schemes of the program leads to, without the `/` that it begins with.
+    #[cfg(feature = "runtime")]
     pub fn place_of<'a>(&self, address: &'a str) -> Option<&'a str> {
         mosaic_abi::Address::of_program(address, self.all_schemes())
     }

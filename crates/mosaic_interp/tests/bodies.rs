@@ -247,9 +247,8 @@ fn a_recording_knows_what_has_left() {
     assert_eq!(again.snapshot(), session.snapshot());
 }
 
-/// `defer` doesn't come to it, because the code from before never goes on.
 #[test]
-fn a_changed_program_closes_the_connections_from_before() {
+fn no_connection_from_before_stays_open() {
     let closed = Rc::<RefCell<Vec<i32>>>::default();
     let world = Box::new(World {
         is_silent: true,
@@ -261,6 +260,12 @@ fn a_changed_program_closes_the_connections_from_before() {
     let mut session = session.unwrap();
     session.advance(500.0).unwrap();
     assert!(closed.borrow().is_empty());
+    let snapshot = session.snapshot();
+    // The library has a `defer` for it, which runs before the program changes.
     session.reload(before).unwrap();
     assert_eq!(*closed.borrow(), [1]);
+    // Going back runs no code of what was there.
+    session.advance(500.0).unwrap();
+    session.restore(&snapshot).unwrap();
+    assert_eq!(*closed.borrow(), [1, 1]);
 }

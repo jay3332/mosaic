@@ -57,7 +57,7 @@ pub enum Wish {
     Paste(OperationId),
     /// Something that the front end shows, or answers with "no".
     Ask(OperationId, Request),
-    /// The screen needn't stay on any more for this [`Request::KeepAwake`].
+    /// Nobody waits any more for this [`Request::KeepAwake`] or [`Request::MenuChoice`].
     Sleep(OperationId),
 }
 
@@ -570,7 +570,7 @@ impl Platform for System {
             Request::Picture(call) => {
                 self.on_thread(Some(id), move || Found::Converted(call.work()));
             }
-            Request::KeepAwake { .. } => {
+            Request::KeepAwake { .. } | Request::MenuChoice { .. } => {
                 self.awake.insert(id);
                 self.desk.wish(Wish::Ask(id, request));
             }

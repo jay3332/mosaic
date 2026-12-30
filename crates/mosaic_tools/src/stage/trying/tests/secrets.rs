@@ -157,6 +157,9 @@ fn a_selection_in_a_password() {
     let steps = Steps::read(actions).unwrap();
     let answer = tried(&program, actions);
     let text = answer.text(Default::default());
+    // That it has changed is told, also when the keyboard only selects.
+    let changed = "App.chosen: ••• -> •••\n";
+    assert_eq!(text.matches(changed).count(), 2, "{text}");
     // One line, and not one for each key.
     let sent = "Secret sent selection_change(•••)\n";
     let first = text.split("> press").next().unwrap();
@@ -343,4 +346,50 @@ fn a_password_outlives_an_edit() {
     let all = everything(&mut stage);
     assert!(all.contains("Welcome, •••!"), "{all}");
     is_clean("the program", &all);
+}
+
+const ASKS: &str = r#"import std.http.{Request}
+
+component App {
+  consume http
+  state asks = Request(
+    "https://ana:pw-1234@example.com/rows?page=2",
+    headers: ["Authorization": "Bearer tok-5678", "Accept": "text/csv"],
+  )
+  Column {
+    Button("Change", on click => asks.headers["Authorization"] = "Bearer tok-9999")
+    Button("Add", on click => asks.headers["cookie"] = "a=tok-1111")
+    Button("Send", on click => send())
+  }
+  async func send() { let _ = await http.send(asks) }
+}
+"#;
+
+/// Nobody has typed these, but they are as good as a password.
+#[test]
+fn what_a_request_says_about_somebody() {
+    let actions = "click \"Change\"; click \"Add\"; click \"Send\"; wait idle 1s";
+    let answer = tried(ASKS, actions);
+    let mut stage = stage(ASKS);
+    stage.session().trace();
+    for told in &Steps::read(actions).unwrap().all {
+        let _ = stage.session().act(&told.action);
+    }
+    let all = everything(&mut stage);
+    let text = answer.text(Default::default());
+    for told in [&text, &answer.json().to_string(), &all] {
+        for part in ["tok-", "pw-1234"] {
+            assert!(!told.contains(part), "{part} is in {told}");
+        }
+    }
+    assert!(
+        all.contains("Authorization") && all.contains("text/csv"),
+        "{all}"
+    );
+    for part in [
+        "asks.headers[\"Authorization\"]: ••• -> •••",
+        "GET https://ana:•••@example.com/rows?page=2",
+    ] {
+        assert!(text.contains(part), "no {part} in {text}");
+    }
 }

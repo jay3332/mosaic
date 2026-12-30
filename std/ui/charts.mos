@@ -100,7 +100,8 @@ func series_color(index: int) -> Color =
 /// The color of a series, beside its name.
 component SeriesMark {
   property index: int
-  Box(size: control.icon / 2, radius: radius.xs, background: series_color(index))
+  // The corners grow with it, so that it stays round with larger text.
+  Box(size: control.icon / 2, radius: radius.xs * (control.icon / 16px), background: series_color(index))
 }
 
 /// Straight lines from point to point.

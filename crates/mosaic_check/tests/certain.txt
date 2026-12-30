@@ -101,6 +101,7 @@ trait.missing_member: write `…`
 try.type: remove the `…`
 try.type: use `…`
 type.arguments: write `…`
+type.mismatch: a `…` has single quotes
 type.mismatch: add one item with `…`
 type.mismatch: leave out the type
 type.mismatch: put it into a text

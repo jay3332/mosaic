@@ -83,6 +83,14 @@ fn misspelled_words_give_the_right_ones() {
             "completions tcsh",
             "<shell> can't be `tcsh`: There are `bash`, `zsh`, `fish`.",
         ),
+        (
+            "render a.mos --target terminal",
+            "`--target` can't be `terminal`: There is only `device`.",
+        ),
+        (
+            "render a.mos --component Hero",
+            "`mosaic render` has no option `--component`: A component stands after its file: `app.mos:Hero`.",
+        ),
     ] {
         assert_eq!(hint(words), expected, "{words}");
     }

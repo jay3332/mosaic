@@ -109,6 +109,20 @@ fn actions_change_what_is_on_the_screen() {
 }
 
 #[test]
+fn a_role_is_found_by_what_others_call_it() {
+    for (asked, meant) in [
+        ("row", "table_row"),
+        ("textbox", "text_field"),
+        ("buton", "button"),
+    ] {
+        let action = format!("click {asked} \"Ana\"");
+        let wrong = action.parse::<Action>().unwrap_err();
+        let expected = format!("`{asked}` isn't a role. Is it `{meant}`?");
+        assert!(wrong.0.ends_with(&expected), "{wrong}");
+    }
+}
+
+#[test]
 fn knows_the_calls_and_values_behind_a_view() {
     let mut session = start(COUNTER, setup("App"));
     act(&mut session, r#"click button "Add to b""#);

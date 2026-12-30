@@ -13,7 +13,7 @@ use super::meant::WEIGHT;
 use crate::decl::{MemberKind, Sig};
 use crate::members::Candidate;
 use crate::suggest::font_weight;
-use crate::text::{char_as_text, has_word, in_text, is_inside};
+use crate::text::{char_as_text, has_word, in_text, is_inside, text_as_char};
 
 /// What to say when only the program can know what happens without a value. A fix that writes `?? 0` would hide the question.
 pub(super) const ASK_FIRST: &str =
@@ -629,6 +629,12 @@ impl<'a> Body<'_, 'a> {
                 let px = TypeTable::PX;
                 self.number_to_dimension(diagnostic, Dim::Px, px, &text, &object, span)
             }
+            (Ty::Str, Ty::Char) if let Some(new) = text_as_char(&text) => replace(
+                diagnostic,
+                FixStatus::Certain,
+                "a `char` has single quotes".into(),
+                new,
+            ),
             (Ty::Str, _) if let Some(bare) = self.without_quotes(&text, target) => replace(
                 diagnostic,
                 FixStatus::Certain,

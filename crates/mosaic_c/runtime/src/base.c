@@ -202,12 +202,17 @@ void mos_start(const mos_app *app) {
   stopping = false;
 }
 
-void mos_stop(const char *code, const char *message, size_t bytes, mos_at at) {
+void mos_stop(const char *code, const char *message, size_t bytes, mos_at at) { mos_stop_giving(code, message, bytes, NULL, 0, at); }
+void mos_stop_giving(const char *code, const char *message, size_t bytes, void *block, size_t size, mos_at at) {
+  MOS_UNUSED(block), MOS_UNUSED(size);
 #if defined(MOS_THREADS)
   MOS_LOOK(); // nobody waits for this stop
 #endif
 #if !defined(__wasm__)
-  if (mos_trying) longjmp(*mos_trying, 1);
+  if (mos_trying) {
+    if (block && mos_left(block)) mos_free(block, size);
+    longjmp(*mos_trying, 1);
+  }
 #endif
 #if defined(MOS_THREADS)
   if (mos_stop_keeps) {
@@ -216,6 +221,7 @@ void mos_stop(const char *code, const char *message, size_t bytes, mos_at at) {
     kept->message = malloc(bytes + 1);
     if (!kept->message) abort();
     memcpy(kept->message, message, bytes);
+    if (block && mos_left(block)) mos_free(block, size);
     longjmp(kept->goal, 1);
   }
 #endif

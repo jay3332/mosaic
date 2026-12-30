@@ -1,7 +1,7 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_ir::{CompId, FuncId, GlobalId, ServiceId};
+use mosaic_ir::{CompId, EnumId, FuncId, GlobalId, ServiceId, StructId};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::ItemKind;
 
@@ -24,10 +24,15 @@ pub(crate) struct Used<'a> {
     funcs: Set<FuncId>,
     globals: Set<GlobalId>,
     comps: Set<CompId>,
+    /// Types that values are read into, such as those out of JSON. What isn't there gets its default, though no code asks for that.
+    structs: Set<StructId>,
+    enums: Set<EnumId>,
     // What is left to look at.
     open_funcs: Vec<FuncId>,
     open_globals: Vec<GlobalId>,
     open_comps: Vec<CompId>,
+    open_structs: Vec<StructId>,
+    open_enums: Vec<EnumId>,
     /// Names of components and functions of the library that count as used.
     wanted: Set<Symbol>,
     /// What the themes and the translations of the program need was looked for.
@@ -206,6 +211,20 @@ impl Checker<'_> {
         }
     }
 
+    /// Notes that values of a type may come out of JSON.
+    pub fn reads_struct(&mut self, id: StructId) {
+        if self.is_of_library(self.structs[id].module) && self.used.structs.insert(id) {
+            self.used.open_structs.push(id);
+        }
+    }
+
+    /// The same for an enum.
+    pub fn reads_enum(&mut self, id: EnumId) {
+        if self.is_of_library(self.enums[id].module) && self.used.enums.insert(id) {
+            self.used.open_enums.push(id);
+        }
+    }
+
     /// Notes that code outside of components uses a service, such as `on stop` of an app or a function. For what components consume
     /// see [`Self::uses_defaults`].
     pub fn uses_service(&mut self, id: ServiceId) {
@@ -254,6 +273,10 @@ impl Checker<'_> {
                     }
                     self.member_code(id);
                 }
+            } else if let Some(id) = self.used.open_structs.pop() {
+                self.defaults_of_struct(id);
+            } else if let Some(id) = self.used.open_enums.pop() {
+                self.defaults_of_enum(id);
             } else if !self.uses_services() {
                 return;
             }

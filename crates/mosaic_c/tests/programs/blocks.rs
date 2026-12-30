@@ -113,8 +113,8 @@ fn blocks_of_the_model() {
 fn blocks_with_scenes() {
     let folder = root().join("crates/mosaic_interp/tests/space");
     let mut cases = Case::all(&folder);
-    // These compare themselves with pictures. `scenes` in `main.rs` compares all of their pixels.
-    cases.retain(|case| !["chart", "landing"].contains(&case.name.as_str()));
+    // The first two compare themselves with pictures, and the last has no tests. `scenes` in `main.rs` compares all of their pixels.
+    cases.retain(|case| !["chart", "landing", "themes"].contains(&case.name.as_str()));
     for case in &mut cases {
         if ["model", "preview", "product"].contains(&case.name.as_str()) {
             case.assets = vec![("chair.glb", root().join("crates/mosaic_3d/tests"))];
@@ -140,8 +140,22 @@ fn blocks_of_the_library() {
     let user = user.expect("it is there");
     user.modules = vec![("private_members.mos", of_interpreter.join("private.mos"))];
     for name in [
-        "blocks", "circles", "first", "focus", "gaps", "given", "going", "lazy", "loops", "owners",
-        "pages", "parts", "settled", "until", "works",
+        "afterwards",
+        "blocks",
+        "circles",
+        "first",
+        "focus",
+        "gaps",
+        "given",
+        "going",
+        "lazy",
+        "loops",
+        "owners",
+        "pages",
+        "parts",
+        "settled",
+        "until",
+        "works",
     ] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),

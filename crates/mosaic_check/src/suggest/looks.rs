@@ -56,6 +56,7 @@ const VALUES: &[Look] = &[
     ("numeric", &["number"]),
     ("tel", &["phone"]),
     ("textbox", &["text_field"]),
+    ("row", &["table_row"]),
     ("input", &["text_field"]),
     ("text_input", &["text_field"]),
     ("select", &["combo_box"]),

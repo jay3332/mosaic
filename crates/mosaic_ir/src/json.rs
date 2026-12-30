@@ -105,6 +105,11 @@ impl JsonForms {
         fields.position(|field| self.form(program.types.get(field.ty)) == JsonForm::Rest)
     }
 
+    /// Whether this struct is `Rest`.
+    pub fn is_rest(&self, id: StructId) -> bool {
+        self.rest == Some(id)
+    }
+
     /// How values of a type stand in JSON.
     pub fn form(&self, ty: &Ty) -> JsonForm {
         match ty {

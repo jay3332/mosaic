@@ -1,7 +1,7 @@
 # The selection of a TextInput
 
 Status: working
-Updated: 2026-12-30 03:58 UTC
+Updated: 2026-12-30 04:47 UTC
 Paths: `crates/mosaic_interp/src/runtime/secrets`, `crates/mosaic_tools/src/why`, `crates/mosaic_scene/src/{edit,layer.rs,access,input}`, `crates/mosaic_abi`, `crates/mosaic_check/src/body/view`, `crates/mosaic_js/runtime/src/{field,layer}.js`, `crates/mosaic_rt/src`, `std/ui/{views,fields}.mos`
 
 Step 6 of `docs/design/typing.md`: `selection` and `on selection_change` for `TextInput`, `TextField`, `TextArea` and `SearchField`, `enter_submits` as an argument of `TextInput`, `Layer(anchor: .caret)`, undo, redo and copy that go on, and the option that a field is on for assistive technology.
@@ -53,7 +53,15 @@ With the command of Tool run 52673281990 (`local/all-together`, 91b688199):
 - The guide: 118 programs in 30 chapters, no problems.
 - Sizes, `app.js` and `index.html` in bytes. `s2`, `s3` and `size1` are as before this part: 3436 and 2189, 14098 and 3853, 14428 and 4664. `s4`, a button with a command, has 9860 and 2391. Before that, `three-together` (5958b8571) had 9845: the 15 bytes are the check for Control alone in `onCommandKey`, and none are from here.
 
-The Rust tests, the tests on pages and those of C haven't been read yet.
+The tests on pages of Try 52674094446 (bbfd92015) found three mistakes, which are repaired and not run again yet:
+
+- `tree.js` called `sayChosen` without importing it. That broke `extern.node.mjs`, `locale.node.mjs` and `css.page.js`: every turn stopped there. Programs weren't affected, because the compiler puts all modules into one scope. A script that compares what each module of the runtime uses with what it imports finds no other such name.
+- `view.finish(…)` made a `CompositionEvent`, which the stand-in for a browser in node (`runtime/dom/nodes.js`) didn't have: "Kind is not a constructor". `Kind` is an argument of `dispatch` there, and has nothing to do with the part `KIND`. Browsers have the event, in both kinds of builds. All other events that `hands.js` makes are in the stand-in.
+- `LIMIT` stood in another place in `runtime/names.js` than in `src/runtime.rs`.
+
+*Whole* 52676956809 (8d851a7b6) found one more: `a_password_with_a_selection` in `mosaic_preview`. A hidden selection was the same text before and after, so a state that had changed was told as unchanged. `mosaic log` has a line for `selection_change` only if something comes of it, so that line was missing, and `mosaic try` said that Shift with an arrow had changed nothing. What is hidden can be compared now (`Value::hidden`), and is told as `••• -> •••`, like the text of a password. Not run again yet.
+
+The other Rust tests and those of C haven't been read yet.
 
 Read again after that merge: what is typed into a password field with a `selection` came to tools as it was, because such a field tells its text in another way than the one that hides it (`EventData::Edited`). It is hidden now, and so is where its caret is. `shown/tests/live/secrets.rs` has a test.
 
