@@ -204,10 +204,15 @@ Board
 
 **Who may.** A running program listens on a socket that only the same user can open (a named pipe on Windows), and never on the network. Both ends ask the system who the other one is. For a device, `mosaic run --device` shows a code on the device that has to be typed in, and encrypts the connection. While something is attached, and for five seconds after that, the title of the window says so, and Shift+Escape ends it: then no tool gets an answer until the program is started again. In a terminal nothing says so yet. `mosaic mcp` takes no orders from texts in the program: they are marked as contents.
 
-**Passwords.** What is typed into a field for a password (`secure`, or `input: .password` and `.new_password`) is told as `•••`, also while its button shows it. That holds for the view, for the state that is bound to it, and for wherever the program takes it: other states, events, requests, stored values, printed lines, the message of a stop. So it isn't the place that is hidden but the text: the program remembers what was in such a field, also after an edit, and takes it out of each answer, in `tree`, `try`, `state`, `log`, `why --updates` and the tools of `mosaic mcp`. Actions that type it are told without it, and nothing says how long it is. `wait text` doesn't find it. Three things stay open:
+**Passwords.** What is typed into a field for a password (`secure`, or `input: .password` and `.new_password`) is told as `•••`, also while its button shows it. That holds for the view, for the state that is bound to it, and for wherever the program takes it: other states, events, requests, stored values, printed lines, the message of a stop. So it isn't the place that is hidden but the text: the program remembers what was in such a field, also after an edit, and takes it out of each answer, in `tree`, `try`, `state`, `log`, `why --updates` and the tools of `mosaic mcp`. Actions that type it are told without it, and nothing says how long it is. `wait text` doesn't find it.
+
+What is selected in such a field would say how long it is, and there the place decides: a state, a property or a part of a struct is told as `•••` if the program hands it to the `selection` of a field for passwords, also through components, computed values and services. So is each `TextRange` in an event of a component with such a field in it.
+
+Four things stay open:
 
 - Four letters and more are hidden everywhere. Shorter ones are in too many words, so they are only hidden where they are a value by themselves: `"123"`, `pin=123`.
 - What a program makes of a password, such as its length, a hash or capitals, is told. So is what `mosaic render` paints: a dot for each letter, and the text itself while its button shows it.
+- A `selection` that a handler takes apart, or puts into a state that no field gets, is told: `on selection_change(range) => place = range.end`.
 - A tool that knows a password can find out that it is the right one: what it types elsewhere is hidden then, too.
 
 **Speed.** `tree` of a window with 1,000 views in under 5 ms, `try` with one click in under one frame more than the click itself. A program that nothing was attached to in the last ten minutes does nothing for it. Of a window with more than 2,000 views, those that can be seen and those near them are told, and the others are counted; a name still finds each of them.
