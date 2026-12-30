@@ -94,7 +94,7 @@ pub(super) fn look(stage: &mut Stage, controls: &[(NodeId, Kind)], found: &mut V
     for (node, _) in controls {
         if stage
             .session()
-            .act(&Action::Hover(Target::View(node)))
+            .act(&Action::Hover(Target::View(*node)))
             .is_err()
         {
             if stage.session().stopped().is_some() {
@@ -105,7 +105,8 @@ pub(super) fn look(stage: &mut Stage, controls: &[(NodeId, Kind)], found: &mut V
         }
         for problem in faint(stage) {
             let scene = stage.session().scene();
-            if before.contains(&problem.node) || !around(scene, problem.node).any(|at| at == node) {
+            if before.contains(&problem.node) || !around(scene, problem.node).any(|at| at == *node)
+            {
                 continue;
             }
             let span = place(stage, Some(problem.node));
