@@ -23,7 +23,7 @@ env:
   # Without optimizing, deep programs need more on Windows than a thread has.
   RUST_MIN_STACK: 16777216
   # The parts that are finished. The others join as they are, until this can be `--workspace`.
-  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_compute -p mosaic_3d -p mosaic_locale -p mosaic_media
+  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_compute -p mosaic_3d -p mosaic_space -p mosaic_motion -p mosaic_stage -p mosaic_locale -p mosaic_media
 
 jobs:
   lint:
@@ -38,6 +38,8 @@ jobs:
       # What the playground takes along has other parts than anywhere else, and only `Site` builds it.
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo check -p mosaic_play --target wasm32-unknown-unknown --features show,web
+      # The same for what paints scenes on pages.
+      - run: cargo check -p mosaic_stage --lib --target wasm32-unknown-unknown --no-default-features --features card,models
 
   test:
     name: Test on ${{ matrix.os }}
