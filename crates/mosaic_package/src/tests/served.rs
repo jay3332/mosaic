@@ -198,7 +198,7 @@ fn what_is_there_stays() {
     let after = folder.made();
     let different: Vec<&str> = after
         .iter()
-        .filter(|(path, bytes)| before.get(*path) != Some(bytes))
+        .filter(|(path, bytes)| before.get(*path) != Some(*bytes))
         .map(|(path, _)| &**path)
         .collect();
     let expected = [
