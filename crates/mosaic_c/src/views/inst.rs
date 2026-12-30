@@ -7,7 +7,7 @@ use mosaic_ir::{CellId, CellKind, CompKind};
 
 use super::build::{BITS, FACTS, THEME};
 use super::frame::Writer;
-use super::plan::{How, LinkTo, Piece, Plan, Provides, Remembered, Source};
+use super::plan::{How, LinkTo, Piece, Plan, Provides, Source};
 use super::site::Site;
 use super::structs::DRESS;
 use super::text::Text;
@@ -20,14 +20,12 @@ pub(super) const NOTED: u32 = 1 << 30;
 impl<'p> Plan<'p> {
     /// Whether the views, or somebody who follows the instance, have to hear of changes.
     pub fn updates(&self) -> bool {
-        !self.dirty.is_empty() || !self.gives.is_empty()
+        !self.dirty.is_empty()
     }
 
-    /// The bits that a source gets in `dirty` when it changes: those of the views, and one for what only `watch` and provided values look at.
+    /// The bits that a source gets in `dirty` when it changes: those of the views.
     pub fn dirty_of(&self, source: Source) -> u32 {
-        let views = self.dirty.get(&source).copied().unwrap_or(0);
-        let is_given = self.gives_from.values().any(|from| from.contains(&source));
-        views | if is_given { NOTED } else { 0 }
+        self.dirty.get(&source).copied().unwrap_or(0)
     }
 
     /// The same for something outside of the instance, which can't tell it in another way.
@@ -87,28 +85,6 @@ impl<'p> Plan<'p> {
             args.insert(0, given.to_string());
         }
         args
-    }
-
-    /// Where the instance itself is what a position is in, the conditions under which a piece at this position is there.
-    fn conditions(&self, pos: u32) -> Vec<String> {
-        fn find(views: &[Piece], pos: u32, out: &mut Vec<String>) -> bool {
-            views.iter().any(|piece| match piece {
-                Piece::Node(node) => find(&node.children, pos, out),
-                Piece::Choice(choice) => choice.branches.iter().enumerate().any(|(i, branch)| {
-                    let found = find(&branch.views, pos, out);
-                    if found {
-                        out.push(format!("self->{} == {}", choice.name, i + 1));
-                    }
-                    found
-                }),
-                Piece::Provide(provide) => provide.pos == pos || find(&provide.views, pos, out),
-                _ => false,
-            })
-        }
-        let mut out = Vec::new();
-        find(&self.frames[0].views, pos, &mut out);
-        out.reverse();
-        out
     }
 }
 
@@ -220,13 +196,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             t.mark(watch.value.expr.span);
             let value = t.value(&site, &watch.value, "seen");
             t.line(&format!("self->{} = {};", plan.watches[i], value.text));
-        }
-        let gives = plan.gives.values().fold(0, |all, bit| all | bit);
-        if gives != 0 {
-            t.line(&format!(
-                "f->dirty &= ~(uint32_t){};",
-                plan.bit_names(gives)
-            ));
         }
         t.line("return self;");
         t.without_unused_frame();
@@ -481,81 +450,48 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
-    /// Tells the followers of a service, or of contexts, which cells have changed.
+    /// Tells the followers of a service which cells have changed.
     fn spread(&mut self) -> Text<'v, 'c, 'p> {
         let plan = self.plan;
         let mut t = Text::new(self.views);
-        if plan.comp.implements.is_some() {
-            let body = t.aside(1, |t| {
-                for (cell, bit) in &plan.stale {
-                    let Some(tells) = plan.tells.get(cell) else {
-                        continue;
+        if plan.comp.implements.is_none() {
+            return t;
+        }
+        let body = t.aside(1, |t| {
+            for (cell, bit) in &plan.stale {
+                let Some(tells) = plan.tells.get(cell) else {
+                    continue;
+                };
+                let mark = plan.mark_of(*cell, *bit);
+                if plan.may_stop & bit != 0 {
+                    let bit = plan.bit_names(*bit);
+                    let test = match mark {
+                        None => format!("f->stale & {bit} & ~self->heard"),
+                        Some(mark) => {
+                            format!("(f->stale & {bit} || {mark}) && !(self->heard & {bit})")
+                        }
                     };
-                    let mark = plan.mark_of(Remembered::Cell(*cell), *bit);
-                    if plan.may_stop & bit != 0 {
-                        let bit = plan.bit_names(*bit);
-                        let test = match mark {
-                            None => format!("f->stale & {bit} & ~self->heard"),
-                            Some(mark) => {
-                                format!("(f->stale & {bit} || {mark}) && !(self->heard & {bit})")
-                            }
-                        };
-                        t.line(&format!(
-                            "if ({test}) self->heard |= {bit}, f->dirty |= {};",
-                            plan.bit_names(tells | plan.any())
-                        ));
-                        continue;
-                    }
-                    t.need(Item::Computed(plan.id, *cell));
-                    let get = &plan.cells[*cell].get;
                     t.line(&format!(
-                        "if (f->stale & {}{}) {get}(self);",
-                        plan.bit_names(*bit),
-                        mark.map_or(String::new(), |mark| format!(" || {mark}"))
+                        "if ({test}) self->heard |= {bit}, f->dirty |= {};",
+                        plan.bit_names(tells | plan.any())
                     ));
+                    continue;
                 }
-            });
-            t.braces("if (self->source.links)", &body);
-            let mask = plan.any() | (plan.any() - 1);
-            t.line(&format!(
-                "return mos_source_changed(&self->source, f->dirty & {});",
-                plan.bit_names(mask)
-            ));
-            return t;
-        }
-        if plan.gives.is_empty() {
-            return t;
-        }
-        t.line("bool news = false;");
-        provides(&plan.frames[0].views, &mut |piece| {
-            let Some(bit) = plan.gives.get(&piece.pos) else {
-                return;
-            };
-            let mark = plan.mark_of(Remembered::Given(piece.pos), *bit);
-            let bit = plan.bit_names(*bit);
-            let get = self.views.get_context(plan, piece.pos);
-            let mut test = plan.conditions(piece.pos);
-            test.push(match mark {
-                None => format!("f->stale & {bit}"),
-                Some(mark) => format!("(f->stale & {bit} || {mark})"),
-            });
-            let can_stop = matches!(piece.what, Provides::Context(_, code) if self.views.value_can_stop(plan.id, &code.expr));
-            if can_stop {
-                let now = self.named(&format!("{}_now", piece.name));
-                test.push(format!("!mos_has_value(i, {now}, NULL)"));
+                t.need(Item::Computed(plan.id, *cell));
+                let get = &plan.cells[*cell].get;
                 t.line(&format!(
-                    "if ({}) mos_put_off(i, {now});",
-                    test.join(" && ")
+                    "if (f->stale & {}{}) {get}(self);",
+                    plan.bit_names(*bit),
+                    mark.map_or(String::new(), |mark| format!(" || {mark}"))
                 ));
-            } else {
-                t.line(&format!("if ({}) {get}(i);", test.join(" && ")));
             }
-            t.line(&format!(
-                "if (f->dirty & {bit}) news |= mos_source_changed(&self->{}.source, 1);",
-                piece.name
-            ));
         });
-        t.line("return news;");
+        t.braces("if (self->source.links)", &body);
+        let mask = plan.any() | (plan.any() - 1);
+        t.line(&format!(
+            "return mos_source_changed(&self->source, f->dirty & {});",
+            plan.bit_names(mask)
+        ));
         t
     }
 
@@ -563,31 +499,22 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     fn tell(&mut self) -> Text<'v, 'c, 'p> {
         let plan = self.plan;
         let mut t = Text::new(self.views);
-        if plan.comp.implements.is_some() {
-            let any = plan.any();
-            let computed = plan.tells.values().fold(0, |all, bit| all | bit) & !any;
-            if computed != 0 {
-                t.line(&format!(
-                    "if (cells & {}) cells |= {};",
-                    plan.bit_names(computed),
-                    plan.bit_names(any)
-                ));
-            }
-            t.line(&format!(
-                "mos_source_stale(&self->source, cells & {});",
-                plan.bit_names(any | (any - 1))
-            ));
+        if plan.comp.implements.is_none() {
             return t;
         }
-        provides(&plan.frames[0].views, &mut |piece| {
-            if let Some(bit) = plan.gives.get(&piece.pos) {
-                t.line(&format!(
-                    "if (cells & {}) mos_source_stale(&self->{}.source, 1);",
-                    plan.bit_names(*bit),
-                    piece.name
-                ));
-            }
-        });
+        let any = plan.any();
+        let computed = plan.tells.values().fold(0, |all, bit| all | bit) & !any;
+        if computed != 0 {
+            t.line(&format!(
+                "if (cells & {}) cells |= {};",
+                plan.bit_names(computed),
+                plan.bit_names(any)
+            ));
+        }
+        t.line(&format!(
+            "mos_source_stale(&self->source, cells & {});",
+            plan.bit_names(any | (any - 1))
+        ));
         t
     }
 
@@ -627,10 +554,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 stale |= plan.stales(Source::Cell(cell));
             }
         }
-        let mut dirty = self.size_bits();
-        if plan.gives.values().any(|bit| stale & bit != 0) {
-            dirty |= NOTED;
-        }
+        let dirty = self.size_bits();
         t.line(&format!(
             "mos_changed(i, {}, {});",
             plan.bit_names(dirty),

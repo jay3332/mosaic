@@ -12,6 +12,7 @@ use mosaic_scene::{
     Ask, Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
     Str,
 };
+use mosaic_text::{PaintedSign, SignPainter};
 
 use super::surface::Surface;
 use crate::abi::{self, Op};
@@ -19,7 +20,7 @@ use crate::ops::{
     self, Answer, Answered, Arrival, HttpProblem, NotAwake, Scheduled, Sharing, Ticket, arrive,
     finish,
 };
-use crate::runtime::{Main, at_work, with};
+use crate::runtime::{Hook, Main, at_work, with};
 use crate::services::disk::Entry;
 use crate::services::http::{Call, Reply};
 use crate::services::messages::{Heard, Message, Open, Tells};
@@ -59,6 +60,10 @@ unsafe extern "C" {
         right: i32,
         bottom: i32,
     );
+    /// How wide a sign is that no font of the program has, as a part of the size of the text.
+    fn sign_width(sign: *const u8, length: usize) -> f32;
+    /// Keeps its pixels for `read`, and gives how many bytes they are, or 0. `to` gets left, top, width and height.
+    fn paint_sign(sign: *const u8, length: usize, size: f32, color: u32, to: *mut i32) -> usize;
     fn set_title(text: *const u8, length: usize);
     fn set_cursor(name: *const u8, length: usize);
     fn open_url(url: *const u8, length: usize);
@@ -185,11 +190,11 @@ enum Located {
 type Finder = fn(Option<Located>);
 
 /// Only programs that can ask for it have the code.
-static FINDER: Main<Cell<Option<Finder>>> = Main::new(Cell::new(None));
+static FINDER: Hook<Finder> = Hook::new();
 
 /// The program has `location`.
 pub(crate) fn may_locate() {
-    FINDER.set(Some(|said| {
+    FINDER.set(|said| {
         match said {
             Some(Located::Allowed(answer)) => services::location::answered(answer),
             Some(Located::At(found)) => services::location::found(found),
@@ -199,7 +204,7 @@ pub(crate) fn may_locate() {
             |_, _| page!(ask_location()),
             |exact| page!(locate(exact.map_or(0, |exact| 1 + u32::from(exact)))),
         );
-    }));
+    });
 }
 
 static PAGE: Main<std::cell::LazyCell<Page>> = Main::new(std::cell::LazyCell::new(Page::default));
@@ -243,11 +248,11 @@ static MESSAGES: Main<Messenger> = Main::new(Messenger {
 });
 
 /// Only programs that have such messages have the code.
-static MESSENGER: Main<Cell<Option<&'static Messenger>>> = Main::new(Cell::new(None));
+static MESSENGER: Hook<&'static Messenger> = Hook::new();
 
 /// The program has `notifications.ask`, or messages that lead to a place in it.
 pub(crate) fn may_tell() {
-    MESSENGER.set(Some(&MESSAGES));
+    MESSENGER.set(&MESSAGES);
 }
 
 fn next_request() -> u32 {
@@ -268,11 +273,38 @@ fn answered(request: u32) -> Option<Waiting> {
     Some(waiting.swap_remove(at).1)
 }
 
-fn read_text(length: usize) -> String {
+fn read_bytes(length: usize) -> Vec<u8> {
     let mut bytes = vec![0; length];
     page!(read(bytes.as_mut_ptr()));
-    String::from_utf8(bytes).unwrap_or_default()
+    bytes
 }
+
+fn read_text(length: usize) -> String {
+    String::from_utf8(read_bytes(length)).unwrap_or_default()
+}
+
+/// The browser has a font with emoji, which the program can't read.
+pub(crate) const PAINTER: SignPainter = SignPainter {
+    width: |sign| page!(sign_width(sign.as_ptr(), sign.len())),
+    paint: |sign, size, color| {
+        let mut area = [0i32; 4];
+        let length = page!(paint_sign(
+            sign.as_ptr(),
+            sign.len(),
+            size,
+            color,
+            area.as_mut_ptr()
+        ));
+        let [left, top, width, height] = area;
+        (length > 0).then(|| PaintedSign {
+            left,
+            top,
+            width: width as u32,
+            height: height as u32,
+            pixels: read_bytes(length),
+        })
+    },
+};
 
 pub(crate) fn print(line: &str) {
     page!(say(line.as_ptr(), line.len()));

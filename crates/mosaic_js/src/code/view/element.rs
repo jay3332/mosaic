@@ -19,6 +19,8 @@ pub(super) struct Facts {
     /// Only the running program knows its level.
     level_changes: bool,
     has_href: bool,
+    /// The program computes the address, so it can be empty.
+    href_changes: bool,
     /// The arrow keys go through what is in it.
     is_focus_group: bool,
     /// It can always have the focus.
@@ -200,6 +202,8 @@ impl Facts {
             has(style, PropId::Href)
                 && constant(style, PropId::Href).is_none_or(|e| text(e) != Some(""))
         });
+        let href_changes = styles()
+            .any(|style| has(style, PropId::Href) && constant(style, PropId::Href).is_none());
         let takes_text = node.kind == NodeKind::TextInput;
         let is_focusable = is_set(PropId::Focusable);
         Self {
@@ -209,6 +213,7 @@ impl Facts {
             level,
             level_changes: level.is_none() && styles().any(|style| has(style, PropId::Level)),
             has_href,
+            href_changes,
             is_focus_group: styles().any(|style| {
                 has(style, PropId::FocusGroup)
                     && constant(style, PropId::FocusGroup)
@@ -259,6 +264,8 @@ pub(in crate::code) struct Element {
     pub level: Option<i64>,
     /// It has `tabindex=0`, because it wouldn't take the focus by itself.
     pub is_stop: bool,
+    /// It is a link without an `<a>`, and can have the focus only while it leads somewhere.
+    pub stops_as_link: bool,
     /// Something in the program lets it have the focus. Others don't get it, whatever their `tab_index` says.
     takes_focus: bool,
     /// It can have the focus without `focusable` too, so `false` only leaves it out for Tab.
@@ -382,7 +389,9 @@ impl Element {
         }
         if facts.has_href {
             if inside.has_focus {
-                (out.role, out.is_stop) = (Some("link"), true);
+                out.role = Some("link");
+                out.stops_as_link = facts.href_changes && !other_stop;
+                out.is_stop = !out.stops_as_link;
             } else {
                 // Without an address it is none of the browser's links, but whatever else its role says.
                 out.is_stop = facts.role_changes && other_stop;

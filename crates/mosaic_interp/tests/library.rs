@@ -1900,6 +1900,11 @@ fn where_scrolls_are() {
 }
 
 #[test]
+fn what_scrolls_hold_on_to() {
+    check("holds.mos", include_str!("library/holds.mos"), "");
+}
+
+#[test]
 fn where_programs_want_scrolls_to_be() {
     let source = include_str!("library/scroll_places.mos");
     check("scroll_places.mos", source, "");

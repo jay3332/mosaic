@@ -35,6 +35,10 @@ pub enum Action {
     Shortcut(String, bool),
     /// `pad south`: a button of a gamepad, as `PadButton` names it.
     Pad(String),
+    /// `hold right` or `hold pad south`: it stays down for the actions after it.
+    Hold(Held),
+    /// `release right` or `release pad south`
+    Release(Held),
     /// `drag <view> 100,0`
     Drag(Target, Point),
     /// `scroll <view> 300` or `scroll <view> 0,300`: how far the content goes on, down or to the right.
@@ -69,6 +73,15 @@ pub enum Handed {
     Files(Vec<String>),
     /// `picture shot.png`: the picture alone, as after a screenshot. The path is that of a PNG file which has it.
     Picture(String),
+}
+
+/// What can stay down.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Held {
+    /// `right`
+    Key(Keys),
+    /// `pad south`: a button of a gamepad.
+    Pad(String),
 }
 
 /// A key with those that are held.
@@ -167,6 +180,11 @@ fn pad_button(name: &str) -> Result<usize, Wrong> {
     })
 }
 
+fn pad_number(name: &str) -> Result<i32, Trap> {
+    let at = pad_button(name).map_err(|wrong| Trap::new(Code::TestNotFound, wrong.0))?;
+    Ok(at as i32)
+}
+
 impl Action {
     /// A time as `wait` takes it, `30s` or `500ms`, in ms.
     pub fn duration(text: &str) -> Option<f64> {
@@ -181,8 +199,18 @@ impl Action {
         }
     }
 
+    /// The key that goes down or up.
+    pub fn key(&self) -> Option<&Keys> {
+        match self {
+            Self::Press(keys) | Self::Hold(Held::Key(keys)) | Self::Release(Held::Key(keys)) => {
+                Some(keys)
+            }
+            _ => None,
+        }
+    }
+
     /// The words that actions begin with.
-    pub const VERBS: [&str; 19] = [
+    pub const VERBS: [&str; 21] = [
         "click",
         "double_click",
         "context_menu",
@@ -192,6 +220,8 @@ impl Action {
         "press",
         "shortcut",
         "pad",
+        "hold",
+        "release",
         "drag",
         "scroll",
         "pinch",
@@ -266,6 +296,26 @@ impl Action {
                 }
                 _ => return Err(needs("a button of a gamepad, like `pad south` or `pad right`")),
             },
+            "hold" | "release" => {
+                let held = match rest {
+                    [Word::Plain(kind), Word::Plain(name)] if kind == "pad" => {
+                        pad_button(name)?;
+                        Held::Pad(name.clone())
+                    }
+                    [Word::Plain(keys) | Word::Quoted(keys)] if keys != "pad" => {
+                        Held::Key(Keys::parse(keys)?)
+                    }
+                    _ => {
+                        return Err(needs(&format!(
+                            "a key or a button of a gamepad, like `{verb} right` or `{verb} pad south`"
+                        )));
+                    }
+                };
+                match verb.as_str() {
+                    "hold" => Self::Hold(held),
+                    _ => Self::Release(held),
+                }
+            }
             "drag" | "scroll" => {
                 let example = format!("a view and how far: `{verb} \"Volume\" 100,0`");
                 let Some((by, target)) = rest.split_last() else {
@@ -431,18 +481,16 @@ impl Action {
                 Hands::new(session).fill(field, text)
             }
             Self::Press(keys) => {
-                let text = match keys.named {
-                    NamedKey::Space => " ",
-                    _ => &keys.text,
-                };
-                Hands::new(session).press(keys.named, text, keys.modifiers)
+                Hands::new(session).press(keys.named, keys.types(), keys.modifiers)
             }
             Self::Shortcut(key, shift) => Hands::new(session).shortcut(key, *shift),
-            Self::Pad(name) => {
-                let button =
-                    pad_button(name).map_err(|wrong| Trap::new(Code::TestNotFound, wrong.0))?;
-                session.press_pad(button as i32)
+            Self::Pad(name) => session.press_pad(pad_number(name)?),
+            Self::Hold(Held::Key(keys)) => {
+                Hands::new(session).hold(keys.named, keys.types(), keys.modifiers)
             }
+            Self::Hold(Held::Pad(name)) => session.hold_pad(pad_number(name)?),
+            Self::Release(Held::Key(keys)) => Hands::new(session).release(keys.named, keys.types()),
+            Self::Release(Held::Pad(name)) => session.release_pad(pad_number(name)?),
             Self::Drag(target, by) => {
                 let node = find(session, target)?;
                 Hands::new(session).drag(node, *by, None, 0.0)
@@ -534,6 +582,8 @@ impl fmt::Display for Action {
             Self::Shortcut(key, true) => write!(f, "shortcut {}", quoted(&format!("shift+{key}"))),
             Self::Shortcut(key, false) => write!(f, "shortcut {}", quoted(key)),
             Self::Pad(name) => write!(f, "pad {name}"),
+            Self::Hold(held) => write!(f, "hold {held}"),
+            Self::Release(held) => write!(f, "release {held}"),
             Self::Drag(target, by) => write!(f, "drag {target} {},{}", by.x, by.y),
             Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
             Self::Pinch(target, times) => write!(f, "pinch {target} {times}"),
@@ -675,7 +725,23 @@ fn characters(text: &str) -> Option<(u32, u32)> {
     Some((from.trim().parse().ok()?, to.trim().parse().ok()?))
 }
 
+impl fmt::Display for Held {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Key(keys) => write!(f, "{keys}"),
+            Self::Pad(name) => write!(f, "pad {name}"),
+        }
+    }
+}
+
 impl Keys {
+    fn types(&self) -> &str {
+        match self.named {
+            NamedKey::Space => " ",
+            _ => &self.text,
+        }
+    }
+
     /// Reads `enter`, `a` or `control+shift+a`.
     ///
     /// # Errors
@@ -1084,6 +1150,9 @@ mod tests {
         same(
             r#"press shift+tab; press control+page_up; press a; press +; shortcut "s"; shortcut "shift+z""#,
         );
+        same(
+            r#"hold right; hold shift+a; pad south; hold pad left_trigger; release pad left_trigger; release right"#,
+        );
         same(r#"set items [{"name":"a; b","n":[1,2]},3]; set title "x y"; set on true"#);
         same(
             r#"paste "a; b"; paste text_field "Note" "Hello"; paste file notes.txt; paste #note picture "a b.png""#,
@@ -1128,6 +1197,9 @@ mod tests {
         assert!(wrong("pinch list").contains("how many times"));
         assert!(wrong("pinch list 0").contains("how many times"));
         assert!(wrong("press entr").contains("enter, tab"));
+        assert!(wrong("hold").contains("like `hold right` or `hold pad south`"));
+        assert!(wrong("release pad").contains("like `release right` or `release pad south`"));
+        assert!(wrong("hold pad soth").contains("Is it `south`?"));
         assert!(wrong("press hyper+a").contains("shift, control, alt, meta"));
         for text in [
             "wait",

@@ -81,6 +81,10 @@ test('links inside the app do not load a page', async () => {
   same([m.isInternal('/a'), m.isInternal('//a.b'), m.isInternal('https://a.b')], [true, false, false]);
   const a = document.createElement('a');
   m.setLink(a, 'https://a.b/'), same(a.href, 'https://a.b/'), m.setLink(a, 'javascript:x'), same(a.hasAttribute('href'), false);
+  const row = document.createElement('div'), states = [];
+  for (const href of ['', '/a', '/b', '']) m.setLink(row, href, true), states.push(row.getAttribute('tabindex'));
+  row.tabIndex = -1, m.setLink(row, '/a', true), states.push(row.getAttribute('tabindex'));
+  same(states, [null, '0', '0', null, '-1']);
   await input('click', ...(r => [r.x + 2, r.y + 5])(document.querySelector('#in').getBoundingClientRect())), await frames(), same(taken(), ['/notes/1']);
 });
 test('a program below the root of its site', async () => {

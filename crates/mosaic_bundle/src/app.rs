@@ -59,6 +59,8 @@ pub struct App {
     pub has_places_in_notifications: bool,
     /// It puts pictures on the clipboard. On Android other apps read them from the app itself.
     pub copies_pictures: bool,
+    /// Which of these it uses. An app for Android has only their classes, because stores look at what is in it. Without this it has all of them.
+    pub java: Option<Vec<JavaPart>>,
     /// The license of the app itself. Part of every package, in front of the notices.
     pub license: String,
     /// The licenses of everything in the program that others have written.
@@ -113,6 +115,25 @@ pub enum Permission {
     Calendars,
     Bluetooth,
     Notifications,
+}
+
+/// What Mosaic has in Java for Android, and only some programs need.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JavaPart {
+    /// Questions for the microphone and the camera.
+    Devices,
+    /// Gamepads.
+    Gamepads,
+    /// Where the device is.
+    Location,
+    /// Messages of the system.
+    Notifications,
+    /// Requests over the network.
+    Requests,
+    /// What controls sound from outside of the app.
+    Sound,
+    /// Texts that are read aloud.
+    Speech,
 }
 
 /// Where menus and stores put an app.

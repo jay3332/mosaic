@@ -1,6 +1,7 @@
 //! What a program for phones and macOS has to say about itself.
 
 use mosaic_base::{ASKS, Ask, Symbol};
+use mosaic_bundle::JavaPart;
 use mosaic_c::whole::{plays_from_elsewhere, plays_in_background};
 use mosaic_check::Checked;
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -23,7 +24,20 @@ pub struct Uses {
     pub background: bool,
     /// What people are asked for before the program gets it.
     pub asks: Vec<&'static Ask>,
+    /// What it needs in Java, for Android.
+    pub java: Vec<JavaPart>,
 }
+
+/// How the functions begin that need something in Java. Requests are what needs the network.
+const JAVA: [(&str, JavaPart); 7] = [
+    ("camera.", JavaPart::Devices),
+    ("location.", JavaPart::Location),
+    ("microphone.", JavaPart::Devices),
+    ("notifications.", JavaPart::Notifications),
+    ("pad_port.", JavaPart::Gamepads),
+    ("speech.", JavaPart::Speech),
+    ("tape.", JavaPart::Sound),
+];
 
 impl Uses {
     /// Looks at the whole program, as it is on the target. Of a library for other programs only these components are there, and not what our
@@ -51,6 +65,12 @@ impl Uses {
                 uses.pictures |= name == "clipboard.write_picture";
                 has_addresses |= name == ADDRESS;
                 has_player |= name == "tape.load" || name == "tape.begin";
+                let java = JAVA.iter().find(|(start, _)| name.starts_with(start));
+                if let Some((_, part)) = java
+                    && !uses.java.contains(part)
+                {
+                    uses.java.push(*part);
+                }
                 let asked = ASKS.iter().find(|ask| ask.has(name));
                 // Nobody tells a program in another one where the device is.
                 let asked = asked.filter(|ask| !is_library || ask.service != "location");
@@ -71,6 +91,7 @@ impl Uses {
             || target == "android"
                 && (has_player && plays_from_elsewhere(&program)
                     || has_addresses && loads_pictures(program));
+        uses.java.extend(uses.network.then_some(JavaPart::Requests));
         uses
     }
 }
@@ -191,6 +212,45 @@ mod tests {
     fn a_program_that_loads_nothing_asks_for_nothing() {
         assert!(!asks("export component Home { \"Hello\" }\n"));
         assert!(!asks(OWN));
+    }
+
+    #[test]
+    fn only_what_is_used_is_there_in_java() {
+        let needs = |main: &str| {
+            let checked = check(&Project::single("main.mos", main));
+            let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+            assert!(wrong.is_empty(), "{wrong:?}");
+            Uses::of(&checked, "android", None).java
+        };
+        let after_press = |module: &str, service: &str, code: &str| {
+            let import = format!("import std.{module}.{{{service}}}\n");
+            let import = if module.is_empty() { "" } else { &import };
+            needs(&format!(
+                "{import}import std.ui.{{Button}}\n\ncomponent Home {{\n  consume {service}\n  Button(\"Do it\", on click => {{ {code} }})\n}}\n\n\
+                 app Plain {{\n  location_reason = \"To show it.\"\n  window Main {{ Home() }}\n}}\n"
+            ))
+        };
+        assert!(needs("app Plain { window Main { \"Hello\" } }\n").is_empty());
+        let asks = "let _ = await location.now()";
+        let found = after_press("location", "location", asks);
+        assert_eq!(found, [JavaPart::Location]);
+        let found = after_press("gamepad", "gamepad", "gamepad.rumble()");
+        assert_eq!(found, [JavaPart::Gamepads]);
+        let found = after_press("speech", "speech", "let _ = await speech.say(\"a\")");
+        assert_eq!(found, [JavaPart::Speech]);
+        let shows = "let _ = await notifications.show(\"a\")";
+        let found = after_press("", "notifications", shows);
+        assert_eq!(found, [JavaPart::Notifications]);
+        let gets = "let _ = await http.get(\"https://example.com\")";
+        assert_eq!(after_press("", "http", gets), [JavaPart::Requests]);
+        let hears = "let _ = await microphone.record(at_most: 1s)";
+        assert_eq!(
+            after_press("media", "microphone", hears),
+            [JavaPart::Devices]
+        );
+        assert_eq!(needs(SEES), [JavaPart::Devices]);
+        let taps = after_press("haptics", "haptics", "haptics.tap(.impact)");
+        assert!(taps.is_empty());
     }
 
     #[test]

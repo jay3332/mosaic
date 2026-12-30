@@ -113,7 +113,7 @@ impl Request<'_> {
 
 /// Adds the extra space after each cluster to glyphs in visual order. Clusters without width don't get any, and none
 /// gets narrower than nothing.
-fn track(glyphs: &mut [Glyph], tracking: f32, rtl: bool) {
+pub(crate) fn track(glyphs: &mut [Glyph], tracking: f32, rtl: bool) {
     if tracking == 0.0 {
         return;
     }

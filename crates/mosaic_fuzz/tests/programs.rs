@@ -89,6 +89,41 @@ fn no_event_is_called_when_nobody_hears_it() {
     });
 }
 
+/// A handler tells its owner something and reads a context behind that, which the owner provides from a state: the context has its
+/// value until the views are updated. Parts have disagreed about this.
+#[test]
+fn contexts_are_read_behind_a_change() {
+    on_large_stack(|| {
+        let (mut reads, mut states) = (0, 0);
+        for seed in 0..400 {
+            let source = interface(seed, Settings::default()).source();
+            let lines: Vec<&str> = source.lines().map(str::trim).collect();
+            let contexts =
+                (lines.iter()).filter_map(|l| l.strip_prefix("context ")?.split(':').next());
+            for name in contexts {
+                let is_read = |line: &str| {
+                    line == format!("print(\"${name}\")")
+                        || line == format!("print(\"${{{name}}}\")")
+                };
+                reads += lines.iter().filter(|line| is_read(line)).count();
+                let mut given = (lines.iter()).filter_map(|l| {
+                    l.strip_prefix(&format!("provide {name} = "))?
+                        .strip_suffix(" {")
+                });
+                let is_state = |value: &str| {
+                    (lines.iter()).any(|l| {
+                        l.starts_with(&format!("state {value} "))
+                            || l.starts_with(&format!("state {value}:"))
+                    })
+                };
+                states += usize::from(given.any(is_state));
+            }
+        }
+        // By chance alone, there were 17 and 10.
+        assert!(reads > 75 && states > 20, "{reads} reads, {states} states");
+    });
+}
+
 /// All features together, often: each of these is in at least one of ten programs that can have it.
 #[test]
 fn features_appear_often() {

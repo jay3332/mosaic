@@ -566,10 +566,16 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
             look.set(name, limit.text());
         }
     }
-    let fills = |class| filled || look.classes.has(class);
+    let fills = |look: &Look, class| filled || look.classes.has(class);
+    // `min-height` takes the place of the height of the content, which would stick out where all of it can be scrolled to. So the view starts from
+    // that height, and only grows. A width is different: with a least one, what is inside breaks its lines.
+    if parent.has(C::Y) && fills(&look, C::FY) && state.limit(PropId::MinHeight).is_some() {
+        look.set("flex-basis", "auto");
+        look.set("flex-shrink", "0");
+    }
     let along = [
-        (parent.has(C::OX) && fills(C::FX), OTHERS_X),
-        (parent.has(C::OY) && fills(C::FY), OTHERS_Y),
+        (parent.has(C::OX) && fills(&look, C::FX), OTHERS_X),
+        (parent.has(C::OY) && fills(&look, C::FY), OTHERS_Y),
     ];
     for (_, names) in along.into_iter().filter(|(is_so, _)| *is_so) {
         for (name, prop) in names {

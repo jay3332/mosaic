@@ -139,7 +139,10 @@ export const onKeyDown = e => {
     while (at && at.nodeType !== 1) at = at.nextSibling;
   }
   const nodes = reached(at);
-  if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true
+  const cell = groupInCell(at, e);                                                                                    //?GROUP
+  if (nodes.some(n =>
+    cell && !cell.contains(n) && moveInCell(cell, e) ||                                                               //?GROUP
+    n._key && isHere(n) && turn(n._key, e, n) === true
     && holdKey(e, n)                                                                                                  //?RELEASE
   ) || defaultKey(e)) e.preventDefault();
 };
@@ -222,6 +225,7 @@ export const defaultKey = e => {
     if (el === e.target && itself) return e.repeat;
     if (clicks) return e.repeat || el.click(), true;
   }
+  if (key === 4 && goOut(el)) return true;                                                                            //?GROUP
   if (key === 4) return dismissTop();                                                                               //?LAYER
   if (key === 2) prepareTab();                                                                                      //?GROUP
   if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?LAYER
@@ -233,7 +237,23 @@ export const defaultKey = e => {
 
 // Focus groups: `_group` is 0 for up and down, 1 for left and right, 2 for all four.
 export const groupOf = el => nearest(outOf(el), n => n._group !== undefined);
-export const itemsOf = group => focusables([...group.children]).filter(el => (el._tab ??= el.tabIndex) >= 0 && groupOf(el) === group && el.checkVisibility({ visibilityProperty: true }));
+const isItem = el => el.matches(FOCUSABLE) && (el._tab ??= el.tabIndex) >= 0;
+/** The group that another one belongs to, because it is in a cell of that. */
+const aroundCell = group => {
+  const outer = groupOf(group), cell = group.closest('[role$=cell]');
+  return cell && outer && outer !== cell && outer.contains(cell) && !isItem(group) ? outer : undefined;
+};
+/** What the arrow keys go through: the items of a group, and of each group in one of its cells the one that Tab would go to. */
+export const itemsOf = group => {
+  const stops = new Map();
+  return focusables([...group.children]).filter(el => {
+    if (!isItem(el) || !el.checkVisibility({ visibilityProperty: true })) return false;
+    let own = groupOf(el), inner;
+    while (own && own !== group) own = aroundCell(inner = own);
+    if (own && inner && !stops.has(inner)) stops.set(inner, stopOf(inner)[0]);
+    return own && (!inner || stops.get(inner) === el);
+  });
+};
 const overlap = (a, b, c, d) => (Math.min(b, d) - Math.max(a, c)) * 2 >= Math.min(b - a, d - c);
 const sameLine = (a, b) => overlap(a.top, a.bottom, b.top, b.bottom);
 /** What an arrow leads to in a group for all four, by where the items are: `next_by_place` in the scene. */
@@ -248,29 +268,81 @@ const nextByPlace = (items, el, key) => {
   return first(where(list, r => overlap(r.left, r.right, from.left, from.right)), far, aside)
     ?? first(where(list, r => sameLine(r, places.get(near))), aside);
 };
+/** At the end of a group in a cell, or if that one doesn't use the key, it goes on in the group around the cell. */
 export const moveInGroup = (el, key) => {
-  const group = groupOf(el), axis = group?._group;
+  for (let group = groupOf(el); group; group = aroundCell(group)) if (moveIn(group, el, key)) return true;
+  return false;
+};
+const moveIn = (group, el, key) => {
+  const axis = group._group;
   // 7 and 8 are up and down, 9 and 10 left and right, 11 and 12 the first and the last. In a field the last four move the caret.
-  if (!group || key < 7 || key > 12 || el.localName === 'textarea'
+  if (key < 7 || key > 12 || el.localName === 'textarea'
     || (key < 9 ? axis === 1 : key < 11 && !axis || el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio')) return false;
   const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored(group)) ? -1 : 1);
-  if (!items.length) return false;
+  if (!items.length || (to < 0 || to === items.length) && key < 11 && aroundCell(group)) return false;
   giveFocus(axis === 2 && key < 11 && nextByPlace(items, el, key) || items.at(to % items.length));
   return true;
 };
-/** The one that Tab goes to, in a list, and then all of the group: the one that has the focus, is chosen, had it, or is the first. */
+/** A group in a cell around an element: it gets this key before handlers around it do. */
+const groupInCell = (el, e) => {
+  const group = el && !e.ctrlKey && !e.metaKey && !e.altKey && groupOf(el);
+  return group && aroundCell(group) && group;
+};
+const moveInCell = (group, e) => {
+  const el = document.activeElement;
+  return !!el && groupOf(el) === group && moveIn(group, el, keyNumber(e.key));
+};
+/** Whether an element in a group is a cell, or a row that has the focus itself. */
+const isCellOrRow = el => !!groupOf(el) && (el.matches('[role$=cell]') || el._group !== undefined && isItem(el));
+/** `keydown`, after commands. F2, and Enter where that presses nothing: from a cell or a row to the first thing in it, and with F2 on to the next one from there. */
+export const onGroupKey = e => {
+  const el = document.activeElement, key = keyNumber(e.key);
+  if (!el || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (key !== 18 && (key !== 1 || el._click || isLink(el) || !isCellOrRow(el))) return;
+  const around = nearest(el, isCellOrRow), group = around && (around._group === undefined ? groupOf(around) : around);
+  const items = group ? itemsOf(group).filter(n => n !== around && around.contains(n)) : [], to = items[(items.indexOf(el) + 1) % items.length];
+  if (!to || to === el) return;
+  e.preventDefault();
+  giveFocus(to);
+};
+/** Escape inside of a cell or a row that can have the focus itself: back to that. */
+const goOut = el => {
+  const around = nearest(outOf(el), n => isCellOrRow(n) && isItem(n));
+  return !!around && giveFocus(around);
+};
+/** The one that Tab goes to, in a list, and then all of the group: the one that has the focus or is around it, is chosen, had it, or is the first. */
 export const stopOf = group => {
-  const items = itemsOf(group), chosen = items.find(el => el.matches(':checked,[aria-checked=true],[aria-selected=true]'));
-  return [...[document.activeElement, chosen, group._stop].filter(el => items.includes(el)), ...items];
+  const items = itemsOf(group), chosen = items.find(el => groupOf(el) === group && el.matches(CHOSEN));
+  return [items.findLast(el => el.contains(document.activeElement)), chosen, ...[group._stop].filter(el => items.includes(el)), ...items].filter(el => el);
 };
-/** `focusin`: Tab comes back to the item of a group that had the focus last, however it left. */
+/** Of what is `checked`, a switch, a box or a button only says that it is on. */
+const CHOSEN = '[aria-selected=true],[aria-current=page],[aria-current=true],[aria-checked=true]:not([role=switch],[role=checkbox],[role=button])';
+/** `focusin`: Tab comes back to the item of a group that had the focus last, however it left. For the group around a row or a cell, that is the row, or what is in the cell. */
 export const onGroupFocus = e => {
-  const el = e.target, group = groupOf(el);
-  if (group && itemsOf(group).includes(el)) group._stop = el;
+  let el = e.target, group = groupOf(el);
+  if (!isItem(el)) return;
+  while (group) {
+    group._stop = el;
+    group = isItem(group) ? groupOf(el = group) : aroundCell(group);
+  }
 };
-/** Before Tab moves the focus: only one view of each group can get it. */
-export const prepareTab = () => new Set(Array.from(document.querySelectorAll(FOCUSABLE), groupOf)).forEach(group => {
-  if (!group) return;
-  const items = stopOf(group), [stop] = items;
-  items.forEach(el => el.tabIndex = el === stop ? el._tab : -1);
-});
+/** Before Tab moves the focus: only one view of each group can get it, and what is in an item of a group only if Tab goes to that item. */
+export const prepareTab = () => {
+  const found = new Map();
+  const homeOf = group => {
+    for (let outer; outer = aroundCell(group);) group = outer;
+    return group;
+  };
+  // Nothing for a group that Tab doesn't get into.
+  const entryOf = group => {
+    if (!found.has(group)) {
+      const outer = groupOf(group), around = outer && entryOf(homeOf(outer));
+      found.set(group, outer && (!around || isItem(group) && around[0] !== group) ? undefined : [stopOf(group)[0]]);
+    }
+    return found.get(group);
+  };
+  for (const el of document.querySelectorAll(FOCUSABLE)) {
+    const group = groupOf(el);
+    if (group && isItem(el)) el.tabIndex = entryOf(homeOf(group))?.[0] === el ? el._tab : -1;
+  }
+};

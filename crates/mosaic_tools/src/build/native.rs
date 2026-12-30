@@ -106,6 +106,7 @@ pub fn build(
         }
         about.reads_aloud = uses.voices;
         about.copies_pictures = uses.pictures;
+        about.java = (!options.develop).then_some(uses.java);
     }
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {

@@ -290,6 +290,7 @@ impl<'a> Body<'_, 'a> {
             if value.name == "origin" {
                 self.point_of_shape(&code);
             }
+            self.gap_below_zero(&call.sig.target, value.name, &code.expr);
             call.values[value.prop] = Some(code.clone());
             self.attrs(value.name, code, ranked);
         }

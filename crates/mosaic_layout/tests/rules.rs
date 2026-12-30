@@ -611,6 +611,55 @@ fn scrolls_give_unlimited_space() {
     );
 }
 
+/// A page whose footer is at the end of the window, or of the content if that is longer.
+#[test]
+fn what_fills_a_scroll_is_never_less_high_than_its_content() {
+    let height_of_page = |content: f32, limit: f32| {
+        let mut scroll = Scene::new(Scroll, 100.0, 100.0, plain());
+        let filling = LayoutStyle {
+            fill: 1.0,
+            ..plain()
+        };
+        let page = scroll.add(
+            Column,
+            LayoutStyle {
+                min_height: Limit::from(limit),
+                ..filling.clone()
+            },
+        );
+        let long = sized(AUTO, px(content));
+        scroll.arena.add(Some(page), Canvas, long);
+        scroll.arena.add(Some(page), Canvas, filling);
+        scroll.run()[page as usize][3]
+    };
+    for content in [20.0, 80.0, 300.0] {
+        for limit in [f32::NAN, 0.0, 60.0] {
+            assert_eq!(height_of_page(content, limit), content.max(100.0));
+        }
+        assert_eq!(height_of_page(content, 150.0), content.max(150.0));
+    }
+}
+
+/// Sideways, `min_width` says at which width lines break, as in a wide table.
+#[test]
+fn what_fills_a_sideways_scroll_can_be_narrower_than_its_text() {
+    let style = LayoutStyle {
+        axis: Axis::Horizontal,
+        ..plain()
+    };
+    let mut scroll = Scene::new(Scroll, 100.0, 100.0, style);
+    let page = scroll.add(
+        Column,
+        LayoutStyle {
+            fill: 1.0,
+            min_width: Limit::px(150.0),
+            ..plain()
+        },
+    );
+    scroll.arena.text(page, &[80.0; 5]);
+    assert_eq!(scroll.run()[page as usize][2], 150.0);
+}
+
 #[test]
 fn a_box_puts_everything_in_one_place() {
     let place = |align| {

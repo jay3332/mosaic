@@ -11,7 +11,7 @@ mod wait;
 use std::collections::HashSet;
 use std::convert::Infallible;
 
-use mosaic_interp::tools::{Action, Handed};
+use mosaic_interp::tools::{Action, Handed, Held};
 use mosaic_live::{
     Changed, Happened, Look, Lost, Moment, Named, Place, Problem, Program, Question, Sent, Stop,
 };
@@ -63,6 +63,8 @@ pub struct Attempt<P = Stage> {
     /// What there was to see last.
     seen: Seen,
     film: Option<Film>,
+    /// What stays down in a program that is running, which goes on after this.
+    held: Vec<Action>,
     tried: Tried,
 }
 
@@ -232,6 +234,7 @@ impl<P: Program> Attempt<P> {
             with_notes,
             seen: Seen::of(moment, &tried.notes),
             film: None,
+            held: Vec::new(),
             tried,
         })
     }
@@ -335,6 +338,7 @@ impl<P: Program> Attempt<P> {
             since: Some(since),
             ..Question::default()
         })?;
+        self.remember_held(action);
         if now.is_secret {
             step.action = without_text(action).unwrap_or_default();
         }
@@ -392,6 +396,17 @@ impl<P: Program> Attempt<P> {
         self.seen = seen;
         self.tried.notes = notes;
         Ok(step)
+    }
+
+    /// Remembers how to let go of what an action holds in a program that goes on without this.
+    fn remember_held(&mut self, action: &Action) {
+        match action {
+            Action::Hold(held) if !self.with_notes => {
+                self.held.push(Action::Release(held.clone()));
+            }
+            Action::Release(_) => self.held.retain(|other| other != action),
+            _ => {}
+        }
     }
 
     /// Finds the views that an action can mean, and goes to the window that has them. If that is another one than before, its name comes
@@ -512,7 +527,11 @@ impl<P: Program> Attempt<P> {
             Action::Type(Some(_), _) | Action::Paste(Some(_), Handed::Text(_)) => {
                 [&found.all[..], &found.fields].concat()
             }
-            Action::Type(None, _) | Action::Paste(None, Handed::Text(_)) | Action::Press(_) => self
+            Action::Type(None, _)
+            | Action::Paste(None, Handed::Text(_))
+            | Action::Press(_)
+            | Action::Hold(Held::Key(_))
+            | Action::Release(Held::Key(_)) => self
                 .seen
                 .moment
                 .focus
@@ -540,8 +559,16 @@ impl<P: Program> Attempt<P> {
         &self.tried
     }
 
-    /// Everything that was done.
+    /// Everything that was done. A program that is running gets back what is still held.
     pub fn end(mut self) -> Tried {
+        for release in std::mem::take(&mut self.held) {
+            // If it doesn't answer any more, nothing is held there either.
+            let _ = self.program.ask(&Question {
+                window: Some(self.seen.moment.window),
+                act: act_of(&release, None),
+                ..Question::default()
+            });
+        }
         if self.tried.steps.is_empty() && self.tried.left.is_empty() {
             self.tried.usable = refusal::usable(&self.seen.moment.views);
         }
