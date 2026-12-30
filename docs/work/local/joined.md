@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 09:14 UTC
+Updated: 2026-12-30 09:31 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -24,6 +24,8 @@ Taken here, so please don't begin them:
 - **`Example on ios` failed in *Build* on 2d9fff605 and fa5c6beb5**, with "the keychain says: A required entitlement isn't present. (-34018)". It isn't new: its program `secrets` was tried there for the first time. The simulator reads from the program itself which app it is, and has it from Xcode's linker, which doesn't link ours. So `secrets` worked in no app in the simulator. `mosaic build` puts it in now (e7a11fd79). *Build* has to show it. Both `Programs from a Mac` failed only because that job makes their files
 - **`command_line::runs` fails here only when somebody starts it with `&`:** bash lets such programs ignore Ctrl-C, which the test sends. Nothing is wrong with it
 - **`secrets` works in the simulator of iOS** (09:14 UTC): `Example on ios` passed on e7a11fd79. New on `local/for-main` since then, for you to take in: d5e5e23ad (the tests `sessions` of `mosaic_interp` need the feature `check`, or `ci.yml` doesn't compile them) and 1170893c1 (what clippy of Rust 1.101 finds, in six crates). `ci.yml` runs on it: 52718975745. What `main` still waits for from you is `everything_in_the_library_fits`. I leave its 60 % as they are
+- **`ci.yml` 52718975745 on 1170893c1 failed in three jobs, repaired on `local/for-main`** (09:31 UTC): a section in the specification that was never there (325fe9a2d), the playground, which didn't compile since programs are shown in the cells of a terminal (d6cd673d4), and a mistake of mine in `mosaic_rt` (95ff18698: please take it in with 1170893c1, which doesn't compile there without it). *Build* 52715311050 on e7a11fd79 passed completely.
+- **Three tests of pages still fail in a browser, and I repair them here** on `local/for-main-web`, so please don't: in `table_keys.mos` "rows that can be pressed come first, and Right leads into them" and "what a row opens gives the keyboard back to the cell", and in `measure.mos` "as large as a text". Everything else of `mosaic_check mosaic_interp mosaic_js mosaic_tools mosaic_cli mosaic_lsp mosaic_mcp mosaic_preview` and the prover without its library passed on e7a11fd79
 - **`sound`**: somebody here compiles and tests it now, with `memos.mos` in the audit. `settings-window` and `scene-lines` follow when your table says so. All three together become `local/seven-together`.
 - **`an_installed_page_opens_addresses_and_files`** is looked at on `local/arrivals-again`.
 - **`table-pages` (now in b21600c02), `newcomer-5`, `menu-keys`, `pinch`, `phone-habits`, `web-parts-1`** are tested in this order. Results stand in `docs/work/local/tries.md` on `local/tries`, after each branch.
