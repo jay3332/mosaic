@@ -171,6 +171,13 @@ fn answers_can_be_read_again() {
         Answer::Socket(SocketNews::Text(text("a"))),
         Answer::Socket(SocketNews::Bytes(vec![0, 200])),
         Answer::Socket(SocketNews::Closed(1001, "a".into())),
+        Answer::Secret(SecretTold::Done),
+        Answer::Secret(SecretTold::Text(HIDDEN.into())),
+        Answer::Secret(SecretTold::Nothing),
+        Answer::Secret(SecretTold::Unsupported),
+        Answer::Secret(SecretTold::Locked),
+        Answer::Secret(SecretTold::Refused),
+        Answer::Secret(SecretTold::Failed("why".into())),
         Answer::Converted(Ok(Converted {
             width: 1,
             data: vec![0, 200, 7, 255],

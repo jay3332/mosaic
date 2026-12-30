@@ -18,6 +18,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 pub use mosaic_scene::FileEntry;
 
 pub use memory::{Files, Memory};
+pub use mosaic_secrets::{Ask as SecretAsk, Told as SecretTold};
 pub(crate) use pictures::enlarged;
 pub use pictures::{
     Converted, PictureCall, PictureFailure, compare_picture, decode_picture, has_same_picture,
@@ -366,6 +367,9 @@ pub enum Request {
     ShowAtPrompt,
     /// Something with a connection of a socket. The answer is [`Answer::Socket`].
     Socket(SocketCall),
+    /// Something with a text that the system keeps for the program, under this name. What is asked for is done in this order. The answer is
+    /// [`Answer::Secret`].
+    Secret(Str, SecretAsk),
     /// Reads the pixels of a picture, or makes a file of them. The answer is [`Answer::Converted`], which [`PictureCall::work`] makes.
     Picture(PictureCall),
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
@@ -408,6 +412,8 @@ pub enum Answer {
     Text(Option<Str>),
     /// What has happened to a connection.
     Socket(SocketNews),
+    /// A text that the system keeps, or what became of it.
+    Secret(SecretTold),
     /// The pixels of a picture, or a file.
     Converted(Result<Converted, PictureFailure>),
     /// What a foreign function gave, as for [`Platform::foreign`].

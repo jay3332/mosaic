@@ -109,7 +109,7 @@ impl Runtime {
     pub(super) fn stop(&mut self, trap: Trap) {
         let is_first = self.stopped.is_none();
         if is_first {
-            self.stopped = Some(trap);
+            self.stopped = Some(self.stop_without_secrets(trap));
         }
         self.nothing_goes_on();
         if is_first && self.run_on_stop() {

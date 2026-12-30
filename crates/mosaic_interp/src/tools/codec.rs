@@ -17,9 +17,9 @@ use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
 use crate::platform::{
     Answer, Converted, FileFailure, HttpFailure, HttpResponse, NotAwake, PictureFailure, Scheduled,
-    Sharing, SocketNews, StorageProblem,
+    SecretTold, Sharing, SocketNews, StorageProblem,
 };
-use crate::runtime::{CellRole, CellState, InstanceState, Snapshot};
+use crate::runtime::{CellRole, CellState, HIDDEN, InstanceState, Snapshot};
 use crate::{Code, Look, Trap, Value};
 
 mod answers;

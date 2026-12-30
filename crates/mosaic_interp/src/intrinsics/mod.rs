@@ -32,6 +32,7 @@ mod numbers;
 pub(crate) use numbers::quick_math;
 mod services;
 pub(crate) use services::file_value;
+mod secrets;
 mod sockets;
 pub(crate) mod sorting;
 mod test;
@@ -98,6 +99,7 @@ const TABLES: &[&Table] = &[
     locale::TABLE,
     look::TABLE,
     numbers::TABLE,
+    secrets::TABLE,
     services::TABLE,
     sockets::TABLE,
     test::TABLE,

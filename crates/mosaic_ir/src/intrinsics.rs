@@ -381,6 +381,7 @@ mod tests {
                     "random.",
                     "http.",
                     "wire.",
+                    "vault.",
                     "storage.",
                     "files.",
                     "clipboard.",

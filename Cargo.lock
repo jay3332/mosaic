@@ -897,6 +897,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_secrets",
  "mosaic_shader",
  "mosaic_space",
  "mosaic_syntax",
@@ -1111,6 +1112,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_secrets"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+]
+
+[[package]]
 name = "mosaic_shader"
 version = "0.1.0"
 dependencies = [
@@ -1231,6 +1239,7 @@ dependencies = [
  "mosaic_prove",
  "mosaic_rt",
  "mosaic_scene",
+ "mosaic_secrets",
  "mosaic_socket",
  "mosaic_syntax",
  "mosaic_text",

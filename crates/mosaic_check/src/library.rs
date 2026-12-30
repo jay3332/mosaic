@@ -300,6 +300,12 @@ pub const MODULES: [Public; 31] = [
         main: "ui.scene3d",
     },
     Public {
+        name: "secrets",
+        about: "Small texts that the system keeps safe, such as a token",
+        files: &["core.secrets"],
+        main: "core.secrets",
+    },
+    Public {
         name: "sockets",
         about: "Connections to a server that stay open",
         files: &["core.sockets"],
@@ -399,6 +405,7 @@ const ELSEWHERE: [(&str, &str, &str); 36] = [
     ("core.services", "arrivals", "app"),
     ("core.services", "FileType", "app"),
     ("core.services", "Problem", "app"),
+    ("core.secrets", "TestSecrets", "test"),
     ("core.sockets", "TestSocket", "test"),
     ("ui.pickers", "search", "text"),
     ("ui.pickers", "match_score", "text"),
@@ -421,7 +428,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 50] = [
+const OTHER_WORDS: [(&str, &str); 55] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -450,6 +457,11 @@ const OTHER_WORDS: [(&str, &str); 50] = [
     ("re", "regex"),
     ("net.http", "http"),
     ("fetch", "http"),
+    ("secret", "secrets"),
+    ("keychain", "secrets"),
+    ("keyring", "secrets"),
+    ("keystore", "secrets"),
+    ("credentials", "secrets"),
     ("socket", "sockets"),
     ("websocket", "sockets"),
     ("ws", "sockets"),

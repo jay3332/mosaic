@@ -279,6 +279,32 @@ fn read_socket(json: &Json) -> Option<SocketNews> {
     })
 }
 
+/// A recording is for others too, so it never has the text. Who replays one that was read from a file gets dots.
+fn secret(told: &SecretTold) -> Json {
+    match told {
+        SecretTold::Done => "done".into(),
+        SecretTold::Text(_) => "text".into(),
+        SecretTold::Nothing => "nothing".into(),
+        SecretTold::Unsupported => "unsupported".into(),
+        SecretTold::Locked => "locked".into(),
+        SecretTold::Refused => "refused".into(),
+        SecretTold::Failed(why) => list([why.as_str().into()]),
+    }
+}
+
+fn read_secret(json: &Json) -> Option<SecretTold> {
+    Some(match json.as_str() {
+        Some("done") => SecretTold::Done,
+        Some("text") => SecretTold::Text(HIDDEN.to_owned()),
+        Some("nothing") => SecretTold::Nothing,
+        Some("unsupported") => SecretTold::Unsupported,
+        Some("locked") => SecretTold::Locked,
+        Some("refused") => SecretTold::Refused,
+        Some(_) => return None,
+        None => SecretTold::Failed(string(json.as_arr()?.first()?)?),
+    })
+}
+
 fn answer(answer: &Answer) -> Json {
     let one = |kind: &str, value: Json| list([kind.into(), value]);
     match answer {
@@ -343,6 +369,7 @@ fn answer(answer: &Answer) -> Json {
         ),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Socket(news) => one("socket", socket(news)),
+        Answer::Secret(told) => one("secret", secret(told)),
         Answer::Converted(made) => one("converted", result(made, converted, picture_failure)),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
@@ -406,6 +433,7 @@ fn read_answer(json: &Json) -> Option<Answer> {
         }),
         "text" => Answer::Text(text(value)),
         "socket" => Answer::Socket(read_socket(value)?),
+        "secret" => Answer::Secret(read_secret(value)?),
         "converted" => Answer::Converted(read_result(value, read_converted, read_picture_failure)?),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,
