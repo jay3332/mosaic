@@ -1,16 +1,16 @@
 # The package `database`
 
-Status: working
-Updated: 2026-12-30 16:36 UTC
+Status: ready
+Updated: 2026-12-30 22:08 UTC
 Paths: packages/database, docs/design/{database,reach}.md, `files.whole_path` in std, crates/mosaic_{c,interp,js,play,rt,tools} and spec, .gitattributes
 
-Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on top of `local/six-together` (now `1fcd04142`). The design is [database.md](../../design/database.md), and the chapter for programs the [README](../../../packages/database/README.md).
+Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on top of `local/six-together` (now `48714cafe`). The design is [database.md](../../design/database.md), and the chapter for programs the [README](../../../packages/database/README.md).
 
 ## Done
 
 - **The package**: `Database(path, steps:)`, `rows`, `first`, `column`, `run`, `all_or_none`, `changes`, `values`, `Blob`, `DatabaseError`, and `TestDatabase` for tests.
 - **SQLite 3.55.0** lies in it as it was published (9.8 MB, public domain, checked against the SHA3-256 of its page) and is compiled along on every system. `c/database.c` sets its options, and answers a question in one foreign call, with JSON for the values and the rows.
-- **`files.whole_path(path)`**, new in std: the path of a file for code in C or Rust that opens files itself. `MOS_INTERFACE` is **64**. `..` isn't refused, because `files` doesn't refuse it either: `whole_path` gives what `files.read` would open. `paths.inside` is for names from others.
+- **`files.whole_path(path)`**, new in std: the path of a file for code in C or Rust that opens files itself. `MOS_INTERFACE` is 64 here, and becomes **68** with the next merge of the joined state. `..` isn't refused, because `files` doesn't refuse it either: `whole_path` gives what `files.read` would open. `paths.inside` is for names from others.
 - **`json.fields_of<T>()`**, new in std: the names of a struct's fields in JSON, also of those that `json.encode` leaves out because they are `none`. The compiler puts a constant in its place, so no backend knows of it.
 - **A slip in a name is an error**: a place without a field. The message also names the fields without a place, because that shows the slip. Before, `:titel` became `null`. A field that is `none` still is `null`. A struct may have more fields than the SQL has places; a tuple or a map may not.
 - **The window goes on.** Every question runs on another thread. A cancel ends one that reads. `run` and the end of `all_or_none` go through once they have begun.
@@ -25,19 +25,18 @@ Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on to
 
 A smaller one, in *Left out* of the design: `"… where id = $id"` would read best, but a text with `$` is put together at once. It needs a kind of text that keeps its values apart.
 
-**A mistake of mine, repaired:** the first commit of this branch, `c50373294`, had old versions of 36 files of other work in it, so it undid changes that `six-together` had (`10e8bfedb`). They are back. Compared with `1fcd04142`, the branch now changes nothing that isn't named above. Anything that took a commit of `local/database` in before this one has to look at that.
+**A mistake of mine, repaired:** the first commit of this branch, `c50373294`, had old versions of 36 files of other work in it, so it undid changes that `six-together` had (`10e8bfedb`). They are back. Compared with `48714cafe`, the branch now changes nothing that isn't named in this report. Anything that took a commit of `local/database` in before this one has to look at that.
 
 ## How it was tested
 
 - **`database.c`** alone, by hand, on Linux: gcc 12 with `-Wall -Wextra -fsanitize=address,undefined`, with the SQLite 3.40.1 of the system and a small program around it. No warnings and no findings, and its outputs were read: values and rows of each type, rules, steps, a newer file, transactions, the tables of a change with foreign keys, slips in names, and a stop after 100 ms.
 - **In the interpreter**, with the binary of `six-5`, in which `files.whole_path` and `json.fields_of` were replaced, because they are newer: 10 tests of the package, 3 of `examples/notes`, and the program in the README. `mosaic check` finds nothing in `native`.
 - **Transactions** are 4 of the tests of the package, with a stand-in for the C: three at once, a mistake in one, `database` in one (`.busy` after five seconds), and a view that goes away at five different moments.
-
-- **On GitHub**: `gh workflow run try.yml --ref local/database -f packages=true` tests every package on three systems, with `native/try.sh` where there is one. In 52729349509 all of it passed on Linux, with SQLite itself: `native` is 2.2 MB there. On macOS and Windows the tests in the interpreter passed.
+- **On GitHub**: `gh workflow run try.yml --ref local/database -f packages=true` tests every package on three systems, with `native/try.sh` where there is one. 52804219065 passed for `f082c7900` on Linux, macOS and Windows, with SQLite itself: `native` is 2.2 MB, and 2.0 MB on macOS. 52842695577 passed for the same commit with `mosaic_rt mosaic_c mosaic_interp mosaic_tools` on Linux, and nothing left out.
 
 ## Repaired on the way
 
-- **Async functions of C on macOS and Windows:** in a native program that runs nothing else on other threads, such a call wrote the end of its own stack over that of the program. After the first question a program could stop with `program.too_deep`, though it wasn't deep. On Linux the stacks lie the other way round, so there the check only found nothing any more. `mos_thread_begins` in the core tells them apart, and `crates/mosaic_rt/tests/c/services.c` looks at it. `knows_its_stack_after_a_call_of_c` in `crates/mosaic_cli/tests/program/build.rs` is a program without a database that shows the fault; Build runs it on three systems, with the tests that are there already. It has only been checked with `mosaic check` so far.
+- **Async functions of C on macOS and Windows:** in a native program that runs nothing else on other threads, such a call wrote the end of its own stack over that of the program. After the first question a program could stop with `program.too_deep`, though it wasn't deep. On Linux the stacks lie the other way round, so there the check only found nothing any more. `mos_thread_begins` in the core tells them apart, and `crates/mosaic_rt/tests/c/services.c` looks at it. `knows_its_stack_after_a_call_of_c` in `crates/mosaic_cli/tests/program/build.rs` is a program without a database that shows the fault; Build runs it on three systems, with the tests that are there already. No run has had this test yet: it has only been through `mosaic check`.
   - *Can a function of the program run on such a thread, without `MOS_THREADS`?* No, by reading the code. A callback that C calls there doesn't run at once: `mos_callback_from_c` in `runtime/src/foreign.c` compares the address of a variable that each thread has (`home == &here`), and `mos_work_post` brings the arguments to the thread of the program. For Rust, `take_far` in `runtime/rust/border.rs` never says that a call is on the thread of the program, so `mos_callback_call` posts it too. The checker doesn't let one for C give a result there (`mosaic_check/src/externs/called.rs`). What comes after the call (`done`) runs on the thread of the program, and works in the background run in place.
 - In a native program, a local with the name `result` that lives longer than a wait, in an async function that gives something, had the same name as the result of the task: "the C compiler doesn't accept program.c". The random tasks of `mosaic_c` use the name now.
 
