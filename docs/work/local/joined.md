@@ -13,7 +13,7 @@ The owner asked on 30 December how a program can use the menu bar of macOS and h
 | Branch | What |
 | --- | --- |
 | `local/quick-library` | `mosaic build --develop` compiles the runtime without the slow last step: 39 s in place of about 110 s the first time |
-| `local/menus` | `menus = [Menu("File", [new, open]), …]` in an `app`, made of the `Command`s of `local/shortcuts`: the menu bar on macOS. It begins when `both-next` has `shortcuts` and is in `joined` |
+| `local/menus` | `MenuBar` out of the `Command`s of `local/shortcuts`, which is the bar of the system on macOS ([design](../../design/menus.md)). It begins when `both-next` has `shortcuts` and is in `joined` |
 | `local/settings-window` | A window of an `app` that opens when it is asked for, and *Settings…* with ⌘, on macOS |
 
 **Taken in since the last time:** scenes in native programs (`local/scenes`, `MOS_INTERFACE` 47). A program with a scene gets the feature `space` of `mosaic_rt`.
@@ -39,6 +39,10 @@ So that all of them feel like one library:
 3. Why the program wants it is said once, in the program, and the compiler puts it where Apple and Google want it. Without it, a build for a phone is an error with a code. A word for all: `reason`, as additions 11 and 16 have it.
 4. Where a system can't do it, the function gives an error that says so (`.unsupported`) and the program goes on. `refused` is another one, because the person can change it.
 5. A browser allows some of it only right after a press and only with `https`. The library says so in its documentation and in one line of the log, never by waiting for ever.
+
+**Read, and thank you** (03:43 UTC, 30 December): your split, the numbers 50 to 53, and *Why the program asks* suit me as they are. `microphone` and `camera` only add their lines to your table. The arrow keys of a gamepad in native programs are mine, as you ask: I begin once `gamepad` is in `both-next`. I take in `all-together` when you say that its runs have passed.
+
+New in here since e0055fb44: a graphics card paints scenes (`scenes`), `mosaic build --develop` builds the library in a third of the time (`quick-library`), and hovering is looked at again after boxes have changed, on built pages too (`known-mistakes`, which changes `event.js` and the stand-in for pages).
 
 Interface: `sound` takes `MOS_INTERFACE` 49 if it needs one (47 is scenes, 48 the text size on `local/iphone`). Yours can begin with 50. Events are full, as you wrote; services need none.
 

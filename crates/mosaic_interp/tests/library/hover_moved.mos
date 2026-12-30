@@ -1,0 +1,51 @@
+//! Chapter 13, "Hovering": what the pointer is on is also looked for after a frame that has moved views, though the mouse stays where it is.
+
+component Rows {
+  state said = ""
+  state above = 40px
+  state shows = true
+  Column(on key(k) if k.is(.f2) => above = 0px, on key(k) if k.is(.f3) => above = 40px, on key(k) if k.is(.f4) => shows = false) {
+    if shows { Box(id: "top", width: 100px, height: above, on hover(inside) => said += "top $inside, ") }
+    Box(id: "a", width: 100px, height: 40px, on hover(inside) => said += "a $inside, ", on pointer_move(_) => said += "a moves, ")
+    Box(id: "b", width: 100px, height: 40px, on hover(inside) => said += "b $inside, ", on pointer_move(_) => said += "b moves, ")
+    Button(on click => said = "", autofocus: true) { "Forget" }
+    Text(said, id: "said")
+  }
+}
+
+test "a view that comes under the mouse is hovered" {
+  let view = render Rows()
+  view.by_id("a").hover()
+  expect view.by_id("said").text == "a true, a moves, "
+  view.press(.f2)
+  // The one that was left hears of it first, and nothing says that the mouse has moved.
+  expect view.by_id("said").text == "a true, a moves, a false, b true, "
+  view.press(.f3)
+  expect view.by_id("said").text == "a true, a moves, a false, b true, b false, a true, "
+}
+
+test "a view that is removed" {
+  let view = render Rows()
+  view.by_id("top").hover()
+  view.press(.f4)
+  // What is gone hears nothing.
+  expect view.by_id("said").text == "top true, a true, "
+}
+
+component Card {
+  state big = true
+  Column {
+    if big { Box(width: 100px, height: 40px) }
+    Column(id: "card", width: 100px, height: 40px, when hovered { set opacity = 50% }) { Inside() }
+    Button(on click => big = false, on key(k) if k.is(.f2) => big = false, autofocus: true) { "Smaller" }
+  }
+}
+component Inside { Text(if self.hovered { "here" } else { "away" }, height: 40px) }
+
+test "a component knows it too" {
+  let view = render Card()
+  view.by_id("card").hover()
+  expect view.by_id("card").text == "here"
+  view.press(.f2)
+  expect view.by_id("card").text == "away"
+}

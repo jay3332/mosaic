@@ -3,7 +3,9 @@
 
     tools/build.py OUT --optimize size --features desktop,x11,wayland,accessibility [--target aarch64-unknown-linux-gnu]
 
-Levels: balanced (fast painting, layout and text, the rest small), speed, size, memory. They are those of `mosaic build --optimize`.
+Levels: balanced (fast painting, layout and text, the rest small), speed, size, memory. They are those of `mosaic build --optimize`. For
+`mosaic build --develop` there is one more, develop: it takes a fraction of the time, and the program is larger and a bit slower. It keeps what it has
+compiled for the next time, so that after a change only what depends on it is compiled again.
 
 The standard library of Rust is built too, without the part that lists the functions around a panic, which nobody sees in a finished program: about
 240 kB less. This needs the component rust-src, and without it the finished one is taken. For `size` nothing is left in it that explains a panic:
@@ -17,7 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).absolute().parents[3]
-LEVELS = {"balanced": '"s"', "speed": "3", "size": '"z"', "memory": '"s"'}
+LEVELS = {"balanced": '"s"', "speed": "3", "size": '"z"', "memory": '"s"', "develop": "1"}
 # What a program waits for while it draws.
 FAST = ["mosaic_layout", "mosaic_paint", "mosaic_text", "read-fonts"]
 # The finished standard library is made for speed as well.
@@ -47,27 +49,34 @@ def main():
     options = parser.parse_args()
     version = dict(line.split(": ", 1) for line in said("rustc", "-vV").splitlines() if ": " in line)
     target = options.target or version["host"]
-    env = dict(os.environ, CARGO_INCREMENTAL="0")
+    is_quick = options.optimize == "develop"
+    env = dict(os.environ, CARGO_INCREMENTAL="1" if is_quick else "0")
     sysroot = said("rustc", "--print", "sysroot").strip()
-    has_source = Path(sysroot, "lib/rustlib/src/rust/library/Cargo.lock").exists()
+    has_source = not is_quick and Path(sysroot, "lib/rustlib/src/rust/library/Cargo.lock").exists()
+    profile = "release"
     settings = {"lto": '"fat"', "codegen-units": "1", "panic": '"abort"', "opt-level": LEVELS[options.optimize]}
+    if is_quick:
+        # In a folder of its own, so that neither throws away what the other one has compiled.
+        profile = "quick"
+        settings |= {"inherits": '"release"', "lto": '"off"', "codegen-units": "16", "incremental": "true"}
+        settings |= {f"package.{name}.opt-level": "2" for name in FAST}
     if options.optimize == "balanced":
         settings |= {f"package.{name}.opt-level": "3" for name in FAST + FAST_RUST * has_source}
     flags = []
     # Tables for unwinding, 10 to 15 % of a program: nothing unwinds. Windows and Apple need them for other things.
-    has_tables = any(part in target for part in ("windows", "apple", "wasm"))
+    has_tables = is_quick or any(part in target for part in ("windows", "apple", "wasm"))
     if not has_tables:
         flags.append("-Cforce-unwind-tables=no")
-    command = ["cargo", "rustc", "-p", "mosaic_rt", "--release", "--lib", "--crate-type", "staticlib", "--target", target]
+    command = ["cargo", "rustc", "-p", "mosaic_rt", "--profile", profile, "--lib", "--crate-type", "staticlib", "--target", target]
     command += ["--no-default-features", "--features", options.features]
     for name, value in settings.items():
-        command += ["--config", f"profile.release.{name}={value}"]
+        command += ["--config", f"profile.{profile}.{name}={value}"]
     if has_source:
         env["RUSTC_BOOTSTRAP"] = "1"
         command += ["-Zbuild-std=std,panic_abort", "-Zbuild-std-features="]
     elif options.optimize == "size":
         sys.exit("the sources of the standard library are missing: rustup component add rust-src")
-    else:
+    elif not is_quick:
         print("Programs get smaller with the sources of the standard library: rustup component add rust-src", file=sys.stderr)
     if options.optimize == "size":
         flags += ["-Zunstable-options", "-Cpanic=immediate-abort"]
@@ -84,7 +93,7 @@ def main():
     own = encoded.split("\x1f") if encoded else env.get("RUSTFLAGS", "").split()
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([*own, *flags])
     subprocess.run(command, cwd=ROOT, env=env, check=True)
-    folder = Path(env.get("CARGO_TARGET_DIR") or ROOT / "target", target, "release")
+    folder = Path(env.get("CARGO_TARGET_DIR") or ROOT / "target", target, profile)
     built = next(path for path in (folder / "libmosaic_rt.a", folder / "mosaic_rt.lib") if path.exists())
     options.out.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(built, options.out)

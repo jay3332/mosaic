@@ -583,7 +583,7 @@ After each one everything works. `mosaic_` is left out of the names of crates.
 | 3 | The rest of the library with all messages, lights and motion, painted beside the program | `std`, `check`, `lsp`, `layout`, `space`, `scene`, `paint`, `interp`, `preview`, `tools`, `prove` | The page |
 | 4 | Hits, pins, hands, focus, screen readers, tests | `std`, `space`, `scene`, `interp`, `tools`, `play` | The chart and the game |
 | 5 | Models, clips, poses and parts | `std`, `3d`, `check`, `space`, `scene`, `interp` | The product and the preview |
-| 6 | The card. It can be built beside the fifth | `gpu`, `paint`, `space`, `scene` | All of these in a window at full speed |
+| 6 | The card (built another way, see [the report](../work/local/scenes.md)). It can be built beside the fifth | `gpu`, `paint`, `space`, `scene` | All of these in a window at full speed |
 | 7 | Lines, then land, then `surface` | `std`, `3d`, `space`, `shader`, `check`, `interp` | The map |
 | 8 | Native programs (built, see [the report](../work/local/scenes.md)) and terminals | `rt`, `tui` | What the generators need |
 

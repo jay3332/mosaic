@@ -4,9 +4,10 @@ import { matches, parse, select } from './select.js';
 
 /**
  * For what is remembered about the page: `version` counts what changes in it, and `looks` what selectors may ask for, so neither texts nor inline styles.
+ * `scrolls` counts how often something was scrolled.
  * `focus`: what has the keyboard. `over`, `down`: what the mouse is on, and what it was pressed on. `problems`: what listeners have thrown.
  */
-export const state = { version: 0, looks: 0, focus: null, over: null, down: null, problems: [], window: null };
+export const state = { version: 0, looks: 0, scrolls: 0, focus: null, over: null, down: null, problems: [], window: null };
 const changed = () => { state.version++, state.looks++ }, changedPlaces = () => { state.version++ };
 
 export class Target {
@@ -321,9 +322,9 @@ export class Element extends Node {
   setPointerCapture() {}
   // What gets shorter moves it.
   get scrollTop() { return this.#top &&= Math.min(this.#top, Math.max(this.scrollHeight - this.clientHeight, 0)) }
-  set scrollTop(y) { this.#top = y }
+  set scrollTop(y) { if (this.#top !== y) this.#top = y, state.scrolls++ }
   get scrollLeft() { return this.#left &&= Math.min(this.#left, Math.max(this.scrollWidth - this.clientWidth, 0)) }
-  set scrollLeft(x) { this.#left = x }
+  set scrollLeft(x) { if (this.#left !== x) this.#left = x, state.scrolls++ }
   scrollTo(to, y) {
     const { left = this.scrollLeft, top = this.scrollTop } = typeof to === 'object' ? to : { left: to, top: y };
     this.scrollBy({ left: left - this.scrollLeft, top: top - this.scrollTop });

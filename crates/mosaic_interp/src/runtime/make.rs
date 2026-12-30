@@ -388,7 +388,7 @@ impl Runtime {
         let scene = self.scene_of(window);
         if kind == NodeKind::SceneView || kind.is_thing() {
             scene.use_space(match is_live {
-                true => || Box::new(mosaic_space::Space::beside()),
+                true => || Box::new(mosaic_space::Space::beside_with_card()),
                 false => || Box::new(mosaic_space::Space::new()),
             });
         }

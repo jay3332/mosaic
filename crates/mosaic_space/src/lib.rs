@@ -7,6 +7,8 @@
 
 mod beside;
 mod camera;
+#[cfg(feature = "gpu")]
+mod card;
 mod figure;
 mod made;
 mod numbers;
@@ -149,7 +151,18 @@ impl Space {
     /// The same, but another thread can paint. That is for programs that somebody looks at: their pictures come a little later.
     pub fn beside() -> Self {
         Self {
-            beside: Beside::new(),
+            beside: Beside::new(None),
+            ..Self::default()
+        }
+    }
+
+    /// The same, and it paints with a graphics card once that is worth it: where scenes take the processor much time, and there is a card that is no
+    /// software. It needs the feature `gpu`, and `MOSAIC_RENDERER` in the environment must not be `cpu`.
+    #[cfg(feature = "gpu")]
+    pub fn beside_with_card() -> Self {
+        let is_wanted = std::env::var_os("MOSAIC_RENDERER").is_none_or(|name| name != "cpu");
+        Self {
+            beside: Beside::new(is_wanted.then_some(card::Card::open)),
             ..Self::default()
         }
     }
