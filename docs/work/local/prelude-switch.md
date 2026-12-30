@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: has `both-next` at `a76601bd2` with all imports; waits for `newcomer-2`, `files`, `http-bodies` and `shortcuts`, then the last round of tests
-Updated: 2026-12-29 20:23 UTC
+Status: has `three-together` at `5958b8571` with all imports, not compiled; waits for `put-off`, `field-selection`, `http-again` and `paste-pictures`, then the last round of tests
+Updated: 2026-12-30 03:04 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -47,6 +47,16 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 | `DateRange` | `std.time` |
 | `Pull` | `std.input` |
 | `UnsavedChanges`, `AmountField`, `CodeField`, `PullToRefresh` | `std.ui` |
+| `arrivals`, `FileType`, `NotAwake`, `Scheduled` | `std.app` |
+| `Pixels`, `ImageError` | `std.style` |
+| `File` | `std.files`; that of `std.markdown` is called `Document` |
+| `Body`, `ServerEvent`, `Transfer` | `std.http` |
+| `Rest` | `std.json` |
+| `Socket`, `SocketError`, `socket` | `std.sockets` |
+| `TestSocket`, `TestHttp`, `TestFiles`, `PlannedMessage` | `std.test` |
+| `Scene3D`, `Camera`, `Mesh`, `Group`, `Light`, `Pin`, `Material`, `Shape` and the seven others of `scene3d` | `std.scene3d` |
+
+None of them joins the prelude or the services behind words. `arrivals` is a service that comes after that list was closed, so `consume arrivals` needs its import, as `toasts` does.
 
 ## How it was tested
 
@@ -56,6 +66,8 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 - No program in a file lacks an import, but four texts for highlighting in `editors`. No import is unused in the packages, examples and library tests.
 - Of the 1,750 cases of `mosaic_check`, 1,726 give what is expected. None of the 24 others lacks an import.
 - This command has the library and the messages from before the switch. What the switch changes in them needs a build of this branch.
+
+**With a command of `three-together`** (`a0a02e020`, before the switch, with `MOSAIC_PRELUDE=small`), after taking in `three-together` at `5958b8571`: the 34 packages, the 18 examples, the tutorials and the skills pass. So do the tests of the library but `private_user.mos` and `opened.mos`, and the guide but two programs in chapter 12. `opened.mos` and those two import `arrivals` and `FileType` from `std.app`, which only a build of this branch knows. The Rust code that changed with it hasn't been compiled.
 
 **Try 52463478368** (`5d907f4b5`): everything compiles, `clippy` and the format are fine, and all tests of `mosaic_bind` and `mosaic_package` pass. In `mosaic_check` and `mosaic_lsp` 33 tests failed. In the next run 31 of them pass, and `themes_extend_each_other` and `views_get_containers_and_lose_them` fail again.
 
@@ -84,7 +96,7 @@ None that stops the work.
 
 ## For others
 
-**A branch that was made before the switch** gets its imports from `~/mosaic-work/tmp/sweep/branch.sh`, once `local/both-next` has the switch. Commit everything, `git fetch`, and start the script in the worktree of the branch. It takes in `origin/local/both-next`, settles the conflicts that are only about imports, and adds what the branch's own programs lack: in files and packages, blocks of documents and comments, strings in Rust, and cases of tests. It also puts new names of `std` into the tables of chapter 7. If a conflict needs a person, it says `BY HAND`: put it right, `git add` the file and start the script again. It makes two commits and pushes nothing. Read its last lines: `LOOK` and `words` are places that it can't change itself, such as a string with `{{` for `format!`, and `newer?` is a program with mistakes that aren't about names, mostly because the command is older than the library of the branch. The command and its commit stand in `~/mosaic-work/tmp/sweep/command`. A newer one can be given with `MOSAIC=<command> BUILT_FROM=<commit>`. A new name also needs a module: `MODULES` and `ELSEWHERE` in `library.rs` say it. Expected texts need `update=true` afterwards. Tried without pushing on `announce`, `json-rest` and `examples-audit`: less than three minutes each, no conflict left for a person. `words` names one place in `announce`, in `crates/mosaic_shell/tests/session.rs`, which is right as it is: `NotAwake` is only in a line that the test waits for.
+**A branch that was made before the switch** gets its imports from `~/mosaic-work/tmp/sweep/branch.sh`, once `local/both-next` has the switch. Commit everything, `git fetch`, and start the script in the worktree of the branch. It takes in `origin/local/both-next`, settles the conflicts that are only about imports, and adds what the branch's own programs lack: in files and packages, blocks of documents and comments, strings in Rust, and cases of tests. It also puts new names of `std` into the tables of chapter 7. If a conflict needs a person, it says `BY HAND`: put it right, `git add` the file and start the script again. It makes two commits and pushes nothing. Tests that make their programs from pieces stand in `~/mosaic-work/tmp/sweep/by_hand`: the script leaves them alone and names them when they have changed. Read its last lines: `LOOK` and `words` are places that it can't change itself, such as a string with `{{` for `format!`, and `newer?` is a program with mistakes that aren't about names, mostly because the command is older than the library of the branch. The command and its commit stand in `~/mosaic-work/tmp/sweep/command`. A newer one can be given with `MOSAIC=<command> BUILT_FROM=<commit>`. A new name also needs a module: `MODULES` and `ELSEWHERE` in `library.rs` say it. Expected texts need `update=true` afterwards. Tried without pushing on `announce`, `json-rest` and `examples-audit`: less than three minutes each, no conflict left for a person. `words` names one place in `announce`, in `crates/mosaic_shell/tests/session.rs`, which is right as it is: `NotAwake` is only in a line that the test waits for.
 
 - A test that makes a program from pieces can ask `mosaic_check::imports_for(code)` for the imports.
 - In a package with a token of its own beside one of `Base`, code of a theme that extends `Base` gets the own one too.
