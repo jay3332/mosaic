@@ -21,10 +21,6 @@ component Lines {
     Text(id: "many") {
       for word in words { Span(word) }
     }
-    Text(id: "large_part") {
-      "a"
-      Span(name, font: font.body.with(size: 30px, line: 41px))
-    }
     Text(id: "large_parts") {
       Span(name)
       Span(name, when words == [] { set font = font.body.with(size: 30px, line: 41px) })
@@ -39,6 +35,11 @@ component Lines {
         Text(name, id: "first")
         Text("second", id: "second")
       }
+    }
+    // The last one, because its height changes.
+    Text(id: "large_part") {
+      "a"
+      Span(name, font: font.body.with(size: 30px, line: 41px))
     }
   }
 }
@@ -56,7 +57,7 @@ component Asking {
   }
 }
 
-const lines = ["plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "large_part", "large_parts", "field", "area"]
+const lines = ["plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "large_parts", "field", "area"]
 /// Where these are depends on the font, too.
 const on_one_line = ["row", "before", "beside", "beside_short", "two", "first", "second"]
 
@@ -77,6 +78,17 @@ test "a text without letters is as high as one line" {
   expect everything(view) == empty
   view.find(.button, "None").click()
   expect everything(view) == empty
+}
+
+/// Its font counts only where there is a letter in it.
+test "a part without letters doesn't make its line higher" {
+  let view = render Asking()
+  let height = () => view.by_id("large_part").bounds.height
+  expect height() == 24px
+  view.find(.button, "Word").click()
+  expect height() == 41px
+  view.find(.button, "None").click()
+  expect height() == 24px
 }
 
 component Holder {
