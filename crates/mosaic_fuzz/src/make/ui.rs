@@ -546,7 +546,7 @@ impl Gen {
         }
         let name = self.p.add_name("App");
         let app = self.add_component(name, true);
-        if self.has.services && self.chance(25) {
+        if self.has.services && self.chance(40) {
             self.add_going(app);
         }
         let items = &mut self.p.items;
