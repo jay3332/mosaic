@@ -57,14 +57,18 @@ pub fn without_lazy(program: &mut Program, sources: &SourceMap) -> Vec<Reason> {
             let Some(lazy) = self.lazy[mosaic_base::Idx::index(usage.comp)] else {
                 return;
             };
-            let Some((_, given)) = usage.props.iter_mut().find(|(cell, _)| *cell == lazy) else {
-                return;
-            };
-            if matches!(given.expr.kind, ExprKind::Const(Const::Bool(true))) {
-                let no = ExprKind::Const(Const::Bool(false));
-                *given = Code::constant(Expr::new(no, TypeTable::BOOL, given.expr.span));
-                self.found.push(usage.span);
+            let no = ExprKind::Const(Const::Bool(false));
+            let no = Code::constant(Expr::new(no, TypeTable::BOOL, usage.span));
+            let at = usage.props.iter().position(|(cell, _)| *cell == lazy);
+            match at.map(|at| &mut usage.props[at].1) {
+                // Nothing is said about it, and it is true then.
+                None => usage.props.push((lazy, no)),
+                Some(given) if matches!(given.expr.kind, ExprKind::Const(Const::Bool(true))) => {
+                    *given = no;
+                }
+                Some(_) => return,
             }
+            self.found.push(usage.span);
         }
     }
 
