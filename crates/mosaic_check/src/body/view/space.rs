@@ -1,5 +1,6 @@
 //! Flat views and things in space: one of them where the other belongs, and what calls of things don't take.
 
+use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{CellKind, Code, Expr, ExprKind, Ty, ViewKind};
@@ -7,7 +8,7 @@ use mosaic_syntax::ast::{self, ArgKind, Ident, MemberKind};
 
 use super::super::Body;
 use super::args::is_given;
-use crate::comps::ViewSig;
+use crate::comps::{ViewSig, ViewTarget};
 use crate::text::{list_of_names, similar};
 
 /// What can stand in the block of views around the code.
@@ -88,6 +89,17 @@ const LIGHTS: [(&[&str], Instead); 5] = [
         ),
     ),
 ];
+
+/// What every thing takes and messages name. The rest is what flat views have too.
+const COMMON: [&str; 13] = [
+    "at", "turn", "tilt", "roll", "scale", "opacity", "animate", "enter", "exit", "label",
+    "hidden", "inert", "id",
+];
+
+/// Whether it is a `Pin`, whose views are flat.
+fn is_pin(sig: &ViewSig) -> bool {
+    matches!(sig.target, ViewTarget::Node(NodeKind::Pin))
+}
 
 /// The words for the same, and what there is instead of them.
 const INSTEAD: [(&[&str], Instead); 18] = [
@@ -290,8 +302,9 @@ impl<'a> Body<'_, 'a> {
 
     /// Says where a flat view can go that stands among things.
     fn before_scene(&self, diagnostic: Diagnostic, holds: Holds<'a>, span: Span) -> Diagnostic {
-        let diagnostic =
-            diagnostic.note("a `Box` can hold the scene, and after it what is seen in front of it");
+        let diagnostic = diagnostic
+            .note("a `Pin` in the scene shows flat views at a place there")
+            .note("a `Box` can hold the scene, and after it what is seen in front of it");
         let Some((scene, block)) = holds.scene else {
             return diagnostic;
         };
@@ -469,9 +482,11 @@ impl<'a> Body<'_, 'a> {
                 diagnostic.note("the `material` of each `Mesh` says how it looks")
             }
             (None, Some(Instead::Says(what))) => diagnostic.note(*what),
+            _ if is_flat && is_pin(sig) => diagnostic.note("the views in it can have it"),
             _ => {
                 let own = sig.sig.params.iter().map(|p| p.name);
                 let every = every.sig.params.iter().map(|p| p.name);
+                let every = every.filter(|name| COMMON.contains(&name.as_str()));
                 let names = own.chain(every).filter(|name| *name != "children");
                 diagnostic.note(format!("it has {}", list_of_names(names)))
             }
@@ -583,6 +598,8 @@ impl<'a> Body<'_, 'a> {
                 name.span,
                 better,
             )
+        } else if is_pin(sig) && self.c.every(ViewKind::Flat).event(text).is_some() {
+            diagnostic.note(format!("the views in it can have `on {text}`"))
         } else if self.c.every(ViewKind::Flat).event(text).is_some() {
             diagnostic.note(format!(
                 "the `Scene3D` that it is in has `on {text}`, for all of the picture"

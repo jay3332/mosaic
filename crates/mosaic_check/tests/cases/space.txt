@@ -172,14 +172,18 @@ component A {
   }
 }
 >> space.flat 9:7 `Label(text: name)`: `Label` is a flat view, and only things in space can stand here
+>>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 >>   fix (likely): show it in front of the scene: 7:5 `Scene3D(label: "A ball") {…` -> `Box {\n      Scene3D(label: "A ball") {\n        Mesh(.sphere(radius: 1))\n      }\n      Label(text: name)\n    }`
 >> space.flat 11:58 `"One ball"`: this is a flat view, and only things in space can stand here
+>>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 >>   fix (likely): show it in front of the scene: 11:5 `Scene3D(label: "A ball") { Mesh(.sphere(radius: 1)); "One ball" }` -> `Box {\n      Scene3D(label: "A ball") { Mesh(.sphere(radius: 1)) }\n      "One ball"\n    }`
 >> space.flat 13:60 `one`: this is a flat view, and only things in space can stand here
+>>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 >> space.flat 15:9 `Text("Together", color: color.accent)`: `Text` is a flat view, and only things in space can stand here
+>>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 
 ## slots of the wrong kind
@@ -192,6 +196,7 @@ component Page { Tower { Mesh(.sphere(radius: 1)) } }
 >>   2:38 `View`: this type says what it holds
 >>   fix (likely): declare it as `ScenePart`: 2:38 `View` -> `ScenePart`, 1:37 `` -> `, ScenePart`
 >> space.flat 3:83 `inside`: this is a flat view, and only things in space can stand here
+>>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 >> space.flat 4:79 `row(1)`: `row` holds flat views, and only things in space can stand here
 >>   4:32 `(int) -> View`: this type says what it holds
@@ -209,6 +214,7 @@ component Page { Card { "Hello" } }
 >>   2:37 `ScenePart`: this type says what it holds
 >>   fix (likely): declare it as `View`: 2:37 `ScenePart` -> `View`
 >> space.flat 3:25 `"Hello"`: this is a flat view, and only things in space can stand here
+>>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 
 ## functions that give the wrong kind
@@ -223,8 +229,10 @@ component A { Scene3D(label: "Balls") { ball(); small() } }
 >>   fix (likely): declare it as `ScenePart`: 3:17 `View` -> `ScenePart`, 1:30 `` -> `, ScenePart`
 >>   fix (likely): show it in a `Scene3D`: 3:24 `Mesh(.sphere(radius: 0.1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 0.1)) }`
 >> space.flat 4:41 `ball()`: this is a flat view, and only things in space can stand here
+>>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 >> space.flat 4:49 `small()`: this is a flat view, and only things in space can stand here
+>>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 
 ## both kinds in the branches
@@ -306,7 +314,7 @@ component A {
     Mesh(.sphere(radius: 1), emissive: #ff0000)
     Mesh(.sphere(radius: 1), pad: 4px, position: (1, 2, 3))
     Group(color: #ff0000) { Cube(sise: 3, scael: 2) }
-    Cube(size: 2, label: "A cube", animate: motion.quick)
+    Cube(size: 2, label: "A cube", tooltip: "Large", animate: motion.quick)
     Cube(size: 2, weight: 4)
     Mesh(.sphere(radius: 1), spin: 3deg)
   }
@@ -333,38 +341,43 @@ component A {
 >>   fix (likely): use `size`: 11:34 `sise` -> `size`
 >> space.argument 11:43 `scael`: `Cube` has no property `scael`
 >>   fix (likely): use `scale`: 11:43 `scael` -> `scale`
->> space.argument 12:19 `label`: `Cube` is a thing in space, which has no `label`
->>   note: people reach only the whole scene. The `label` of the `Scene3D` says what is in it
+>> space.argument 12:36 `tooltip`: `Cube` has no property `tooltip`
+>>   note: a `Pin` in it shows flat views at its place, such as a `Text`
 >> space.argument 13:19 `weight`: `Cube` has no property `weight`
->>   note: it has `size`, `at`, `turn`, `tilt`, `roll`, `scale`, `opacity`, `animate`, `enter`, `exit` and `id`
+>>   note: it has `size`, `at`, `turn`, `tilt`, `roll`, `scale`, `opacity`, `animate`, `enter`, `exit`, `label`, `hidden`, `inert` and `id`
 >> space.argument 14:30 `spin`: `Mesh` has no property `spin`
 >>   note: an `enter` with `repeats` goes on and on: `Transition(rotate: 360deg, motion: linear(9s), repeats: .forever)`
 
 ## events, gestures and states of things
 import scene3d.{Mesh, Scene3D}
 gesture Tap { event tapped(); when idle { on pointer_down => tapped() } }
-component Cube { property size: float = 1; event picked(size: float); Mesh(.box(width: size, height: size, depth: size)) }
+component Cube { property size: float = 1; event picked?(size: float); Mesh(.box(width: size, height: size, depth: size)) }
 component A {
   state chosen = 0.0
   Scene3D(label: "A cube of size $chosen", on click => chosen = 1) {
-    Cube(on click => chosen = 2)
+    Cube(label: "A cube", on click => chosen = 2)
+    Cube(label: "Another", on click(hit) => chosen = hit.at.x)
+    Cube(on drag(d) => chosen = d.place.x)
+    Cube(on click => chosen = 6)
+    Cube(on pointer_down => chosen = 7)
+    Cube(on clik => chosen = 8)
     Cube(on pickd(size) => chosen = size)
     Cube(on nothing => chosen = 3)
     Mesh(.sphere(radius: 1), use Tap(on tapped => chosen = 4))
     Mesh(.sphere(radius: 1), when hovered { set scale = 2 }, when chosen > 1 { set scale = 3 })
   }
 }
->> space.argument 7:13 `click`: `Cube` is a thing in space, which has no event `click`
->>   note: the `Scene3D` that it is in has `on click`, for all of the picture
->> space.argument 8:13 `pickd`: `Cube` is a thing in space, which has no event `pickd`
->>   fix (likely): use `picked`: 8:13 `pickd` -> `picked`
->> space.argument 9:13 `nothing`: `Cube` is a thing in space, which has no event `nothing`
->> space.argument 10:34 `Tap`: a gesture does nothing for `Mesh`, which is a thing in space
+>> space.argument 11:13 `pointer_down`: `Cube` is a thing in space, which has no event `pointer_down`
+>>   note: the `Scene3D` that it is in has `on pointer_down`, for all of the picture
+>> space.argument 12:13 `clik`: `Cube` is a thing in space, which has no event `clik`
+>>   fix (likely): use `click`: 12:13 `clik` -> `click`
+>> space.argument 13:13 `pickd`: `Cube` is a thing in space, which has no event `pickd`
+>>   fix (likely): use `picked`: 13:13 `pickd` -> `picked`
+>> space.argument 14:13 `nothing`: `Cube` is a thing in space, which has no event `nothing`
+>> space.argument 15:34 `Tap`: a gesture does nothing for `Mesh`, which is a thing in space
 >>   note: the `Scene3D` that it is in can have it
->> space.argument 11:35 `hovered`: `Mesh` is a thing in space, which is never `hovered`
->>   note: the `Scene3D` that it is in can be, and a `state` can keep it for its things
 
-## a thing knows neither its size nor whether somebody points at it
+## a thing knows whether somebody points at it, but not its size
 import scene3d.{Mesh, Scene3D}
 component Cube {
   Mesh(.box(width: self.width / 1px, height: 1, depth: if self.hovered { 2 } else { 1 }))
@@ -372,8 +385,6 @@ component Cube {
 component Page { Scene3D(label: "A cube") { Cube() } }
 >> space.argument 3:20 `self.width`: `Cube` is a thing in space, which has no `self.width`
 >>   note: a property can say how large its shapes are
->> space.argument 3:59 `self.hovered`: `Cube` is a thing in space, which has no `self.hovered`
->>   note: the component that shows the `Scene3D` knows it, and can hand it on as a property
 
 ## places that a shape can lie at
 import scene3d.{Mesh, Scene3D}
@@ -449,8 +460,6 @@ component Scene3D { property group: Group; Column { group.name; Mesh(shape: .rou
 import scene3d.{Mesh, Scene3D}
 component Cube { semantics(role: .image, label: "A cube"); Mesh(.box(width: 1, height: 1, depth: 1)) }
 component Page { Scene3D(label: "A cube") { Cube() } }
->> space.argument 2:28 `role: .image`: `Cube` is a thing in space, which nobody reaches by itself
->>   note: the `label` of the `Scene3D` that it is in says what is in it
 
 ## views that aren't known say nothing about the kind
 import scene3d.{Scene3D}
@@ -572,3 +581,76 @@ component A {
 >>   note: `opacity`, `scale` and `rotate` are for things too, and `animate` moves them when `at` changes
 >> space.argument 8:65 `shared`: `Mesh` is a thing in space, which has no `shared`
 >>   note: `animate` moves a thing from where it was to where it is
+
+## flat views at places in space
+import scene3d.{Group, Light, Mesh, Pin, Scene3D}
+component Mark { property name: string; Pin(at: float3(0, 1, 0), origin: .bottom) { Text(name) } }
+component A {
+  state pressed = 0
+  Scene3D(label: "Balls") {
+    Mesh(.sphere(radius: 1)) { Mark(name: "one") }
+    Pin(in_front: true) { Button(on click => pressed += 1) { "Press" } }
+    Pin { Mesh(.sphere(radius: 1)) }
+    Pin(scale: 2, turn: 30deg, label: "Two") { Text("two") }
+    Pin(on click => pressed += 1) { Text("three") }
+    Light(label: "The sun")
+    Light(on click => pressed += 1)
+    Group { Text("four") }
+  }
+}
+>> space.outside 8:11 `Mesh(.sphere(radius: 1))`: `Mesh` is a thing in space, and only flat views can stand here
+>>   fix (likely): show it in a `Scene3D`: 8:11 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 1)) }`
+>> space.argument 9:9 `scale`: `Pin` is a thing in space, which has no `scale`
+>>   note: the views in it can have it
+>> space.argument 9:19 `turn`: `Pin` has no property `turn`
+>>   note: it has `origin`, `in_front`, `at`, `opacity`, `animate`, `enter`, `exit`, `hidden`, `inert` and `id`
+>> space.argument 9:32 `label`: `Pin` is a thing in space, which has no `label`
+>>   note: the views in it can have it
+>> space.argument 10:12 `click`: `Pin` is a thing in space, which has no event `click`
+>>   note: the views in it can have `on click`
+>> space.argument 11:11 `label`: `Light` is a thing in space, which has no `label`
+>>   note: a light isn't a thing that somebody could reach
+>> space.argument 12:14 `click`: `Light` is a thing in space, which has no event `click`
+>>   note: the `Scene3D` that it is in has `on click`, for all of the picture
+>> space.flat 13:13 `Text("four")`: `Text` is a flat view, and only things in space can stand here
+>>   note: a `Pin` in the scene shows flat views at a place there
+>>   note: a `Box` can hold the scene, and after it what is seen in front of it
+
+## the camera that people turn
+import scene3d.{Camera, Mesh, Scene3D}
+component A {
+  state camera = Camera(turn: 30deg)
+  state other = Camera()
+  Column {
+    Scene3D(label: "One", camera: bind camera, wheel_zooms: true) { Mesh(.sphere(radius: 1)) }
+    Scene3D(label: "Two", camera: other, on camera_change(now) => other = now.with(tilt: 0deg)) {
+      Mesh(.sphere(radius: 1))
+    }
+  }
+}
+
+## the meaning of a component that is a thing
+import scene3d.{Mesh, Scene3D}
+component Knob {
+  property at_now: float
+  event change(to: float)
+  semantics(role: .slider, label: "Loudness", value_now: at_now, value_max: 1)
+  Mesh(.sphere(radius: 1), focusable: true, on increment => change(at_now + 0.1), on decrement => change(at_now - 0.1))
+}
+component A {
+  state loud = 0.5
+  Scene3D(label: "A radio") { Knob(at_now: loud, on change(to) => loud = to) }
+}
+
+## something to press in space needs a name
+import scene3d.{Mesh, Pin, Scene3D}
+component A {
+  state chosen = 0
+  Scene3D(label: "Balls") {
+    Mesh(.sphere(radius: 1), on click => chosen = 1)
+    Mesh(.sphere(radius: 1), label: "Two", on click => chosen = 2)
+    Mesh(.sphere(radius: 1), on click => chosen = 3) { Pin { Text("Three") } }
+  }
+}
+>> access.no_label 5:5 `Mesh`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
