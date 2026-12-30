@@ -1,6 +1,6 @@
 # What a program asks the system for
 
-**This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes). [Addresses and files](#addresses-and-files-that-the-system-opens) are being built. What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
+**This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes). [Addresses and files](#addresses-and-files-that-the-system-opens) and [messages with an answer](#messages-with-an-answer) are being built. What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
 
 **One rule.** A program asks by using something: a name, a handler or a setting. The compiler sees that, and only then is anything listened to, connected or asked. There is no permission to declare, and a program that uses none of this pays nothing.
 
@@ -10,9 +10,9 @@
 service timer {
   consume notifications
   async func over(name: string) {
-    match await notifications.ask("$name is over", id: name, buttons: ["Again"], to: "/timers") {
+    match await notifications.ask("$name is over", buttons: ["Again"], to: "/timers", id: name) {
       case button(_) => start(name)
-      case opened, closed, refused => {}
+      case opened | closed | refused => {}
     }
   }
   …
@@ -110,21 +110,87 @@ The library has this with its question: `UnsavedChanges(when: changed, on save =
 
 ## Messages with an answer
 
+**Being built** on `local/answers`.
+
 ```mosaic
-export enum Answer { case opened, case button(int), case closed, case refused }
+/// What became of a message.
+export enum MessageAnswer {
+  case opened
+  case button(at: int)
+  case closed
+  case refused
+}
 
 service notifications {
-  async func show(title: Words, text: Words = "") -> bool
-  async func ask(title: Words, text: Words = "", id: string = "", buttons: List<Words> = [], to: string = "") -> Answer
+  async func request() -> bool
+  async func show(title: Words, text: Words = "", to: string = "") -> bool
+  async func ask(title: Words, text: Words = "", buttons: List<Words> = [], to: string = "", id: string = "") -> MessageAnswer
+  async func schedule(title: Words, text: Words = "", at: Instant, id: string, to: string = "") -> Scheduled
   func withdraw(id: string)
 }
 ```
 
-- `show` stays as it is. `ask` waits for what becomes of the message: somebody has opened it, has pressed a button (counted from 0), or it is gone. `refused` comes without permission, or where there are no messages.
-- A second `ask` with the same `id` takes the place of the first one, which is answered with `closed`. If the task that waits is cancelled, the message is withdrawn.
-- `to` is a route. If the program has ended when somebody opens the message, it starts there. A task can't wait that long, so `to` is all that is left of it.
-- At most three buttons: more are never shown anywhere. With a list of known length that is an error, `notification.buttons`.
-- Where a system has no buttons (a program in a terminal, macOS outside of a bundle), the message is shown without them.
+| `ask` gives | When |
+| --- | --- |
+| `.opened` | Somebody has clicked the message itself |
+| `.button(at)` | Somebody has pressed a button. The first one is 0 |
+| `.closed` | Nobody will answer any more: it was put away, `withdraw` took it back, or another one with its `id` has taken its place |
+| `.refused` | Nobody has seen it: without permission, or where there are no messages |
+
+- **`to` is a route**, and it opens whenever somebody clicks the message, for all three functions. The program doesn't do it itself: `case opened` is for what else there is to do. The window comes to the front, and the place goes the way of [an address from the system](#addresses-and-files-that-the-system-opens), so `router.leaving()` is asked. If the program has ended meanwhile, it starts there, where the system lets it.
+- **A button doesn't open `to`**, because the program that waits knows what to do. If it has ended, nobody knows that any more: then a button starts it at `to` as a click does. So `to` should be a page where people find the same choice.
+- **Not everybody sees the buttons.** Some desktops have none, and neither do pages and terminals. A click on the message still counts, which is another reason for such a page.
+- **`ask` waits as long as the message is there**, also for days. It belongs to whoever calls: if that task is cancelled, the message is withdrawn. A system that doesn't say that a message was put away (a Flatpak, a Mac program outside of a bundle) leaves the call waiting. So nothing important may depend on `.closed`.
+- **One `id`, one message**, whether it was planned or asked. `withdraw` takes back both. Without an `id`, each `ask` is a message of its own.
+- **At most three buttons.** More are shown hardly anywhere. In a list that is written out, that is the error `notification.buttons`. Of any other list, the first three are shown.
+- A `to` that is written out and that no route has is the warning `link.broken`, as for a link. One that isn't a place, such as `https://…`, opens nothing.
+
+**What is different from the first design, and why**
+
+| | |
+| --- | --- |
+| `ask()` for permission is `request()` now | `ask` was taken by it since `library-2`. The question with buttons is what people will look for under this name, and `request` is what all systems call the other one. An old `notifications.ask()` is an error, because the title is missing, so no program changes without a word |
+| `show` and `schedule` have `to`, too | Most messages have no buttons: "Ann has written" should lead to the chat. Nobody should have to wait for an answer for that. For `schedule` it is the only way, since the program has often ended by then |
+| `to` opens by itself | Before, it did so only after the program had ended, and the program had to call `router.push` in all other cases. Whoever forgot one of the two had a message that works only sometimes |
+| `MessageAnswer` | `Answer` is a name that programs have themselves, for a quiz or a form |
+| Pages show `ask` without buttons | Before, it was `refused` until there is a service worker. A question that can be clicked is better than none |
+
+**What each system does**
+
+| | Buttons | A click while the program runs | After it has ended |
+| --- | --- | --- | --- |
+| iOS, macOS in a bundle | yes, `UNNotificationAction` | `didReceiveNotificationResponse` | The system starts it and says the same. It has to be listened to before the start is over |
+| macOS outside of a bundle, as with `mosaic run` | no | isn't told | nothing |
+| Windows | yes | `Activated` | The system starts the class that is written into the registry with the first message that has a `to` (`INotificationActivationCallback`). It needs no package |
+| Android | yes | a `PendingIntent` for the activity | The same intent starts it, and has the place in it |
+| Linux | if the service has `actions` | `ActionInvoked` | Desktops take the messages of a program away when it ends, or forget who sent them |
+| Pages | no | `onclick` of the `Notification` | nothing, once the page is closed |
+| Chrome on Android | `refused`: it shows only messages of a service worker | | |
+| Terminal | no | isn't told | nothing |
+
+**Why no buttons in pages.** Browsers allow buttons only on messages that a service worker shows, and tell only that worker what was pressed. Mosaic writes no worker. A page may have one of its own, but unless that one passes it on, the program would never hear of the press, nor of a click any more. So nothing is given to a worker that Mosaic doesn't know. When Mosaic writes one, buttons and a `to` after the end (`clients.openWindow`) belong there.
+
+**Who can send such a place.** On Windows and Android, other programs of the same device can start the program with a place that no message had. It is checked as every address from outside, and is a wish like one: it goes to a page and does nothing else.
+
+**What it costs.** A program without `to` and `ask` has nothing of this. `show("Tea")` is compiled as it was. Programs with one of them listen from their start on: the compiler writes that call into `main`, and only there.
+
+**In tests**, `TestNotifications` answers in one line:
+
+```mosaic
+test "starts the timer again" {
+  let notifications = TestNotifications()
+  let view = render Timers() with { notifications }
+  view.find(.button, "Start").click()
+  notifications.answer(.button(0))
+  expect view.text.contains("25:00")
+}
+```
+
+- `answer(what, id: "")` answers the message that came last, or the one with this `id`. With `.opened`, `to` opens in the view of the test. It also takes messages of `show` and `schedule` with a `to`, for which only `.opened` and `.closed` have a meaning. If there is no such message, or no such button, the test fails and says which ones there are.
+- `asked` lists the messages that wait, each with `title`, `text`, `buttons`, `to` and `id`. `shown` has all of them, as before.
+- With `allowed: false`, every `ask` is `.refused`. So it is in a test that says nothing about messages.
+
+**An answer that people type** comes later, and fits in here: `ask(…, reply: "Write to Ann")` shows a field with this hint, and `MessageAnswer` gets `case reply(text)`. Apple has `UNTextInputNotificationAction`, Windows an `<input>` in the toast, Android `RemoteInput`, and some desktops on Linux `inline-reply`. Where there is no field, a click leads to `to` as always. A `match` over `MessageAnswer` then needs the new case. If the program has ended, the text needs a place that waits until somebody asks, as files have one in `arrivals`: that is the part to think about first.
 
 ## Addresses and files that the system opens
 
@@ -255,7 +321,7 @@ Linux only. The setting `middle_button = true` of an `app` lets its texts and fi
 | --- | --- | --- |
 | Accent, text size | nothing: the shells know both already | one cell each |
 | Sleep, the end | no connection, no wait | a connection to the system's bus on Linux |
-| Messages | the code isn't linked | one thread on Windows, from the first message on |
+| Messages | the code isn't linked | one thread on Windows, from the first message on, or from the start with `to` or `ask` |
 | Clipboard | text alone goes through the same code | nothing until it is used |
 | Middle button | the protocol isn't bound | a request for each selection |
 
@@ -268,13 +334,13 @@ A test keeps this so: `hello` has the same operations and calls none of these fu
 | `app.setting` | `accent` or `text_scale` reads something else than `system`. There already, for other settings |
 | `event.unknown` | An `on` in an `app` for something else. The list has the three new ones now |
 | `app.leave_alone` | A warning: `on leave` without `on sleep`, for phones or pages. The fix writes `on sleep` with the same block |
-| `notification.buttons` | More than three buttons |
+| `notification.buttons` | More than three buttons in a list that is written out |
 
 ## Who builds what
 
 1. **`system.accent`, `system.text_scale` and the two settings** (medium): `mosaic_check`, the themes in `mosaic_ir`, the interpreter; then pages, where `accent` is `none` and `text_scale` is 1; then native programs. First, because every program of the library gains from it.
 2. **`on sleep`, `on wake`, `on leave`** (small): beside `on stop` everywhere. Pages have `visibilitychange` and `pagehide`.
-3. **`notifications.ask`** with buttons (medium; `withdraw(id)` is built, with `schedule`): pages can do it only with a service worker, so there it is `refused` until one is there.
+3. **`notifications.ask`** with buttons, and `to` for all messages (medium; being built on `local/answers`): the interpreter with `TestNotifications`, pages, native programs, phones.
 4. **`clipboard.write`, `forms`, `read`** (small): pages have `ClipboardItem`.
 5. **`middle_button`** (small): the shell and the fields.
 
