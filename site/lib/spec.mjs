@@ -216,6 +216,15 @@ function nameRows(chapter, warnings) {
   }
 }
 
+/**
+ * Whether a row can have the same name as one before it. A property can stand in the table twice, with one default for a few views and another one for the others,
+ * and an event too, with another value for each view. A code can be both an error and a stop. Links lead to the first one.
+ */
+function mayRepeat(id, node, first, chapter) {
+  if (/^(property|event)-/.test(id)) return true;
+  return is(node, 'tr') && first.slug === 'appendix-diagnostics' && chapter.slug === 'appendix-stops';
+}
+
 /** Makes good ids of what Typst wrote, such as `term:tree order`. Gives the chapter for each of them. */
 function findIds(chapters, warnings) {
   const places = new Map();
@@ -225,8 +234,7 @@ function findIds(chapters, warnings) {
       const id = cleanId(node.attrs.id);
       let free = id;
       for (let n = 2; places.has(free); n++) free = `${id}-${n}`;
-      // A property can stand in the table twice, with one default for a few views and another one for the others.
-      if (free !== id && !id.startsWith('property-')) warnings.push(`Two things have the id ${id}: one in ${places.get(id).slug}, one in ${chapter.slug}`);
+      if (free !== id && !mayRepeat(id, node, places.get(id), chapter)) warnings.push(`Two things have the id ${id}: one in ${places.get(id).slug}, one in ${chapter.slug}`);
       node.attrs.id = free;
       places.set(free, chapter);
     });
