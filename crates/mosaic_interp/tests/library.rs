@@ -412,6 +412,12 @@ fn values_that_stop() {
     );
 }
 
+/// The keyboard in a `Table`: one stop for Tab, and arrow keys from cell to cell.
+#[test]
+fn keys_of_a_table() {
+    check("table_keys.mos", include_str!("library/table_keys.mos"), "");
+}
+
 /// The same for a `watch` and an `async computed`, together with what else ends or changes something in the same turn.
 #[test]
 fn values_that_wait_for_the_views() {

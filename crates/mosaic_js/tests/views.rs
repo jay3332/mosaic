@@ -168,6 +168,7 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/carrying.mos",
     "crates/mosaic_interp/tests/library/waits_for_views.mos",
     "crates/mosaic_interp/tests/library/gamepad.mos",
+    "crates/mosaic_interp/tests/library/table_keys.mos",
     // The browser reads the pictures.
     "crates/mosaic_interp/tests/library/pictures.mos",
     "crates/mosaic_interp/tests/library/pasting.mos",

@@ -27,6 +27,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly: nearly all; 3 of 5 designs are missing | 1 | medium |
 | [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | partly: the language and the library, and about half of the rules | 1 | large |
 | [20](#20-what-four-more-programs-asked-for) | What can be hit, names in an extension, a last moment to save, kernels and `pixel` that read data, `font.measure` | partly: what can be hit, and half of the events and the library are missing | 1 | medium |
+| [22](#22-a-table-is-one-stop-for-tab) | A `Table` is one stop for Tab, and the arrow keys go through its cells | written, not compiled yet | 1 | medium |
 
 *Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
 Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
@@ -1016,3 +1017,33 @@ Ten more screens and all pictures of the site, painted with the new library ([`l
 - `PhotoViewer` has the colors of the app and isn't always dark. `theme: BaseDark` makes it so.
 
 **Not changed:** `mosaic fmt` still writes one argument on each line when a call doesn't fit into 110 columns (L 39). Four short arguments on six lines are easier to compare than a line that breaks in the middle, and one rule for all is worth more than the lines.
+
+## 22 A table is one stop for Tab
+
+Tab stopped at each button in each row of a `Table`: 200 presses to get past 200 rows. Now it is the grid that people know from the web, [as WAI-ARIA describes it](https://www.w3.org/WAI/ARIA/apg/patterns/grid/). Built in the library alone, with `focus_group` and handlers for keys ([report](../work/local/keys-in-tables.md)).
+
+| Key | At a title | At a row | At a cell | At a control in a cell |
+| --- | --- | --- | --- | --- |
+| Tab | leaves the table | the same | the same | the same |
+| Up, Down | Down: to the first row, or to its cell in this column if the last one was a cell | to the next row; from the first one to the titles | to the cell above or below | to the control in the cell above or below |
+| Left, Right | to the next title that sorts | Right: into the first cell | to the next cell; from the first one to the row | to the next control in the cell, then to the next cell |
+| Home, End | the first and the last title | the first and the last row | the first and the last cell of the row; with Control, of the table | the same |
+| Page Up, Page Down | Page Down: ten rows | ten rows | ten rows | ten rows |
+| Enter | sorts | presses the row | to the first control in it; without one, presses the row | is for the control |
+| F2 | | | to the first control in it | is for the control |
+| Space | sorts | chooses the row, or presses it | the same; where rows do neither, as Enter | is for the control |
+| Escape | | lets go of what is chosen | | back to the cell |
+
+Where the pattern leaves a choice:
+
+- **The row comes first** where it can be pressed or chosen, as in the pattern for a tree with columns. Right leads into the cells only if a column has a `view`, so a table that only shows texts has the keys of its rows and no others.
+- **The arrow keys stop at the cell, also if there is a single button in it.** The pattern would go to the button at once. But nobody can say what is in a cell, and a `Slider` or a `MenuButton` uses the arrow keys itself: on the way down a column of sliders, each one would be moved. From the cell nothing can happen.
+- **From a control, Up and Down go to the control in the next row.** It has left these keys to the table, so those in the same column do, too. A column of switches needs Enter once, and then Down and Space. Left and Right lead to other columns, and so to the cell.
+- **Left and Right go through several controls in one cell** before they leave it. So nobody has to know how many there are.
+- **In a field**, Left, Right, Home and End move the caret. Up and Down leave a field with one line, as in every `focus_group`.
+- **It doesn't go around.** After the last row comes nothing, as in the pattern, and above the first one are the titles. A `RowList` still goes around.
+- **The titles belong to it**, and the box that chooses all rows. That is one stop less, and Up leads there.
+- **A row that is gone**, as after "Delete" in it, gives the keyboard to the one that stands there now. Tab used to find the next button by itself, and with one stop it would leave the table.
+- **For screen readers it is a `grid` if rows can be pressed or chosen**, because then the keys are for the program. Otherwise it stays a `table`, also with buttons in it: people read it with the keys of their screen reader, and those find the buttons.
+
+A `RowList` has a stop for each row that has controls, as before. The list that a `Table` with a `row` becomes in a narrow window is one.
