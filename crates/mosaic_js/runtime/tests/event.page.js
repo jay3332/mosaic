@@ -588,6 +588,19 @@ test('the buttons of a row are stops while Tab goes to that row', async () => {
   }
   same(went, ['r0', 'a0', 'b0', 'r0', 'r1', 'a1', 'y', 'a1', 'r1', 'a1', 'b1', 'a1', 'r1', 'a1']);
 });
+test('a cell that can only have the focus at times hears nothing while keys lead into it and out', async () => {
+  listen();
+  page(`<div><div id=g><div id=c role=cell tabindex=0><button id=a>A</button><button id=b>B</button></div></div></div>`, (o, find) => {
+    const cell = find('#c');
+    find('#g')._group = 1;
+    cell._focus = () => { log.push('focus') }, cell._blur = () => { log.push('blur') };
+    find('#a')._focus = () => { cell.removeAttribute('tabindex') }, find('#a')._blur = () => { cell.tabIndex = 0 };
+  });
+  const went = [];
+  document.getElementById('c').focus();
+  for (const key of ['Enter', 'F2', 'Escape', 'F2', 'F2', 'Escape']) await input('press', key), went.push(document.activeElement.id);
+  same([went, taken()], [['a', 'b', 'c', 'a', 'b', 'c'], ['focus']]);
+});
 test('a switch that is on is not the chosen one', async () => {
   listen();
   const all = role => `<div id=${role}>${[false, true, false].map((on, n) => `<button id=${role}${n} role=${role} aria-checked=${on}>A</button>`).join('')}</div>`;
