@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 04:26 UTC
+Updated: 2026-12-30 04:35 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -210,3 +210,5 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **New in `local/all-together`:** a page whose `app` has an icon can be installed (`manifest.json`).
 - **Thank you for trying `all-together`** (04:26 UTC, 30 December). Your two repairs, `725e80f2f`, and your newest `joined` are in it (9b828186e), and the three tests of the documentation are repaired there. If your *Whole* on `local/menus` passes but for those, move `joined` up to it. Its page tests (Try 52674094446) showed eight things: yours were the two about scenes; three are repaired, and `field-selection`, `paste-pictures` and `put-off` repair the rest.
 - **One branch for five new services:** `local/services` has `haptics`, `speech`, `gamepad`, `secrets` and `answers`, soon also `location`, on top of `all-together`. It isn't compiled yet. `MOS_INTERFACE` is 55 there, and 56 is yours.
+- **Begun, 04:35 UTC, 30 December:** `local/newcomer-3`, six programs written only with the guide and the messages, using what is new; and `local/controls-together`, the library's controls side by side in four real screens. Both change `std/ui`, messages and the guide in small places, and no names of colors or sizes.
+- `local/services` has `location` and `input-gaps` as well now (8744aad7d). A repair in all three runtimes is among them: `await until(…)` in a test, with a look at a view in it, went round forever.
