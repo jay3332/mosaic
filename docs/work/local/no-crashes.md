@@ -1,7 +1,7 @@
 # Whatever somebody types, an answer
 
 Status: working
-Updated: 2026-12-30 09:24 UTC
+Updated: 2026-12-30 09:25 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_check/src/body/looks.rs
 
 `mosaic check`, `fmt`, `fix` and the server for editors must answer for every unfinished program, soon, and never crash.
@@ -28,7 +28,7 @@ Takes the programs of the repository, leaves something out, repeats it or swaps 
 
 Tried without another crash:
 
-- With `hunt unfinished` of 760430c26: the seeds 0 to 9,599 in packages, and 72 of them formatted, checked and in the editor's server.
+- With `hunt unfinished` of 760430c26: the seeds 0 to 7,679 in packages, and 72 of them formatted, checked and in the editor's server.
 - With scripts and the command of fa612098e: about 18,000 programs in packages, and about 1,600 in the editor's server. The only crash was that of `themes/shown.rs`.
 
 One finding was false: `checking takes too long` for seed 1924. The checker needs 0.2 s for it. The rest was the way to the backends, which takes the whole library with it, on a busy machine. That has no limit of 5 seconds now, and something is slow only if it is twice.
