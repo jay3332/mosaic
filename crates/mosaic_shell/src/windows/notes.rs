@@ -127,8 +127,8 @@ fn run() -> &'static str {
     })
 }
 
-/// The user has clicked something with these words: what it was, and for a notification with a place what [`about`] gives. The object of the
-/// notification may tell of it, too, so what is known already is left out.
+/// The user has clicked something with these words: what it was, and what [`about`] gives. The object of the notification may tell of it, too, so what
+/// is known already is left out.
 pub(super) fn clicked(shared: &Shared, words: &str) {
     let mut parts = words.splitn(5, '|');
     let mut next = || parts.next().unwrap_or_default();
@@ -532,11 +532,8 @@ fn introduce(id: &str, name: &str) {
     };
 }
 
-/// What `clicked` has to know of a notification with a place.
+/// What `clicked` has to know of a notification. Also without a place, because an installed program may hear of the click only there.
 fn about(new: &Notification, run: &str, tag: &str, content: u32) -> String {
-    if new.place.is_empty() {
-        return String::new();
-    }
     format!("|{run}|{tag}|{content}|{}", new.place)
 }
 
