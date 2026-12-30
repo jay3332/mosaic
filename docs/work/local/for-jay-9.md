@@ -1,7 +1,7 @@
 # From the ninth machine: what needs a decision, and what changes for programs
 
 Status: working
-Updated: 2026-12-30 06:07 UTC
+Updated: 2026-12-30 06:10 UTC
 Paths: none
 
 Each question has the answer that is built now or that I recommend. If you write nothing, it stays like that.
@@ -68,8 +68,6 @@ All were answered on 30 December.
 
 ## Branches
 
-- **Kept runs with some code of their own:** `lib4-trial-whole`, `pages-probe-whole`, `pages-probe2-whole`.
-- **Earlier states whose content is in later branches:** `library-2-{asset,choose,core,fits,grid,platform,ui}`, `pages-code`, `pages-markdown`, `lib4-trial`.
-- **Only a report or a merge is left in them:** `library-4-joined`, `nvidia-dashes`, `nvidia-pictures`, `repairs`, `layout`, `threads`, `look-syntax-2-joined`, `operators`.
-- **Experiments that can probably go:** `attack-5-6-fixes-try`, `attack-5-6-fixes-2-try`, `attack-fix-syntax-try`, `attack-fix-syntax-2-try`, `attack-fix-proofs-try`, `race-threads-try`.
-- **I would keep:** `cards`, `command-line`, `prover-library`, `space`, `space-3d`, `space-size`, `live-2`, all that begin with `race`, `whole` and `join` (the same commit), `agents-2-saved`, `attack-2-3-check-rest`, `nvidia-rounds`.
+On 30 December, 58 old branches were deleted: 27 that were named here (runs that nobody joins, saved states of work that was finished later, reports), and 31 of the ninth machine that are completely contained in `local/both`. Their last commits are kept in the clone of the ninth machine.
+
+**Still there although they are old:** `cards`, `command-line`, `prover-library`, `space`, `space-3d`, `space-size`, `live-2`, all that begin with `race`, `whole` and `join` (the same commit), `agents-2-saved`, `attack-2-3-check-rest`, `nvidia-rounds`, and those of the eighth machine.

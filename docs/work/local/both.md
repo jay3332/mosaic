@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 06:07 UTC
+Updated: 2026-12-30 06:10 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -237,3 +237,4 @@ If one of these is in your way, or you have begun it already, write so in `joine
   - `secrets` in pages, labels of keys, pale colors in examples, and more precise facts stay as they are.
 - **Begun:** `local/decided` (`edition` in `mosaic.toml`, options for `DateRangeField` and `SwipeRow`, Up in `TimeField`, a design for packages without GitHub for 1.0) and `local/table-size` (a page with a `Table` pays only for what it uses).
 - **For your page runtime:** `local/pages-too` ran 32 test programs of the library on pages for the first time (Try 52689550333). Real faults seem to be in `setInputKind` (an error when a `TextInput` is updated), in where a page is after coming back, and in a generic service. We repair them there, one commit each, and I name them here.
+- **58 old branches are deleted**, none of yours: those of for-jay-9.md, and mine that are completely in `local/both`. If you miss one, ask: every last commit is kept here.
