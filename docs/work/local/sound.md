@@ -1,7 +1,7 @@
 # Sound
 
-Status: working
-Updated: DATE
+Status: ready
+Updated: 2026-12-30 05:17 UTC
 Paths: std/core/media.mos, std/ui/player.mos, crates/mosaic_media/src/{about,deck}.rs, crates/mosaic_media/src/record, crates/mosaic_media/tools/pretend.py, crates/mosaic_check/src/{assets,body}/media.rs, crates/mosaic_interp/src/{platform/tape.rs,intrinsics/media.rs}, crates/mosaic_js/runtime/src/{sound,microphone}.js, crates/mosaic_rt/src/services/{tape,microphone}.rs, crates/mosaic_c/src/whole/sound.rs, crates/mosaic_tools/src/run/system/tape.rs, examples/memos.mos
 
 Sections 15 and 22 of [additions](../../design/additions.md), on `local/sound`.
@@ -42,9 +42,28 @@ Sections 15 and 22 of [additions](../../design/additions.md), on `local/sound`.
 
 - Models above 1 MB were refused where the bytes of a file are read (`crates/mosaic_check/src/assets/reading.rs`). Repaired.
 
+- `mosaic_play` doesn't compile for WebAssembly: `crates/mosaic_tools/src/stage/logged.rs` uses `mosaic_tui`, which isn't there on pages. It came with `mosaic log` and is in `joined`. Not touched. CI will say so.
+- Tests in native programs waited for ever for news that perhaps never comes. No service could show it before, since sockets fail in tests. Repaired in `crates/mosaic_rt/src/testing`.
+
 ## How it was tested
 
-TESTS
+- Rules: `media.mos`, `player_bar.mos`, `microphone.mos` and `media/rules.mos` in the tests of the interpreter, each in the interpreter, as pages (`mosaic_js --test views`) and as native programs (`mosaic_c`, `blocks_of_the_library`). `rules.mos` puts a stand-in for `tape` under the library, and tries news of a system, lock screens and several players.
+- Chromium without a window: `sound.page.js` (8) and `microphone.page.js` (5), full and minified: blocked without a press, pause, seek, next, volume, both ears, overlap, end of an instance, and the microphone with Chromium's fake device. A built page recorded a tone, played it, showed its title to `mediaSession`, and cancelled.
+- `needed.rs`: a page without sound has no code of it, one with only `sounds` has no player, and only one that records names `getUserMedia`.
+- Linux: `mosaic_media` (45) against outputs in memory, and `tools/pretend.py` records a tone from a PulseAudio, a PipeWire and an ALSA without a device. A built program played into a file and recorded from one (`mosaic_c --test programs sound::`).
+- What phones are told: `what_a_program_plays` for the facts.
+- Windows, macOS, iOS, Android: `cargo check` and `clippy` of `mosaic_media` and `mosaic_rt` with sound and the microphone.
+
+## Sizes
+
+A program with one button and a text, as a release build:
+
+| | Page, script | gzip | Linux, program |
+| --- | --- | --- | --- |
+| no sound | 3.5 kB | 1.9 kB | 2.99 MB |
+| `sounds`, one `.wav` | 7.3 kB | 3.7 kB | 3.07 MB |
+| `player`, one `.wav` | 14.2 kB | 6.5 kB | 3.16 MB |
+| `microphone` | 10.4 kB | 5.0 kB | 3.04 MB |
 
 ## What isn't verified
 
