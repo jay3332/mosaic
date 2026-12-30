@@ -497,6 +497,13 @@ impl Sheets {
         new
     }
 
+    /// The stack that is `stack` without `style` on top. Nothing if something else is on top.
+    pub fn without(&self, stack: u32, style: StyleId) -> Option<u32> {
+        let is_it = |below: &Stack| below.next.contains(&(style.0, stack));
+        let below = self.stacks.iter().position(is_it)?;
+        u32::try_from(below).ok()
+    }
+
     #[inline]
     pub fn stack(&self, number: u32) -> &Stack {
         &self.stacks[number as usize]

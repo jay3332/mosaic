@@ -376,7 +376,7 @@ pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures) -> Option<Vec<Found>
 fn icon(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Option<Sample>> {
     let area = sight.visible_box(n, &sight.own_box(n));
     let mut samples = Vec::new();
-    if !is_shaded(sight, n, &area) {
+    if !is_shaded(sight, n, &area) && !sight.is_unknown(n, &area) {
         pictures.collect(&area, &mut samples)?;
     }
     Some(low(&mut samples))
@@ -469,7 +469,11 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
             if is_cut {
                 area = area.intersect(&own);
             }
-            if area.is_empty() || is_shaded(sight, n, &area) || is_below(sight, n, &area) {
+            if area.is_empty()
+                || is_shaded(sight, n, &area)
+                || is_below(sight, n, &area)
+                || sight.is_unknown(n, &area)
+            {
                 continue;
             }
             let span = (run.span, run.size);
@@ -583,6 +587,9 @@ fn edge(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Sample> {
     let node = sight.node(n);
     let geometry = sight.geometry();
     let r = sight.whole_box(n, &sight.own_box(n));
+    if sight.is_unknown(n, &r) {
+        return None;
+    }
     let s = pictures.scale;
     let widths = geometry.borders(node);
     let has_border = sight.has_border(n);

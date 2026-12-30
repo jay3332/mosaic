@@ -323,6 +323,19 @@ impl Scene {
         layer.min(255) as u8
     }
 
+    /// Takes off the uppermost of a node's styles, one without slots and rules. False if that is another one now.
+    pub fn remove_layer(&mut self, node: NodeId, style: StyleId) -> bool {
+        let Some(ix) = self.nodes.find(node) else {
+            return false;
+        };
+        let Some(stack) = self.sheets.without(self.nodes[ix].stack, style) else {
+            return false;
+        };
+        self.nodes[ix].stack = stack;
+        self.dirty(ix, dirty::ALL);
+        true
+    }
+
     /// Sets the value of a slot of a style layer.
     pub fn set(&mut self, node: NodeId, layer: u8, slot: u8, value: Value) {
         let Some(ix) = self.nodes.find(node) else {

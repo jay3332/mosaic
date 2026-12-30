@@ -1,6 +1,8 @@
 //! Dumps, and the problems found in interfaces: none in those that are made well, and in broken ones exactly what is
 //! broken.
 
+use std::rc::Rc;
+
 use mosaic_abi::{
     Align, Anchor, Axis, EventId, Extent, Interaction, NodeKind, Overflow, PropId, Role, Tristate,
 };
@@ -8,8 +10,8 @@ use mosaic_abi::{
 use super::interfaces::{DARK, LIGHT, PHOTO, all, gradient, icon, photo};
 use super::{Spec, World, block, column, px, row, string, text, view};
 use crate::{
-    AccessActions, Called, Checks, Cond, NodeId, Point, Problem, ProblemKind, Scene, ShadowLayer,
-    Size, Value,
+    AccessActions, Called, Checks, Cond, NodeId, PixelFunction, Pixels, Point, Problem,
+    ProblemKind, Scene, ShadowLayer, Size, Value,
 };
 
 type Kind = ProblemKind;
@@ -644,6 +646,43 @@ fn contrast_as_painted() {
     let faded = (Kind::Contrast, "Faded".to_owned());
     let half = (Kind::Contrast, "Hello there".to_owned());
     assert_eq!(found, [faded, half]);
+}
+
+/// A drawing that nobody computes says nothing about what is on it. What hides it is known again.
+#[test]
+fn nothing_is_known_on_a_picture_that_is_not_computed() {
+    let picture = || {
+        let words = || text("Hello there").color(0x8080_80ff);
+        let card = view(NodeKind::Box).pad(8.0).fill(0x7070_70ff);
+        view(NodeKind::Box).with([
+            view(NodeKind::Canvas).size(200.0, 100.0),
+            column().with([words(), card.with([words()])]),
+        ])
+    };
+    let mut world = World::new(200.0, 100.0);
+    world.host.draw = Some(Box::new(|_, canvas, _| {
+        canvas.pixels(Pixels {
+            key: 1,
+            values: Rc::default(),
+            shader: None,
+            pictures: Rc::default(),
+            reference: PixelFunction::Unseen,
+            is_effect: false,
+        });
+    }));
+    let node = world.add(picture());
+    world.frame();
+    let found = problems(&mut world);
+    let [on_card] = &found[..] else {
+        panic!("{found:?}");
+    };
+    let column = world.child(node, 1);
+    let card = world.child(column, 1);
+    assert_eq!(
+        (on_card.kind, on_card.node),
+        (Kind::Contrast, world.child(card, 0))
+    );
+    assert_eq!(world.scene.unseen_pictures(), [world.child(node, 0)]);
 }
 
 /// Letters of a span are on the background that it has itself.

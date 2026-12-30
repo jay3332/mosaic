@@ -108,6 +108,7 @@ pub struct Runtime {
     pub(crate) ticks: u32,
     pub(crate) steps: u64,
     pub(crate) step_limit: Option<u64>,
+    pixel_limit: Option<u64>,
     /// Counts where steps are taken, if somebody wants to know. Then each one is a tick.
     pub(crate) counter: Option<Box<Counter>>,
     pub(crate) cancel: Arc<AtomicBool>,
@@ -284,6 +285,9 @@ pub struct Options {
     pub fonts: Rc<dyn Fn() -> FontDb>,
     /// The program stops after about so many steps of its code, for running programs that may never end.
     pub step_limit: Option<u64>,
+    /// A drawing whose function `pixel` would take more steps than this for all of its pixels isn't painted, for whoever
+    /// measures what is around it and hasn't the time: see [`PixelFunction::Unseen`](mosaic_scene::PixelFunction::Unseen).
+    pub pixel_limit: Option<u64>,
     /// Counts the steps, for [`Runtime::take_spent`]. The function says which places are in the program and not in the library.
     pub counts: Option<IsOwn>,
     /// Notes every turn from the start, as after [`Runtime::trace`]. Only so is it known of the first change of each view whether it is one.
@@ -318,6 +322,7 @@ impl Default for Options {
             places: None,
             fonts: Rc::new(FontDb::bundled),
             step_limit: None,
+            pixel_limit: None,
             counts: None,
             traces: false,
             cancel: Arc::default(),
@@ -399,6 +404,7 @@ impl Runtime {
             steps: 0,
             joined: String::new(),
             step_limit: options.step_limit,
+            pixel_limit: options.pixel_limit,
             counter: options.counts.map(|is_own| Box::new(Counter::new(is_own))),
             cancel: options.cancel,
             most_calls: options.most_calls,

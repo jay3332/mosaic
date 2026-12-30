@@ -343,7 +343,7 @@ pub(super) fn rings(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
                 &sight.whole_box(n, &sight.own_box(n)),
                 &seen.found.clip,
                 color,
-                |place| is_behind_layer(sight, n, place),
+                |place| is_behind_layer(sight, n, place) || sight.is_unknown(n, place),
             )
             && contrast < FAINT
             && !changes_with_focus(sight, n)

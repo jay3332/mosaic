@@ -7,6 +7,7 @@ use mosaic_abi::{EventId, NodeKind, Role};
 use super::boxes::Side;
 use super::sight::Sight;
 use super::{boxes, contrast, controls, quote, short};
+use crate::node::Content;
 use crate::{NodeId, Scene};
 
 /// What [`Scene::problems`] goes by.
@@ -272,6 +273,18 @@ impl Scene {
                 }
             })
             .collect()
+    }
+}
+
+impl Scene {
+    /// The drawings whose colors [nobody computes](crate::PixelFunction::Unseen), so that nothing is known about what is on them.
+    pub fn unseen_pictures(&self) -> Vec<NodeId> {
+        let is_unseen = |ix: &u32| {
+            let content = &self.nodes[*ix].content;
+            matches!(content, Content::Canvas(drawing) if drawing.is_unseen())
+        };
+        let all = self.nodes.alive().filter(is_unseen);
+        all.map(|ix| self.nodes.id(ix)).collect()
     }
 }
 
