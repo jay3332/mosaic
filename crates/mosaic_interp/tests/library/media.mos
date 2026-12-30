@@ -1,5 +1,6 @@
 import std.media.{Media, Playing, player, sounds}
 import std.test.{TestClock, TestPlayer, TestSounds}
+import std.ui.{Button}
 
 const coin = Media("coin.wav", length: 400ms)
 const song = Media("song.mp3", title: "Needle", by: "Ana Lind", length: 3s)

@@ -120,7 +120,7 @@ fn icons_that_a_program_has() {
         let script = compile("icons.mos", source, false);
         paths.iter().filter(|path| script.contains(**path)).count()
     };
-    let button = "func main() -> IconData = .a_arrow_down";
+    let button = "import std.style.{IconData}\n\nfunc main() -> IconData = .a_arrow_down";
     assert_eq!(drawn(button), 1);
     let mut project = Project::single("icons.mos", button);
     let list = project.find("std/icons/all.mos").expect("a list");
@@ -130,7 +130,8 @@ fn icons_that_a_program_has() {
         compile("icons.mos", button, false) == without,
         "the list costs something without an import"
     );
-    let picker = "import std.icons.all.{icons}
+    let picker = "import std.icons.{icons}
+import std.style.{IconData}
 func main(wanted: string) -> List<IconData> = icons.filter(icon => icon.name.contains(wanted))";
     assert_eq!(drawn(picker), paths.len());
 }

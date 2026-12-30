@@ -2,6 +2,8 @@
 //! wide 612 fit
 //! window
 
+import std.ui.{Button, Checkbox, Page}
+
 struct Job { name: string, done: bool = false }
 
 export component Preview {

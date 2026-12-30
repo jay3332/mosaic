@@ -27,6 +27,8 @@ component Ship {
 An ordinary program hears presses, shows who is there, and lets the gamepad do what keys do:
 
 ```mosaic
+import std.gamepad.{gamepad}
+
 component Shop {
   consume gamepad
   mount { await gamepad.as_keys() }
@@ -72,6 +74,7 @@ They come as keys, to what has the focus. So lists, menus, sliders, dialogs and 
 ## A test
 
 ```mosaic
+import std.gamepad.{gamepad}
 import std.test.{TestGamepad}
 
 test "the gamepad opens the search" {

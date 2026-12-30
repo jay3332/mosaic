@@ -2,6 +2,7 @@
 
 import help.{HelpEntry, help}
 import look.{cell_height, cell_width}
+import std.input.{Key}
 
 /// Keys that scroll. All others close a page.
 func scrolls(k: Key) -> bool = match k.named {

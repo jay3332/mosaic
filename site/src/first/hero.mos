@@ -5,6 +5,7 @@ import floor.{tablet}
 import go.{Go}
 import pieces.{Picture, Piece, Pieces, logo}
 import sizes.{sizes}
+import std.drawing.{Stroke}
 import theme.{letters}
 
 /// The upper end of the logo's middle, where its bands meet. It goes on in all directions.

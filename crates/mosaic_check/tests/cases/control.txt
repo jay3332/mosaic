@@ -943,6 +943,7 @@ component Home {
   }
 }
 test "t" { render Home() }
+import std.ui.{Button}
 >> warning statement.lost_change 7:5 `alpha.push(3)`: nothing reads `alpha` after this, so the change is lost
 >> warning statement.lost_change 13:7 `beta.push(3)`: nothing reads `beta` after this, so the change is lost
 >> warning statement.lost_change 19:9 `gamma.push(3)`: nothing reads `gamma` after this, so the change is lost

@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// What a component starts while it is removed gets to its first wait. What a service starts for it goes on.
 component App {
   state open = true

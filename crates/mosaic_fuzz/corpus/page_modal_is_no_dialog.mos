@@ -1,5 +1,7 @@
 // A page called each modal layer a dialog, also when the program doesn't.
 
+import std.ui.{Button}
+
 component App {
   state open = false
   Column {

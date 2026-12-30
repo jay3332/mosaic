@@ -1,5 +1,7 @@
 // Right programs about views: the block of an `if` gets what its condition says, and names keep their values while a view leaves.
 
+import std.ui.{Button}
+
 type Digit = int where self < 10
 
 func leaving(it: Digit) -> Transition = Transition(offset_x: it * 1px)

@@ -1,5 +1,7 @@
 //! A promise about the layout, proved for every width and every name.
 
+import std.ui.{Button}
+
 export component Contact {
   property name: string
   event call()

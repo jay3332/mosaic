@@ -1,4 +1,5 @@
 import std.secrets.{secrets}
+import std.ui.{Button}
 
 component App {
   consume secrets

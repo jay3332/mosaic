@@ -1,5 +1,7 @@
 //! paint 354 352 --click 'text_field:To' --steps 'type br'
 
+import std.ui.{Combobox}
+
 struct City { name: string, country: string }
 
 const cities = [

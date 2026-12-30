@@ -1,5 +1,7 @@
 //! paint 190 fit
 
+import std.ui.{Checkbox}
+
 struct Thing { name: string, packed: bool = false }
 
 export component Preview {

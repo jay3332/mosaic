@@ -39,6 +39,9 @@ func white_can_be_read(tint: Tint) -> bool = tint.main.contrast(#ffffff) >= 4.5
 // proved
 func links_can_be_read(is_raised: bool) -> bool =
   color.text_accent.contrast(if is_raised { color.surface_raised } else { color.surface }) >= 4.5
+import std.locale.{Locale}
+import std.time.{Date, Weekday}
+import std.ui.{Base}
 "#;
 
 #[test]

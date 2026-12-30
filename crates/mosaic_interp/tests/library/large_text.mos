@@ -1,5 +1,9 @@
 //! Controls of the library with a text of 200 %, and what is beside them. The library has no such theme itself: it would count as one of each program.
 
+import std.locale.{Locale}
+import std.time.{Time}
+import std.ui.{Base, Button, Checkbox, ListRow, MenuButton, MenuItem, RadioGroup, Stat, TimeField}
+
 theme Twice: Base {
   font {
     small = Font(look.font, size: 28px, line: 40px)

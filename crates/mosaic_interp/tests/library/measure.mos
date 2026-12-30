@@ -1,5 +1,8 @@
 //! `Font.measure` says what a `Text` takes.
 
+import std.drawing.{Canvas, Point, Size}
+import std.ui.{Base}
+
 theme Large: Base {
   font { body = Font(size: 30px, line: 40px) }
 }

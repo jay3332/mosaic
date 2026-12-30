@@ -3,6 +3,10 @@
 
 //! A row that somebody can push out of a list, toward the start.
 
+import std.drawing.{Point, Size}
+import std.input.{claim}
+import std.time.{Instant}
+
 /// As far as this, letting go removes the row.
 const far = 56px
 /// In px per second. So fast, it goes where it was pushed, however far that is.

@@ -1,6 +1,8 @@
 // Chapter 5, "Constant expressions": a constant is computed at build time and has the same value as anywhere else, also when it
 // is JSON.
 
+import std.json
+
 enum Kind {
   case plain
   case one(float32)

@@ -29,8 +29,8 @@ fn edit(start: u32, end: u32, text: &str) -> Edit {
 fn which_edits_fit_together() {
     let clash = |a: (u32, u32, &str), b: (u32, u32, &str)| {
         let (a, b) = (edit(a.0, a.1, a.2), edit(b.0, b.1, b.2));
-        assert_eq!(super::clash(&a, &b, true), super::clash(&b, &a, true));
-        super::clash(&a, &b, true)
+        assert_eq!(super::clash(&a, &b), super::clash(&b, &a));
+        super::clash(&a, &b)
     };
     assert!(clash((0, 5, "x"), (4, 6, "y")));
     assert!(clash((0, 9, "x"), (4, 6, "y")));
@@ -44,20 +44,15 @@ fn which_edits_fit_together() {
     assert!(clash((3, 3, "\nimport a"), (3, 3, "x")));
     assert!(!clash((3, 3, ", A"), (3, 3, ", B")));
     assert!(clash((3, 3, ", A"), (3, 3, ", B: 3")));
-    let imports = [edit(3, 3, "\nimport a"), edit(3, 3, "\nimport b")];
-    assert!(super::clash(&imports[0], &imports[1], false));
 
     let taken = [edit(3, 3, "import a\n")];
+    assert_eq!(fits(&taken, &[edit(3, 3, "import a\n")]), Some(vec![]));
     assert_eq!(
-        fits(&taken, &[edit(3, 3, "import a\n")], true),
-        Some(vec![])
-    );
-    assert_eq!(
-        fits(&taken, &[edit(3, 3, "import a\n"), edit(9, 9, "x")], true),
+        fits(&taken, &[edit(3, 3, "import a\n"), edit(9, 9, "x")]),
         None
     );
     assert_eq!(
-        fits(&taken, &[edit(9, 9, "x")], true),
+        fits(&taken, &[edit(9, 9, "x")]),
         Some(vec![edit(9, 9, "x")])
     );
 }
@@ -93,7 +88,6 @@ fn all_imports_of_a_file_in_one_round() {
     ];
     let folder = TestFolder::new(&files);
     let mut workspace = Workspace::open(folder.path()).unwrap();
-    workspace.use_small_prelude();
     let fixes = fix(&mut workspace, false).unwrap();
     assert_eq!(fixes.applied.len(), 3);
     assert_eq!(
@@ -116,7 +110,7 @@ fn places_move_with_the_text() {
 #[test]
 fn certain_fixes_until_nothing_changes() {
     // The parser knows this from other languages, and then the checker has something to say about it.
-    let text = "import json\n\nfunction total(items: List<int>) -> int {\n  let sum = items.sum()\n  sum\n}\n";
+    let text = "import std.json\n\nfunction total(items: List<int>) -> int {\n  let sum = items.sum()\n  sum\n}\n";
     let (fixes, after) = fix_text(text, false);
     assert!(!fixes.applied.is_empty());
     assert_eq!(fixes.changed.len(), 1);
@@ -245,21 +239,21 @@ fn an_import_stays_while_there_are_errors() {
 
 #[test]
 fn what_isnt_needed_goes_before_what_is_missing() {
-    let text = "service log {\n  func write(text: string) { print(text) }\n}\n\nfunc load(name: string) needs { log } { print(name) }\n\ncomponent Main {\n  Button(on click => load(\"a\")) { \"Load\" }\n}\n";
+    let text = "service log {\n  func write(text: string) { print(text) }\n}\n\nfunc load(name: string) needs { log } { print(name) }\n\ncomponent Main {\n  Button(on click => load(\"a\")) { \"Load\" }\n}\nimport std.ui.{Button}\n";
     let (fixes, after) = fix_text(text, false);
     let done: Vec<&str> = fixes.applied.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(done, ["remove `log`"]);
     assert_eq!(after, text.replace(" needs { log }", ""));
 
     // What is needed stays, also if its name is wrong somewhere.
-    let text = "service log {\n  func write(text: string) { print(text) }\n}\n\nfunc load(name: string) needs { log } { lgo.write(name) }\n\ncomponent Main {\n  Button(on click => load(\"a\")) { \"Load\" }\n}\n";
+    let text = "service log {\n  func write(text: string) { print(text) }\n}\n\nfunc load(name: string) needs { log } { lgo.write(name) }\n\ncomponent Main {\n  Button(on click => load(\"a\")) { \"Load\" }\n}\nimport std.ui.{Button}\n";
     let (_, after) = fix_text(text, false);
     assert!(after.contains("needs { log } {"), "{after}");
 }
 
 #[test]
 fn line_breaks_of_windows_stay() {
-    let text = "import json\r\n\r\nfunction one() -> int = 1\r\n";
+    let text = "import std.json\r\n\r\nfunction one() -> int = 1\r\n";
     let (_, after) = fix_text(text, false);
     assert!(
         !after.replace("\r\n", "").contains(['\r', '\n']),

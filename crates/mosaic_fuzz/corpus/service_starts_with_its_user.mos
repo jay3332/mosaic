@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// A service is made together with who consumes it, so its states begin with what others have then, and not with what they have when somebody uses it
 /// for the first time.
 service store {

@@ -28,6 +28,7 @@ component App {
     for i in 0..<100 key i { Line(name: "line $i") }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// The least time of a few runs, in ms.

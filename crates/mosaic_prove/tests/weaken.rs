@@ -133,8 +133,8 @@ fn definitions_count() {
     assert_eq!(change((spec, new), (spec, old)), []);
 
     let spec = "assert tall(self)";
-    let old = "func tall(c: Component) -> bool = forall t in c.texts { t.height >= 20px }";
-    let new = "func tall(c: Component) -> bool = forall t in c.texts { t.height >= 2px }";
+    let old = "func tall(c: Component) -> bool = forall t in c.texts { t.height >= 20px }\nimport std.test.{Component}";
+    let new = "func tall(c: Component) -> bool = forall t in c.texts { t.height >= 2px }\nimport std.test.{Component}";
     assert_eq!(change((spec, old), (spec, new)), [How::Asserted]);
     let inline = "assert forall t in self.texts { t.height >= 20px }";
     assert_eq!(change((spec, old), (inline, "")), []);

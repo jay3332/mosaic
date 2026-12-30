@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 struct Order { number: string }
 enum PayError { case declined, case offline }
 enum Charged { case ok(Order), case error(PayError) }

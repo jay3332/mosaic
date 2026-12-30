@@ -1,5 +1,8 @@
 // The same for the cells of components, for loops of views over bytes, and for what children, watches and computed values keep of them.
 
+import std.binary.{Bytes}
+import std.ui.{Button}
+
 component Bar {
   property data: Bytes
   "${data.count}:${data.last ?? 0}"

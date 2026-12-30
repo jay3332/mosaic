@@ -1,6 +1,7 @@
 //! What a key asks for that needs the outside: a file, the clipboard, the window.
 
 import documents.{Document}
+import std.input.{Key}
 
 export enum Action {
   case open(Document)

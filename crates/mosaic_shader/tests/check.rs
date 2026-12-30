@@ -61,7 +61,7 @@ fn pictures_hide_factors_too() {
     let source = "export func it(at: Point, size: Size) -> Color {
         let x = (at.x / 1px).floor() + 8
         return #ffffff.faded(1% * (x.wrapping_mul(x) & 15))
-    }";
+    }\nimport std.drawing.{Point, Size}";
     let program = compile(source);
     let pixel =
         Pixel::new(&program, find(&program, "it"), OnStop::Magenta).expect("a card can do it");
@@ -291,10 +291,16 @@ fn shaders_need_a_position_a_size_and_a_color() {
         assert!(problems[0].notes.join("").contains(why), "{problems:?}");
     };
     let form = "pixel(at: Point, size: Size) -> Color";
-    refused("export func it(at: Point) -> Color = #ffffff", form);
-    refused("export func it(at: Point, size: Size) -> int = 1", form);
     refused(
-        "export func it(at: int, size: Size) -> Color = #ffffff",
+        "export func it(at: Point) -> Color = #ffffff\nimport std.drawing.{Point}",
+        form,
+    );
+    refused(
+        "export func it(at: Point, size: Size) -> int = 1\nimport std.drawing.{Point, Size}",
+        form,
+    );
+    refused(
+        "export func it(at: int, size: Size) -> Color = #ffffff\nimport std.drawing.{Size}",
         form,
     );
 }

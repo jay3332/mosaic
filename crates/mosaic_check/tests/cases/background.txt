@@ -31,6 +31,7 @@ export component Page {
   }
   Text("$shown ${count.value ?? 0} ${sum.value ?? 0.0}", on click => show())
 }
+import std.threads.{in_background}
 
 ## what may not be done there
 export component Page {
@@ -49,6 +50,7 @@ export component Page {
     Text("f $n", on click { let at = await in_background(() => { let _ = spawn load(); return 1 }); n = at })
   }
 }
+import std.threads.{in_background}
 >> background.effect 9:55 `n`: a state can't be written in the background
 >>   note: let the lambda give the new value: `n = await in_background(() => …)`
 >> background.effect 10:55 `add`: `add` can't run in the background: only pure code and functions of C, Rust and wasm can
@@ -75,6 +77,7 @@ export component Page {
     Text("$n", on click { n = await in_background(work) + await first(() => 1) })
   }
 }
+import std.threads.{in_background}
 >> background.lambda 1:74 `work`: `in_background` needs a lambda that is written here, or the name of a function: of `work`, nobody knows what it reads
 >>   note: write `in_background(() => …)` where the values are
 >> background.type 8:71 `sort`: `sort` can't go to the background: it is a function, and a function may read what changes
@@ -98,6 +101,7 @@ export component Page {
     children
   }
 }
+import std.threads.{in_background}
 >> background.type 7:57 `columns`: `columns` can't go to the background: `Column2.text` in it is a function
 >>   note: take what the work needs out of it first
 >> background.type 8:54 `() => (i: int) => i + n`: what this gives can't come back from the background: it is a function, and a function may read what changes
@@ -109,6 +113,7 @@ export component Page {
   func later() { in_background(() => 1) }
   Text("$n", on click { now(); later() })
 }
+import std.threads.{in_background}
 >> async.task_value 3:20 `in_background(() => 1)`: a task can only be named, awaited or left alone, not used as a value
 >>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
 
@@ -118,6 +123,7 @@ export component Page {
   computed twice = in_background(() => n * 2)
   if let .ready(twice) = twice { Text("$twice") }
 }
+import std.threads.{in_background}
 >> async.task_value 3:20 `in_background(() => n * 2)`: a task can only be named, awaited or left alone, not used as a value
 >>   fix (likely): load it with `async computed`: 3:3 `` -> `async `
 
@@ -137,6 +143,7 @@ export component Page {
   async func after() { await in_background(() => count(n)) }
   Text("$n", on click { twice(); later(); soon(); after() })
 }
+import std.threads.{in_background}
 >> background.effect 6:23 `in_background`: this already runs in the background
 >>   fix (certain): do it here, without `in_background`: 6:17 `await in_background(() => count(n))` -> `count(n)`
 >> warning statement.unused 9:25 `() => { let _ = count(n) }`: this gives no value, and running it in the background does nothing else
@@ -150,6 +157,7 @@ export component Page {
   }
   Text("${items.count}", on click => sort())
 }
+import std.threads.{in_background}
 >> warning async.old_value 4:39 `items`: `items` may have changed while this ran, and that is lost
 >>   4:13 `await in_background(() => items.sorted())`: this waits
 >>   note: keep it in a `var`, and give `items` its value from there

@@ -30,7 +30,7 @@ Settings have the form `name = e`, with a constant expression, except for `text_
   [`version`], [`string`], [that of the package], [Its version for people],
   [`icon`], [`string`], [a plain icon], [A PNG or SVG file, relative to the package],
   [`site`], [`string`], [none], [Where the app is on the web, such as `https://ana.example` or `https://example.com/notes`. See `url.full` in #sec("apps-files")],
-  [`theme`], [`Theme`], [`Base`], [See #sec("style-themes")],
+  [`theme`], [`Theme`], [`Plain`], [See #sec("style-themes")],
   [`dark_theme`], [`Theme`], [made from `theme`], [See #sec("style-themes")],
   [`terminal_theme`], [`Theme`], [`TerminalTheme`], [The theme for the target `terminal`],
   [`terminal_dark_theme`], [`Theme`], [made from `terminal_theme`], [The same for terminals that say that their background is dark. `dark` says there what the terminal says, and is true if it says nothing],
@@ -143,6 +143,9 @@ route "/*rest" => NotFound()
 If the expression after `=>` is no call of a component, the route is a #term[file] of the program: a constant expression with a `string` or `Bytes`. In a `for` there is one for each item.
 
 ```mosaic
+import std.json
+import std.url
+
 struct Post { name: string, title: string, text: string }
 const posts = [Post("rice", "Rice", "Wash it first.")]
 component PostPage { property post: Post; Text(post.text) }
@@ -240,6 +243,8 @@ An app without a `window` has one with `Router()` as its content.
 `window.open(which: AppWindow)` opens a window of the app, or brings it to the front if it is open. A value of `AppWindow` is one of the windows that the `app` of the package declares. `.settings` is `window Settings`, and `.note_list` is `window NoteList`: the name of the value is that of the window with small letters, and with `_` where a new word begins. Such a value can be kept, compared and given on.
 
 ```mosaic
+import std.ui.{Button}
+
 app Notes {
   window Main { App() }
   window Settings(width: 480px, height: 560px) { SettingsPage() }

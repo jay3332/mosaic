@@ -10,6 +10,7 @@ import net.net.{Net, NetHand}
 import net.params.{NetParams}
 import net.solver.{solved}
 import net.tiles.{Field, locked, wires}
+import std.input.{PointerButton}
 
 type Game = Midend<Net>
 

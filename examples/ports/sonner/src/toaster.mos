@@ -4,6 +4,10 @@ import list.{ToastList}
 import look.{ToastLook, ToastLookDark, usual_close_icon}
 import stack.{narrow_window}
 import state.{toast}
+import std.input.{Key, Modifiers}
+import std.style.{IconData, Insets, Theme}
+import std.test.{TestClock}
+import std.ui.{Button}
 import store.{Entry}
 import swipe.{usual_sides}
 import toast.{Kind, Lifetime, Mark, Position, Settings, Side}

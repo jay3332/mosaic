@@ -1,3 +1,5 @@
+import std.input.{DropItem}
+
 // Chapter 13, "Carrying views": what comes from another program comes with the mouse. In pages, the mouse of a test stayed where it was.
 component App {
   Row {

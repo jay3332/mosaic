@@ -1,5 +1,8 @@
 //! JSON of the types of a program.
 
+import std.json
+import std.time.{Date, Instant, Time}
+
 enum Shape {
   case dot
   case circle(radius: float)

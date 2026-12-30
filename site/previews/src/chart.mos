@@ -1,6 +1,8 @@
 //! paint 370 fit --hover 338,448
 //! wide 628 fit --hover 598,188
 
+import std.ui.{Chart, Heading, Series}
+
 export component Preview {
   Grid(columns: .fit(min: 280px), gap: space.xl, pad: space.sm) {
     Column(gap: space.md) {

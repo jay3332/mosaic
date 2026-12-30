@@ -1,5 +1,7 @@
 //! Lists with a fixed count as fields. In native programs those of numbers and the like lie in the struct, up to 1 kB. Nobody may notice.
 
+import std.json
+
 enum Tone { case low, case high }
 enum Mark { case none_yet, case at(int, int) }
 

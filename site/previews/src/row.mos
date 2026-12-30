@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Avatar}
+
 export component Preview {
   Column(gap: space.lg) {
     Row(gap: space.md) {

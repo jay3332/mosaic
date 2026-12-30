@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // A service that somebody consumes is made, also if nobody reads anything of it: it can have something to do.
 service base {
   state n = 1

@@ -9,6 +9,8 @@ There is much code in the world that you don't want to write again. Mosaic can c
 `extern` says which functions there are, where they come from, and which types they have:
 
 ```mosaic
+import std.ui.{Code, TextArea}
+
 extern js "marked" version "18" {
   pure func parse(markdown: string) -> string
 }
@@ -36,6 +38,9 @@ What comes back is checked. If the function gives a number where you have promis
 For C there is a header, and Mosaic compares your declaration with it:
 
 ```mosaic src/main.mos
+import std.binary.{Bytes}
+import std.ui.{TextField}
+
 extern c "zlib.h" link "z" {
   pure func crc32(start: uint64, data: Bytes, count: uint32) -> uint64
 }
@@ -79,6 +84,8 @@ For Rust it is the same with `extern rust "image" version "0.25"`, and Mosaic bu
 Some things exist as finished pieces of an interface, such as a map. `platform` puts them into your program:
 
 ```mosaic
+import std.ui.{Base}
+
 struct Coordinate { latitude: float, longitude: float }
 
 platform MapView {

@@ -32,6 +32,8 @@ component Badge {
 component Unrelated {
   Box(width: 1px)
 }
+import std.test.{fits}
+import std.ui.{Base}
 "#;
 
 fn key(source: &str) -> Key {
@@ -87,7 +89,7 @@ fn what_is_used_matters() {
 /// Texts look like that if nothing else is said.
 #[test]
 fn what_is_inherited_matters() {
-    let night = |look: &str| key(&format!("theme Night {{ {look} }}\n{SOURCE}")).meaning;
+    let night = |look: &str| key(&format!("theme Night: Base {{ {look} }}\n{SOURCE}")).meaning;
     let first = night("font { title = Font(size: 20px) }");
     assert_eq!(first, night("font { title = Font(size: 21px) }"));
     for look in [

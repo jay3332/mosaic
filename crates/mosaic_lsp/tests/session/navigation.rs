@@ -35,6 +35,7 @@ component Card {
 component Main {
   Card(shape: three(), on close => {})
 }
+import std.ui.{Button}
 "#;
 
 fn session() -> Session {
@@ -306,11 +307,11 @@ fn renaming_changes_every_file() {
 
 #[test]
 fn templates_and_themes_are_found() {
-    let text = "theme Night { color { accent = .black } }\n\
+    let text = "theme Night: Base { color { accent = .black } }\n\
                 theme Late: Night { color { accent = .white } }\n\
                 template Loud for Button { set width = 200px }\n\
                 component Main { Button(use Loud) { \"a\" } }\n\
-                app Shop { theme = Late; route \"/\" => Main() }\n";
+                app Shop { theme = Late; route \"/\" => Main() }\nimport std.ui.{Base, Button}\n";
     let mut session = Session::new(text);
     for (part, name, line) in [
         ("theme = La‸te", "Late", 1),

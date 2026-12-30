@@ -1,5 +1,8 @@
 // The date of today.
 
+import std.test.{TestClock}
+import std.time.{Date, Time}
+
 component Due {
   property day: Date
   consume clock

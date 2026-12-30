@@ -1,6 +1,8 @@
 // Chapter 10, "Themes": for a theme `T`, `T.dark` is a theme that sets only `look.dark`.
 
-theme Ocean { look { hue = 200.0 } }
+import std.ui.{Base}
+
+theme Ocean: Base { look { hue = 200.0 } }
 
 component App {
   Column(theme: Ocean.dark) { "a" }

@@ -1,5 +1,7 @@
 //! paint 354 170
 
+import std.ui.{Card, Carousel}
+
 export component Preview {
   Column(pad_x: space.xl) {
     Carousel("Rooms", item_width: 140px) {

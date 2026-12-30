@@ -1,5 +1,9 @@
 //! Presses whose view is disabled meanwhile, and dialogs that can't be used for a while.
 
+import std.drawing.{Point}
+import std.input.{claim}
+import std.ui.{Button}
+
 gesture Hold {
   event down()
   event up()

@@ -5,6 +5,8 @@
 The component that owns a value has a `state`. Others get it as a `property` and ask for changes with an `event`.
 
 ```mosaic
+import std.ui.{IconButton}
+
 component Stepper {
   property value: int
   event change(value: int)
@@ -37,6 +39,8 @@ component Order {
 ## Shared state: services
 
 ```mosaic
+import std.ui.{Button}
+
 export struct Product { id: int, name: string, price: float }
 
 export service cart {
@@ -57,6 +61,8 @@ Only its own functions change the state of a service. Use one for what belongs t
 What reaches a server is a service whose functions have no body, with an implementation that the `app` provides and another one for tests:
 
 ```mosaic
+import std.http.{HttpError}
+
 export struct NewAccount { email: string }
 
 export service accounts {
@@ -82,6 +88,10 @@ A `context` is a value for a part of the tree: `context compact: bool = false`, 
 ## Loading
 
 ```mosaic
+import std.http.{HttpError}
+import std.json
+import std.ui.{ErrorNote, Skeleton}
+
 struct User { id: int, name: string }
 
 async func load_user(id: int) -> Result<User, HttpError> needs { http } {
@@ -128,6 +138,8 @@ component Profile {
 ## Doing things
 
 ```mosaic
+import std.ui.{Button, TextArea, toasts}
+
 component Editor {
   property name: string
   consume clock, files, toasts
@@ -176,6 +188,9 @@ component Editor {
 ## Undo
 
 ```mosaic
+import std.input.{History}
+import std.ui.{Button, IconButton}
+
 component Shopping {
   state items: History<List<string>> = History(["Bread"])
   Column(gap: space.sm) {
@@ -207,6 +222,8 @@ component Shopping {
 ## Screens
 
 ```mosaic
+import std.ui.{Button, EmptyState}
+
 app Shop {
   title = "Shop"
   route "/" => Home()
@@ -228,6 +245,10 @@ component ProductScreen {
 When the items are known while the program is built, a `for` makes a route for each. The page gets the item itself, so nothing has to be looked up:
 
 ```mosaic
+import std.json
+import std.ui.{Redirect}
+import std.url
+
 struct Post { name: string, text: string }
 const posts = [Post("Lemon cake", "With a thick crust.")]
 
@@ -263,6 +284,8 @@ A `Scroll` with `Router()` in its block begins at the top for each new page, and
 `storage` keeps values between runs with `save` and `load`, and texts with `set` and `get`, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
 
 ```mosaic
+import std.ui.{Checkbox, TextField}
+
 struct Item { name: string, bought: bool = false }
 
 component Shopping {

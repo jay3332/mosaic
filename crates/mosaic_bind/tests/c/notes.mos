@@ -1,5 +1,7 @@
 //! Declarations for `./notes.h`.
 
+import std.binary.{Bytes}
+
 export extern c "./notes.h" link "notes" {
   // Check: Does `notes_book_destroy` also end each `NotesPage`? Its documentation seems to say so. Then the
   // program has to end those first, or Mosaic ends them again.

@@ -37,7 +37,7 @@ impl<'a> States<'a> {
     /// use mosaic_tools::states::States;
     ///
     /// let mut workspace = Workspace::in_memory("app");
-    /// let door = "component Door {\n  state open = false\n  Button(if open { \"Close\" } else { \"Open\" }, on click => open = !open)\n}\n";
+    /// let door = "component Door {\n  state open = false\n  Button(if open { \"Close\" } else { \"Open\" }, on click => open = !open)\n}\nimport std.ui.{Button}\n";
     /// workspace.set_modules(&[("a.mos", door)]);
     /// let states = States::of(&workspace, &Subject::find(&workspace, "Door")?)?;
     /// assert_eq!((states.graph.states.len(), states.dead_ends().len()), (2, 0));

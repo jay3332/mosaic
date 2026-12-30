@@ -1426,6 +1426,8 @@ export service files {
   /// line and no character is cut, and the next part begins at `from + 1b * part.count`:
   ///
   /// ```mosaic
+  /// import std.files.{FileError}
+  ///
   /// async func count_lines(path: string) -> Result<int, FileError> needs { files } {
   ///   var (at, lines) = (0b, 0)
   ///   while true {

@@ -1,5 +1,6 @@
 // Chapter 15, "Until something holds": what a test spawns waits in turns, and can look at views there. That stopped the test, except on pages.
 import std.tasks.{until}
+import std.ui.{Button}
 
 component App {
   state count = 0

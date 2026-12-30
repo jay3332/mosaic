@@ -1,6 +1,7 @@
 //! Pictures made of pieces with straight sides: the logo, the cut that each page has beside its title, and those of the first page.
 
 import sizes.{sizes}
+import std.drawing.{Canvas, Path, Point, Size, Stroke}
 
 export enum Tint {
   case violet

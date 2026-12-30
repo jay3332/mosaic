@@ -48,6 +48,8 @@ export extend<E> TestView<E> {
   /// `on paste`. No `on key` hears of it.
   ///
   /// ```mosaic
+  /// import std.style.{Pixels}
+  ///
   /// test "a screenshot is attached" {
   ///   let view = render Chat()
   ///   view.paste([.picture((await Pixels(1, data: [255, 0, 0, 255]).png()).value ?? [])])
@@ -63,6 +65,8 @@ export extend<E> TestView<E> {
   /// Shows a text in the field with the focus as an input method does while somebody chooses the characters, in place of what it showed before.
   ///
   /// ```mosaic
+  /// import std.ui.{TextField}
+  ///
   /// test "a word is finished" {
   ///   let view = render TextField(label: "Name", value: "")
   ///   view.find(.text_field, "Name").focus()
@@ -271,6 +275,8 @@ export service TestLog {
 /// everything that `random` has: `test "…" with { random: TestRandom(seed: 7) } { … }`. A function can get its numbers from one, too:
 ///
 /// ```mosaic
+/// import std.test.{TestRandom}
+///
 /// test "a die has six sides" {
 ///   let random = TestRandom(seed: 7)
 ///   for _ in 1..100 { expect random.int(1, 6) <= 6 }
@@ -292,6 +298,8 @@ export service TestRandom for random {
 /// A `storage` that is empty at first, for tests of a program that can't keep something.
 ///
 /// ```mosaic
+/// import std.test.{TestStorage}
+///
 /// test "says that nothing is saved" {
 ///   let storage = TestStorage(fails: .full)
 ///   let view = render Notes() with { storage }
@@ -361,6 +369,8 @@ struct Kept {
 /// The service `files` in memory, with files that are there at first and a person who chooses those of `chosen`. It has its times from `clock`.
 ///
 /// ```mosaic
+/// import std.test.{TestFiles}
+///
 /// test "shows how large it is" {
 ///   let files = TestFiles(["notes/a.txt": "Buy milk".to_bytes()], chosen: ["notes/a.txt"])
 ///   let view = render Sizes() with { files }
@@ -592,6 +602,8 @@ func end_of_line(data: Bytes, start: int, end: int) -> int {
 /// Remembers messages in place of showing them.
 ///
 /// ```mosaic
+/// import std.test.{TestClock, TestNotifications}
+///
 /// test "says when it can't tell" {
 ///   let clock = TestClock()
 ///   let view = render Timer() with { clock, notifications: TestNotifications(allowed: false) }
@@ -604,6 +616,8 @@ func end_of_line(data: Bytes, start: int, end: int) -> int {
 /// What `ask` shows waits for `answer`:
 ///
 /// ```mosaic
+/// import std.test.{TestNotifications}
+///
 /// test "starts the timer again" {
 ///   let notifications = TestNotifications()
 ///   let view = render Timer() with { notifications }
@@ -616,6 +630,8 @@ func end_of_line(data: Bytes, start: int, end: int) -> int {
 /// What is planned stays in `scheduled`, unless there is a clock that lets its time come:
 ///
 /// ```mosaic
+/// import std.test.{TestClock, TestNotifications}
+///
 /// test "tells when the tea is ready" {
 ///   let clock = TestClock()
 ///   let notifications = TestNotifications(until: clock.until)

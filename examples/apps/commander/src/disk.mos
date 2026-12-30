@@ -1,5 +1,7 @@
 //! Folders and files: what the panels need to know about them, on the real disk and in memory.
 
+import std.files.{FileError}
+
 export enum Kind {
   case folder
   case file

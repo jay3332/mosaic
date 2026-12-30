@@ -1,5 +1,8 @@
 // Chapter 13, "Commands": which command a key belongs to, while views and commands come and go, and what runs once.
 
+import std.input.{Command, Shortcut}
+import std.ui.{Button}
+
 component App {
   state on = true
   state row = 0

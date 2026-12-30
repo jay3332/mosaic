@@ -1,6 +1,8 @@
 //! `for x in xs { out.push(x) }` appends the whole list at once in native programs. The lists that it reads stay as they are, also when
 //! the first one is shared with the result, or when both are the same.
 
+import std.ui.{Button}
+
 struct Note {
   text: string
   parts: List<string>

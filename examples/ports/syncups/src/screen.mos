@@ -1,5 +1,7 @@
 //! What all screens have in common.
 
+import std.ui.{Button, Heading}
+
 /// Goes to `parent`: back when people came from there, and otherwise in place of this screen, as after opening a link.
 export func leave(parent: string) needs { router } {
   let before = router.history.get(router.history.count - 2)

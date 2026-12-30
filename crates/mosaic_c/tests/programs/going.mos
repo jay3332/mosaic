@@ -1,6 +1,8 @@
 //! What asks about the pointer, a press or the focus in its root view goes away while that is so. The next view under the pointer hears of it
 //! without a move, which a page in a browser learns later.
 
+import std.ui.{Button}
+
 component Entry {
   property name: string
   event gone()

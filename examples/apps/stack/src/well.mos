@@ -1,6 +1,7 @@
 //! What the game looks like: the well with everything in it, and small pictures of single pieces.
 
 import game.{Game, Piece, Shape, columns, rows}
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
 
 func tint(shape: Shape) -> Color = match shape {
   case i => color.data_1

@@ -6,6 +6,8 @@ It was tried in tests, with a service that is made up. Nobody has signed in with
 
 ```mosaic
 import sign_in.{OAuth, Provider, SignInError, TestAccount, account}
+import std.http.{HttpError, Response}
+import std.ui.{Button, ErrorNote, Skeleton}
 
 const shelves: Provider = Provider(
   authorize: "https://books.example/authorize",

@@ -4,6 +4,7 @@
 //!     cd "$(ls -d */ | pick --title "Where to?")"
 
 import std.cli.{CliView, TestCli, cli}
+import std.ui.{TextField}
 
 app Pick {
   run = main

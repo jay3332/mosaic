@@ -262,6 +262,8 @@ In this table $v$ and $v'$ are values of the same type out of `float2`, `float3`
 
 #example[
 ```mosaic
+import std.num.{float2, float3}
+
 func brightness(color: float3) -> float = color.dot(float3(0.2126, 0.7152, 0.0722))
 func toward(from: float2, to: float2) -> float2 = (to - from).normalized
 ```]
@@ -941,6 +943,8 @@ Here `[]` becomes a `Start`, although `self[0]` stops for it. `Start.from([])` i
 
 #example[
 ```mosaic
+import std.num.{clamp}
+
 type Percent = int where self >= 0 && self <= 100
 
 func half(p: Percent) -> Percent = p / 2

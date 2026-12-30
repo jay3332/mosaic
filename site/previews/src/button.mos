@@ -1,5 +1,7 @@
 //! paint 274 fit
 
+import std.ui.{Button}
+
 export component Preview {
   state seats = 2
   state booking = false

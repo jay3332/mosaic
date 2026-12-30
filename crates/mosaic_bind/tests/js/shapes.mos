@@ -1,5 +1,7 @@
 //! Declarations for the package `shapes`.
 
+import std.binary.{Bytes}
+
 /// Where something is.
 export enum Side {
   case left

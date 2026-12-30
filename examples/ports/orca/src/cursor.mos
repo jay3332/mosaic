@@ -2,6 +2,7 @@
 
 import client.{Client, opened}
 import orca.{is_allowed}
+import std.input.{Key}
 
 /// Where an arrow key goes.
 export func way(k: Key) -> (int, int)? = match k.named {

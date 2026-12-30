@@ -3,6 +3,7 @@
 import documents.{Document}
 import help.{help_groups, help_height, short_help}
 import stash.{Stash}
+import std.time.{Instant}
 
 func listed(names: List<string>, height: int = 24) -> Stash {
   var stash = Stash(is_loaded: true)

@@ -24,9 +24,7 @@ impl Checker<'_> {
     /// Finds out which themes the program uses, and gives each of them its values. All code must be checked by then.
     pub fn finish_themes(&mut self) {
         self.find_app_themes();
-        if self.is_strict() {
-            self.program.plain_theme = self.usual_theme();
-        }
+        self.program.plain_theme = self.usual_theme();
         self.asked_forms();
         self.own_forms();
         self.fill_themes();
@@ -410,6 +408,7 @@ impl Checker<'_> {
             self.contrasts(&stacks, &more, true);
         }
         self.check_shades(&all, &low);
+        self.check_asked(&all);
         self.problems(&all, usual.as_ref());
     }
 

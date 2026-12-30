@@ -1,7 +1,7 @@
 //! Names that nothing has, or that stand for something that isn't a value.
 
 use mosaic_abi::Interaction;
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Fix, FixStatus, Span, Symbol};
 use mosaic_ir::{ServiceId, ViewKind};
 use mosaic_syntax::ast::{self, Ident};
 
@@ -297,8 +297,7 @@ impl<'a> Body<'_, 'a> {
         let (module, wanted) = (self.env.module, self.wanted_of(name.span));
         let holds = Some(self.holds.kind);
         let missing = self.c.not_imported(name, module, wanted, holds);
-        let missing = missing.filter(|(.., status)| *status == FixStatus::Certain);
-        let missing = missing.map(|(_, def, _)| Entry {
+        let missing = missing.map(|def| Entry {
             def,
             exported: true,
             span: name.span,
@@ -327,9 +326,6 @@ impl<'a> Body<'_, 'a> {
 
     /// What the name of something unknown stands for by its place.
     fn wanted_of(&mut self, name: Span) -> Wanted {
-        if !self.c.is_strict() {
-            return Wanted::Value;
-        }
         let is_view =
             self.view_called == Some(name) || self.implied.and_then(ViewKind::of).is_some();
         if is_view {
@@ -392,9 +388,13 @@ impl<'a> Body<'_, 'a> {
         };
         let about_it = |d: &&mut Diagnostic| d.code == "name.unknown" && d.span == name.span;
         if let Some(diagnostic) = self.c.diagnostics.last_mut().filter(about_it) {
-            // A similar name isn't meant.
+            // Neither a similar name is meant nor one of another module.
+            let imports = |fix: &Fix| fix.edits.iter().any(|edit| edit.text.contains("import "));
+            if diagnostic.fixes.iter().any(imports) {
+                diagnostic.notes.clear();
+            }
             let fixes = &mut diagnostic.fixes;
-            fixes.retain(|fix| fix.status == FixStatus::Certain);
+            fixes.retain(|fix| fix.status == FixStatus::Certain && !imports(fix));
             let message = format!("this `{}` is only known in its block", name.name);
             *diagnostic = diagnostic.clone().label(place, message);
         }

@@ -1,5 +1,7 @@
 // Works in the background that call functions of C, for `later.rs`.
 
+import std.threads.{in_background}
+
 extern c "store.h" {
   type Store = "Store*" close: close_store
   func open_store(n: int) -> Store

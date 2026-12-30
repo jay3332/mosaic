@@ -4,6 +4,9 @@ import game.{Game}
 import game.keys.{Trigger}
 import levels.{levels}
 import rules.{solution}
+import std.json
+import std.test.{TestClock}
+import std.ui.{Button, Heading}
 import world.{Move, World}
 
 app Puzzle {

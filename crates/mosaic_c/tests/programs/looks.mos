@@ -1,5 +1,7 @@
 //! Borders in which each edge has a color, a width and a style of its own, and themes for a part of the window, drawn at every step.
 
+import std.ui.{Base, Button}
+
 theme Day: Base {
   color { surface = #ffece9, text = #402020, line = #cc8877 }
 }

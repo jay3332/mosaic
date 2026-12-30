@@ -2,8 +2,16 @@
 
 import reader.{Reader, Words, searched}
 import shelf.{Note, matching, shelf}
+import std.files.{FileError}
+import std.input.{Command, Shortcut}
+import std.test.{TestClock}
+import std.time.{Instant, ago}
+import std.ui.{
+  Base, Button, CommandPalette, Divider, EmptyState, Heading, IconButton, SearchField, Segments, Skeleton,
+  SplitPane, Toasts, toasts,
+}
 
-theme Margin {
+theme Margin: Base {
   look {
     hue = 70.0
     accent_hue = 40.0
