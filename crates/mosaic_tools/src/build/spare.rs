@@ -4,7 +4,7 @@
 use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, Span, obj};
 use mosaic_ir::visit::{VisitorMut, write};
-use mosaic_ir::{Code, CompUse, Const, Expr, ExprKind, Program, TypeTable};
+use mosaic_ir::{CellId, Code, CompUse, Const, Expr, ExprKind, Program, TypeTable};
 
 use super::script::Reason;
 use super::size;
@@ -45,26 +45,33 @@ impl Spare {
 /// comes from `mono`, and nothing was optimized.
 pub fn without_lazy(program: &mut Program, sources: &SourceMap) -> Vec<Reason> {
     struct Put<'a> {
-        /// The property of every kind of `Table`, by component.
-        lazy: Vec<Option<mosaic_ir::CellId>>,
+        /// The property of every kind of `Table`, by component, and whether a table is lazy that says nothing about it.
+        lazy: Vec<Option<(CellId, bool)>>,
         sources: &'a SourceMap,
         found: Vec<Span>,
+    }
+
+    fn is_true(code: &Code) -> bool {
+        matches!(code.expr.kind, ExprKind::Const(Const::Bool(true)))
     }
 
     impl VisitorMut for Put<'_> {
         fn comp_use(&mut self, usage: &mut CompUse) {
             write::walk_comp_use(self, usage);
-            let Some(lazy) = self.lazy[mosaic_base::Idx::index(usage.comp)] else {
+            let Some((lazy, by_itself)) = self.lazy[mosaic_base::Idx::index(usage.comp)] else {
                 return;
             };
-            let Some((_, given)) = usage.props.iter_mut().find(|(cell, _)| *cell == lazy) else {
+            let given = usage.props.iter().position(|(cell, _)| *cell == lazy);
+            if !given.map_or(by_itself, |at| is_true(&usage.props[at].1)) {
                 return;
-            };
-            if matches!(given.expr.kind, ExprKind::Const(Const::Bool(true))) {
-                let no = ExprKind::Const(Const::Bool(false));
-                *given = Code::constant(Expr::new(no, TypeTable::BOOL, given.expr.span));
-                self.found.push(usage.span);
             }
+            let no = ExprKind::Const(Const::Bool(false));
+            let no = Code::constant(Expr::new(no, TypeTable::BOOL, usage.span));
+            match given {
+                Some(at) => usage.props[at].1 = no,
+                None => usage.props.push((lazy, no)),
+            }
+            self.found.push(usage.span);
         }
     }
 
@@ -74,8 +81,9 @@ pub fn without_lazy(program: &mut Program, sources: &SourceMap) -> Vec<Reason> {
         if name.split('<').next() != Some("Table") || !is_of_library(comp.span) {
             return None;
         }
-        let mut props = comp.props.iter().map(|prop| prop.cell);
-        props.find(|cell| comp.cells[*cell].name.as_str() == "lazy")
+        let mut props = comp.props.iter();
+        let lazy = props.find(|prop| comp.cells[prop.cell].name.as_str() == "lazy")?;
+        Some((lazy.cell, lazy.default.as_ref().is_some_and(is_true)))
     });
     let mut put = Put {
         lazy: lazy.collect(),
