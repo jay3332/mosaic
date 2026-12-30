@@ -929,13 +929,13 @@ The service `camera` of `std.media` is used without being provided. The device i
 
 - `s` is a wish: a device that has only one camera gives that. Cameras of computers are `.front`, unless their name says otherwise.
 - The picture has 1280 #sym.times 720 pixels, or what the device has that is nearest to that. It stands upright, however the device is held.
-- A `Snapshot` has `data`, which is a JPEG file, `size` and `picture`. It is never mirrored. As text it is `Snapshot(•••)`.
+- A `Snapshot` has `data`, which is a JPEG file, `size` and `picture`. It is never mirrored.
 - The person is asked by the first `follow`, and never at the start of the program. On Android, where the system shows no reason itself, the program shows the `camera_reason` of its `app` (#sec("apps-declaration")) if the person has said no before.
 - `CameraError` is `.refused` if the person or the system says no, `.unsupported` where nothing can see, `.not_found` without a camera, `.busy` if another program has it, `.closed`, or `.failed(message)`. Each has a `message` for people.
 
 `CameraView(label: l, side: s)` is a component that shows `camera.picture` and calls `follow(side: s)` as long as it is there, and again when a window gets visible.
 
-A tool that shows or records what a program does has gray in place of what a camera sees.
+A tool that shows or records what a program does has gray in place of what a camera sees, and `Snapshot(•••)` in place of a photo.
 
 
 == Addresses <async-addresses>

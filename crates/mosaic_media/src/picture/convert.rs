@@ -76,8 +76,8 @@ const BITS: i32 = 13;
 
 /// What a value of the brightness and of each color adds, times `1 << BITS`.
 struct Factors {
-    black: i32,
-    y: i32,
+    black: i16,
+    y: i16,
     red_v: i32,
     green_u: i32,
     green_v: i32,
@@ -96,7 +96,7 @@ impl Factors {
         let whole = |value: f64| (value * f64::from(1 << BITS)).round() as i32;
         Self {
             black,
-            y: whole(y),
+            y: whole(y) as i16,
             red_v: whole(c * 2.0 * (1.0 - red)),
             green_u: whole(-c * 2.0 * (1.0 - blue) * blue / green),
             green_v: whole(-c * 2.0 * (1.0 - red) * red / green),
@@ -171,8 +171,9 @@ fn fill<const STEP: usize>(f: &Factors, u: &[u8], v: &[u8], out: &mut Row) {
 
 fn shade(f: &Factors, y: &[u8], colors: &Row, out: &mut [u32]) {
     let one = |y: u8, red: i32, green: i32, blue: i32| {
-        let light = (i32::from(y) - f.black) * f.y + (1 << (BITS - 1));
-        let byte = |value: i32| (value >> BITS).clamp(0, 255) as u32;
+        // Everything that fits into 16 bits is there: any processor can do that with many at once.
+        let light = i32::from(i16::from(y) - f.black) * i32::from(f.y) + (1 << (BITS - 1));
+        let byte = |value: i32| ((value >> BITS) as i16).clamp(0, 255) as u32;
         byte(light + red) | byte(light + green) << 8 | byte(light + blue) << 16 | 0xff00_0000
     };
     let colors = colors.red.iter().zip(&colors.green).zip(&colors.blue);

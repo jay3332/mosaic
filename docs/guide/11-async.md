@@ -493,6 +493,7 @@ test "somebody doesn't want to be seen" {
 - The camera is open as long as the `CameraView` is shown, and not a moment longer. Nothing has to be closed. When somebody goes to another program, its light goes out too.
 - Show it after a press, and not at the start: then people know why they are asked.
 - `side: .front` is the camera that looks at the person. That picture is mirrored, as people know it, but a photo isn't.
+- [`examples/receipts.mos`](../../examples/receipts.mos) is a small program that keeps photos.
 - `photo.data` is a JPEG file, for `files.save_as("receipt.jpg", photo.data)` or to send it to a server.
 - Pages can see only with HTTPS, or on your own computer.
 - For phones and the Mac, your `app` says why, as `camera_reason = "To photograph your receipts."`.

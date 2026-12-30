@@ -224,6 +224,7 @@ const TESTED_TOO: &[&str] = &[
     "examples/memos.mos",
     "examples/mentions.mos",
     "examples/pomodoro.mos",
+    "examples/receipts.mos",
     "examples/settings.mos",
     "examples/sketch.mos",
     "examples/apps/calendar",
