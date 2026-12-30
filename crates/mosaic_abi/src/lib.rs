@@ -15,7 +15,9 @@ pub use address::Address;
 pub use day::Day;
 pub use location::{NoLocation, Place};
 pub use space::{Around, Between, File, Kept, Met, Pixels, Shot, Space, Spot, Take};
-pub use text_size::{TEXT_SIZES, follows_text, sized, text_step};
+pub use text_size::{
+    TEXT_SIZES, follows_text, font_scale, font_sized, has_text_sizes, sized, text_step,
+};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {
@@ -544,8 +546,6 @@ props! {
     Picture = "picture": Image, Paint;
     /// The `id` of the thing that the camera goes along with. Its middle counts from there.
     Follow = "follow": Str, Paint;
-    /// A [`Tristate`]: whether the wheel comes closer without a key, only with one, or never.
-    WheelZooms = "wheel_zooms": Enum, Meaning;
     /// Whether a pin is shown also if something hides its place.
     InFront = "in_front": Numbers, Paint;
     // Names in these are lists of letters: how many, and the code of each.
@@ -722,8 +722,6 @@ named_enum! {
         HasShortcut = "has_shortcut",
         /// A scene has another size, or what is in it takes more room or less.
         Measure = "measure",
-        /// The wheel wants to come closer to what a scene shows, or go away from it.
-        WheelZoom = "wheel_zoom",
         /// Something else is selected in a text field, or its caret is elsewhere. Typing tells it together with [`Self::Change`].
         SelectionChange = "selection_change",
         /// Files, a picture or a text were pasted.
@@ -734,7 +732,15 @@ named_enum! {
 impl EventId {
     /// Whether handlers answer if they have used it, and the others only get it if they haven't.
     pub const fn is_answered(self) -> bool {
-        matches!(self, Self::Key | Self::Shortcut | Self::HasShortcut)
+        matches!(
+            self,
+            Self::Wheel | Self::Key | Self::Shortcut | Self::HasShortcut
+        )
+    }
+
+    /// Whether a handler that gives no answer has used it.
+    pub const fn is_used_silently(self) -> bool {
+        matches!(self, Self::Wheel)
     }
 }
 

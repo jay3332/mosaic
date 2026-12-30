@@ -48,6 +48,7 @@ export const parts = {
   LAYER: '`Layer`',
   FOCUS: '`focus`, `blur`, `autofocus`, `focus.to`',
   GROUP: '`focus_group`',
+  SOMETIMES: '`focusable` that changes, of a view that is no control',
   FIELD: '`submit`',
   SELECTION: '`selection` of a field',
   SENDS: '`enter_submits`',
@@ -90,5 +91,4 @@ export const parts = {
   DEV: 'development builds',
   AGAIN: 'pages of `mosaic run`, whose state goes on when the program was changed (`runAgain`)',
   TESTED: 'tests (`runTest`)',
-  WHEEL: '`wheel` in gestures (`onPhaseWheel`)',
 };

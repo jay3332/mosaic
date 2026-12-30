@@ -83,9 +83,20 @@ pub struct OptOptions {
     pub address_of: Option<fn(&str) -> String>,
     /// Whether what makes the program uses the versions of kernels that work on lanes. A kernel that has some isn't put into another one then.
     pub versions: bool,
-    /// Whether the program gets its themes once for each of [`mosaic_abi::TEXT_SIZES`], if its app follows the size of text: first those that
-    /// it has, then all of them again for the next step. Without it the themes stay as they are, for what works that out while the program runs.
-    pub sizes: bool,
+    /// How the program follows the size of text that a person has chosen, if its app does.
+    pub sizes: Sizes,
+}
+
+/// What becomes of the themes of a program whose app follows the size of text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Sizes {
+    /// The program is only shown in the usual size, so it doesn't follow it any more.
+    #[default]
+    Usual,
+    /// It gets them once for each of [`mosaic_abi::TEXT_SIZES`]: first those that it has, then all of them again for the next step.
+    Each,
+    /// They stay as they are, for what works that out while the program runs.
+    Running,
 }
 
 impl Default for OptOptions {
@@ -98,7 +109,7 @@ impl Default for OptOptions {
             stay: &[],
             address_of: None,
             versions: true,
-            sizes: false,
+            sizes: Sizes::Usual,
         }
     }
 }
@@ -126,6 +137,11 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
         || program.comps.iter().any(|c| !c.generics.is_empty());
     if options.level == OptLevel::None || generic {
         return program;
+    }
+    if options.sizes == Sizes::Usual
+        && let Some(app) = &mut program.app
+    {
+        app.follows_text_size = false;
     }
     if let Some(address_of) = options.address_of {
         put_addresses(&mut program, address_of);

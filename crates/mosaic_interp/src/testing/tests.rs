@@ -681,7 +681,7 @@ fn the_mouse_and_the_wheel() {
     assert!(screen.scene.is(a, mosaic_abi::Interaction::Hovered));
     screen
         .hands()
-        .scroll(scroll, Point::new(0.0, 30.0))
+        .scroll(scroll, Point::new(0.0, 30.0), Modifiers::default())
         .unwrap();
     assert_eq!(at(&screen, a), [0.0, -30.0]);
     assert_eq!(

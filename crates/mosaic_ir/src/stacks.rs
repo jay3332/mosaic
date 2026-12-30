@@ -36,7 +36,7 @@
 
 mod places;
 
-use mosaic_abi::{TEXT_SIZES, follows_text, sized};
+use mosaic_abi::{TEXT_SIZES, follows_text, font_sized, sized};
 use mosaic_base::{Idx, Span, define_index};
 
 use crate::opt::evaluate::{Evaluator, TokenValues};
@@ -230,13 +230,29 @@ pub fn make_larger(program: &Program, value: &mut Expr, step: u8) {
             let Ty::Struct(id, _) = program.types.get(value.ty) else {
                 return;
             };
-            for (field, part) in program.structs[*id].fields.iter().zip(parts) {
-                if matches!(field.name.as_str(), "size" | "line") {
-                    make_larger(program, part, step);
+            let fields = &program.structs[*id].fields;
+            let size = fields.iter().position(|field| field.name == "size");
+            let Some(size) = size.and_then(|at| length_in(&mut parts[at]).copied()) else {
+                return;
+            };
+            for (field, part) in fields.iter().zip(parts) {
+                if matches!(field.name.as_str(), "size" | "line")
+                    && let Some(length) = length_in(part)
+                {
+                    *length = font_sized(*length, size, step);
                 }
             }
         }
         _ => {}
+    }
+}
+
+/// The length that an expression is, if it is a constant.
+fn length_in(value: &mut Expr) -> Option<&mut f64> {
+    match &mut value.kind {
+        ExprKind::Const(Const::Float(length)) => Some(length),
+        ExprKind::Convert(_, of) | ExprKind::Some(of) => length_in(of),
+        _ => None,
     }
 }
 

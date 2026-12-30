@@ -354,15 +354,15 @@ export const pointer = (e, el) => {
     at = e.pointerType === '' || click && !e.detail ? { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 } : e;
   return {
     $position: placeOf(at, el),
-    $window_position: { $x: at.clientX, $y: at.clientY },
-    $view_size: { $width: width, $height: height },
+    $window_position: { $x: at.clientX, $y: at.clientY },         //?$window_position
+    $view_size: { $width: width, $height: height },               //?$view_size
     // The menu key gives a `contextmenu` without a pointer or without a button.
     $kind: e._kind || { touch: 1, pen: 2 }[e.pointerType] || (e.type === 'contextmenu' && (e.button < 0 || e.pointerType === '') ? 3 : 0),
     $button: [0, 2, 1][e.button] || 0,
-    $pressure: e.pressure || (click ? 1 : 0),
+    $pressure: e.pressure || (click ? 1 : 0),                     //?$pressure
     $modifiers: modifiers(e),
     $id: e.pointerId || 0,
-    $clicks: clicksOf(e),
+    $clicks: clicksOf(e),                                         //?$clicks
   };
 };
 /** Browsers count only clicks, so `on pointer_down` and `on pointer_up` ask the press: it follows the one before if that was the same button, near and a moment ago. */
@@ -377,23 +377,35 @@ export const clicksOf = e => {
   return p._clicks;
 };
 
-/** `wheel`, on the element itself, so that the rest of the page scrolls without waiting for the program. A `Scroll` inside that can still move comes first. */
-export const onWheel = (el, f) => el.addEventListener('wheel', e => {
-  // Who gets it is found once, because a handler can change the phase.
-  e._to ??= reached(e.target).find(n => n._wheels || n._phases?.some(here => here()) || canScroll(n, e.deltaX, e.deltaY)); //?WHEEL
-  if (e._to !== el || f._here && !f._here()) return;                                                                       //?WHEEL
-  if (reached(e.target).find(n => n === el || n._wheels || canScroll(n, e.deltaX, e.deltaY)) !== el) return;
-  e.preventDefault();
-  const unit = [1, 100 / 3, innerHeight][e.deltaMode];
-  turn(f, { $delta: { $x: e.deltaX * unit * (isMirrored(el) ? -1 : 1), $y: e.deltaY * unit }, $modifiers: modifiers(e) });
-}, {
-  passive: false,
-  capture: !!f._here, //?WHEEL
-}, el._wheels = true);
-/** `wheel` of a gesture, in the phases for which `here` says so. It hears of it before the handlers of the view itself. */
-export const onPhaseWheel = (el, f, here) => {
-  const own = el._wheels;
-  f._here = here, (el._phases ||= []).push(here), onWheel(el, f), el._wheels = own;
+/**
+ * `wheel`, on the element itself, so that the rest of the page scrolls without waiting for the program. A `Scroll` inside that can still move comes first. The first
+ * handler that uses it is the last one that gets it: those of gestures, then those of the view, then the views around. With `asks`, `f` says whether it does.
+ */
+export const onWheel = (el, f, asks) => hearWheel(el, 1, asks ? f : w => (f(w), true));
+/** `wheel` of a gesture, which says whether it has used it. */
+export const onPhaseWheel = (el, f) => {
+  hearWheel(el, 0, f);
+  // Of two fingers on a trackpad, browsers tell as of a wheel with Control, but Safari on a Mac has events of its own.
+  let scale = 1;
+  ['gesturestart', 'gesturechange'].forEach(type => el.addEventListener(type, e => {
+    // Fingers on a screen come as pointers. Asked only here, because the first screen is made without a device.
+    if (navigator.maxTouchPoints || e.defaultPrevented) return;
+    e.preventDefault();
+    const { clientX, clientY } = e, deltaY = -100 * Math.log(e.scale / scale);
+    scale = e.scale;
+    if (type !== 'gesturestart') e.target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, composed: true, ctrlKey: true, clientX, clientY, deltaY }));
+    else scale = 1;
+  }));
+};
+export const hearWheel = (el, rank, f) => {
+  if (el._wheels) return void el._wheels[rank].push(f);
+  el._wheels = [[], []], el._wheels[rank].push(f);
+  el.addEventListener('wheel', e => {
+    if (e.defaultPrevented || reached(e.target).find(n => n === el || canScroll(n, e.deltaX, e.deltaY)) !== el) return;
+    const unit = [1, 100 / 3, innerHeight][e.deltaMode];
+    const w = { $delta: { $x: e.deltaX * unit * (isMirrored(el) ? -1 : 1), $y: e.deltaY * unit }, $modifiers: modifiers(e), $position: placeOf(e, el) };
+    if (turn(() => el._wheels.flat().some(f => f(w)))) e.preventDefault();
+  }, { passive: false });
 };
 export const canScroll = (n, x, y) => {
   const { overflowX, overflowY } = getComputedStyle(n), moves = (at, room, by) => by < 0 ? at > 0 : by > 0 && at < room - 1;
@@ -444,8 +456,8 @@ export const keyData = e => {
     $named: named,
     $text: types && e.key || '',
     $modifiers: modifiers(e),
-    $repeated: e.repeat,
+    $repeated: e.repeat,                                          //?$repeated
     $command: isApple() ? e.metaKey : e.ctrlKey,
-    $base: types ? baseOf(e) : '',
+    $base: types ? baseOf(e) : '',                                //?$base
   };
 };

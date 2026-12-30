@@ -256,6 +256,32 @@ fn all_passed(report: &Report, count: usize) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// What can be pressed is as large as its picture, whatever box it doesn't have.
+#[test]
+fn only_small_things_are_too_small_to_hit() {
+    let source = r#"
+component App {
+  Scene3D("Two", camera: Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true), size: 200px) {
+    Mesh(.box(0.6, 0.6, 0.6), at: float3(-0.5, 0, 0), label: "Large", on click { })
+    Mesh(.box(0.6, 0.1, 0.6), at: float3(0.5, 0, 0), label: "Flat", on click { })
+    Mesh(.box(0.1, 0.1, 0.1), at: float3(0.5, 0.5, 0))
+  }
+}"#;
+    let mut session = start(source, Size::new(300.0, 300.0));
+    session.picture();
+    let found = session.problems(false).into_iter();
+    let found: Vec<_> = found.map(|problem| problem.message).collect();
+    let [flat] = &found[..] else {
+        panic!("{found:#?}");
+    };
+    // 94 px for each length of 1.
+    assert!(flat.contains("\"Flat\" is 56"), "{flat}");
+    assert!(
+        flat.contains("px in the picture, too small to hit."),
+        "{flat}"
+    );
+}
+
 /// The ring of the focus goes around the picture of a thing, and pins cover what is behind them.
 #[test]
 fn a_thing_with_the_focus_has_a_ring() {

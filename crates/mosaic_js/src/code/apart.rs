@@ -656,7 +656,13 @@ mod tests {
     use crate::runtime::Parts;
 
     /// Functions of those modules that do need the page.
-    const OF_PAGE: [&str; 4] = ["atStop", "bytesFrom", "localeHere", "startPage"];
+    const OF_PAGE: [&str; 5] = [
+        "atStop",
+        "bytesFrom",
+        "hushAtStop",
+        "localeHere",
+        "startPage",
+    ];
 
     /// A name of the browser that is missing in [`GLOBALS`] keeps works in the page, and nobody is told.
     #[test]

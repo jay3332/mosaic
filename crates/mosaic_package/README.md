@@ -39,6 +39,14 @@ Whoever can write into this folder decides what is built, also when `mosaic.lock
 - **Stopping is fine at any moment.** What a killed process leaves in `packages/work/` is removed by the next one that is alone there.
 - **Several at once are fine.** Readers need no lock. Who fetches from the same repository waits for the other, so nothing is fetched twice.
 
+## A list as files
+
+`site` has the form of the files that a server gives out for a list of packages, `publish` writes them, and `archive` packs and unpacks a version. [tools.md](../../docs/design/tools.md#the-files-of-a-list) says what is in them and what strangers could try.
+
+`Store::files` names such a list. The store asks it before a repository, and keeps what it gets in the same folders with the same notes, so nothing depends on where a version came from. `lists/` in the cache has the last `state.json` and `list.json` of each list, or its files if it is a repository. If the list can't be read, or something in it doesn't fit together, the repository is asked. Only if that fails, too, there is an error, with both reasons.
+
+`curl` fetches the files, because nearly every system has it. It runs without the settings of the user, but with the proxies of the environment.
+
 ## What a repository can't do
 
 It is a stranger's. `git` gets it with the settings of the user, so signing in just works, but nothing that belongs to a repository runs: no hooks, no filters, no submodules. It never asks for a password, not on the terminal and not in a window: which server would get the answer is up to the stranger. Private repositories need a key that the agent of SSH knows, or a credential helper of `git`. `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` don't count here, also not in CI. With a command for SSH of your own, such as in `core.sshCommand`, this needs OpenSSH 8.4 or newer: older ones, and other programs, may still ask on the terminal.

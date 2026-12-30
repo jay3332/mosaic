@@ -1,7 +1,7 @@
 //! Calls of the name of a type: making values and converting them, as in `float(n)` and `Percent.from(x)`.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Conversion, Expr, ExprKind, FuncBody, RefinedId, Ty, TyId, TypeTable};
+use mosaic_ir::{Conversion, Dim, Expr, ExprKind, FuncBody, RefinedId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
 use super::call::unit_word;
@@ -300,6 +300,14 @@ impl<'a> Body<'_, 'a> {
                     ));
                     diagnostic = or_none(diagnostic, new, whole, needs_value);
                 }
+            }
+            (Ty::Dim(Dim::Deg), Ty::Float) => {
+                diagnostic = Diagnostic::error(
+                    "type.conversion",
+                    given.name,
+                    format!("a `{from}` has a unit, so it isn't clear which number is meant"),
+                );
+                diagnostic = super::mismatch::as_number(diagnostic, &object, whole);
             }
             (Ty::Dim(_), Ty::Float | Ty::Float32 | Ty::Int(_)) => {
                 let unit = unit_word(value.ty);

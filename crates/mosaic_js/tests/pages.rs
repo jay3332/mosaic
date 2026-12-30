@@ -167,6 +167,22 @@ fn a_level_that_changes_is_an_attribute() {
     assert!(html.contains("aria-level=1"), "{html}");
 }
 
+/// So it is in the bar of menus that the ARIA practices describe.
+#[test]
+fn an_entry_that_opens_a_menu_says_so() {
+    let html = only(
+        "component Main { state is_open = false
+  Row(role: .menu_bar) {
+    Box(role: .menu_item, expanded: is_open, on click => is_open = !is_open) { \"File\" }
+    Box(role: .menu_item, on click => is_open = false) { \"Close\" }
+    Box(role: .button, expanded: is_open, on click => is_open = !is_open) { \"More\" }
+  }
+}",
+    );
+    assert_eq!(html.matches("aria-expanded=false").count(), 2, "{html}");
+    assert_eq!(html.matches("aria-haspopup=menu").count(), 1, "{html}");
+}
+
 /// Programs, how many elements for the main part they have, and what is in it.
 const MAIN: &[(&str, usize, &str)] = &[
     (

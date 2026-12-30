@@ -27,6 +27,17 @@ pub fn is_package_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// What names have in common that people take for one another. In a list, only one of them can be there.
+pub(crate) fn looks_of(name: &str) -> String {
+    let letters = name.chars().filter(|c| *c != '_');
+    let letters = letters.map(|c| match c {
+        '0' => 'o',
+        '1' => 'l',
+        _ => c,
+    });
+    letters.collect()
+}
+
 /// `MyApp` and `my-app` as `my_app`.
 pub fn snake_case(name: &str) -> String {
     let mut result = String::new();

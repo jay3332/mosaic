@@ -22,6 +22,8 @@ pub enum Problem {
     NoGit,
     /// `git` failed and says this.
     Git(String),
+    /// The files of a list can't be fetched, or aren't what they should be, because of this.
+    Files(String),
     /// The repository can't be used, because of this.
     Refused(String),
     /// The commit in `mosaic.lock` isn't there any more.
@@ -64,6 +66,7 @@ impl fmt::Display for Problem {
             Self::NotTried => write!(f, "nobody asked for it, because too many others failed"),
             Self::NoGit => write!(f, "`git` isn't installed"),
             Self::Git(message) => write!(f, "`git` says: {message}"),
+            Self::Files(why) => write!(f, "{why}"),
             Self::Refused(why) => write!(f, "it can't be used: {why}"),
             Self::CommitGone(commit) => write!(f, "it doesn't have the commit {commit} any more"),
             Self::Changed(found) => write!(f, "its files have the hash {found} now"),

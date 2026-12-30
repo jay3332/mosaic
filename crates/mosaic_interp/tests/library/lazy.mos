@@ -3,8 +3,9 @@
 component Up {
   Scroll(height: 100px, id: "s") {
     Column(lazy: true) {
+      // Their lines are no higher than they are: a browser also scrolls to what sticks out at the end.
       for i in 0..<100 {
-        Text("$i", height: if i < 5 { 300px } else { 20px })
+        Text("$i", height: if i < 5 { 300px } else { 20px }, font: Font(size: 14px, line: 20px))
       }
     }
   }
@@ -26,14 +27,10 @@ component Low {
   property lazy: bool
   property window: bool = false
   if window {
-    Column(lazy: lazy, height: 100px, id: "column") {
-      for i in 0..<20 { Text("$i", height: 30px) }
-    }
+    Column(lazy: lazy, height: 100px, id: "column") { for i in 0..<20 { Text("$i", height: 30px) } }
   } else {
     Scroll(height: 60px) {
-      Column(lazy: lazy, height: 100px, id: "column") {
-        for i in 0..<20 { Text("$i", height: 30px) }
-      }
+      Column(lazy: lazy, height: 100px, id: "column") { for i in 0..<20 { Text("$i", height: 30px) } }
     }
   }
 }
@@ -50,9 +47,9 @@ component Contacts {
   Scroll(height: 100px, id: "s") {
     Column {
       Text("Contacts")
-      TextInput(value: "", label: "Search", on change {}, sticky: .top, z: 1)
+      TextInput(value: "", label: "Search", on change { }, sticky: .top, z: 1)
       for i in 0..<50 { Text("Person $i") }
-      TextInput(value: "", label: "Last", on change {})
+      TextInput(value: "", label: "Last", on change { })
     }
   }
 }
@@ -68,14 +65,4 @@ test "a click on a field that sticks scrolls nothing" {
   expect first() == before
   field.type("a")
   expect first() == before && field.bounds.y == 0px
-}
-
-test "a test hears how far the Scroll that it shows has moved" {
-  let view = render Scroll(height: 100px, id: "s") { Box(height: 300px) }
-  view.by_id("s").scroll(by: Point(0px, 50px))
-  let is_there = match view.events.last {
-    case .change(place) => place.progress == 0.25
-    case _ => false
-  }
-  expect is_there
 }

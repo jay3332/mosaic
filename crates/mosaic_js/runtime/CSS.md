@@ -161,10 +161,10 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `level` | the heading's element, or `aria-level` |
 | `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button`. An `option` or a `treeitem` does it with `setChosen(el, is)`, which also gives the list around it `aria-multiselectable` while an entry says that it isn't chosen, or two are. What an entry says with a constant only counts once another one changes |
 | `selected` | `aria-selected`; `aria-current=page` on a link; `aria-current=true` where a role has neither |
-| `expanded` | `aria-expanded`, and `aria-haspopup` with the role of a layer that is attached to it |
+| `expanded` | `aria-expanded`, and `aria-haspopup="menu"` for a `menu_item` |
 | `disabled` | `disabled` on `<button>`, `<input>`, `<textarea>`, `<fieldset>`; otherwise `aria-disabled=true` |
 | `live` | `aria-live=polite`, `assertive`. A view that appears with it → `announce(el, urgent)` when it is made |
-| `focusable` | `tabindex=0`, unless the element has it anyway. In Chromium an element that scrolls is a stop for Tab too, if nothing in it can have the focus. In a `Scroll` of several elements that is another one than the view, which then isn't `focused`. Leave it so: keys scroll only there, and with `tabindex=-1` a click would give it the focus instead of the view |
+| `focusable` | `tabindex=0`, unless the element has it anyway. Where it is computed and `false`, there is no `tabindex`, and so no way to give the view the focus; a control gets `tabindex=-1`, which only leaves it out for Tab. In Chromium an element that scrolls is a stop for Tab too, if nothing in it can have the focus. In a `Scroll` of several elements that is another one than the view, which then isn't `focused`. Leave it so: keys scroll only there, and with `tabindex=-1` a click would give it the focus instead of the view |
 | `tab_index` | `tabindex` |
 | `autofocus` | `autofocus(el)`. Not the attribute, which works only once |
 | `focus_group` | `el._group = 0`, `1` or `2` |

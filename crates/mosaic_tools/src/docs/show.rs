@@ -96,6 +96,7 @@ impl<'a> Docs<'a> {
                 others.splice(..0, shown.drain(..));
             }
         }
+        let same_name = others.len();
         for topic in found {
             let is_known = |known: &Topic| library.says_same(*known, topic);
             if !shown.contains(&topic.whole()) && !shown.iter().chain(&others).any(is_known) {
@@ -103,11 +104,12 @@ impl<'a> Docs<'a> {
             }
         }
         let found = others.len();
-        others.truncate(if shown.is_empty() {
-            RESULTS
-        } else {
-            RESULTS / 2
-        });
+        let most = match shown.is_empty() {
+            true => RESULTS,
+            false => RESULTS / 2,
+        };
+        // Many things with the name leave some room for what it means elsewhere.
+        others.truncate(most.max(same_name + 3));
         Self {
             library,
             view: View::Found {
