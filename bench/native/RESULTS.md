@@ -4,21 +4,21 @@ Written by `compare.mjs`, not by hand. Less is better in every line. A number is
 
 **The processor painted everything, on a private display without a real refresh rate.** So nothing here says how both do with a graphics card.
 
-| Lines where | Mosaic takes less | Slint takes less | nobody can say |
+| Lines where | Mosaic takes less | Slint takes less | both are the same, or too close to say |
 | --- | ---: | ---: | ---: |
-| Size | 3 of 3, 3.0 to 3.4 times |  |  |
-| Start | 6 of 6, 2.5 to 7.9 times |  |  |
-| Memory | 4 of 4, 2.0 to 2.2 times |  |  |
-| Doing nothing | 1 of 1, 2.3 times |  |  |
-| Typing | 3 of 3, 1.8 to 2.3 times |  |  |
-| Scrolling | 3 of 5, 2.2 to 2.5 times | 1 of 5, 1.4 times | 1 of 5 |
+| Size | 3 of 3, 3.2 to 3.6 times |  |  |
+| Start | 6 of 6, 2.3 to 7.6 times |  |  |
+| Memory | 4 of 4, 2.2 times |  |  |
+| Doing nothing | 1 of 7, 2.2 times |  | 6 of 7 |
+| Typing | 3 of 3, 1.9 to 2.5 times |  |  |
+| Scrolling | 3 of 5, 2.3 to 2.8 times | 1 of 5, 1.3 times | 1 of 5 |
 | Preview | 10 of 10, 1.7 to 10.8 times |  |  |
 | Editor | 2 of 18, 1.9 to 4.9 times | 12 of 18, 1.7 to 76.9 times | 4 of 18 |
 | The compiler alone | 7 of 8, 1.4 to 8.5 times |  | 1 of 8 |
 
 Slint takes less here, and its number comes first:
 
-- Scrolling, Rows: how uneven the time between two pictures is, ms: 1.5 <sub>1.5 – 1.7</sub> against 2.0 <sub>1.8 – 3.9</sub>. Without a real refresh, the X server makes one up from the moment when it is asked. Mosaic asks when it has drawn, which takes now more and now less time, and Slint paints by a timer of its own. Only a real display can say which one is even there.
+- Scrolling, Rows: how uneven the time between two pictures is, ms: 1.5 <sub>1.4 – 1.5</sub> against 1.9 <sub>1.8 – 3.1</sub>. Without a real refresh, the X server makes one up from the moment when it is asked. Mosaic asks when it has drawn, which takes now more and now less time, and Slint paints by a timer of its own. Only a real display can say which one is even there.
 - Editor, from opening it until a mistake is known in a file that nobody opened, ms: 71 <sub>67 – 80</sub> against 121 <sub>121 – 146</sub> with 100 components.
 - Editor, from a key until its mistake is known, in a screen, ms: 1.7 <sub>1.6 – 2.0</sub> against 93.1 <sub>89.7 – 95.3</sub> with 100 components, 2.7 against 209.6 with 1,000 components. Mosaic's server checks the whole package again 25 ms after the last key, and only then says what is wrong.
 - Editor, the same in what nearly everything uses, ms: 7.9 <sub>7.5 – 14.2</sub> against 91.2 <sub>86.4 – 93.6</sub> with 100 components, 88.8 against 221.3 with 1,000 components.
@@ -35,52 +35,68 @@ Slint takes less here, and its number comes first:
 
 |  | Mosaic | Slint with the same in it | Takes less | Slint at its best | Takes less | Its best is |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Counter: size, MB | 2.95 | 14.08 | Mosaic, 4.8 times | 8.77 | Mosaic, 3.0 times | the smallest |
-| To do: size, MB | 3.05 | 15.84 | Mosaic, 5.2 times | 10.18 | Mosaic, 3.3 times | the smallest |
-| Rows: size, MB | 2.99 | 15.65 | Mosaic, 5.2 times | 10.07 | Mosaic, 3.4 times | the smallest |
+| Counter: size, MB | 2.76 | 14.08 | Mosaic, 5.1 times | 8.77 | Mosaic, 3.2 times | the smallest |
+| To do: size, MB | 2.82 | 15.84 | Mosaic, 5.6 times | 10.18 | Mosaic, 3.6 times | the smallest |
+| Rows: size, MB | 2.79 | 15.65 | Mosaic, 5.6 times | 10.07 | Mosaic, 3.6 times | the smallest |
 
 ### Start
 
+3 rounds, with 3 starts of each program in every one.
+
 |  | Mosaic | Slint with the same in it | Takes less | Slint at its best | Takes less | Its best is |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Counter: first picture, ms | 17 <sub>16 – 39</sub> | 44 <sub>41 – 51</sub> | Mosaic, 2.6 times | 44 <sub>41 – 51</sub> | Mosaic, 2.6 times | the same |
-| To do: first picture, ms | 17 <sub>16 – 20</sub> | 43 <sub>42 – 58</sub> | Mosaic, 2.5 times | 43 <sub>42 – 58</sub> | Mosaic, 2.5 times | the same |
-| Rows: first picture, ms | 17 <sub>17 – 20</sub> | 53 <sub>47 – 59</sub> | Mosaic, 3.1 times | 48 <sub>45 – 61</sub> | Mosaic, 2.8 times | slint-software-z |
-| Counter: processor time until the first picture, ms | 5.7 <sub>5.4 – 7.5</sub> | 46.6 <sub>43.3 – 57.2</sub> | Mosaic, 8.2 times | 44.9 <sub>43.7 – 58.7</sub> | Mosaic, 7.9 times | the smallest |
-| To do: processor time until the first picture, ms | 6.7 <sub>5.6 – 7.5</sub> | 44.6 <sub>44.2 – 58.7</sub> | Mosaic, 6.6 times | 44.6 <sub>44.2 – 58.7</sub> | Mosaic, 6.6 times | the same |
-| Rows: processor time until the first picture, ms | 7.1 <sub>6.8 – 9.1</sub> | 57.3 <sub>49.0 – 61.7</sub> | Mosaic, 8.1 times | 50.4 <sub>48.8 – 65.7</sub> | Mosaic, 7.1 times | slint-software-z |
+| Counter: first picture, ms | 19 <sub>17 – 21</sub> | 44 <sub>43 – 77</sub> | Mosaic, 2.3 times | 44 <sub>43 – 77</sub> | Mosaic, 2.3 times | the same |
+| To do: first picture, ms | 19 <sub>17 – 21</sub> | 47 <sub>42 – 84</sub> | Mosaic, 2.5 times | 46 <sub>44 – 54</sub> | Mosaic, 2.4 times | the smallest |
+| Rows: first picture, ms | 20 <sub>17 – 26</sub> | 53 <sub>45 – 75</sub> | Mosaic, 2.6 times | 49 <sub>47 – 55</sub> | Mosaic, 2.4 times | the smallest |
+| Counter: processor time until the first picture, ms | 5.9 <sub>5.0 – 7.0</sub> | 44.7 <sub>43.7 – 59.6</sub> | Mosaic, 7.6 times | 44.7 <sub>43.7 – 59.6</sub> | Mosaic, 7.6 times | the same |
+| To do: processor time until the first picture, ms | 6.3 <sub>5.5 – 7.0</sub> | 47.0 <sub>43.9 – 63.3</sub> | Mosaic, 7.5 times | 47.0 <sub>43.9 – 63.3</sub> | Mosaic, 7.5 times | the same |
+| Rows: processor time until the first picture, ms | 6.9 <sub>6.5 – 8.4</sub> | 54.7 <sub>47.4 – 66.0</sub> | Mosaic, 7.9 times | 50.4 <sub>48.3 – 60.3</sub> | Mosaic, 7.3 times | the smallest |
 
 ### Memory
 
+1 to 3 rounds.
+
 |  | Mosaic | Slint with the same in it | Takes less | Slint at its best | Takes less | Its best is |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Counter: memory, MB | 5.2 <sub>5.1 – 5.2</sub> | 13.7 <sub>13.7 – 13.8</sub> | Mosaic, 2.6 times | 10.3 <sub>8.8 – 10.4</sub> | Mosaic, 2.0 times | the smallest |
-| To do: memory, MB | 5.6 <sub>5.3 – 5.6</sub> | 14.7 <sub>13.6 – 15.2</sub> | Mosaic, 2.6 times | 11.5 <sub>11.5 – 11.6</sub> | Mosaic, 2.1 times | the smallest |
-| Rows: memory, MB | 5.9 <sub>5.7 – 6.0</sub> | 15.9 <sub>15.0 – 16.0</sub> | Mosaic, 2.7 times | 12.7 <sub>11.4 – 12.7</sub> | Mosaic, 2.2 times | the smallest |
-| Rows: memory after scrolling, MB | 6.1 <sub>6.0 – 6.1</sub> | 15.5 <sub>10.7 – 16.2</sub> | Mosaic, 2.5 times | 12.0 <sub>11.7 – 12.7</sub> | Mosaic, 2.0 times | the smallest |
+| Counter: memory, MB | 4.8 | 12.7 | Mosaic, 2.7 times | 10.3 | Mosaic, 2.2 times | the smallest |
+| To do: memory, MB | 5.2 | 14.5 | Mosaic, 2.8 times | 11.4 | Mosaic, 2.2 times | the smallest |
+| Rows: memory, MB | 5.7 | 16.2 | Mosaic, 2.8 times | 12.7 | Mosaic, 2.2 times | the smallest |
+| Rows: memory after scrolling, MB | 5.8 <sub>5.6 – 5.8</sub> | 15.7 <sub>15.7 – 16.1</sub> | Mosaic, 2.7 times | 12.7 <sub>12.5 – 12.8</sub> | Mosaic, 2.2 times | the smallest |
 
 ### Doing nothing
 
+1 round.
+
 |  | Mosaic | Slint with the same in it | Takes less | Slint at its best | Takes less | Its best is |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rows: processor time with a caret that blinks, ms per second | 0.29 <sub>0.29 – 0.32</sub> | 0.66 <sub>0.64 – 0.75</sub> | Mosaic, 2.3 times | 0.66 <sub>0.64 – 0.75</sub> | Mosaic, 2.3 times | the same |
+| Counter: processor time, ms per second | 0.00 | 0.00 | the same | 0.00 | the same | the same |
+| To do: processor time, ms per second | 0.00 | 0.00 | the same | 0.00 | the same | the same |
+| Rows: processor time, ms per second | 0.00 | 0.00 | the same | 0.00 | the same | the same |
+| Counter: threads that wake up, per second | 0.0 | 0.0 | the same | 0.0 | the same | the same |
+| To do: threads that wake up, per second | 0.0 | 0.0 | the same | 0.0 | the same | the same |
+| Rows: threads that wake up, per second | 0.0 | 0.0 | the same | 0.0 | the same | the same |
+| Rows: processor time with a caret that blinks, ms per second | 0.30 | 0.64 | Mosaic, 2.2 times | 0.64 | Mosaic, 2.2 times | the same |
 
 ### Typing
 
+3 rounds.
+
 |  | Mosaic | Slint with the same in it | Takes less | Slint at its best | Takes less | Its best is |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rows: processor time for a key, ms | 1.15 <sub>1.00 – 1.18</sub> | 2.71 <sub>2.55 – 2.89</sub> | Mosaic, 2.3 times | 2.71 <sub>2.55 – 2.89</sub> | Mosaic, 2.3 times | the same |
-| Rows: from a key until the list has changed, ms | 1.4 <sub>1.3 – 1.5</sub> | 2.5 <sub>2.4 – 2.8</sub> | Mosaic, 1.8 times | 2.5 <sub>2.4 – 2.8</sub> | Mosaic, 1.8 times | the same |
-| Rows: the same, 95th percentile, ms<sup>1</sup> | 2.3 <sub>2.2 – 2.5</sub> | 12.8 <sub>11.4 – 15.4</sub> | Mosaic, 5.6 times | 12.8 <sub>11.4 – 15.4</sub> | Mosaic, 5.6 times | the same |
+| Rows: processor time for a key, ms | 1.08 <sub>0.97 – 1.13</sub> | 2.74 <sub>2.66 – 2.75</sub> | Mosaic, 2.5 times | 2.74 <sub>2.66 – 2.75</sub> | Mosaic, 2.5 times | the same |
+| Rows: from a key until the list has changed, ms | 1.3 <sub>1.2 – 1.4</sub> | 2.3 <sub>2.3 – 2.4</sub> | Mosaic, 1.9 times | 2.3 <sub>2.3 – 2.4</sub> | Mosaic, 1.9 times | the same |
+| Rows: the same, 95th percentile, ms<sup>1</sup> | 2.0 <sub>1.8 – 2.0</sub> | 13.0 <sub>10.5 – 14.3</sub> | Mosaic, 6.6 times | 13.0 <sub>12.5 – 13.9</sub> | Mosaic, 6.5 times | the smallest |
 
 ### Scrolling
 
+3 rounds.
+
 |  | Mosaic | Slint with the same in it | Takes less | Slint at its best | Takes less | Its best is |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rows: processor time for a refresh, ms | 0.45 <sub>0.42 – 0.46</sub> | 1.15 <sub>1.14 – 1.20</sub> | Mosaic, 2.5 times | 1.14 <sub>1.11 – 1.19</sub> | Mosaic, 2.5 times | slint-skia-software |
-| Rows: the same, 99th percentile, ms | 1.08 <sub>1.04 – 1.43</sub> | 2.36 <sub>2.34 – 2.40</sub> | Mosaic, 2.2 times | 2.36 <sub>2.34 – 2.40</sub> | Mosaic, 2.2 times | the same |
-| Rows: from one notch of the wheel until the list moves, ms<sup>2</sup> | 0.7 <sub>0.7 – 0.9</sub> | 17.1 <sub>17.0 – 17.5</sub> | Mosaic, 23.9 times | 17.1 <sub>17.0 – 17.5</sub> | Mosaic, 23.9 times | the same |
-| Rows: how uneven the time between two pictures is, ms | 2.0 <sub>1.8 – 3.9</sub> | 1.5 <sub>1.5 – 1.7</sub> | **Slint, 1.4 times** | 1.5 <sub>1.5 – 1.7</sub> | **Slint, 1.4 times** | the same |
+| Rows: processor time for a refresh, ms | 0.42 <sub>0.42 – 0.45</sub> | 1.16 <sub>1.12 – 1.17</sub> | Mosaic, 2.8 times | 1.16 <sub>1.12 – 1.17</sub> | Mosaic, 2.8 times | the same |
+| Rows: the same, 99th percentile, ms | 1.01 <sub>0.93 – 1.24</sub> | 2.32 <sub>2.29 – 2.36</sub> | Mosaic, 2.3 times | 2.32 <sub>2.29 – 2.36</sub> | Mosaic, 2.3 times | the same |
+| Rows: from one notch of the wheel until the list moves, ms<sup>2</sup> | 0.7 <sub>0.6 – 0.7</sub> | 17.2 <sub>17.1 – 17.4</sub> | Mosaic, 25.8 times | 17.2 <sub>17.1 – 17.4</sub> | Mosaic, 25.8 times | the same |
+| Rows: how uneven the time between two pictures is, ms | 1.9 <sub>1.8 – 3.1</sub> | 1.5 <sub>1.4 – 1.5</sub> | **Slint, 1.3 times** | 1.5 <sub>1.4 – 1.5</sub> | **Slint, 1.3 times** | the same |
 | Rows: pictures that come late, % | 0.0 | 0.0 | the same | 0.0 | the same | its defaults |
 
 ## Large projects
@@ -160,17 +176,17 @@ One interface in both languages, with a file for each component. [Its README](..
 
 ### Small programs
 
-**These are not numbers to quote:** the processor painted everything, because there is no graphics card; the display was a virtual one without a refresh rate; other work ran on the computer at the same time; every program was only measured 3 times.
+**These are not numbers to quote:** the processor painted everything, because there is no graphics card; the display was a virtual one without a refresh rate; other work ran on the computer at the same time; some programs were only measured once.
 
-- When: 2026-12-25 10:50 UTC to 2026-12-25 11:38 UTC
-- System: Ubuntu 22.04.5 LTS, 6.8.0-149-generic, x64
+- When: 2026-12-25 16:12 UTC to 2026-12-25 16:24 UTC
+- System: Ubuntu 22.04.5 LTS, x64
 - Computer: 32 × Intel(R) Xeon(R) w5-2465X, with 453 fonts
-- Display: a virtual display without a refresh rate (Xvfb), 1 pixels per point. Painted by: llvmpipe (LLVM 15.0.7, 256 bits)
+- Display: a virtual display without a refresh rate (Xvfb), 1 pixel per point. Painted by: llvmpipe (LLVM 15.0.7, 256 bits)
 - Other work on the computer, looked for in the pauses between programs: some
-- Rounds: 3, in another order each time. Every number is the median, and the small ones are the lowest and the highest round
-- Note: 12 of 32 threads at low priority, 6 of them for the measuring alone while times were taken. Slint's programs are from before two corrections. Their crate `blocking` still had its mistake, so what they do when nothing happens is left out, and the smallest one still had its tables for unwinding, 7 to 8 % of it
-- Versions: Mosaic: cb6c4f8d; Slint: 1.19.1; Slint, skia-software: 1.19.1; Slint, software: 1.19.1; Slint, software, opt-level "z": 1.19.1; Slint, software, only X11, without accessibility, opt-level "z": 1.19.1
-- With: `node run.mjs --virtual --no-build --only start,scroll,type --samples 1 --add --toolkits mosaic,mosaic-speed,mosaic-size,slint,slint-skia-software,slint-software,slint-software-z,slint-software-least-z`, `node run.mjs --virtual --no-build --only size,idle --samples 1 --add --toolkits mosaic,mosaic-speed,mosaic-size,slint,slint-skia-software,slint-software,slint-software-z,slint-software-least-z`, `node run.mjs --virtual --no-build --only idle --samples 1 --add --toolkits mosaic,mosaic-speed,mosaic-size,slint,slint-skia-software,slint-software,slint-software-z,slint-software-least-z`
+- Rounds: 1 to 3, in another order each time. Every number is the median, and the small ones are the lowest and the highest round
+- Note: 12 of 32 threads at low priority, 6 of them for the measuring alone while times were taken. Slint with its defaults and the smallest one are from before two corrections: their crate `blocking` still had its mistake, so what they do when nothing happens is left out, and the smallest one still had its tables for unwinding, 7 to 8 % of it
+- Versions: Mosaic: dd9724077; Slint: 1.19.1; Slint, software: 1.19.1; Slint, software, only X11, without accessibility and tables for unwinding, opt-level "z": 1.19.1
+- With: `node run.mjs --virtual --no-build --only size --samples 1 --add --toolkits mosaic,slint,slint-software,slint-software-least-z`, `node run.mjs --virtual --no-build --only start,scroll,type --samples 1 --add --toolkits mosaic,slint,slint-software,slint-software-least-z`, `node run.mjs --virtual --no-build --only idle --samples 1 --add --toolkits mosaic,slint-software`, `node run.mjs --virtual --no-build --only idle --samples 1 --add --toolkits slint,slint-software-least-z`
 
 ### Large projects
 

@@ -62,6 +62,7 @@ Small programs: `node run.mjs --virtual --only check --toolkits …` uses each p
 5. **Memory.** Both share one picture of the window with the X server, and half of it is counted in each program. Files that are mapped, such as libraries and the program itself, are divided among all programs that have them, so this part depends on what else runs. The part without mapped files is the same in each round.
 6. **The X server's work** isn't in the numbers. It was looked at by hand while the list scrolls, and neither of them leaves work to it that the other one does itself.
 7. **Times of builds** only count if no compiler was paused meanwhile. Whether this happened is looked up for each round.
+8. **A save with 1,000 components takes Slint's viewer twice as long as its start**, 5.6 against 2.7 s, and with 100 it takes the same. This isn't made by the way in which the benchmark saves. The viewer hears about each file that is opened in its folders, also by its own compiler, and then asks for the state of all files (`internal/live-preview/file_watcher.rs`, `reconcile`). After a save the thread for this needs 0.04 s of processor time with 100 components, 0.7 to 1.2 s with 400 and 5.4 to 6.4 s with 1,000, where compiling needs 3.6. If a finished file takes the place of the old one, it compiled twice with 1,000 components. So the way of the benchmark, which writes into the file, is the better one for Slint.
 
 ## Questions
 None.

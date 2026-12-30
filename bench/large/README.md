@@ -7,7 +7,10 @@ node generate.mjs 1000 /tmp/large                          # writes /tmp/large/m
 node measure.mjs /tmp/large preview editor check           # some of it, ten rounds
 node measure.mjs /tmp/large build release --rounds 3       # builds take much longer
 node measure.mjs /tmp/large preview --only mosaic,slint --rounds 1 --pictures /tmp --out preview.json
+node measure.mjs /tmp/large editor --rounds 3 --add --out large.json --note "Mosaic 1a2b3c4d"
 ```
+
+`--add` puts more rounds to those that are in the file, if they were taken with the same programs on as many threads. `mosaic` doesn't say from which commit it is, so `--note` does.
 
 **The numbers are in [bench/native/RESULTS.md](../native/RESULTS.md#large-projects)**, beside those of small programs. What has to be beside a table is printed with it: the processor and how many of its threads could be used, the versions, the date and the command.
 
@@ -45,7 +48,7 @@ Each tool has one turn in every round, in another order each time. The turn befo
 Neither has to say when it is done. The window is as large as a private display, `Xvfb`, which keeps its pixels in a file, and `measure.mjs` compares this file with the one before it every millisecond. A picture counts as complete when at least 99 % of the pixels that change in the end are there, and it is the end when nothing changes for a second. If nothing changes for two minutes, the tool is given up, and the numbers that it has by then stay in the table.
 
 - **From the start** of the program to the first pixels, and to the complete picture.
-- **From saving** a file to the complete picture: a new sentence in a screen, which only its area uses, and another color of the small print, which nearly everything uses. The file is written in place, as VS Code does it. Then the change is taken back, which counts as well, and the picture has to be the first one again. Each change comes when the program has had nothing to do for a second.
+- **From saving** a file to the complete picture: a new sentence in a screen, which only its area uses, and another color of the small print, which nearly everything uses. The file is written in place, as VS Code does it. Then the change is taken back, which counts as well, and the picture has to be the first one again. Each change comes when the program has had nothing to do for a second. Slint's viewer looks at all files of the project again for each one that its compiler opens, so with 1,000 components a save takes it about twice as long as the start. If a finished file takes the place of the old one, as some editors do it, it can even compile twice there.
 - **Memory** of all processes of the program (PSS), when nothing is left to do after the start and after these four changes.
 
 ### Editor

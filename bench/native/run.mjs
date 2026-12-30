@@ -2,7 +2,7 @@
 // See README.md.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { arch, cpus, release } from 'node:os';
+import { arch, cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -282,7 +282,7 @@ function put(run, part, result) {
 const base = join(resolve(options.out), `${mac ? 'macos' : 'linux'}-${arch()}`);
 const results = {
   date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
-  system: `${mac ? `macOS ${ask('sw_vers', '-productVersion')}` : /PRETTY_NAME="(.*)"/.exec(existsSync('/etc/os-release') ? readFileSync('/etc/os-release', 'utf8') : '')?.[1] ?? 'Linux'}, ${release()}, ${arch()}`,
+  system: `${mac ? `macOS ${ask('sw_vers', '-productVersion')}` : /PRETTY_NAME="(.*)"/.exec(existsSync('/etc/os-release') ? readFileSync('/etc/os-release', 'utf8') : '')?.[1] ?? 'Linux'}, ${arch()}`,
   processor: `${cpus().length} × ${cpus()[0].model.trim()}`,
   // Toolkits that ask for the fonts of the system at their start take longer where there are more.
   fonts: (!mac && ask('fc-list')?.split('\n').length) || null,

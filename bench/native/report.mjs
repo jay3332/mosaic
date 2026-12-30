@@ -39,7 +39,7 @@ export function about(results) {
   return `${warnings.length ? `**These are not numbers to quote:** ${warnings.join('; ')}.\n\n` : ''}- When: ${results.since ? `${results.since} to ` : ''}${results.date}
 - System: ${results.system}
 - Computer: ${results.processor}${results.fonts ? `, with ${results.fonts} fonts` : ''}
-${measured ? `- Display: ${results.display}${results.scale ? `, ${results.scale} pixels per point` : ''}. Painted by: ${results.renderer ?? 'unknown'}
+${measured ? `- Display: ${results.display}${results.scale ? `, ${results.scale} pixel${results.scale === 1 ? '' : 's'} per point` : ''}. Painted by: ${results.renderer ?? 'unknown'}
 - Other work on the computer, looked for in the pauses between programs: ${results.others.highest > 5 ? 'some' : 'none'}
 - Rounds: ${most > least ? `${least} to ${most}` : most}, in another order each time. Every number is the median, and the small ones are the lowest and the highest round
 ` : ''}${results.note ? `- Note: ${results.note}\n` : ''}- Versions: ${results.toolkits.map(name => `${results.programs.find(run => run.toolkit === name).title}: ${results.versions[name]}`).join('; ')}\n- With: ${results.commands.map(command => `\`${command}\``).join(', ')}${Object.keys(results.skipped).length ? `\n- Skipped: ${Object.entries(results.skipped).map(([name, reason]) => `${name} (${reason})`).join(', ')}` : ''}${results.problems.length ? `\n- **Failed:** ${results.problems.join('; ')}` : ''}`;

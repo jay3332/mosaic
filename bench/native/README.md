@@ -15,7 +15,7 @@ node run.mjs --toolkits qt,slint --programs rows
 node run.mjs --samples 10                            # more certainty
 node run.mjs --only start,scroll --samples 1 --add   # one more round of these two, for a computer that can only be quiet for minutes
 node run.mjs --jobs 2                                # leaves cores for others while it builds
-node compare.mjs results/linux-x64.json              # Mosaic against Slint, number by number, with each thing counted once
+node compare.mjs results/linux-x64.json large.json > RESULTS.md   # Mosaic against Slint, also with what bench/large has measured
 node run.mjs --help
 ```
 

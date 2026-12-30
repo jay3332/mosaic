@@ -135,10 +135,21 @@ function compared(subject, lines, { text, other, column = [], best = false }) {
 }
 
 const isThere = value => value !== null && value !== undefined;
-const inPrograms = Object.entries(programs).flatMap(([subject, numbers]) => compared(subject, numbers.flatMap(([name, which, places, read, more]) => which.map(program => {
-  const { mosaic: mine, ...others } = Object.fromEntries(small.programs.filter(run => run.program === program).map(run => [run.toolkit, read(run).filter(isThere)]));
-  return { name: `${titles[program]}: ${name}`, places, mine, ways: Object.fromEntries(Object.entries(others).filter(([way]) => /^slint(-|$)/.test(way))), ...more };
-})), { other: { way: 'slint-software', title: 'Slint with the same in it' }, best: true }));
+/** How many rounds there were, from the least to the most. */
+function inRounds(counts) {
+  const [least, most] = [Math.min(...counts), Math.max(...counts)];
+  return `${least === most ? most : `${least} to ${most}`} round${most === 1 ? '' : 's'}`;
+}
+const inPrograms = Object.entries(programs).flatMap(([subject, numbers]) => {
+  const lines = numbers.flatMap(([name, which, places, read, more]) => which.map(program => {
+    const { mosaic: mine, ...others } = Object.fromEntries(small.programs.filter(run => run.program === program).map(run => [run.toolkit, read(run).filter(isThere)]));
+    return { name: `${titles[program]}: ${name}`, places, mine, ways: Object.fromEntries(Object.entries(others).filter(([way]) => /^slint(-|$)/.test(way))), ...more };
+  }));
+  // Each program starts three times in a round. Its size is the same in all of them.
+  const starts = subject === 'Start' ? 3 : 1, counts = lines.flatMap(({ mine, ways }) => [mine, ...Object.values(ways)]).filter(values => values?.length).map(values => Math.floor(values.length / starts));
+  const text = subject !== 'Size' && counts.length ? `${inRounds(counts)}${starts > 1 ? `, with ${starts} starts of each program in every one` : ''}.` : undefined;
+  return compared(subject, lines, { text, other: { way: 'slint-software', title: 'Slint with the same in it' }, best: true });
+});
 
 const inProjects = Object.entries(parts).flatMap(([subject, { part, ways: [ours, ...theirs], other, numbers }]) => {
   const there = projects.filter(project => project.parts[part]);
@@ -146,10 +157,7 @@ const inProjects = Object.entries(parts).flatMap(([subject, { part, ways: [ours,
     const samples = project.parts[part].samples[key] ?? {}, of = way => samples[way]?.filter(value => typeof value === 'number').map(read);
     return { name, before: [i ? '' : name, digits(project.components, 0)], components: project.components, places, mine: of(mine), ways: Object.fromEntries(others.map(way => [way, of(way)])), ...more };
   }));
-  const text = there.map(({ components, parts: { [part]: { rounds } } }) => {
-    const [least, most] = [Math.min, Math.max].map(pick => pick(...Object.values(rounds)));
-    return `${digits(components, 0)} components: ${least === most ? most : `${least} to ${most}`} round${most === 1 ? '' : 's'}.`;
-  }).join(' ');
+  const text = there.map(({ components, parts: { [part]: { rounds } } }) => `${digits(components, 0)} components: ${inRounds(Object.values(rounds))}.`).join(' ');
   return compared(subject, lines, { text, column: ['Components'], other: other && { way: theirs[0], title: other }, best: theirs.length > 1 });
 });
 
@@ -194,7 +202,7 @@ console.log([
   '# Mosaic against Slint',
   `Written by \`compare.mjs\`, not by hand. Less is better in every line. A number is the middle of all rounds, and the small ones behind it are the lowest and the highest. "Takes less" says who does, and how many times as much the other one takes. Where rounds of both overlap, it is too close to say, and with one or two rounds also if it is less than 1.5 times. Slint can be made and used in several ways, and for each number the best one counts.`,
   '**The processor painted everything, on a private display without a real refresh rate.** So nothing here says how both do with a graphics card.',
-  table(['Lines where', 'Mosaic takes less', 'Slint takes less', 'nobody can say'], inShort),
+  table(['Lines where', 'Mosaic takes less', 'Slint takes less', 'both are the same, or too close to say'], inShort),
   ...worse.length ? [`Slint takes less here, and its number comes first:\n\n${listed(worse)}`] : [],
   '## Small programs',
   '[The README](README.md#the-programs) says what the counter, the to-do list and the 10,000 rows do, and how each number is taken. "Slint with the same in it" is `slint-software`: like Mosaic\'s programs, it has X11, Wayland and support for screen readers in it, and paints with the processor. "The smallest" is `slint-software-least-z`, without the last two.',
