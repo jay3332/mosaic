@@ -44,6 +44,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("pad_port.rumble", "mos_pad_rumble", ACTS),
     ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
     ("random.float", "mos_random_float", ACTS),
+    ("random.fresh", "mos_random_fresh", ACTS),
     ("storage.get", "mos_storage_get", SEES),
     ("storage.remove", "mos_storage_remove", ACTS),
     ("storage.set", "mos_storage_set", ACTS),

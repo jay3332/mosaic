@@ -11,7 +11,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 use super::{
     Alteration, Answer, Chosen, FileEntry, FileFailure, HttpFailure, HttpResponse, OperationId,
     Platform, Request, Scheduled, SecretAsk, SecretTold, Sharing, SocketCall, StorageProblem,
-    decode_picture, made_picture,
+    decode_picture, made_picture, made_up_secret,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -350,6 +350,10 @@ fn no_network(call: &SocketCall) -> Result<(), Trap> {
 impl Platform for Memory {
     fn random(&mut self) -> f64 {
         self.random.float()
+    }
+
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        Some(made_up_secret(bytes, || self.random.float()))
     }
 
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {

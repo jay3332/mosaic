@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 63 // changes whenever something here changes
+#define MOS_INTERFACE 66 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -417,6 +417,7 @@ double mos_clock_utc_offset(double at);        // ms
 void mos_next_turn(mos_op *op);                // nothing: as soon as this turn is over
 void mos_clock_frame(mos_op *op);              // result: double, ms from now to that frame
 double mos_random_float(void);                 // 0 up to 1
+mos_str mos_random_fresh(int32_t bytes);       // a secret of so many random bytes, in the signs of an address. Stops if there are none
 mos_str mos_storage_get(mos_str key);          // null is none
 void mos_storage_set(mos_str key, mos_str value);
 void mos_storage_remove(mos_str key);

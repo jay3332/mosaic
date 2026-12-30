@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
     Answer, Chosen, FileFailure, HttpFailure, Located, NoLocation, NotAwake, OperationId, PadNews,
-    Platform, Request, Scheduled, SecretTold, Sharing, SocketCall, SocketNews, Spoken,
+    Platform, Request, Scheduled, SecretTold, Sharing, SocketCall, SocketNews, Spoken, made_up_secret,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -87,6 +87,11 @@ impl Platform for Outside {
         bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         ((bits ^ (bits >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// Nothing leaves the playground, so nobody needs a good one here.
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        Some(made_up_secret(bytes, || self.random()))
     }
 
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {

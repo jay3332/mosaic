@@ -60,6 +60,12 @@ pub trait Platform: Any {
     /// A random number from 0 up to but not including 1.
     fn random(&mut self) -> f64;
 
+    /// A secret of so many random bytes, in the signs of an address. Nothing if this world has no good source, and then the program stops.
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        let _ = bytes;
+        None
+    }
+
     /// Starts something that takes time.
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap>;
 
@@ -606,6 +612,12 @@ pub enum FileFailure {
     AlreadyExists,
     /// Anything else, for people.
     Other(String),
+}
+
+/// What only looks like a secret, for places where nobody has one: it is made of ordinary random numbers.
+pub fn made_up_secret(bytes: usize, mut random: impl FnMut() -> f64) -> String {
+    let data: Vec<u8> = (0..bytes).map(|_| (random() * 256.0) as u8).collect();
+    mosaic_secrets::in_address(&data)
 }
 
 /// Where a program runs that nobody sees. It has nothing outside: requests that need something stop the program.

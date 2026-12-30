@@ -22,6 +22,9 @@ export const randomFloat = () => {
   return (random._of[--random._left] * 2097152 + (random._of[--random._left] >>> 11)) / 2 ** 53;
 };
 export const random = { _of: new Uint32Array(256), _left: 0 };
+/** `random.fresh`: a secret of so many bytes, at most 1024, in the signs of an address. */
+export const randomSecret = bytes => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
+  .replace(/[+/=]/g, sign => ({ '+': '-', '/': '_' })[sign] ?? '');
 /** `random.float` of `TestRandom(seed: …)`: SplitMix64, whose numbers are the same everywhere. */
 export const randomFrom = seed => {
   const wrap = x => BigInt.asUintN(64, x);

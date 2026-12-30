@@ -20,6 +20,8 @@ pub(super) enum Outside {
     Epoch(f64),
     UtcOffset(f64),
     Random(f64),
+    /// A new secret.
+    Fresh(Option<String>),
     Started(Result<(), Trap>),
     /// The answer to an operation, at a call of `finished` with this number.
     Finished(u64, u64, Answer),
@@ -115,6 +117,12 @@ impl Platform for Recorder {
         let random = self.inner.random();
         self.note(Outside::Random(random));
         random
+    }
+
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        let secret = self.inner.secret(bytes);
+        self.note(Outside::Fresh(secret.clone()));
+        secret
     }
 
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
@@ -356,6 +364,10 @@ impl Platform for Player {
 
     fn random(&mut self) -> f64 {
         answer!(self, "a random number", Random).unwrap_or_default()
+    }
+
+    fn secret(&mut self, _: usize) -> Option<String> {
+        answer!(self, "a new secret", Fresh).flatten()
     }
 
     fn start(&mut self, _: OperationId, _: Request) -> Result<(), Trap> {

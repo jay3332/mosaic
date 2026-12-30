@@ -113,6 +113,10 @@ impl Platform for Offstage {
         self.memory.random()
     }
 
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        self.memory.secret(bytes)
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         if self.folders.is_some() {
             return self.memory.start(id, request);

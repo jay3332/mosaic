@@ -841,6 +841,7 @@ double mos_random_float(void) {
   x = x * 1664525 + 1013904223;
   return x / 4294967296.0;
 }
+mos_str mos_random_fresh(int32_t bytes) { return MOS_UNUSED(bytes), mos_str_ascii("fresh", 5); }
 mos_str mos_storage_get(mos_str key) {
   const mos_str *found = mos_dict_get(dict(&storage), key);
   return found ? mos_str_keep(*found) : NULL;

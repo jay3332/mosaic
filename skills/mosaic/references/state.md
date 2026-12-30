@@ -292,6 +292,7 @@ test "keeps the list after closing" {
 ## The system
 
 These are services too: `storage` keeps small values between runs, `files` reads and writes files, and there are `clipboard`, `notifications`, `share` and `random`.
+- `random.id()` names things. What nobody may guess, a key or the `state` of a sign-in, is `random.secret()`: 32 bytes from the system, as a text that an address can have.
 - `await clipboard.write_text(text)` and `await notifications.request()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
 - Pictures: `on paste(items)` on the outermost view, or around a field, gets files, a picture or text on Ctrl+V, as `DropItem`s: `case picture(data)` has the bytes of a PNG file for `image.decode(data)` or `image.bytes(data)`. Text goes into the field that has the focus and isn't told. `await clipboard.read_picture()` is `Bytes?`, for a button and for a picture that has text with it. `await clipboard.write_picture(data)` is a `bool`; make `data` with `await pixels.png()` before the press.
 - A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and the next `save` puts it under `"key.old"`.

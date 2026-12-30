@@ -227,6 +227,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "json.decode"
         // With the name of the gamepad.
         | "pad_port.next"
+        | "random.fresh"
         | "storage.get"
         | "window.menu_choice"
         | "string.from_bytes"

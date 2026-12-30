@@ -399,6 +399,10 @@ impl Platform for AtPrompt {
         self.system.random()
     }
 
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        self.system.secret(bytes)
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         if request == Request::ReadInput {
             self.input.start(id);

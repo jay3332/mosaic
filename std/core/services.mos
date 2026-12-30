@@ -70,6 +70,13 @@ export service random {
   /// An identifier that won't occur twice, such as `f3k9x2m7q1ab`.
   func id() -> string =
     (1..12).map(_ => "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1)).join("")
+  /// A secret that nobody can guess, for keys, passwords and signing in. It has as many random `bytes` as you say, from 16 to 1024, straight from the
+  /// system, in the signs that an address can have: letters, digits, `-` and `_`. With 32, that are 43 signs. `Bytes.from_base64` gives the bytes.
+  ///
+  /// It takes longer than the others, so use those for games and names. Without a good source the program stops, instead of giving a worse one. Tools
+  /// show it as `•••`.
+  func secret(bytes: int = 32) -> string = fresh(max(16, min(bytes, 1024)))
+  private intrinsic func fresh(bytes: int) -> string
 }
 
 /// Why a request failed.

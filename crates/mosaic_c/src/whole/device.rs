@@ -125,10 +125,11 @@ fn why_not(name: &str, called: &str) -> String {
         "notifications" => "notifications",
         "share" => "other apps to share with",
         "speech" => "voice",
+        "random" => "source of numbers that nobody can guess",
         "vault" => "safe place for secrets",
         _ => return format!("its runtime doesn't have `{}`", spelled(called)),
     };
-    format!("it has no {has_no}, so `{called}` can't work")
+    format!("it has no {has_no}, so `{}` can't work", spelled(called))
 }
 
 /// What programs write for a function that only the library calls by its own name.
@@ -142,6 +143,7 @@ fn spelled(name: &str) -> &str {
         "days_ago_text" => ".ago()",
         "list_text" => ".listed()",
         "money_digits" | "money_text" => ".money()",
+        "random.fresh" => "random.secret()",
         "read_number" => ".number()",
         "unit_text" => ".unit()",
         other => other,

@@ -749,6 +749,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "next_turn" => "nextTurn",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",
+        "random.fresh" => "randomSecret",
         "http.exchange" => "send",
         "http.new_line" => "newAnswer",
         "http.open" => "openAnswer",

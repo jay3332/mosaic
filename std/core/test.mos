@@ -282,6 +282,11 @@ export service TestRandom for random {
   /// The next number, from 0 up to but not including 1: the upper 53 bits of the next 64, divided by 2 to the power of 53. `int` and `id` are
   /// made from such numbers.
   intrinsic func float() -> float
+  /// As long as a real one, and the same every time.
+  func secret(bytes: int = 32) -> string {
+    let data: Bytes = (1..max(16, min(bytes, 1024))).map(_ => uint8.clamped(self.int(0, 255)))
+    return data.base64().replace("+", with: "-").replace("/", with: "_").replace("=", with: "")
+  }
 }
 
 /// A `storage` that is empty at first, for tests of a program that can't keep something.

@@ -548,6 +548,10 @@ impl Platform for System {
         (number >> 11) as f64 / (1u64 << 53) as f64
     }
 
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        mosaic_secrets::fresh(bytes)
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         match request {
             Request::Http {

@@ -50,6 +50,8 @@ pub(in crate::tools) fn outside(outside: &Outside) -> Json {
         Outside::Epoch(at) => one("epoch", num(*at)),
         Outside::UtcOffset(by) => one("utc_offset", num(*by)),
         Outside::Random(number) => one("random", num(*number)),
+        // It stays here: whoever reads the file gets something else.
+        Outside::Fresh(secret) => one("fresh", secret.is_some().into()),
         Outside::Started(done) => one("started", result(done, |()| Json::Null, trap)),
         Outside::Finished(call, id, answer) => list([
             "finished".into(),
@@ -110,6 +112,7 @@ pub(in crate::tools) fn read_outside(json: &Json) -> Option<Outside> {
         "epoch" => Outside::Epoch(read_num(first)?),
         "utc_offset" => Outside::UtcOffset(read_num(first)?),
         "random" => Outside::Random(read_num(first)?),
+        "fresh" => Outside::Fresh(first.as_bool()?.then(|| HIDDEN.to_owned())),
         "started" => Outside::Started(read_result(first, |_| Some(()), read_trap)?),
         "finished" => Outside::Finished(
             first.as_i64()?.try_into().ok()?,
