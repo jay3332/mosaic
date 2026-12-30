@@ -162,6 +162,7 @@ impl Runtime {
             dark: is_on("dark", look.dark),
             reduced_motion: is_on("reduced_motion", look.reduced_motion),
             can_hover: is_on("can_hover", look.can_hover),
+            text_size: look.text_size,
             rtl: match given("direction") {
                 Some(Value::Enum(direction, _)) => Some(direction == 1),
                 _ => look.rtl,

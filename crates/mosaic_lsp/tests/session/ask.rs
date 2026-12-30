@@ -357,7 +357,7 @@ fn the_next_word_is_offered_after_its_first_letter() {
                         let label = label.trim_start_matches('.');
                         let more = label.strip_prefix(&*word);
                         more.is_some_and(|more| {
-                            more.is_empty() || more.starts_with([' ', ':', '('])
+                            more.is_empty() || more.starts_with([' ', ':', '(', '.'])
                         })
                     };
                     if !labels.iter().take(12).any(is_it) {

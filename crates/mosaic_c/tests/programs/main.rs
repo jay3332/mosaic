@@ -30,7 +30,7 @@ use source::Case;
 /// After every so many steps the pictures are compared.
 const PICTURES: usize = 20;
 /// Programs in which each picture says something that is nowhere else: how a view leaves, what its edges look like, and which rules its size chooses.
-const PICTURES_ALWAYS: &[&str] = &["leaving", "looks", "pictures", "sizes"];
+const PICTURES_ALWAYS: &[&str] = &["larger", "leaving", "looks", "pictures", "sizes"];
 
 fn root() -> PathBuf {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -291,6 +291,7 @@ fn library() {
         "pages",
         "corners",
         "cells",
+        "larger",
         "leaving",
         "looks",
         "pictures",

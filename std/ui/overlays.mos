@@ -777,6 +777,12 @@ export component MenuBar {
           on along(by) => open = (i + by + shown.count) % shown.count,
         )
       }
+      // An iPad shows them besides, while Command is held on a keyboard. Without one they can only be reached here.
+      if system.platform() == "ios" {
+        for said in [for_system(menus, settings)] key said {
+          SystemMenus(said: said, on choose(number) => do_number(all, number), on missing {})
+        }
+      }
     }
   }
 }

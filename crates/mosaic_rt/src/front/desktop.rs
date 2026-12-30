@@ -114,11 +114,11 @@ pub(crate) fn may_locate() {
 }
 
 /// Shows the menus of the window with the keyboard in the bar of the system. Only programs that have some have the code.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 static MENUS: Main<Cell<Option<fn(&mut Program, &mut Shell)>>> = Main::new(Cell::new(None));
 
 /// The program has `window.menu_choice`.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) fn may_have_menus() {
     MENUS.set(Some(Program::show_menus));
 }
@@ -206,7 +206,7 @@ struct Program {
     /// The screen stays on.
     is_awake: bool,
     /// The menus in the bar of the system.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     menus: String,
     /// Messages for later that the system doesn't show by itself.
     plans: Plans<RequestId>,
@@ -225,6 +225,7 @@ fn appearance_of(cx: &Shell) -> Appearance {
         reduced_motion: now.reduced_motion,
         right_to_left: turns::is_rtl(),
         can_hover: now.can_hover,
+        text_size: mosaic_abi::text_step(now.text_scale),
     }
 }
 
@@ -358,7 +359,7 @@ impl Program {
                 break;
             }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let Some(show_menus) = MENUS.get() {
             show_menus(self, cx);
         }
@@ -508,7 +509,7 @@ impl Program {
     }
 
     /// If no window has the keyboard, the bar isn't seen, and stays as it is.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     fn show_menus(&mut self, cx: &mut Shell) {
         let menus = with(|rt| {
             let place = rt.windows.iter().position(|window| window.around.active)?;
@@ -1212,7 +1213,7 @@ impl App for Program {
                     mosaic_shell::NotAwake::Refused => NotAwake::Refused,
                 });
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             Notice::Menu(number) => {
                 let ticket = with(|rt| {
                     let mut all = rt.ops.menus.iter();
@@ -1223,7 +1224,7 @@ impl App for Program {
                     finish(ticket, Answer::Text(Some(number.to_string())));
                 }
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             Notice::Menu(_) => {}
             Notice::Open(_) | Notice::Place(_) => {
                 if let Some(view) = self.views.first() {
@@ -1370,7 +1371,7 @@ fn run_with(
         waiting: Vec::new(),
         filling: Vec::new(),
         is_awake: false,
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         menus: String::new(),
         plans: Plans::new(),
         messages: Open::new(),

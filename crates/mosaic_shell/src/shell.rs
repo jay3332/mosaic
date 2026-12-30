@@ -419,11 +419,12 @@ impl Shell {
     pub const HAS_MENU_BAR: bool = cfg!(target_os = "macos");
 
     /// Puts menus into the bar of the system in place of those from before, between the menu with the name of the program and the one for windows.
-    /// [`Notice::Menu`](crate::Notice::Menu) tells what is chosen. It does nothing where there is no such bar.
+    /// [`Notice::Menu`](crate::Notice::Menu) tells what is chosen. It does nothing where there is no such bar. An iPad with a keyboard shows them too, so there a program calls it
+    /// besides showing them itself.
     pub fn set_menus(&mut self, menus: &[crate::MenuEntry]) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         platform::set_menus(menus);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let _ = menus;
     }
 

@@ -627,8 +627,11 @@ impl<'a> Body<'_, 'a> {
         let is_word = elsewhere.is_some();
         if close.is_none()
             && let Some(found) = elsewhere
-            && !is_about_another(found.write, found.hint)
         {
+            if is_about_another(found.write, found.hint) {
+                self.report(diagnostic.note(what_it_has(sig)));
+                return;
+            }
             // What it is called in other components says nothing about this one.
             let may_have = |name: &str| {
                 let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');
