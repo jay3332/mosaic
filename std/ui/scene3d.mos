@@ -494,7 +494,7 @@ export component Model {
   property poses: Map<string, float> = [:]
   /// The point of it that lies at `at`: `.bottom` stands there. `none` is the 0 of the file.
   property origin: Align? = none
-  /// More things in it, and each [Part] of it that is different here.
+  /// More things in it, and each [ModelPart] of it that is different here.
   property children: ScenePart? = none
 
   Figure(
@@ -505,19 +505,22 @@ export component Model {
     tints: colors.entries.map(tint => (letters(tint.0), tint.1)),
     materials: materials.entries.map(new => (letters(new.0), new.1)),
     origin: origin,
-    children: children,
-  )
+  ) {
+    if let more = children { more }
+  }
 }
 
 /// A part of the [Model] that it is in, with all that the file has in it. Its `at`, angles, `scale` and `opacity` come on top of
 /// what the file says, and things in it go along with it. With `opacity: 0%, inert: true` it isn't there.
-export component Part {
+export component ModelPart {
   /// As in the file.
   property name: string
   /// More things in it.
   property children: ScenePart? = none
 
-  Limb(called: letters(name), children: children)
+  Limb(called: letters(name)) {
+    if let more = children { more }
+  }
 }
 
 /// The codes of the letters of a name.
@@ -532,13 +535,13 @@ intrinsic component Figure {
   property tints: List<(List<int>, Color)>
   property materials: List<(List<int>, Material)>
   property origin: Align?
-  property children: ScenePart?
+  property children: ScenePart
 }
 
-/// What a [Part] is made of.
+/// What a [ModelPart] is made of.
 intrinsic component Limb {
   property called: List<int>
-  property children: ScenePart?
+  property children: ScenePart
 }
 
 /// What is in a glTF file: `asset("chair.glb")`.

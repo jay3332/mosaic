@@ -21,8 +21,8 @@ const MOST_PIXELS: f32 = 16_000_000.0;
 /// The most pixels to a side of a picture on a thing.
 const LONGEST: f64 = 4096.0;
 
-/// The time from one picture of a clip to the next, in seconds.
-const STEP: f64 = 1.0 / 30.0;
+/// The time from one picture of a clip to the next, in milliseconds.
+const STEP: f64 = 1000.0 / 30.0;
 
 /// What a window has once it shows a scene in space.
 pub(crate) type Spaces = Box<Kept>;
@@ -668,7 +668,7 @@ fn play(scene: &mut Scene) -> bool {
         let (Some(number), Some(spaces)) = (scene.nodes[ix].number(), scene.spaces.as_mut()) else {
             continue;
         };
-        spaces.keeper.get_mut().play(number, now);
+        spaces.keeper.get_mut().play(number, now / 1000.0);
         mark(scene, ix, true);
     }
     true

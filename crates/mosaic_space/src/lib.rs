@@ -216,6 +216,8 @@ impl Space {
                 matrix: Matrix::IDENTITY,
                 origin: Vec3::ZERO,
                 figure: None,
+                is_lost: false,
+                is_early: false,
             };
             follow(&mut open, one, parent);
         }
@@ -235,6 +237,8 @@ impl Space {
                 (Some(Shown::Limb(name)), Some(at)) => figures[at].limb(name),
                 _ => None,
             };
+            let is_limb = matches!(one.shown, Some(Shown::Limb(_)));
+            let is_lost = parent.is_lost || is_limb && limb.is_none();
             let mut place = one.place;
             if limb.is_none() {
                 place.at += parent.origin - place.turn.apply(one.origin * place.scale);
@@ -265,7 +269,14 @@ impl Space {
                 }
             };
             one.object = Some(object);
-            things.add(number, one.made, object, one.origin);
+            if is_limb {
+                world.scene.set_visible(object, limb.is_some());
+            }
+            // What isn't in here has no place: pins in it aren't shown either.
+            if !is_lost && !parent.is_early {
+                things.add(number, one.made, object, one.origin);
+            }
+            let mut is_early = parent.is_early;
             let mut matrix = parent.matrix * place.matrix();
             let mut inner = parent.figure;
             if let (Some((node, rest)), Some(at)) = (limb, parent.figure) {
@@ -278,6 +289,7 @@ impl Space {
             }
             if let Some(Shown::Figure(figure)) = &one.shown {
                 inner = Some(figures.len());
+                is_early |= figure.model.is_none();
                 figures.push(Seen {
                     number,
                     object,
@@ -297,7 +309,7 @@ impl Space {
                         side(4, low.z, high.z),
                     )
                 };
-                if low != high {
+                if low != high && !is_lost {
                     let places = (0..8).map(|i| matrix.point(sides(i)));
                     corners.extend(places.filter(|c| c.is_finite()));
                 }
@@ -305,6 +317,7 @@ impl Space {
             // Lights, and floors that aren't seen, don't have to be in the picture.
             if let Some(Shown::Mesh(form, material)) = &one.shown
                 && material.cover != Cover::Shadow
+                && !is_lost
             {
                 let matrix = matrix * form.own.matrix();
                 let places = form.mesh.bounds().corners().map(|c| matrix.point(c));
@@ -316,6 +329,8 @@ impl Space {
                 matrix,
                 origin: one.origin,
                 figure: inner,
+                is_lost,
+                is_early,
             };
             follow(&mut open, one, here);
         }
@@ -447,6 +462,10 @@ struct Parent {
     origin: Vec3,
     /// The place in the list of figures of the innermost one that they are in.
     figure: Option<usize>,
+    /// Whether it is in a part that the file doesn't have, and so nowhere.
+    is_lost: bool,
+    /// Whether it is in a model that isn't loaded yet.
+    is_early: bool,
 }
 
 /// A figure, while everything gets its place.

@@ -41,7 +41,7 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
     ) -> Expr {
         let span = given.span;
-        let wrong = Expr::new(ExprKind::Error, called.ret, span);
+        let mut wrong = Expr::new(ExprKind::Error, called.ret, span);
         let [value] = &called.values[..] else {
             return wrong;
         };
@@ -65,6 +65,7 @@ impl<'a> Body<'_, 'a> {
             && let Some(ty) = self.model_type()
         {
             (wanted, called.ret) = (Wanted::Model, ty);
+            wrong.ty = ty;
         }
         let path = match &written.kind {
             ast::ExprKind::Str(parts) => match &parts[..] {

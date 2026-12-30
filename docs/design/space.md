@@ -412,7 +412,7 @@ A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that ho
 | `Scene3D` | `label: Label`, `camera: Camera = Camera()`, `environment: Environment = .studio`, `wheel_zooms: bool = false`, `event camera_change?(camera: Camera)` |
 | `Mesh` | `shape: Shape`, `material: Material = Material()`, `picture: image?` (multiplied with the color), `surface: ((Surface) -> Material)?`, `origin: Align?` |
 | `Model` | `data: ModelData`, `colors: Map<string, Color>`, `materials: Map<string, Material>`, `clip: string?`, `poses: Map<string, float>`, `surface`, `origin` |
-| `Part` | `name: string`. In a `Model`, it is what the file calls so, with all that is in it there |
+| `ModelPart` | `name: string`. In a `Model`, it is what the file calls so, with all that is in it there |
 | `Line` | `points: List<float3>`, `color: Color`, `width: px = 2px` |
 | `Light` | `kind: LightKind = .sun`, `look_at: float3 = .zero`, `color: Color = .white`, `shadows: bool = true` |
 | `Pin` | `origin: Align = .center`, `in_front: bool = false` |
@@ -421,11 +421,11 @@ A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that ho
 - What is in a thing moves, turns, grows and fades with it. Its places count from the `origin` of that thing.
 - **`origin`** is the point of a thing that lies at its `at`, and stays there when it turns or grows. `.bottom` stands there. `none` is the middle, for land its ground, for `.rod` and `.triangles` the 0 of their places, and for a model that of the file. `.start` is the left side, also where one writes from right to left.
 - A `Pin` keeps its own size and faces the viewer. What hides its place hides it too, unless `in_front` is set or it has the focus. Glass doesn't hide it, and neither does the ball in whose middle it is. What hears nothing in it lets presses through.
-- A `Part` adds its place, angles, `scale` and `opacity` to what the file says. So a door can have a name, be pressed or hold a pin. With `opacity: 0%, inert: true` it isn't there.
+- A `ModelPart` adds its place, angles, `scale` and `opacity` to what the file says. So a door can have a name, be pressed or hold a pin. With `opacity: 0%, inert: true` it isn't there.
 
 ```mosaic
 Model(asset("car.glb"), poses: ["Open": if open { 1 } else { 0 }], animate: motion.settle) {
-  Part("Left door", label: "Left door", expanded: open, on click => open = !open)
+  ModelPart("Left door", label: "Left door", expanded: open, on click => open = !open)
 }
 ```
 
@@ -556,7 +556,7 @@ The specification has the sentences for what is built: chapter 21 about things i
 | 1 | `ScenePart`: a second kind of view, with its own list of arguments. A component is what its outermost view is, and all branches must agree. This is known before any body is checked | 8, 9, appendix B |
 | 2 | Events of the pointer on things bring one value of their own, a `Hit` or a `Drag3D` | 13 |
 | 3 | Hit testing asks the pins of a scene, then the thing that a ray meets first, and then the scene | 13 |
-| 4 | `asset("….glb")` is a `ModelData`, and names in `clip`, `poses`, `colors`, `materials` and `Part` are compared with it | `language.md` |
+| 4 | `asset("….glb")` is a `ModelData`, and names in `clip`, `poses`, `colors`, `materials` and `ModelPart` are compared with it | `language.md` |
 | 5 | The function for `surface` is written there or has a name, and has the limits of `pixel` | 11 |
 | 6 | What `animate`, `enter`, `exit` and `loop` do with things | 9 |
 | 7 | A scene without a size is 320 by 240 px. `self.width`, `self.height` and `on resize` of a thing are errors | 11, 14 |
