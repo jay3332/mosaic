@@ -1078,6 +1078,7 @@ fn first_screens_with_places_left_out() {
     // Each in a wide and a small window.
     let seen: Vec<&String> = seen.iter().flat_map(|seen| [seen, seen]).collect();
     assert_eq!(found.len(), seen.len(), "{folder}: {found:?}");
+    let mut wrong = Vec::new();
     for (page, seen) in found.iter().zip(seen) {
         let Json::Arr(parts) = page else {
             panic!("no list: {page}")
@@ -1085,16 +1086,17 @@ fn first_screens_with_places_left_out() {
         let [_, _, before, moved, kept, all, more, is_hidden, problems] = parts.as_slice() else {
             panic!("something else: {page}")
         };
-        assert_eq!(&before.to_string(), seen, "{folder}: {page}");
-        assert_eq!(moved, &Json::Num(0.0), "{folder}: {page}");
-        assert_eq!(kept, all, "{folder}: {page}");
-        assert!(
-            !matches!(more, Json::Arr(texts) if texts.is_empty()),
-            "{folder}: {page}"
-        );
-        assert_eq!(is_hidden, &Json::Bool(false), "{folder}: {page}");
-        assert_eq!(problems.to_string(), "[]", "{folder}: {page}");
+        let is_right = &before.to_string() == seen
+            && moved == &Json::Num(0.0)
+            && kept == all
+            && !matches!(more, Json::Arr(texts) if texts.is_empty())
+            && is_hidden == &Json::Bool(false)
+            && problems.to_string() == "[]";
+        if !is_right {
+            wrong.push(format!("{page}\n  has to show first: {seen}"));
+        }
     }
+    assert!(wrong.is_empty(), "{folder}:\n{}", wrong.join("\n"));
 }
 
 /// The runtime finds out what pressed, and tells of a full storage, only in programs that ask.

@@ -406,8 +406,7 @@ fn a_text_that_needs_the_day_leaves_out_only_its_place() {
     assert!(!shows(&page(&output, "app.js")));
 
     // A page with an empty place shows nothing else that comes later, such as what a component shows when it knows its width.
-    let wide =
-        "component Wide { Row { if self.width < 90px { Text(\"Narrow\") }\n Text(\"Beside\") } }";
+    let wide = "component Wide { Row(width: .fill) { if self.width < 90px { Text(\"Narrow\") }\n Text(\"Beside\") } }";
     let output = build(&format!(
         "{wide}\ncomponent Main {{\n consume clock\n Column(width: .fill, height: .fill) {{ Text(\"Above\")\n Wide()\n Text(clock.today.text(.full), max_lines: 1) }}\n}}\n{APP}"
     ));
@@ -416,7 +415,7 @@ fn a_text_that_needs_the_day_leaves_out_only_its_place() {
     assert_eq!(html.matches("visibility:hidden").count(), 2, "{html}");
 
     // The same goes for a page that knows the day too late to show it.
-    let late = "component Late {\n consume clock\n state day = clock.today\n Row { if self.width < 90px { Text(day.text(.short)) }\n Text(\"Beside\", on click => day = day.plus_days(1)) } }";
+    let late = "component Late {\n consume clock\n state day = clock.today\n Row(width: .fill) { if self.width < 90px { Text(day.text(.short)) }\n Text(\"Beside\", on click => day = day.plus_days(1)) } }";
     let output = build(&format!(
         "{late}\ncomponent Main {{ Column(width: .fill, height: .fill) {{ Text(\"Above\")\n Late() }} }}\n{APP}"
     ));

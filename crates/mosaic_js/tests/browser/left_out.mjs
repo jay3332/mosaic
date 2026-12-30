@@ -34,7 +34,8 @@ for (const place of places) for (const [width, height] of [[1280, 800], [360, 64
       all.filter(el => el.isConnected).length,
       all.length,
       texts(last).filter(text => !before.includes(text)),
-      [...document.querySelectorAll('body *')].some(el => getComputedStyle(el).visibility === 'hidden'),
+      // What measures texts is never shown.
+      [...document.querySelectorAll('body *')].some(el => getComputedStyle(el).visibility === 'hidden' && !el.closest('[aria-hidden=true][style*="contain: layout style"]')),
     ];
   });
   console.log(JSON.stringify([place, width, ...found, problems.map(text => text.split('\n')[0])]));
