@@ -25,6 +25,7 @@ read bytes: 3, last but one 255
 read what isn't text: failed
 read missing: not found
 read outside: not found
+whole path: 1
 entries: b.bin=3@0 notes/
 entries of notes: notes/a.txt=7@0
 entries of nothing: not found

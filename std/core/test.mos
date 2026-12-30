@@ -438,6 +438,10 @@ export service TestFiles for files {
     let inside = all.keys.filter(path => path != place && join(path, "..") == place)
     return .ok(inside.sorted().compact_map(path => file_at(path)))
   }
+  async func whole_path(path: string) -> Result<string, FileError> {
+    make_above(clean(path))?
+    return .ok(clean("/$path"))
+  }
   async func make_folder(path: string) -> Result<void, FileError> {
     let place = clean(path)
     if let kept = all[place] {

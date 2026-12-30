@@ -443,6 +443,9 @@ impl Platform for Memory {
             Request::RemoveFile(path) => Answer::Done(self.files.remove(&path)),
             Request::Entry(path) => Answer::Entry(self.files.entry(&path)),
             Request::Entries(path) => Answer::Entries(self.files.entries(&path)),
+            Request::WholePath(path) => {
+                Answer::Bytes(self.files.whole_path(&path).map(String::into_bytes))
+            }
             Request::ChooseFiles { many, .. } => Answer::Files(self.chosen(many)),
             Request::ChooseFolder | Request::ChoosePlace(_) => {
                 Answer::Files(self.chosen_place().into_iter().collect())
@@ -762,6 +765,13 @@ impl Files {
             }
         }
         Ok(())
+    }
+
+    /// The path from the top, with the folders above it.
+    pub fn whole_path(&mut self, path: &str) -> Result<String, FileFailure> {
+        let names = Self::path(path);
+        self.make_above(&names)?;
+        Ok(format!("/{}", names.join("/")))
     }
 
     /// Writes a file, and makes the folders above it.

@@ -361,6 +361,8 @@ pub enum Request {
     Entry(Str),
     /// What is in a folder, by name. The answer is [`Answer::Entries`].
     Entries(Str),
+    /// The path from the top of the disk, with the folders above it. The answer is [`Answer::Bytes`], the path in UTF-8.
+    WholePath(Str),
     /// Lets the person choose files. The answer is [`Answer::Files`].
     ChooseFiles {
         /// Endings, or none for all files.

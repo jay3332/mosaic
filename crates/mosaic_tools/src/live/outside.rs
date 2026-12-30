@@ -50,6 +50,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::RemoveFile(path) => ("removed", format!("the file {path:?}")),
         Request::Entry(path) => (asked, format!("what is at {path:?}")),
         Request::Entries(path) => (asked, format!("the files in {path:?}")),
+        Request::WholePath(path) => (asked, format!("the whole path of {path:?}")),
         Request::ChooseFiles { .. } => (asked, "files to open".to_owned()),
         Request::ChooseFolder => (asked, "a folder to open".to_owned()),
         Request::ChoosePlace(name) => (asked, format!("a place for {name:?}")),

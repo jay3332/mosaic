@@ -713,6 +713,10 @@ impl Platform for System {
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
             Request::Entry(path) => self.with_file(id, &path, Work::Entry),
             Request::Entries(path) => self.with_file(id, &path, Work::Entries),
+            Request::WholePath(path) => {
+                let make = self.make_folder();
+                self.with_file(id, &path, Work::Whole { make });
+            }
             Request::Socket(call) => {
                 let sockets = (self.sockets)
                     .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));

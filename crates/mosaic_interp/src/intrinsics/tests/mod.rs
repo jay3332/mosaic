@@ -34,7 +34,7 @@ fn names() {
     assert!(find("List.at").is_some() && find("nothing").is_none());
 }
 
-/// What the compiler has its own instructions for, and the functions of `asset.mos` and `markdown.mos` that it puts a constant in place of.
+/// What the compiler has its own instructions for, and the functions of the library that it puts a constant in place of.
 const BUILT_IN: &[&str] = &[
     "first_of",
     "in_background",
@@ -44,6 +44,7 @@ const BUILT_IN: &[&str] = &[
     mosaic_ir::locale::STORAGE_PROBLEM,
     mosaic_ir::locale::TYPING,
     mosaic_ir::shape::SHAPE_OF,
+    mosaic_ir::json::FIELD_NAMES,
     "bytes",
     "files",
     "found",

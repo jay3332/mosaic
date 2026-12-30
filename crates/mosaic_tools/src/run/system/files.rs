@@ -38,6 +38,9 @@ pub(super) enum Work {
     Remove,
     Entry,
     Entries,
+    Whole {
+        make: Make,
+    },
 }
 
 /// What came out.
@@ -217,7 +220,7 @@ impl<Id: Copy + PartialEq + Send + 'static> Watch<Id> {
                 self.seen().looks.insert(place, look);
                 return done;
             }
-            Work::Part { .. } | Work::Entry | Work::Entries => {
+            Work::Part { .. } | Work::Entry | Work::Entries | Work::Whole { .. } => {
                 return self::work(folder, path, work);
             }
             Work::Alter { to, .. } => own.extend(self::place(folder, to)),
@@ -347,6 +350,10 @@ pub(super) fn work(folder: &Path, path: &str, work: Work) -> Done {
         Work::Entries => {
             Done::Entries(place.and_then(|place| disk::entries(&place, path).map_err(failure)))
         }
+        Work::Whole { make } => Done::Bytes(place.and_then(|place| {
+            let whole = disk::whole_path(&place, make);
+            whole.map(String::into_bytes).map_err(failure)
+        })),
     }
 }
 
@@ -458,6 +465,14 @@ mod tests {
         );
         assert_eq!(entries("."), ["a"]);
         assert_eq!(entries("a"), ["a/b.txt"]);
+        let make: Make = |path| fs::create_dir_all(path);
+        let whole = at.join("c/d.db").to_str().unwrap().as_bytes().to_vec();
+        assert_eq!(
+            work(at, "c/d.db", Work::Whole { make }),
+            Done::Bytes(Ok(whole))
+        );
+        assert_eq!(entries("c"), Vec::<String>::new());
+        fs::remove_dir(at.join("c")).unwrap();
         let part = Work::Part {
             from: 1,
             to: 9,
