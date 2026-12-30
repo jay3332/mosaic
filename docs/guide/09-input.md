@@ -541,7 +541,7 @@ A map or a canvas that draws for itself takes the gesture behind it, `Pinch`, an
 const stars = [Point(80px, 60px), Point(130px, 90px), Point(190px, 70px), Point(230px, 120px)]
 
 draw Sky(zoom: Zoom, tint: Color) {
-  paint(canvas, size) {
+  func paint(canvas: Canvas, size: Size) {
     canvas.translate(zoom.offset)
     canvas.scale(zoom.times)
     for star in stars { canvas.fill_circle(star, 2px, tint) }
@@ -558,9 +558,7 @@ export component App {
       size: 300px,
       clip: true,
       use Pinch(pulls: .both, on change(p) => zoom = zoom.after(p, most: 20)),
-    ) {
-      Sky(zoom: zoom, tint: color.accent, size: 100%)
-    }
+    ) { Sky(zoom: zoom, tint: color.accent, size: 100%) }
     Row(gap: space.sm) {
       Button(on click => zoom = zoom.by(1.5, at: Point(150px, 150px), most: 20)) { "Closer" }
       Button(on click => zoom = Zoom()) { "Back" }
