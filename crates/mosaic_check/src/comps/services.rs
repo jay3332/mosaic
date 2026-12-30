@@ -20,13 +20,14 @@ use crate::functions::intrinsic_name;
 use crate::hash::Set;
 use crate::index::{DefinitionId, Meaning};
 use crate::members::Env;
+use crate::shared::added;
 use crate::text::{has_word, is_inside, list_of_names};
 use crate::types::TypeScope;
 
 impl<'a> Checker<'a> {
     /// Declares the implementations of all services: those that services have themselves, and those with `for`.
     pub(super) fn service_implementations(&mut self) {
-        for id in (0..self.services.len()).map(|i| ServiceId(i as u32)) {
+        for id in added!(self.services) {
             let place = self.services[id].place;
             // One with a property that has no value can only be made where it is provided.
             let is_open =
@@ -52,7 +53,7 @@ impl<'a> Checker<'a> {
             let sig = service_sig(name, comp, declared, place.def);
             self.services[id].made = Some(Arc::new(sig));
         }
-        for other in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+        for other in added!(self.others) {
             let ItemKind::Service(ast) = &self.others[other].item.kind else {
                 continue;
             };

@@ -290,3 +290,33 @@ component Halves {
     assert self.children[1].inside(self)  // proved
   }
 }
+
+/// Limits of a width that are a part of the space, or as large as the content.
+component LimitsInPercent {
+  property wide: bool
+  Column(width: .fill, align: .start) {
+    Box(width: 280px, max_width: 100%, height: 10px)
+    Box(width: .fill, max_width: 50%, height: 10px)
+    // The rule replaces the length, and the length counts where the rule doesn't.
+    Box(width: 400px, max_width: 60px, height: 10px, when wide { set max_width = 25% })
+    Row(width: .fill) {
+      Box(width: .fill, min_width: 50%, height: 10px)
+      Box(width: .fill, min_width: .hug, height: 10px) { Box(width: 90px, height: 10px) }
+    }
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert self.children[0].width <= self.width  // proved
+    assert self.children[0].width == 280px  // refuted
+    assert self.children[1].width == self.width / 2  // proved
+    assert wide || self.children[2].width == 60px  // proved
+    assert !wide || self.children[2].width <= self.width / 4  // proved
+    assert self.children[2].width <= 60px  // refuted
+    assert self.children[3].children[0].width >= self.width / 2  // proved
+    assert self.children[3].children[1].width >= 90px  // proved
+  }
+  spec {
+    given self.width >= 280px
+    assert self.children[0].width == 280px  // proved
+  }
+}

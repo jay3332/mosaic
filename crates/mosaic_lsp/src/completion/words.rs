@@ -294,8 +294,12 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("dark_theme", "Theme"),
     ("terminal_theme", "Theme"),
     ("terminal_dark_theme", "Theme"),
+    ("text_scale", "float"),
     ("fidelity", "Fidelity"),
     ("optimize", "Optimize"),
+    ("schemes", "List<string>"),
+    ("file_types", "List<FileType>"),
+    ("once", "bool"),
 ];
 
 /// What a setting of an app does, or an argument of one of its windows.
@@ -319,12 +323,24 @@ pub fn about_setting(name: &str, is_window: bool) -> Option<&'static str> {
         ("terminal_dark_theme", _) => {
             "How the app looks in a terminal with a dark background. Without it, this is `terminal_theme`."
         }
+        ("text_scale", _) => {
+            "With `system.text_scale`, texts and controls are as large as the person wants them in all programs."
+        }
         ("fidelity", _) => {
             "How alike the app has to be everywhere: `.native` follows each platform, `.balanced` has the same theme and \
              layout, and `.exact` has the same pixels."
         }
         ("optimize", _) => {
             "What a build for people is best at: `.balanced`, `.speed`, `.size` or `.memory`."
+        }
+        ("schemes", _) => {
+            "How the app's own addresses begin: with `[\"todo\"]`, the system opens `todo:/lists/7` with the app, at the route `/lists/7`."
+        }
+        ("file_types", _) => {
+            "The kinds of files that the system opens with the app. `await arrivals.opened()` gives them."
+        }
+        ("once", _) => {
+            "Whether starting the app again shows the one that runs. Without it, that is so if there are `schemes`."
         }
         _ => return None,
     };

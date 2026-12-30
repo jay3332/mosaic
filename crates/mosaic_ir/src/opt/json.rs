@@ -11,7 +11,7 @@ use crate::const_intrinsics::{
     color_hex, date_iso, float_to_string, float32_to_string, instant_iso, time_iso,
 };
 use crate::json::{JsonForm, JsonForms};
-use crate::{Program, Ty, TyId};
+use crate::{Field, Program, Ty, TyId};
 pub(super) use read::decode;
 
 /// How deep lists and objects can be nested.
@@ -103,6 +103,10 @@ impl Writer<'_> {
                     }
                 };
             }
+            (JsonForm::Rest, Ty::Struct(id, _), Value::Parts(parts)) => {
+                let field = &self.program.structs[*id].fields[0];
+                return self.value(field.ty, &parts[0]);
+            }
             (form, _, Value::Parts(parts)) => match (form, &parts[..]) {
                 (JsonForm::Instant, [Value::Float(ms)]) => instant_iso(*ms),
                 (JsonForm::Date, [Value::Int(year), Value::Int(month), Value::Int(day)]) => {
@@ -135,14 +139,23 @@ impl Writer<'_> {
                 })
             }
             (Ty::Struct(id, _), Value::Parts(parts)) => {
-                let fields = program.structs[*id].fields.iter().zip(parts.iter());
+                let all = &program.structs[*id].fields;
                 let forms = self.forms;
-                let fields = fields.filter(|(field, value)| {
-                    !matches!(value, Value::None) || !forms.leaves_out_none(program, field)
+                let rest = forms.rest_of(program, *id);
+                let fields = all.iter().zip(parts.iter()).enumerate();
+                let fields = fields.filter(|(i, (field, value))| {
+                    Some(*i) != rest
+                        && (!matches!(value, Value::None) || !forms.leaves_out_none(program, field))
                 });
-                self.entries('{', '}', fields, |this, (field, value)| {
-                    this.key(field.name.as_str());
-                    this.value(field.ty, value)
+                let fields =
+                    fields.map(|(_, (field, value))| (field.name.as_str(), field.ty, value));
+                let others = match rest {
+                    Some(rest) => self.others(all, rest, &parts[rest])?,
+                    None => Vec::new(),
+                };
+                self.entries('{', '}', fields.chain(others), |this, (name, ty, value)| {
+                    this.key(name);
+                    this.value(ty, value)
                 })
             }
             (Ty::Enum(id, _), Value::Variant(case, payload)) => {
@@ -164,6 +177,41 @@ impl Writer<'_> {
             }
             _ => Err(Failure::Unknown),
         }
+    }
+
+    /// The entries of a `Rest`, which is the field `rest` of a struct. What another field has by its name isn't among them.
+    fn others<'v>(
+        &self,
+        fields: &[Field],
+        rest: usize,
+        value: &'v Value,
+    ) -> Result<Vec<(&'v str, TyId, &'v Value)>, Failure> {
+        let program = self.program;
+        let Ty::Struct(id, _) = program.types.get(fields[rest].ty) else {
+            return Err(Failure::Unknown);
+        };
+        let (Ty::Map(_, item), Value::Parts(parts)) =
+            (program.types.get(program.structs[*id].fields[0].ty), value)
+        else {
+            return Err(Failure::Unknown);
+        };
+        let Value::Map(map) = &parts[0] else {
+            return Err(Failure::Unknown);
+        };
+        let is_field = |name: &str| {
+            let mut fields = fields.iter().enumerate();
+            fields.any(|(i, field)| i != rest && field.name.as_str() == name)
+        };
+        let mut others = Vec::new();
+        for (name, value) in map.iter() {
+            let Value::Str(name) = name else {
+                return Err(Failure::Unknown);
+            };
+            if !is_field(name) {
+                others.push((&**name, *item, value));
+            }
+        }
+        Ok(others)
     }
 
     fn array<'v>(&mut self, items: impl Iterator<Item = (TyId, &'v Value)>) -> Done {

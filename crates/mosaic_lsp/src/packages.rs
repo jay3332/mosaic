@@ -10,7 +10,7 @@ use mosaic_base::{Diagnostic, FileId, Span};
 use mosaic_check::{Checked, Project, Seen, package::Loader};
 use mosaic_tools::Workspace;
 
-use crate::analysis::Analysis;
+use crate::analysis::{Analysis, Early};
 use crate::documents::{Document, Place};
 use crate::library::Library;
 use crate::protocol::Problem;
@@ -30,6 +30,14 @@ pub struct Package {
     project: Option<Arc<Project>>,
     /// The last check of everything, with the number of changes before it.
     full: Option<(u64, Arc<Analysis>)>,
+    /// The file whose text has changed last, until somebody looks at it.
+    changed_file: Option<FileId>,
+    /// What was found early in files that have changed since the last check of everything.
+    early: Vec<Early>,
+    /// The same for that check itself.
+    early_of_full: Vec<Early>,
+    /// The number of changes when files last came from the disk. They can have other ids since then.
+    read: u64,
     /// The last checks of one file with what it needs, the same way.
     near: Vec<(FileId, Arc<Analysis>)>,
     /// The last checks of single declarations, by their places.
@@ -59,6 +67,10 @@ impl Package {
             changes: 0,
             project: None,
             full: None,
+            changed_file: None,
+            early: Vec::new(),
+            early_of_full: Vec::new(),
+            read: 0,
             near: Vec::new(),
             around: Vec::new(),
             old: Vec::new(),
@@ -84,7 +96,17 @@ impl Package {
         }
     }
 
+    /// Notes that anything can be different now.
     fn changed(&mut self) {
+        self.changed_in(None);
+        self.early.clear();
+        self.early_of_full.clear();
+        self.read = self.changes;
+    }
+
+    /// Notes that this file has a new text, and nothing else is different.
+    fn changed_in(&mut self, file: Option<FileId>) {
+        self.changed_file = file;
         self.changes += 1;
         self.project = None;
         if self.old.len() > MOST_OLD {
@@ -93,6 +115,11 @@ impl Package {
         let near = self.near.drain(..).map(|(_, near)| near);
         let around = self.around.drain(..).map(|(_, around)| around);
         self.old.extend(near.chain(around));
+    }
+
+    /// The file whose text has changed since this was asked last. If there were several, the last one.
+    pub fn take_changed_file(&mut self) -> Option<FileId> {
+        self.changed_file.take()
     }
 
     /// Frees what isn't needed any more.
@@ -126,15 +153,55 @@ impl Package {
         self.full.as_ref().map(|(_, full)| full)
     }
 
+    /// What was found early in files that have changed since the last check of everything.
+    pub fn early(&self) -> &[Early] {
+        &self.early
+    }
+
+    /// What was found early in a file as the last check of everything had it, if somebody has looked.
+    pub fn early_of_full(&self, file: FileId) -> Option<&Early> {
+        self.early_of_full.iter().find(|early| early.file == file)
+    }
+
+    /// Keeps what was found early in a file. False if that is no news: everything was checked in the meantime, or
+    /// something has changed again.
+    pub fn set_early(&mut self, early: Early) -> bool {
+        let full = self.full.as_ref().map(|(changes, _)| *changes);
+        if early.changes.min(full.unwrap_or(self.read)) < self.read {
+            return false;
+        }
+        let is_new = full.is_none_or(|full| full < early.changes);
+        let list = match is_new {
+            true => &mut self.early,
+            // Another look can say what of that check is found early.
+            false if full == Some(early.changes) => &mut self.early_of_full,
+            false => return false,
+        };
+        let is_current = early.changes == self.changes;
+        list.retain(|old| old.file != early.file);
+        list.push(early);
+        is_new && is_current
+    }
+
     /// Keeps the result of a check. Gives the one before.
     pub fn set_full(&mut self, changes: u64, analysis: Arc<Analysis>) -> Option<Arc<Analysis>> {
+        for early in self.early.extract_if(.., |early| early.changes <= changes) {
+            self.early_of_full.retain(|old| old.file != early.file);
+            self.early_of_full.push(early);
+        }
+        // What was found in an older text of a file says nothing about this one.
+        self.early_of_full.retain(|early| {
+            let text = |project: &Project| project.sources().file(early.file).text.clone();
+            text(&early.project) == text(&analysis.project)
+        });
         let old = self.full.replace((changes, analysis));
         old.map(|(_, old)| old)
     }
 
-    /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to.
+    /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to. A check of
+    /// everything has only a part of the library's code.
     pub fn near(&mut self, file: FileId, stop: &AtomicBool) -> Result<Arc<Analysis>, Problem> {
-        if let Some(full) = self.full() {
+        if let Some(full) = self.full().filter(|_| !self.project().is_std(file)) {
             return Ok(full.clone());
         }
         if let Some((_, near)) = self.near.iter().find(|(of, _)| *of == file) {
@@ -398,7 +465,8 @@ impl Packages {
             });
             if workspace.set_text(path, text.clone()) {
                 if old.as_deref() != Some(&**text) {
-                    package.changed();
+                    let file = workspace.file_at(path);
+                    package.changed_in(file);
                 }
                 return true;
             }
@@ -419,7 +487,7 @@ impl Packages {
             {
                 let file = own_file(project);
                 project.set_file(file, document.text.clone());
-                package.changed();
+                package.changed_in(Some(file));
                 return;
             }
         }

@@ -210,6 +210,7 @@ impl Runtime {
             Some(Environment::Height) => Value::Float(around.height),
             Some(Environment::Visible) => Value::Bool(sight.is_visible()),
             Some(Environment::Active) => Value::Bool(sight.is_active()),
+            Some(Environment::FullScreen) => Value::Bool(sight.is_full),
             Some(Environment::Dark) => Value::Bool(self.is_dark(Some(scope))?),
             Some(Environment::ReducedMotion) => Value::Bool(around.reduced_motion),
             Some(Environment::CanHover) => Value::Bool(around.can_hover),

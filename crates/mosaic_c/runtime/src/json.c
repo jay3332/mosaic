@@ -164,6 +164,14 @@ void mos_json_key(mos_writer *w, mos_str key) {
   colon(w);
 }
 
+bool mos_json_is_field(const mos_writer *w, const char *const *names, uint32_t count, mos_str key) {
+  for (uint32_t i = 0; i < count; i++) {
+    bool same = strlen(names[i]) == key->bytes && memcmp(names[i], key->text, key->bytes) == 0;
+    if (w->names ? is_named(w->names, names[i], key->text, key->bytes) : same) return true;
+  }
+  return false;
+}
+
 static void key_of_digits(mos_writer *w, const char *text, uint32_t bytes) {
   mos_json_item(w);
   quoted(w, text, bytes);
@@ -711,6 +719,36 @@ uint32_t mos_json_field(mos_reader *r, mos_spot *at, uint32_t count) {
 bool mos_json_in_field(mos_reader *r, const char *const *names, mos_spot *at, uint32_t i) {
   at[i].box = 0;
   return mos_json_in(r, names[i]);
+}
+
+bool mos_json_fields_and_rest(mos_reader *r, const char *const *names, uint32_t count, mos_spot *at, mos_json_rest *rest) {
+  mos_spot object = r->now;
+  if (!mos_json_fields(r, names, count, at)) return false;
+  r->now = object;
+  rest->left = enter(r)->count;
+  rest->next = rest->entry = r->now;
+  rest->entries = NULL;
+  return true;
+}
+
+uint32_t mos_json_entry(mos_reader *r, const char *const *names, mos_spot *at, uint32_t count, mos_json_rest *rest) {
+  while (rest->left) {
+    rest->left--;
+    rest->entry = rest->next;
+    mos_json_value(r, rest->entry);
+    mos_spot value = r->now;
+    mos_json_next(r, value);
+    rest->next = r->now;
+    uint32_t i = 0;
+    while (i < count && !string_is(r, rest->entry.at, names[i])) i++;
+    if (i == count) return r->now = rest->entry, count;
+    // Of several with this name the last one counts.
+    if (at[i].at != value.at) continue;
+    r->now = value;
+    at[i].box |= MOS_JSON_READ;
+    return i;
+  }
+  return count + 1;
 }
 
 static bool no_case(mos_reader *r, uint32_t at) {

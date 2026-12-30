@@ -80,7 +80,8 @@ function check(tolerance) {
       if (bad && !wrong.some(t => t.seed === expected[i].seed)) {
         const lines = views.map((view, j) => {
           const { got, want, same } = results[j];
-          return `${same ? ' ' : '!'} ${outline(view, w)}\n        ${same ? round(got) : `browser ${round(got)}   engine ${round(want)}`}`;
+          const said = expected[i].said[j];
+          return `${same ? ' ' : '!'} ${outline(view, w)}\n        ${said}\n        ${same ? round(got) : `browser ${round(got)}   engine ${round(want)}`}`;
         });
         const rounding = views.some((view, j) => wrappedByRounding(view, results[j], other => results[views.indexOf(other)]));
         wrong.push({ rounding, seed: expected[i].seed, width, height, rtl: w.dir === 'rtl', views: views.length, bad, lines });

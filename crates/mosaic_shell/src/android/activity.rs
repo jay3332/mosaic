@@ -59,6 +59,10 @@ impl Activity {
         self.flag(jni_str!("setFullscreen"), on);
     }
 
+    pub(super) fn keep_awake(&self, on: bool) {
+        self.flag(jni_str!("keepAwake"), on);
+    }
+
     /// Shows what was there before.
     pub(super) fn to_back(&self) {
         self.with(|env, this| {
@@ -201,6 +205,47 @@ impl Activity {
                 .map(drop)
         })
         .is_some()
+    }
+
+    /// The same for one at a time, in ms since 1970.
+    pub(super) fn plan_notification(
+        &self,
+        number: i32,
+        name: &str,
+        time: i64,
+        new: &Notification,
+    ) -> bool {
+        self.with(|env, this| {
+            let name = env.new_string(name)?;
+            let title = env.new_string(&new.title)?;
+            let text = env.new_string(&new.text)?;
+            let signature = jni_sig!(
+                (number: jint, name: JString, time: jlong, title: JString, text: JString) -> void
+            );
+            let arguments = [
+                number.into(),
+                (&name).into(),
+                time.into(),
+                (&title).into(),
+                (&text).into(),
+            ];
+            env.call_method(this, jni_str!("planNotification"), signature, &arguments)
+                .map(drop)
+        })
+        .is_some()
+    }
+
+    pub(super) fn withdraw_planned(&self, name: &str) {
+        self.with(|env, this| {
+            let name = env.new_string(name)?;
+            env.call_method(
+                this,
+                jni_str!("withdrawPlanned"),
+                jni_sig!((name: JString) -> void),
+                &[(&name).into()],
+            )
+            .map(drop)
+        });
     }
 
     pub(super) fn withdraw_notification(&self, number: i32) {

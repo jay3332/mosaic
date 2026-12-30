@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use crate::{
     Layout, Rect, Size, Tree, UNLIMITED,
-    child::Child,
+    child::{Child, Within},
     tree::{Flags, length},
 };
 
@@ -100,7 +100,7 @@ impl<T: Tree> Children<'_, T> {
     /// The width that a child has when the program asks for this one.
     fn limited(&self, index: usize, width: Option<f32>) -> f32 {
         let width = width.unwrap_or_else(|| self.natural_width(index));
-        Child::known(self.tree, self.ids[index]).limit_width(length(width))
+        Child::known(self.tree, self.ids[index]).limit_width(length(width), Within::Unlimited)
     }
 
     /// Gives a child this width, and everything inside it what follows from that.
@@ -147,7 +147,7 @@ impl<T: Tree> Children<'_, T> {
         let child = Child::known(self.tree, id);
         let mut inner = child.own_height();
         if let Some(height) = height {
-            size.height = child.limit_height(length(height));
+            size.height = child.limit_height(length(height), f32::NAN);
             inner = size.height;
         }
         let x = self.lead_x + finite(x);

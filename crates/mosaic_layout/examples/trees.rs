@@ -1,13 +1,15 @@
 //! Prints random trees and the boxes this crate gives them, one JSON object per line.
 //! `spec/model/check_layout.py` compares them with the layout chapter of the specification, which it has transcribed.
 //!
-//! `cargo run -p mosaic_layout --example trees -- <first seed> <count> [grids]`
+//! `cargo run -p mosaic_layout --example trees -- <first seed> <count> [grids] [limits]`
+//!
+//! With `grids`, half of the containers are a `Grid`. With `limits`, some limits aren't lengths.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
 use common::*;
 use mosaic_abi::{Axis, Extent};
-use mosaic_layout::{Edges, Size, Tracks};
+use mosaic_layout::{Edges, Limit, Size, Tracks};
 use std::fmt::Write;
 
 fn num(v: f32) -> String {
@@ -26,15 +28,24 @@ fn ext(e: Extent) -> String {
         Extent::Ratio(p) => format!("[\"%\",{p}]"),
     }
 }
+/// A length is a number, and everything else looks as in `ext`.
+fn lim(limit: Limit) -> String {
+    match limit.as_part() {
+        _ if limit.is_hug() => "[\"hug\"]".into(),
+        Some(p) => format!("[\"%\",{p}]"),
+        None => num(limit.length()),
+    }
+}
 fn edges(e: Edges) -> String {
     format!("[{},{},{},{}]", e.top, e.end, e.bottom, e.start)
 }
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<u64> = args[..2].iter().map(|s| s.parse().unwrap()).collect();
-    let grids = args.get(2).is_some_and(|s| s == "grids");
+    let has = |word| args[2..].iter().any(|s| s == word);
+    let (grids, parts) = (has("grids"), has("limits"));
     for seed in a[0]..a[0] + a[1] {
-        let arena = random_tree_by_size(
+        let mut arena = random_tree_by_size(
             seed,
             Choices {
                 depth: 6,
@@ -44,6 +55,9 @@ fn main() {
                 grids,
             },
         );
+        if parts {
+            add_parts(&mut arena, seed);
+        }
         let mut r = Rng(seed ^ 77);
         let window = Size::new(r.from(50, 900), r.from(50, 700));
         let rtl = r.chance(30);
@@ -82,7 +96,7 @@ fn main() {
             };
             let rect = n.cache.rect();
             write!(out, "{{\"kind\":\"{:?}\",\"width\":{},\"height\":{},\"min_width\":{},\"max_width\":{},\"min_height\":{},\"max_height\":{},\"fill\":{},\"aspect\":{},\"pad\":{},\"border\":{},\"gap\":{},\"line_gap\":{},\"columns\":{},\"rows\":{},\"column_span\":{},\"row_span\":{},\"align\":{},\"align_self\":{},\"justify\":\"{:?}\",\"axis\":\"{}\",\"children\":{:?},\"words\":{:?},\"lh\":{},\"ascent\":{},\"cut\":{},\"picture\":[{},{}],\"program\":\"{:?}\",\"clip\":{},\"one_line\":{},\"uses_width\":{},\"uses_height\":{},\"hidden\":{},\"rect\":[{},{},{},{}]}}",
-                n.kind.unwrap(), ext(s.width), ext(s.height), num(s.min_width), num(s.max_width), num(s.min_height), num(s.max_height), num(s.fill), num(s.aspect),
+                n.kind.unwrap(), ext(s.width), ext(s.height), lim(s.min_width), lim(s.max_width), lim(s.min_height), lim(s.max_height), num(s.fill), num(s.aspect),
                 edges(s.pad), edges(s.border), s.gap, num(s.line_gap), columns, rows, span, s.row_span,
                 s.align.map_or("null".into(), |a| format!("\"{a:?}\"")), s.align_self.map_or("null".into(), |a| format!("\"{a:?}\"")),
                 s.justify, axis, n.children, n.words.widths, n.words.height, n.words.ascent, n.words.cut, n.picture.width, n.picture.height, n.program, s.clip, num(n.one_line.unwrap_or(f32::NAN)), n.uses_width, n.uses_height, n.cache.is_hidden(),

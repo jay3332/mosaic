@@ -80,6 +80,7 @@ impl Group {
             P::TextDirection | P::Wrap | P::Raise | P::Mirror => Self::Content,
             P::Value | P::Placeholder | P::Multiline | P::Secure => Self::Content,
             P::CaretColor | P::SelectionColor | P::PlaceholderColor => Self::Content,
+            P::SelectionStart | P::SelectionEnd | P::CaretFirst | P::EnterSubmits => Self::Content,
             P::Source | P::Fit | P::Data | P::StrokeWidth => Self::Content,
             P::At
             | P::Picture

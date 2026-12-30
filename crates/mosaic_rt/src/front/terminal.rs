@@ -36,6 +36,7 @@ pub(super) fn appearance_of(cx: &Shell) -> Appearance {
         reduced_motion: now.reduced_motion,
         right_to_left: turns::is_rtl(),
         can_hover: false,
+        text_size: 0,
     }
 }
 
@@ -95,7 +96,8 @@ impl Program {
 /// Does what a program in a terminal wants from the system, except for what belongs to its window.
 pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
     match wish {
-        Wish::Title(..) | Wish::Close(_) => {}
+        // `services::later` has its own thread.
+        Wish::Title(..) | Wish::Close(_) | Wish::Plan(..) | Wish::Withdraw(_) => {}
         Wish::OpenUrl(url) => {
             cx.open_url(&url);
         }
@@ -119,8 +121,15 @@ pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
             cx.write_clipboard(&services::shared_text(&text, &url));
             ops::finish(ticket, Answer::Shared(Sharing::Copied));
         }
-        // Nobody can be asked for a file here.
-        wish @ (Wish::Choose { .. } | Wish::SaveAs { .. }) => services::refuse(&wish),
+        // Nobody can be asked for a file here, the clipboard has only text, and the window belongs to another program.
+        wish @ (Wish::Choose { .. }
+        | Wish::PastePicture(_)
+        | Wish::CopyPicture { .. }
+        | Wish::Pick { .. }
+        | Wish::SaveAs { .. }
+        | Wish::FullScreen { .. }) => {
+            services::refuse(&wish);
+        }
     }
 }
 

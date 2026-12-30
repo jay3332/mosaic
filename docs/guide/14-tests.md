@@ -52,12 +52,15 @@ Since a test looks for things by their role and name, it goes on working when yo
 | On the screen | On a view that was found |
 |---|---|
 | `find(role, name)`, `find_all(role)`, `has(role, name)` | `click()`, `click(at: Point(8px, 4px))`, `context_menu()`, `double_click()`, `type("…")`, `hover()`, `drag(by)` |
-| `text`, everything that can be read | `text`, `value`, `label` |
-| `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")`, `press_text("t", Modifiers(alt: true))` | `checked`, `selected`, `disabled`, `focused` |
+| `text`, all words that a screen reader finds | `text`, `value`, `label` |
+| `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")`, `press_text("t", Modifiers(alt: true))`, `select(0, 3)`, `compose("に")`, `finish("日本")` | `checked`, `selected`, `disabled`, `focused` |
+| `paste([.picture(data)])`, as with Ctrl+V while this is on the clipboard | |
 | `spoken`, what is read aloud, and `title`, what `page(title: …)` says | `bounds`, where it is without motion |
-| `announced`, what was read aloud while keys moved something | |
+| `announced`, what was read aloud with `window.announce`, or while keys moved something | |
 | `events`, what it told its parent | `shown`, how it is painted at this moment |
 | `settle()`, until nothing moves | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
+
+So `text` has no words that are only for the eye, such as the number beside a `Slider`. Ask the control for them: `view.find(.slider, "Years").value`.
 
 `mosaic docs TestView` and `mosaic docs Found` have the rest.
 
@@ -177,7 +180,7 @@ struct Book { title: string }
 
 async func load_book(isbn: string) -> Result<Book, HttpError> needs { http } {
   let answer = await http.get("https://example.com/books/$isbn")?
-  return json.decode<Book>(answer.body).map_error(e => .failed(e.message))
+  return json.decode<Book>(answer.text).map_error(e => .failed(e.message))
 }
 
 export component BookTitle {
@@ -195,7 +198,7 @@ export component BookTitle {
 service FakeHttp for http {
   property answer: Result<string, HttpError>
   async func send(request: Request) -> Result<Response, HttpError> =
-    answer.map(body => Response(status: 200, headers: [:], body: body))
+    answer.map(body => Response(status: 200, body: .text(body)))
 }
 
 test "shows the title" {
@@ -211,7 +214,9 @@ test "says when there is no connection" {
 }
 ```
 
-`FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough.
+`FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough. What the program has sent is `request.text`.
+
+For an answer that comes piece by piece, `TestHttp` of `std.test` is the server: `server.arrive("…")`, `server.finish()` and `server.drop()` say what happens next. [Chapter 11](11-async.md#take-an-answer-while-it-comes) has an example.
 
 Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
 
@@ -245,7 +250,7 @@ test "still has the books of yesterday" {
 
 A test may use services directly, without `consume`.
 
-Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`.
+Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)`, which has a `text` and a `picture`, and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`. What was planned for later is in `notifications.scheduled`, and with `TestNotifications(until: clock.until)` it is shown when your `TestClock` has come to its time. And `TestFiles([path: data], chosen: [path])` is a [disk](10-shared-state.md#files) on which somebody chooses files.
 
 ## Closing and opening again
 
@@ -274,6 +279,25 @@ test "the note is still there" {
 ```
 
 A view that you have found before is gone after it. Find it again.
+
+## A program with routes
+
+`render` takes a component, and not the `app`. `Router()` shows the routes, so `render Router()` is the whole program, and `router.push` goes to another place. If the window has more around it, make that a component of its own, and render this one. `view.open("shop:/books/7")` is an address that [somebody opens from outside](12-screens.md#opened-from-outside).
+
+```mosaic
+app Shop {
+  route "/" => Text("All books")
+  route "/books/:id" => Text("The book ${route.id}")
+  window Main { Router() }
+}
+
+test "a book has its own address" {
+  let view = render Router()
+  expect view.text == "All books"
+  router.push("/books/emma")
+  expect view.text == "The book emma"
+}
+```
 
 ## Other sizes
 

@@ -14,8 +14,8 @@ macro_rules! modules {
     };
 }
 modules! {
-    "stop" "number" "text" "value" "bytes" "color" "json" "moment" "tree" "block" "task" "work" "apart" "card" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "carry" "style" "router"
-    "canvas" "shader" "effect" "ruler" "arrange" "service" "socket" "sound" "microphone" "outside" "test" "hands" "extern" "locale" "again"
+    "stop" "number" "text" "value" "bytes" "color" "json" "moment" "tree" "block" "task" "work" "apart" "card" "watch" "env" "event" "state" "focus" "layer" "command" "field" "scroll" "motion" "carry" "style" "router"
+    "canvas" "shader" "effect" "ruler" "arrange" "service" "answers" "files" "socket" "sound" "microphone" "pixels" "outside" "test" "hands" "extern" "locale" "again"
 }
 
 macro_rules! parts {
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE CUT CARD LATE RELEASE CARRY DEV
+    SELECTION SENDS CARET HISTORY CHOSEN LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV
 }
 
 // Each has a bit in `Parts`.
@@ -52,6 +52,7 @@ const FOLLOW: &[(Part, &[Part])] = {
         (THEME, &[SCOPE]),
         (PROBLEM, &[SCOPE]),
         (TYPING, &[SCOPE, FOCUS]),
+        (FULL, &[SCOPE]),
         (BACK, &[FOCUS]),
         (PLACES, &[ENTER, AFTER, STAGE]),
         (LAYER, &[FIRST, UNDO, AFTER, SHOW]),
@@ -66,10 +67,12 @@ const FOLLOW: &[(Part, &[Part])] = {
         (MOUNT, &[AFTER]),
         (FIRST, &[AFTER]),
         (FOCUS, &[AFTER]),
+        (CHOSEN, &[AFTER]),
         (RELEASE, &[AFTER]),
         (CARRY, &[HOLD, LOST, FOCUS, AFTER]),
         (WATCH, &[SETTLE, LOOP]),
         (ASYNC, &[SETTLE, LOOP, TASKS]),
+        (OFF, &[SETTLE, LOOP]),
         (TASKS, &[LOOP, ENDS]),
         (GONE, &[LOOP, ENDS]),
         (UNTIL, &[TASKS]),
@@ -91,6 +94,8 @@ const NEEDS: &[(&str, Part)] = {
         ("watch", WATCH),
         ("followHistory", WATCH),
         ("load", ASYNC),
+        ("tried", OFF),
+        ("withArgs", OFF),
         ("provide", SCOPE),
         ("setContext", SCOPE),
         ("follow", SCOPE),

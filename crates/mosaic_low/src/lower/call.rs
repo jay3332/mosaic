@@ -2,8 +2,8 @@
 
 use mosaic_c::Param;
 use mosaic_ir::{
-    CellKind, CompId, Expr, FuncBody, FuncId, LocalId, Place as Path, ServiceId, Ty as IrTy, TyId,
-    TypeTable,
+    Cell, CellKind, CompId, Component, Expr, ExprKind, FuncBody, FuncId, LocalId, Place as Path,
+    ServiceId, Ty as IrTy, TyId, TypeTable,
 };
 
 use super::fun::{At, Fun, Home, Own, Val};
@@ -137,9 +137,11 @@ impl<'p> Fun<'_, 'p> {
     /// The function behind `cli.print`, if it needs no instance of the service. Such a one is called like any other.
     pub fn service_method(&self, service: ServiceId, method: u32) -> Option<FuncId> {
         let cx = self.low.cx;
-        let implements = cx.program.comps[self.service(service)?]
-            .implements
-            .as_ref()?;
+        let comp = &cx.program.comps[self.service(service)?];
+        if !is_quiet(comp, cx.program.services[service].is_library) {
+            return None;
+        }
+        let implements = comp.implements.as_ref()?;
         let func = implements.methods[method as usize];
         (!cx.has_instance(func) && !cx.program.funcs[func].is_async).then_some(func)
     }
@@ -292,4 +294,15 @@ impl<'p> Fun<'_, 'p> {
             self.hold(val, ty);
         }
     }
+}
+
+/// Whether nobody can tell that a service was never made: nothing in it runs by itself, neither at its start nor later. Those of the library have
+/// first values that say nothing and never stop.
+fn is_quiet(comp: &Component, is_library: bool) -> bool {
+    let is_quiet = |cell: &Cell| match &cell.kind {
+        CellKind::State(first) => is_library || matches!(first.expr.kind, ExprKind::Const(_)),
+        CellKind::Async { .. } | CellKind::LastValue(_) => false,
+        _ => true,
+    };
+    comp.watches.is_empty() && comp.mounts.is_empty() && comp.cells.iter().all(is_quiet)
 }

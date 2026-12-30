@@ -49,7 +49,7 @@ struct Book {
 
 async func load_book(isbn: string) -> Result<Book, HttpError> needs { http } {
   let answer = await http.get("https://openlibrary.org/isbn/$isbn.json")?
-  return json.decode<Book>(answer.body).map_error(e => .failed(e.message))
+  return json.decode<Book>(answer.text).map_error(e => .failed(e.message))
 }
 
 component BookFacts {
@@ -83,7 +83,9 @@ export component App {
 
 - `async func` is a function that may wait.
 - The `?` after the call means: if it failed, give the failure to whoever called me. After it, `answer` is certain. An answer with a status such as 404 has failed, too.
-- `json.decode<Book>` makes a `Book` of the text that came. It takes the parts whose names it knows, and ignores the rest. If the text can't be read, `map_error` makes an `HttpError` of the reason, so there is only one kind of error to show.
+- `answer.text` is what the server has sent, as text. For a picture or another file there is `answer.bytes`.
+- `json.decode<Book>` makes a `Book` of that text. It takes the parts whose names it knows, and ignores the rest. If the text can't be read, `map_error` makes an `HttpError` of the reason, so there is only one kind of error to show.
+- If you change such a text and write it back, the names that `Book` doesn't know would be lost. A field `rest: json.Rest = json.Rest()` keeps them, and `json.encode` writes them again.
 - Many services write `coverImage` where Mosaic has `cover_image`: `json.decode<Book>(text, names: .camel)` reads that, and `json.encode(book, names: .camel)` writes it. A `Date` or an `Instant` in a struct is read from a text such as `"2026-12-25"`.
 - **`async computed`** is a value that has to be fetched. It has three cases, and `match` makes sure that you show something for each of them. When `isbn` changes, it is fetched again, and an answer that is still on its way for the old one is dropped. The right book is always shown, no matter which answer comes first.
 - `book.reload()` tries again.
@@ -108,7 +110,7 @@ component ReviewForm {
   async func send() {
     is_sending = true
     defer is_sending = false
-    match await http.post("https://example.com/reviews", json.encode(Review(isbn, text))) {
+    match await http.post("https://example.com/reviews", .json(Review(isbn, text))) {
       case ok(_) {
         text = ""
         toasts.show("Thank you!", tone: .success)
@@ -162,7 +164,7 @@ export component App {
     SearchField(value: bind query)
     if let titles = found.value {
       for title in titles { Text(title) }
-      if titles.is_empty { EmptyState(title: "Nothing found", icon: .search) }
+      if titles.is_empty && found is .ready { EmptyState(title: "Nothing found", icon: .search) }
     }
   }
 }
@@ -170,13 +172,104 @@ export component App {
 
 ![A field for searching with six titles below](search.png)
 
-Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only after 300 milliseconds without a new letter does it go on and ask. `found.value` still has the last titles in the meantime, so the list doesn't disappear with every letter. With a real server, show too that it can fail: `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }`.
+Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only after 300 milliseconds without a new letter does it go on and ask. `found.value` still has the last titles in the meantime, so the list doesn't disappear with every letter. That is also why "Nothing found" asks for `.ready`: without it, it would stand there while the answer to the new word is still on its way. With a real server, show too that it can fail: `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }`.
 
 ## When a value changes
 
 `async computed` is for something that you show. If something has to *happen* when a value changes, use `watch`, as in [chapter 10](10-shared-state.md#keep-it-for-the-next-time). It can wait, too, and **a new change stops its last run**. So `watch text { await clock.sleep(1s); storage.set("draft", text) }` keeps a draft as soon as nobody has typed for a second.
 
 `mount { … }` is similar. It runs once, when the component appears on the screen. With a loop in it, such as `while true { await clock.sleep(1s); seconds += 1 }`, something happens every second for as long as the component is there. A `defer` in it is done when the component goes away.
+
+## Take an answer while it comes
+
+`http.get` gives an answer when all of it is there. A service that writes its answer word by word would leave people waiting for a minute, and a film doesn't fit into memory. For these there are functions that are called while the answer comes:
+
+```mosaic
+import std.http.{Request}
+import std.test.{TestHttp}
+
+component Answer {
+  property question: string
+  consume http
+  state words = ""
+  state problem = ""
+
+  mount {
+    let request = Request("https://bot.example/ask", method: .post, body: .json(question))
+    let result = await http.events(request, event: e => words += e.data)
+    if let .error(e) = result { problem = e.message }
+  }
+
+  Column(gap: space.sm) {
+    Text(words)
+    if problem != "" { Text(problem, color: color.text_danger) }
+  }
+}
+
+test "shows an answer while it is written" {
+  let server = TestHttp()
+  let view = render Answer("What is a cat?") with { http: server }
+  server.arrive("data: A small\n\n")
+  expect view.text.contains("A small")
+  server.arrive("data:  tiger\n\n")
+  server.finish()
+  expect view.text.contains("A small tiger")
+}
+```
+
+- `http.events` is for *server-sent events*, which most services of this kind have. `http.lines` gives one line after the other, for those that send a piece of JSON in each. `http.parts` gives the bytes as they come.
+- `await http.download(Request(url), to: "films/cat.mp4", received: t => progress = t.share)` writes a file, and says how far it is. `t.share` is `none` if the server doesn't say how much there will be. The file is there when all of it has come.
+- `await http.upload(request, sent: t => progress = t.share)` does the same for something large that is sent. It gives the whole answer, as `http.send` does. On the web, another server has to answer an `OPTIONS` request for it first, so take `http.send` where nobody looks at the bar.
+- When the component goes away, the connection is closed, and nothing is called any more. So a button cancels a request by taking the component away: `if is_asking { Answer(question) }`, and `on click => is_asking = false`.
+- `timeout` is the longest silence here. An answer may take an hour, as long as something comes every 30 seconds.
+
+### Events that never end
+
+`http.events` asks once, which is right for a question to a bot. News, prices or the state of a delivery go on for as long as somebody looks, and connections break. `http.subscribe` connects again, and tells the server which event was the last one, so that it can go on behind it:
+
+```mosaic
+import std.http.{HttpError, Request}
+import std.test.{TestClock, TestHttp}
+
+component News {
+  consume http, clock, random
+  state news: List<string> = []
+  state trouble: HttpError? = none
+
+  mount {
+    let result = await http.subscribe(
+      Request("https://news.example/live"),
+      event: e => news.push(e.data),
+      problem: why => trouble = why,
+    )
+    if let .error(e) = result { trouble = e }
+  }
+
+  Column(gap: space.sm) {
+    if let trouble = trouble { Text(trouble.message, color: color.text_danger) }
+    for line in news { Text(line) }
+  }
+}
+
+test "goes on after a break" {
+  let server = TestHttp()
+  let clock = TestClock()
+  let view = render News() with { http: server, clock }
+  server.arrive("id: 7\ndata: Rain\n\n")
+  server.drop()
+  expect view.text.contains("No internet connection")
+  clock.advance(2s)
+  expect server.requests.last?.headers["Last-Event-ID"] == "7"
+  server.arrive("data: Sun\n\n")
+  expect view.text == "Rain\nSun"
+}
+```
+
+- The pauses get longer, from 1 second to 30, or are as long as the server wants them. So a server that is gone isn't asked all the time.
+- It ends when the server says so: with the status 204, or with an error such as 404. All others can get better.
+- `problem` is for people: it gets the error, and `none` when the connection is there again.
+- After 30 seconds of silence, it connects again without a word. If your server is often silent for longer, let it send a line with `:` now and then, or write `Request(url, timeout: 10min)`.
+- It only takes `.get`, because it asks again and again.
 
 ## Stay connected
 

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mosaic_abi::{Anchor, NodeKind};
 use mosaic_solver::{Formula, Term};
 
-use super::{Cases, Ext, Geometry, Limit, NodeId, Style};
+use super::{Cases, Ext, Geometry, Limit, NodeId, Style, Within};
 use crate::math::{Range, is_false, is_true};
 
 /// How many gaps to the edges of the window stay free, along x and y.
@@ -49,7 +49,10 @@ impl Geometry<'_> {
                 &style.height
             };
             let mut whole = room.clone();
-            if let (true, Some(parent)) = (own.iter().any(|(_, e)| part(e)), parent) {
+            let parts = [&style.min_width, &style.max_width];
+            let has_part = own.iter().any(|(_, e)| part(e))
+                || sideways && parts.iter().any(|limit| !is_false(&limit.part));
+            if let (true, Some(parent)) = (has_part, parent) {
                 let in_window = style
                     .anchor
                     .is(|a| gaps_around(*a) != (0, 0) || *a == Anchor::Pointer);
@@ -72,20 +75,24 @@ impl Geometry<'_> {
                     (when.clone(), ext)
                 })
                 .collect();
-            let most = if sideways {
-                &style.max_width
+            let (least, most) = if sideways {
+                let within = Within::Space(&whole);
+                let least = self.limit_x(id, &style.min_width, within);
+                (least, self.limit_x(id, &style.max_width, within))
             } else {
-                &style.max_height
+                (style.min_height.clone(), style.max_height.clone())
             };
             let most = most.at_most(&mut self.cx, room);
-            (Cases::new(own), Limit::always(most))
+            (Cases::new(own), least, Limit::always(most))
         };
-        let (width, max_width) = limited(true);
-        let (height, max_height) = limited(false);
+        let (width, min_width, max_width) = limited(true);
+        let (height, min_height, max_height) = limited(false);
         self.node_mut(id).style = Rc::new(Style {
             width,
+            min_width,
             max_width,
             height,
+            min_height,
             max_height,
             ..(*style).clone()
         });
@@ -110,6 +117,19 @@ impl Geometry<'_> {
         let place = self.pick(&anchors, |g, anchor| {
             use Anchor::*;
             let (from, to) = match anchor {
+                // Nobody knows where the caret is, or whether there is one.
+                Caret => {
+                    let mut place = |what: &str| {
+                        let why = g.cx.note(what);
+                        g.cx.loose_real(why, Range::ANY)
+                    };
+                    let from = place("where the caret is");
+                    if sideways {
+                        (from.clone(), from)
+                    } else {
+                        (from, place("where the line with the caret ends"))
+                    }
+                }
                 Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before => {
                     let (from, to) = g.around(id, sideways);
                     if is_false(&turned) {
@@ -146,7 +166,7 @@ impl Geometry<'_> {
                     Window | WindowTop | WindowBottom => middle.clone(),
                     WindowStart | WindowTopStart | WindowBottomStart => gap.clone(),
                     WindowEnd | WindowBottomEnd | WindowTopEnd => last.clone(),
-                    Below | Above => from,
+                    Below | Above | Caret => from,
                     BelowEnd => to - &size,
                     BelowCenter | AboveCenter => (from + to - &size) / 2,
                     After | Pointer => beside(true),
@@ -157,7 +177,7 @@ impl Geometry<'_> {
                     Window | WindowStart | WindowEnd => middle.clone(),
                     WindowTop | WindowTopEnd | WindowTopStart => gap.clone(),
                     WindowBottom | WindowBottomEnd | WindowBottomStart => last.clone(),
-                    Below | BelowEnd | BelowCenter => beside(true),
+                    Below | BelowEnd | BelowCenter | Caret => beside(true),
                     Above | AboveCenter => beside(false),
                     After | Before | Pointer => from,
                 }

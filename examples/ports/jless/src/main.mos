@@ -47,18 +47,23 @@ export component Main {
     }
   }
 
-  func take(items: List<DropItem>) {
+  async func take(items: List<DropItem>) {
     match items.first {
-      case file(name, data) {
-        if let text = string.from_bytes(data) {
-          show(name, text)
-        } else {
-          problem = "$name isn't a text"
-        }
-      }
+      case file(file) => await take_file(file)
       case text(text) => show("text", text)
-      case none {}
+      case picture(_) | none {}
     }
+  }
+
+  async func take_file(file: File) {
+    match await files.read(file.path) {
+      case ok(text) => show(file.name, text)
+      case error(e) => problem = "${file.name}: ${reason(e)}"
+    }
+  }
+
+  async func choose() {
+    if let file = (await files.choose(types: ["json"])).first { await take_file(file) }
   }
 
   if let opened = opened {
@@ -69,7 +74,7 @@ export component Main {
       height: .fill,
       background: color.surface,
       color: color.text,
-      on drop(items: List<DropItem>) => take(items),
+      on drop(items: List<DropItem>) => await take(items),
     ) {
       Column(width: .fill, min_height: self.height, pad: space.lg, justify: .center, align: .center) {
         Column(gap: space.lg, width: .fill, max_width: 480px) {
@@ -85,7 +90,7 @@ export component Main {
           )
           Flow(gap: space.sm, line_gap: space.sm) {
             Button(use Primary, on click => await open()) { "Open" }
-            Button(on click => take(await files.choose(types: ["json"]))) { "Choose a file…" }
+            Button(on click => await choose()) { "Choose a file…" }
             Button(on click => show("sample.json", sample)) { "Show a sample" }
           }
         }

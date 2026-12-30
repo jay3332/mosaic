@@ -1,7 +1,7 @@
 //! Services that come with every target. Replace any of them in tests with `render … with { … }`.
 
-import core.tasks.{until}
-import core.url.{decode}
+import core.tasks.{first, until}
+import core.url.{Url, decode}
 
 /// A moment in time: milliseconds since 1970-01-01 00:00 UTC. `began + 5min` and `began - 5min` are other moments, and
 /// `clock.now() - began` is the time between two, as for a stopwatch.
@@ -18,7 +18,7 @@ export service clock {
   computed today: Date = time_zone.today
   /// The current moment.
   intrinsic func now() -> Instant
-  /// Continues after `time` has passed.
+  /// Waits until `time` has passed.
   async intrinsic func sleep(time: Duration)
   /// Continues at the moment `moment`, or at once when it has passed. For a beat that doesn't come later each time:
   /// `next += 1s`, then `await clock.until(next)`.
@@ -74,7 +74,7 @@ export enum HttpError {
   case offline
   /// The answer wasn't complete within the `timeout` of the request.
   case timeout
-  /// The server answered with a status outside 200 to 299.
+  /// The server answered with a status outside 200 to 299. `body` is the first 64 kB of the text that came with it.
   case status(code: int, body: string)
   /// Anything else, such as an address that isn't one.
   case failed(message: string)
@@ -106,42 +106,416 @@ export enum Method {
   case options
 }
 
+/// What is sent with a request, and what comes back: the same in both directions.
+///
+/// ```
+/// let made = await http.post("https://shop.example/orders", .json(order))
+/// let sent = await http.post("https://cats.example/new", .form([("title", .text(title)), ("photo", .bytes(photo))]))
+/// ```
+///
+/// The header `Content-Type` comes from the case, if the program doesn't set it.
+export enum Body {
+  /// Nothing, and no `Content-Type`.
+  case empty
+  /// A text, sent in UTF-8 as `text/plain;charset=UTF-8`. An empty one is sent like `.empty`.
+  case text(string)
+  /// Any bytes, with their type: `.bytes(data, type: "image/png")`. Without one it is `application/octet-stream`.
+  case bytes(Bytes, type: string = "")
+  /// The fields of a form, as a page in HTML sends them. If all are texts, it goes as `application/x-www-form-urlencoded`, and otherwise as
+  /// `multipart/form-data`. There, `.bytes` is a file that has the name of its field, and `.empty` is an empty text. Line breaks in texts
+  /// become `"\r\n"`. A form can't be inside of a form.
+  case form(List<(string, Body)>)
+
+  /// A value as JSON, with the type `application/json`: `.json(order)`. It is written as `json.encode` does it.
+  static func json<T: Codable>(value: T) -> Body =
+    .bytes(json.encode(value).to_bytes(), type: "application/json")
+}
+
 /// A request.
 export struct Request {
   /// The whole address, with `https://` or `http://` in front.
   url: string
   /// What the server is asked to do.
   method: Method = .get
-  /// More about the request, such as `["Accept": "application/json"]`.
+  /// More about the request, such as `["Accept": "application/json"]`. Those that say how it is sent come from the request itself. With one of
+  /// them the request fails: `Connection`, `Content-Length`, `Expect`, `Host`, `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer`,
+  /// `Transfer-Encoding` and `Upgrade`.
   headers: Map<string, string> = [:]
-  /// What is sent with it, as `json.encode(…)` gives it. Not for `.get` and `.head`.
-  body: string = ""
+  /// What is sent with it, such as `.json(order)`. With `.get` and `.head` there can be nothing: the request fails before anything is sent.
+  body: Body = .empty
   /// How long the whole answer may take. After that it is `HttpError.timeout`.
   timeout: Duration = 30s
   /// Whether an answer that leads to another address is followed there, up to 20 times. With `false`, it is itself the answer: `.ok` with a
   /// status such as 302, and `headers["location"]` says where it leads. In a browser, a page isn't told that: `status` is 0, and there are
   /// no headers.
+  ///
+  /// It is followed as browsers do it. After 307 and 308, the same is sent again. After 303, and for `.post` also after 301 and 302, the
+  /// next request is a `.get` without a body. Another server isn't sent the headers `Authorization` and `Cookie`.
   redirects: bool = true
+  /// How large the answer can be, after it was unpacked. A larger one is an `HttpError.failed`, and the rest of it isn't loaded. The most
+  /// that a program can have is 2 GB.
+  max_size: ByteSize = 100mb
+  /// The connection on which the answer comes in parts, or 0 for all of it at once. With less than 0, it is that of the positive number, and any status is
+  /// `.ok`, because its headers are wanted.
+  private line: int = 0
+
+  /// What is sent, as text. It is for a service that answers instead of a server, as in a test.
+  computed text: string = text_of(body)
+  /// What is sent, byte for byte. Nothing if it can't be sent.
+  computed bytes: Bytes = bytes_of(body)
 }
+
+// The number of a connection means nothing in a text, but programs may keep requests.
+export extend Request: Codable {}
 
 /// An answer.
 export struct Response {
   /// From 200 to 299, because everything else is an `HttpError.status`. Only a request with `redirects: false` also gets others.
   status: int
   /// More about the answer, by names in lower case, such as `"content-type"`.
-  headers: Map<string, string>
-  /// What the server has sent, as text. `json.decode` reads it if it is JSON.
-  body: string
+  headers: Map<string, string> = [:]
+  /// What the server has sent. `text` and `bytes` give it in either form, whatever case this is.
+  ///
+  /// Only the bytes themselves decide about the case, and not what the server says about them: it is `.empty` if there are none, `.text` if
+  /// all of them are UTF-8, and otherwise `.bytes`, with the `Content-Type` of the answer as its type. It is never a `.form`. Bytes that
+  /// begin with the mark of UTF-8, `EF BB BF`, are `.bytes`, too.
+  body: Body
   /// The address that has answered, which is another one than that of the request after a redirect. What stood behind its `#` is missing.
   /// `Url.parse(answer.url)` gives its parts.
   url: string = ""
+
+  /// What the server has sent, as text. `json.decode(answer.text)` reads it if it is JSON. Bytes that aren't UTF-8 are U+FFFD in it, and a mark of
+  /// UTF-8 at the start is left out.
+  computed text: string = text_of(body)
+  /// What the server has sent, byte for byte, such as a picture.
+  computed bytes: Bytes = bytes_of(body)
+}
+
+/// A request as it goes out. The runtimes know this struct and the next one.
+struct Sent {
+  url: string
+  method: Method
+  headers: Map<string, string>
+  body: Bytes
+  timeout: Duration
+  /// Whether the runtime follows an answer that leads elsewhere. Only browsers are asked to, because they don't say where it leads.
+  redirects: bool
+  /// How many bytes of the answer are wanted. What comes behind them is left out.
+  most: int
+}
+
+/// An answer as it comes in, with any status. Names of headers are in lower case.
+struct Received {
+  status: int
+  headers: Map<string, string>
+  body: Bytes
+  url: string
+  /// From the start of the request to the last byte.
+  took: Duration
+}
+
+/// How far something is that is loaded or sent.
+export struct Transfer {
+  /// How much there is so far. Of an answer that was packed, it is what the program gets, and not what has come over the network. Of a body that is sent, it
+  /// is what has left the program: the last of it can still be on its way.
+  done: ByteSize
+  /// How much it will be. `none` if the server doesn't say it, or only how large it is while it is packed.
+  total: ByteSize? = none
+
+  /// The part that is done, at most 100%, or `none` without a `total`.
+  computed share: Ratio? =
+    total.map(total => if total <= 0b { 100% } else { min(Ratio.of(done, total), 100%) })
+}
+
+/// An event of a server, from `http.events`.
+export struct ServerEvent {
+  /// What it says. If there are several lines, there is `"\n"` between them.
+  data: string
+  /// Its kind, if the server has several.
+  name: string = "message"
+  /// What the server has given last as an `id`, with this event or one before. Whoever sends it as the header `Last-Event-ID` with a new request gets
+  /// what came after it, if the server can do that. `http.subscribe` does so by itself.
+  id: string = ""
 }
 
 /// HTTP requests.
+///
+/// `send`, `get` and `post` give an answer when all of it is there. With `parts`, `lines`, `events` and `download`, the program gets it while it comes.
+/// `subscribe` is for events that never end, and `upload` says how much has been sent.
+///
+/// The four in the middle have some things in common:
+///
+/// - What they call is no `async` function. The next part is read when it is done, and natively, at most 256 kB wait for it. Then the server has to wait, too.
+/// - After a cancel, for example because the component is gone, nothing is called any more, and the connection is closed.
+/// - With a status outside 200 to 299, nothing is called, and the result is `.error(.status(…))` with what the server said, as with `send`.
+/// - If the connection breaks in the middle, what has come was given, and the result is an `.error`.
+/// - When all of it has come, the result is `.ok` with the status and the headers, and an empty `body`.
 export service http {
   consume system
-  /// Sends a request. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Statuses outside 200 to 299 give `.error(.status(…))`.
-  async intrinsic func send(request: Request) -> Result<Response, HttpError>
+  /// Sends a request. The header `Content-Type` comes from its [Body], if the program doesn't set it. Statuses outside 200 to 299 give
+  /// `.error(.status(…))`.
+  async func send(request: Request) -> Result<Response, HttpError> {
+    let (body, type) = packed(request.body).map_error(why => HttpError.failed(why))?
+    if let why = problem_of(request, body) { return .error(.failed(why)) }
+    var headers = request.headers
+    let has_type = headers.keys.any(name => name.lower() == "content-type")
+    if type != "" && !has_type { headers["Content-Type"] = type }
+    let most = max(min(request.max_size / 1b, float(int.greatest - 1)), 0.0).floor()
+    let first = Sent(
+      request.url,
+      method: request.method,
+      headers: headers,
+      body: body,
+      timeout: request.timeout,
+      redirects: request.redirects,
+      // One more, to see whether there is more.
+      most: most + 1,
+    )
+    let line = request.line.abs()
+    let answer = if is_followed() { await ask(first, line)? } else { await follow(first, line)? }
+    if !is_fine(answer.status) && (request.redirects || !leads_on(answer.status, answer.headers)) {
+      let said = if line == 0 { answer.body } else { await beginning_of(line, request.timeout) }
+      let text = readable(first_part(said))
+      if request.line < 0 {
+        return .ok(Response(answer.status, headers: answer.headers, body: .text(text), url: answer.url))
+      }
+      return .error(.status(answer.status, body: text))
+    }
+    if answer.body.count > most {
+      return .error(.failed("the answer is larger than the `max_size` of the request"))
+    }
+    return .ok(Response(
+      answer.status,
+      headers: answer.headers,
+      body: received(answer.body, type: answer.headers["content-type"] ?? ""),
+      url: answer.url,
+    ))
+  }
+  /// Whether the runtime goes where an answer leads.
+  private func is_followed() -> bool = system.platform() == "web"
+  /// Asks, and asks again where the answer leads: fetch.spec.whatwg.org, "HTTP-redirect fetch". Browsers do it by themselves.
+  private async func follow(first: Sent, line: int) -> Result<Received, HttpError> {
+    var sent = first.with(redirects: false)
+    for _ in 0..20 {
+      let answer = await ask(sent, line)?
+      if !first.redirects || !leads_on(answer.status, answer.headers) { return .ok(answer) }
+      // On a line, the time is that of each silence.
+      let left = if line == 0 { sent.timeout - answer.took } else { sent.timeout }
+      if left <= 0ms { return .error(.timeout) }
+      sent = led_on(sent, answer).map_error(why => HttpError.failed(why))?
+      sent.timeout = left
+    }
+    return .error(.failed("the server leads from one address to the next without an end"))
+  }
+  private async func ask(sent: Sent, line: int) -> Result<Received, HttpError> =
+    if line == 0 { await exchange(sent) } else { await open(line, sent) }
+
+  /// Gives the bytes of an answer as they come: `part` is called with those that are there, which are never none.
+  ///
+  /// `start` is called once before the first of them, with the status and the headers. `request.timeout` is the longest silence here, and not the time for
+  /// all of it. `request.max_size` doesn't count, because nothing is kept.
+  ///
+  /// How the bytes are cut means nothing. A character can be split over two parts, so a text is best read with `lines` or `events`. Otherwise, keep
+  /// all bytes, and read them when they are whole:
+  ///
+  /// ```
+  /// await http.parts(Request(url), part: some => {
+  ///   bytes.append(some)
+  ///   text = string.from_bytes(bytes) ?? text
+  /// })
+  /// ```
+  async func parts(
+    request: Request,
+    part: (Bytes) -> void,
+    start: ((Response) -> void)? = none,
+  ) -> Result<Response, HttpError> {
+    let line = new_line()
+    // Also if this is cancelled, at any moment.
+    defer { hang_up(line) }
+    let answer = await send(request.with(line: line))?
+    let end = answer.with(body: .empty)
+    if let start = start, is_fine(answer.status) { start(end) }
+    var nth = 0
+    while true {
+      let data = await next(line, answer, nth, request.timeout)?
+      if data.is_empty { return .ok(end) }
+      part(data)
+      nth += 1
+    }
+  }
+  /// Gives each line of an answer as soon as it is whole, without its end, which is `"\n"`, `"\r\n"` or `"\r"`. The last one needs no end. For
+  /// servers that send one value in JSON after the other:
+  ///
+  /// ```
+  /// await http.lines(Request(url), line: text => {
+  ///   if let .ok(dish) = json.decode<Dish>(text) { dishes.push(dish) }
+  /// })
+  /// ```
+  ///
+  /// `request.timeout` is the longest silence here, and not the time for all of it. `request.max_size` is how long a line can be: after a longer one,
+  /// the result is `.error(.failed(…))`. Bytes that aren't UTF-8 are U+FFFD.
+  async func lines(request: Request, line: (string) -> void) -> Result<Response, HttpError> {
+    let number = new_line()
+    defer { hang_up(number) }
+    let answer = await send(request.with(line: number))?
+    var cut = Lines(most: request.max_size)
+    var nth = 0
+    while true {
+      let data = await next(number, answer, nth, request.timeout)?
+      for text in cut.take(data) { line(text) }
+      if cut.is_too_long {
+        return .error(.failed("a line is longer than the `max_size` of the request"))
+      }
+      if data.is_empty { break }
+      nth += 1
+    }
+    if !cut.rest.is_empty { line(cut.text()) }
+    return .ok(answer.with(body: .empty))
+  }
+  /// Gives the events that a server sends, as `EventSource` does it in a browser: html.spec.whatwg.org, "Server-sent events". Many services that answer
+  /// word by word do it this way.
+  ///
+  /// ```
+  /// let question = Request("https://bot.example/ask", method: .post, body: .json(messages))
+  /// let result = await http.events(question, event: e => answer += e.data)
+  /// ```
+  ///
+  /// It can be any request, and it is sent once. When the server ends the answer, the result is `.ok`. For a stream that goes on as long as the
+  /// program wants, `http.subscribe` connects again.
+  ///
+  /// `request.timeout` is the longest silence here, and not the time for all of it. `request.max_size` is how large an event can be: after a larger one,
+  /// the result is `.error(.failed(…))`.
+  async func events(request: Request, event: (ServerEvent) -> void) -> Result<Response, HttpError> =
+    (await listen(request, Events(), event)).1
+
+  /// Hears the events of one answer. `known` is what is known from those before. Gives what is known now, and how it has ended. `begun` is called when the
+  /// server has begun to answer.
+  private async func listen(
+    request: Request,
+    known: Events,
+    event: (ServerEvent) -> void,
+    begun: (() -> void)? = none,
+  ) -> (Events, Result<Response, HttpError>) {
+    let line = new_line()
+    defer { hang_up(line) }
+    var events = known
+    let says_type = request.headers.keys.any(name => name.lower() == "accept")
+    var headers = request.headers
+    if !says_type { headers["Accept"] = "text/event-stream" }
+    let asked = await send(request.with(headers: headers, line: if events.goes_on { -line } else { line }))
+    let answer = match asked {
+      case ok(answer) => answer
+      case error(why) {
+        // A service that answers itself says it this way.
+        if let .status(code, _) = why { events.is_over = refuses(code) }
+        return (events, .error(why))
+      }
+    }
+    if events.goes_on {
+      if let end = events.meet(answer) { return (events, end) }
+    }
+    if let begun = begun { begun() }
+    var cut = Lines(most: request.max_size)
+    var nth = 0
+    while true {
+      let data = match await next(line, answer, nth, request.timeout) {
+        case ok(data) => data
+        case error(why) => return (events, .error(why))
+      }
+      for text in cut.take(data) {
+        if let one = events.take(text) { event(one) }
+        if events.size > request.max_size { break }
+      }
+      if cut.is_too_long || events.size > request.max_size {
+        // It would come again.
+        events.is_over = true
+        return (events, .error(.failed("an event is larger than the `max_size` of the request")))
+      }
+      // What isn't finished then is no event.
+      if data.is_empty { return (events, .ok(answer.with(body: .empty))) }
+      nth += 1
+    }
+  }
+
+  /// The next part of an answer, and nothing at its end. A service that has all of it at once gives it as the only part.
+  private async func next(
+    line: int,
+    answer: Response,
+    nth: int,
+    timeout: Duration,
+  ) -> Result<Bytes, HttpError> {
+    // An answer that leads elsewhere, and is itself what was asked for.
+    if !is_fine(answer.status) { return .ok([]) }
+    if is_there(line) { return await hear(line, timeout) }
+    return .ok(if nth == 0 { answer.bytes } else { [] })
+  }
+  /// All of an answer, as `send` gives it. But the time is that of each silence.
+  private async func whole(request: Request) -> Result<Response, HttpError> {
+    let answer = await send(request)?
+    var body: Bytes = []
+    var nth = 0
+    while true {
+      let data = await next(request.line, answer, nth, request.timeout)?
+      if data.is_empty { break }
+      body.append(data)
+      if 1b * body.count > request.max_size {
+        return .error(.failed("the answer is larger than the `max_size` of the request"))
+      }
+      nth += 1
+    }
+    return .ok(answer.with(body: received(body, type: answer.headers["content-type"] ?? "")))
+  }
+  /// Says how much of a body has left, as often as `nap` ends, until this is cancelled.
+  private async func watch(
+    line: int,
+    total: ByteSize,
+    sent: (Transfer) -> void,
+    nap: async () -> void,
+  ) -> Result<Response, HttpError> {
+    var last = 0
+    while true {
+      await more_left(line, last, nap)
+      let now = left(line)
+      // When the server leads elsewhere, all of it is sent again.
+      if now > last {
+        last = now
+        sent(Transfer(1b * now, total))
+      }
+    }
+  }
+  /// Waits until there may be something new. No system says by itself that something has left.
+  private async func more_left(line: int, last: int, nap: async () -> void) { await nap() }
+  /// What a server says about an error, as far as somebody wants to know it.
+  private async func beginning_of(line: int, timeout: Duration) -> Bytes {
+    var said: Bytes = []
+    while said.count <= 64000 {
+      let more = (await hear(line, timeout)).value ?? []
+      if more.is_empty { break }
+      said.append(more)
+    }
+    return said
+  }
+  /// How much `download` keeps before it writes. A browser copies all of a file to write at its end, so there it is more the longer the file gets.
+  private func at_once(done: ByteSize) -> ByteSize =
+    if system.platform() == "web" { max(1mb, min(done / 4.0, 64mb)) } else { 1mb }
+
+  // What the runtimes do. Everything else about requests is in this file.
+
+  /// Sends bytes and gets bytes.
+  private async intrinsic func exchange(request: Sent) -> Result<Received, HttpError>
+  /// A number for a connection. The program has it before there is one, so it can end what it hasn't heard of yet.
+  private intrinsic func new_line() -> int
+  /// Sends bytes, and gives what comes in front of the body. A connection that had this number is closed.
+  private async intrinsic func open(line: int, request: Sent) -> Result<Received, HttpError>
+  /// Whether something was sent with this number, up to `hang_up`.
+  private intrinsic func is_there(line: int) -> bool
+  /// The next bytes of the body, and none at its end. It waits for them no longer than this.
+  private async intrinsic func hear(line: int, timeout: Duration) -> Result<Bytes, HttpError>
+  /// How many bytes of a body have left so far. Whoever wants to know it asks once before `open`, because a page sends such a request in another way.
+  private intrinsic func left(line: int) -> int
+  /// Closes the connection, if there is one, and forgets the number.
+  private intrinsic func hang_up(line: int)
+
   /// Asks for what is at an address: `http.get("https://ada.dev/search", query: ["name": name])` asks for
   /// `https://ada.dev/search?name=Ada%20Lovelace`. The names and values of `query` can have any characters.
   ///
@@ -160,10 +534,10 @@ export service http {
     }
     return await send(Request(address, headers: headers))
   }
-  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`. `query` and addresses that begin with `/` are as in `get`.
+  /// Sends `body` to an address: `http.post(address, .json(order))`. `query` and addresses that begin with `/` are as in `get`.
   async func post(
     url: string,
-    body: string,
+    body: Body,
     headers: Map<string, string> = [:],
     query: Map<string, string> = [:],
   ) -> Result<Response, HttpError> {
@@ -175,6 +549,484 @@ export service http {
       return .error(.status(404, ""))
     }
     return await send(Request(address, method: .post, headers: headers, body: body))
+  }
+}
+
+/// `http.download(request, to: path)` loads something into a file, and keeps only a small part of it in memory.
+///
+/// ```
+/// let film = Request("https://films.example/cat.mp4")
+/// let result = await http.download(film, to: "films/cat.mp4", received: t => progress = t.share)
+/// ```
+///
+/// `received` is called before the first part and after each, for a bar that shows how far it is. It is written into a file beside it, here
+/// `films/cat.mp4.part`. When all of it is there, it gets its name in one step, and takes the place of a file with that name. If it fails, or is
+/// cancelled, the old file is still there, and the other one is removed. A file that can't be written gives `.error(.failed(…))`.
+///
+/// `to` is a path as those of `files`. So on the web, it is in the private storage of the site, where only the program finds it, and not in the folder for
+/// downloads. It can't be a place that somebody has chosen there, because a page may write nothing beside it. `files.save_as` gives a file to the
+/// person.
+///
+/// `request.timeout` is the longest silence here, and not the time for all of it. `request.max_size` doesn't count.
+async func download(
+  request: Request,
+  to: string,
+  received: ((Transfer) -> void)? = none,
+) -> Result<Response, HttpError> needs { http, files } {
+  let line = http.new_line()
+  let part = "$to.part"
+  var is_begun = false
+  defer {
+    http.hang_up(line)
+    // Nobody waits for it. It comes after everything that is written already.
+    if is_begun { let _ = files.remove(part) }
+  }
+  let answer = await http.send(request.with(line: line))?
+  if !is_fine(answer.status) { return .error(.status(answer.status, body: "")) }
+  let total = if http.is_there(line) { length_of(answer) } else { 1b * answer.bytes.count }
+  let end = answer.with(body: .empty)
+  is_begun = true
+  // From a program that was ended in the middle.
+  let _ = await files.remove(part)
+  var (kept, done, nth): (Bytes, ByteSize, int) = ([], 0b, 0)
+  if let received = received { received(Transfer(done, total)) }
+  while true {
+    let data = await http.next(line, answer, nth, request.timeout)?
+    nth += 1
+    kept.append(data)
+    done += 1b * data.count
+    if data.is_empty || 1b * kept.count >= http.at_once(done) {
+      (await files.append(part, kept)).map_error(why => not_written(part, why))?
+      kept = []
+    }
+    if data.is_empty { break }
+    // With more than that, it was the size of something else.
+    let known = if let total = total, done <= total { total } else { none }
+    if let received = received { received(Transfer(done, known)) }
+  }
+  (await files.move(part, to, overwrite: true)).map_error(why => not_written(to, why))?
+  is_begun = false
+  return .ok(end)
+}
+
+/// `http.subscribe(request, event: e => …)` gives the events of a server for as long as the program wants them, and connects again whenever the connection
+/// is lost, as `EventSource` does it in a browser.
+///
+/// ```
+/// await http.subscribe(
+///   Request("https://news.example/live"),
+///   event: e => news.push(e.data),
+///   problem: why => trouble = why,
+/// )
+/// ```
+///
+/// With a new connection, it sends the last `id` as the header `Last-Event-ID`, so that the server can go on where it was. If the request has that header
+/// itself, it begins there. Without an `id`, what the server says between two connections is lost.
+///
+/// `problem` is called with the reason when the connection is lost or can't be made, each time, and with `none` when it is there again. For a person,
+/// `trouble.message` says it.
+///
+/// It tries again after 1 s, then 2, 4, 8, 16 and always 30 s. If the server gives a `retry`, it begins with that, but with 100 ms at least. If the server
+/// answers with 429 or 503, and its `Retry-After` is longer, it waits for that. It waits for an hour at most, whatever the server says, and always up to half
+/// as much longer by chance, because other programs want to come back, too. After an event, or a connection of 10 s, it begins with 1 s again.
+///
+/// It goes on after everything that can get better. These are the ends:
+///
+/// - It is cancelled, for example because the component is gone. That also ends a pause.
+/// - The server answers with 204, which means that there is nothing more. The result is `.ok`.
+/// - The server answers with a status from 400 to 499 other than 408 and 429, or with something that isn't `text/event-stream`, or an event is larger than
+///   `request.max_size`. The result is an `.error`.
+/// - The request can't be sent again: only `.get` can, because it changes nothing. The others are for `http.events`, which asks once.
+///
+/// `request.timeout` is the longest silence, 30 s if nothing else is said. After it, it connects again at once, because a connection that is lost can
+/// look like that, too. This is no `problem`. A server should send a comment every 15 s, which is a line that begins with `:`. With one that doesn't, a
+/// longer time is better: `Request(url, timeout: 10min)`.
+///
+/// A page can only ask another server if that allows it, and it has to allow the header `Last-Event-ID`, too. Otherwise the page isn't told why there is no
+/// answer, so it tries again. It knows `Retry-After` only if the server exposes it.
+async func subscribe(
+  request: Request,
+  event: (ServerEvent) -> void,
+  problem: ((HttpError?) -> void)? = none,
+) -> Result<Response, HttpError> needs { http, clock, random } {
+  if let why = not_again(request, in_page: http.is_followed()) { return .error(.failed(why)) }
+  var headers = request.headers
+  let from = headers.keys.find(name => name.lower() == "last-event-id")
+  var known = Events(goes_on: true, last: from.map(name => headers[name] ?? "") ?? "")
+  if let from = from { headers.remove(from) }
+  var pause = 0s
+  var is_lost = false
+  while true {
+    var asks = headers
+    if known.last != "" { asks["Last-Event-ID"] = known.last }
+    known.begin()
+    let began = clock.now()
+    let was_lost = is_lost
+    let (next, end) = await http.listen(request.with(headers: asks), known, event, begun: () => {
+      if let problem = problem, was_lost { problem(none) }
+    })
+    known = next
+    if known.is_over { return end }
+    if known.has_begun { is_lost = false }
+    let is_good = known.count > 0 || known.has_begun && clock.now() - began >= 10s
+    let is_silent = known.has_begun && end is .error(.timeout)
+    let why: HttpError? = match end {
+      case ok(_) if is_good => none
+      case ok(_) => .failed("the server has closed the connection without an event")
+      case error(_) if is_silent => none
+      case error(why) => why
+    }
+    if let why = why {
+      is_lost = true
+      if let problem = problem { problem(why) }
+    }
+    if is_good || is_silent {
+      pause = known.retry
+    } else {
+      pause = max(pause, known.retry)
+    }
+    let wait = max(pause, retry_after(known.delay, clock.now()) ?? 0s)
+    await clock.sleep(if is_silent { shortest_pause } else { wait + pause * (random.float() / 2.0) })
+    pause = max(min(pause * 2.0, 30s), known.retry)
+  }
+}
+
+const shortest_pause = 100ms
+/// Whatever a server says.
+const longest_pause = 1h
+
+/// Why a request can't be sent again and again, if it can't.
+func not_again(request: Request, in_page: bool) -> string? {
+  if request.method != .get {
+    return "`http.subscribe` sends its request again and again, so it has to be a `.get`. `http.events` sends any request, but once"
+  }
+  let (body, _) = match packed(request.body) {
+    case ok(packed) => packed
+    case error(why) => return why
+  }
+  let address = request.url.lower()
+  let is_web = address.starts_with("https://") || address.starts_with("http://")
+  if !is_web && (!in_page || address.contains("://")) {
+    return "the address must begin with https:// or http://"
+  }
+  return problem_of(request, body)
+}
+
+/// How long the header `Retry-After` says to wait, as seconds or as a moment: RFC 9110, 10.2.3.
+func retry_after(text: string, now: Instant) -> Duration? {
+  if let seconds = whole_number(text) { return min(1s * seconds, longest_pause) }
+  // Sun, 06 Nov 1994 08:49:37 GMT
+  let words = text.split(" ")
+  if words.count != 6 || words[5] != "GMT" { return none }
+  let month = months.index_of(words[2])? + 101
+  let at = Instant.parse("${words[3]}-${"$month".slice(1)}-${words[1]}T${words[4]}Z")?
+  return max(min(at - now, longest_pause), 0s)
+}
+
+const months: List<string> =
+  ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// A number of digits only, however many.
+func whole_number(text: string) -> float? =
+  if text != "" && text.chars().all(c => c.is_digit()) { float.parse(text) } else { none }
+
+/// `http.upload(request, sent: t => progress = t.share)` sends something large, says how far it is, and gives the whole answer, as `http.send` does.
+///
+/// ```
+/// let film = Request("https://films.example/new", method: .post, body: .bytes(data, type: "video/mp4"))
+/// let result = await http.upload(film, sent: t => progress = t.share)
+/// ```
+///
+/// `sent` is called before anything is sent, about ten times a second while something leaves, and with what has left at the end. `total` is the size of the
+/// whole body. Between the last byte and the answer, the server works, and nothing is called.
+///
+/// `request.timeout` is the longest silence here, and not the time for all of it, so a slow connection needs no other one.
+///
+/// On the web, it costs something, so `http.send` is better if nobody looks at the numbers: another server has to answer an `OPTIONS` request first, also
+/// for a form that it would get without one. With `redirects: false`, a page isn't told how much has left, and `sent` is only called at the start.
+async func upload(request: Request, sent: (Transfer) -> void) -> Result<Response, HttpError> needs {
+  http,
+  clock,
+} {
+  let (body, type) = packed(request.body).map_error(why => HttpError.failed(why))?
+  let line = http.new_line()
+  defer { http.hang_up(line) }
+  let total = 1b * body.count
+  let _ = http.left(line)
+  sent(Transfer(0b, total))
+  // It is packed only once.
+  let ready = request.with(line: line, body: if body.is_empty { .empty } else { .bytes(body, type: type) })
+  let end = await first(
+    () => http.whole(ready),
+    () => http.watch(line, total, sent, nap: async () => await clock.sleep(100ms)),
+  )
+  let done = http.left(line)
+  if done > 0 { sent(Transfer(1b * done, total)) }
+  return end
+}
+
+func not_written(path: string, why: FileError) -> HttpError =
+  .failed("\"$path\" can't be written: ${why.message}")
+
+/// How long an answer will be, if its server says it. What it says of a packed one is something else.
+func length_of(answer: Response) -> ByteSize? {
+  if answer.headers.contains("content-encoding") { return none }
+  let length = float.parse(answer.headers["content-length"] ?? "")?
+  return 1b * length
+}
+
+/// Whether a server won't answer in another way later: all but "too slow" and "too many requests".
+func refuses(status: int) -> bool = status >= 400 && status < 500 && status != 408 && status != 429
+
+func is_fine(status: int) -> bool = status >= 200 && status < 300
+
+/// Cuts bytes into lines, however they come.
+struct Lines {
+  most: ByteSize
+  /// The line that isn't whole yet.
+  rest: Bytes = []
+  is_too_long: bool = false
+  private is_first: bool = true
+  /// The last byte was `\r`, so `\n` as the next one belongs to it.
+  private is_returned: bool = false
+
+  /// The lines that these bytes end.
+  mutating func take(data: Bytes) -> List<string> {
+    var lines: List<string> = []
+    var at = if is_returned && data.first == 10 { 1 } else { 0 }
+    var from = at
+    if !data.is_empty { is_returned = data.last == 13 }
+    while at < data.count {
+      let byte = data[at]
+      if byte == 10 || byte == 13 {
+        rest.append(data.slice(from, at))
+        if 1b * rest.count > most { break }
+        lines.push(text())
+        rest = []
+        is_first = false
+        if byte == 13 && data.get(at + 1) == 10 { at += 1 }
+        from = at + 1
+      }
+      at += 1
+    }
+    if at >= data.count { rest.append(data.slice(from)) }
+    is_too_long = 1b * rest.count > most
+    return lines
+  }
+  /// What is in `rest`. Only in front of the first line can there be a mark of UTF-8, which isn't a part of it.
+  func text() -> string {
+    let line = if is_first && has_utf8_mark(rest) { rest.slice(3) } else { rest }
+    return string.from_bytes(line) ?? repaired(line)
+  }
+}
+
+/// Makes events of lines: html.spec.whatwg.org, "Interpreting an event stream". And what `subscribe` has to know of one answer for the next one.
+struct Events {
+  /// Whether it is for `subscribe`.
+  goes_on: bool = false
+  /// What was said since the last event, or by a server before.
+  private id: string = ""
+  private name: string = ""
+  private data: List<string> = []
+  /// How much is kept.
+  size: ByteSize = 0b
+  /// The `id` that counts, which is the one of the last event that was finished.
+  last: string = ""
+  /// How long to wait at least before asking again.
+  retry: Duration = 1s
+  /// Whether the server has begun to answer with events, and how many there were.
+  has_begun: bool = false
+  count: int = 0
+  /// What the server has said as `Retry-After`.
+  delay: string = ""
+  /// Asking again would be of no use.
+  is_over: bool = false
+
+  /// Before each request.
+  mutating func begin() {
+    id = last
+    name = ""
+    data = []
+    size = 0b
+    has_begun = false
+    count = 0
+    delay = ""
+  }
+
+  /// Looks at what comes in front of the events. Gives how it ends if there won't be any.
+  mutating func meet(answer: Response) -> Result<Response, HttpError>? {
+    let status = answer.status
+    if status == 204 || leads_on(status, answer.headers) {
+      is_over = true
+      return .ok(answer.with(body: .empty))
+    }
+    if !is_fine(status) {
+      is_over = refuses(status)
+      if status == 429 || status == 503 { delay = answer.headers["retry-after"] ?? "" }
+      return .error(.status(status, body: answer.text))
+    }
+    let type = (answer.headers["content-type"] ?? "").lower()
+    if type != "" && !type.starts_with("text/event-stream") {
+      is_over = true
+      return .error(.failed("the server has answered with `$type` and not with `text/event-stream`"))
+    }
+    has_begun = true
+    return none
+  }
+
+  /// The event that this line ends, if it ends one.
+  mutating func take(line: string) -> ServerEvent? {
+    if line == "" {
+      last = id
+      let event = ServerEvent(data.join("\n"), name: if name == "" { "message" } else { name }, id: id)
+      let is_one = !data.is_empty
+      name = ""
+      data = []
+      size = 0b
+      if is_one { count += 1 }
+      return if is_one { event } else { none }
+    }
+    let end = line.index_of(":")
+    let field = line.slice(0, end ?? line.count)
+    let value = if let end = end { line.slice(end + 1) } else { "" }
+    let text = if value.starts_with(" ") { value.slice(1) } else { value }
+    // A line that begins with `:` is a comment, and says that the server is still there.
+    match field {
+      case "data" {
+        data.push(text)
+        size += 1b * (text.to_bytes().count + 1)
+      }
+      case "event" => name = text
+      case "id" if !text.contains("\0") => id = text
+      case "retry" {
+        if let ms = whole_number(text) { retry = max(min(1ms * ms, longest_pause), shortest_pause) }
+      }
+      case _ {}
+    }
+    return none
+  }
+}
+
+/// An `http` in a test, together with the server that answers: the test says what comes, and when. It does all that `http` does, also with redirects and
+/// errors.
+///
+/// ```mosaic
+/// import std.test.{TestHttp}
+///
+/// test "shows an answer while it is written" {
+///   let server = TestHttp()
+///   let view = render Chat() with { http: server }
+///   view.find(.button, "Ask").click()
+///   server.arrive("data: A cat\n\n")
+///   expect view.text.contains("A cat")
+///   server.arrive("data:  is a small tiger\n\n")
+///   server.finish()
+///   expect view.text.contains("A cat is a small tiger")
+/// }
+/// ```
+///
+/// It answers one request after the other. What it says before it is asked is for the next one. For a program that always gets whole answers, a service
+/// with a `send` of its own is shorter.
+///
+/// `http.subscribe` waits before it asks again, so such a test needs a `TestClock`, too, and its `advance`.
+export service TestHttp for http {
+  /// The status of all answers.
+  property status: int = 200
+  /// The headers of all answers.
+  property headers: Map<string, string> = [:]
+  /// What the program has asked for, the oldest first. After a redirect, it asks again.
+  state requests: List<Request> = []
+  /// Whether an answer has begun, and the program still waits for more of it. After a cancel, it doesn't.
+  state is_open: bool = false
+
+  /// The server sends a part of an answer.
+  func arrive(text: string) { arrive_bytes(text.to_bytes()) }
+  /// The same with bytes. A letter can be split over two of them.
+  func arrive_bytes(data: Bytes) {
+    if !data.is_empty { say(.ok(data)) }
+  }
+  /// The answer is complete.
+  func finish() { say(.ok([])) }
+  /// The connection breaks before the answer is complete, or something else ends it: `drop(.timeout)` is a server that says nothing for too long.
+  func drop(why: HttpError = .offline) { say(.error(why)) }
+  /// The next request is answered with this status, these headers and nothing else, such as `refuse(503, headers: ["Retry-After": "60"])`. The ones after
+  /// it are answered as before.
+  func refuse(status: int, headers: Map<string, string> = [:]) { refusals.push((status, headers)) }
+  /// The server has got so much of a body until now, which `http.upload` tells. When it says something itself, it has got all of it.
+  func take(size: ByteSize) {
+    taken = max(taken, min((size / 1b).floor(), wanted))
+    settle()
+  }
+
+  private func say(news: Result<Bytes, HttpError>) {
+    if news is .ok { taken = wanted }
+    coming.push(news)
+    settle()
+  }
+  /// The program goes on with that before the test does.
+  private intrinsic func settle()
+
+  /// What the server has said, and the program hasn't heard yet.
+  private state coming: List<Result<Bytes, HttpError>> = []
+  private state refusals: List<(int, Map<string, string>)> = []
+  /// How large the body of the last request is, and how much of it the server has got.
+  private state wanted = 0
+  private state taken = 0
+  private state last = 0
+  private state current = 0
+
+  private func new_line() -> int {
+    last += 1
+    return last
+  }
+  private func is_followed() -> bool = false
+  private func is_there(line: int) -> bool = line == current
+  private async func open(line: int, request: Sent) -> Result<Received, HttpError> {
+    let type = request.headers.entries.find(header => header.0.lower() == "content-type")
+    requests.push(Request(
+      request.url,
+      method: request.method,
+      headers: request.headers,
+      body: received(request.body, type: type?.1 ?? ""),
+      timeout: request.timeout,
+    ))
+    current = line
+    wanted = request.body.count
+    taken = 0
+    is_open = refusals.is_empty
+    let (status, headers) = if refusals.is_empty { (status, headers) } else { refusals.remove(0) }
+    var named: Map<string, string> = [:]
+    for (name, value) in headers { named[name.lower()] = value }
+    return .ok(Received(status, headers: named, body: [], url: request.url, took: 0ms))
+  }
+  private func left(line: int) -> int = if line == current { taken } else { 0 }
+  private async func more_left(line: int, last: int, nap: async () -> void) {
+    await until(() => left(line) > last)
+  }
+  private async func hear(line: int, timeout: Duration) -> Result<Bytes, HttpError> {
+    if !is_open { return .ok([]) }
+    await until(() => !coming.is_empty)
+    let news = coming.remove(0)
+    is_open = !(news.value?.is_empty ?? true)
+    return news
+  }
+  private func hang_up(line: int) {
+    if line != current { return }
+    // The rest is for somebody who is gone.
+    if is_open { coming = [] }
+    is_open = false
+    current = 0
+  }
+  private async func exchange(request: Sent) -> Result<Received, HttpError> {
+    let line = new_line()
+    defer { hang_up(line) }
+    let answer = await open(line, request)?
+    var body: Bytes = []
+    while true {
+      let data = await hear(line, request.timeout)?
+      if data.is_empty { return .ok(answer.with(body: body)) }
+      body.append(data)
+    }
   }
 }
 
@@ -193,8 +1045,8 @@ func own_answer(address: string) -> Response? {
   let path = url.decode(written) ?? written
   if let found = own_files().find(file => file.0 == path) {
     let (_, file, item, is_text) = found
-    let body = if is_text { own_text(file, item) } else { string.from_bytes(own_bytes(file, item)) ?? "" }
-    return Response(status: 200, headers: [:], body: body, url: address)
+    let data = if is_text { own_text(file, item).to_bytes() } else { own_bytes(file, item) }
+    return Response(status: 200, body: received(data, type: ""), url: address)
   }
   return none
 }
@@ -204,6 +1056,213 @@ func own_answer(address: string) -> Response? {
 func own_files() -> List<(string, int, int, bool)> = []
 func own_text(file: int, item: int) -> string = ""
 func own_bytes(file: int, item: int) -> Bytes = []
+
+// Requests
+
+/// The headers that say how a request is sent, or where. With another length, for example, the end of a body would be the next request.
+const own_headers: List<string> = [
+  "connection", "content-length", "expect", "host", "keep-alive", "proxy-connection", "te", "trailer",
+  "transfer-encoding", "upgrade",
+]
+
+/// Why a request can't be sent, if something is wrong with it. The runtimes would each do something else with it.
+func problem_of(request: Request, body: Bytes) -> string? {
+  if !body.is_empty && request.method is .get | .head {
+    return "a request with the method `.get` or `.head` can't have a body"
+  }
+  let names = request.headers.keys.map(name => name.lower())
+  for name in names {
+    if own_headers.contains(name) {
+      return "a program can't set the header `$name`, because it comes from the request itself"
+    }
+  }
+  if Set.from(names).count < names.count {
+    return "a header is there twice, in upper and in lower case"
+  }
+  return none
+}
+
+/// What is sent to the address that an answer names. The error says why nothing can be sent there.
+func led_on(sent: Sent, answer: Received) -> Result<Sent, string> {
+  let to = Url.parse(url.join(sent.url, answer.headers["location"] ?? ""))
+  if to?.scheme != "https" && to?.scheme != "http" {
+    return .error("the server leads to an address that isn't one of the web")
+  }
+  let from = Url.parse(sent.url)
+  let is_same = from?.scheme == to?.scheme && from?.host == to?.host && from?.port == to?.port
+  let asks =
+    answer.status == 303 && !(sent.method is .get | .head)
+    || answer.status is 301 | 302 && sent.method is .post
+  var headers: Map<string, string> = [:]
+  for (name, value) in sent.headers {
+    let name_of = name.lower()
+    let stays =
+      (is_same || !["authorization", "cookie"].contains(name_of))
+      && !(asks && name_of.starts_with("content-"))
+    if stays { headers[name] = value }
+  }
+  return .ok(sent.with(
+    url: to?.text() ?? "",
+    method: if asks { .get } else { sent.method },
+    headers: headers,
+    body: if asks { [] } else { sent.body },
+  ))
+}
+
+/// Whether an answer names another address, where the program should ask. Browsers say nothing more about it than the status 0.
+func leads_on(status: int, headers: Map<string, string>) -> bool =
+  status == 0 || [301, 302, 303, 307, 308].contains(status) && headers.contains("location")
+
+// Bodies
+
+func text_of(body: Body) -> string = match body {
+  case empty => ""
+  case text(text) => text
+  case bytes(data, _) => readable(data)
+  case form(_) => readable(bytes_of(body))
+}
+
+func bytes_of(body: Body) -> Bytes = packed(body).value?.0 ?? []
+
+/// A body as it goes out, and its type, which is empty if there is nothing to send. The error says why it can't be sent.
+func packed(body: Body) -> Result<(Bytes, string), string> = match body {
+  case empty => .ok(([], ""))
+  case text(text) => .ok((text.to_bytes(), if text == "" { "" } else { "text/plain;charset=UTF-8" }))
+  case bytes(data, type) => .ok((data, type_or_any(type)))
+  case form(fields) => packed_form(fields)
+}
+
+func type_or_any(type: string) -> string = if type == "" { "application/octet-stream" } else { type }
+
+/// A form as browsers send it: html.spec.whatwg.org, "Form submission".
+func packed_form(fields: List<(string, Body)>) -> Result<(Bytes, string), string> {
+  if fields.any(field => field.1 is .form) { return .error("a form can't be inside of a form") }
+  if !fields.any(field => field.1 is .bytes) {
+    let pairs = fields.map(field => "${in_query(field.0)}=${in_query(text_of(field.1))}")
+    return .ok((pairs.join("&").to_bytes(), "application/x-www-form-urlencoded"))
+  }
+  let line = boundary(fields)
+  var out: Bytes = []
+  for (name, value) in fields {
+    let name = in_quotes(name)
+    out.append("--$line\r\nContent-Disposition: form-data; name=\"$name\"".to_bytes())
+    if let .bytes(data, type) = value {
+      if type.contains("\r") || type.contains("\n") { return .error("a type can't have a line break") }
+      out.append("; filename=\"$name\"\r\nContent-Type: ${type_or_any(type)}\r\n\r\n".to_bytes())
+      out.append(data)
+    } else {
+      out.append("\r\n\r\n${with_line_ends(text_of(value))}".to_bytes())
+    }
+    out.append("\r\n".to_bytes())
+  }
+  out.append("--$line--\r\n".to_bytes())
+  return .ok((out, "multipart/form-data; boundary=$line"))
+}
+
+func with_line_ends(text: string) -> string =
+  text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
+
+func in_query(text: string) -> string =
+  url.encode(with_line_ends(text)).replace("%20", "+").replace("%2A", "*").replace("~", "%7E")
+
+func in_quotes(name: string) -> string =
+  with_line_ends(name).replace("\r", "%0D").replace("\n", "%0A").replace("\"", "%22")
+
+/// How many `-` a boundary begins with.
+const dashes: int = 40
+
+/// What stands between the fields of a form: the first one of a row that is in none of them. So the same form is always sent as the same bytes.
+func boundary(fields: List<(string, Body)>) -> string {
+  var taken: Set<int> = []
+  for (_, value) in fields { taken = taken.union(numbers_in(bytes_of(value))) }
+  var number = 1
+  while taken.contains(number) { number += 1 }
+  return "${"-".repeated(dashes)}mosaic$number"
+}
+
+/// The numbers of the boundaries that a content has in it, which needn't end there: `mosaic12` is 1 and 12. Among as many bytes in a row as a
+/// boundary has `-`, one is at a place that this looks at, so a large file takes little time.
+func numbers_in(data: Bytes) -> Set<int> {
+  let word = "mosaic".to_bytes()
+  var found: Set<int> = []
+  var at = dashes - 1
+  while at < data.count {
+    if data[at] == 45 {
+      while data.get(at) == 45 { at += 1 }
+      if data.slice(at, at + word.count) == word {
+        var number = 0
+        // No form has room for one with more digits.
+        for next in data.slice(at + word.count, at + word.count + 9) {
+          if next < 48 || next > 57 { break }
+          number = number * 10 + int(next) - 48
+          found.insert(number)
+        }
+      }
+    }
+    at += dashes
+  }
+  return found
+}
+
+/// What has come, as [Response] says it.
+func received(data: Bytes, type: string) -> Body {
+  if data.is_empty { return .empty }
+  if !has_utf8_mark(data), let text = string.from_bytes(data) { return .text(text) }
+  return .bytes(data, type: type)
+}
+
+func has_utf8_mark(data: Bytes) -> bool = data.slice(0, 3) == [0xef, 0xbb, 0xbf]
+
+func readable(data: Bytes) -> string {
+  let data = if has_utf8_mark(data) { data.slice(3) } else { data }
+  return string.from_bytes(data) ?? repaired(data)
+}
+
+/// The text of bytes that aren't all UTF-8, with U+FFFD for each wrong part. What counts as one part is as in encoding.spec.whatwg.org,
+/// "UTF-8 decoder".
+func repaired(data: Bytes) -> string {
+  var out: Bytes = []
+  var (start, at) = (0, 0)
+  while at < data.count {
+    let (begin, first) = (at, data[at])
+    // How many bytes have to follow, and which ones the first of these can be.
+    let (count, low, high): (int, uint8, uint8) = if first < 0x80 {
+      (0, 0, 0)
+    } else if first >= 0xc2 && first <= 0xdf {
+      (1, 0x80, 0xbf)
+    } else if first >= 0xe0 && first <= 0xef {
+      (2, if first == 0xe0 { 0xa0 } else { 0x80 }, if first == 0xed { 0x9f } else { 0xbf })
+    } else if first >= 0xf0 && first <= 0xf4 {
+      (3, if first == 0xf0 { 0x90 } else { 0x80 }, if first == 0xf4 { 0x8f } else { 0xbf })
+    } else {
+      (-1, 0, 0)
+    }
+    at += 1
+    var missing = count
+    while missing > 0,
+        let next = data.get(at),
+        next >= if missing == count { low } else { 0x80 },
+        next <= if missing == count { high } else { 0xbf } {
+      at += 1
+      missing -= 1
+    }
+    if missing != 0 {
+      out.append(data.slice(start, begin))
+      out.append([0xef, 0xbf, 0xbd])
+      start = at
+    }
+  }
+  out.append(data.slice(start))
+  return string.from_bytes(out) ?? ""
+}
+
+/// The first 64 kB. A character that would be cut in two is left out.
+func first_part(data: Bytes) -> Bytes {
+  if data.count <= 64000 { return data }
+  var end = 64000
+  while end > 63997 && data[end] >= 0x80 && data[end] < 0xc0 { end -= 1 }
+  return data.slice(0, end)
+}
 
 /// An address with more in its query.
 func with_query(url: string, query: Map<string, string>) -> string {
@@ -302,7 +1361,7 @@ export enum FileError {
   case denied
   /// Anything else, such as a disk that is full.
   case failed(message: string)
-  /// Only with `overwrite: false`.
+  /// Something has this path already: from `move` and `copy`, and from `write` with `overwrite: false`.
   case already_exists
 
   /// For people.
@@ -314,10 +1373,24 @@ export enum FileError {
   }
 }
 
-/// Files. On the web these live in the browser's private storage for the site.
+/// A file or a folder. What is in it isn't read.
+export struct File {
+  /// Where it is, for the functions of `files`. A path that a person has chosen is right until the program ends.
+  path: string
+  /// The last part of the path.
+  name: string
+  /// How much is in it. A folder has `0b`.
+  size: ByteSize = 0b
+  /// When it was changed last, if the system says so.
+  changed: Instant? = none
+  is_folder: bool = false
+}
+
+/// Files. On the web these live in the browser's private storage for the site, but for those that a person has chosen.
 /// A path such as `notes/today.txt` starts in the folder of the app.
 export service files {
-  /// All of a file as text. Bytes that aren't UTF-8 are an error: those are for `read_bytes`.
+  /// All of a file as text. Bytes that aren't UTF-8 are an error: those are for `read_bytes`. A program of the command line can read a pipe too, such
+  /// as `/dev/stdin`, until nobody writes into it any more.
   async intrinsic func read(path: string) -> Result<string, FileError>
   /// All of a file, whatever is in it.
   async intrinsic func read_bytes(path: string) -> Result<Bytes, FileError>
@@ -330,20 +1403,84 @@ export service files {
     data: Bytes,
     overwrite: bool = true,
   ) -> Result<void, FileError>
+  /// The bytes from `from` up to but not including `to`. What is behind the end isn't there, so at the end the result is empty. A part has 2 GB at
+  /// most, and only a part is in memory, however large the file is.
+  ///
+  /// With `whole_lines: true` it ends behind its last line break. If there is none in it, it goes on to the next one, or to the end of the file. So no
+  /// line and no character is cut, and the next part begins at `from + 1b * part.count`:
+  ///
+  /// ```mosaic
+  /// async func count_lines(path: string) -> Result<int, FileError> needs { files } {
+  ///   var (at, lines) = (0b, 0)
+  ///   while true {
+  ///     let part = await files.read_part(path, from: at, to: at + 4mb, whole_lines: true)?
+  ///     if part.is_empty { return .ok(lines) }
+  ///     lines += part.count_where(byte => byte == 10)
+  ///     at += 1b * part.count
+  ///   }
+  /// }
+  /// ```
+  async intrinsic func read_part(
+    path: string,
+    from: ByteSize = 0b,
+    to: ByteSize,
+    whole_lines: bool = false,
+  ) -> Result<Bytes, FileError>
+  /// Writes at the end of a file, and makes it if there is none, with the folders that it needs.
+  async intrinsic func append(path: string, data: Bytes) -> Result<void, FileError>
+  /// What is at this path: a file or a folder, its size, and when it was changed. Nothing in it is read.
+  async intrinsic func entry(path: string) -> Result<File, FileError>
+  /// The files and folders in a folder, by name. `"."` is the folder of the app.
+  async intrinsic func entries(folder: string) -> Result<List<File>, FileError>
   /// Removes a file.
   async intrinsic func remove(path: string) -> Result<void, FileError>
-  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app. A file is an `.error`, which is how to tell
-  /// it from a folder: `(await files.list(path)) is .ok`.
-  async intrinsic func list(folder: string) -> Result<List<string>, FileError>
+  /// Makes a folder, and those above it. One that is there already is fine.
+  async func make_folder(path: string) -> Result<void, FileError> = await alter(0, path, "")
+  /// Gives a file or a folder another path, also on another disk, and makes the folders above it. When something is there, it gives
+  /// `.error(.already_exists)`. To another disk it copies first, and removes the old one when all of it is there.
+  ///
+  /// With `overwrite: true`, a file takes the place of another file in one step: whoever reads it finds the old one or the new one. A folder is never
+  /// overwritten, and none takes the place of something.
+  async func move(from: string, to: string, overwrite: bool = false) -> Result<void, FileError> =
+    await alter(if overwrite { 3 } else { 1 }, from, to)
+  /// Copies a file, or a folder with all that is in it, and makes the folders above it. Nothing is overwritten.
+  ///
+  /// It has another name until it is complete, but on the web a folder can be seen while it grows. A program that is ended in the middle leaves behind
+  /// what it has copied, in a folder `.mosaic-….new` beside it, which `entries` doesn't show.
+  async func copy(from: string, to: string) -> Result<void, FileError> = await alter(2, from, to)
   /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
   /// program writes isn't a change. It compares with the file as this program last read or wrote it, so nothing is lost that happens between
   /// two calls. Read the file afterwards: it may be gone, or not be finished yet, and then the next change comes soon.
-  async intrinsic func changed(path: string)
-  /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't.
-  async intrinsic func choose(types: List<string> = [], many: bool = false) -> List<DropItem>
+  ///
+  /// With `since` it ends when the file has another size or time than that, whoever has changed it, and at once if it has already. To follow a
+  /// file that grows, ask for its `entry` first, read up to its size, and give it here: `await files.changed(path, since: entry)`.
+  async func changed(path: string, since: File? = none) {
+    if let file = since {
+      await differs(path, is_known: true, size: file.size, time: file.changed?.ms ?? nowhen)
+    } else {
+      await differs(path, is_known: false, size: 0b, time: nowhen)
+    }
+  }
+  /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't. Nothing is read:
+  /// `await files.read_bytes(file.path)` does that.
+  async intrinsic func choose(types: List<string> = [], many: bool = false) -> List<File>
+  /// Lets the person choose a folder, for `entries`. `none` when they don't.
+  async func choose_folder() -> File? = (await pick("", is_folder: true)).first
+  /// Lets the person say where a file is to be, for `write` and `append` to its path. Whoever chooses a file that is there has agreed to overwrite
+  /// it. `none` when they don't choose, and where programs can't write to a place that was chosen, as in Safari and Firefox: offer `save_as` then.
+  async func choose_place(name: string) -> File? = (await pick(name, is_folder: false)).first
   /// Lets the person choose where to save. On the web this is a download. `false` when they don't.
   async intrinsic func save_as(name: string, data: Bytes) -> bool
+  /// Makes a folder, moves, copies, or moves over what is there: 0 to 3.
+  private async intrinsic func alter(change: int, from: string, to: string) -> Result<void, FileError>
+  /// Waits until a file has another size or time, or for somebody else when nothing is known.
+  private async intrinsic func differs(path: string, is_known: bool, size: ByteSize, time: float)
+  /// The folder or the place that somebody has chosen, if they have.
+  private async intrinsic func pick(name: string, is_folder: bool) -> List<File>
 }
+
+/// The time of a file whose system doesn't tell it.
+const nowhen: float = -float.infinity
 
 /// Messages of the system, shown also when the app is in the background.
 export service notifications {
@@ -352,6 +1489,23 @@ export service notifications {
   async intrinsic func ask() -> bool
   /// Asks for permission when that is needed. `false` when it wasn't given or the system has none.
   async intrinsic func show(title: Words, text: Words = "") -> bool
+  /// Shows a message at a time, such as for a reminder or an alarm, and says at once who will do it. Asks for permission when that is needed.
+  ///
+  /// `id` is a name of your own for the message. Another one with the same `id` takes its place, and `withdraw` takes it back. A time that has
+  /// passed means now.
+  /// ```
+  /// match await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea") {
+  ///   case by_system => note = ""
+  ///   case while_running => note = "Leave this open, so that you hear of it."
+  ///   case refused => note = "No message can be shown here."
+  /// }
+  /// ```
+  /// The system may be some minutes late to save power, and Android forgets what was planned when the phone starts again. So a program for alarms
+  /// plans them again whenever it starts, with the same `id`s.
+  async intrinsic func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled
+  /// Takes back what `schedule` has planned with this `id`, also before the program was started this time. If it has been shown already, it goes
+  /// away, where the system lets it. Without such a message it does nothing.
+  intrinsic func withdraw(id: string)
 }
 
 /// What became of something that was to be shared.
@@ -377,6 +1531,14 @@ export service clipboard {
   /// Copies a text, so that it can be pasted here and in other apps, and says whether it is on the clipboard now. Browsers only allow it right
   /// after a press, so don't wait for something else before it.
   async intrinsic func write_text(text: string) -> bool
+  /// The picture that was copied last, such as a screenshot, as the bytes of a PNG file. `none` if there is none, if the person or the browser doesn't
+  /// allow it, or in a terminal. Browsers only allow it right after a press. The bytes come from another program and can be anything:
+  /// `image.decode(data)` says what is wrong with them. To hear of Ctrl+V or Command+V, use `on paste`, for which browsers don't ask.
+  async intrinsic func read_picture() -> Bytes?
+  /// Copies a picture, so that it can be pasted here and in other apps, and says whether it is on the clipboard now. `data` is a PNG file, as
+  /// `await pixels.png()` makes one: anything else isn't copied. Browsers only allow it right after a press, so make the file before it. A terminal
+  /// has no pictures.
+  async intrinsic func write_picture(data: Bytes) -> bool
 }
 
 /// What somebody has asked `router` for.
@@ -602,12 +1764,146 @@ export service router {
 /// Goes on in a turn after this one, as soon as possible.
 async intrinsic func next_turn() needs {}
 
+/// A kind of file that a program opens, for `file_types` in the `app`. The packages for all systems register it.
+///
+/// ```
+/// app Todo {
+///   file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+///   window Main { Editor() }
+/// }
+/// ```
+export struct FileType {
+  /// What people call it: `To-do list`.
+  name: string
+  /// The endings of its names, without the dot.
+  endings: List<string>
+  /// Its MIME type, such as `application/x-todo`.
+  mime: string
+  /// The program has invented it. Then the systems learn from the program that there is such a kind, and such files get its icon. Never say this
+  /// of a kind that others use too, such as `txt`: it would be taken away from them.
+  is_own: bool = false
+}
+
+/// What the system opens with this program, while it runs or to start it: addresses that begin with one of its `schemes`, and files of its
+/// `file_types`. Both are settings of the `app`.
+///
+/// An address such as `todo:/lists/7` needs no code: it goes to the route `/lists/7`, as a link does. This service is for the rest.
+///
+/// Anybody can open such an address, also a page in the browser. So nothing may be deleted, sent or bought just because a place was opened.
+export service arrivals {
+  consume router
+
+  /// Waits until the system opens files with this program, and gives all that were opened together:
+  /// ```
+  /// mount {
+  ///   while true {
+  ///     for file in await arrivals.opened() { open(file) }
+  ///   }
+  /// }
+  /// ```
+  /// Files wait too, until somebody asks: also those that the program was started with. If several wait here, each group goes to the one that has
+  /// waited longest. What can't be read any more is left out.
+  ///
+  /// At most 100 groups wait. When another one comes, the oldest is forgotten, because people look for what they have opened last.
+  async func opened() -> List<File> needs { files } {
+    while true {
+      await until(() => !groups.is_empty)
+      let paths = groups[0]
+      groups = groups.slice(1)
+      var found: List<File> = []
+      for path in paths {
+        if let .ok(file) = await files.entry(path) { found.push(file) }
+      }
+      if !found.is_empty { return found }
+    }
+  }
+
+  /// Waits until the system opens an address of this program with this path, and gives the whole place, with what stands behind the `?`. The router
+  /// stays where it is, and nobody is asked. This is how the answer comes back when somebody signs in on a page:
+  /// ```
+  /// window.open_url("https://example.com/sign-in?redirect_uri=com.example.todo:/signed-in&state=$state")
+  /// let answer = await arrivals.place("/signed-in")
+  /// ```
+  /// Anybody can open that address, so compare the `state`, and go on waiting when it is another one.
+  ///
+  /// It waits as long as the component that calls. If several wait for the same path, the one that has waited longest gets the next address, and only
+  /// that one. While nobody waits, the address goes to its route: so it does when a phone has ended the program meanwhile. With `once = false` in the
+  /// `app`, the address may start the program once more, and nobody waits there.
+  async func place(at: string) -> string {
+    count += 1
+    let number = count
+    waiting.push(Waiting(number, page_of(at)))
+    defer { waiting = waiting.filter(w => w.number != number) }
+    await until(() => waiting.any(w => w.number == number && w.answer != none))
+    return waiting.find(w => w.number == number)?.answer ?? at
+  }
+
+  /// The system has opened a place in the program. Whoever runs the program calls it.
+  func arrive(path: string) {
+    for (i, w) in waiting.enumerated() {
+      if w.answer == none && w.page == page_of(path) {
+        waiting[i].answer = path
+        return
+      }
+    }
+    router.push(path)
+  }
+  /// The system has opened these files together. Whoever runs the program calls it.
+  func arrive_files(paths: List<string>) {
+    if paths.is_empty { return }
+    if groups.count >= most_groups { groups.remove(at: 0) }
+    groups.push(paths)
+  }
+
+  private state groups: List<List<string>> = []
+  private state waiting: List<Waiting> = []
+  private state count = 0
+}
+
+/// How many groups of files wait for somebody who asks.
+const most_groups: int = 100
+
+/// Who waits in `arrivals.place`, for which page, and what has come.
+struct Waiting {
+  number: int
+  page: string
+  answer: string? = none
+}
+
+/// Who shows a message at its time: see `notifications.schedule`.
+export enum Scheduled {
+  /// The system, also when the program has ended by then: on phones, on Windows, and for installed programs on macOS.
+  case by_system
+  /// The program, so only if it still runs then: on Linux, in browsers and in terminals.
+  case while_running
+  /// Nobody. The person hasn't allowed it, there is nothing for messages here, or another one has taken its place already.
+  case refused
+}
+
+/// Why the screen can't be kept on: see `window.keep_awake`.
+export enum NotAwake {
+  /// There is nothing here that does it, such as in a terminal, in old browsers, and in a program that is shown inside of another one.
+  case unsupported
+  /// The system or the browser has said no, or doesn't do it any longer, such as when the battery is low.
+  case refused
+}
+
 /// The app's window.
 ///
 /// Its size is known without the service: `window.width` and `window.height`. So is whether somebody looks at it. `window.visible` is false
 /// while it is minimized, or in a tab or a program in the background, and true behind another window. `window.active` is true while it also has
-/// the keyboard. Services know these two as well: there they are true if they are for any window.
+/// the keyboard. `window.full_screen` is true while it fills the screen. Services know these three as well: there they are true if they are for
+/// any window.
 export service window {
+  /// Has a screen reader say something that isn't on the screen, such as what a filter has found. It says it when it has finished what it is
+  /// saying, or with `urgent` at once, in the middle of that: only for what can't wait. What is on the screen doesn't need this: a text that
+  /// changes by itself has `live: .polite`.
+  /// ```
+  /// watch found.count { window.announce("${found.count} results") }
+  /// ```
+  /// `false` where no screen reader can be told, which is in a terminal: show the text there. `true` doesn't mean that somebody has heard it,
+  /// because no program may know that. In a test, `view.announced` has all of them.
+  intrinsic func announce(text: Words, urgent: bool = false) -> bool
   /// Closes the window at once, also when something in it waits for `closing`. A browser may ignore it for a page that the person has opened.
   intrinsic func close()
   /// Waits until somebody wants to close the window that this component is in, and keeps it open until then. Ask the person, and close it with
@@ -624,8 +1920,42 @@ export service window {
   /// browser asks a question of its own instead, and this goes on waiting. Phones end programs without a word, so what must not be lost is
   /// better saved at once.
   async intrinsic func closing()
+  /// Fills the screen with the window, or gives it back its place on the screen with `false`. Says whether the window is as asked now.
+  /// ```
+  /// Button(on click => window.set_full_screen(!window.full_screen)) { … }
+  /// ```
+  /// What a view shows should come from `window.full_screen`, because a person can also leave it without the program, such as with Escape in a
+  /// browser. It is `false` where it can't be: in a terminal, in a page that isn't asked right after a press, and in browsers on iPhones, which
+  /// only have it for videos. In a test, the window always does it.
+  async intrinsic func set_full_screen(on: bool) -> bool
+  /// Keeps the screen on, although nobody touches anything, as long as something waits here: for a video, a recipe or a map. It ends with the
+  /// component that calls, so show one while the screen has to stay on:
+  /// ```
+  /// if is_playing { Awake() }
+  /// ```
+  /// It only counts while the window can be seen. That this gives something at all means that the screen may go dark, and it says why, so that
+  /// the program can tell people:
+  /// ```
+  /// component Awake {
+  ///   consume window
+  ///   state note = ""
+  ///   mount {
+  ///     note = match await window.keep_awake() {
+  ///       case unsupported => "This device turns the screen off by itself."
+  ///       case refused => "The screen may go dark: the system saves power."
+  ///     }
+  ///   }
+  ///   if note != "" { Text(note) }
+  /// }
+  /// ```
+  /// In a test, nobody says no.
+  async intrinsic func keep_awake() -> NotAwake
   /// Opens a web address in the browser.
   intrinsic func open_url(url: string)
+  /// What `MenuBar` of `std.ui` is made of: it shows these menus in the bar of the system as long as something waits here and the window has
+  /// the keyboard, and gives the number of what was chosen in there. `none` where the system has no bar for all programs, which only macOS has.
+  /// `mosaic_shell` says how the menus are written.
+  async intrinsic func menu_choice(menus: string) -> string?
 }
 
 /// Where the keyboard is.

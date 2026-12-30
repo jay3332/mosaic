@@ -15,7 +15,7 @@ use mosaic_media::{
     Refusal, Source, Told, Wish,
 };
 
-use super::http::{self, Call};
+use super::http::{self, Call, UnderWay};
 use super::{Arrival, Found, Wake};
 
 /// The players, sounds and recordings of a program. They end when this is dropped.
@@ -46,18 +46,22 @@ fn load(url: &str) -> io::Result<Box<dyn Input>> {
         method: "GET",
         url: url.to_owned(),
         headers: Vec::new(),
-        body: String::new(),
+        body: Vec::new(),
         timeout: 600_000.0,
         redirects: true,
+        most: 1_000_000_000,
+        counts: false,
     };
-    let bytes: Arc<[u8]> = match http::fetch(&call) {
-        Ok((200..300, bytes)) => bytes.into(),
-        Ok((404 | 410, _)) => return Err(io::ErrorKind::NotFound.into()),
-        Ok((status, _)) => {
-            return Err(io::Error::other(format!(
-                "the server answered with {status}"
-            )));
-        }
+    let bytes: Arc<[u8]> = match http::send(&call, &UnderWay::default()) {
+        Ok(reply) => match reply.status {
+            200..300 => reply.body.into(),
+            404 | 410 => return Err(io::ErrorKind::NotFound.into()),
+            status => {
+                return Err(io::Error::other(format!(
+                    "the server answered with {status}"
+                )));
+            }
+        },
         Err(HttpFailure::Offline | HttpFailure::Timeout) => {
             return Err(io::ErrorKind::NotConnected.into());
         }

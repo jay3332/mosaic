@@ -202,7 +202,9 @@ fn what_is_taken_over_from_the_library_stays_its_own() {
     let checked = check(&project);
     assert!(checked.is_ok(), "{:?}", checked.diagnostics);
     let mut comps = checked.program.comps.iter();
-    let notes = comps.find(|c| c.name == "Notes").expect("it is there");
+    // The library has a component with this name.
+    let notes = comps.find(|c| c.name == "Notes" && c.implements.is_some());
+    let notes = notes.expect("it is there");
     let methods = &notes.implements.as_ref().expect("a service").methods;
     let taken: Vec<_> = (methods.iter())
         .filter_map(|func| match &checked.program.funcs[*func].body {
@@ -210,7 +212,14 @@ fn what_is_taken_over_from_the_library_stays_its_own() {
             _ => None,
         })
         .collect();
-    assert_eq!(taken, ["clipboard.read_text"]);
+    assert_eq!(
+        taken,
+        [
+            "clipboard.read_text",
+            "clipboard.read_picture",
+            "clipboard.write_picture"
+        ]
+    );
 }
 
 #[test]

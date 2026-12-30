@@ -21,9 +21,17 @@ pub(in crate::code) enum Listener {
     PointerDown,
     Hover,
     Focus,
+    /// What a field with the focus chooses in a list elsewhere.
+    Chosen,
     Key,
     MouseDown,
+    /// Keys and presses of commands. It hears them after [`Self::Key`] and [`Self::MouseDown`].
+    Commands,
+    /// Presses in a layer at the caret of a field, which keeps the focus.
+    AtCaret,
     Input,
+    /// What is selected in a field.
+    Selection,
     Outside,
     Layers,
     Hints,
@@ -36,6 +44,7 @@ pub(in crate::code) enum Listener {
     Groups,
     /// Browsers would carry links, pictures and selections themselves.
     Carry,
+    Paste,
 }
 
 impl Listener {
@@ -56,8 +65,13 @@ impl Listener {
                 ("pointerout", "onPointerOut"),
             ],
             Self::Focus => &[("focusin", "onFocusIn"), ("focusout", "onFocusOut")],
+            Self::Chosen => &[("focusin", "sayChosen")],
             Self::Key => &[("keydown", "onKeyDown")],
             Self::MouseDown => &[("mousedown", "onMouseDown")],
+            Self::Commands => &[("keydown", "onCommandKey"), ("mousedown", "onCommandPress")],
+            // Added twice, a listener is still called once.
+            Self::AtCaret => &[("mousedown", "onCommandPress")],
+            Self::Selection => &[("selectionchange", "onSelect")],
             Self::Input => &[("input", "onInput"), ("compositionend", "onComposed")],
             Self::Hints => &[
                 ("pointerover", "onHint"),
@@ -76,6 +90,7 @@ impl Listener {
             ],
             Self::Groups => &[("focusin", "onGroupFocus")],
             Self::Carry => &[("dragstart", "onDragStart")],
+            Self::Paste => &[("paste", "onPaste")],
             // These don't go through `on`.
             Self::Outside | Self::Layers => &[],
         }
@@ -122,11 +137,15 @@ pub(super) const fn kind(event: EventId) -> Kind {
         E::Focus => Kind::Property("_focus", Nothing),
         E::Blur => Kind::Property("_blur", Nothing),
         E::Change => Kind::Property("_change", Same),
+        E::SelectionChange => Kind::Property("_select", Same),
         E::Submit => Kind::Property("_submit", Same),
         E::Increment => Kind::Property("_more", Nothing),
         E::Decrement => Kind::Property("_less", Nothing),
+        E::Paste => Kind::Property("_paste", Same),
         E::Wheel => Kind::Call("onWheel"),
         E::Drop => Kind::Call("onDrop"),
+        E::Shortcut => Kind::Call("hearKeys"),
+        E::HasShortcut => Kind::Call("askKeys"),
         _ => Kind::Other,
     }
 }
@@ -167,6 +186,8 @@ impl<'p> Gen<'p> {
             E::Key | E::Submit | E::Increment | E::Decrement | E::Dismiss => &[L::Key],
             // The runtime remembers it when a handler of `key` has used it.
             E::KeyUp => &[L::Key, L::Release],
+            E::Shortcut | E::HasShortcut => &[L::Commands],
+            E::Paste => &[L::Paste],
             _ => &[],
         };
         for listener in found {

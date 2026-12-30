@@ -1,5 +1,8 @@
 //! A conversation with an assistant that answers word by word.
 
+import std.http.{Request}
+import std.test.{TestHttp}
+
 enum Who { case me, case assistant }
 
 struct Message {
@@ -18,6 +21,24 @@ service assistant {
       more("$word ")
     }
   }
+}
+
+/// One on a server, which sends its answer as server-sent events with a few words in each.
+export service HttpAssistant for assistant {
+  consume http
+  property address: string
+
+  async func answer(question: string, more: (string) -> void) {
+    let request = Request(address, method: .post, body: .json(["question": question]))
+    if let .error(e) = await http.events(request, event: e => more(e.data)) { more("(${e.message})") }
+  }
+}
+
+app ChatApp {
+  title = "Chat"
+  // Texts and controls are as large as the person wants them in all programs.
+  text_scale = system.text_scale
+  window Main { App() }
 }
 
 export component App {
@@ -120,4 +141,16 @@ test "shows the answer as it arrives" {
   expect !view.text.contains("hello. I can")
   clock.advance(2s)
   expect view.text.contains("this is a demo.")
+}
+
+test "shows the answer of a server while it is written" {
+  let server = TestHttp()
+  let view = render App() with { http: server, assistant: HttpAssistant(address: "https://bot.example") }
+  view.find(.text_field, "Message").type("hello")
+  view.press(.enter)
+  server.arrive("data: Hello to\n\n")
+  expect view.text.contains("Hello to")
+  server.arrive("data:  you\n\n")
+  server.drop()
+  expect view.text.contains("Hello to you(No internet connection)")
 }

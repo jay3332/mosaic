@@ -1,4 +1,4 @@
-//! What the keyboard writes into: a view without size that has the focus while a text field of the program has it.
+//! What the keyboard writes into: a view of one point that has the focus while a text field of the program has it.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
@@ -24,6 +24,8 @@ use objc2_ui_kit::{
 };
 
 use super::super::{keys, now, some_range};
+#[cfg(not(feature = "accessibility"))]
+use super::places::{index, position, text_range};
 use super::view::Owner;
 use super::window::Window;
 use crate::event::{Event, Ime, Key};
@@ -31,80 +33,32 @@ use crate::field::Field;
 use crate::key::{Modifiers, NamedKey, Physical};
 use crate::options::{Purpose, TextInput};
 
-declare_class!(
-    /// A place in the text, in units of UTF-16.
-    struct Position;
+/// The places of the library for assistive technology. While it asks this view about the text, it understands no others.
+#[cfg(feature = "accessibility")]
+mod known_places {
+    use accesskit_ios::{TextPosition, TextRange};
+    use objc2::rc::Retained;
+    use objc2_foundation::MainThreadMarker;
+    use objc2_ui_kit::{UITextPosition, UITextRange};
 
-    // SAFETY: nothing is done when it is freed.
-    unsafe impl ClassType for Position {
-        #[inherits(NSObject)]
-        type Super = UITextPosition;
-        type Mutability = mutability::MainThreadOnly;
-        const NAME: &'static str = "MosaicTextPosition";
+    pub(super) fn position(mtm: MainThreadMarker, index: usize) -> Retained<UITextPosition> {
+        Retained::into_super(TextPosition::new(mtm, index))
     }
 
-    impl DeclaredClass for Position {
-        type Ivars = usize;
-    }
-);
-
-declare_class!(
-    /// A part of the text.
-    struct Range;
-
-    // SAFETY: as above.
-    unsafe impl ClassType for Range {
-        #[inherits(NSObject)]
-        type Super = UITextRange;
-        type Mutability = mutability::MainThreadOnly;
-        const NAME: &'static str = "MosaicTextRange";
+    pub(super) fn text_range(
+        mtm: MainThreadMarker,
+        range: std::ops::Range<usize>,
+    ) -> Retained<UITextRange> {
+        Retained::into_super(TextRange::new(mtm, range))
     }
 
-    impl DeclaredClass for Range {
-        type Ivars = (usize, usize);
+    /// Reads a position, all of which come from here.
+    pub(super) fn index(position: &UITextPosition) -> usize {
+        TextPosition::index(position).unwrap_or(0)
     }
-
-    // SAFETY: the types are those of the methods that are replaced.
-    unsafe impl Range {
-        #[method(isEmpty)]
-        fn is_empty(&self) -> bool {
-            self.ivars().0 == self.ivars().1
-        }
-
-        #[method_id(start)]
-        fn start(&self) -> Retained<UITextPosition> {
-            position(MainThreadMarker::from(self), self.ivars().0)
-        }
-
-        #[method_id(end)]
-        fn end(&self) -> Retained<UITextPosition> {
-            position(MainThreadMarker::from(self), self.ivars().1)
-        }
-    }
-);
-
-fn position(mtm: MainThreadMarker, index: usize) -> Retained<UITextPosition> {
-    let this = mtm.alloc::<Position>().set_ivars(index);
-    // SAFETY: the initializer of `NSObject`.
-    let this: Retained<Position> = unsafe { msg_send_id![super(this), init] };
-    Retained::into_super(this)
 }
-
-fn text_range(mtm: MainThreadMarker, range: std::ops::Range<usize>) -> Retained<UITextRange> {
-    let this = mtm.alloc::<Range>().set_ivars((range.start, range.end));
-    // SAFETY: the initializer of `NSObject`.
-    let this: Retained<Range> = unsafe { msg_send_id![super(this), init] };
-    Retained::into_super(this)
-}
-
-/// Reads a position, all of which come from here.
-fn index(position: &UITextPosition) -> usize {
-    if !position.is_kind_of::<Position>() {
-        return 0;
-    }
-    // SAFETY: just checked.
-    *unsafe { &*std::ptr::from_ref(position).cast::<Position>() }.ivars()
-}
+#[cfg(feature = "accessibility")]
+use known_places::{index, position, text_range};
 
 fn indices(range: &UITextRange) -> std::ops::Range<usize> {
     // SAFETY: plain queries.
@@ -157,7 +111,40 @@ declare_class!(
                 self.ivars().dismissed.set(true);
             }
             // SAFETY: the method that is replaced.
-            unsafe { msg_send![super(self), resignFirstResponder] }
+            let is_done = unsafe { msg_send![super(self), resignFirstResponder] };
+            self.tell_who_types();
+            is_done
+        }
+
+        #[method(becomeFirstResponder)]
+        fn become_first_responder(&self) -> bool {
+            // SAFETY: the method that is replaced.
+            let is_done = unsafe { msg_send![super(self), becomeFirstResponder] };
+            self.tell_who_types();
+            is_done
+        }
+
+        // For assistive technology this view stands for the field of the program. It hears dots in place of a password.
+        #[method_id(accessibilityValue)]
+        fn accessibility_value(&self) -> Option<Retained<NSString>> {
+            let is_secret = self.purpose() == Purpose::Password;
+            self.read(|f| match is_secret {
+                true => NSString::from_str(&"\u{2022}".repeat(f.len())),
+                false => NSString::from_str(&f.input().text),
+            })
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[method(accessibilityElementDidBecomeFocused)]
+        fn became_focused(&self) {
+            // SAFETY: the method that is replaced, and a plain query.
+            let is_focused: bool = unsafe {
+                let () = msg_send![super(self), accessibilityElementDidBecomeFocused];
+                msg_send![self, accessibilityElementIsFocused]
+            };
+            if let Some(window) = self.window().filter(|_| is_focused) {
+                window.redirect_accessibility();
+            }
         }
 
         // Keys that type go to the text system, which gets them by passing them on. The window has seen them then.
@@ -229,6 +216,8 @@ declare_class!(
         fn return_key_type(&self) -> UIReturnKeyType {
             if self.purpose() == Purpose::Search {
                 UIReturnKeyType::UIReturnKeySearch
+            } else if self.enter_submits() {
+                UIReturnKeyType::UIReturnKeySend
             } else {
                 UIReturnKeyType::UIReturnKeyDefault
             }
@@ -482,8 +471,25 @@ fn content_type(purpose: Purpose) -> Option<Retained<UITextContentType>> {
 impl TextView {
     pub(super) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = mtm.alloc().set_ivars(TextState::default());
+        // Assistive technology passes over views without any size. Nothing is drawn in it, and touches go on to the view around it.
+        let frame = CGRect::new(CGPoint::ZERO, CGSize::new(1.0, 1.0));
         // SAFETY: the initializer of the class that is extended.
-        unsafe { msg_send_id![super(this), initWithFrame: CGRect::ZERO] }
+        unsafe { msg_send_id![super(this), initWithFrame: frame] }
+    }
+
+    /// Assistive technology hears from this view what is written while it has the keys, and from the field of the program otherwise.
+    fn tell_who_types(&self) {
+        #[cfg(feature = "accessibility")]
+        if let Some(window) = self.window() {
+            window.tell_who_types();
+        }
+    }
+
+    /// It gets the keys for a field of the program.
+    #[cfg(feature = "accessibility")]
+    pub(super) fn is_typing(&self) -> bool {
+        // SAFETY: a plain query.
+        self.ivars().field.borrow().is_some() && unsafe { self.isFirstResponder() }
     }
 
     fn window(&self) -> Option<Rc<Window>> {
@@ -496,6 +502,11 @@ impl TextView {
 
     fn purpose(&self) -> Purpose {
         self.read(|f| f.input().purpose).unwrap_or_default()
+    }
+
+    fn enter_submits(&self) -> bool {
+        let is_so = |f: &Field| f.input().multiline && f.input().enter_submits;
+        self.read(is_so).unwrap_or_default()
     }
 
     fn length(&self) -> usize {

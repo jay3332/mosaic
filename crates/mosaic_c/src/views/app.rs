@@ -165,6 +165,17 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
     }
     let mut find = Find(program, vec![false; program.themes.len()]);
     read::walk_program(&mut find, program);
+    if let Some(app) = app {
+        for theme in program
+            .themes
+            .indices()
+            .filter(|id| find.1[id.index()])
+            .collect::<Vec<_>>()
+        {
+            app.in_each_size(theme)
+                .for_each(|theme| find.1[theme.index()] = true);
+        }
+    }
     if app.is_none() {
         base_themes(program)
             .into_iter()
@@ -257,12 +268,30 @@ impl<'c, 'p> Views<'c, 'p> {
             ("color_token", self.sheet.number_of(program, COLOR)),
             ("font_token", self.sheet.number_of(program, FONT)),
             ("focus_token", self.sheet.number_of(program, FOCUS)),
+            (
+                "size_themes",
+                app.map_or(0, |app| app.size_themes).to_string(),
+            ),
         ];
         let numbers: Vec<String> = (numbers.iter())
             .filter(|(_, value)| value != "0")
             .map(|(name, value)| format!(".{name} = {value}"))
             .collect();
-        let calls = self.define_library_calls(out) + &self.define_direction(out);
+        let mut calls = self.define_library_calls(out) + &self.define_direction(out);
+        if let Some(app) = app {
+            if !app.schemes.is_empty() {
+                let schemes: String = (app.schemes.iter())
+                    .map(|scheme| format!("{}, ", quoted(scheme)))
+                    .collect();
+                _ = write!(
+                    calls,
+                    ",\n  .schemes = (const char *const[]){{{schemes}NULL}}"
+                );
+            }
+            if app.is_once() {
+                calls.push_str(", .once = true");
+            }
+        }
         let or_null = |is_there: bool, name: &'static str| if is_there { name } else { "NULL" };
         let constants = or_null(
             !self.sheet.constants.is_empty(),
@@ -318,6 +347,20 @@ impl<'c, 'p> Views<'c, 'p> {
                 "mos_frame *window, mos_str path",
                 ["path"].as_slice(),
             ),
+            (
+                "arrivals",
+                "arrive",
+                "arrive",
+                "mos_frame *window, mos_str path",
+                &["path"],
+            ),
+            (
+                "arrivals",
+                "arrive_files",
+                "arrive_files",
+                "mos_frame *window, mos_list *paths",
+                &["paths"],
+            ),
             ("time_zone", "travelled", "travelled", "void", &[]),
         ] {
             let found = program.services.iter_enumerated().find(|(id, s)| {
@@ -333,7 +376,7 @@ impl<'c, 'p> Views<'c, 'p> {
             let Some(at) = at else { continue };
             let mut needs = Needs::default();
             // Each window of a test can have its own.
-            let place = if field == "push" {
+            let place = if params.contains("window") {
                 "window, 0"
             } else {
                 "NULL, 0"
@@ -430,7 +473,12 @@ impl<'c, 'p> Views<'c, 'p> {
             .map(|(id, _)| id);
         let mut entries = Vec::new();
         for (id, theme) in program.themes.iter_enumerated() {
-            let name = format!("{}_tokens", crate::names::plain(theme.name.as_str()));
+            let mut name = format!("{}_tokens", crate::names::plain(theme.name.as_str()));
+            // The same themes come again for each size of text.
+            let count = app.map_or(0, |app| app.size_themes as usize);
+            if let Some(step @ 1..) = id.index().checked_div(count) {
+                _ = write!(name, "_{step}");
+            }
             let is_dark = dark.is_some_and(|dark| {
                 matches!(
                     super::style::bare(&theme.values[dark]).kind,

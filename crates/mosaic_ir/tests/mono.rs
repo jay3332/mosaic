@@ -452,6 +452,8 @@ fn contexts_of_the_app() {
         dark_theme: theme,
         terminal_theme: theme,
         terminal_dark_theme: theme,
+        follows_text_size: false,
+        size_themes: 0,
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: vec![Window {
@@ -464,6 +466,9 @@ fn contexts_of_the_app() {
         files: vec![],
         own_answer: None,
         site: None,
+        schemes: Vec::new(),
+        file_types: Vec::new(),
+        once: None,
         provides: vec![],
         contexts: vec![(context, Code::constant(int(3)))],
         on_stop: None,

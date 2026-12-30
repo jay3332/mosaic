@@ -77,7 +77,7 @@ impl Prompt<'_> {
 
     fn look(&mut self, cx: &Shell) {
         let now = cx.appearance();
-        let look = self.how.look(now.dark, now.reduced_motion, false);
+        let look = self.how.look(now.dark, now.reduced_motion, false, 1.0);
         self.program.session.set_look(look);
     }
 
@@ -120,7 +120,7 @@ impl Prompt<'_> {
 
     fn fulfill(&mut self, cx: &mut Shell, wish: Wish) {
         match wish {
-            Wish::Title(..) | Wish::Close(_) => {}
+            Wish::Title(..) | Wish::Close(_) | Wish::Sleep(_) => {}
             Wish::Open(url) => {
                 cx.open_url(&url);
             }

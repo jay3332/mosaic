@@ -22,6 +22,7 @@ use std::ops::Range;
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Role, Tristate};
 
 pub use problems::{Checks, Problem, ProblemKind};
+pub(crate) use sight::{NEARLY, cover, covered_by};
 
 use crate::access::{front, is_in_front, is_named_by_texts};
 use crate::geometry::When;
@@ -41,12 +42,14 @@ pub struct Called {
 }
 
 /// Events that a dump doesn't mention, because people don't cause them directly.
-const QUIET: [EventId; 5] = [
+const QUIET: [EventId; 7] = [
     EventId::Appear,
     EventId::Disappear,
     EventId::Resize,
     EventId::Measure,
     EventId::Scroll,
+    EventId::HasShortcut,
+    EventId::SelectionChange,
 ];
 
 impl Scene {
@@ -167,7 +170,11 @@ impl Scene {
             events: {
                 let events = EventId::ALL.iter().copied();
                 let events = events.filter(|&event| node.listens(event));
-                events.filter(|event| !QUIET.contains(event)).collect()
+                let events = events.filter(|event| !QUIET.contains(event));
+                // Every button of the library hears the keys of its command, also without one.
+                let is_none =
+                    |event: &EventId| *event == EventId::Shortcut && self.lacks_command(ix);
+                events.filter(|event| !is_none(event)).collect()
             },
         }
     }

@@ -12,7 +12,7 @@ tests/        node tests/run.mjs [part of a file name] [part of a test name]
 dom/          a small DOM for test blocks in Node: see the README of the crate
 ```
 
-Six modules have no section below, only comments: `again.js` hands the state of a page to the one that takes its place after a change, only in `mosaic run`, `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
+Seven modules have no section below, only comments: `files.js` has parts of files, folders, and what the person gives to the page, `again.js` hands the state of a page to the one that takes its place after a change, only in `mosaic run`, `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
 
 `node build.mjs` writes the examples into `bench/web/apps/mosaic`. `cd bench/web; node run.mjs --no-build --out <folder> --variants mosaic,vanilla` checks and measures them.
 
@@ -38,7 +38,7 @@ Six modules have no section below, only comments: `again.js` hands the state of 
 
 *Statements.* Each `export`, and each `const` or `function` that only its own module uses, is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
-*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` and `ENDS` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `UNDO` from `LAYER`, `SHARED`, `STATE` and views of a platform; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
+*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH`, `ASYNC` and `OFF`; `LOOP` and `ENDS` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `UNDO` from `LAYER`, `SHARED`, `STATE` and views of a platform; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
@@ -66,10 +66,14 @@ Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or
 | `hover` | `pointerover` `onPointerOver`, `pointerout` `onPointerOut` |
 | `focus`, `blur` | `focusin` `onFocusIn`, `focusout` `onFocusOut` |
 | `key`, `submit`, `focus_group`, layers, `increment`, a `click` on something that isn't a `<button>` | `keydown` `onKeyDown` |
+| `command`, `commands` | `keydown` `onCommandKey`, `mousedown` `onCommandPress`, after those of `key` and `focus.to` |
 | `key_up` | `keyup` `onKeyUp`, `focusin` and `focusout` `onKeysMoved`, after those of `focus`, and `addEventListener('blur', onWindowLeft)` |
+| `paste` | `paste` `onPaste` |
 | `focus_group` | `focusin` `onGroupFocus`, after that of `focus` |
 | `focus.to`, `focus.clear` | `mousedown` `onMouseDown`, `pointerdown` `onPointerDown` |
-| `TextInput` | `input` `onInput`, `compositionend` `onComposed` |
+| `TextInput` | `input` `onInput`, `compositionend` `onComposed`, and with a `selection` `selectionchange` `onSelect` |
+| layers at `.caret` | `mousedown` `onCommandPress`, once also with commands |
+| fields, and something in a list that has `selected` | `focusin` `sayChosen` |
 | layers with `dismiss` or `.pointer` | `document.addEventListener('pointerdown', onPointed, true)`, `document.addEventListener('click', onClickOutside, true)` |
 | layers | `addEventListener('resize', placeLayers)` |
 | `hover_only` | `onHint` for `pointerover pointerout pointerdown focusin focusout` |
@@ -218,6 +222,7 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 | tuple; `List`, `Set` | `'[' + … + ']'`; `writeList(v, write)` | `readPart(v, path, 0, read)`; `readList(v, path, read)` |
 | `Map` | `writeMap(v, write, nameOfKey)` | `readMap(v, path, read, readKey)`; keys that are text need neither |
 | struct | text, or `writeFields('"a":' + …, v.$b !== undefined && '"b":' + …)` if fields can be `none` | `readFields(v, path, [['a', readA], ['b', readB, () => other]])`, a list of values. `other` is the default, or `() => undefined` for an optional |
+| struct with a `Rest` | the same, with `writeRest(v.$rest.$values, ['a', 'b'])` as the last one | `readFieldsAndRest(v, path, [['a', readA], …])`: the values of the fields without the `Rest`, and then its map |
 | enum | the name, or `'{"name":' + … + '}'` | `readCase(v, path, names)`; `readVariant(v, path, names, [, readSecond])` with a function for each case that has parts |
 
 A refinement type reads its base and then checks: `bad(path, message)` gives up. `encode` with `pretty` is `pretty(text)`. For a type that can contain itself it is `limited(text)`, which stops the program at more than 1,000 levels.
@@ -326,7 +331,7 @@ An `async func` is a generator function. `await f()` is `yield* f()`, or `yield*
 const save = function* () {
   saving = true, mark(o, 1);
   try {
-    const answer = yield* send(request);           // await http.send(…)
+    const answer = yield* send(request);           // what `http.send(…)` waits for
     …
   } finally { saving = false, mark(o, 1) }         // defer
 };
@@ -361,6 +366,16 @@ startLoads(o);                                                      // right aft
 - `load(o, bit, fallible, inputs, call, same, late, wraps)`: `list._v` is the `Load`, `list._last` the last ready value, `list._bit` its cell. `fallible` if the function gives a `Result`, and `wraps` if its value can be `none` itself. `reload(o, list)` is `list.reload()`.
 - `late` is there if the call only computes: `then => after(250, then)`. Then a run that is outdated may go on for so long, and if it arrives, it sets `_last` before the next one begins.
 - If something needs `self.width` or `self.height`, see section 8.
+
+A `watch` whose value would stop the program is put off until nothing else is left to do in the turn, and so is an `async computed` with such an input or argument: the views may be about to remove them. That is the part `OFF`, for programs in which it can happen:
+
+```js
+watch(o, () => item(items, i), …);                                   // with `OFF`, it catches the stop of every `read` but the first
+const a = load(o, 4, false, tried(own), () => look());               // an input that may have no value: `noValue` then
+const b = load(o, 8, false, () => [i, tried(all)()], …,              // several, and one with a function that compares it
+  (a, b) => a[0] === b[0] && orNone(sameList)(a[1], b[1]));
+const c = withArgs(load(o, 16, false, () => i, () => measure(item(items, i))), () => [item(items, i)]);   // an argument that could stop the program
+```
 
 ### Workers
 
@@ -475,6 +490,7 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `focus`, `blur` | `_focus`, `_blur` | |
 | `key` | `_key` | `keyData(e)`. `true` as the result: the key is used |
 | `key_up` | `_release` | the `Key` itself, as it was when the view used it |
+| `paste` | `_paste` | the `List<DropItem>` |
 | `change`, `submit` | `_change`, `_submit` | the text |
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
@@ -526,7 +542,11 @@ setGrip(n2, true, 0);                              // grip: true
 - Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, of those that are modal or have a handler for `dismiss`, or else the root view of the program. A tooltip never does.
 - Enter and Space click, but only Enter follows a link, as the browser does it with an `<a>`. Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.
 - A key that nobody has used scrolls, in every program with a `Scroll`: `on('keydown', onScrollKey)`, after the other listeners, and `on('mousedown', onPressed)`. Browsers do it for what is around the focus, or around what was pressed last. `scrollFor` finds the rest: the first scroll inside of the view with the focus, in the layer in front or in the window, and pages that go sideways.
-- `TextInput`: `n1._change = v => …`, `n1._submit = () => …`, `n1._limit = max_length`. Its value is set by `setField(n1, value)` in `_u` **whenever** the cells that it depends on are marked, without comparing: that takes back what the program didn't accept. While an input method composes, the program gets each text once, and what it wants instead is shown when that is over. `growField(n1)` after that for `multiline`, where Enter begins a new line, and submits together with Ctrl, or Command on Apple's systems.
+- Commands: `hearKeys(n0, k => …)` for `commands` and `command`, where the function takes a `Key`, does the command that has it, and answers whether there is one. It adds to those that the element has. `askKeys(n0, k => …)` is for a function that only answers, without doing anything: when the focus is in a text field that has a handler for `blur`, or is in something with one, that hears `blur` and `focus` before a command runs, and stores what was typed. With a `command`, `setKeys(n0, 'Mod+S')` tells its keys whenever they are others, `''` for a command without keys and `undefined` for none, and `setCommandOff(n0, true)` that it can't be done now: then the element is disabled too, but its command still keeps its keys from others. An element that is disabled for another reason isn't asked. `command.js` asks them for keys that nothing else has used, and says in which order.
+- `TextInput`: `n1._change = v => …`, `n1._submit = () => …`, `n1._limit = max_length`. Its value is set by `setField(n1, value)` in `_u` **whenever** the cells that it depends on are marked, without comparing: that takes back what the program didn't accept. While an input method composes, the program gets each text once, and what it wants instead is shown when that is over. `growField(n1)` after that for `multiline`, where Enter begins a new line, and submits together with Ctrl or Command. With `enter_submits`, `enterkeyhint=send` in its markup or `n1.enterKeyHint` says that Enter alone submits (part `SENDS`).
+- `selection` of a field: `setSelection(n1, start, end, caretFirst)` in `_u`, after `setField`, whenever the cells of either are marked, with `undefined` for `start` if there is none. `n1._select = range => …` hears of another one, before `_change` in the same turn (part `SELECTION`).
+- With commands and fields, `HISTORY` asks the browser whether a field has something to undo. If it hasn't, the keys go on to the commands. What a script writes into a field ends its history, which `_set` remembers, since the browser doesn't say so.
+- With `CHOSEN`, `sayChosen` sets `aria-controls` and `aria-activedescendant` of the field with the focus after each turn, for a list that its keys choose in.
 
 ## 11. Layers
 
@@ -543,6 +563,7 @@ const r0 = spot(o, undefined, n0, [b => {
 - It isn't opened with `showModal`, because then nothing in front of it could be used, such as a message. `openModal` puts an empty element right behind it, over everything else, which catches what a pointer does, and keeps the focus in it and in the layers in front of it.
 - With a `z`, `_z` is in that object too. If it changes, set it there and call `orderLayers()`.
 - `_anchor` is the number of the case of `Anchor`. If something of it changes, set it in that object; layers are placed again before the next frame after each turn, when their size or that of the window changes, and before each frame while one is open that is attached to a view, so also while something scrolls or moves.
+- For `.caret`, `_caret` is true and `_anchor` that of `.below` (part `CARET`). `caretBox` finds the line of the caret with a copy of the field that nobody sees, and keeps it until the text, the place or the look is another one.
 - `_dismiss` can be left out without a handler. The program decides: a layer that it doesn't close stays, whatever the browser would do.
 - A press on the parent counts as outside if the layer is modal, in the window, or at `.pointer`.
 - `hover_only`: `const r = hint(o, n0, b => …)` instead of a place, and `choose(r, r._v, d)` to update it.
@@ -591,18 +612,21 @@ n0._motion = settle;                               // animate
 
 | Mosaic | Runtime |
 |---|---|
-| `http.send` | `yield* send(request)` |
+| `http.exchange`, of which `http.send` is made | `yield* send(request)`: `$body` is bytes in both directions, `$most` says how many are wanted, and every status is an answer |
+| `http.new_line`, `http.open`, `http.is_there`, `http.hear` and `http.hang_up`, of which `http.parts` is made | `newAnswer()`, `yield* openAnswer(id, request)` gives an answer without a body, `hasAnswer(id)`, `yield* hearAnswer(id, timeout)` the next bytes, or none at the end, `closeAnswer(id)` |
+| `http.left`, for `http.upload` | `leftOf(id)`: how many bytes of the body have left. Whoever asks before `openAnswer` gets its request sent with `XMLHttpRequest`, because `fetch` doesn't say it |
 | `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
-| `files` | `yield* readText readBytes removeFile listFiles`; `yield* writeFile(path, data, overwrite)`; `yield* fileChanged(path)`, of which pages tell each other through a `BroadcastChannel`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
+| `files` | `yield* readText readBytes removeFile fileEntry fileEntries`; `yield* writeFile(path, data, overwrite)`; `yield* appendFile(path, data)`; `yield* readPartOf(path, from, to, whole)`; `yield* alterFiles(change, from, to)`; `yield* fileDiffers(path, isKnown, size, time)`: pages tell each other what they have written through a `BroadcastChannel`; `yield* openFiles(types, many)` and `yield* pickPlace(name, isFolder)`, lists of `File`; `saveFile(name, data)`. What the person has chosen or dropped is in `chosenHere`, and has paths such as `chosen/3/cat.png` |
 | `cli` | `noWords() notInLine() writeLine(text) noEnd()`, `yield* noInput()`: a page has no command line |
-| `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked |
+| `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked. `yield* readPicture()` and `yield* writePicture(data)` do the same with a PNG file |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end, which also tells of a new day. `zoneOffset(zone, ms)` is for the clocks of another place, in `std.facts` |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
-| notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
-| `window` | `openUrl closeWindow`, `yield* stayOpen()`: while a task waits there, `beforeunload` has the browser ask |
+| notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* planNotice(title, body, at, id)`, `withdrawNotice(id)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
+| `window` | `openUrl closeWindow`, `sayText(words, urgent)` for `announce`, `yield* fillScreen(on)` for `set_full_screen`, `yield* keepAwake()`, `yield* stayOpen()`: while a task waits there, `beforeunload` has the browser ask |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |
+| `image.decode`, `Pixels.png` | `yield* decodePicture(file, maxSide, maxPixels)`, `yield* encodePicture(pixels, width)`: the library's `Converted`. The browser decodes the first, and the second is made here. Both go on in pieces, with room for frames in between |
 | `image.pixels`, `image.values` | `pixelsOf(bytes, width)`, `valuesOf(numbers, width)`: an object, which as a text is an address of its own. Only in a program that uses these, pictures are compared with `samePicture`, are keys by `keyOfPicture`, and `showPicture(n0, picture, label)` sets the source and label of an `Image` in the same frame |
 | `image.at`, `image.value`, `layer.at` | `pictureAt pictureValue layerAt`, only inside of `pixel` |
 | `live` on something that appears | `announce(node, assertive)` |

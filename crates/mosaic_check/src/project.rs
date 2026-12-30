@@ -18,6 +18,9 @@ define_index! {
     PackageId;
 }
 
+/// The library alone.
+static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
+
 /// A package: a folder with modules.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Package {
@@ -54,6 +57,8 @@ pub(crate) struct File {
     parsed: Arc<OnceLock<Arc<Parsed>>>,
     /// Taken out again. Ids stay as they are.
     removed: bool,
+    /// Taken out because it isn't text. Imports from it aren't mistakes.
+    unreadable: bool,
 }
 
 /// Packages with their files, and the standard library.
@@ -102,8 +107,14 @@ impl Default for Project {
 impl Project {
     /// A project with nothing but the standard library, whose files have the first ids in every project.
     pub fn new() -> Self {
-        static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
         ONLY_STD.clone()
+    }
+
+    /// The same with one of the preludes.
+    pub(crate) fn with_prelude(is_small: bool) -> Self {
+        let mut project = Self::new();
+        project.has_small_prelude = is_small;
+        project
     }
 
     fn with_std() -> Self {
@@ -218,6 +229,7 @@ impl Project {
             path: path.into(),
             parsed: Arc::default(),
             removed: false,
+            unreadable: false,
         };
         let ix = self.files.push(file);
         debug_assert_eq!(ix.0, id.0);
@@ -297,6 +309,7 @@ impl Project {
         let is_module = !self.translations().any(|other| other == file);
         let entry = &mut self.files[FileIx(file.0)];
         entry.removed &= !is_module;
+        entry.unreadable &= !is_module;
         if *self.sources.file(file).text != *text {
             entry.parsed = Arc::default();
             self.sources.update(file, text);
@@ -315,6 +328,7 @@ impl Project {
             && files.all(|(ix, a)| {
                 let (id, b) = (FileId(ix.0), &other.files[ix]);
                 a.removed == b.removed
+                    && a.unreadable == b.unreadable
                     && a.package == b.package
                     && a.path == b.path
                     && (id == file || is_same_text(id))
@@ -324,6 +338,21 @@ impl Project {
     /// Takes a file out. Its id isn't used again, except by [`Self::set_file`], which puts it back.
     pub fn remove_file(&mut self, file: FileId) {
         self.files[FileIx(file.0)].removed = true;
+    }
+
+    /// Takes out a module that isn't text, which has been reported.
+    pub(crate) fn remove_unreadable(&mut self, file: FileId) {
+        self.remove_file(file);
+        self.files[FileIx(file.0)].unreadable = true;
+    }
+
+    /// The packages and paths of the modules that aren't text, such as `cards.track`.
+    pub(crate) fn unreadable(&self) -> impl Iterator<Item = (PackageId, String)> + '_ {
+        let files = self.files.iter().filter(|file| file.unreadable);
+        files.map(|file| {
+            let path = without_ending(&file.path).unwrap_or(&file.path);
+            (file.package, path.replace('/', "."))
+        })
     }
 
     /// The texts of all files.
@@ -451,6 +480,19 @@ impl Project {
     /// Whether a file has the icons of the library. They are half of its text. The list of all of them, in `icons/all.mos`, isn't one.
     pub(crate) fn has_icons(&self, file: FileId) -> bool {
         self.is_std(file) && self.files[FileIx(file.0)].path == "icons/lucide.mos"
+    }
+
+    /// Whether the files of the library are those that this program was built with.
+    pub(crate) fn has_usual_library(&self) -> bool {
+        let usual = &ONLY_STD.files;
+        // A file with another text has a new place for its syntax tree.
+        let is_usual = |(a, b): (&File, &File)| !a.removed && Arc::ptr_eq(&a.parsed, &b.parsed);
+        self.files.iter().zip(usual.iter()).all(is_usual)
+            && self
+                .files
+                .iter()
+                .skip(usual.len())
+                .all(|file| file.package != STD_PACKAGE)
     }
 
     /// Tokens, comments and syntax tree of a file.

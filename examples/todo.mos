@@ -42,6 +42,13 @@ service todos {
   watch items { storage.save("todos", items) }
 }
 
+app TodoApp {
+  title = "Todo"
+  // Texts and controls are as large as the person wants them in all programs.
+  text_scale = system.text_scale
+  window Main { App() }
+}
+
 export component App {
   consume todos, toasts
   page(description: "A list of what is to be done. It stays in this browser, and nobody else sees it.")

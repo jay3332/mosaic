@@ -59,9 +59,9 @@ async func main(args: List<string>) -> int needs { cli, files } {
     case ok(options) => options
     case error(code) => return code
   }
-  match await files.list(options.folder) {
-    case ok(names) => {
-      let shown = names.filter(name => options.hidden || !name.starts_with("."))
+  match await files.entries(options.folder) {
+    case ok(all) => {
+      let shown = all.map(file => file.name).filter(name => options.hidden || !name.starts_with("."))
       for name in shown.take(options.most) { cli.print(name) }
       return 0
     }

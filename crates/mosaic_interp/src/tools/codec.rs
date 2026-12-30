@@ -1,12 +1,10 @@
 //! Recordings as JSON. Numbers are exact.
 
-use std::rc::Rc;
-
 use mosaic_abi::Role;
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
-    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction,
+    AssistAction, Button, DropItem, FileEntry, Input, Key, Modifiers, NodeId, Point, PointerAction,
     PointerKind, Size, Str,
 };
 
@@ -18,8 +16,8 @@ use super::session::{Given, Setup};
 use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
 use crate::platform::{
-    Answer, FileFailure, Heard, HttpFailure, HttpResponse, Sense, Sharing, SocketNews,
-    StorageProblem, TapeNews, TapeWhat,
+    Answer, Converted, FileFailure, Heard, HttpFailure, HttpResponse, NotAwake, PictureFailure,
+    Scheduled, Sense, Sharing, SocketNews, StorageProblem, TapeNews, TapeWhat,
 };
 use crate::runtime::{CellRole, CellState, InstanceState, Snapshot};
 use crate::{Code, Look, Trap, Value};
@@ -73,6 +71,29 @@ fn string(json: &Json) -> Option<String> {
     json.as_str().map(str::to_owned)
 }
 
+fn file_entry(file: &FileEntry) -> Json {
+    list([
+        (&*file.path).into(),
+        (&*file.name).into(),
+        num(file.size as f64),
+        file.changed.map_or(Json::Null, num),
+        file.is_folder.into(),
+    ])
+}
+
+fn read_file_entry(json: &Json) -> Option<FileEntry> {
+    let [path, name, size, changed, is_folder] = json.as_arr()? else {
+        return None;
+    };
+    Some(FileEntry {
+        path: text(path)?,
+        name: text(name)?,
+        size: read_num(size)? as u64,
+        changed: read_num(changed),
+        is_folder: is_folder.as_bool()?,
+    })
+}
+
 fn point(at: Point) -> Json {
     list([num(at.x.into()), num(at.y.into())])
 }
@@ -95,11 +116,12 @@ fn read_size(json: &Json) -> Option<Size> {
 fn look(look: Look) -> Json {
     let rtl = look.rtl.map_or(Json::Null, Json::from);
     let (dark, reduced_motion) = (look.dark.into(), look.reduced_motion.into());
-    list([dark, reduced_motion, rtl, look.can_hover.into()])
+    let text_size = i64::from(look.text_size).into();
+    list([dark, reduced_motion, rtl, look.can_hover.into(), text_size])
 }
 
 fn read_look(json: &Json) -> Option<Look> {
-    let [dark, reduced_motion, rtl, can_hover] = json.as_arr()? else {
+    let [dark, reduced_motion, rtl, can_hover, text_size] = json.as_arr()? else {
         return None;
     };
     Some(Look {
@@ -107,6 +129,7 @@ fn read_look(json: &Json) -> Option<Look> {
         reduced_motion: reduced_motion.as_bool()?,
         rtl: rtl.as_bool(),
         can_hover: can_hover.as_bool()?,
+        text_size: text_size.as_i64()?.try_into().ok()?,
     })
 }
 

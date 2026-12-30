@@ -59,7 +59,7 @@ export component Main {
             match rooms {
               case loading => Skeleton(rows: 3, row_height: 56px, pad: space.md)
               case failed(e) => ErrorNote(message: e.message, on retry => rooms.reload())
-              case ready(all) => Column(pad_x: space.sm) {
+              case ready(all) => Column(pad_x: space.sm, pad_y: space.xs) {
                 for room in all.filter(r => r.title.lower().contains(query.lower())) key room.id {
                   RoomRow(room: current(room), chosen: room.id == chosen, on click => open(room.id))
                 }

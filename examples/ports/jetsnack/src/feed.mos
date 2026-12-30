@@ -16,14 +16,14 @@ export component Feed {
   state filtering = false
 
   Box(size: .fill, background: color.surface) {
-    Scroll(height: .fill, pad_top: destination_height) {
+    Scroll(height: .fill) {
+      DestinationBar(shown: !covered)
       FilterBar(open: filtering, on show => filtering = true)
       for (i, collection) in collections.enumerated() key collection.id {
         if i > 0 { Divider(height: 2px) }
         SnackCollectionRow(collection: collection, index: i)
       }
     }
-    if !covered { DestinationBar() }
     if filtering { FilterScreen(on close => filtering = false) }
   }
 }
@@ -31,10 +31,17 @@ export component Feed {
 /// With the line below it.
 export const destination_height = 56px
 
-/// Where the snacks are brought to. What scrolls below it shines through a little.
+/// Where the snacks are brought to. What scrolls below it shines through a little. It is a part of the `Scroll`, which so knows that it
+/// has to show what gets the focus below it.
 export component DestinationBar {
+  property shown: bool
+  Box(height: destination_height, sticky: .top, z: 1) {
+    if shown { DestinationLine() }
+  }
+}
+
+component DestinationLine {
   Column(
-    align_self: .top,
     width: .fill,
     background: color.surface.faded(95%),
     enter: Transition(offset_y: -200%, motion: motion.settle),

@@ -191,6 +191,15 @@ export intrinsic component View {
   property carry: Equatable? = none
   /// A press on it picks up the view around it that has a `carry`, also at once with a finger. `Grip` is an icon for that.
   property grip: bool = false
+  // Commands
+  /// What a click on it does, before an `on click`. The keys of the command do it too, as with `commands`, the view is `disabled`
+  /// while the command is, and a press leaves the keyboard in the field where somebody types. With `none` only `on click`
+  /// counts, and without one the view is `disabled`.
+  property command: Command? = none
+  /// What keys do while this view is there, wherever the keyboard focus is. If it is inside of another view that can have the
+  /// focus, such as a row, they do it only while the focus is in that one. Handlers for `key` and typing come before, and
+  /// of several commands with the same keys the one nearest to the focus counts.
+  property commands: List<Command> = []
   // Focus
   /// It can have the keyboard focus. With `on click` or `href` it can anyway, and then `false` leaves it out for Tab and for the arrow keys of a group.
   property focusable: bool = false
@@ -261,6 +270,14 @@ export intrinsic component View {
   /// between its items, and `before` is the item behind that place, or `none` at the end. A view can have several, each
   /// with a condition: `on drop(task: Task) if !is_full => …`. While something would go to it, `when targeted` holds.
   event drop(item: Equatable, before: Equatable?)
+  /// The person pastes with the keyboard while it or something inside has the focus, or while nothing has it and this is the outermost view. The
+  /// innermost view with a handler gets it: files that were copied, or else a picture if there is no text with it. Text goes into the field that has
+  /// the focus, and only comes here if there is none. `clipboard.read_picture()` gives a picture that has text with it.
+  ///
+  /// ```mosaic
+  /// Column(on paste(items) => for item in items { if let .picture(data) = item { pictures.push(image.bytes(data)) } }) { … }
+  /// ```
+  event paste(items: List<DropItem>)
   /// A screen reader asks for the next value, or it has the focus and Up or Right went down without an `on key` using
   /// it.
   event increment()
@@ -395,7 +412,11 @@ export intrinsic component Text {
   property selectable: bool = false
 }
 
-/// Part of a `Text` with its own color, font or link.
+/// Part of a `Text` with its own color, font, background or link.
+///
+/// ```
+/// Text { "The "; Span("lighthouse", background: color.selection, radius: 2px); " is open." }
+/// ```
 export intrinsic component Span {
   /// What this part says.
   property text: Words
@@ -416,10 +437,15 @@ export intrinsic component TextInput {
   /// The text in the field. It shows what you give it: typing changes nothing unless `on change` does, which
   /// `value: bind name` is short for.
   property value: string
+  /// What is selected in it, or where its caret is, in characters as `slice` counts them: `selection: bind selection`. The caret is always where this
+  /// says, or at the end if the text is shorter. With `none`, the default, the field keeps it itself.
+  property selection: TextRange? = none
   /// Shown while the field is empty. It is gone as soon as somebody types, so the field needs a `label` too.
   property placeholder: Words = ""
   /// Allows line breaks. Enter then makes one, and only Enter with Command or Control submits.
   property multiline: bool = false
+  /// With `multiline`: Enter submits, and Shift+Enter begins a new line, as in a chat. Phones write "Send" on the key.
+  property enter_submits: bool = false
   /// Shows dots instead of characters, and doesn't let anybody copy them. With `input: .password` or `.new_password` it
   /// does so by itself, unless this is `false`.
   property secure: bool = false
@@ -441,6 +467,9 @@ export intrinsic component TextInput {
   property placeholder_color: Color = #00000000
   /// The text as it is after typing, pasting or deleting. It doesn't run when the program changes `value`.
   event change(value: string)
+  /// Somebody selects something else or moves the caret. For typing it comes right before `change`, in the same turn. It doesn't run when the program
+  /// changes `selection`.
+  event selection_change?(selection: TextRange)
   /// Enter was pressed, or with `multiline` Enter with Command or Control.
   event submit?()
 }
@@ -478,8 +507,8 @@ export intrinsic component Icon {
 export intrinsic component Layer {
   /// What stands in it, from top to bottom.
   property children: View
-  /// Where it goes: `.below`, `.after` and the like are next to the view that it is written in, `.pointer` at the
-  /// pointer, and `.window`, the default, `.window_top` and so on in the window. Where there is no room, it goes to
+  /// Where it goes: `.below`, `.after` and the like are next to the view that it is written in, `.caret` is under the line
+  /// where somebody writes, `.pointer` at the pointer, and `.window`, the default, `.window_top` and so on in the window. Where there is no room, it goes to
   /// the other side.
   property anchor: Anchor = .window
   /// Blocks what is behind, and keeps the keyboard focus inside. To darken what is behind, there is `scrim`.

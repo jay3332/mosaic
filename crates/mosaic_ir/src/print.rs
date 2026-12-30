@@ -588,6 +588,10 @@ impl<'a> Printer<'a> {
             }
         }
         self.line();
+        if app.follows_text_size {
+            self.out.push_str("text_scale = system.text_scale");
+            self.line();
+        }
         put!(self, "fidelity = {:?}", app.fidelity);
         self.line();
         put!(self, "optimize = {:?}", app.optimize);
@@ -606,6 +610,27 @@ impl<'a> Printer<'a> {
         if let Some(site) = &app.site {
             self.line();
             put!(self, "site = {site:?}");
+        }
+        if !app.schemes.is_empty() {
+            self.line();
+            put!(self, "schemes = {:?}", app.schemes);
+        }
+        for kind in &app.file_types {
+            self.line();
+            put!(
+                self,
+                "file type {:?} {:?} {:?}",
+                kind.name,
+                kind.endings,
+                kind.mime
+            );
+            if kind.is_own {
+                self.out.push_str(" own");
+            }
+        }
+        if let Some(once) = app.once {
+            self.line();
+            put!(self, "once = {once}");
         }
         for route in &app.routes {
             self.line();

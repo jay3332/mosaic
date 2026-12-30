@@ -6,12 +6,15 @@ use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::Idx;
 
 use super::layout::{Main, as_child, has_ratio};
-use super::state::{Size, State};
+use super::state::{Limit, Size, State};
 use super::view::ViewId;
 use super::web::{SIZE, Web};
 
 /// A view, and along which axis the row or column around it puts it.
 pub(crate) type Placed = (ViewId, Main);
+
+/// What can be a part of the height around a view.
+const ASKING: &[PropId] = &[PropId::Height, PropId::MinHeightSize, PropId::MaxHeightSize];
 
 impl<'p> Web<'_, 'p> {
     /// Whether a view directly in a scroll has a height that a browser only finds when that of the scroll is known.
@@ -19,7 +22,8 @@ impl<'p> Web<'_, 'p> {
         let kind = self.kind(view);
         let is_loose = |view: ViewId| {
             let has_least = |state: &State<'_, 'p>| state.limit(PropId::MinHeight).is_some();
-            self.kind(view) == NodeKind::Icon || self.can(view, &[PropId::MinHeight], &has_least)
+            let props = [PropId::MinHeight, PropId::MinHeightSize];
+            self.kind(view) == NodeKind::Icon || self.can(view, &props, &has_least)
         };
         let has_loose = || {
             let mut children = self.children_of(view).iter();
@@ -98,19 +102,22 @@ impl<'p> Web<'_, 'p> {
         found
     }
 
-    /// Whether the height of a view can be a part of that around it.
+    /// Whether the height of a view, or a limit of it, can be a part of that around it.
     fn has_part(&self, view: ViewId, main: Main) -> bool {
         let is_part = |state: &State<'_, 'p>| {
             let filled = state.is_positive(PropId::Fill) && main != Main::X;
-            matches!(state.size(PropId::Height), Size::Part(..)) && !filled
+            let limits = [PropId::MinHeight, PropId::MaxHeight];
+            let mut limits = limits.iter().map(|prop| state.limit(*prop));
+            limits.any(|limit| matches!(limit, Some(Limit::Part(..))))
+                || matches!(state.size(PropId::Height), Size::Part(..)) && !filled
         };
         // Most views say nothing about it.
         let chain = self.chain(view);
         let blocks = chain.iter().flat_map(|view| &self.blocks[view.index()]);
         let mut values = blocks.flat_map(|block| &block.values);
-        values.any(|(prop, _)| *prop == PropId::Height)
+        values.any(|(prop, _)| ASKING.contains(prop))
             && self.parents.contains_key(&view)
-            && self.can(view, SIZE, &is_part)
+            && self.can(view, &[SIZE, ASKING].concat(), &is_part)
     }
 
     /// Where the views of a node can be without a height of their own, so that what is in them can ask for the one around them.

@@ -2,11 +2,12 @@
 
 use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky, TextWrap};
 
-use super::form::{Form, has_plain_height};
+use super::form::{Form, has_plain_height, has_width_in_px};
+use super::hug::{self, Along};
 use super::length::Length;
 use super::rules::{BORDER_WIDTHS, Classes};
 use super::slot::{Format, Part, Test};
-use super::state::{Columns, Inside, Size, State, plain};
+use super::state::{Columns, Inside, Limit, Size, State, plain};
 
 type C = Classes;
 
@@ -410,12 +411,18 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
         size => size,
     };
     let (width, height) = (size(PropId::Width), size(PropId::Height));
-    let limit = |prop| state.limit(prop);
+    let limit = |prop| match state.limit(prop) {
+        Some(Limit::Part(..)) if state.place.parent.has(C::REL) => None,
+        limit => limit,
+    };
+    // A ratio goes by no other limits.
+    let px = |prop| state.limit_in_px(prop);
     let given_aspect = state.is_positive(PropId::Aspect);
     let has_ratio = has_ratio(kind, state);
+    let parent = state.place.parent;
     let [frame_x, frame_y] = frame(kind, state);
     // The size of an icon is that of its drawing.
-    let [width, height] = match (width, height) {
+    let [width, mut height] = match (width, height) {
         (width, height) if !icon => [width, height],
         (width, height) => {
             [(width, &frame_x), (height, &frame_y)].map(|(size, frame)| match size {
@@ -425,14 +432,48 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
         }
     };
     let covers = image && matches!(height, Size::Fill(_) | Size::Part(..));
-    let filled = state.is_positive(PropId::Fill);
+    let along = |size: &Size, least, most| Along {
+        size: size.clone(),
+        least: limit(least),
+        most: limit(most),
+    };
+    let across = along(&width, PropId::MinWidth, PropId::MaxWidth);
+    let hug::Across {
+        along: across,
+        hugs: hugs_x,
+        is_rigid,
+    } = hug::across(kind, state, across, frame_x.clone());
+    let mut width = across.size.clone();
+    let upright = along(&height, PropId::MinHeight, PropId::MaxHeight);
+    let upright = hug::upright(kind, state, upright, frame_y.clone());
+    let mut filled = state.is_positive(PropId::Fill);
+    if filled && upright.hugs && !parent.has(C::ROW) {
+        // `fill` would say how high it is. What is left of it is the width of the cell.
+        filled = false;
+        if parent.has(C::CELLS) {
+            width = Size::Fill(Length::Px(1.0));
+        }
+    }
+    if hugs_x && parent.has(C::CELLS) {
+        width = Size::Hug;
+        if filled {
+            filled = false;
+            height = Size::Fill(Length::Px(1.0));
+        }
+    }
+    let limit = |prop| match prop {
+        PropId::MinWidth => across.least.clone(),
+        PropId::MaxWidth => across.most.clone(),
+        PropId::MinHeight => upright.along.least.clone(),
+        _ => upright.along.most.clone(),
+    };
 
     match (&width, &height) {
         (Size::Auto | Size::Hug, Size::Px(h)) if has_ratio && !state.by_width => {
             look.add(C::W.with(C::WR));
-            let in_cell = state.place.parent.has(C::CELLS);
+            let in_cell = parent.has(C::CELLS);
             if !image || given_aspect {
-                let (most, least) = (limit(PropId::MaxHeight), limit(PropId::MinHeight));
+                let (most, least) = (px(PropId::MaxHeight), px(PropId::MinHeight));
                 let height = limited(h.clone(), most, least, frame_y.clone());
                 let width = if given_aspect {
                     height.times(aspect(state))
@@ -464,14 +505,14 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     }
 
     let icon_width = match &width {
-        _ if !icon || filled || !height.is_own() => None,
+        _ if !icon || filled || !height.is_own() || !has_width_in_px(state) => None,
         Size::Px(width) => Some(width.clone()),
         width if width.is_own() => Some(Length::sum([LINE, frame_x.clone()])),
         _ => None,
     };
     if let Some(width) = icon_width {
         look.add(C::H);
-        let (most, least) = (limit(PropId::MaxWidth), limit(PropId::MinWidth));
+        let (most, least) = (px(PropId::MaxWidth), px(PropId::MinWidth));
         let width = limited(width, most, least, frame_x.clone());
         let height = if given_aspect {
             width.over(aspect(state))
@@ -479,16 +520,26 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
             Length::sum([width, negated(&frame_x), frame_y.clone()])
         };
         look.set_length("height", &height);
+    } else if upright.hugs {
+        look.add(C::HY.with(C::P.when(matches!(height, Size::Part(..)))));
     } else {
         set_height(&mut look, kind, &height, state);
     }
-    look.add(C::S.when(state.inside.cut_short));
+    if upright.is_at_top {
+        look.set("align-self", "start");
+    }
+    if is_rigid {
+        look.set("flex-shrink", "0");
+    }
+    look.add(C::S.when(state.inside.cut_short && upright.shrinks));
     if kind == NodeKind::TextInput && state.flag(PropId::Multiline) {
         let line = Length::sum([LINE, frame_y]);
-        let most = limit(PropId::MaxHeight);
+        // A part of something that nobody knows would make all of this unset.
+        let most = px(PropId::MaxHeight);
         look.set_length("--line", &Length::min([line].into_iter().chain(most)));
     }
-    let breaks = kind == NodeKind::Text && (filled || !look.classes.has(C::W));
+    let has_width = look.classes.has(C::W) || hugs_x && parent.has(C::ROW);
+    let breaks = kind == NodeKind::Text && (filled || !has_width);
     look.add(C::TX.when(breaks && limit(PropId::MaxWidth).is_none()));
     if kind == NodeKind::Box {
         look.add(C::OX.when(state.inside.others_x));
@@ -507,15 +558,14 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     for (name, prop) in LIMITS {
         let limit = match (&height, prop) {
             (Size::Px(height), PropId::MinHeight) if image && !given_aspect => {
-                least_height(state, height)
+                least_height(limit(prop), state, height)
             }
             _ => limit(prop),
         };
         if let Some(limit) = limit {
-            look.set_length(name, &limit);
+            look.set(name, limit.text());
         }
     }
-    let parent = state.place.parent;
     let fills = |class| filled || look.classes.has(class);
     let along = [
         (parent.has(C::OX) && fills(C::FX), OTHERS_X),
@@ -523,8 +573,17 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     ];
     for (_, names) in along.into_iter().filter(|(is_so, _)| *is_so) {
         for (name, prop) in names {
-            if let Some(limit) = limit(prop) {
-                look.set(name, inner_text(&limit));
+            // A least size in percent has no say in how large the box is, and what fills it is as large as that anyway.
+            let is_least = matches!(prop, PropId::MinWidth | PropId::MinHeight);
+            match limit(prop) {
+                Some(Limit::Part(..)) if is_least => {}
+                Some(Limit::Hug) if is_least => look.set(name, "fit-content"),
+                Some(limit) => {
+                    if let Some(length) = limit.in_function() {
+                        look.set(name, inner_text(&length));
+                    }
+                }
+                None => {}
             }
         }
     }
@@ -547,7 +606,7 @@ fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
             look.add(C::BY);
             let [x, y] = frame(NodeKind::Icon, state);
             // Limits of the height count for the natural width too.
-            let limit = |prop| state.limit(prop);
+            let limit = |prop| state.limit_in_px(prop);
             let (most, least) = (limit(PropId::MaxHeight), limit(PropId::MinHeight));
             if state.is_positive(PropId::Aspect) {
                 let by = |width| Length::sum([width, x.clone()]).over(aspect(state));
@@ -566,7 +625,7 @@ fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
         }
         // One that fills a row gives way, unless a limit in px takes the place of the one in percent.
         let fills_row = in_row && (filled || matches!(width, Size::Fill(_)));
-        if fills_row && state.limit(PropId::MaxWidth).is_some() {
+        if fills_row && state.limit_in_px(PropId::MaxWidth).is_some() {
             look.set("--least", "var(--icon)");
         }
     }
@@ -574,18 +633,19 @@ fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
 }
 
 /// `min_height` of an image with this height. If nothing is left inside of the frame, only that keeps Safari from making it larger.
-fn least_height(state: &State<'_, '_>, height: &Length) -> Option<Length> {
-    let least = state.limit(PropId::MinHeight);
+fn least_height(least: Option<Limit>, state: &State<'_, '_>, height: &Length) -> Option<Limit> {
     let [_, frame] = frame(NodeKind::Image, state);
-    if frame.is_zero() {
+    if frame.is_zero() || least == Some(Limit::Hug) {
         return least;
     }
+    let least = least.and_then(Limit::in_function);
     let px = least.as_ref().map_or(Some(0.0), Length::known);
-    match (height.known(), px, frame.known()) {
+    let least = match (height.known(), px, frame.known()) {
         (Some(height), Some(px), Some(whole)) if height.max(px) > whole => least,
         (Some(_), Some(_), Some(_)) => Some(frame),
         _ => Some(Length::max(least.into_iter().chain([frame]))),
-    }
+    };
+    least.map(Limit::Length)
 }
 
 /// Where others say how large a `Box` is, `!important` rules for what fills it look at these limits.
@@ -619,7 +679,9 @@ fn set_height(look: &mut Look, kind: NodeKind, height: &Size, state: &State<'_, 
         }
         Size::Auto if state.inside.fills_y => look.add(C::FY),
         Size::Auto => {
-            let is_free = !state.has(PropId::AlignSelf) && state.limit(PropId::MaxHeight).is_none();
+            let is_free = !state.has(PropId::AlignSelf)
+                && state.limit(PropId::MaxHeight).is_none()
+                && state.limit(PropId::MinHeight) != Some(Limit::Hug);
             look.add(C::ST.when(state.inside.holds_scroll && is_free));
         }
         Size::Hug => look.add(C::HY),
@@ -735,7 +797,31 @@ fn layer(state: &State<'_, '_>) -> Look {
 
     let (width, height) = (state.size(PropId::Width), state.size(PropId::Height));
     let has_aspect = state.is_positive(PropId::Aspect);
-    let limit = |prop| state.limit(prop);
+    let filled = state.is_positive(PropId::Fill);
+    let limit = |prop| state.limit_in_px(prop);
+    let along = |size: &Size, least, most, fills| {
+        let is_full = matches!(size, Size::Fill(_)) || *size == Size::Auto && fills;
+        let along = Along {
+            size: size.clone(),
+            least: state.limit(least),
+            most: state.limit(most),
+        };
+        (along, is_full)
+    };
+    let (across, is_wide) = along(
+        &width,
+        PropId::MinWidth,
+        PropId::MaxWidth,
+        state.inside.fills_x,
+    );
+    let across = hug::layer(across, is_wide, true);
+    let (upright, is_high) = along(
+        &height,
+        PropId::MinHeight,
+        PropId::MaxHeight,
+        state.inside.fills_y && !has_aspect,
+    );
+    let upright = hug::layer(upright, is_high || filled, false);
     match (&width, &height) {
         (Size::Auto | Size::Hug, Size::Px(h)) if has_aspect => {
             look.add(C::W);
@@ -744,6 +830,7 @@ fn layer(state: &State<'_, '_>) -> Look {
             let height = limited(h.clone(), most, least, frame);
             look.set_length("width", &height.times(aspect(state)));
         }
+        _ if across.hugs => {}
         (Size::Px(v), _) => {
             look.add(C::W);
             look.set_length("width", v);
@@ -756,13 +843,13 @@ fn layer(state: &State<'_, '_>) -> Look {
         (Size::Auto, _) if state.inside.fills_x => look.add(C::LX),
         _ => {}
     }
-    let filled = state.is_positive(PropId::Fill);
-    look.add(C::LY.when(filled));
+    look.add(C::LY.when(filled && !upright.hugs));
     match &height {
         height if height.is_own() && has_aspect && !filled => {
             look.add(C::RATIO);
             look.set("--ratio", plain(&aspect(state)));
         }
+        _ if upright.hugs => {}
         Size::Px(v) => {
             look.add(C::H);
             look.set_length("height", v);
@@ -775,13 +862,32 @@ fn layer(state: &State<'_, '_>) -> Look {
         Size::Auto if state.inside.fills_y => look.add(C::LY),
         _ => {}
     }
+    let is_hug = |prop| state.limit(prop) == Some(Limit::Hug);
     for (name, prop) in LIMITS {
-        let Some(limit) = limit(prop) else {
-            continue;
+        let (limit, all) = match prop {
+            PropId::MinWidth => (&across.along.least, "var(--aw)"),
+            PropId::MaxWidth => (&across.along.most, "var(--aw)"),
+            PropId::MinHeight => (&upright.along.least, "var(--ah)"),
+            _ => (&upright.along.most, "var(--ah)"),
+        };
+        let limit = match limit {
+            Some(Limit::Length(length)) => length.clone(),
+            Some(Limit::Part(_, part)) => part_of(all, part),
+            Some(Limit::Hug) | None => {
+                // At least as large as the content is also more than there is room for.
+                match prop {
+                    PropId::MinWidth if is_hug(prop) => look.set(name, "min-content"),
+                    PropId::MaxHeight if is_hug(PropId::MinHeight) => look.set(name, "none"),
+                    _ => {}
+                }
+                continue;
+            }
         };
         let free = match prop {
             PropId::MaxWidth => "100% - var(--gx)",
             PropId::MaxHeight => "100% - var(--gy)",
+            // What the layer asks for, which has no more room than that.
+            _ if is_hug(prop) => all,
             _ => {
                 look.set_length(name, &limit);
                 continue;
@@ -829,7 +935,9 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
     let baseline = align == Some(Align::Baseline);
     let gaps = |look: &mut Look, has_lines: bool| {
         let gap = state.text(PropId::Gap, Format::Px);
-        let line = has_lines.then(|| state.limit(PropId::LineGap)).flatten();
+        let line = has_lines
+            .then(|| state.limit_in_px(PropId::LineGap))
+            .flatten();
         let line = line.map(|gap| gap.text()).or_else(|| gap.clone());
         if let Some(line) = line {
             look.set("row-gap", line);
@@ -914,7 +1022,7 @@ fn directed(look: &mut Look, state: &State<'_, '_>) {
 }
 
 /// A line of the font, which is also how large an icon is by nature.
-const LINE: Length = Length::Lines(1.0);
+pub(crate) const LINE: Length = Length::Lines(1.0);
 
 /// Text, which is an element of its own if something is cut.
 fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {

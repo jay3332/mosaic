@@ -13,6 +13,6 @@ const forecast = """
 export service FakeWeather for http {
   async func send(request: Request) -> Result<Response, HttpError> {
     let body = if request.url.contains("/search") { json.encode(["results": [lisbon]]) } else { forecast }
-    return .ok(Response(status: 200, headers: [:], body: body))
+    return .ok(Response(status: 200, body: .text(body)))
   }
 }

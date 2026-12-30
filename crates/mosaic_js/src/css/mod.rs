@@ -49,6 +49,7 @@ mod cases;
 mod finish;
 mod form;
 mod height;
+mod hug;
 mod layout;
 mod length;
 mod look;

@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use mosaic_abi::{TEXT_SIZES, follows_text};
 use mosaic_base::{BitSet, Idx};
 
 use super::eval::{Eval, Tokens};
@@ -13,7 +14,7 @@ use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
 use super::{Budget, OptLevel, OptOptions};
 use crate::{
     Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
-    Program, Rule, Spec, Token, TokenId, TyId, guards, mono, print, stacks,
+    Program, Rule, Spec, Theme, Token, TokenId, TyId, guards, mono, print, stacks,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -43,7 +44,21 @@ impl Constants {
             is_first,
         };
         let globals = fold_globals(program, &work);
-        let themes = fold_themes(program, &globals, &work);
+        // Without themes for each size of text, whoever runs the program makes texts larger, and has to work out what is made from them.
+        let grows =
+            !options.sizes && (program.app.as_ref()).is_some_and(|app| app.follows_text_size);
+        let growing = if grows {
+            growing(program)
+        } else {
+            BitSet::new()
+        };
+        let written =
+            (is_first && options.sizes && has_sizes(program)).then(|| program.themes.raw.clone());
+        let mut themes = fold_themes(program, &globals, &work, &growing);
+        if let Some(written) = written {
+            add_sizes(program, written);
+            themes = fold_themes(program, &globals, &work, &growing);
+        }
         let count = program.tokens.len();
         // An exploration can change tokens.
         let fixed =
@@ -55,6 +70,7 @@ impl Constants {
                 let first = used[0][i].as_ref().filter(|v| v.is_data());
                 let everywhere =
                     |v: &&Value| (used.iter()).all(|t| t[i].as_ref().is_some_and(|w| w.same(v)));
+                let first = first.filter(|_| !growing.contains(i));
                 *token = first.filter(everywhere).cloned();
             }
         }
@@ -120,6 +136,7 @@ fn themes_in_use(program: &Program) -> BitSet {
     ]
     .into_iter()
     .chain(named)
+    .flat_map(|theme| app.in_each_size(theme))
     .map(Idx::index)
     .collect()
 }
@@ -324,8 +341,13 @@ pub(super) fn global_order(
 /// Values of tokens by theme and token.
 type Themes = Vec<Vec<Option<Value>>>;
 
-/// Evaluates every token in every theme.
-fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>) -> Themes {
+/// Evaluates every token in every theme. What is made from `growing` tokens stays as it is written.
+fn fold_themes(
+    program: &mut Program,
+    globals: &[Option<Value>],
+    work: &Work<'_>,
+    growing: &BitSet,
+) -> Themes {
     /// A token whose value was looked for, and found or not.
     type Seen = Option<Option<Value>>;
     struct Theme<'a> {
@@ -375,8 +397,12 @@ fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>
         };
         let values: Vec<Option<Value>> = program.tokens.indices().map(|t| theme.value(t)).collect();
         let written: Vec<Option<Expr>> = (values.iter().zip(theme.values))
-            .map(|(value, e)| match value {
+            .enumerate()
+            .map(|(i, (value, e))| match value {
                 Some(value) if !is_constant(e) => {
+                    if growing.contains(i) && !follows_text(program.tokens.raw[i].name.as_str()) {
+                        return None;
+                    }
                     value.size(LARGEST)?;
                     to_expr(program, value, e.ty, e.span)
                 }
@@ -391,6 +417,94 @@ fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>
         themes.push(values);
     }
     themes
+}
+
+/// The tokens that follow the size of text, and those that are made from them in some theme.
+fn growing(program: &Program) -> BitSet {
+    #[derive(Default)]
+    struct Used {
+        tokens: Vec<TokenId>,
+        funcs: Vec<FuncId>,
+    }
+    impl Visitor for Used {
+        fn token_id(&mut self, id: &TokenId) {
+            self.tokens.push(*id);
+        }
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+            self.funcs.push(*id);
+        }
+    }
+    // What each token is made from, also through functions.
+    let made_from = |id: TokenId| {
+        let mut used = Used::default();
+        let values = program
+            .themes
+            .iter()
+            .filter_map(|theme| theme.values.get(id));
+        (values.chain(&program.tokens[id].derived)).for_each(|e| used.expr(e));
+        let mut seen = BitSet::new();
+        while let Some(id) = used.funcs.pop() {
+            if seen.insert(id.index())
+                && let FuncBody::Expr(body) = &program.funcs[id].body
+            {
+                used.expr(body);
+            }
+        }
+        used.tokens
+    };
+    let all: Vec<_> = program.tokens.indices().map(made_from).collect();
+    let names = program.tokens.iter().enumerate();
+    let mut growing: BitSet = names
+        .filter(|(_, token)| follows_text(token.name.as_str()))
+        .map(|(id, _)| id)
+        .collect();
+    loop {
+        let mut is_over = true;
+        for (id, from) in all.iter().enumerate() {
+            if from.iter().any(|from| growing.contains(from.index())) {
+                is_over &= !growing.insert(id);
+            }
+        }
+        if is_over {
+            return growing;
+        }
+    }
+}
+
+/// Whether the program gets its themes for each size of text.
+fn has_sizes(program: &mut Program) -> bool {
+    // Compiled programs have a byte for the number of a theme.
+    let is_possible = program.themes.len() * TEXT_SIZES.len() < usize::from(u8::MAX);
+    let Some(app) = &mut program.app else {
+        return false;
+    };
+    app.follows_text_size &= is_possible;
+    app.follows_text_size
+}
+
+/// Puts all themes behind those that are there, once for each larger size of text. Fonts and controls have their larger values there, and what else is
+/// made from them is worked out again. `written` is what the themes were before their values were worked out.
+fn add_sizes(program: &mut Program, written: Vec<Theme>) {
+    let usual = program.themes.raw.clone();
+    let follows: Vec<TokenId> = (program.tokens.iter_enumerated())
+        .filter(|(_, token)| follows_text(token.name.as_str()))
+        .map(|(id, _)| id)
+        .collect();
+    for step in 1..TEXT_SIZES.len() as u8 {
+        for (theme, usual) in written.iter().zip(&usual) {
+            let mut theme = theme.clone();
+            for id in &follows {
+                // From the usual value: one that is made from another one is larger once, and not twice.
+                let mut value = usual.values[*id].clone();
+                stacks::make_larger(program, &mut value, step);
+                theme.values[*id] = value;
+            }
+            program.themes.push(theme);
+        }
+    }
+    if let Some(app) = &mut program.app {
+        app.size_themes = usual.len() as u32;
+    }
 }
 
 /// A new token: what it is made from, and its value in every theme.

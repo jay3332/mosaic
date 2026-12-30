@@ -1,6 +1,6 @@
 # Other cores, large files, and data that never ends
 
-A window has 8 ms for each of its 120 pictures in a second. This document says how a program does work that takes longer, and how it reads and sends more than fits into memory. **Everything here is designed, and nothing is built.**
+A window has 8 ms for each of its 120 pictures in a second. This document says how a program does work that takes longer, and how it reads and sends more than fits into memory. **What is built says so in its chapter and in the [table of steps](#19-order-of-building).** Everything else is only designed.
 
 ```mosaic
 component Studio {
@@ -680,11 +680,19 @@ export struct File {
 | `choose_place` | `showSaveFilePicker` | `none`: offer `save_as` |
 | `changed` | looks once a second | doesn't end |
 
+**What is built** (step 5), and what is different:
+
+- `save_as` still takes `Bytes`: a `Body` is step 8. `Media.file` belongs to sound.
+- `read_part` opens the file each time. A loop with parts of 4 MB doesn't notice it.
+- On Android, `choose_folder` is always `none`. Chosen files are copies in the cache of the app, and what is written to `choose_place` goes to its place when the writing is done.
+- `remove` on the web only removes files, as on the other targets.
+- Folders have a time only where the system tells it, and in tests and on the web they have none.
+
 *Left out*: opening a file of last week again without asking (it needs marks that systems keep), and locking.
 
 ## 10 HTTP
 
-**Bodies are the same in both directions.**
+**Bodies are the same in both directions.** *Built, but for `.file`.*
 
 ```mosaic
 export enum Body {
@@ -706,42 +714,70 @@ let bytes = icon.bytes
 ```
 
 - `Request.body` and `Response.body` are a `Body`. `Response` has two computed values: `text`, in which wrong bytes are U+FFFD, and `bytes`. Its `headers` have a default now. In a test: `Response(status: 200, body: .text("[]"))`.
+- What a server has sent is `.empty` without bytes, `.text` if all bytes are UTF-8 without a mark in front, and otherwise `.bytes` with the `Content-Type` of the answer. Only the bytes decide, because servers often say something else. `Request` has `text` and `bytes`, too: a fake reads there what the program has sent.
 - `Content-Type` comes from the case, if the program doesn't set it: `.text` is `text/plain;charset=UTF-8`, `.bytes(data, type: "image/png")` says it, and without `type` it is `application/octet-stream`. (`files.save_as` takes the type from the ending of the name then.) In a form, `.bytes` gets the name of its field as the name of a file. A form of texts only goes as `application/x-www-form-urlencoded`, any other as `multipart/form-data`, as an HTML page does it. A form in a form gives `.failed("a form can't be inside of a form")`.
 - `HttpError.status(code, body: string)` stays, with the first 64 kB of the text.
+- A larger answer than `Request.max_size`, 100 MB if nothing else is said, is `.failed`. A few kB on the way can be many GB in memory. When `download` is there, it needs no such limit.
+- Redirects are followed in `services.mos`, too, by the rules of browsers, so that no system sends a method again without its body, or a secret to another server. Only pages leave it to `fetch`, which doesn't say where an answer leads.
 
-**In pieces, and with progress.** `send`, `get` and `post` take three functions, all optional:
+*How it is built:* `std/core/services.mos` makes the bytes and the `Content-Type`, and reads the answer. The runtimes know only `http.exchange`, which sends bytes and gets bytes with any status, so there is one form and one boundary for all of them.
+
+**In parts, and with progress.** Built.
 
 ```mosaic
-/// How far it is. `total` is `none` if the server doesn't say it, and `share` too.
-export struct Transfer {
-  done: ByteSize
-  total: ByteSize? = none
-  computed share: Ratio? = total.map(all => 1x * (done / all))
-}
-
-let answer = await http.send(
-  Request("https://cats.example/film", method: .post, body: .file(film.path)),
-  sent: t => progress = t.share ?? 0%,
-)
-let saved = await http.download("https://cats.example/film.mp4", to: "film.mp4", received: t => progress = t.share ?? 0%)
 await http.lines(Request(url, method: .post, body: .json(question)), line: text => add(text))
+await http.events(Request(url, method: .post, body: .json(question)), event: e => words += e.data)
+let saved = await http.download(Request("https://cats.example/film.mp4"), to: "film.mp4", received: t => progress = t.share)
 ```
 
 | | |
 | --- | --- |
-| `sent: (Transfer) -> void`, `received: (Transfer) -> void` | At most once for each picture, and once at the end |
-| `part: (Bytes) -> void` | Each piece as it comes, in a turn of its own. `Response.body` is `.empty` then |
-| `http.lines(request, line: (string) -> void)` | Whole lines, whatever the pieces are. For servers that send events or one JSON value in each line. It is Mosaic code over `part` |
-| `http.download(url, to: path, received:) -> Result<Response, HttpError>` | Into a file, never into memory. The file is there when all of it is: until then it has the ending `.part`. If it fails or is cancelled, that is removed |
+| `http.parts(request, part: (Bytes) -> void, start:)` | The bytes as they come, each part in a turn of its own. `start` gets the status and the headers before the first one |
+| `http.lines(request, line: (string) -> void)` | Whole lines, whatever the parts are. For servers that send one JSON value in each |
+| `http.events(request, event: (ServerEvent) -> void)` | Server-sent events, with `name`, `data` and `id` |
+| `http.download(request, to: path, received: (Transfer) -> void)` | Into a file, never into memory. The file is there when all of it is: until then it has the ending `.part`. If it fails or is cancelled, that is removed. `Transfer` has `done`, `total` and `share` |
 
-1. All three belong to whoever calls. After a cancel none of them is called, and the connection is closed.
-2. The next piece is read when the turn for the last one is over, so a server can't fill the memory of a program that is busy. Who puts pieces aside for a slow work uses `download`, then `files.read_part`.
-3. With a status outside of 200 to 299, `part` and `line` aren't called: the text is in the error.
-4. If the connection breaks in the middle, the pieces that came were given, and the result is `.error(.offline)`.
-5. `timeout` is the longest time in which nothing moves, in either direction. Today it counts to the last byte, which would end each download after 30 s. For short requests it is the same.
+1. They belong to whoever calls. After a cancel nothing is called, and the connection is closed.
+2. The next part is read when the turn for the last one is over, so a server can't fill the memory of a program that is busy: natively, at most 256 kB wait. Who puts parts aside for a slow work uses `download`, then `files.read_part`.
+3. With a status outside of 200 to 299, nothing is called: the text is in the error.
+4. If the connection breaks in the middle, the parts that came were given, and the result is `.error(.offline)`.
+5. `timeout` is the longest silence here, and `max_size` the longest line or the largest event. For `send`, both are what they were.
 6. If the answer is packed (gzip), `done` counts what the program gets, and `total` is `none`.
 
-**Targets.** *Native*: `mos_http_send` gets a list of parts and three functions, which are called on the main thread between turns. *Web*: `fetch`, and `answer.body.getReader()` for pieces. Only a request with `sent` goes through `XMLHttpRequest`: `fetch` doesn't tell how much was sent, in any browser. Files and forms are `Blob` and `FormData`, so nothing is read into memory. *Tests*: a fake calls the functions as it likes; `TestHttp(answers, part: 1kb)` cuts its answers into such pieces.
+They aren't parameters of `send`, because a fake has the same parameters as `http`, so each fake would have to take them. They ask `send` themselves, and with a fake that only has that, the whole answer is one part.
+
+*How it is built:* a request can have the number of a line. Then `send` calls `http.open(line, …)` and not `http.exchange`, and gets an answer without a body. `http.hear(line, timeout)` gives the next bytes, or none at the end, and `http.hang_up(line)` closes it. Everything else is in `std/core/services.mos`, once for all targets: lines, events, files, and what is an error. *Native*: a thread for each answer reads until 256 kB wait, and `mos_http_hear` takes what is there. *Web*: `fetch` and `answer.body.getReader()`. *Tests*: `TestHttp` is the server. *Files*: `files.move(part, to, overwrite: true)` puts the file into its place in one step. On the web, each `append` copies the file, so there it is written in larger pieces the longer it gets.
+
+**Events that go on, and what is sent.** Built.
+
+```mosaic
+await http.subscribe(Request("https://news.example/live"), event: e => news.push(e.data), problem: why => trouble = why)
+let made = await http.upload(Request(url, method: .post, body: .form([("film", .bytes(film))])), sent: t => progress = t.share)
+```
+
+*Why `subscribe` is in the library*, and not a recipe as other [retries](async.md#11-what-else-programs-need): `retry` of [async](async.md) is ten lines, because its program says what is worth another try. Here the HTML Standard and HTTP say it, and what they say is more than 100 lines in the library. Much of it is easy to get wrong: an `id` counts only when its event is finished, and stays for the events after it; `retry` isn't in a `ServerEvent`; 204 and most statuses from 400 to 499 are the end; a server that closes at once needs growing pauses, though nothing has failed; `Retry-After` is a number or a date; all programs of a server that starts again come back at the same moment. `events` still asks once, because that is right for a bot that is asked with `.post`.
+
+| | |
+| --- | --- |
+| Pauses | 1 s, 2, 4, 8, 16, always 30 s, and up to half as much by chance, always longer and never shorter. `retry` takes the place of the first one, from 100 ms, so also `retry: 0` is no hot loop |
+| The first pause again | After an event, or a connection of 10 s |
+| `Retry-After` with 429 and 503 | Counts if it is longer |
+| Whatever the server says | Never more than one hour. The number is chosen: a wrong one from a server doesn't keep a program away for a day, and one request in an hour is no load |
+| 204 | The end, `.ok` |
+| 400 to 499, but for 408 and 429 | The end, `.error`. `EventSource` also ends after 500 and 503, but these are what a server says that is just started again |
+| Something that isn't `text/event-stream` | The end, `.error`: mostly the page of a login. Without a `Content-Type`, it is taken for events |
+| Other methods than `.get` | `.failed`, and nothing is sent. Each connection would do again what the request does. Services that start something with `.post` give an address to go on with |
+| Silence | `timeout` is the longest one, 30 s if nothing else is said. After it, it asks at once and says nothing, because nobody knows whether the connection was lost |
+| `problem: (HttpError?) -> void` | As `socket.problem`. A cancel ends the pause and calls nothing |
+
+*How `upload` is built:* one more function of the runtimes, `http.left(line)`, gives the number of bytes of the body that have left. The library asks for it ten times a second while it waits, so no runtime has to wake the program for it. *Native*: libcurl and `NSURLSession` tell it. For WinHTTP and `HttpURLConnection`, the body is written in pieces of 64 kB, which are counted. *`mosaic run`*: the bar of the program `curl`, to a thousandth. *Web*: `fetch` doesn't tell it, in any browser, so only such a request goes through `XMLHttpRequest`. Cookies and redirects are the same. What it costs:
+
+- A request to another server gets a question in front of it (`OPTIONS`), because the page listens to what is sent. So it isn't what `send` does by itself.
+- It can't stay where an answer leads elsewhere. With `redirects: false`, the request goes through `fetch`, and only the start is told.
+- The answer comes in one piece. For an answer in parts there is no progress of what is sent.
+- About 20 lines of JavaScript, only in programs with `upload`. A program whose logic is WebAssembly always has them in `mosaic.js`.
+
+**Not built:** `.file(path)` in a `Body`, so that nothing is read into memory.
 
 **Why no stream type.** *Fetch*, *Dart* and *Swift* have one, and with it a second kind of loop, of error and of cancelling. A function that is called for each piece, or an async function that gives the next one, does the same with what exists ([additions](additions.md#what-is-still-missing) left it out on purpose).
 
@@ -964,7 +1000,7 @@ With `sources` in `mosaic.toml`, C is compiled for the web as well, to one WebAs
 | `extern.context` | "`sqlite3_trace` has no `void *` behind the function, so nobody knows whose `changed` is called". Help: "add it with a function of your own in `sources`" |
 | `extern.blocking` | Warning when building for the web: "`open` is called in a turn, so all of `sqlite3.h` runs beside the window's views and holds them up". Help: "make each call `async` or in the background" |
 | `type.mismatch` | For a text where a `Body` is expected: "a body says what it is". Fix: `.text(…)`. For `answer.body` where a text is expected: fix `answer.text`. For `Bytes` in `save_as`: fix `.bytes(…)` |
-| `type.pattern` for `file(name, data)` | "A `DropItem.file` has one part, a `File`". Help: "`await files.read_bytes(file.path)` reads it" |
+| `match.payload` for `file(name, data)` | "A `DropItem.file` has one part, a `File`". Help: "`await files.read_bytes(file.path)` reads it" |
 
 ## 16 What is appended
 
@@ -1023,7 +1059,7 @@ void mos_socket_next(mos_op *, uint64_t socket);
 void mos_socket_close(uint64_t socket, uint32_t code);
 ```
 
-`mos_request` gets a list of parts (text, bytes or path) in place of `body`, and `sent`, `received` and `part` as functions with a `void *`. `mos_response.body` becomes `mos_bytes`. `mos_work` for `async` foreign functions stays, and runs on the same threads.
+`mos_request` gets a list of parts (text, bytes or path) in place of `body`, and `sent`, `received` and `part` as functions with a `void *`. `mos_response.body` is a `mos_bytes`, and for now `mos_request.body` is one, too (*built*). `mos_work` for `async` foreign functions stays, and runs on the same threads.
 
 **`std`:** `core/services.mos` (`File`, `files`, `Body`, `Transfer`, `http`, `socket`), `core/test.mos` (`TestClock.work`, `TestFiles`, `TestHttp`, `TestSocket`), `ui/lists.mos` (`lazy`, `PagedList`, `PagedTable`). `files.list` goes.
 
@@ -1085,10 +1121,10 @@ Those that would find real mistakes, not those that show that it works.
 | 2 | **`in_background`, in place.** The special form with its three rules, all messages, `lambda.stale`, `ExprKind::Background`, rule 9, the interpreter in slices, `TestClock.work`. In C and JavaScript it runs in a turn of its own. From here on, programs can be written, and are right everywhere. *Built* | `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `mosaic_prove`, `mosaic_fuzz`, `std/core`, chapters 6 and 15, `skills/mosaic/references/state.md` | | medium |
 | 3 | `turn.long`, `list.copied` | `mosaic_interp`, `mosaic_c/runtime`, `mosaic_js/runtime`, `mosaic_cli`, `mosaic_mcp` | 2 | small |
 | 4 | C: 118, texts with U+FFFD, `count:`, `free:`, `out` for texts, handles that keep others open | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt` (`foreign.rs`), `editors/`, chapter 18 | | medium |
-| 5 | `File` and `files` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `mosaic_tui`, `examples/` | 1 | medium |
+| 5 | `File` and `files`. *Built* ([report](../work/local/files.md)) | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `mosaic_tui`, `examples/` | 1 | medium |
 | 6 | Long columns: `f64`, block sums, ranges, the height limit, the visible part; `lazy` for `RowList` and `Table` | `mosaic_abi`, `mosaic_scene`, `mosaic_rt`, `mosaic_js`, `mosaic_check` (ranges), `std/ui`, chapter 9 | additions 9 | medium |
 | 7 | `PagedList`, `PagedTable` | `std/ui`, `mosaic_abi` (rows for screen readers), `mosaic_shell` | 6 | small |
-| 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
+| 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body`. *Built*: `Body` in requests and answers, `parts`, `lines`, `events`, `subscribe`, `download` and `upload` with `Transfer`, and `timeout` as the longest silence. *Left*: `.file` (after 5), and `save_as` with a `Body` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
 | 9 | `Socket`. *Built*, see [socket.md](../work/local/socket.md); not on Android, and not tried on Windows and Apple's systems | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_socket`, `mosaic_js/runtime` | 1 | medium |
 | 10 | C: `keep`, `cancel:`, functions for C | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, chapter 18 | 4 | medium |
 | 11 | **Threads natively.** First on paper and measured: the notes of the way back, the table `mos_core`, C in the middle. Then the second version of code and core, arenas, `longjmp` | `mosaic_c` with its runtime, `mosaic_rt` (`look.rs`, `locale.rs`, `images.rs`), `mosaic_fuzz` | 2 | large |

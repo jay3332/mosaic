@@ -24,13 +24,13 @@ use objc2::{
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
     NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSColor,
-    NSColorSpace, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardTypeString,
-    NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace, NSWorkspaceDidWakeNotification,
-    NSWorkspaceWillSleepNotification,
+    NSColorSpace, NSEvent, NSEventModifierFlags, NSEventType, NSMenuItem, NSPasteboard,
+    NSPasteboardTypeString, NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace,
+    NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSCopying, NSNotification, NSNotificationCenter, NSObject, NSPoint,
-    NSString, NSURL, ns_string,
+    NSProcessInfo, NSString, NSURL, ns_string,
 };
 
 use super::run_loop::{Timer, Wake};
@@ -214,6 +214,13 @@ declare_class!(
     }
 
     unsafe impl Delegate {
+        #[method(mosaicMenu:)]
+        fn chosen_in_menu(&self, item: &NSMenuItem) {
+            // SAFETY: a plain query.
+            let number = unsafe { item.tag() };
+            reactor::post(Item::Notice(Notice::Menu(number as u32)));
+        }
+
         #[method(mosaicSettings:)]
         fn settings_changed(&self, _: &NSNotification) {
             update_appearance();
@@ -527,6 +534,38 @@ pub(crate) fn watch_session(_: &mut dyn Backend) {
     if let Some(state) = state() {
         state.watch_session();
     }
+}
+
+thread_local! {
+    /// What the system calls the time in which the screen stays on.
+    static AWAKE: RefCell<Option<Retained<NSObject>>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn set_menus(menus: &[crate::MenuEntry]) {
+    if let Some(state) = state() {
+        menu::set(state.mtm, &application(state.mtm), menus);
+    }
+}
+
+pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
+    /// `NSActivityIdleDisplaySleepDisabled` and `NSActivityIdleSystemSleepDisabled`
+    const SCREEN_AND_COMPUTER: u64 = 1 << 40 | 1 << 20;
+    let info = NSProcessInfo::processInfo();
+    AWAKE.with_borrow_mut(|awake| {
+        if !on {
+            if let Some(activity) = awake.take() {
+                // SAFETY: the method takes what the other one has given.
+                let _: () = unsafe { msg_send![&info, endActivity: &*activity] };
+            }
+        } else if awake.is_none() {
+            let why = NSString::from_str("Shows something");
+            // SAFETY: the method has these types, and gives an object that is kept until the end.
+            let activity: Retained<NSObject> = unsafe {
+                msg_send_id![&info, beginActivityWithOptions: SCREEN_AND_COMPUTER, reason: &*why]
+            };
+            *awake = Some(activity);
+        }
+    });
 }
 
 /// What the program asks for.

@@ -50,6 +50,7 @@ pub(crate) fn props(name: &str) -> Vec<PropId> {
         "border_bottom" => edges(&[2]),
         "border_start" => edges(&[3]),
         "label" => vec![P::Label, P::Hidden],
+        "selection" => vec![P::SelectionStart, P::SelectionEnd, P::CaretFirst],
         "offset_x" => vec![P::OffsetX, P::OffsetXPart],
         "offset_y" => vec![P::OffsetY, P::OffsetYPart],
         _ => PropId::from_name(name).into_iter().collect(),

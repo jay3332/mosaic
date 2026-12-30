@@ -8,10 +8,12 @@
 mod address;
 mod day;
 mod space;
+mod text_size;
 
 pub use address::Address;
 pub use day::Day;
 pub use space::{Around, Between, File, Kept, Met, Pixels, Shot, Space, Spot, Take};
+pub use text_size::{TEXT_SIZES, follows_text, sized, text_step};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {
@@ -501,6 +503,11 @@ props! {
     Carry = "carry": I32, Meaning;
     /// A press on it picks up the innermost view around it that carries something.
     Grip = "grip": Bool, Meaning;
+    /// The keys of its command for assistive technology, as `Mod+Shift+S`: `Mod` is the shortcut key, Command on Apple's systems and Control
+    /// elsewhere. `""` is a command without keys. Unset, the view has no command.
+    CommandKeys = "command_keys": Str, Meaning;
+    /// Its command can't be done now, which also makes the view `disabled`. The keys of the command do nothing then, and nobody else gets them.
+    CommandOff = "command_off": Bool, Meaning;
     // Things in space. `Space::between` says which of their numbers move.
     /// Where a thing is, in what it is in.
     At = "at": Numbers, Paint, animatable;
@@ -547,6 +554,15 @@ props! {
     Materials = "materials": Numbers, Paint, animatable;
     /// What the file calls the part of a model.
     Called = "called": Numbers, Paint;
+    // TextInput
+    /// Where what is selected begins, in characters. Unset, the field keeps the selection itself.
+    SelectionStart = "selection_start": I32, Meaning;
+    /// And where it ends.
+    SelectionEnd = "selection_end": I32, Meaning;
+    /// The caret is at its start.
+    CaretFirst = "caret_first": Bool, Meaning;
+    /// Enter submits a field with many lines, and Shift with Enter begins a new one.
+    EnterSubmits = "enter_submits": Bool, Meaning;
 }
 
 impl PropId {
@@ -660,10 +676,25 @@ named_enum! {
         KeyUp = "key_up",
         /// A finger pulls a scroll beyond its start, or lets go of it there.
         Pull = "pull",
+        /// A key that nothing else has used, for the commands of the view. Programs write `command` and `commands` for it.
+        Shortcut = "shortcut",
+        /// Asks whether [`Self::Shortcut`] would find a command for a key, and does nothing. A text field commits what was typed in between.
+        HasShortcut = "has_shortcut",
         /// A scene has another size, or what is in it takes more room or less.
         Measure = "measure",
         /// The wheel wants to come closer to what a scene shows, or go away from it.
         WheelZoom = "wheel_zoom",
+        /// Something else is selected in a text field, or its caret is elsewhere. Typing tells it together with [`Self::Change`].
+        SelectionChange = "selection_change",
+        /// Files, a picture or a text were pasted.
+        Paste = "paste",
+    }
+}
+
+impl EventId {
+    /// Whether handlers answer if they have used it, and the others only get it if they haven't.
+    pub const fn is_answered(self) -> bool {
+        matches!(self, Self::Key | Self::Shortcut | Self::HasShortcut)
     }
 }
 
@@ -966,6 +997,8 @@ named_enum! {
         WindowTopStart = "window_top_start",
         /// Bottom start corner of the window.
         WindowBottomStart = "window_bottom_start",
+        /// Below the line with the caret of the text field that has the focus. Without one, like [`Self::Below`].
+        Caret = "caret",
     }
 }
 

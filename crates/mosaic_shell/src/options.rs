@@ -20,6 +20,21 @@ pub struct Options {
     /// [`Shell::write_primary_selection`](crate::Shell::write_primary_selection) does nothing, and the program doesn't talk with the desktop about it.
     /// Windows, macOS, iOS and Android don't have it.
     pub primary_selection: bool,
+    /// The program is there only once for each user. When one with the same `id` runs already, that one gets these addresses with
+    /// [`Notice::Open`](crate::Notice::Open), and [`run`](crate::run) comes back at once without calling the program. It is for an address as much as for
+    /// the full path of a file. If the one that runs doesn't answer within two seconds, this one starts as well.
+    ///
+    /// For Linux, the BSDs and Windows. The other systems start a program only once anyway.
+    pub once: Option<Vec<String>>,
+}
+
+/// Whether these addresses can go to a program that runs already. It asks this again, because anybody could have sent them.
+#[cfg_attr(any(target_vendor = "apple", target_os = "android"), allow(dead_code))]
+pub(crate) fn fits_once(addresses: &[String]) -> bool {
+    const MOST: usize = 1000;
+    const LONGEST: usize = 1 << 20;
+    let all: usize = addresses.iter().map(String::len).sum();
+    addresses.len() <= MOST && all <= LONGEST && !addresses.iter().any(|a| a.contains('\0'))
 }
 
 /// How a window's pixels get onto the screen.
@@ -252,6 +267,8 @@ pub struct TextInput {
     pub purpose: Purpose,
     /// Whether Enter starts a new line.
     pub multiline: bool,
+    /// Whether Enter sends what was written all the same, and only Shift with it starts a line. Phones write that on the key.
+    pub enter_submits: bool,
     /// The content around the caret, without the composition: the field's text or, when that is long, the paragraph. Phones need it for
     /// suggestions and autocorrection.
     pub text: String,

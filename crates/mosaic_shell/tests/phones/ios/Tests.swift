@@ -437,6 +437,17 @@ final class Tests: XCTestCase {
         tell("withdraw 3")
         until("it is gone") { !banner.exists }
         XCTAssertNil(find(["notice Notification"], 1))
+        // At a time, also when the program has ended by then.
+        tell("plan never 4000 Never|text")
+        waitFor("notice Notification(RequestId(4), Planned)")
+        tell("unplan never")
+        tell("plan soon 12000 Soon|text")
+        waitFor("notice Notification(RequestId(5), Planned)")
+        XCTAssertFalse(banner.waitForExistence(timeout: 1), "it is there before its time")
+        app.terminate()
+        XCTAssert(banner.waitForExistence(timeout: 40), "it comes although the program has ended")
+        picture("planned")
+        XCTAssert(banner.label.contains("Soon"), banner.label)
     }
 
     /// What the probe says for these bytes.
@@ -571,6 +582,20 @@ final class Tests: XCTestCase {
         // VoiceOver does this with two taps.
         app.descendants(matching: .any)["Check me"].tap()
         waitFor("Pointer", "phase: Down")
+    }
+
+    /// The system knows which field has the keyboard. Without that, tests of programs can't type into it.
+    func testTyping() {
+        start(["PROBE_TEXT": "1"])
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+        let introduction = app.buttons["Continue"]
+        if introduction.waitForExistence(timeout: 2) { introduction.tap() }
+        let field = app.textFields["Text"]
+        XCTAssert(field.waitForExistence(timeout: 20))
+        until("the field has the keyboard") { field.value(forKey: "hasKeyboardFocus") as? Bool == true }
+        field.typeText("Milk")
+        until("the text is there") { lines().contains { $0.lowercased() == "text \"milk\"" } }
+        until("the field says it") { (field.value as? String)?.lowercased() == "milk" }
     }
 
     /// The last one, because the system keeps the size.

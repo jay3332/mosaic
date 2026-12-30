@@ -12,7 +12,7 @@ use crate::members::Env;
 use crate::types::Wanted;
 
 /// The settings of an app.
-const SETTINGS: [&str; 12] = [
+const SETTINGS: [&str; 16] = [
     "id",
     "title",
     "version",
@@ -22,13 +22,17 @@ const SETTINGS: [&str; 12] = [
     "dark_theme",
     "terminal_theme",
     "terminal_dark_theme",
+    "text_scale",
     "fidelity",
     "optimize",
+    "schemes",
+    "file_types",
+    "once",
     "run",
 ];
 
 /// Names that are given to settings elsewhere.
-const OTHER_SETTINGS: [(&str, &str); 11] = [
+const OTHER_SETTINGS: [(&str, &str); 19] = [
     ("name", "title"),
     ("identifier", "id"),
     ("bundle_id", "id"),
@@ -39,7 +43,15 @@ const OTHER_SETTINGS: [(&str, &str); 11] = [
     ("homepage", "site"),
     ("base_url", "site"),
     ("light_theme", "theme"),
+    ("text_size", "text_scale"),
+    ("font_scale", "text_scale"),
     ("main", "run"),
+    ("scheme", "schemes"),
+    ("url_schemes", "schemes"),
+    ("protocols", "schemes"),
+    ("files", "file_types"),
+    ("documents", "file_types"),
+    ("single_instance", "once"),
 ];
 
 /// The targets that have a command line.
@@ -101,6 +113,8 @@ impl<'a> Checker<'a> {
             dark_theme: base,
             terminal_theme: self.std_theme("TerminalTheme").unwrap_or(base),
             terminal_dark_theme: base,
+            follows_text_size: false,
+            size_themes: 0,
             fidelity: Fidelity::default(),
             optimize: Optimize::default(),
             windows: Vec::new(),
@@ -108,6 +122,9 @@ impl<'a> Checker<'a> {
             files: Vec::new(),
             own_answer: None,
             site: None,
+            schemes: Vec::new(),
+            file_types: Vec::new(),
+            once: None,
             provides: Vec::new(),
             contexts: Vec::new(),
             on_stop: None,
@@ -244,7 +261,10 @@ impl<'a> Checker<'a> {
                 let message = format!("an app has the event `stop`, and no `{}`", event.name);
                 let diagnostic = Diagnostic::error("event.unknown", event.span, message);
                 let diagnostic = match event.name.as_str() {
-                    "start" | "open" | "launch" => diagnostic.note(
+                    "open" | "open_files" | "open_url" => diagnostic.note(
+                        "an address of the app goes to its route, and `await arrivals.opened()` gives the files that the system opens",
+                    ),
+                    "start" | "launch" => diagnostic.note(
                         "what is to happen at the start belongs into a `mount` of the component in the window, or of a service",
                     ),
                     "crash" | "error" | "panic" | "exception" | "fail" => {
@@ -277,6 +297,12 @@ impl<'a> Checker<'a> {
             "theme" | "dark_theme" | "terminal_theme" | "terminal_dark_theme" => self.theme_ty(),
             "fidelity" => self.enum_called("Fidelity"),
             "optimize" => self.enum_called("Optimize"),
+            "schemes" => Some(self.list(TypeTable::STR)),
+            "file_types" => {
+                let kind = self.struct_called("FileType")?;
+                Some(self.list(kind))
+            }
+            "once" => Some(TypeTable::BOOL),
             _ => None,
         }
     }
@@ -325,6 +351,22 @@ impl<'a> Checker<'a> {
         Some(diagnostic.fix(FixStatus::Certain, title, value.span, new))
     }
 
+    /// `text_scale = system.text_scale`, the one setting that isn't constant.
+    fn text_scale(&mut self, value: &ast::Expr) {
+        let written: String = self.text(value.span).split_whitespace().collect();
+        if written == "system.text_scale" {
+            if let Some(app) = &mut self.program.app {
+                app.follows_text_size = true;
+            }
+            return;
+        }
+        let message = "`text_scale` can only be `system.text_scale`";
+        let diagnostic = Diagnostic::error("app.setting", value.span, message)
+            .note("texts and controls are as large then as the person wants them in all programs, and without this setting they have the size of the theme")
+            .fix(FixStatus::Likely, "use `system.text_scale`", value.span, "system.text_scale");
+        self.report(diagnostic);
+    }
+
     fn settings_of_app(&mut self, module: ModuleId, ast: &'a ast::App) {
         let mut once = Once::default();
         for (name, value) in &ast.settings {
@@ -335,7 +377,6 @@ impl<'a> Checker<'a> {
             let is_known = SETTINGS.contains(&text);
             if !is_known {
                 let is_free = |name: &str| !ast.settings.iter().any(|(n, _)| n.name == name);
-                let free = SETTINGS.iter().copied().filter(|name| is_free(name));
                 let mut known = OTHER_SETTINGS.iter();
                 let known = known.find(|(other, better)| *other == text && is_free(better));
                 let diagnostic = Diagnostic::error(
@@ -366,7 +407,11 @@ impl<'a> Checker<'a> {
                         name.span,
                         *better,
                     ),
-                    None => or_similar(diagnostic, *name, free),
+                    // Not the next best one: `themes` beside a `theme` doesn't mean `schemes`.
+                    None => match crate::text::similar(text, SETTINGS) {
+                        Some(better) if is_free(better) => or_similar(diagnostic, *name, [better]),
+                        _ => diagnostic,
+                    },
                 };
                 self.report(diagnostic.note(format!(
                     "the settings are {}",
@@ -378,6 +423,10 @@ impl<'a> Checker<'a> {
             }
             if text == "run" {
                 // It isn't a constant, and is checked with the windows.
+                continue;
+            }
+            if text == "text_scale" {
+                self.text_scale(value);
                 continue;
             }
             let ty = match is_known {

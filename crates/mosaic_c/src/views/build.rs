@@ -6,8 +6,8 @@ use mosaic_abi::{EventId, PropId};
 use mosaic_base::{BitSet, Idx, IndexVec};
 use mosaic_ir::style::{Layer, Styles};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Handler, HandlerEvent, Node, View,
-    lets,
+    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Handler, HandlerEvent, Node,
+    ServiceId, View, lets,
 };
 
 use super::facts::Facts;
@@ -280,7 +280,7 @@ const PARTS: &[&str] = &[
 ];
 
 /// How many facts about what is around a view the library tells of: those of [`around`], and [`THEME`].
-pub(super) const FACTS: usize = 12;
+pub(super) const FACTS: usize = 13;
 
 /// The number of the theme among them.
 pub(super) const THEME: usize = 5;
@@ -298,6 +298,7 @@ fn around(name: &str) -> How {
         "window.visible" => How::Around("visible", 9),
         "window.active" => How::Around("active", 10),
         "typing" => How::Around("typing", 11),
+        "window.full_screen" => How::Around("full_screen", 12),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }
@@ -377,7 +378,9 @@ fn number(cx: &Cx, plan: &mut Plan) {
         {
             continue;
         }
-        if next >= BITS as usize && plan.cells[cell].how == How::Computed {
+        // An `async computed` compares its inputs, so somebody has to own them.
+        let is_input = plan.loads.iter().any(|load| load.inputs.contains(&cell));
+        if next >= BITS as usize && plan.cells[cell].how == How::Computed && !is_input {
             plan.cells[cell].how = How::Fresh;
             continue;
         }
@@ -493,10 +496,15 @@ impl<'p> Builder<'_, '_, 'p> {
         }
         let uses = super::codes::uses_of(self.cx, self.id);
         found.extend(uses.services.into_iter().map(LinkTo::Service));
-        // Others are made with it too if somebody can notice that.
+        // Others are made with it too if somebody can notice that, or if it can ask for one after that has gone with it.
+        let services = &self.cx.services;
+        let is_needed = |service: ServiceId| {
+            services.looks_around() && services.is_in_views(service)
+                || super::codes::is_noticed(self.cx, service, &mut Vec::new())
+        };
         found.extend(
             (self.comp.consumes.iter())
-                .filter(|service| super::codes::is_noticed(self.cx, **service, &mut Vec::new()))
+                .filter(|service| is_needed(**service))
                 .map(|service| LinkTo::Service(*service)),
         );
         if uses.theme {

@@ -617,8 +617,9 @@ impl<'p> Fun<'_, 'p> {
         match val.own {
             Own::Given | Own::Slot(_) => self.hold(val, ty, waits),
             Own::Lent if keeps => self.hold(val, ty, waits),
+            // After a wait, only what is in the frame is still there: also a list that never changes, once a variable has it.
             _ if val.is_apart()
-                || (val.is_place && !val.fx.is_active() && !val.text.contains('(')) =>
+                || (!waits && val.is_place && !val.fx.is_active() && !val.text.contains('(')) =>
             {
                 val
             }

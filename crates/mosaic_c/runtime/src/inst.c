@@ -150,16 +150,18 @@ void *mos_item_new(const mos_kind *kind, mos_frame *up, uint32_t pos, mos_node p
   return b;
 }
 
-static void free_cells(void *block, const void *how) {
+static void free_frame(void *block, const void *how) {
   const mos_kind *kind = how;
-  kind->drop(block);
-  mos_free(block, kind->size);
+  mos_frame *f = block;
+  if (kind->drop && !(f->flags & MOS_FRAME_EMPTY)) kind->drop(f);
+  mos_frame *self = f->keeps & MOS_KEEPS_SELF ? ((mos_block *)f)->self : NULL, *up = f->keeps & MOS_KEEPS_UP ? f->up : NULL;
+  mos_free(f, kind->size);
+  if (self) mos_frame_drop(self);
+  if (up) mos_frame_drop(up);
 }
 void mos_frame_free(mos_frame *f) {
-  mos_frame *self = f->keeps_self ? ((mos_block *)f)->self : NULL;
-  if (f->kind->drop && !(f->flags & MOS_FRAME_EMPTY)) mos_free_deep(f, f->kind, free_cells);
+  if (f->keeps || (f->kind->drop && !(f->flags & MOS_FRAME_EMPTY))) mos_free_deep(f, f->kind, free_frame);
   else mos_free(f, f->kind->size);
-  if (self) mos_frame_drop(self);
 }
 
 // `on appear` of a node: a frame at its place, that isn't in any other list.
@@ -241,6 +243,14 @@ bool mos_end_removed(void) {
   return true;
 }
 
+// Something still owns what was removed, so its code can run, and look for what is around it.
+static void keep_up(mos_frame *f) {
+  if (!f->kind->looks_around || !outer(f) || f->keeps & MOS_KEEPS_UP) return;
+  mos_frame *service = f->up->kind->provider ? f->up->kind->provider(f->up, f->pos) : NULL;
+  if (service) f->up = service;
+  f->keeps |= MOS_KEEPS_UP, mos_frame_keep(f->up);
+}
+
 void mos_frame_remove(mos_frame *f, bool nodes) {
   if (!f) return;
   f->flags |= MOS_FRAME_QUEUED | MOS_FRAME_REMOVED;
@@ -252,8 +262,9 @@ void mos_frame_remove(mos_frame *f, bool nodes) {
   if (tasks) add_ending(f, NULL, true);
   if (f->owners > 1) {
     // Until now it was enough that the frame around it was there.
-    mos_frame *self = f->flags & MOS_FRAME_ITEM && !(f->flags & MOS_FRAME_INST) && !f->keeps_self ? ((mos_block *)f)->self : NULL;
-    if (self) f->keeps_self = true, mos_frame_keep(self);
+    mos_frame *self = f->flags & MOS_FRAME_ITEM && !(f->flags & MOS_FRAME_INST) && !(f->keeps & MOS_KEEPS_SELF) ? ((mos_block *)f)->self : NULL;
+    if (self) f->keeps |= MOS_KEEPS_SELF, mos_frame_keep(self);
+    keep_up(f);
     if (f->kind->visit) mos_circle_maybe(f);
   }
   mos_frame_drop(f);
@@ -462,6 +473,59 @@ void mos_handles(void) {
 }
 const char *mos_begun(void) { return begun; }
 
+bool mos_has_value(mos_inst *i, mos_look_up *code, void *into) {
+  volatile bool has = false;
+  MOS_ATTEMPT_BEGIN
+  code(i, into);
+  has = true;
+  MOS_ATTEMPT_END
+  return has;
+}
+
+// What this round has put off, the first one first.
+typedef struct {
+  mos_inst *inst;
+  mos_look_up *start;
+} late;
+static late *lates;
+static uint32_t late_count, late_room;
+
+void mos_put_off(mos_inst *i, mos_look_up *start) {
+  if (late_count == late_room) {
+    uint32_t room = late_room ? late_room * 2 : 8;
+    lates = lates ? mos_realloc(lates, late_room * sizeof *lates, room * sizeof *lates) : mos_alloc(room * sizeof *lates);
+    late_room = room;
+  }
+  mos_frame_keep(&i->frame);
+  lates[late_count++] = (late){i, start};
+}
+
+static bool has_late(void) {
+  for (uint32_t i = 0; i < late_count; i++)
+    if (!removed(&lates[i].inst->frame)) return true;
+  return false;
+}
+
+// At the start of a round: all that was put off and is still there has its turn again. If nothing else is left to do, the first one starts now.
+static void look_again(bool is_rest) {
+  late first = {NULL, NULL};
+  for (uint32_t i = 0; i < late_count; i++) {
+    mos_frame *f = &lates[i].inst->frame;
+    if (!removed(f)) {
+      if (!(f->flags & MOS_FRAME_QUEUED)) mos_queue(f);
+      if (is_rest && !first.inst) {
+        first = lates[i]; // with its owner
+        continue;
+      }
+    }
+    mos_frame_drop(f);
+  }
+  late_count = 0;
+  if (!first.inst) return;
+  first.start(first.inst, NULL);
+  mos_frame_drop(&first.inst->frame);
+}
+
 static bool views_wait(void) {
   for (uint32_t i = 0; i < queue.count; i++)
     if (!removed(queue.items[i]) && queue.items[i]->dirty && queue.items[i]->kind->update) return true;
@@ -478,10 +542,11 @@ void mos_settle(void) {
   if (!handled && (ending_count || mos_tasks_ready() || queue.count || later.count)) begun = NULL;
   handled = false;
   // What a `watch` has changed last may be what somebody waits for, though nothing shows it.
-  for (rounds = 1; ending_count || mos_tasks_ready() || queue.count || later.count || mos_let_go(); rounds++) {
+  for (rounds = 1; ending_count || mos_tasks_ready() || queue.count || later.count || mos_let_go() || has_late(); rounds++) {
     // The round after the last one only looks whether something is left to do.
-    bool over = rounds > MOST_ROUNDS;
-    if (over && (ending_count || mos_tasks_ready())) endless();
+    bool over = rounds > MOST_ROUNDS, is_rest = !(ending_count || mos_tasks_ready() || queue.count || later.count);
+    if (over && (ending_count || mos_tasks_ready() || is_rest)) endless();
+    look_again(is_rest);
     mos_end_removed();
     mos_tasks_run();
     spread();
@@ -489,6 +554,7 @@ void mos_settle(void) {
     if (over && (watched || fetched || views_wait())) endless();
     if (!watched && !fetched) update_views();
   }
+  look_again(false); // all of it is gone
   say_titles();
   rounds = 0;
   mos_circles_free(false);
@@ -496,7 +562,7 @@ void mos_settle(void) {
 }
 
 #if defined(MOS_TESTS)
-bool mos_test_is_settled(void) { return !(ending_count || mos_tasks_ready() || queue.count || later.count); }
+bool mos_test_is_settled(void) { return !(ending_count || mos_tasks_ready() || queue.count || later.count || mos_test_may_go()); }
 #endif
 
 void mos_root_gone(mos_frame *f) {
@@ -626,6 +692,15 @@ mos_str mos_title_in(const mos_frame *main) {
 }
 #endif
 
+// Whoever has called a function of a service that the library has written, until that function asks.
+static const mos_inst *caller;
+void mos_called_by(const mos_inst *user) { caller = user; }
+mos_node mos_window_asked(const mos_inst *i) {
+  if (caller) i = caller;
+  caller = NULL;
+  return mos_window_in(i);
+}
+
 static mos_around *around_of(const mos_frame *f) {
   f = main_of(f);
   for (window *w = windows; w; w = w->next)
@@ -652,7 +727,11 @@ void mos_around_free(mos_around *a) {
 }
 
 static void around_changed(mos_around *a, mos_surroundings new) {
-  if (a->theme != MOS_NO_THEME) new.theme = (uint8_t)a->theme, new.dark = mos_program->themes[a->theme].dark;
+  if (a->theme != MOS_NO_THEME) {
+    // Text has the size there that it has in the window.
+    uint32_t count = mos_program->size_themes, size = count ? new.theme / count * count : 0;
+    new.theme = (uint8_t)(a->theme + size), new.dark = mos_program->themes[a->theme].dark;
+  }
   mos_surroundings old = a->now;
   a->now = new;
   uint32_t cells = 0;
@@ -668,6 +747,7 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.visible != new.visible) cells |= 1 << MOS_AROUND_VISIBLE;
   if (old.active != new.active) cells |= 1 << MOS_AROUND_ACTIVE;
   if (old.typing != new.typing) cells |= 1 << MOS_AROUND_TYPING;
+  if (old.full_screen != new.full_screen) cells |= 1 << MOS_AROUND_FULL_SCREEN;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);
@@ -684,6 +764,7 @@ static void look_everywhere(void) {
     now.typing = now.active == other->active ? now.typing || other->typing : now.active ? now.typing : other->typing;
     now.visible = now.visible || other->visible;
     now.active = now.active || other->active;
+    now.full_screen = now.full_screen || other->full_screen;
   }
   around_changed(&everywhere, now);
 }
@@ -761,6 +842,8 @@ void mos_end(void) {
   globals = NULL, global_room = 0;
   if (endings) mos_free(endings, ending_room * sizeof *endings);
   endings = NULL, ending_room = 0;
+  if (lates) mos_free(lates, late_room * sizeof *lates);
+  lates = NULL, late_room = 0;
   row *rows[] = {&queue, &later, &unseen, &rootless, &seeking, &titled};
   for (int i = 0; i < 6; i++) {
     for (uint32_t j = 0; j < rows[i]->count; j++) mos_frame_drop(rows[i]->items[j]);

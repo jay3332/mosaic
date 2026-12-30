@@ -1,6 +1,7 @@
 //! Plays a user who does what a script says, one command in each line, and writes what comes of it to the standard output.
 
 use std::io::BufRead;
+use std::path::PathBuf;
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_scene::{
@@ -34,6 +35,7 @@ wait MS                 lets time pass
 finish                  waits for files, pictures and servers
 resize 800x600@2        px and the pixels in each of them
 dark on|off
+text_size 1.5           how large the user wants texts and controls; 1 is the usual size
 picture FILE            writes the window as a PNG file
 close                   what the button of the window does; the program may want to ask before that
 done                    writes what the program asked of the system since the last time
@@ -111,6 +113,11 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
         "close" => window.close(),
         "resize" => window.resize(size_of(rest).ok_or("resize 800x600@2")?),
         "dark" => window.change_appearance(|appearance| appearance.dark = rest != "off"),
+        "text_size" => {
+            let scale = rest.parse().map_err(|_| "how large?")?;
+            let text_size = mosaic_abi::text_step(scale);
+            window.change_appearance(|appearance| appearance.text_size = text_size);
+        }
         "picture" => {
             std::fs::write(rest, window.picture()).map_err(|why| format!("{rest}: {why}"))?;
         }
@@ -124,10 +131,9 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn file(path: &str) -> Result<(String, Vec<u8>), String> {
-    let data = std::fs::read(path).map_err(|why| format!("{path}: {why}"))?;
-    let name = std::path::Path::new(path).file_name().unwrap_or_default();
-    Ok((name.to_string_lossy().into_owned(), data))
+/// The whole path, because a program doesn't know from where its files are chosen.
+fn file(path: &str) -> Result<PathBuf, String> {
+    std::path::absolute(path).map_err(|why| format!("{path}: {why}"))
 }
 
 fn unquoted(text: &str) -> &str {

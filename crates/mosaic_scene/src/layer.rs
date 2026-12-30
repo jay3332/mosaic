@@ -2,12 +2,13 @@
 
 use mosaic_abi::{Anchor, PropId};
 use mosaic_layout::{Point as LayoutPoint, Rect, Size as LayoutSize, place_layer};
+use mosaic_paint::Rect as PxRect;
 
 use crate::geometry::When;
 use crate::look::{case, yes};
 use crate::node::{Content, Flags};
 use crate::sheet::Group;
-use crate::{Point, Scene, Size, access, input, motion};
+use crate::{Point, Scene, Size, access, edit, input, motion};
 
 /// What a `Layer` node has.
 #[derive(Debug)]
@@ -32,7 +33,7 @@ impl LayerNode {
         use Anchor::*;
         matches!(
             self.anchor,
-            Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before
+            Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before | Caret
         )
     }
 
@@ -190,6 +191,12 @@ impl Scene {
         let layer = node.layer()?;
         let around = self.geometry().window_rect(parent, When::Now);
         let limits = Limits::of(layer.anchor, safe, around.size().into(), node.layout.gap);
+        let around = self.caret_for(ix).map_or(around, |line| Rect {
+            x: line.left,
+            y: line.top,
+            width: line.width(),
+            height: line.height(),
+        });
         let placed = place_layer(
             layer.anchor,
             node.rect().size(),
@@ -205,6 +212,31 @@ impl Scene {
         );
         let to = Point::new(placed.at.x + left, placed.at.y + top);
         Some((to, placed.flipped, limits))
+    }
+
+    /// The text field with the focus in the view that a layer is written in, if the layer stands at its caret.
+    pub(crate) fn field_of_layer(&self, ix: u32) -> Option<u32> {
+        let layer = self.nodes[ix].layer()?;
+        let parent = self.nodes.parent(ix)?;
+        let field = self.text_input()?;
+        (layer.anchor == Anchor::Caret && self.contains(parent, field)).then_some(field)
+    }
+
+    /// The line of the caret that a layer stands at, in the window.
+    fn caret_for(&self, ix: u32) -> Option<PxRect> {
+        let field = self.field_of_layer(ix)?;
+        let line = edit::caret_line(self, field)?;
+        let line = PxRect::new(line.x, line.y, line.width, line.height);
+        Some(self.geometry().window_of(field, When::Now).bounds(&line))
+    }
+
+    /// Whether a layer may have to move with the caret.
+    pub(crate) fn has_layer_at_caret(&self) -> bool {
+        let mut layers = self.layers.iter();
+        layers.any(|&ix| {
+            let layer = self.nodes[ix].layer();
+            layer.is_some_and(|layer| layer.anchor == Anchor::Caret)
+        })
     }
 
     /// Layers in the order they are painted in: by `z`, and equal ones in the order in which they came into the tree. One

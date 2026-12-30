@@ -37,7 +37,8 @@ back before it ends, and a `//` comment can't hold a carriage return, U+0085, U+
 `//! doc comment` for the enclosing module (top of file).
 
 **Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, plus Unicode XID. Types, traits, enums, components, themes,
-templates and layouts are `UpperCamelCase`; everything else is `snake_case`. Case matters to the parser in
+templates, layouts, drawings, gestures, platform views, apps and windows are `UpperCamelCase`, and so is a
+service that is made with a call; everything else is `snake_case`. Case matters to the parser in
 two places: a name starting with an upper-case letter may be followed by a children block, except
 behind `self.`, because `self.Card` is a view that somebody gave and not a component, and may begin a
 second statement on a line.
@@ -103,7 +104,7 @@ instead, because such a block often stands between the commas of a call.
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
-| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel, `image.values(numbers, width: 2)` for one `float32` of each |
+| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel, which `await image.decode(data)` reads from a file, `image.values(numbers, width: 2)` for one `float32` of each |
 | `void`, `never` | no value; does not return |
 
 **Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a
@@ -460,7 +461,7 @@ component Rows {
 | `Row` `Column` `Box` `Grid` `Flow` | Containers: horizontal, vertical, layered, two-dimensional, wrapping |
 | `Scroll` | Scrolls its content along `axis` |
 | `Text` `Span` | Text; `Span`s inside a `Text` style parts of it |
-| `TextInput` | Unstyled text editing, one line or many |
+| `TextInput` | Unstyled text editing, one line or many. `selection: bind range` says and sets what is selected, in characters as `slice` counts them. With `multiline` and `enter_submits`, Enter submits and Shift+Enter begins a line |
 | `Image` `Icon` | Pictures and vector icons |
 | `Layer` | Shows content above everything, anchored to its parent or the window |
 
@@ -480,6 +481,7 @@ Every view accepts these, including your own components, where they apply to the
 | Motion | `animate: Motions` (animates changes to this view's own look and size, and its place when siblings come, go or change their order), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). `Motions` has a motion for each part of a view: `place`, `size`, `color` and `opacity`; a `Motion` is the same for all. An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology), `inert: bool` (nobody can use it or what is inside, and it looks the same) |
 | Focus | `focusable`, `autofocus` (on a component, the first view inside that can have the focus gets it), `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus. `.clear` draws none, and counts for the view itself only) |
+| Commands | `command: Command?` makes a view the control for a command: a click runs it before `on click`, its keys are heard, the view is `disabled` with it, and a press leaves the focus in a text field. `commands: List<Command>` only lets the keys be heard |
 | Direction | `direction: TextDirection?`: the view and everything inside run this way, and code there reads it as `direction`. `none` changes nothing |
 | Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
 | Tooling | `id: string` for tests and tools |
@@ -540,7 +542,7 @@ component SaveBar {
 - **Literals.** Colors, spacing (`pad`, `gap`), radii, fonts, shadows and motion come from tokens. A literal there needs `raw` in front, otherwise the compiler warns (`style.literal`); `0px` is always fine. Structural sizes (`width: 320px`) don't need it.
 - **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. Templates for different components may share a name; `use Small` means the one for the component it is used on. `use` applies one; several can be used, later ones win.
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
-  component's properties, `self.width`/`self.height` comparisons, `window.width`, `window.visible`, `window.active`, `dark`, `reduced_motion`, `can_hover` with `&& || !`. Later rules win over earlier ones. A name of the component's own comes first, as everywhere, so after `state hovered` the pointer does nothing; there is a warning for this.
+  component's properties, `self.width`/`self.height` comparisons, `window.width`, `window.visible`, `window.active`, `window.full_screen`, `dark`, `reduced_motion`, `can_hover` with `&& || !`. Later rules win over earlier ones. A name of the component's own comes first, as everywhere, so after `state hovered` the pointer does nothing; there is a warning for this.
 - **The whole component.** `self.hovered`, `self.pressed` and `self.focused` say whether the pointer, a press or the focus is somewhere in this component: what `hovered` and the others are for its outermost view. They are values as `self.width` is, so they also work in `if`, in `computed` and after `theme:`: `Text(title, color: if self.hovered { color.accent } else { color.text })` changes with the card around it. A template doesn't have them, because its `hovered` asks the same.
 - **Precedence**, highest first: argument at the call site, then `when` rules and `set`s of templates (last `use` first), then the theme's `use … for`, then the component's own root view.
 - `raw` marks deliberate exceptions so they are easy to find. It stands in front of the whole value, or in front of that of one branch: `pad: if wide { raw 7px } else { space.sm }`.
@@ -605,7 +607,8 @@ With `stick_to_end: true` it follows new content while it is scrolled to the end
 **Sticky.** `sticky: .top` keeps a view at that edge of the nearest `Scroll` around it while its place is scrolled out, but never moves it out of its parent. Nothing happens if that `Scroll` doesn't scroll along the axis. The other views don't move.
 
 **Layer** takes no space in its parent. It is placed next to its parent (its anchor) or the window, moves to the other side when it would leave the window, and hugs its content up to the window's size. Next to its parent or the pointer it does so even if something in it fills; `width: .fill` makes it as wide as the window.
-Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. Its `gap` is the distance to its anchor. In the window it stays free at the edges that the anchor names, and at all of them for `.window`. Inside, a layer is a `Column` without a gap.
+With `anchor: .caret` it stands under the line where somebody writes, in the text field with the focus inside of its parent, and is `.below` if there is none. A press in such a layer leaves the focus in the field, whose handlers for `key` move through a list in it.
+Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. For `.caret` they are of the parent. Its `gap` is the distance to its anchor. In the window it stays free at the edges that the anchor names, and at all of them for `.window`. Inside, a layer is a `Column` without a gap.
 The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. A layer inside of another counts with the highest `z` of its own and of those around it, so it is never behind them. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
 
 **Direction.** `start`/`end` follow the writing direction, which is that of the language that the program is shown in; rows mirror in right-to-left ones. `direction: .right_to_left` on a view gives it another one, with all that is in it: a quotation, or a page in another language. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can: inside of such a view, it is the one there. In a `draw`, which measures from the left, it says where the start is; for a key, `k.leads_on(direction)` is true for the arrow toward the end.
@@ -679,12 +682,16 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `change` | `(position: ScrollPosition)` (on `Scroll`) |
+| `selection_change` | `(selection: TextRange)` (on `TextInput`, `TextField`, `TextArea` and `SearchField` with `selection`): somebody selects something else or moves the caret. For typing it runs right before `change`, in the same turn |
 | `pull` | `(p: Pull)` (on `Scroll`) with `distance` and `let_go`: a finger pulls it down beyond its start. With this handler, a list shorter than its view can be pulled too |
 | `drop` | `(items: List<DropItem>)`. While something is dragged over it, a view that listens to `drop` is hovered |
 
 - Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.
 - A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`, and so is a list whose rows can be pressed or chosen and that has no `label:`.
 - Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside. All of that is done before the next key is handed out, so what is typed right after a key that opens a field goes into the field.
+- Undo, redo and copy in a text field with nothing to undo or copy go on to the commands.
+- The keys of `command` and `commands` come after all handlers, after typing and after what Tab, Enter, Escape and the arrows do. They are heard in the whole window while the view is there, wherever the focus is. If the view stands inside of another one that can have the focus, such as a row that can be pressed, they are heard only while the focus is in that one. The nearest to the focus counts, then the first in the source. If that command is `disabled`, nothing happens, and the browser does nothing either. Before a command runs while a text field has the focus, the field and what is around it get `blur` and `focus`, so that what was typed is stored. The focus stays there. Behind a modal layer, none is heard.
+- `Button`, `IconButton` and `MenuItem` have the property `command`, and take from it what isn't given: `Button(command: save)`. With `none` and no `on click` they are `disabled`. The entries of a closed menu aren't there, so its commands also belong in `commands` around it (`command.unheard`).
 - Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
 - A handler given at a component's call site and one that its root view has both run, the inner one first.
 - A press outside a layer with `on dismiss` closes it and still does what it does there, except that a modal layer takes the whole press. Escape goes to the front layer.
@@ -740,8 +747,8 @@ service payments {
 service StripePayments for payments {
   consume http
   async func charge(total: Money) -> Result<Order, PayError> {
-    let answer = await http.post("https://pay.example.com/charge", json.encode(total))?
-    return .ok(json.decode<Order>(answer.body)?)
+    let answer = await http.post("https://pay.example.com/charge", .json(total))?
+    return .ok(json.decode<Order>(answer.text)?)
   }
 }
 
@@ -762,11 +769,12 @@ component CartButton {
   provided wherever the app can reach a use (`service.missing`).
 - Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
 - `http.get(address, query: ["name": name])` adds names and values to an address, whatever characters they have. For everything else there is
-  `http.send(Request(…))`. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
+  `http.send(Request(…))`. What is sent is a `Body`: `.json(order)`, `.text(t)`, `.bytes(data, type: "image/png")` or `.form([("title", .text(t)), …])`, and the header `Content-Type` comes from it. `answer.text` and `answer.bytes` are what came back. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
   of an address of any text, and `url.decode(text)` is the way back, `string?`.
 - What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.ask()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
+- `files.choose()`, `files.entries(folder)` and `on drop` give a `File` with `path`, `name`, `size`, `changed` and `is_folder`, and nothing is read. `files.read_part(path, from: a, to: b, whole_lines: true)` reads a part of a large one.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
-- JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`. `data.read<Track>()` makes a value of a type of it, and `Json.of(track)` is the way back.
+- JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`. A field `rest: json.Rest = json.Rest()` gets all names that the struct doesn't know, and they are written again behind the fields. `data.read<Track>()` makes a value of a type of it, and `Json.of(track)` is the way back.
 
 **Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
 and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many. `import std.tasks.{first, within}` has the first of several, `await first(() => a(), () => b())`, which cancels the others, and a limit, `await within(5s, () => load())`, which gives `none` when it is over; `await until(() => !is_saving)` goes on when the condition holds, one at a time if several wait, so that `is_saving = true` on the next line is a lock; where an async function is asked for, `i => load(i)` stands for `async i => await load(i)`. A task belongs to the component instance or service whose function it runs, and is cancelled when that is removed: a cancelled task stops at its current `await`, and its `defer`s run. So `store.add(x)` in a handler goes on when the screen is closed, because `add` is a function of the service, and `await store.add(x)` doesn't, because it is a part of the handler. A function of a module runs for its caller.

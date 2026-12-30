@@ -66,6 +66,8 @@
 //! - `mosaic approve` needs what [`crate::test`] finds. Tests make a program of their own, because they need no subject.
 
 mod fonts;
+// A page has no running program to ask, and `mosaic_tui` isn't there.
+#[cfg(not(target_family = "wasm"))]
 mod logged;
 mod notes;
 mod offstage;
@@ -88,13 +90,16 @@ use std::rc::Rc;
 use mosaic_base::Span;
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::OperationId;
-use mosaic_interp::tools::{Action, Beside, Goes, IsOwn, Restored, Session, sample};
+use mosaic_interp::tools::{
+    Action, Beside, Goes, IsOwn, Restored, Session, sample, without_secrets,
+};
 use mosaic_interp::{Code, Look, Options};
 use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Wait, Waited};
 use mosaic_paint::Pixmap;
 use mosaic_scene::Size;
 
 pub use fonts::OwnFonts;
+#[cfg(not(target_family = "wasm"))]
 pub use logged::Lines;
 pub use notes::Notes;
 pub(crate) use notes::stop_text;
@@ -239,6 +244,8 @@ impl Stage {
                 reduced_motion: around.reduced_motion,
                 rtl: around.rtl,
                 can_hover: !around.touch,
+                // `larger_text` makes it larger, also in programs that don't follow the person.
+                text_size: 0,
             });
             if let Some(size) = around.size {
                 let height = size.height.unwrap_or(HIGH);
@@ -338,11 +345,19 @@ impl Stage {
                     break;
                 }
                 // The first line says what is wrong, and the others what is on the screen.
-                let mut lines = trap.message().lines();
+                let secrets = self.session.secrets();
+                let message = without_secrets(&secrets, trap.message());
+                let mut lines = message.lines();
                 let why = lines.next().unwrap_or_default();
+                let is_one_of_several = why.contains(" views where one ");
                 let failure =
                     Failure::usage(format!("`{}` can't be done: {why}", aloud[aloud.len() - 1]));
-                return Err(lines.fold(failure, Failure::hint));
+                let failure = lines.fold(failure, Failure::hint);
+                return Err(match is_one_of_several {
+                    true => failure
+                        .hint("A number after the name takes one of them: `button \"Save\" 2`"),
+                    false => failure,
+                });
             }
             if matches!(told.action, Action::Focus(_)) {
                 // Whoever wants to see what has the focus wants to see how it shows that.

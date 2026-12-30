@@ -236,7 +236,7 @@ impl Program {
         for wish in self.desk.wishes() {
             let runtime = self.session.runtime();
             match wish {
-                Wish::Title(..) | Wish::Close(_) | Wish::Copy(_) => {}
+                Wish::Title(..) | Wish::Close(_) | Wish::Copy(_) | Wish::Sleep(_) => {}
                 Wish::Open(url) => drop(mosaic_tui::open_url(&url)),
                 Wish::Paste(id) => runtime.finished(id, Answer::Text(None)),
                 Wish::Ask(id, request) => runtime.finished(id, world::refused(&request)),
@@ -432,6 +432,14 @@ impl Platform for AtPrompt {
         self.system.close_socket(line);
     }
 
+    fn close_http(&mut self, line: i32) {
+        self.system.close_http(line);
+    }
+
+    fn http_left(&mut self, line: i32) -> i32 {
+        self.system.http_left(line)
+    }
+
     fn stored(&mut self, key: &str) -> Option<Str> {
         self.system.stored(key)
     }
@@ -451,6 +459,10 @@ impl Platform for AtPrompt {
 
     fn open_url(&mut self, url: &str) {
         self.system.open_url(url);
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        self.system.withdraw(id);
     }
 
     fn name(&self) -> &str {

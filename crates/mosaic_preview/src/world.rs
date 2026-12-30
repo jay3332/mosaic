@@ -1,12 +1,10 @@
 //! This computer, as programs see it: `mosaic_tools::run::system`, and what the window and the terminal add to it.
 
-use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use mosaic_interp::platform::{Answer, Request, Sharing};
-use mosaic_interp::{Code, Str};
+use mosaic_interp::Code;
+use mosaic_interp::platform::{Answer, FileFailure, NotAwake, Request, Sharing};
 use mosaic_ir::Program;
 use mosaic_tools::run::system::{Around, Desk, System};
 
@@ -47,37 +45,6 @@ impl Place {
     }
 }
 
-/// Files that the person chose or dropped: names, media types and contents.
-pub fn read_all(paths: &[PathBuf]) -> Vec<(Str, Str, Vec<u8>)> {
-    let read = |path: &PathBuf| match fs::read(path) {
-        Ok(data) => {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            Some((Str::new(&name), Str::new(""), data))
-        }
-        Err(why) => {
-            tell::note(&format!("{}: {why}", path.display()));
-            None
-        }
-    };
-    paths.iter().filter_map(read).collect()
-}
-
-/// Writes a file in one step: whoever reads it finds the old content or the new one.
-pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
-    // A link stays one.
-    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".{}.new", std::process::id()));
-    let new = path.with_file_name(name);
-    let done = fs::write(&new, data).and_then(|()| {
-        if let Ok(old) = fs::metadata(path) {
-            fs::set_permissions(&new, old.permissions())?;
-        }
-        fs::rename(&new, path)
-    });
-    done.inspect_err(|_| drop(fs::remove_file(&new)))
-}
-
 /// What is shared, for a system that has no other way than the clipboard.
 pub fn shared_text(text: &str, url: &str) -> String {
     match (text.is_empty(), url.is_empty()) {
@@ -91,15 +58,23 @@ pub fn shared_text(text: &str, url: &str) -> String {
 pub fn refused(request: &Request) -> Answer {
     match request {
         Request::Share { .. } => Answer::Shared(Sharing::Copied),
+        Request::KeepAwake { .. } => Answer::NotAwake(NotAwake::Unsupported),
         Request::ChooseFiles { .. } => {
             tell::note("A program in a terminal can't let anybody choose files.");
+            Answer::Files(Vec::new())
+        }
+        Request::ChooseFolder | Request::ChoosePlace(_) => {
+            tell::note("A program in a terminal can't let anybody choose a folder or a place.");
             Answer::Files(Vec::new())
         }
         Request::SaveAs(..) => {
             tell::note("A program in a terminal can't ask where to save.");
             Answer::Agreed(false)
         }
-        Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
+        Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
+        Request::ReadClipboard | Request::ReadInput | Request::MenuChoice { .. } => {
+            Answer::Text(None)
+        }
         Request::Foreign { function, .. } => {
             Answer::Foreign(Err(function.missing(Code::Unsupported)))
         }

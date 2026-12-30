@@ -63,11 +63,12 @@ void mos_see(mos_visitor *v, const void *block, mos_visit *contents) {
 void mos_frame_visit(const void *frame, mos_visitor *v) {
   const mos_frame *f = frame;
   if (f->kind->visit && !(f->flags & MOS_FRAME_EMPTY)) f->kind->visit(f, v);
-  if (f->keeps_self) mos_see(v, ((const mos_block *)f)->self, mos_frame_visit);
+  if (f->keeps & MOS_KEEPS_SELF) mos_see(v, ((const mos_block *)f)->self, mos_frame_visit);
+  if (f->keeps & MOS_KEEPS_UP) mos_see(v, f->up, mos_frame_visit);
 }
 
-void mos_circles_free(bool all) {
-  if (!maybe_count || (!all && maybe_count < maybe_most)) return;
+// Whether it has freed something.
+static bool free_dead(void) {
   mos_visitor v = {.count = 0};
   grow(&v);
   for (uint32_t i = 0; i < maybe_count; i++) mos_see(&v, maybe[i], mos_frame_visit);
@@ -106,9 +107,17 @@ void mos_circles_free(bool all) {
   mos_free(v.next, v.count * sizeof *v.next);
   mos_free(v.table, (size_t)(v.mask + 1) * sizeof *v.table);
   mos_free(v.all, v.room * sizeof *v.all);
-  maybe_count = kept, maybe_most = kept < 32 ? 64 : kept * 2;
+  maybe_count = kept;
+  return dead > 0;
+}
+
+void mos_circles_free(bool all) {
+  if (!maybe_count || (!all && maybe_count < maybe_most)) return;
+  // What was freed may have been the last that led to another circle, through something without a `visit`. While the program runs, the next time finds it.
+  while (free_dead() && all && maybe_count) {}
+  maybe_most = maybe_count < 32 ? 64 : maybe_count * 2;
   if (all) {
-    for (uint32_t i = 0; i < kept; i++) mos_frame_drop(maybe[i]);
+    for (uint32_t i = 0; i < maybe_count; i++) mos_frame_drop(maybe[i]);
     mos_free(maybe, maybe_room * sizeof *maybe);
     maybe = NULL, maybe_count = maybe_room = 0, maybe_most = 64;
   }

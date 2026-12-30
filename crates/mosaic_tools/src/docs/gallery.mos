@@ -272,6 +272,15 @@ component Gallery {
       }
     }
 
+    // MenuBar
+    MenuBar(
+      menus: [
+        BarMenu("File", [Command("New", keys: Shortcut("n"), run: () => is_asking = true)]),
+        BarMenu("Edit", [Command("Delete all", disabled: people.is_empty, run: () => people = [])]),
+      ],
+      settings: Command("Settings…", keys: Shortcut(","), run: () => is_open = true),
+    )
+
     // MenuButton, MenuItem, MenuLine
     MenuButton(label: "More", icon: .ellipsis, hide_label: true) {
       MenuItem("Rename", icon: .pencil, on click => is_asking = true)

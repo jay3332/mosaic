@@ -112,6 +112,9 @@ impl Walk<'_, '_> {
         wishes.push(sizes.to_vec());
         let dark = m.dark();
         wishes.push(vec![!dark]);
+        if let Some((_, usual)) = m.text_sizes().first() {
+            wishes.push(vec![usual.clone()]);
+        }
         if let Some(Value::Str(tag)) = seen(m, LANGUAGE).map(|tag| m.settle(&tag)) {
             let own = Text::constant(&m.usual_tag());
             wishes.push(vec![m.texts.equal(&mut m.g.cx, &tag, &own)]);
@@ -121,6 +124,9 @@ impl Walk<'_, '_> {
             if let Some(value) = seen(m, name) {
                 wishes.push(vec![m.truth(&value)]);
             }
+        }
+        if let Some(value) = seen(m, "window.full_screen") {
+            wishes.push(vec![!m.truth(&value)]);
         }
         let names: Vec<String> = {
             let comp = &m.program.comps[self.comp];
@@ -264,11 +270,17 @@ impl Walk<'_, '_> {
             }
         }
         pins.push(if given.dark { dark } else { !dark });
+        let sizes = m.text_sizes().into_iter();
+        if let Some((step, holds)) = { sizes }.find(|(_, holds)| model.holds(holds)) {
+            given.text_size = step;
+            pins.push(holds);
+        }
         for (name, is_set) in [
             ("reduced_motion", &mut given.reduced_motion),
             ("can_hover", &mut given.can_hover),
             ("window.visible", &mut given.visible),
             ("window.active", &mut given.active),
+            ("window.full_screen", &mut given.full_screen),
             ("direction", &mut given.rtl),
         ] {
             match seen(m, name).map(|value| m.settle(&value)) {
@@ -456,12 +468,20 @@ impl Walk<'_, '_> {
                 value: Shown::Text(world.given.language.clone()),
             });
         }
+        if let Some(size @ 1..) = Some(world.given.text_size) {
+            let size = mosaic_abi::TEXT_SIZES[usize::from(size)];
+            inputs.push(Input {
+                path: "system.text_scale".into(),
+                value: Shown::Number(size.into(), None),
+            });
+        }
         for (name, is_set, usual) in [
             ("dark", world.given.dark, false),
             ("reduced_motion", world.given.reduced_motion, false),
             ("can_hover", world.given.can_hover, true),
             ("window.visible", world.given.visible, true),
             ("window.active", world.given.active, true),
+            ("window.full_screen", world.given.full_screen, false),
         ] {
             if is_set != usual {
                 inputs.push(Input {

@@ -22,6 +22,7 @@ use crate::effects::Effect;
 use crate::members::Env;
 
 /// A route of the app, before the constants in it are known.
+#[derive(Clone)]
 pub(crate) struct Found<'a> {
     pub address: Option<Address<'a>>,
     /// Where the address stands.

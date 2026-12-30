@@ -51,6 +51,12 @@ typedef struct mos_kind {
   mos_str (*title)(mos_inst *i); // `page(title: …)`; gives null as long as that needs a size which isn't known
   const void *(*provided)(mos_frame *f, uint32_t pos, uint32_t id); // what views at `pos` get for a service or context
   mos_visit *visit; // for frames that can be part of a circle: see there
+  // Code of the program can ask for what is around its instance, also after that was removed: at the end of a task, or in a function that others keep.
+  // Then what was removed keeps what it was in. All kinds of a program say the same.
+  bool looks_around;
+  // Only with that: the innermost service that the frame provides to views at `pos`, or null. It goes with these views, and later ones have another,
+  // so for what was removed there it takes the place of `up`. It provides itself then, and has its own `up`.
+  mos_frame *(*provider)(mos_frame *f, uint32_t pos);
 } mos_kind;
 #define MOS_END UINT32_MAX
 
@@ -58,9 +64,10 @@ struct mos_frame {
   uint32_t owners; // the place where it is shown, closures, view values, and the queue
   uint16_t pos;    // its position in `up`
   uint8_t flags;
-  bool keeps_self; // an item that was removed while something still owns it: now it owns its `self` too
+  uint8_t keeps;   // what it owns besides its cells
   const mos_kind *kind;
-  mos_frame *up;   // where it is shown; null for the main component of a window and for services
+  // Where it is shown; null for the main component of a window and for services. See `provider` for what was removed.
+  mos_frame *up;
   uint32_t index;  // among the items of its `for`
   uint32_t hash;   // of its key
   mos_node parent; // the node it is in
@@ -77,6 +84,11 @@ enum {
   MOS_FRAME_EMPTY = 32,  // its cells were released, though it still has owners
   MOS_FRAME_UNSEEN = 64, // waits for its first layout; when it is removed before, it doesn't disappear
   MOS_FRAME_NEW = 128,   // its views are being made, one after the other: until they are all there, `root` is the node that comes behind them
+};
+
+enum {
+  MOS_KEEPS_SELF = 1,  // an item that was removed while something still owns it: now it owns its `self` too
+  MOS_KEEPS_UP = 2,    // the same for `up`, where the kind says `looks_around`
 };
 
 // An instance of a component or service.
@@ -138,6 +150,11 @@ void mos_root_gone(mos_frame *f);
 
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE mos_node mos_window_in(const mos_inst *i) { return i->frame.flags & MOS_FRAME_REMOVED ? 0 : i->frame.root; } // for `window.close()`
+// A service has no window of its own. So where one stands between a function of `window` and the code that calls it, that code says first who it
+// is, or null.
+void mos_called_by(const mos_inst *user);
+// The window of the instance that calls such a function: a node in it, or 0 for the first one.
+mos_node mos_window_asked(const mos_inst *i);
 // The instance whose code uses this one, or null.
 MOS_INLINE const mos_inst *mos_user_of(const mos_inst *i) {
   const mos_frame *f = i->frame.flags & MOS_FRAME_REMOVED ? NULL : i->frame.up;
@@ -182,6 +199,14 @@ void mos_walk_item(mos_frame *f, uint32_t pos, uint32_t index); // the same for 
 // Before a `watch` or `async computed` starts, `at` its place: stops the program when the turn has had its 100 rounds.
 void mos_due(mos_at at);
 void mos_due_load(mos_at at); // the same for an `async computed`, which says something else if it never ends
+
+// Code of a `watch` or `async computed` that could stop the program: it works a value out and stores it at `into`, if that isn't null.
+typedef void mos_look_up(mos_inst *i, void *into);
+// Whether it has a value now. If not, the program goes on, and what the code has made until then is never freed. In WebAssembly it stops all the same.
+bool mos_has_value(mos_inst *i, mos_look_up *code, void *into);
+// What is due needs a value that it doesn't have now. The views may be about to remove its instance, or a `watch` may change what is wrong. So it is
+// looked at again in the next round, and `start` is called when nothing else is left to do in the turn. For a `watch` that is the code that stops.
+void mos_put_off(mos_inst *i, mos_look_up *start);
 
 // The same as mos_changed for properties, set by the parent while it updates. After all of them, mos_frame_update brings the child up to date at once.
 void mos_props_changed(mos_inst *i, uint32_t cells, uint32_t computed);
@@ -316,9 +341,10 @@ mos_view mos_route_none(mos_str path); // no route fits: says so, and shows noth
 // that still have owners are looked at from time to time, and freed when only circles own them.
 //
 // This needs a `visit` for the kinds that can be part of a circle, which most programs don't have. Draw an arrow from each kind of frame to every
-// service that it consumes and every type of its cells, from types to the types in them, and from each type of functions, and from View, to every frame
-// in which a function or view of that type is written: what is on a circle of arrows needs one. A `visit` calls mos_see for each counted block that its
-// block owns and that needs a `visit` itself. A missing one only means that a circle isn't found.
+// service that it consumes, every frame that provides a context to it, and every type of its cells, from types to the types in them, and from each type
+// of functions, and from View, to every frame in which a function or view of that type is written: what is on a circle of arrows needs one. Where kinds
+// say `looks_around`, there is also an arrow from each kind of frame to every other, because what was removed keeps what it was in. A `visit`
+// calls mos_see for each counted block that its block owns and that needs a `visit` itself. A missing one only means that a circle isn't found.
 void mos_see(mos_visitor *v, const void *block, mos_visit *contents); // `block` may be null
 void mos_frame_visit(const void *frame, mos_visitor *v);              // `contents` for a frame
 MOS_INLINE void mos_see_view(mos_visitor *v, mos_view view) {
@@ -397,7 +423,7 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
 }
 enum {
   MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER,
-  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE, MOS_AROUND_TYPING
+  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE, MOS_AROUND_TYPING, MOS_AROUND_FULL_SCREEN
 };
 
 #endif

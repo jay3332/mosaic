@@ -371,6 +371,20 @@ fn span(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
         look.set("position", "relative");
         look.set("bottom", raise);
     }
+    // It isn't behind spaces that hang past the end of a line. Whether lines end at spaces at all is still up to the text around.
+    let ends =
+        state.has(PropId::Background) && state.case(PropId::Wrap) != Some(TextWrap::Off as u8);
+    let spaces = ends.then(|| state.text(PropId::Text, Format::Spaces));
+    let spaces = spaces.flatten();
+    // Each line has a whole background with all of its corners. Safari also needs this to count the spaces for the width of a text that is all in it.
+    let has_shape = !has_plain_background(state) || state.has(PropId::RadiusTopStart);
+    if spaces.is_some() || has_shape {
+        look.set("-webkit-box-decoration-break", "clone");
+        look.set("box-decoration-break", "clone");
+    }
+    if let Some(spaces) = spaces {
+        look.set("white-space-collapse", spaces);
+    }
     // A line is as high as that of the text, unless the font of a part has a higher one. For a browser every part has a say, and one in another
     // font stands a little higher or lower. One without a height has none.
     let line = state.part(PropId::Font, Part::FontLine, Format::Px);
@@ -413,9 +427,13 @@ fn icon(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
 fn longer(kind: NodeKind, state: &State<'_, '_>) -> Longer {
     let limits = [
         PropId::MinWidth,
+        PropId::MinWidthSize,
         PropId::MaxWidth,
+        PropId::MaxWidthSize,
         PropId::MinHeight,
+        PropId::MinHeightSize,
         PropId::MaxHeight,
+        PropId::MaxHeightSize,
         PropId::Fill,
     ];
     let known = |prop| match state.size(prop) {
@@ -426,7 +444,8 @@ fn longer(kind: NodeKind, state: &State<'_, '_>) -> Longer {
         (Some(width), Some(height)) if limits.iter().all(|prop| !state.has(*prop)) => {
             Longer::Px((width.max(height) as f32).to_bits())
         }
-        _ if matches!(kind, NodeKind::Image | NodeKind::Icon) => Longer::Guessed,
+        // A `Span` has no box that could be asked.
+        _ if matches!(kind, NodeKind::Image | NodeKind::Icon | NodeKind::Span) => Longer::Guessed,
         _ => Longer::Asked,
     }
 }
@@ -455,14 +474,7 @@ fn background(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, setting: &
         return;
     };
     let has_border = EDGES.iter().any(|edge| !state.length(*edge).is_zero());
-    let is_color = |e: &Expr| matches!(case(e), None | Some((0, _)));
-    let can_be_spread = match state.get(PropId::Background) {
-        Some(Val::Const(constant)) => !is_color(constant.expr()),
-        Some(Val::Token(id)) => !state.read.themes.values(*id).iter().all(is_color),
-        Some(Val::Slot { plain, .. }) => !plain,
-        None => false,
-    };
-    if !has_border || !can_be_spread {
+    if !has_border || has_plain_background(state) {
         look.set("background", paint);
         return;
     }
@@ -476,6 +488,17 @@ fn background(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, setting: &
         }
     });
     look.set("background", layers.collect::<Vec<_>>().join(","));
+}
+
+/// Whether the background is certainly one color or nothing, and no gradient or picture.
+fn has_plain_background(state: &State<'_, '_>) -> bool {
+    let is_color = |e: &Expr| matches!(case(e), None | Some((0, _)));
+    match state.get(PropId::Background) {
+        Some(Val::Const(constant)) => is_color(constant.expr()),
+        Some(Val::Token(id)) => state.read.themes.values(*id).iter().all(is_color),
+        Some(Val::Slot { plain, .. }) => *plain,
+        None => true,
+    }
 }
 
 /// Whether a view needs an element of its own for a gradient that goes outward.
@@ -590,10 +613,10 @@ pub(crate) const fn moved(prop: PropId) -> &'static [&'static str] {
     match prop {
         P::Width => &["width"],
         P::Height => &["height"],
-        P::MinWidth => &["min-width"],
-        P::MaxWidth => &["max-width"],
-        P::MinHeight => &["min-height"],
-        P::MaxHeight => &["max-height"],
+        P::MinWidth | P::MinWidthSize => &["min-width"],
+        P::MaxWidth | P::MaxWidthSize => &["max-width"],
+        P::MinHeight | P::MinHeightSize => &["min-height"],
+        P::MaxHeight | P::MaxHeightSize => &["max-height"],
         P::OffsetX | P::OffsetY | P::OffsetXPart | P::OffsetYPart => &["translate"],
         P::PadTop | P::PadEnd | P::PadBottom | P::PadStart => &["padding"],
         P::Gap | P::LineGap => &["gap"],

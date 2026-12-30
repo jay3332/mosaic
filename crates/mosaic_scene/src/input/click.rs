@@ -180,6 +180,9 @@ impl Scene {
             // Another focus would end that.
             return;
         }
+        if self.keeps_writing(path.chain()) || self.is_at_caret(path.chain()) {
+            return;
+        }
         let views = path.chain().iter();
         let found = views
             .filter_map(|&id| self.there(id))

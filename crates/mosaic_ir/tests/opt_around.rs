@@ -217,6 +217,8 @@ fn app(main: CompId, routes: Vec<CompId>) -> App {
         dark_theme: theme,
         terminal_theme: theme,
         terminal_dark_theme: theme,
+        follows_text_size: false,
+        size_themes: 0,
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: vec![Window {
@@ -237,6 +239,9 @@ fn app(main: CompId, routes: Vec<CompId>) -> App {
         files: vec![],
         own_answer: None,
         site: None,
+        schemes: Vec::new(),
+        file_types: Vec::new(),
+        once: None,
         provides: vec![],
         contexts: vec![],
         on_stop: None,

@@ -1,11 +1,12 @@
 //! Files: their names, and the time in the name of a new one.
 
-/// The patches among some files, with the names that `inject:` finds them by: `drums` for `drums.orca`.
-export func patches(items: List<DropItem>) -> List<(string, string)> = items.compact_map(item => match item {
-  case file(name, data) if name.contains(".orca") =>
-    (name.replace(".orca", ""), string.from_bytes(data) ?? "")
-  case _ => none
-})
+/// The patches among some files with their texts, by the names that `inject:` finds them by: `drums` for `drums.orca`.
+export func patches(texts: List<(string, string)>) -> List<(string, string)> =
+  texts.filter(text => text.0.contains(".orca")).map(text => (text.0.replace(".orca", ""), text.1))
+
+/// The names of some files and what is in them. One that can't be read or isn't a text is empty.
+export async func texts_of(chosen: List<File>) -> List<(string, string)> needs { files } =
+  await chosen.map_async(async file => (file.name, (await files.read(file.path)).or("")))
 
 /// `orca-26A01-500000.orca`: the calendar has 26 months of 14 days, called `A` to `Z`, and the clock has a
 /// million parts of a day.
@@ -30,10 +31,5 @@ test "the name of a new file" {
 }
 
 test "only patches are taken" {
-  let files: List<DropItem> = [
-    .file(name: "drums.orca", data: "D1".to_bytes()),
-    .file(name: "picture.svg", data: "".to_bytes()),
-    .text("D2"),
-  ]
-  expect patches(files) == [("drums", "D1")]
+  expect patches([("drums.orca", "D1"), ("picture.svg", "")]) == [("drums", "D1")]
 }

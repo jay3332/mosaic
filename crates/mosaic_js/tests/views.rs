@@ -57,14 +57,6 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>, without: &[&str]) {
         })
         .filter(|name| name.ends_with(".mos") && !without.contains(&name.as_str()))
         .collect();
-    // On the web, a `watch` or an `async computed` whose value would stop the program isn't put off, and view code still depends on what it has
-    // read last: `docs/work/local/attack-14-15-fixes.md`.
-    let later = [
-        "a_condition_names_more_than_it_reads.mos",
-        "gone_in_the_same_turn.mos",
-        "inputs_that_are_computed.mos",
-    ];
-    names.retain(|name| !later.contains(&name.as_str()));
     names.sort();
     assert!(!names.is_empty());
     for is_dev in [true, false] {
@@ -101,6 +93,8 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/microphone.mos",
     "crates/mosaic_interp/tests/library/player_bar.mos",
     "crates/mosaic_interp/tests/library/sockets.mos",
+    "crates/mosaic_interp/tests/library/answers_in_parts.mos",
+    "crates/mosaic_interp/tests/library/streams_and_uploads.mos",
     "crates/mosaic_c/tests/programs/works.mos",
     "crates/mosaic_c/tests/programs/first.mos",
     "crates/mosaic_c/tests/programs/until.mos",
@@ -118,6 +112,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/titles.mos",
     "crates/mosaic_interp/tests/library/routes.mos",
     "crates/mosaic_interp/tests/library/binary.mos",
+    "crates/mosaic_interp/tests/library/bodies.mos",
     "crates/mosaic_interp/tests/library/fixed_lists.mos",
     "crates/mosaic_interp/tests/library/keys.mos",
     "crates/mosaic_interp/tests/library/self_hovered.mos",
@@ -132,11 +127,20 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/lent_states.mos",
     "crates/mosaic_interp/tests/library/parts.mos",
     "crates/mosaic_interp/tests/library/paths.mos",
+    "crates/mosaic_interp/tests/library/disk.mos",
     "crates/mosaic_interp/tests/library/site_files.mos",
     "crates/mosaic_interp/tests/library/guarded.mos",
     "crates/mosaic_interp/tests/library/presses.mos",
     "crates/mosaic_interp/tests/library/key_up.mos",
+    "crates/mosaic_interp/tests/library/shortcuts.mos",
+    "crates/mosaic_interp/tests/library/selections.mos",
     "crates/mosaic_interp/tests/library/pulled.mos",
+    "crates/mosaic_interp/tests/library/said.mos",
+    "crates/mosaic_interp/tests/library/full.mos",
+    "crates/mosaic_interp/tests/library/full_each.mos",
+    "crates/mosaic_interp/tests/library/awake.mos",
+    "crates/mosaic_interp/tests/library/later.mos",
+    "crates/mosaic_interp/tests/library/opened.mos",
     "crates/mosaic_interp/tests/library/guards.mos",
     "crates/mosaic_interp/tests/library/keeping.mos",
     "crates/mosaic_interp/tests/library/passed_on.mos",
@@ -153,7 +157,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/stops.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
-/// These ask where something is, which needs a browser.
+/// These need a browser: most of them ask where something is.
 const PLACED: &[&str] = &[
     "crates/mosaic_js/tests/programs/sizes.mos",
     "crates/mosaic_interp/tests/library/own_parts.mos",
@@ -161,11 +165,16 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/pressed_at.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
     "crates/mosaic_interp/tests/library/carrying.mos",
+    "crates/mosaic_interp/tests/library/waits_for_views.mos",
+    // The browser reads the pictures.
+    "crates/mosaic_interp/tests/library/pictures.mos",
+    "crates/mosaic_interp/tests/library/pasting.mos",
 ];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
     "examples/memos.mos",
+    "examples/mentions.mos",
     "examples/pomodoro.mos",
     "examples/settings.mos",
     "examples/sketch.mos",
@@ -894,16 +903,22 @@ fn first_screens() {
 /// The runtime finds out what pressed, and tells of a full storage, only in programs that ask.
 #[test]
 fn a_page_has_only_what_it_asks_for() {
+    let (kind, full) = ("e._kind = ", "setContext(keeping");
     for (path, asks) in [
-        ("examples/todo.mos", false),
-        ("crates/mosaic_js/tests/programs/asks.mos", true),
+        // Its text field asks what pressed it.
+        ("examples/todo.mos", [true, false]),
+        ("examples/pomodoro.mos", [false, false]),
+        ("crates/mosaic_js/tests/programs/asks.mos", [true, true]),
     ] {
         let app = build(path, &Entry::App, true);
         let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
-        assert!(script.contains("localStorage"), "{path}");
-        for part in ["e._kind = ", "setContext(keeping"] {
-            assert_eq!(script.contains(part), asks, "{path}: {part}");
-        }
+        let keeps = path != "examples/pomodoro.mos";
+        assert_eq!(script.contains("localStorage"), keeps, "{path}");
+        assert_eq!(
+            [kind, full].map(|part| script.contains(part)),
+            asks,
+            "{path}"
+        );
     }
 }
 

@@ -7,6 +7,7 @@
 //! `NO_SANITIZER=1` leaves out the sanitizers, for computers where those don't get their memory.
 
 mod blocks;
+mod bodies;
 #[path = "../../../mosaic_interp/tests/library/sockets/joined.rs"]
 mod joined;
 #[path = "../../../../ci/left_out.rs"]
@@ -32,7 +33,7 @@ use source::Case;
 /// After every so many steps the pictures are compared.
 const PICTURES: usize = 20;
 /// Programs in which each picture says something that is nowhere else: how a view leaves, what its edges look like, and which rules its size chooses.
-const PICTURES_ALWAYS: &[&str] = &["leaving", "looks", "pictures", "sizes"];
+const PICTURES_ALWAYS: &[&str] = &["larger", "leaving", "looks", "pictures", "sizes"];
 
 fn root() -> PathBuf {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -293,6 +294,7 @@ fn library() {
         "pages",
         "corners",
         "cells",
+        "larger",
         "leaving",
         "looks",
         "pictures",
@@ -328,7 +330,12 @@ fn scenes() {
 /// Real programs of several files.
 #[test]
 fn apps() {
-    try_all(&Case::all(&root().join("examples/apps")));
+    let mut cases = Case::all(&root().join("examples/apps"));
+    // What is on the disk of a computer isn't the same everywhere, and nobody wants to lose any of it.
+    let commander = cases.iter_mut().find(|case| case.name == "commander");
+    commander.expect("it is there").instead =
+        Some(("provide disk = RealDisk()", "provide disk = MemoryDisk()"));
+    try_all(&cases);
 }
 
 /// The programs that were written again in Mosaic. They take long.

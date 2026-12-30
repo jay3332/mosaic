@@ -203,6 +203,11 @@ impl Action {
                 };
                 let by = by.plain().and_then(|text| distance(text, verb == "scroll"));
                 let by = by.ok_or_else(|| needs(&example))?;
+                if verb == "scroll" && target.is_empty() {
+                    return Err(needs(
+                        "a view in what scrolls: `scroll heading \"News\" 300`. `mosaic tree` names one",
+                    ));
+                }
                 let target = Target::of(target, verb)?;
                 match verb.as_str() {
                     "drag" => Self::Drag(target, by),
@@ -599,6 +604,33 @@ fn placeholder(scene: &Scene, node: NodeId) -> String {
     }
 }
 
+/// What people call a role after an element of HTML, a component or what they see.
+const ROLES_ELSEWHERE: &[(&str, &str)] = &[
+    ("a", "link"),
+    ("check", "checkbox"),
+    ("column", "column_header"),
+    ("dropdown", "combo_box"),
+    ("field", "text_field"),
+    ("header", "column_header"),
+    ("icon", "image"),
+    ("img", "image"),
+    ("input", "text_field"),
+    ("item", "list_item"),
+    ("label", "text"),
+    ("modal", "dialog"),
+    ("nav", "navigation"),
+    ("numberfield", "stepper"),
+    ("picture", "image"),
+    ("row", "table_row"),
+    ("select", "combo_box"),
+    ("sheet", "dialog"),
+    ("tablecell", "cell"),
+    ("textarea", "text_field"),
+    ("textbox", "text_field"),
+    ("title", "heading"),
+    ("toggle", "switch"),
+];
+
 /// A role by the name it has in trees, or in the program.
 fn role(name: &str) -> Result<Role, Wrong> {
     let plain = |name: &str| name.replace(['_', '-'], "").to_lowercase();
@@ -608,6 +640,14 @@ fn role(name: &str) -> Result<Role, Wrong> {
     let mut roles = Role::ALL.iter().filter(|role| **role != Role::None);
     roles.find(is_it).copied().ok_or_else(|| {
         let names: Vec<_> = Role::ALL[1..].iter().map(|role| role.name()).collect();
+        let meant = ROLES_ELSEWHERE
+            .iter()
+            .find(|(other, _)| *other == plain(name))
+            .map(|(_, role)| *role)
+            .or_else(|| closest(name, names.iter().copied()));
+        if let Some(meant) = meant {
+            return Wrong(format!("`{name}` isn't a role. Is it `{meant}`?"));
+        }
         Wrong(format!(
             "`{name}` isn't a role. A text needs quotes. The roles are: {}",
             names.join(", ")
@@ -806,6 +846,7 @@ mod tests {
         assert!(wrong("tap button").contains("There are: click, double_click"));
         assert!(wrong("click Save").contains("A text needs quotes"));
         assert!(wrong("click").contains("needs a view"));
+        assert!(wrong("scroll 300").contains("a view in what scrolls"));
         assert!(wrong("press entr").contains("enter, tab"));
         assert!(wrong("press hyper+a").contains("shift, control, alt, meta"));
         for text in [

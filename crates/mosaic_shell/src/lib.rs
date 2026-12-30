@@ -49,6 +49,7 @@ mod key;
 #[cfg(test)]
 #[path = "../../../ci/left_out.rs"]
 mod left_out;
+mod menus;
 mod options;
 #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
 mod reactor;
@@ -74,11 +75,12 @@ mod platform;
 pub use app::{App, PixelFormat, Shift, Target};
 pub use clipboard::{Content, Form, Offer};
 pub use event::{
-    Appearance, Button, Buttons, Drop, Event, Ime, Key, Notice, NotificationEvent, Pointer,
-    PointerKind, PointerPhase, RequestId, Wheel, WheelPhase, WheelUnit, WindowState,
+    Appearance, Button, Buttons, Drop, Event, Ime, Key, NotAwake, Notice, NotificationEvent,
+    Pointer, PointerKind, PointerPhase, RequestId, Wheel, WheelPhase, WheelUnit, WindowState,
 };
 pub use geometry::{Damage, Insets, Metrics, Point, PxRect, Rect, Size};
 pub use key::{Modifiers, NamedKey, Physical};
+pub use menus::{MenuEntry, MenuItem, MenuKeys};
 pub use options::{
     Cursor, Dialog, DialogKind, Edge, Icon, Notification, Options, Presentation, Purpose,
     TextInput, WindowId, WindowOptions,

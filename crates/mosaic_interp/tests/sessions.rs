@@ -3,6 +3,7 @@
 mod common;
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use mosaic_abi::Role;
 use mosaic_base::Span;
@@ -105,6 +106,20 @@ fn actions_change_what_is_on_the_screen() {
     assert_eq!(trap.code(), Code::TestNotFound);
     assert!(trap.message().contains("Add to a"), "{trap}");
     assert_eq!(session.stopped(), None);
+}
+
+#[test]
+fn a_role_is_found_by_what_others_call_it() {
+    for (asked, meant) in [
+        ("row", "table_row"),
+        ("textbox", "text_field"),
+        ("buton", "button"),
+    ] {
+        let action = format!("click {asked} \"Ana\"");
+        let wrong = action.parse::<Action>().unwrap_err();
+        let expected = format!("`{asked}` isn't a role. Is it `{meant}`?");
+        assert!(wrong.0.ends_with(&expected), "{wrong}");
+    }
 }
 
 #[test]
@@ -724,8 +739,9 @@ fn answers_have_a_form_outside() {
         Ok(HttpResponse {
             status: 200,
             headers: Vec::new(),
-            body: Str::new("x"),
+            body: b"x".to_vec(),
             url: Str::default(),
+            took: Duration::ZERO,
         }),
     );
     assert_eq!(memory.name(), "web");

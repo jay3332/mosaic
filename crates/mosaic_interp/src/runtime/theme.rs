@@ -3,10 +3,10 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-use mosaic_abi::PropId;
+use mosaic_abi::{PropId, follows_text, sized};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::stacks::{PileId, Window};
-use mosaic_ir::{CompId, TokenId};
+use mosaic_ir::{CompId, Program, TokenId, Ty, TyId};
 use mosaic_scene::{StyleDef, StyleValue};
 
 use super::Runtime;
@@ -101,10 +101,40 @@ impl Runtime {
     fn window_pile(&self, window: u32) -> PileId {
         let around = self.around(window);
         let pile = (self.stacks).window(Window::new(self.is_terminal, around.dark));
+        let pile = self.stacks.sized(pile, self.text_size());
         match around.theme {
             Some(theme) => self.stacks.on(pile, theme.id, theme.dark),
             None => pile,
         }
+    }
+
+    /// The size of text in all windows, a step of [`mosaic_abi::TEXT_SIZES`]. In a terminal there is one.
+    fn text_size(&self) -> u8 {
+        let app = self.program.app.as_ref();
+        let follows = app.is_some_and(|app| app.follows_text_size) && !self.is_terminal;
+        if follows { self.look.text_size } else { 0 }
+    }
+
+    /// Gives the themes of the parts of a window the values that they have with the size of text that it has now.
+    pub(super) fn show_parts(&mut self, window: u32) -> Result<(), Trap> {
+        for table in self.themes.clone() {
+            let pile = self.stacks.sized(table.pile, self.text_size());
+            let mut scenes = table.scenes.borrow_mut();
+            let Some(at) = scenes.iter().position(|(w, _)| *w == window) else {
+                continue;
+            };
+            if pile == table.pile {
+                continue;
+            }
+            let (_, id) = scenes.swap_remove(at);
+            drop(scenes);
+            let sized = self.table(pile);
+            let tokens = self.scene_tokens(&sized);
+            let dark = self.is_dark_table(&sized)?;
+            self.scene_of(window).change_theme(id, tokens, dark);
+            sized.scenes.borrow_mut().push((window, id));
+        }
+        Ok(())
     }
 
     /// The pile inside of something with the property `theme`.
@@ -220,9 +250,17 @@ impl Runtime {
             return Err(Trap::new(Code::TooDeep, message));
         }
         let program = self.program.clone();
-        // The optimizer has worked out what is made of tokens, but not with those that somebody has given values since.
+        let step = stacks.step(table.pile);
+        if step > 0 && follows_text(program.tokens[token].name.as_str()) {
+            // From the usual value: one that is made from another one is larger once, and not twice.
+            let usual = self.table(stacks.sized(table.pile, 0));
+            let mut value = self.token_in(&usual, token)?;
+            make_larger(&program, program.tokens[token].ty, &mut value, step);
+            return Ok(table.values[token].get_or_init(|| value).clone());
+        }
+        // The optimizer has worked out what is made of tokens, but not with those that somebody has given values since, or that are larger.
         let derived = program.tokens[token].derived.as_ref();
-        let derived = derived.filter(|_| !self.usual.tokens.is_empty());
+        let derived = derived.filter(|_| step > 0 || !self.usual.tokens.is_empty());
         let Some(expr) = derived.or_else(|| stacks.value(&program, table.pile, token)) else {
             let message = format!(
                 "the theme has no value for `{}`",
@@ -367,6 +405,26 @@ impl Runtime {
         token
             .map(|token| self.token_at(scope, token).map(|value| motion(&value)))
             .transpose()
+    }
+}
+
+/// Makes the value of a token larger, a length or the size and the lines of a font, as [`mosaic_ir::stacks::make_larger`] does it for the others.
+fn make_larger(program: &Program, ty: TyId, value: &mut Value, step: u8) {
+    match value {
+        Value::Float(length) => *length = sized(*length, step),
+        Value::Struct(parts) => {
+            let Ty::Struct(id, _) = program.types.get(ty) else {
+                return;
+            };
+            let mut new = parts.to_vec();
+            for (field, part) in program.structs[*id].fields.iter().zip(&mut new) {
+                if matches!(field.name.as_str(), "size" | "line") {
+                    make_larger(program, field.ty, part, step);
+                }
+            }
+            *value = Value::Struct(new.into());
+        }
+        _ => {}
     }
 }
 

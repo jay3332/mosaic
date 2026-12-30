@@ -37,7 +37,7 @@ use crate::types::{TypeScope, Wanted};
 pub(crate) use app::AppThemes;
 
 /// All themes of the program.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Themes<'a> {
     /// Next to [`mosaic_ir::Program::themes`].
     pub infos: IndexVec<ThemeId, ThemeInfo<'a>>,
@@ -61,6 +61,7 @@ pub(crate) struct Themes<'a> {
 }
 
 /// What a theme says itself, next to [`mosaic_ir::Theme`].
+#[derive(Clone)]
 pub(crate) struct ThemeInfo<'a> {
     /// Its declaration. `None` for the dark or light form of another one.
     pub item: Option<OtherId>,
@@ -249,7 +250,7 @@ impl<'a> Checker<'a> {
 
     /// Declares the functions of all themes, when all tokens are there.
     pub fn theme_functions(&mut self) {
-        for theme in self.themes.infos.indices() {
+        for theme in self.themes.infos.indices_from(self.known.themes) {
             let info = &self.themes.infos[theme];
             let (module, Some(item)) = (info.module, info.item) else {
                 continue;
@@ -344,8 +345,15 @@ impl<'a> Checker<'a> {
     /// The name of a theme in an expression.
     pub fn theme_named(&mut self, id: OtherId, span: Span) -> Option<Expr> {
         let theme = *self.themes.by_item.get(&id)?;
-        self.themes.named.entry(theme).or_insert(span);
+        self.names_theme(theme, span);
         self.theme_value_of(theme, span)
+    }
+
+    /// Notes that a theme can be in force where the program says so. The library names some in its own tests, and no program has these.
+    fn names_theme(&mut self, theme: ThemeId, span: Span) {
+        if !self.project.is_std(span.file) {
+            self.themes.named.entry(theme).or_insert(span);
+        }
     }
 
     fn theme_value_of(&mut self, theme: ThemeId, span: Span) -> Option<Expr> {
@@ -364,7 +372,7 @@ impl<'a> Checker<'a> {
             return None;
         };
         let form = self.theme_form(ThemeId(number as u32), dark);
-        self.themes.named.entry(form).or_insert(span);
+        self.names_theme(form, span);
         self.theme_value_of(form, span)
     }
 

@@ -20,8 +20,29 @@ impl Checker<'_> {
         env: &Env,
     ) -> Option<Diagnostic> {
         self.meant_function(diagnostic, ty, name, object, env)
+            .or_else(|| self.meant_unit(diagnostic, ty, name, object))
             .or_else(|| self.meant_whole(diagnostic, ty, name, env))
             .or_else(|| self.meant_number(diagnostic, ty, name, object, env))
+            .or_else(|| self.meant_text(diagnostic, ty, name, object, env))
+    }
+
+    /// `answer.text.lines()` for `answer.body.lines()`: what a server has sent is a `Body`, and a text has the member.
+    fn meant_text(
+        &mut self,
+        diagnostic: &Diagnostic,
+        ty: TyId,
+        name: Ident,
+        object: Span,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        if !self.is_sent(ty) {
+            return None;
+        }
+        let word = self.sent_word(object)?;
+        self.value_members(TypeTable::STR, name.name, env).first()?;
+        let title = format!("`{}` is a member of its text", name.name);
+        let diagnostic = diagnostic.clone();
+        Some(diagnostic.fix(FixStatus::Certain, title, word, "text"))
     }
 
     /// A function of the module or the library takes the value first.
@@ -80,6 +101,62 @@ impl Checker<'_> {
                 ))
                 .fix_edits(FixStatus::Certain, title, edits),
         )
+    }
+
+    /// `time / 1min` for `time.minutes`, and `count * 1min` for `count.minutes`.
+    fn meant_unit(
+        &self,
+        diagnostic: &Diagnostic,
+        ty: TyId,
+        name: Ident,
+        object: Span,
+    ) -> Option<Diagnostic> {
+        let words = name.name.as_str().replace('_', "").to_lowercase();
+        let unit = ["in", "total", "whole"]
+            .iter()
+            .fold(words.as_str(), |rest, start| {
+                rest.strip_prefix(start).unwrap_or(rest)
+            });
+        let time = match unit {
+            "milliseconds" | "millis" => Some("1ms"),
+            "seconds" => Some("1s"),
+            "minutes" => Some("1min"),
+            "hours" => Some("1h"),
+            "days" => Some("24h"),
+            _ => None,
+        };
+        let is_number = ty == TypeTable::INT || ty == TypeTable::FLOAT;
+        let (sign, one, how, note) = match unit {
+            _ if ty == TypeTable::DURATION => {
+                let note = "a length of time divided by another is a number";
+                ("/", time?, "divide", note)
+            }
+            _ if !is_number => return None,
+            "px" | "dp" | "sp" | "pt" => ("*", "1px", "multiply", "a number of px is a `px`"),
+            _ => {
+                let note = "a number times a `Duration` is one, too";
+                ("*", time?, "multiply", note)
+            }
+        };
+        let dot = self.dot_before(name);
+        if self.text(dot) != "." {
+            return None;
+        }
+        let after = &self.project.sources.file(name.span.file).text[name.span.end as usize..];
+        let end = name.span.end + if after.starts_with("()") { 2 } else { 0 };
+        let edits = vec![
+            Edit {
+                span: object.at_start(),
+                text: "(".into(),
+            },
+            Edit {
+                span: Span::new(name.span.file, dot.start, end),
+                text: format!(" {sign} {one})"),
+            },
+        ];
+        let title = format!("{how} it by `{one}`");
+        let diagnostic = diagnostic.clone().note(note);
+        Some(diagnostic.fix_edits(FixStatus::Likely, title, edits))
     }
 
     /// A value with a unit keeps it when it is rounded, unlike a `float`.

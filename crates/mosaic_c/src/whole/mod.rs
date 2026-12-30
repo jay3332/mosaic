@@ -287,6 +287,8 @@ fn usual_app(program: &Program) -> App {
         dark_theme: usual.dark,
         terminal_theme: usual.terminal,
         terminal_dark_theme: usual.terminal_dark,
+        follows_text_size: false,
+        size_themes: 0,
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: Vec::new(),
@@ -295,6 +297,9 @@ fn usual_app(program: &Program) -> App {
         files: Vec::new(),
         own_answer: None,
         site: None,
+        schemes: Vec::new(),
+        file_types: Vec::new(),
+        once: None,
         provides: Vec::new(),
         on_stop: None,
         is_command: false,
@@ -490,6 +495,7 @@ fn level(options: &Options) -> opt::OptOptions {
         // The program finds its pictures by their names.
         address_of: Some(str::to_owned),
         stay: &crate::STAY,
+        sizes: true,
         ..if options.develop {
             opt::OptOptions::default()
         } else {

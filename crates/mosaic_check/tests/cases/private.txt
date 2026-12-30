@@ -204,6 +204,7 @@ func c<K: Hashable + Codable>(s: Store<K, int>) -> string = json.encode(s)
 >>   note: the keys of a map in JSON are strings, integers or enums without payloads
 >> generic.bound 11:47 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Store<float, int>` doesn't have it
 >>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>>   note: a list of pairs can have any keys: `map.entries` is one, and `Map.from(pairs)` makes a map of it again
 >> generic.bound 12:66 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Store<K, int>` doesn't have it
 >>   note: the keys of a map in JSON are strings, integers or enums without payloads
 >>   note: `K` can be another type; a function for one kind of key works, as for `Map<string, int>`

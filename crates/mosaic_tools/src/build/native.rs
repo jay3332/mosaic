@@ -14,7 +14,7 @@ use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{FuncBody, Optimize};
+use mosaic_ir::{FuncBody, Optimize, Program};
 use mosaic_rt::notices::Notice;
 
 use super::about::about;
@@ -95,6 +95,7 @@ pub fn build(
             .permissions
             .push((mosaic_bundle::Permission::Internet, String::new()));
     }
+    about.copies_pictures = target == "android" && uses(checked, false, "clipboard.write_picture");
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
         about.files.clone_from(files);
@@ -322,22 +323,34 @@ fn shown_letters(
     Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
 }
 
-/// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
+/// Whether something that isn't left out of a program for Android needs the network, for which it has to have the permission.
 pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
+    android(checked, is_library).is_some_and(|program| {
+        calls(&program, "http.")
+            || calls(&program, "wire.")
+            || calls(&program, "tape.load") && whole::plays_from_elsewhere(&program)
+    })
+}
+
+/// Whether something that isn't left out of a program for Android calls a function of the system whose name begins like this.
+fn uses(checked: &Checked, is_library: bool, start: &str) -> bool {
+    android(checked, is_library).is_some_and(|program| calls(&program, start))
+}
+
+/// What of a program is in one for Android.
+fn android(checked: &Checked, is_library: bool) -> Option<Program> {
     let only = MonoOptions {
         target: Some(Symbol::new("android")),
         exported: is_library,
         ..MonoOptions::app()
     };
-    let left = mono_with(checked.program.clone(), &only);
-    left.is_ok_and(|program| {
-        let has = |start: &str| {
-            program.funcs.iter().any(
-                |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with(start)),
-            )
-        };
-        has("http.") || has("wire.") || has("tape.load") && whole::plays_from_elsewhere(&program)
-    })
+    mono_with(checked.program.clone(), &only).ok()
+}
+
+fn calls(program: &Program, start: &str) -> bool {
+    program.funcs.iter().any(
+        |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with(start)),
+    )
 }
 
 /// Whether the sound of the program goes on while nobody looks at it, which phones have to know.

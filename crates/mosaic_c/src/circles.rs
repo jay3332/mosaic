@@ -23,6 +23,8 @@ pub struct Circles {
     types: HashSet<TyId>,
     /// Components, with all their frames.
     comps: HashSet<CompId>,
+    /// Contexts that one of these components provides.
+    contexts: HashSet<ContextId>,
 }
 
 impl Circles {
@@ -36,6 +38,11 @@ impl Circles {
         self.comps.contains(&comp)
     }
 
+    /// Whether a frame that provides a context can be.
+    pub fn has_context(&self, context: ContextId) -> bool {
+        self.contexts.contains(&context)
+    }
+
     /// Looks at a whole program.
     pub fn of(program: &Program, layouts: &Layouts, services: &Services) -> Self {
         let comps = program.comps.len();
@@ -44,8 +51,9 @@ impl Circles {
             layouts,
             services,
             comp: None,
-            edges: vec![Vec::new(); comps + program.types.len()],
+            edges: vec![Vec::new(); comps + program.types.len() + program.contexts.len()],
             late: Vec::new(),
+            provides: Vec::new(),
         };
         for (id, _) in program.types.iter() {
             find.parts(id);
@@ -59,7 +67,18 @@ impl Circles {
             find.cells(id, comp);
             find.component(comp);
         }
-        let Find { edges, late, .. } = find;
+        if services.looks_around() {
+            // What was removed keeps what it was in, which can be any other component.
+            let any = find.edges.len();
+            find.edges[..comps].iter_mut().for_each(|to| to.push(any));
+            find.edges.push((0..comps).collect());
+        }
+        let Find {
+            edges,
+            late,
+            provides,
+            ..
+        } = find;
         if late.is_empty() {
             return Self::default();
         }
@@ -78,11 +97,15 @@ impl Circles {
                 .filter(|c| is_real(*c))
                 .map(CompId::new)
                 .collect(),
+            contexts: (provides.into_iter())
+                .filter(|(_, comp)| is_real(comp.index()))
+                .map(|(context, _)| context)
+                .collect(),
         }
     }
 }
 
-/// Components come first in the numbers of `edges`, and types after them.
+/// Components come first in the numbers of `edges`, then types, then contexts, which lead to the components that provide them.
 struct Find<'a> {
     program: &'a Program,
     layouts: &'a Layouts,
@@ -92,11 +115,16 @@ struct Find<'a> {
     edges: Vec<Vec<usize>>,
     /// Cells that can get a value which was made later than their instance. Without one there is no circle: what a parent gives is older.
     late: Vec<(usize, usize)>,
+    provides: Vec<(ContextId, CompId)>,
 }
 
 impl Find<'_> {
     fn number(&self, ty: TyId) -> usize {
         self.program.comps.len() + self.layouts.first(ty).index()
+    }
+
+    fn context(&self, context: ContextId) -> usize {
+        self.program.comps.len() + self.program.types.len() + context.index()
     }
 
     /// What a type is made of.
@@ -151,8 +179,14 @@ impl Find<'_> {
             hold(watch.value.expr.ty, makes_values(&watch.value.expr));
         }
         for cell in &comp.cells {
-            if let CellKind::Service(service, _) = cell.kind {
-                self.uses(service);
+            match cell.kind {
+                CellKind::Service(service, _) => self.uses(service),
+                // An instance keeps the one that provides a context to it.
+                CellKind::Context(context) => {
+                    let to = self.context(context);
+                    self.edges[from].push(to);
+                }
+                _ => {}
             }
         }
     }
@@ -177,6 +211,9 @@ impl Find<'_> {
         let Some(comp) = self.comp else { return };
         let to = self.number(self.program.contexts[context].ty);
         self.edges[comp.index()].push(to);
+        let at = self.context(context);
+        self.edges[at].push(comp.index());
+        self.provides.push((context, comp));
         if makes_values(&value.expr) {
             self.late.push((comp.index(), to));
         }

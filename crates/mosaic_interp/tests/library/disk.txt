@@ -1,0 +1,81 @@
+parts
+append
+look
+change
+start: [one
+t]
+lines: [one
+]
+longer line: [twö
+]
+no last break: [three]
+half a letter: [?]
+more than there is: [three]
+behind the end: []
+nothing: []
+backwards: []
+too much: [failed]
+a folder: [failed]
+not there: [not found]
+empty: []
+parts
+append
+look
+change
+new: [ok]
+again: [ok]
+a folder: [failed]
+read a folder: [failed]
+write a folder: [failed]
+remove a folder: [failed]
+in a file: [failed]
+then: [é!]
+parts
+append
+look
+change
+top: [a/]
+folder: [a/One.txt 1, dated, a/b/, a/two.txt 2, dated]
+with a slash: [a/One.txt 1, dated, a/b/, a/two.txt 2, dated]
+empty: []
+a file: [failed]
+not there: [not found]
+file: [a/../a/two.txt 2, dated]
+name: [two.txt]
+its folder: [b a/b//]
+not there: [none]
+in a file: [none]
+parts
+append
+look
+change
+folder that is there: [ok]
+folder like a file: [already there]
+folder in a file: [failed]
+move over: [already there]
+move to the same: [already there]
+move nothing: [not found]
+move into itself: [failed]
+move into itself in another way: [failed]
+copy over: [already there]
+copy to the same: [already there]
+copy into itself: [failed]
+copy nothing: [not found]
+nothing has changed: [a/, other.txt 1, dated, a/b/one.txt 1, dated]
+copy: [ok]
+move: [ok]
+a: []
+x: [x/copy/, x/moved/]
+both: [11]
+nothing over something: [not found]
+over a folder: [already there]
+a folder over a file: [already there]
+over itself: [ok]
+over a file: [ok]
+then: [3]
+over nothing: [ok]
+both: [a/, newer.txt 1, dated, x/]
+a similar name: [ok]
+remove: [ok]
+its folder: []
+into itself by one that isn't there: [failed]

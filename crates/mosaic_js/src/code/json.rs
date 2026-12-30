@@ -253,6 +253,11 @@ impl<'p> Gen<'p> {
                 }
                 self.call("writeMap", args, at)
             }
+            Ty::Struct(id, _) if self.form(ty) == JsonForm::Rest => {
+                let values = self.program.structs[*id].fields[0].ty;
+                let map = self.part(x, ty, 0);
+                self.write_text(values, map)
+            }
             _ => call(self.writer(ty), vec![x]),
         }
     }
@@ -278,6 +283,7 @@ impl<'p> Gen<'p> {
                 }
                 plus(value, text("]"))
             }
+            Ty::Struct(..) if self.form(ty) == JsonForm::Rest => self.write_text(ty, x),
             // The words for these need no escapes.
             Ty::Struct(id, _) if self.form(ty) != JsonForm::Parts => {
                 let name = match self.form(ty) {
@@ -295,8 +301,12 @@ impl<'p> Gen<'p> {
                 let fields = &self.program.structs[*id].fields;
                 let leaves_out = |g: &Self, field| g.json_forms.leaves_out_none(g.program, field);
                 let has_optional = fields.iter().any(|field| leaves_out(self, field));
+                let rest = self.json_forms.rest_of(self.program, *id);
                 let mut written = Vec::with_capacity(fields.len());
                 for (i, field) in fields.iter().enumerate() {
+                    if rest == Some(i) {
+                        continue;
+                    }
                     let value = self.part(x.clone(), ty, i as u32);
                     let name = quoted(&self.named(field.name.as_str()));
                     if leaves_out(self, field)
@@ -311,7 +321,19 @@ impl<'p> Gen<'p> {
                         written.push(plus(name, without_empty(self.write_text(field.ty, value))));
                     }
                 }
-                if has_optional {
+                if let Some(rest) = rest {
+                    let value = self.part(x, ty, rest as u32);
+                    let map = self.part(value, fields[rest].ty, 0);
+                    let mut names = Vec::with_capacity(fields.len());
+                    for (i, field) in fields.iter().enumerate() {
+                        if i != rest {
+                            names.push(text(&self.named(field.name.as_str())));
+                        }
+                    }
+                    let args = vec![map, js::Expr::Array(names)];
+                    written.push(self.call("writeRest", args, Span::default()));
+                }
+                if has_optional || rest.is_some() {
                     return self.call("writeFields", written, Span::default());
                 }
                 let mut value = text("{");
@@ -499,11 +521,22 @@ impl<'p> Gen<'p> {
                 }
                 self.call("readMap", args, at)
             }
+            Ty::Struct(id, _) if self.form(ty) == JsonForm::Rest => {
+                let read = self.reader(self.program.structs[*id].fields[0].ty);
+                let values = vec![call(read, vec![v, path])];
+                self.struct_of(ty, values)
+            }
             Ty::Struct(id, _) => {
                 let program = self.program;
                 let fields = &program.structs[*id].fields;
+                let rest = self.json_forms.rest_of(program, *id);
                 let mut parts = Vec::with_capacity(fields.len());
-                for field in fields {
+                let mut names = Vec::with_capacity(fields.len());
+                for (i, field) in fields.iter().enumerate() {
+                    if rest == Some(i) {
+                        continue;
+                    }
+                    names.push(field.name.as_str());
                     let mut part = vec![
                         text(&self.named(field.name.as_str())),
                         self.reader(field.ty),
@@ -515,8 +548,15 @@ impl<'p> Gen<'p> {
                     }
                     parts.push(js::Expr::Array(part));
                 }
-                let names: Vec<_> = fields.iter().map(|field| field.name.as_str()).collect();
-                let values = self.read_fields(v, path, parts, &names);
+                let Some(rest) = rest else {
+                    let values = self.read_fields("readFields", v, path, parts, &names);
+                    return self.struct_of(ty, values);
+                };
+                // It is the last one of what this gives.
+                names.push(fields[rest].name.as_str());
+                let mut values = self.read_fields("readFieldsAndRest", v, path, parts, &names);
+                let map = values.pop().into_iter().collect();
+                values.insert(rest, self.struct_of(fields[rest].ty, map));
                 self.struct_of(ty, values)
             }
             Ty::Enum(id, _) => {
@@ -567,7 +607,7 @@ impl<'p> Gen<'p> {
                     parts.push(js::Expr::Array(part));
                 }
                 let names: Vec<_> = names.iter().map(String::as_str).collect();
-                g.read_fields(v, path, parts, &names)
+                g.read_fields("readFields", v, path, parts, &names)
             };
             g.variant(ty, i, values)
         });
@@ -582,16 +622,17 @@ impl<'p> Gen<'p> {
         js::Func::arrow(Vec::new(), stmts).into()
     }
 
-    /// `const [a, b] = readFields(v, path, […])`
+    /// `const [a, b] = readFields(v, path, […])`, with this function of the runtime.
     fn read_fields(
         &mut self,
+        function: &'static str,
         v: js::Expr,
         path: js::Expr,
         parts: Vec<js::Expr>,
         names: &[&str],
     ) -> Vec<js::Expr> {
         let found = self.call(
-            "readFields",
+            function,
             vec![v, path, js::Expr::Array(parts)],
             Span::default(),
         );

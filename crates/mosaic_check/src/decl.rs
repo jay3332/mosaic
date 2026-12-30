@@ -32,6 +32,7 @@ define_index! {
 }
 
 /// A file with its names.
+#[derive(Clone)]
 pub(crate) struct Module<'a> {
     pub package: PackageId,
     /// `cards.track_row`
@@ -57,6 +58,7 @@ impl Module<'_> {
 }
 
 /// A public module of the library: names from several of its files.
+#[derive(Clone)]
 pub(crate) struct PublicModule {
     pub about: &'static Public,
     pub names: Map<Symbol, Entry>,
@@ -82,6 +84,7 @@ impl Inside {
 }
 
 /// A name that an import binds.
+#[derive(Clone)]
 pub(crate) struct Imported {
     pub name: Symbol,
     /// The name in the import.
@@ -178,6 +181,7 @@ pub(crate) enum Head {
 }
 
 /// An opaque type as declared.
+#[derive(Clone)]
 pub(crate) struct OpaqueDecl<'a> {
     pub name: Symbol,
     pub module: ModuleId,
@@ -191,6 +195,7 @@ pub(crate) struct OpaqueDecl<'a> {
 }
 
 /// Something that only views, tests or the app use. Collected here, checked by the modules for components.
+#[derive(Clone)]
 pub(crate) struct Other<'a> {
     pub module: ModuleId,
     pub item: &'a ast::Item,
@@ -235,6 +240,7 @@ impl Other<'_> {
 }
 
 /// `type A = T` or `type A = T where …`
+#[derive(Clone)]
 pub(crate) struct AliasDecl<'a> {
     pub ast: &'a ast::Alias,
     pub module: ModuleId,
@@ -276,6 +282,7 @@ pub(crate) enum Visibility {
 }
 
 /// A block with members.
+#[derive(Clone)]
 pub(crate) struct Extend<'a> {
     pub module: ModuleId,
     pub seen: Visibility,
@@ -419,6 +426,7 @@ impl<'a> Source<'a> {
 }
 
 /// What the program says about a function, next to [`mosaic_ir::Func`].
+#[derive(Clone)]
 pub(crate) struct FuncInfo<'a> {
     pub source: Source<'a>,
     pub module: ModuleId,

@@ -143,6 +143,19 @@ func f() -> Counter? {
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.unknown_member 14:10 `down`: `Counter` has no member `down`
 
+## a second value for none
+func a(xs: List<float?>, i: int) -> float = xs.get(i) ?? 0
+func b(x: float?, y: float?) -> float = x ?? y
+func c(xs: List<float?>, i: int) -> float = (xs.get(i) ?? 0) ?? 0
+func d(x: int?) -> float? = none
+func e(x: int?) -> float = d(x ?? 0)
+>> type.optional 1:45 `xs.get(i) ?? 0`: this is a `float?`, which can be `none`, and a `float` is expected
+>>   note: what this `??` gives can be `none`, too, and a second one replaces that: `(xs.get(i) ?? 0) ?? …`
+>> type.optional 2:41 `x ?? y`: this is a `float?`, which can be `none`, and a `float` is expected
+>>   note: what this `??` gives can be `none`, too, and a second one replaces that: `(x ?? y) ?? …`
+>> type.optional 5:28 `d(x ?? 0)`: this is a `float?`, which can be `none`, and a `float` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
 ## entries of a map
 struct Page { title: string = "", names: List<string> = [] }
 func f(given: Map<string, Page>, lists: Map<string, List<int>>) -> (Map<string, Page>, Map<string, List<int>>) {
@@ -359,7 +372,8 @@ component Page {
 >> type.operator 10:10 `a + 1`: `+` doesn't work between an `int?` and a number
 >>   10:10 `a`: this can be `none`
 >>   9:6 `a == none`: this doesn't change the type of `a`
->>   note: `let a = a else { … }` leaves if there is none, and gives the value itself a name
+>>   note: a `let` can leave itself if there is none: `let a = … else { … }`
+>>   fix (likely): leave where the value gets its name: 8:19 `…` -> ` else `
 >> type.optional 12:57 `count`: this is a `string?`, which can be `none` and then has no `count`
 >>   12:33 `m.from != none`: this doesn't change the type of `m.from`
 >>   note: `if let from = m.from { … }` gives the value itself a name
@@ -400,7 +414,7 @@ func unknown(text: string) {
   }
 }
 >> type.optional 20:35 `parse(text) ?? if text == "a" { parse("1") } else { 2 }`: this is an `int?`, which can be `none`, and an `int` is expected
->>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>>   note: what this `??` gives can be `none`, too, and a second one replaces that: `(parse(text) ?? if text == "a" …) ?? …`
 >> name.unknown 23:24 `nothing`: there is no name `nothing` here
 
 ## `map` gives one optional
@@ -713,5 +727,5 @@ func a(x: float?) -> float? = x ?? some(1)
 func b(x: float?) -> float = x ?? some(1)
 func c(x: float?) -> float? = x ?? some("a")
 >> type.optional 3:30 `x ?? some(1)`: this is a `float?`, which can be `none`, and a `float` is expected
->>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>>   note: what this `??` gives can be `none`, too, and a second one replaces that: `(x ?? some(1)) ?? …`
 >> type.mismatch 4:36 `some("a")`: this is a `string?`, and a `float` is expected

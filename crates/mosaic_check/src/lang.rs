@@ -14,7 +14,7 @@ use crate::library::{ASSET_MEMBERS, CLI, MARKDOWN};
 use crate::syms::sym;
 
 /// Declarations of the standard library that the language refers to.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Lang {
     pub result: Option<EnumId>,
     pub order: Option<EnumId>,
@@ -49,6 +49,8 @@ pub(crate) struct Lang {
     pub own_site: Option<FuncId>,
     /// `feed.write`, whose addresses are those of `url.full`.
     pub feed_write: Option<FuncId>,
+    /// What the arguments `command` and `commands` of views call.
+    pub commands: Option<Commands>,
     /// `facts.is_open`, which wants the name of a time zone.
     pub facts_is_open: Option<FuncId>,
     /// The files that the program has at addresses of its own, and what is in them.
@@ -66,6 +68,9 @@ pub(crate) struct Lang {
     pub cli_show: Option<FuncId>,
     pub storage_save: Option<FuncId>,
     pub storage_load: Option<FuncId>,
+    pub http_download: Option<FuncId>,
+    pub http_subscribe: Option<FuncId>,
+    pub http_upload: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -91,6 +96,34 @@ pub(crate) struct Lang {
     /// Style types by name.
     pub enums: Map<Symbol, EnumId>,
     pub structs: Map<Symbol, StructId>,
+}
+
+/// Functions for the commands of a view, in `core.commands`.
+#[derive(Clone, Copy)]
+pub(crate) struct Commands {
+    /// Does the first of some commands that has a key, and says whether there is one.
+    pub hears: FuncId,
+    /// Whether one of them has a key.
+    pub has: FuncId,
+    /// Does a command after a click.
+    pub clicked: FuncId,
+    /// Whether it can't be done now.
+    pub is_off: FuncId,
+    /// Its keys for assistive technology.
+    pub spoken: FuncId,
+}
+
+impl Commands {
+    fn of(module: &Module) -> Option<Self> {
+        let func = |name: &str| module.func(Symbol::new(name));
+        Some(Self {
+            hears: func("hears")?,
+            has: func("has")?,
+            clicked: func("clicked")?,
+            is_off: func("is_off")?,
+            spoken: func("spoken")?,
+        })
+    }
 }
 
 impl Checker<'_> {
@@ -194,6 +227,9 @@ impl Checker<'_> {
             lang.feed_write = module.func(Symbol::new("write"));
         }
         let mut modules = self.modules.iter();
+        let commands = modules.find(|module| module.is_std && module.path == "core.commands");
+        lang.commands = commands.and_then(Commands::of);
+        let mut modules = self.modules.iter();
         if let Some(module) = modules.find(|module| module.is_std && module.path == "core.facts") {
             lang.facts_is_open = module.func(Symbol::new("is_open"));
         }
@@ -202,6 +238,9 @@ impl Checker<'_> {
         {
             lang.storage_save = module.func(Symbol::new("save"));
             lang.storage_load = module.func(Symbol::new("load"));
+            lang.http_download = module.func(Symbol::new("download"));
+            lang.http_subscribe = module.func(Symbol::new("subscribe"));
+            lang.http_upload = module.func(Symbol::new("upload"));
             lang.own_files = module.func(Symbol::new("own_files"));
             lang.own_answer = module.func(Symbol::new("own_answer"));
             lang.own_text = module.func(Symbol::new("own_text"));

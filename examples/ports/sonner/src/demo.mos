@@ -40,14 +40,14 @@ export component Demo {
               options: Position.cases,
               name: p => name_of(p),
               value: bind position,
-              width: 180px,
+              width: min(font.label.size * 90 / 7, window.width - space.xl * 2),
             )
             Segments(
               label: "Look",
               options: Shade.cases,
               name: s => look_name(s),
               value: bind shade,
-              min_width: 280px,
+              width: min(font.label.size * 20, window.width - space.xl * 2),
             )
           }
           Flow(gap: space.xl) {

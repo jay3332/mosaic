@@ -80,6 +80,8 @@ struct Pane {
     is_away: bool,
     /// Nobody can see it: it is minimized, or the program is in the background.
     is_hidden: bool,
+    /// It fills the screen.
+    is_full: bool,
 }
 
 impl Shown {
@@ -111,6 +113,26 @@ impl Shown {
 
     fn pane(&self) -> &Pane {
         &self.panes[self.at]
+    }
+
+    /// Whether the window that everything is about now can be seen.
+    pub fn can_be_seen(&self) -> bool {
+        !self.pane().is_hidden
+    }
+
+    /// Whether the window that everything is about now has the keyboard.
+    pub fn has_keyboard(&self) -> bool {
+        !self.pane().is_away
+    }
+
+    /// Whether one of its windows has it.
+    pub fn is_in_front(&self) -> bool {
+        self.panes.iter().any(|pane| !pane.is_away)
+    }
+
+    /// Whether the window that everything is about now fills the screen.
+    pub fn is_full(&self) -> bool {
+        self.pane().is_full
     }
 
     fn pane_mut(&mut self) -> &mut Pane {
@@ -198,7 +220,8 @@ impl Shown {
         self.at = 0;
         self.each(|shown| {
             let pane = shown.pane();
-            let (resize, is_away, is_hidden) = (pane.resize.clone(), pane.is_away, pane.is_hidden);
+            let (resize, is_away) = (pane.resize.clone(), pane.is_away);
+            let (is_hidden, is_full) = (pane.is_hidden, pane.is_full);
             let Some(program) = &mut shown.program else {
                 return;
             };
@@ -210,6 +233,9 @@ impl Shown {
             }
             if is_hidden {
                 program.input(Input::WindowShown(false));
+            }
+            if is_full {
+                program.input(Input::WindowFull(true));
             }
         });
         if let (Some(live), Some(program)) = (&mut self.live, &mut self.program) {
@@ -417,6 +443,7 @@ impl Shown {
             }
             Event::State(state) => {
                 self.input(Input::WindowShown(!state.hidden || state.covered), now);
+                self.input(Input::WindowFull(state.fullscreen), now);
                 false
             }
             Event::Key(key) if ends_tools(&key) && self.has_tool() => {
@@ -447,11 +474,14 @@ impl Shown {
                 self.cover_window(now);
             }
             true
-        } else if let Input::WindowShown(on) = input {
-            self.pane_mut().is_hidden = !on;
+        } else if let Input::WindowShown(on) | Input::WindowFull(on) = input {
+            let pane = self.pane_mut();
+            match input {
+                Input::WindowShown(_) => pane.is_hidden = !on,
+                _ => pane.is_full = on,
+            }
             // Also for the program below something that lies over it.
-            self.both()
-                .for_each(|one| _ = one.input(Input::WindowShown(on)));
+            self.both().for_each(|one| _ = one.input(input.clone()));
             true
         } else {
             let is_press = matches!(

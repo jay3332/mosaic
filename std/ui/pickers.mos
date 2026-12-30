@@ -165,11 +165,14 @@ component Entries<T: Equatable> {
   property value: T?
   /// In a list that opens: the entry that it begins with. There the arrow keys only move, and Enter chooses. In others they choose at once.
   property start: int? = none
+  /// It was opened with a finger. Then nothing says where the arrow keys are, until somebody uses them.
+  property touched: bool = false
   event choose(item: T)
   /// Enter or a press, after `choose`. For lists that are always open.
   event decide?(item: T)
   consume clock, focus
   state at = max(start ?? 0, 0)
+  state has_keys = false
   state typed = ""
   state typed_at = Instant(0.0)
 
@@ -185,6 +188,7 @@ component Entries<T: Equatable> {
     label: label,
     focus_group: .vertical,
     on key(k) {
+      has_keys = true
       if k.is(.down) {
         go(at + 1)
       } else if k.is(.up) {
@@ -200,7 +204,7 @@ component Entries<T: Equatable> {
       } else if k.is(.space) || k.is(.enter) && start != none {
         // In a list that is always open, Enter is a press. A space isn't, because it can be a part of a name that somebody types.
         if let item = items.get(at) { choose(item) }
-      } else if k.is(.character) {
+      } else if k.is(.character) && k.types(k.text) {
         let now = clock.now()
         typed = if now - typed_at < 1s { "$typed${k.text.lower()}" } else { k.text.lower() }
         typed_at = now
@@ -214,7 +218,7 @@ component Entries<T: Equatable> {
     for (i, item) in items.enumerated() key i {
       let chosen = value == item
       Row(
-        use Entry(marked: start != none && at == i),
+        use Entry(marked: start != none && at == i && (has_keys || !touched)),
         id: "$i",
         role: .option,
         label: name(item),
@@ -314,11 +318,14 @@ export component Select<T: Equatable> {
   consume focus
   /// Where the open list begins.
   state start: int? = none
+  state touched = false
   state field_width = 0px
   computed chosen_at = if let chosen = value { options.index_of(chosen) } else { none }
   /// About as wide as the longest name, so that what stands beside it seldom moves with a choice.
   computed widest =
-    7px * min(options.fold(placeholder.count, (most, option) => max(most, name(option).count)), 24)
+    font.small.size
+    / 2
+    * min(options.fold(placeholder.count, (most, option) => max(most, name(option).count)), 24)
 
   Field(
     label: if hide_label { "" } else { label },
@@ -326,6 +333,12 @@ export component Select<T: Equatable> {
     error: error,
     named: true,
     width: if hide_label { .auto } else { .fill },
+    // What stands beside it in a `Flow` goes to the next line before nobody can read the choice.
+    min_width: if hide_label {
+      .auto
+    } else {
+      min(widest, 56px) + 2 * space.md + space.xs + control.icon + 2px
+    },
     on label_click => focus.to("choice"),
   ) {
     if quiet {
@@ -357,12 +370,16 @@ export component Select<T: Equatable> {
     },
     when quiet && start == none && hovered && !disabled { set background = color.hover },
     on resize(size) => field_width = size.width,
-    on click => start = if start == none { chosen_at ?? 0 } else { none },
+    on click(p) {
+      touched = p.kind is .touch
+      start = if start == none { chosen_at ?? 0 } else { none }
+    },
     on key(k) {
       if start != none { return false }
+      touched = false
       if k.is(.down) || k.is(.up) {
         start = chosen_at ?? 0
-      } else if k.is(.character) {
+      } else if k.is(.character) && k.types(k.text) {
         start = jump(options.map(name), k.text.lower(), chosen_at ?? -1) ?? chosen_at ?? 0
       } else {
         return false
@@ -417,6 +434,7 @@ export component Select<T: Equatable> {
             row: row,
             value: value,
             start: start,
+            touched: touched,
             on choose(option) {
               change(option)
               start = none
@@ -674,10 +692,13 @@ export component ChipField<T: Equatable> {
   property limit: int = 50
   /// One was added or taken away. `value: bind labels` stores them.
   event change(value: List<T>)
+  consume clock
   consume focus
   state typed = ""
   state open = false
   state at = 0
+  /// The text has just heard `blur`, and may keep the keyboard.
+  state stays = false
   state scrolled = 0px
   state list_height = 0px
   state field_width = 0px
@@ -799,6 +820,10 @@ export component ChipField<T: Equatable> {
           typed = ""
         }
         open = false
+        // Before a command runs, `focus` comes right after this, before any time passes: then the text has kept the keyboard.
+        stays = true
+        await clock.sleep(0s)
+        stays = false
       },
     ) {
       for (i, option) in value.enumerated() key i {
@@ -831,7 +856,10 @@ export component ChipField<T: Equatable> {
         // Without chips, the words begin where they do in other fields.
         pad_x: if value.is_empty { space.sm } else { space.xs },
         expanded: open && (!offers.is_empty || is_unknown),
-        on focus => open = true,
+        on focus {
+          if !stays { open = true }
+          stays = false
+        },
         on change(text) => type_text(text),
       )
       if open && (!offers.is_empty || is_unknown) {
@@ -932,7 +960,7 @@ component PickedChip {
     },
   ) {
     Text(text, overflow: .ellipsis)
-    Icon(.x, size: 14px, color: color.text_muted)
+    Icon(.x, size: control.icon * 7 / 8, color: color.text_muted)
   }
 }
 
@@ -1047,7 +1075,7 @@ export component ColorField {
                     if only_swatches { open = false }
                   },
                 ) {
-                  if value == tint { Icon(.check, size: 14px) }
+                  if value == tint { Icon(.check, size: control.icon * 7 / 8) }
                 }
               }
             }
@@ -1443,6 +1471,16 @@ test "an arrow key only changes a list, and Enter decides" {
   expect view.events == [.change("Pear")]
   view.press(.enter)
   expect view.events == [.change("Pear"), .change("Pear"), .choose("Pear")]
+}
+
+test "in a Flow, a Select goes to the next line before nobody can read the choice" {
+  let view = render Flow(gap: space.md) {
+    TextField("Name", value: "", width: 200px, on change {})
+    Select("City", options: ["Amsterdam", "Berlin"], name: c => c, value: "Berlin", on change {})
+  }
+  view.resize(width: 280px, height: 400px)
+  let name = view.find(.text_field, "Name")
+  expect view.find(.combo_box, "City").bounds.y > name.bounds.y + name.bounds.height
 }
 
 test "a whole name counts without Enter" {

@@ -12,7 +12,7 @@ use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
 use super::view::Holds;
-use super::{Body, Direct, Ret, VarKind, Want};
+use super::{Body, Direct, Ret, VarKind, Want, dropped};
 use crate::assets::Wanted;
 use crate::checker::Mention;
 use crate::comps::{Sort, ViewSig};
@@ -1025,6 +1025,14 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
         want: Want,
     ) -> Expr {
+        if given.args.len() == 2 && self.is_dropped_file(id, case) {
+            self.quietly(given);
+            self.report(
+                Diagnostic::error("call.arguments", given.span, dropped::ONE_PART)
+                    .note(dropped::MAKES),
+            );
+            return self.error(given.span);
+        }
         let mut sig = self.c.case_sig(id, case);
         let mut known = known;
         known.resize(sig.generics.len(), None);

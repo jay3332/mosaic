@@ -174,7 +174,6 @@ impl Bus {
     }
 
     /// Answers a call.
-    #[cfg(feature = "accessibility")]
     pub(super) fn reply(
         &mut self,
         call: &Message,

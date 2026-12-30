@@ -36,7 +36,7 @@ until [ "$(gh run view <number> --json status -q .status)" = completed ]; do sle
 gh run view <number> --log-failed | tail -60
 ```
 
-As soon as it is on `main`, this is better, because nothing else runs beside it: write `[skip ci]` into the message, then `gh workflow run try.yml --ref local/<task> -f crates='mosaic_c mosaic_check'`, with `-f system=windows-latest` or `macos-latest` if it depends on the system. `mosaic_shell` has [a workflow of its own](../../.github/workflows/shell.yml) with windows, phones and tablets, which starts by hand too.
+As soon as it is on `main`, this is better, because nothing else runs beside it: write `[skip ci]` into the message, then `gh workflow run try.yml --ref local/<task> -f crates='mosaic_c mosaic_check'`, with `-f system=windows-latest` or `macos-latest` if it depends on the system. `mosaic_shell` has [a workflow of its own](../../.github/workflows/shell.yml) with windows, phones and tablets, which starts by hand too. Ask it for a part: `gh workflow run shell.yml --ref local/<task> -f part=linux`, or `apple` (macOS, iPhone and iPad), `windows`, `phones` (Android; one of them with `-f phone=36`) and `mosaic run`. Without a part, everything runs.
 
 - Only 20 jobs run at a time for all machines, so ask for the crates that you changed, not for all.
 - A round takes from one minute for a small crate to 15 for the checker and the generators. So work on two or three branches in turns, and never wait for one.

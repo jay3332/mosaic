@@ -111,6 +111,34 @@ fn made(name: &str, source: &str, is_release: bool) -> String {
         .replace(&format!("{stem}_{number}.c"), &format!("{stem}.c"))
 }
 
+/// Their C isn't compared, because it has all of `http` in it.
+#[test]
+fn requests_outside_of_components() {
+    let source = "
+async func load(url: string) -> string needs { http } {
+  let sent = await http.send(Request(url))
+  let answer = await http.get(url)
+  return (sent.value?.text ?? \"\") + (answer.value?.text ?? \"\")
+}
+";
+    let made = made("requests.mos", source, true);
+    assert!(made.contains(" *f_load(mos_str url, "));
+    assert!(made.contains("mos_http_send("));
+}
+
+/// On a page, nothing is counted unless somebody has asked before it is sent.
+#[test]
+fn an_upload_asks_before_it_begins() {
+    let source = "
+async func send_large(url: string) -> int needs { http, clock } {
+  let result = await http.upload(Request(url, method: .post, body: .text(\"a\")), sent: _ => { })
+  return result.value?.status ?? 0
+}
+";
+    let made = made("large.mos", source, true);
+    assert!(made.contains("(void)mos_http_left("));
+}
+
 #[test]
 fn small_programs() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");

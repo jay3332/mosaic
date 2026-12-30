@@ -775,6 +775,8 @@ pub fn sample() -> Sample {
         dark_theme: ThemeId(1),
         terminal_theme: ThemeId(0),
         terminal_dark_theme: ThemeId(0),
+        follows_text_size: false,
+        size_themes: 0,
         fidelity: Fidelity::Balanced,
         optimize: Optimize::Balanced,
         windows: vec![Window {
@@ -787,6 +789,9 @@ pub fn sample() -> Sample {
         files: vec![],
         own_answer: None,
         site: None,
+        schemes: Vec::new(),
+        file_types: Vec::new(),
+        once: None,
         provides: vec![],
         contexts: vec![],
         on_stop: None,

@@ -3,26 +3,32 @@
 //! What takes time happens on threads, which never touch the program: their results wait in [`Platform::finished`], and whoever shows the
 //! program is woken. What only the front end can do, such as using the clipboard, waits on the [`Desk`] between the two.
 
+/// The files of programs in the interpreter are those of finished programs.
+#[path = "../../../../mosaic_rt/src/services/disk.rs"]
+mod disk;
 mod files;
 mod http;
+mod parts;
 mod socket;
 mod storage;
 mod tape;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, Heard, HttpFailure, HttpResponse, OperationId, Platform, Request, Sense, Silence,
-    StorageProblem, TapeCall, decode_picture, picture_from, picture_of_values,
+    Answer, Converted, Heard, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform,
+    Request, Scheduled, Sense, Silence, StorageProblem, TapeCall, decode_picture, picture_from,
+    picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -31,8 +37,11 @@ use mosaic_media::Output;
 use mosaic_scene::{ImageRef, Picture};
 use mosaic_socket::News;
 
+pub use self::files::{chosen, chosen_place, save};
+
 use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
+use self::parts::Flow;
 use self::socket::{Sockets, told};
 use self::storage::Storage;
 use self::tape::Tapes;
@@ -52,12 +61,15 @@ pub enum Wish {
     Paste(OperationId),
     /// Something that the front end shows, or answers with "no".
     Ask(OperationId, Request),
+    /// Nobody waits any more for this [`Request::KeepAwake`] or [`Request::MenuChoice`].
+    Sleep(OperationId),
 }
 
 /// What a thread has found out.
 #[derive(Debug)]
 enum Found {
     Http(Result<Reply, HttpFailure>),
+    HttpPart(Result<Vec<u8>, HttpFailure>),
     File(Done),
     Agreed(bool),
     Socket(News),
@@ -66,6 +78,8 @@ enum Found {
     Heard(Heard),
     /// Where a player is, in milliseconds.
     Place(f64),
+    Converted(Result<Converted, PictureFailure>),
+    Scheduled(Scheduled),
     /// Somebody else has changed a file.
     Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
@@ -175,12 +189,20 @@ pub struct System {
     files: Option<Sender<Job>>,
     watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
+    /// Pictures that are on their way, with the run that asked for them.
+    pictures: HashMap<(u32, ImageRef), UnderWay>,
+    /// Answers that come in parts, by the numbers that the program has for them.
+    answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
     sockets: Option<Sockets>,
     /// None until something sounds.
     tapes: Option<Tapes>,
     /// In place of them if nobody shall hear anything.
     silence: Option<Silence>,
+    /// Messages for later, each with whether it still is to be shown.
+    plans: HashMap<String, Arc<AtomicBool>>,
+    /// Those for which the screen stays on.
+    awake: HashSet<OperationId>,
 }
 
 impl std::fmt::Debug for System {
@@ -278,11 +300,15 @@ impl System {
             files: None,
             watch: Watch::new(),
             requests: HashMap::new(),
+            pictures: HashMap::new(),
+            answers: HashMap::new(),
             sockets: None,
             tapes: None,
             // Tests of `mosaic run` say so, too.
             silence: (around.is_silent || std::env::var_os("MOSAIC_SILENT").is_some())
                 .then(Silence::default),
+            plans: HashMap::new(),
+            awake: HashSet::new(),
         }
     }
 
@@ -317,13 +343,68 @@ impl System {
         });
     }
 
+    /// Only folders among the program's own things are for nobody else.
+    fn is_for_others(&self) -> bool {
+        !self.files_in.starts_with(&self.folder)
+    }
+
+    fn make_folder(&self) -> disk::Make {
+        if self.is_for_others() {
+            |path| std::fs::create_dir_all(path)
+        } else {
+            storage::make_folder
+        }
+    }
+
+    /// A pipe that somebody has given to a program of the command line, as in `tool <(sort a.txt)`. Only its paths begin where somebody is.
+    fn given_pipe(&self, path: &str) -> Option<PathBuf> {
+        let is_line = self.is_for_others();
+        is_line.then(|| files::pipe(&self.files_in, path)).flatten()
+    }
+
+    fn wait_for_file(&self, id: OperationId, path: &str, given: Option<(u64, Option<f64>)>) {
+        let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+        let tell = move |id| {
+            if to_here.send((Some(id), Found::Changed)).is_ok() {
+                wake();
+            }
+        };
+        self.watch.wait(&self.files_in, path, given, id, tell);
+    }
+
+    /// Shows a message at a time, as long as the program runs. One that is on the screen can't be taken away again here.
+    fn plan(&mut self, id: OperationId, name: &Str, at: f64, title: &str, text: &str) {
+        self.withdraw(name);
+        // Nothing here shows messages on Windows: see `notify`.
+        if cfg!(windows) {
+            return self.on_thread(Some(id), || Found::Scheduled(Scheduled::Refused));
+        }
+        let is_wanted = Arc::new(AtomicBool::new(true));
+        self.plans.insert(name.to_string(), is_wanted.clone());
+        let app = self.agent.split('/').next().unwrap_or("").to_owned();
+        let (title, text) = (title.to_owned(), text.to_owned());
+        thread::spawn(move || {
+            while is_wanted.load(Ordering::Relaxed) {
+                let now = UNIX_EPOCH.elapsed().unwrap_or_default();
+                let left = at - now.as_secs_f64() * 1000.0;
+                // Also for a time that is no number.
+                if left <= 0.0 || left.is_nan() {
+                    notify(&app, &title, &text);
+                    return;
+                }
+                // In steps, because it may be taken back, and because the computer may sleep.
+                thread::sleep(Duration::from_secs_f64(left.min(500.0) / 1000.0));
+            }
+        });
+        self.on_thread(Some(id), || Found::Scheduled(Scheduled::WhileRunning));
+    }
+
     /// Does something with a file, after everything that was asked for before.
     fn with_file(&mut self, id: OperationId, path: &Str, work: Work) {
         let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
         let (folder, path) = (self.files_in.clone(), path.to_string());
         let watch = self.watch.clone();
-        // Only folders among the program's own things are for nobody else.
-        let is_for_others = !folder.starts_with(&self.folder);
+        let is_for_others = self.is_for_others();
         let job: Job = Box::new(move || {
             if is_for_others
                 && matches!(work, Work::Write { .. })
@@ -346,20 +427,25 @@ impl System {
         let _ = files.send(job);
     }
 
-    fn fetch(&self, image: ImageRef, url: &str) {
+    fn fetch(&mut self, image: ImageRef, url: &str) {
         let call = Call {
             method: "GET",
             url: url.to_owned(),
             headers: Vec::new(),
-            body: String::new(),
+            body: Vec::new(),
             timeout: 60_000.0,
             redirects: true,
+            // As for a request of a program that says nothing else.
+            most: 100_000_000,
+            counts: false,
         };
         let run = self.desk.0.borrow().run;
+        let under_way = UnderWay::default();
+        self.pictures.insert((run, image), under_way.clone());
         self.on_thread(None, move || {
-            let file = match http::fetch(&call) {
-                Ok((200..300, bytes)) => Ok(bytes),
-                Ok((status, _)) => Err(format!("the server answered with {status}")),
+            let file = match http::send(&call, &under_way) {
+                Ok(reply) if (200..300).contains(&reply.status) => Ok(reply.body),
+                Ok(reply) => Err(format!("the server answered with {}", reply.status)),
                 Err(HttpFailure::Offline) => Err("no connection".to_owned()),
                 Err(HttpFailure::Timeout) => Err("the server took too long to answer".to_owned()),
                 Err(HttpFailure::Other(why)) => Err(why),
@@ -370,6 +456,21 @@ impl System {
                 file.map_err(|why| format!("{}: {why}", call.url)),
             )
         });
+    }
+}
+
+/// Another run of the program plans its own messages, and nobody waits for answers any more.
+impl Drop for System {
+    fn drop(&mut self) {
+        for plan in self.plans.values() {
+            plan.store(false, Ordering::Relaxed);
+        }
+        for answer in self.answers.values() {
+            answer.close();
+        }
+        for call in self.requests.values().chain(self.pictures.values()) {
+            call.give_up();
+        }
     }
 }
 
@@ -398,46 +499,98 @@ impl Platform for System {
                 body,
                 timeout,
                 redirects,
+                most,
+                line,
             } => {
                 let headers = headers.iter().map(|(n, v)| (n.to_string(), v.to_string()));
                 let mut call = Call {
                     method,
                     url: url.to_string(),
                     headers: headers.collect(),
-                    body: body.to_string(),
+                    body,
                     timeout,
                     redirects,
+                    most,
+                    counts: false,
                 };
-                if !call.body.is_empty() && !call.has("content-type") {
-                    // A text that nobody has given a type is one, as browsers say.
-                    let text = "text/plain;charset=UTF-8";
-                    call.headers.push(("Content-Type".into(), text.into()));
-                }
                 if !call.has("user-agent") && !self.agent.is_empty() {
                     call.headers.push(("User-Agent".into(), self.agent.clone()));
+                }
+                if line != 0 {
+                    self.close_http(line);
+                    call.timeout = f64::INFINITY;
+                    call.counts = !call.body.is_empty();
+                    match Flow::open(call) {
+                        Ok(flow) => {
+                            self.answers.insert(line, flow.clone());
+                            self.on_thread(Some(id), move || Found::Http(flow.head(timeout)));
+                        }
+                        Err(why) => self.on_thread(Some(id), move || Found::Http(Err(why))),
+                    }
+                    return Ok(());
                 }
                 let under_way = UnderWay::default();
                 self.requests.insert(id, under_way.clone());
                 self.on_thread(Some(id), move || Found::Http(http::send(&call, &under_way)));
             }
-            Request::ReadFile(path) => self.with_file(id, &path, Work::Read),
+            Request::HttpPart { line, timeout } => {
+                // Without the connection, nobody waits for the answer.
+                if let Some(flow) = self.answers.get(&line).cloned() {
+                    self.on_thread(Some(id), move || Found::HttpPart(flow.next(timeout)));
+                }
+            }
+            Request::ReadFile(path) => match self.given_pipe(&path) {
+                // Nobody waits for whoever writes into it, but this read.
+                Some(pipe) => {
+                    self.on_thread(Some(id), move || Found::File(files::read_pipe(&pipe)))
+                }
+                None => self.with_file(id, &path, Work::Read),
+            },
             Request::WriteFile {
                 path,
                 data: bytes,
                 overwrite,
+                time: _,
             } => self.with_file(id, &path, Work::Write { bytes, overwrite }),
-            Request::FileChanged(path) => {
-                let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
-                self.watch.wait(&self.files_in, &path, id, move |id| {
-                    if to_here.send((Some(id), Found::Changed)).is_ok() {
-                        wake();
-                    }
-                });
+            Request::ReadPart {
+                path,
+                from,
+                to,
+                whole_lines,
+            } => {
+                let part = Work::Part {
+                    from,
+                    to,
+                    whole_lines,
+                };
+                self.with_file(id, &path, part);
+            }
+            Request::AppendFile {
+                path,
+                data: bytes,
+                time: _,
+            } => {
+                let make = self.make_folder();
+                self.with_file(id, &path, Work::Append { bytes, make });
+            }
+            Request::AlterFiles {
+                how,
+                from,
+                to,
+                time: _,
+            } => {
+                let (to, make) = (to.to_string(), self.make_folder());
+                self.with_file(id, &from, Work::Alter { how, to, make });
+            }
+            Request::FileChanged(path) => self.wait_for_file(id, &path, None),
+            Request::FileDiffers(path, size, time) => {
+                self.wait_for_file(id, &path, Some((size, time)));
             }
             // Nobody else changes what a program keeps while it is developed.
             Request::StoredChanged(_) => {}
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
-            Request::ListFolder(path) => self.with_file(id, &path, Work::List),
+            Request::Entry(path) => self.with_file(id, &path, Work::Entry),
+            Request::Entries(path) => self.with_file(id, &path, Work::Entries),
             Request::Socket(call) => {
                 let sockets = (self.sockets)
                     .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
@@ -463,6 +616,13 @@ impl Platform for System {
                 let _ = self.to_here.send((Some(id), Found::Place(place)));
                 (self.wake)();
             }
+            Request::Picture(call) => {
+                self.on_thread(Some(id), move || Found::Converted(call.work()));
+            }
+            Request::KeepAwake { .. } | Request::MenuChoice { .. } => {
+                self.awake.insert(id);
+                self.desk.wish(Wish::Ask(id, request));
+            }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
             // The program that shows them needs no permission.
             Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
@@ -471,11 +631,22 @@ impl Platform for System {
                 let (title, text) = (title.to_string(), text.to_string());
                 self.on_thread(Some(id), move || Found::Agreed(notify(&app, &title, &text)));
             }
+            Request::Schedule {
+                title,
+                text,
+                at,
+                id: name,
+            } => self.plan(id, &name, at, &title, &text),
             request @ (Request::ReadInput
             | Request::ShowAtPrompt
             | Request::ChooseFiles { .. }
+            | Request::ChooseFolder
+            | Request::ChoosePlace(_)
             | Request::SaveAs(..)
             | Request::Share { .. }
+            | Request::FullScreen { .. }
+            | Request::ReadPicture
+            | Request::CopyPicture(_)
             | Request::Foreign { .. }) => self.desk.wish(Wish::Ask(id, request)),
         }
         Ok(())
@@ -485,6 +656,7 @@ impl Platform for System {
         while let Ok((id, found)) = self.arrivals.try_recv() {
             let answer = match found {
                 Found::Picture(run, image, file) => {
+                    self.pictures.remove(&(run, image));
                     self.desk.take(run, image, file);
                     continue;
                 }
@@ -493,22 +665,28 @@ impl Platform for System {
                     HttpResponse {
                         status: reply.status,
                         headers: headers.map(|(n, v)| (Str::new(n), Str::new(v))).collect(),
-                        body: Str::new(&reply.body),
+                        body: reply.body,
                         url: Str::new(&reply.url),
+                        took: reply.took,
                     }
                 })),
+                Found::HttpPart(part) => Answer::HttpPart(part),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),
                 Found::File(Done::Nothing(done)) => Answer::Done(done),
-                Found::File(Done::Names(names)) => {
-                    Answer::Names(names.map(|names| names.iter().map(|n| Str::new(n)).collect()))
+                Found::File(Done::Entry(entry)) => Answer::Entry(entry.map(files::given)),
+                Found::File(Done::Entries(entries)) => {
+                    let given = |all: Vec<_>| all.into_iter().map(files::given).collect();
+                    Answer::Entries(entries.map(given))
                 }
                 Found::Agreed(done) => Answer::Agreed(done),
+                Found::Scheduled(who) => Answer::Scheduled(who),
                 Found::Changed => Answer::Changed,
                 Found::Socket(news) => Answer::Socket(told(news)),
                 Found::Tape(news) => Answer::Tape(tape::told(news)),
                 Found::Place(place) => Answer::Place(place),
                 Found::Captured(news) => Answer::Microphone(tape::captured(news)),
                 Found::Heard(heard) => Answer::Microphone(heard),
+                Found::Converted(made) => Answer::Converted(made),
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);
@@ -536,6 +714,19 @@ impl Platform for System {
             under_way.give_up();
         }
         self.watch.cancel(id);
+        if self.awake.remove(&id) {
+            self.desk.wish(Wish::Sleep(id));
+        }
+    }
+
+    fn close_http(&mut self, line: i32) {
+        if let Some(flow) = self.answers.remove(&line) {
+            flow.close();
+        }
+    }
+
+    fn http_left(&mut self, line: i32) -> i32 {
+        self.answers.get(&line).map_or(0, |flow| flow.sent())
     }
 
     fn close_socket(&mut self, line: i32) {
@@ -573,6 +764,12 @@ impl Platform for System {
 
     fn open_url(&mut self, url: &str) {
         self.desk.wish(Wish::Open(url.to_owned()));
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        if let Some(plan) = self.plans.remove(id) {
+            plan.store(false, Ordering::Relaxed);
+        }
     }
 
     fn name(&self) -> &str {
@@ -685,6 +882,7 @@ mod tests {
                 path: "a.txt".into(),
                 data: text.clone(),
                 overwrite: true,
+                time: 0.0,
             };
             system.start(OperationId(2 * number), write).unwrap();
             let read = Request::ReadFile("a.txt".into());
@@ -706,6 +904,36 @@ mod tests {
             .unwrap();
         let missing = Answer::Bytes(Err(FileFailure::NotFound));
         assert_eq!(wait(&mut system), (OperationId(200), missing));
+    }
+
+    /// Somebody else could read what the program has sent, and who it said that it is.
+    #[test]
+    fn nothing_is_left_of_what_is_under_way() {
+        let folder = TestFolder::new(&[]);
+        let mut system = system(&folder);
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Str::new(&format!("http://{}", server.local_addr().unwrap()));
+        let sends = Request::Http {
+            method: "POST",
+            url: url.clone(),
+            headers: Vec::new(),
+            body: b"password".to_vec(),
+            timeout: 20_000.0,
+            redirects: true,
+            most: 1000,
+            line: 0,
+        };
+        system.start(OperationId(1), sends).unwrap();
+        assert!(system.picture(ImageRef(1), &Image::Url(url)).is_none());
+        // It answers neither of them.
+        let _asked = [server.accept().unwrap(), server.accept().unwrap()];
+        let calls = system.requests.values().chain(system.pictures.values());
+        let files: Vec<_> = calls.flat_map(UnderWay::files).collect();
+        // The heads of both answers, and what is sent.
+        assert_eq!(files.len(), 3);
+        assert!(files.iter().all(|file| file.exists()));
+        drop(system);
+        assert!(!files.iter().any(|file| file.exists()));
     }
 
     #[test]

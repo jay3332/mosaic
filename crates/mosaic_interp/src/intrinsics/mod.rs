@@ -32,6 +32,7 @@ mod numbers;
 pub(crate) use numbers::quick_math;
 mod media;
 mod services;
+pub(crate) use services::file_value;
 mod sockets;
 pub(crate) mod sorting;
 mod test;

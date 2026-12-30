@@ -91,10 +91,40 @@ func main(args: List<string>) -> int needs { cli } {
 app Greeter { run = main }
 "#,
     ),
+    warning(
+        "app.files_unasked",
+        "The system opens files with the app, and nothing asks for them",
+        "`file_types` in the `app` says which files the system opens with it. `await arrivals.opened()` gives them, in a loop, because more can come while the app runs. Without that, a file opens the app and nothing else happens.",
+        r#"
+component Editor { Text("Nothing is open") }
+
+app Todo {
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+  window Main { Editor() }
+}
+"#,
+        r#"
+component Editor {
+  consume arrivals
+  state name = "Nothing"
+  mount {
+    while true {
+      for file in await arrivals.opened() { name = file.name }
+    }
+  }
+  Text("$name is open")
+}
+
+app Todo {
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+  window Main { Editor() }
+}
+"#,
+    ),
     error(
         "app.setting",
         "The app has no such setting, or it takes another value",
-        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`. Each is given once, with a constant value, except for `run`, which names a function.",
+        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `text_scale`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`. Each is given once, with a constant value, except for `run`, which names a function, and `text_scale`, which is always `system.text_scale`: texts and controls then have the size that the person has chosen for all programs. On pages the browser does that by itself.",
         r#"
 component Hello { Text("Hello") }
 

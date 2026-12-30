@@ -44,6 +44,8 @@ An installed `mosaic` makes pages, and programs for the system that it runs on, 
 
 The first build for a system compiles that part, which takes one to two minutes, and later ones take seconds. While you try things out, `mosaic build --develop` needs about half of the time for the first one. Its programs are large, so don't give them to others.
 
+A page whose `app` has an `icon` can also be installed: on phones from the browser's menu, on computers from its address bar. It then has its own window and stands among the other apps. The icon has to be an SVG, or a square PNG at least 192 pixels wide.
+
 If something is missing on your computer for a system, you read what it is and how to get it. `mosaic doctor` says it for all of them at once.
 
 ## The same everywhere?

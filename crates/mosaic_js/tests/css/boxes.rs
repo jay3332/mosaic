@@ -2,9 +2,9 @@
 
 use mosaic_abi::{Anchor, Extent, NodeKind, PropId, Sticky};
 use mosaic_js::css::{Options, Static, page};
-use mosaic_layout::Size;
+use mosaic_layout::{LayoutStyle, Limit, Size};
 
-use super::trees::{Arena, Choices, Rng, random_tree};
+use super::trees::{Arena, Choices, Rng, add_parts, random_tree};
 use super::{browser, expected, style};
 
 /// Makes some views inside scrolls stick, but none inside another one that does.
@@ -41,6 +41,9 @@ fn tree(seed: u64) -> Arena {
         grids: seed % 3 == 1,
     };
     let mut arena = random_tree(seed, choices);
+    if seed % 5 == 4 {
+        add_parts(&mut arena, seed);
+    }
     if seed % 2 == 1 {
         add_sticky(&mut arena, &mut Rng(!seed));
     }
@@ -49,6 +52,9 @@ fn tree(seed: u64) -> Arena {
         root.kind = Some(NodeKind::Layer);
         root.style.align_self = None;
         root.style.gap = Rng(seed).pick(&[0.0, 8.0, 24.0]);
+    }
+    for id in 0..arena.nodes.len() {
+        leave_out(&mut arena, id);
     }
     let shares: Vec<bool> = (0..arena.nodes.len())
         .map(|id| shares_height(&arena, id))
@@ -67,6 +73,114 @@ fn tree(seed: u64) -> Arena {
     arena
 }
 
+/// Takes limits out that CSS can't say in this place. "Where a browser differs" in `docs/design/css-mapping.md` has what comes of them instead.
+fn leave_out(arena: &mut Arena, id: usize) {
+    let is_own = |extent: Extent| matches!(extent, Extent::Auto | Extent::Hug);
+    let depends = height_depends(arena, id);
+    let is_squeezed = arena.nodes[id].parent.is_some_and(|parent| {
+        let kind = arena.nodes[parent as usize].kind;
+        matches!(kind, Some(NodeKind::Row | NodeKind::Flow)) && can_be_squeezed(arena, parent)
+    });
+    let node = &mut arena.nodes[id];
+    let is_image = node.kind == Some(NodeKind::Image);
+    let style = &mut node.style;
+    let heights = |style: &mut LayoutStyle, is_out: &dyn Fn(Limit) -> bool| {
+        for limit in [&mut style.min_height, &mut style.max_height] {
+            if is_out(*limit) {
+                *limit = Limit::NONE;
+            }
+        }
+    };
+    // CSS takes a limit in percent through the ratio, and the width is another one then.
+    if (is_image || style.aspect > 0.0) && !matches!(style.width, Extent::Px(_)) {
+        heights(style, &|limit| limit.as_part().is_some());
+    }
+    // A browser asks such a view in a row for its natural width, and forgets how narrow it can be.
+    if is_squeezed
+        && !matches!(style.width, Extent::Auto | Extent::Hug | Extent::Fill(_))
+        && style.min_width.is_hug()
+    {
+        style.min_width = Limit::NONE;
+    }
+    // The height of the content would depend on itself.
+    if depends {
+        heights(style, &Limit::is_hug);
+    }
+    // The width says how high the picture is, but a browser takes the width from the height first.
+    let has_width = style.min_width.is_set() || style.max_width.is_set();
+    if is_image && has_width && is_own(style.width) && matches!(style.height, Extent::Px(_)) {
+        heights(style, &Limit::is_hug);
+    }
+    if node.kind != Some(NodeKind::Box) || node.children.len() < 2 {
+        return;
+    }
+    // What fills a box has no say in how large it is, except in CSS with such limits.
+    for child in node.children.clone() {
+        let style = &mut arena.nodes[child as usize].style;
+        let fills = |extent| style.fill > 0.0 || matches!(extent, Extent::Auto | Extent::Fill(_));
+        let is_more = |limit: Limit| limit.as_part().is_some_and(|part| part > 1.0);
+        let (fills_x, fills_y) = (fills(style.width), fills(style.height));
+        for (fills, least, most) in [
+            (fills_x, &mut style.min_width, &mut style.max_width),
+            (fills_y, &mut style.min_height, &mut style.max_height),
+        ] {
+            if fills && most.is_hug() {
+                *most = Limit::NONE;
+            }
+            if fills && is_more(*least) {
+                *least = Limit::NONE;
+            }
+        }
+    }
+}
+
+/// Whether a view can be asked for its natural width and then get less than that.
+fn can_be_squeezed(arena: &Arena, id: u32) -> bool {
+    let node = &arena.nodes[id as usize];
+    let style = &node.style;
+    match style.width {
+        Extent::Px(_) if style.fill == 0.0 => false,
+        Extent::Ratio(_) => true,
+        _ if style.max_width.is_set() => true,
+        _ => node
+            .parent
+            .is_some_and(|parent| can_be_squeezed(arena, parent)),
+    }
+}
+
+/// Whether the height of something in a view is a part of the height of the view.
+fn height_depends(arena: &Arena, id: usize) -> bool {
+    let node = &arena.nodes[id];
+    let is_column = node.kind == Some(NodeKind::Column);
+    let mut shares = Vec::new();
+    for child in &node.children {
+        let style = &arena.nodes[*child as usize].style;
+        let has_part = [style.min_height, style.max_height]
+            .iter()
+            .any(|limit| limit.as_part().is_some());
+        if has_part || matches!(style.height, Extent::Ratio(_)) {
+            return true;
+        }
+        match style.height {
+            _ if style.fill > 0.0 => shares.push(style.fill),
+            Extent::Fill(weight) => shares.push(weight),
+            _ => {}
+        }
+        let is_given = matches!(style.height, Extent::Px(_)) && style.fill == 0.0;
+        if !is_given && height_depends(arena, *child as usize) {
+            return true;
+        }
+    }
+    is_column && (shares.len() > 1 || shares.iter().any(|weight| *weight < 1.0))
+}
+
+/// The views as they are in the document.
+fn in_order(arena: &Arena, id: u32) -> Vec<u32> {
+    let children = arena.nodes[id as usize].children.iter();
+    let inside = children.flat_map(|&child| in_order(arena, child));
+    std::iter::once(id).chain(inside).collect()
+}
+
 /// How high a line of a field is.
 const LINE: f32 = 20.0;
 
@@ -77,7 +191,9 @@ fn shares_height(arena: &Arena, id: usize) -> bool {
     let mut stack = arena.nodes[id].children.clone();
     while let Some(id) = stack.pop() {
         let node = &arena.nodes[id as usize];
-        parts += usize::from(matches!(node.style.height, Extent::Ratio(_)));
+        let limits = [node.style.min_height, node.style.max_height];
+        let is_part = matches!(node.style.height, Extent::Ratio(_));
+        parts += usize::from(is_part || limits.iter().any(|limit| limit.as_part().is_some()));
         if let Extent::Fill(weight) = node.style.height {
             shares.push(weight);
         }
@@ -158,7 +274,14 @@ fn boxes_are_where_the_engine_puts_them() {
                 )
             });
             let windows = expected::windows(arena, &sizes, gaps[i], rtl, rng);
-            all.push(format!("{{\"seed\":{seed},\"windows\":{windows}}}"));
+            let said: Vec<String> = in_order(arena, 0)
+                .iter()
+                .map(|id| format!("\"{}\"", style::said(&arena.nodes[*id as usize])))
+                .collect();
+            let said = said.join(",");
+            all.push(format!(
+                "{{\"seed\":{seed},\"windows\":{windows},\"said\":[{said}]}}"
+            ));
         }
         let all = all.join(",");
         html += &format!("<script type=\"application/json\" id=\"expected\">[{all}]</script>\n");

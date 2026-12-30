@@ -365,6 +365,15 @@ impl Call {
                 "Options stand after the command: `mosaic {} --{bare}`.",
                 other.name
             )),
+            (Some(command), _)
+                if bare == "component"
+                    && command
+                        .arguments
+                        .iter()
+                        .any(|argument| argument.about.contains(".mos:Component")) =>
+            {
+                failure.hint("A component stands after its file: `app.mos:Hero`.")
+            }
             (Some(command), _) => {
                 failure.hint(format!("`mosaic help {}` shows its options.", command.name))
             }
@@ -507,6 +516,7 @@ fn not_among(what: &str, given: &OsStr, choices: &[&str]) -> Failure {
     let all: Vec<String> = choices.iter().map(|choice| format!("`{choice}`")).collect();
     match closest(&given, choices.iter().copied()) {
         Some(close) => failure.hint(format!("Is it `{close}`? There are {}.", all.join(", "))),
+        None if all.len() == 1 => failure.hint(format!("There is only {}.", all[0])),
         None => failure.hint(format!("There are {}.", all.join(", "))),
     }
 }

@@ -69,7 +69,11 @@ pub fn compile(path: &str, entry: &Entry, is_dev: bool) -> (Program, Output) {
     } else {
         MonoOptions::default()
     };
-    let program = mono_with(checked.program, &keep).expect("a program that ends");
+    let mut program = mono_with(checked.program, &keep).expect("a program that ends");
+    // As for the target `web`: a browser makes texts larger by itself.
+    if let Some(app) = &mut program.app {
+        app.follows_text_size = false;
+    }
     let passes = OptOptions {
         level: if is_dev {
             OptLevel::Dev

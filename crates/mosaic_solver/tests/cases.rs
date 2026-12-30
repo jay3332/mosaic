@@ -611,6 +611,36 @@ fn shared_parts_stay_shared() {
     assert_unsat(&mut solver);
 }
 
+/// The same where conditions flow into the one around them: each part is there once, and says all that it said.
+#[test]
+fn parts_are_joined_once() {
+    let mut solver = Solver::new();
+    let x = solver.real("x");
+    let (mut all, mut one, mut under) = (x.ge(1), x.ge(1), x.ge(1));
+    for i in 2..64 {
+        let [a, b] = [(); 2].map(|()| Formula::from(solver.boolean("")));
+        all = (&all & x.ge(i)) & (&all & &a);
+        one = (&one | x.ge(i)) | (&one | &b);
+        // Nothing is joined here, because the `and` is inside of a `not`.
+        under = !(!(&under | &a) & !(&under | &b));
+    }
+    let Formula::And(parts) = &all else {
+        panic!("{all:?}")
+    };
+    assert_eq!(parts.len(), 1 + 2 * 62);
+    let Formula::Or(parts) = &one else {
+        panic!("{one:?}")
+    };
+    assert_eq!(parts.len(), 1 + 2 * 62);
+    assert!(solver.prove(&all.clone().implies(x.ge(63))).is_unsat());
+    assert!(solver.prove(&all.implies(x.ge(64))).is_sat());
+    solver.assert(&one);
+    solver.assert(&under);
+    assert!(solver.prove(&x.ge(1)).is_sat());
+    solver.assert(x.lt(1));
+    assert!(solver.check().is_sat());
+}
+
 /// An `And` and an `Or` can be made from the same list.
 #[test]
 fn the_same_parts_can_mean_two_things() {

@@ -2,9 +2,9 @@
 
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
 
-use super::super::{Call, block, column, row, string, text, view};
+use super::super::{Call, Spec, block, column, row, string, text, view};
 use super::{Stage, hears, yes};
-use crate::{EventData, Point, Pointer, Size, Value};
+use crate::{EventData, Paint, Point, Pointer, Rect, Size, Value};
 
 const RED: u32 = 0xff00_00ff;
 
@@ -201,4 +201,61 @@ fn what_lies_behind_others_is_covered() {
         ["b", "c", "d", "e"].map(covered),
         [true, false, false, true]
     );
+}
+
+/// Something in front of a view without a color hides nothing, but takes its presses.
+#[test]
+fn what_is_in_front_can_be_seen_through() {
+    let both = |front: Spec| {
+        let button = block(20.0, 20.0, RED).on(EventId::Click);
+        let around = view(NodeKind::Box).size(20.0, 20.0);
+        let stage = Stage::new(around.with([button, front]));
+        let (button, front) = (stage.node("b"), stage.node("c"));
+        let taken = stage.scene.unseen_in_front(button);
+        assert!(taken.is_none_or(|taken| taken == front));
+        let is_seen = !stage.scene.is_covered(button);
+        // Whatever is covered isn't hit either.
+        assert!(is_seen || !stage.scene.is_hit(button));
+        assert!(taken.is_none() || !stage.scene.is_hit(button));
+        (!is_seen, taken.is_some())
+    };
+    let front = || view(NodeKind::Box).size(20.0, 20.0);
+    assert_eq!(both(front()), (false, true));
+    assert_eq!(both(front().with([front()])), (false, true));
+    assert_eq!(both(front().fill(0xffff_ff80)), (false, true));
+    assert_eq!(both(front().fill(0xffff_ffff)), (true, false));
+    let faded = front().fill(0xffff_ffff).f(PropId::Opacity, 0.5);
+    assert_eq!(both(faded), (false, true));
+    // It may be meant to hear of the press.
+    assert_eq!(both(front().on(EventId::PointerDown)), (false, false));
+    // Where a part of the button isn't behind it, a press comes to that.
+    let half = view(NodeKind::Box).size(10.0, 20.0);
+    assert_eq!(both(half), (false, false));
+    let stage = Stage::new(block(20.0, 20.0, RED));
+    assert!(stage.scene.is_hit(stage.node("a")));
+}
+
+/// A drawing hides what is behind it only where it fills it.
+#[test]
+fn what_is_behind_a_drawing() {
+    // A rectangle of this color and width, painted larger by a factor.
+    let covered = |color: u32, width: f32, by: f32| {
+        let mut stage = Stage::new(row());
+        stage.world.host.draw = Some(Box::new(move |_, canvas, _| {
+            canvas.save();
+            canvas.scale(by);
+            let area = Rect::new(0.0, 0.0, width, 20.0);
+            canvas.fill_rect(area, &Paint::Solid(color), 0.0);
+            canvas.restore();
+        }));
+        let drawing = view(NodeKind::Canvas).size(20.0, 20.0);
+        let around = view(NodeKind::Box).size(20.0, 20.0);
+        stage.put(around.with([block(20.0, 20.0, RED), drawing]));
+        stage.frame();
+        stage.scene.is_covered(stage.node("c"))
+    };
+    assert!(covered(0xffff_ffff, 20.0, 1.0));
+    assert!(covered(0xffff_ffff, 10.0, 2.0));
+    assert!(!covered(0xffff_ffff, 10.0, 1.0));
+    assert!(!covered(0xffff_ff40, 20.0, 1.0));
 }

@@ -87,6 +87,28 @@ static int any_there(void) {
   return -1;
 }
 
+// A circle that leads to another one through a function that can't show it: the second one is only found after the first one has gone.
+static const mos_fn_kind hides_kind = {sizeof(keeps), keeps_drop, NULL MOS_FN_MARK(NULL)};
+static Fn fn_of(const mos_fn_kind *kind, Thing *kept) {
+  keeps k = {.fn = {MOS_FN_OWNED(kind), keeps_call}, .kept = {mos_frame_keep(&kept->inst.frame), NULL}};
+  return mos_fn_new(&k.fn.head);
+}
+static void one_after_the_other(void) {
+  enum { LINE = 5 };
+  Thing *line[LINE];
+  for (uint32_t i = 0; i < LINE; i++) {
+    Thing *t = line[i] = mos_frame_new(&Thing_kind, MOS_FRAME_INST, NULL, 0, 0);
+    t->id = i, things[i] = (thing_model){.there = true};
+    t->part = mos_item_new(&Part_kind, &t->inst.frame, 0, 0, t, 0);
+    t->cells[0] = fn_of(&keeps_kind, t);
+    if (i) line[i - 1]->cells[1] = fn_of(&hides_kind, t);
+  }
+  for (uint32_t i = 0; i < LINE; i++) mos_frame_remove(&line[i]->inst.frame, false);
+  mos_end();
+  for (uint32_t i = 0; i < LINE; i++) CHECK(things[i].freed, "%u stays, which only one before it led to", i);
+  NO_BLOCKS_LEFT();
+}
+
 int main(void) {
   static const mos_app app = {.interface = MOS_INTERFACE};
   mos_start(&app);
@@ -147,6 +169,7 @@ int main(void) {
     CHECK(check_all() == 0, "something stays at the end");
     NO_BLOCKS_LEFT();
   }
+  one_after_the_other();
   report("circles");
   return 0;
 }

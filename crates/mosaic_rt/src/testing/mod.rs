@@ -29,13 +29,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use mosaic_scene::NodeId;
+use mosaic_scene::{Input, NodeId};
 use mosaic_text::unicode::{Graphemes, Props};
 
 use crate::abi::{App, Frame, slice};
 use crate::core::{mos_begun, mos_end, mos_mounted, mos_settle, turn};
 use crate::host::Program;
-use crate::ops::{self, Answer, Arrival, Sharing};
+use crate::ops::{self, Answer, Arrival, Scheduled, Sharing, Ticket};
 use crate::runtime::{Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns;
@@ -196,11 +196,15 @@ struct State {
     /// What `mos_found` stands for: a window and a view in it.
     found: Vec<(usize, NodeId)>,
     clipboard: Option<String>,
+    /// The picture on the clipboard. There is only this or a text.
+    picture: Option<Vec<u8>>,
     time: time::Clocks,
     /// A turn or a frame runs, so the code of the test doesn't.
     is_busy: bool,
     /// What has arrived and waits for others that were asked for before.
     arrived: Vec<Arrival>,
+    /// Windows that fill the screen, or don't any more, when the answer arrives.
+    filling: Vec<(Ticket, usize, bool)>,
 }
 
 static STATE: Main<RefCell<Option<State>>> = Main::new(RefCell::new(None));
@@ -361,12 +365,22 @@ fn give_answer() -> bool {
             Some(state.arrived.remove(at))
         });
         match came {
-            Some(Arrival::Answer(ticket, answer)) => ops::finish(ticket, answer),
+            Some(Arrival::Answer(ticket, answer)) => {
+                let filling = state(|state| {
+                    let mut all = state.filling.iter();
+                    let at = all.position(|(other, ..)| *other == ticket)?;
+                    Some(state.filling.remove(at))
+                });
+                if let Some((_, window, on)) = filling {
+                    turns::input(window, Input::WindowFull(on));
+                }
+                ops::finish(ticket, answer);
+            }
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
             Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
             Some(Arrival::StorageProblem) => turns::storage_problem(),
             #[cfg(feature = "desktop")]
-            Some(Arrival::Drop(..)) => {}
+            Some(Arrival::Drop(..) | Arrival::Paste(..)) => {}
             None if first.is_some() || with(|rt| rt.images.are_coming()) => {
                 std::thread::sleep(Duration::from_micros(200));
                 continue;
@@ -381,13 +395,34 @@ fn give_answer() -> bool {
 fn answer_wishes() {
     for wish in services::wishes() {
         let (ticket, answer) = match wish {
-            Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => continue,
-            Wish::Copy { ticket, text } => {
-                state(|state| state.clipboard = Some(text));
+            Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Withdraw(_) => continue,
+            Wish::Plan(ticket, _) => (ticket, Answer::Scheduled(Scheduled::Refused)),
+            Wish::FullScreen { ticket, window, on } => {
+                state(|state| state.filling.push((ticket, window, on)));
                 (ticket, Answer::Done(true))
             }
+            Wish::Copy { ticket, text } => {
+                state(|state| {
+                    state.clipboard = Some(text);
+                    state.picture = None;
+                });
+                (ticket, Answer::Done(true))
+            }
+            Wish::CopyPicture { ticket, data } => {
+                state(|state| {
+                    state.clipboard = None;
+                    state.picture = Some(data);
+                });
+                (ticket, Answer::Done(true))
+            }
+            Wish::PastePicture(ticket) => (
+                ticket,
+                Answer::Picture(state(|state| state.picture.clone())),
+            ),
             Wish::Paste(ticket) => (ticket, Answer::Text(state(|state| state.clipboard.clone()))),
-            Wish::Choose { ticket, .. } => (ticket, Answer::Files(Vec::new())),
+            Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
+                (ticket, Answer::Files(Vec::new()))
+            }
             Wish::SaveAs { ticket, .. }
             | Wish::AskToNotify(ticket)
             | Wish::Notify { ticket, .. } => (ticket, Answer::Done(false)),
@@ -440,9 +475,11 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
         windows: Vec::new(),
         found: Vec::new(),
         clipboard: None,
+        picture: None,
         time: time::Clocks::new(tests),
         is_busy: false,
         arrived: Vec::new(),
+        filling: Vec::new(),
     });
     let folder = std::env::temp_dir().join(format!("mosaic-{}", std::process::id()));
     with(|rt| rt.data = Some(folder.clone()));

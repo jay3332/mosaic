@@ -1,5 +1,8 @@
 //! For `test` blocks. None of this is part of a program that is built for people.
 
+import core.paths.{clean, is_from_top, join, name}
+import core.tasks.{until}
+
 /// A component on a screen that nobody sees, from `render C(…)`. `E` holds what it told its parent.
 export intrinsic type TestView<E>
 
@@ -41,8 +44,36 @@ export extend<E> TestView<E> {
   /// Presses the key that types this, with modifiers: `view.press_text("t", Modifiers(alt: true))`. With Alt, Control or Meta, it types nothing. With
   /// Shift, a letter is a capital one.
   intrinsic func press_text(text: string, modifiers: Modifiers = Modifiers())
+  /// Pastes this, as Ctrl+V or Command+V does while it is on the clipboard: text goes into the field that has the focus, and everything else to
+  /// `on paste`. No `on key` hears of it.
+  ///
+  /// ```mosaic
+  /// test "a screenshot is attached" {
+  ///   let view = render Chat()
+  ///   view.paste([.picture((await Pixels(1, data: [255, 0, 0, 255]).png()).value ?? [])])
+  ///   expect view.has(.image, "Attached picture")
+  /// }
+  /// ```
+  intrinsic func paste(items: List<DropItem>)
   /// Types text into whatever has the focus.
   intrinsic func type(text: string)
+  /// Selects in the field with the focus, from one place to another, where the caret is then. Both are counted as in `TextRange`, so `view.select(3, 3)`
+  /// only moves the caret.
+  intrinsic func select(from: int, to: int)
+  /// Shows a text in the field with the focus as an input method does while somebody chooses the characters, in place of what it showed before.
+  ///
+  /// ```mosaic
+  /// test "a word is finished" {
+  ///   let view = render TextField(label: "Name", value: "")
+  ///   view.find(.text_field, "Name").focus()
+  ///   view.compose("に")
+  ///   view.finish("日本")
+  ///   expect view.events == [.change("に"), .change("日本")]
+  /// }
+  /// ```
+  intrinsic func compose(text: string)
+  /// What is composed becomes this. With an empty text, what was there before is there again.
+  intrinsic func finish(text: string)
   /// Lets time pass until nothing moves but what repeats forever. For `motion: true`.
   intrinsic func settle()
   /// Changes the size of the screen.
@@ -73,6 +104,19 @@ export extend<E> TestView<E> {
   /// }
   /// ```
   intrinsic func close() -> bool
+  /// The system opens an address of the program, as when somebody presses a link to it in a browser. `true` if it leads to a place in the program:
+  /// it has to begin with one of the `schemes` of the `app`.
+  ///
+  /// ```mosaic
+  /// test "a link leads to the list" {
+  ///   let view = render Main()
+  ///   expect view.open("todo:/lists/7")
+  ///   expect view.has(.heading, "Groceries")
+  /// }
+  /// ```
+  intrinsic func open(address: string) -> bool
+  /// The system opens these files with the program, all together. `arrivals.opened()` gives them, if there are files with these paths.
+  intrinsic func open_files(paths: List<string>)
   /// Closes the program and opens it again, to see what it remembers. All of its states begin anew, and so does `events`. What is in `storage`
   /// and `files` is still there. The services that `with` gives and the clock go on, all others begin anew too. Something that was found
   /// before has to be found again.
@@ -88,8 +132,8 @@ export extend<E> TestView<E> {
   intrinsic func restart()
   /// Goes through the views as assistive technology reads them.
   intrinsic computed spoken: List<string>
-  /// What was read out while something was carried with keys, the last at the end: `"Offline maps, In progress, 3/5"`. Only the
-  /// last hundred are there.
+  /// What a screen reader was told with `window.announce`, and while something was carried with keys: `"Offline maps, In progress, 3/5"`.
+  /// The last is at the end, and only the last hundred are there.
   intrinsic computed announced: List<string>
   /// What the components say with `page(title: …)`: the title of the window, or an empty text if none says one.
   intrinsic computed title: string
@@ -265,18 +309,263 @@ export service TestStorage for storage {
   }
 }
 
-/// A `clipboard` of its own, which may refuse to take a text, as a browser does when nobody has pressed anything.
+/// A `clipboard` of its own, which may refuse to take something, as a browser does when nobody has pressed anything. What `view.paste` pastes isn't
+/// taken from here.
 export service TestClipboard for clipboard {
   /// Whether the program may put something on it.
   property allowed: bool = true
-  /// What is on it.
+  /// The text on it.
   state text: string = ""
+  /// The picture on it: the bytes of a PNG file.
+  state picture: Bytes? = none
 
   async func read_text() -> string? = if text == "" { none } else { text }
   async func write_text(text: string) -> bool {
-    if allowed { self.text = text }
+    if allowed {
+      self.text = text
+      picture = none
+    }
     return allowed
   }
+  async func read_picture() -> Bytes? = picture
+  async func write_picture(data: Bytes) -> bool {
+    if !allowed || !is_png(data) { return false }
+    picture = data
+    text = ""
+    return true
+  }
+}
+
+/// Whether a file begins like a PNG file.
+func is_png(data: Bytes) -> bool = data.slice(0, 8) == [137, 80, 78, 71, 13, 10, 26, 10]
+
+/// What a [TestFiles] has under a path.
+struct Kept {
+  data: Bytes = []
+  changed: Instant = Instant(0.0)
+  is_folder: bool = false
+}
+
+/// The service `files` in memory, with files that are there at first and a person who chooses those of `chosen`. It has its times from `clock`.
+///
+/// ```mosaic
+/// test "shows how large it is" {
+///   let files = TestFiles(["notes/a.txt": "Buy milk".to_bytes()], chosen: ["notes/a.txt"])
+///   let view = render Sizes() with { files }
+///   view.find(.button, "Choose").click()
+///   expect view.text.contains("8 byte")
+/// }
+/// ```
+export service TestFiles for files {
+  /// What is in each file at first. The folders above them are there, too.
+  property start: Map<string, Bytes> = [:]
+  /// The paths that the person chooses when they are asked: `choose` gives the files among them, `choose_folder` the first folder, and
+  /// `choose_place` the first where nothing is yet, or else the first file. Without any, the person closes each dialog.
+  property chosen: List<string> = []
+  consume clock
+  state all: Map<string, Kept> = kept_from(start, clock.now())
+  /// The times of the files that this program has read or written, and -1 for those that weren't there.
+  state known: Map<string, float> = [:]
+
+  /// Another program writes a file, or removes it with `none`. `files.changed(path)` ends then.
+  func change(path: string, data: Bytes?) {
+    let place = clean(path)
+    if !known.contains(place) { known[place] = time_of(place) }
+    if let data = data { put(place, data) } else { all.remove(place) }
+  }
+
+  async func read(path: string) -> Result<string, FileError> = match whole(path) {
+    case ok(data) => match string.from_bytes(data) {
+      case none => .error(.failed("\"$path\" isn't text"))
+      case text => .ok(text)
+    }
+    case error(e) => .error(e)
+  }
+  async func read_bytes(path: string) -> Result<Bytes, FileError> = whole(path)
+  async func read_part(
+    path: string,
+    from: ByteSize = 0b,
+    to: ByteSize,
+    whole_lines: bool = false,
+  ) -> Result<Bytes, FileError> {
+    let first = max(from, 0b)
+    if to - first > 1b * 2147483647 {
+      return .error(.failed("a part of a file can have 2 GB at most"))
+    }
+    let data = whole(path)?
+    let start = index_in(data, first)
+    let end = index_in(data, to)
+    if start >= end { return .ok([]) }
+    return .ok(data.slice(start, if whole_lines { end_of_line(data, start, end) } else { end }))
+  }
+  async func write(path: string, text: string, overwrite: bool = true) -> Result<void, FileError> =
+    write_all(path, text.to_bytes(), overwrite)
+  async func write_bytes(path: string, data: Bytes, overwrite: bool = true) -> Result<void, FileError> =
+    write_all(path, data, overwrite)
+  async func append(path: string, data: Bytes) -> Result<void, FileError> {
+    let before = all[clean(path)]?.data ?? []
+    return write_all(path, before.concat(data), overwrite: true)
+  }
+  async func remove(path: string) -> Result<void, FileError> {
+    let place = clean(path)
+    whole(path)?
+    all.remove(place)
+    known[place] = -1.0
+    return .ok
+  }
+  async func entry(path: string) -> Result<File, FileError> = match file_at(path) {
+    case none => .error(.not_found)
+    case file => .ok(file)
+  }
+  async func entries(folder: string) -> Result<List<File>, FileError> {
+    let place = clean(folder)
+    let there = file_at(place)
+    if there == none { return .error(.not_found) }
+    if !(there?.is_folder ?? false) { return .error(.failed("\"$folder\" isn't a folder")) }
+    let inside = all.keys.filter(path => path != place && join(path, "..") == place)
+    return .ok(inside.sorted().compact_map(path => file_at(path)))
+  }
+  async func make_folder(path: string) -> Result<void, FileError> {
+    let place = clean(path)
+    if let kept = all[place] {
+      return if kept.is_folder { .ok } else { .error(.already_exists) }
+    }
+    return make_above(join(place, "new"))
+  }
+  async func move(from: string, to: string, overwrite: bool = false) -> Result<void, FileError> {
+    let (old, new) = (clean(from), clean(to))
+    if overwrite, let file = file_at(old), let there = file_at(new), !file.is_folder && !there.is_folder {
+      if old == new { return .ok }
+      all.remove(new)
+    }
+    copy_all(old, new, keeps_time: true)?
+    for path in all.keys.filter(path => is_in(path, old)) { all.remove(path) }
+    known[old] = -1.0
+    return .ok
+  }
+  async func copy(from: string, to: string) -> Result<void, FileError> =
+    copy_all(clean(from), clean(to), keeps_time: false)
+  async func changed(path: string, since: File? = none) {
+    let place = clean(path)
+    if let since = since {
+      await until(() => {
+        let now = file_at(place)
+        return now?.size != since.size || now?.changed != since.changed
+      })
+    } else {
+      if !known.contains(place) { known[place] = time_of(place) }
+      await until(() => time_of(place) != known[place])
+    }
+    known[place] = time_of(place)
+  }
+  async func choose(types: List<string> = [], many: bool = false) -> List<File> {
+    let files = chosen.compact_map(path => file_at(path)).filter(file => !file.is_folder)
+    return if many { files } else { files.take(1) }
+  }
+  async func choose_folder() -> File? = chosen.compact_map(path => file_at(path)).find(file => file.is_folder)
+  async func choose_place(name: string) -> File? {
+    let files = chosen.map(path => file_at(path) ?? new_file(path))
+    return files.find(file => file.changed == none) ?? files.find(file => !file.is_folder)
+  }
+
+  /// What is at a path, without what is in it.
+  private func file_at(path: string) -> File? {
+    let place = clean(path)
+    if place == "." { return File(path, "", is_folder: true) }
+    let kept = all[place] else { return none }
+    return File(path, name(place), 1b * kept.data.count, kept.changed, kept.is_folder)
+  }
+  private func new_file(path: string) -> File = File(path, name(path))
+  /// When a file was changed, and -1 when it isn't there.
+  private func time_of(place: string) -> float = all[place]?.changed.ms ?? -1.0
+  /// All of a file, which this program knows from now on.
+  private func whole(path: string) -> Result<Bytes, FileError> {
+    let file = file_at(path) else { return .error(.not_found) }
+    if file.is_folder { return .error(.failed("\"$path\" is a folder")) }
+    let place = clean(path)
+    known[place] = time_of(place)
+    return .ok(all[place]?.data ?? [])
+  }
+  /// Two states of a file never have the same time, also when the clock stands still.
+  private func put(place: string, data: Bytes) {
+    all[place] = Kept(data, Instant(max(clock.now().ms, time_of(place) + 1.0)))
+  }
+  private func write_all(path: string, data: Bytes, overwrite: bool) -> Result<void, FileError> {
+    let place = clean(path)
+    if let file = file_at(path) {
+      if !overwrite { return .error(.already_exists) }
+      if file.is_folder { return .error(.failed("\"$path\" is a folder")) }
+    }
+    make_above(place)?
+    put(place, data)
+    known[place] = time_of(place)
+    return .ok
+  }
+  /// Makes the folders in which something is.
+  private func make_above(place: string) -> Result<void, FileError> {
+    for above in folders_above(place) {
+      if let kept = all[above] {
+        if !kept.is_folder { return .error(.failed("\"$above\" isn't a folder")) }
+      } else {
+        all[above] = Kept(changed: clock.now(), is_folder: true)
+      }
+    }
+    return .ok
+  }
+  /// Gives everything in a file or folder a second path. What is only moved keeps its time.
+  private func copy_all(old: string, new: string, keeps_time: bool) -> Result<void, FileError> {
+    if file_at(old) == none { return .error(.not_found) }
+    if file_at(new) != none { return .error(.already_exists) }
+    if is_in(new, old) {
+      let done = if keeps_time { "moved" } else { "copied" }
+      return .error(.failed("a folder can't be $done into itself"))
+    }
+    make_above(new)?
+    for (path, kept) in all {
+      if !is_in(path, old) { continue }
+      let other = "$new${path.slice(old.count)}"
+      all[other] = if keeps_time { kept } else { kept.with(changed: clock.now()) }
+      known[other] = time_of(other)
+    }
+    return .ok
+  }
+}
+
+/// What is there at first, with the folders above each file.
+func kept_from(files: Map<string, Bytes>, now: Instant) -> Map<string, Kept> {
+  var all: Map<string, Kept> = [:]
+  for (path, data) in files {
+    let place = clean(path)
+    for above in folders_above(place) { all[above] = Kept(changed: now, is_folder: true) }
+    all[place] = Kept(data, now)
+  }
+  return all
+}
+
+/// The folders in which a path is, from the top.
+func folders_above(place: string) -> List<string> {
+  let above = join(place, "..")
+  return if above == "." || above == place || above.ends_with("..") {
+    []
+  } else {
+    folders_above(above).concat([above])
+  }
+}
+
+func is_in(path: string, folder: string) -> bool =
+  path == folder || path.starts_with("$folder/") || folder == "." && !is_from_top(path)
+
+/// Where a place in a file is in the list of its bytes.
+func index_in(data: Bytes, at: ByteSize) -> int = (at / 1b).clamp(0.0, float(data.count)).round()
+
+/// Behind the last line break of a part, or behind the next one if there is none in it.
+func end_of_line(data: Bytes, start: int, end: int) -> int {
+  var at = end
+  while at > start && data[at - 1] != 10 { at -= 1 }
+  if at > start { return at }
+  at = end
+  while at < data.count && data[at] != 10 { at += 1 }
+  return min(at + 1, data.count)
 }
 
 /// Remembers messages in place of showing them.
@@ -290,17 +579,61 @@ export service TestClipboard for clipboard {
 ///   expect view.text.contains("No message could be shown")
 /// }
 /// ```
+///
+/// What is planned stays in `scheduled`, unless there is a clock that lets its time come:
+///
+/// ```mosaic
+/// test "tells when the tea is ready" {
+///   let clock = TestClock()
+///   let notifications = TestNotifications(until: clock.until)
+///   let view = render Tea() with { clock, notifications }
+///   view.find(.button, "Start").click()
+///   expect notifications.scheduled.map(m => m.id) == ["tea"]
+///   clock.advance(3min)
+///   expect notifications.shown == ["Tea: It is ready"]
+/// }
+/// ```
 export service TestNotifications for notifications {
   /// What the person answers when the program asks.
   property allowed: bool = true
+  /// Waits for a moment, as `clock.until` of a `TestClock` does.
+  property until: (async (Instant) -> void)? = none
   /// What was shown: titles, with their texts after a `: `.
   state shown: List<string> = []
+  /// What is planned and hasn't been shown yet, the next one first.
+  state scheduled: List<PlannedMessage> = []
+  watch scheduled {
+    if let until = until, let next = scheduled.first {
+      await until(next.at)
+      // This comes first, because a change of the list ends this and begins it anew.
+      shown.push(next.text)
+      scheduled = scheduled.filter(m => m.id != next.id)
+    }
+  }
 
   async func ask() -> bool = allowed
   async func show(title: Words, text: Words = "") -> bool {
-    if allowed {
-      shown.push(if text == "" { title } else { "$title: $text" })
-    }
+    if allowed { shown.push(as_line(title, text)) }
     return allowed
   }
+  async func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled {
+    if !allowed { return .refused }
+    let others = scheduled.filter(m => m.id != id)
+    scheduled =
+      others.concat([PlannedMessage(id: id, at: at, text: as_line(title, text))]).sorted(by: m => m.at.ms)
+    return .while_running
+  }
+  func withdraw(id: string) { scheduled = scheduled.filter(m => m.id != id) }
 }
+
+/// A message that `TestNotifications` shows later.
+export struct PlannedMessage {
+  /// Its name.
+  id: string
+  /// When it is shown.
+  at: Instant
+  /// The title, with the text after a `: `.
+  text: string
+}
+
+func as_line(title: string, text: string) -> string = if text == "" { title } else { "$title: $text" }

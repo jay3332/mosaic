@@ -49,7 +49,7 @@ component Below {
       live: .polite,
       enter: .expand,
     ) {
-      Icon(.circle_exclamation_point, size: 14px, offset_y: 1px)
+      Icon(.circle_exclamation_point, size: control.icon * 7 / 8, offset_y: 1px)
       // A word longer than the line breaks.
       Text(error, fill: true, min_width: 0px)
     }
@@ -110,6 +110,8 @@ export component TextField {
   property label: Words
   /// What is in it. It only changes if you store what `change` gives, as `value: bind name` does.
   property value: string
+  /// What is selected in it, or where its caret is: `selection: bind selection`. With `none`, the default, the field keeps it itself.
+  property selection: TextRange? = none
   /// An example, shown while it is empty.
   property placeholder: Words = ""
   /// A line of help below it.
@@ -128,6 +130,8 @@ export component TextField {
   property children: View
   /// Somebody has typed, pasted or deleted something. This is the whole text then.
   event change(value: string)
+  /// Somebody selects something else or moves the caret. For typing it comes right before `change`, in the same turn.
+  event selection_change?(selection: TextRange)
   /// Enter was pressed.
   event submit?()
   consume focus
@@ -152,13 +156,20 @@ export component TextField {
       // The cross ends as far from the outline as the magnifier begins, and not the ground around it.
       pad_end: if secret { space.xs } else if has_cross { space.md - space.xs } else { space.md },
       gap: space.sm,
-      on pointer_down => focus.to("input"),
+      on pointer_down(p) {
+        if !(p.kind is .touch) { focus.to("input") }
+      },
+      // A finger may be about to scroll, and then this isn't called.
+      on pointer_up(p) {
+        if p.kind is .touch { focus.to("input") }
+      },
     ) {
       if let mark = icon { Icon(mark, size: control.icon) }
       if let start = lead { start }
       TextInput(
         id: "input",
         value: value,
+        selection: selection,
         label: label,
         hint: if error == "" { hint } else { error },
         placeholder: placeholder,
@@ -175,6 +186,7 @@ export component TextField {
         pad_y: space.xxs,
         on focus => typing = true,
         on blur => typing = false,
+        on selection_change,
         on change,
         on submit,
       )
@@ -202,6 +214,8 @@ export component TextArea {
   property label: Words
   /// What is in it. It only changes if you store what `change` gives, as `value: bind text` does.
   property value: string
+  /// What is selected in it, or where its caret is: `selection: bind selection`. With `none`, the default, the field keeps it itself.
+  property selection: TextRange? = none
   /// An example, shown while it is empty.
   property placeholder: Words = ""
   /// A line of help below it.
@@ -216,6 +230,8 @@ export component TextArea {
   property hide_label: bool = false
   /// Somebody has typed, pasted or deleted something. This is the whole text then.
   event change(value: string)
+  /// Somebody selects something else or moves the caret. For typing it comes right before `change`, in the same turn.
+  event selection_change?(selection: TextRange)
   /// Command+Enter or Control+Enter was pressed, or Enter with `enter_submits`.
   event submit?()
   consume focus
@@ -231,34 +247,33 @@ export component TextArea {
       use Outline(wrong: error != ""),
       pad_x: space.md,
       // Its first line is as far from the outline as the line of a `TextField`.
-      pad_y: max((control.height - 20px) / 2 - 1px, 0px),
-      on pointer_down => focus.to("input"),
+      pad_y: max((control.height - font.small.line) / 2 - 1px, 0px),
+      on pointer_down(p) {
+        if !(p.kind is .touch) { focus.to("input") }
+      },
+      // A finger may be about to scroll, and then this isn't called.
+      on pointer_up(p) {
+        if p.kind is .touch { focus.to("input") }
+      },
     ) {
       TextInput(
         id: "input",
         value: value,
+        selection: selection,
         label: label,
         hint: if error == "" { hint } else { error },
         placeholder: placeholder,
         multiline: true,
-        min_height: 20px * rows,
+        enter_submits: enter_submits,
+        min_height: font.small.line * rows,
         placeholder_color: color.text_muted,
         color: color.text,
         caret_color: color.accent,
         selection_color: color.selection,
         focus_ring: .clear,
+        on selection_change,
         on change,
-        // With the shortcut key of the system.
         on submit,
-        // While an input method composes a word, Enter is a key of its own, which doesn't come here.
-        on key(k) {
-          let is_control = k.modifiers.control && !k.command
-          if k.named != .enter || !is_control && !(enter_submits && k.is(.enter) && !k.modifiers.shift) {
-            return false
-          }
-          submit()
-          return true
-        },
       )
     }
   }
@@ -268,10 +283,14 @@ export component TextArea {
 export component SearchField {
   /// What is searched. `value: bind query` stores what somebody types.
   property value: string
+  /// What is selected in it, or where its caret is: `selection: bind selection`. With `none`, the default, the field keeps it itself.
+  property selection: TextRange? = none
   /// Says what is searched. It is the placeholder too.
   property label: Words = "Search"
   /// Somebody has typed something, or cleared it.
   event change(value: string)
+  /// Somebody selects something else or moves the caret. For typing it comes right before `change`, in the same turn.
+  event selection_change?(selection: TextRange)
   /// Enter was pressed.
   event submit?()
   consume focus
@@ -281,10 +300,12 @@ export component SearchField {
       id: "field",
       label: label,
       value: bind value,
+      selection: selection,
       placeholder: label,
       icon: .search,
       input: .search,
       hide_label: true,
+      on selection_change,
       on submit,
     ) {
       if value != "" {
@@ -322,13 +343,14 @@ component Mark {
   computed fill_strong = if wrong { color.danger_strong } else { color.accent_strong }
   computed edge = if on { fill } else if wrong { color.text_danger } else { color.line_strong }
   /// The edge of a circle closes in to a dot.
-  computed thickness = if on && round { 5px } else { 1px }
+  computed thickness = if on && round { control.icon * 5 / 16 } else { 1px }
+  // Terminals draw a circle in one cell, and a square with something at both sides of its mark.
+  computed height = if round { min(control.track - 6px, control.icon * 9 / 8) } else { control.icon * 9 / 8 }
   // As high as a line of the words beside it.
-  Box(height: 20px, align: .center) {
+  Box(height: font.small.line, align: .center) {
     Box(
-      // Terminals draw a circle in one cell, and a square with something at both sides of its mark.
-      width: if round { control.track - 6px } else { control.mark },
-      height: if round { control.track - 6px } else { 18px },
+      width: if round { height } else { control.mark },
+      height: height,
       align: .center,
       // However round a theme is, a square doesn't become a circle, which would be one choice out of many.
       radius: if round { radius.full } else { min(radius.xs, 5px) },
@@ -427,11 +449,11 @@ export component Checkbox {
 
   func mark() -> View = Mark(on: value || mixed, over: over, wrong: error != "") {
     if mixed {
-      Icon(.minus, size: 14px, stroke_width: 3.0)
+      Icon(.minus, size: control.icon * 7 / 8, stroke_width: 3.0)
     } else if value {
       Icon(
         .check,
-        size: 14px,
+        size: control.icon * 7 / 8,
         stroke_width: 3.0,
         enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick),
       )
@@ -517,7 +539,7 @@ component SwitchTrack {
   property held: bool
   computed knob = control.track - space.xxs * 2
   Box(
-    width: control.track + 16px,
+    width: control.track + control.icon,
     height: control.track,
     pad: space.xxs,
     radius: radius.full,
@@ -537,7 +559,7 @@ component SwitchTrack {
       background: color.on_accent,
       shadow: shadow.sm,
       animate: motion.settle,
-      offset_x: if !on { 0px } else if held { 12px } else { 16px },
+      offset_x: if !on { 0px } else if held { control.icon - 4px } else { control.icon },
     )
   }
 }
@@ -803,6 +825,8 @@ export component Slider<T: Steppable> {
   computed pace = step.as_float()
   computed told = said ?? value
   computed part = 1x * ((value.as_float() - least) / max(most - least, 0.000001)).clamp(0.0, 1.0)
+  /// Round, and never lower than the line of a terminal.
+  computed thumb_height = max(control.thumb, 16px)
 
   /// Goes to the nearest value that is possible.
   func put(v: float) {
@@ -893,7 +917,7 @@ export component Slider<T: Steppable> {
         radius: Corners(top_start: radius.xl, bottom_start: radius.xl),
         background: color.accent,
       )
-      Box(width: control.thumb, height: 18px, align: .center) {
+      Box(width: control.thumb, height: thumb_height, align: .center) {
         // The two parts of the track meet under the thumb.
         Row {
           Box(fill: true, height: 4px, background: color.accent)
@@ -901,7 +925,7 @@ export component Slider<T: Steppable> {
         }
         Box(
           width: control.thumb,
-          height: 18px,
+          height: thumb_height,
           radius: radius.full,
           // A ring would reach into the lines beside this one in a terminal.
           background: if by_key && !look.ruled { color.focus } else { color.on_accent },
@@ -912,8 +936,13 @@ export component Slider<T: Steppable> {
           when hovered && !disabled { set border = Border(color.accent_strong, 2px) },
         )
         if by_key && look.ruled {
-          // 26px wide, with a line of nearly 2px. What is made larger with `scale` takes no more room, so it stays in its place.
-          Box(size: 14px, radius: radius.full, border: Border(color.focus, 1px), scale: 13.0 / 7.0)
+          // 4px outside of the thumb, with a line of nearly 2px. What is made larger with `scale` takes no more room, so it stays in its place.
+          Box(
+            size: control.thumb * 7 / 9,
+            radius: radius.full,
+            border: Border(color.focus, 1px),
+            scale: 13.0 / 7.0,
+          )
         }
       }
       Box(
@@ -952,6 +981,11 @@ export component NumberField {
   state draft: string? = none
   state typing = false
 
+  /// How wide a digit is: 9px.
+  computed digit = font.small.size * 9 / 14
+  /// However narrow the place is, the number can be read.
+  computed least = max(digit * "$value".count + 2px, 24px)
+
   func read() -> int? = int.parse((draft ?? "$value").replace(" ", with: ""))
   func put(number: int) {
     if number != value { change(number) }
@@ -977,6 +1011,8 @@ export component NumberField {
     error: error,
     named: true,
     width: if hide_label { .auto } else { .fill },
+    // What stands beside it in a `Flow` goes to the next line before the number has no room.
+    min_width: if hide_label { .auto } else { space.md + space.xs + least + 2 * control.small + 3px },
     on label_click => focus.to("input"),
   ) {
     Column(
@@ -998,11 +1034,21 @@ export component NumberField {
       },
     ) {
       NumberParts(
-        // A digit is 9px wide.
-        wish: space.md + space.xs + 9px * max(max("$low".count, "$high".count), 2) + 2px,
+        wish: space.md + space.xs + digit * max(max("$low".count, "$high".count), 2) + 2px,
         height: 100%,
       ) {
-        Row(height: 100%, pad_start: space.md, pad_end: space.xs, on pointer_down => focus.to("input")) {
+        Row(
+          height: 100%,
+          pad_start: space.md,
+          pad_end: space.xs,
+          on pointer_down(p) {
+            if !(p.kind is .touch) { focus.to("input") }
+          },
+          // A finger may be about to scroll, and then this isn't called.
+          on pointer_up(p) {
+            if p.kind is .touch { focus.to("input") }
+          },
+        ) {
           TextInput(
             id: "input",
             role: .stepper,
@@ -1019,8 +1065,7 @@ export component NumberField {
             selection_color: color.selection,
             focus_ring: .clear,
             fill: true,
-            // However narrow the place is, the number can be read.
-            min_width: max(9px * "$value".count + 2px, 24px),
+            min_width: least,
             on change(text) {
               draft = text
               if let number = read() {
@@ -1066,7 +1111,9 @@ export component NumberField {
 /// AmountField("Weight", value: bind weight, digits: 1) { "kg" }
 /// ```
 ///
-/// Sums of money are exact in whole cents: `value: float(cents) / 100.0, on change(it) => cents = ((it ?? 0.0) * 100.0).round()`.
+/// Sums of money are exact in whole cents: `value: float(cents) / 100.0, on change(it) => cents = ((it ?? 0.0) * 100.0).round()`. As an `int`
+/// they need a `high` of no more than 21 million, because `round` stops for more. For an `int64` it is
+/// `cents = int64.from(((it ?? 0.0) * 100.0).rounded(to: 0)) ?? 0`.
 export component AmountField {
   /// What it is the amount of, above the field.
   property label: Words
@@ -1215,7 +1262,7 @@ export component CodeField {
     on label_click => focus.to("input"),
   ) {
     // Codes run from left to right in all languages.
-    Box(direction: .left_to_right, max_width: 52px * length) {
+    Box(direction: .left_to_right, max_width: font.title.size * 13 / 7 * length) {
       Row(gap: space.sm, hidden: true) {
         for i in 0..<length key i {
           Box(
@@ -1538,4 +1585,14 @@ test "the unit in a field for searching stays where it is when something is type
   let empty = render TextField(label: "Paints", value: "", input: .search) { Text("kg", id: "unit") }
   let full = render TextField(label: "Paints", value: "blue", input: .search) { Text("kg", id: "unit") }
   expect full.by_id("unit").bounds.x == empty.by_id("unit").bounds.x
+}
+
+test "beside a NumberField in a Flow, a button goes to the next line before the number has no room" {
+  let view = render Flow(gap: space.md) {
+    NumberField(label: "People", value: 3, on change {})
+    Button("Uncheck all", on click {})
+  }
+  view.resize(width: 200px, height: 400px)
+  let field = view.find(.stepper, "People")
+  expect view.find(.button, "Uncheck all").bounds.y > field.bounds.y + field.bounds.height
 }

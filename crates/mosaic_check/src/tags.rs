@@ -16,6 +16,7 @@ use crate::checker::Checker;
 const NOTES: [&str; 5] = ["note", "important", "tip", "warning", "caution"];
 
 /// A tag in a file that `markdown.files` reads.
+#[derive(Clone)]
 pub(crate) struct Tag {
     pub name: String,
     pub place: Span,

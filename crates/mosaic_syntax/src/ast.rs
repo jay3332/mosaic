@@ -98,6 +98,7 @@ pub struct Item {
 
 /// The kinds of [`Item`].
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // A file has few kernels.
 pub enum ItemKind {
     /// `import a.b.{C, D as E}`
     Import(Import),

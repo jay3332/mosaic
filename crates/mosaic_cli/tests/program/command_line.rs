@@ -24,6 +24,8 @@ enum Task {
   case about
   /// Waits until somebody ends it
   case wait
+  /// Reads a pipe, and writes a file meanwhile
+  case pipe(file: string, leaves: bool = false)
   /// Asks for a line, and rests after it
   case rest
   /// Writes until nobody reads it
@@ -67,6 +69,12 @@ async func main(args: List<string>) -> int needs { cli, clock, files } {
     case wait => {
       cli.print("here")
       await clock.sleep(100s)
+    }
+    case pipe(file, leaves) => {
+      let text = spawn files.read(file)
+      let done = spawn files.write("beside.txt", "written")
+      cli.print((await done).map(_ => "beside").or("?"))
+      if !leaves { cli.print((await text).or("?")) }
     }
     case rest => {
       let asked = clock.now()
@@ -252,6 +260,30 @@ fn try_all(folder: &Folder, start: Start) {
         assert_eq!(child.wait().expect("it ends").code(), Some(code));
     }
 
+    // A pipe that somebody still writes into holds up neither another file nor the end.
+    #[cfg(unix)]
+    for leaves in [false, true] {
+        let words = ["pipe", "/dev/stdin", "--leaves"];
+        let mut child = start(&words[..if leaves { 3 } else { 2 }])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("it starts");
+        let (input, mut out) = (child.stdin.take(), child.stdout.take().expect("a pipe"));
+        let mut input = input.expect("it is piped");
+        let mut first = [0; 7];
+        out.read_exact(&mut first).expect("the first line");
+        assert_eq!(&first, b"beside\n");
+        if !leaves {
+            input.write_all(b"from a pipe").expect("it is read");
+            drop(input);
+            let mut rest = String::new();
+            out.read_to_string(&mut rest).expect("the rest");
+            assert_eq!(rest, "from a pipe\ndone\n");
+        }
+        assert_eq!(child.wait().expect("it ends").code(), Some(0));
+    }
+
     // Nobody reads on after the first line, as with `head`.
     #[cfg(unix)]
     for words in [&["flood"][..], &["flood", "--politely"]] {
@@ -334,10 +366,34 @@ func main(args: List<string>) -> int needs { cli } {
   return options.times
 }
 "#;
+    const JOURNAL: &str = r#"
+service journal {
+  OWN
+  func note(text: string) { print(text) }
+}
+
+app Notes { run = main }
+
+func main(args: List<string>) -> int needs { journal } {
+  journal.note("a")
+  return 0
+}
+"#;
     let folder = Folder::new(&[
         ("tool.mos", TOOL),
         ("waits.mos", self::TOOL),
         ("page.mos", "app Page { window Main { Text(\"a\") } }"),
+        (
+            "opens.mos",
+            &JOURNAL.replace("OWN", "mount { print(\"opens\") }"),
+        ),
+        (
+            "begins.mos",
+            &JOURNAL.replace(
+                "OWN",
+                "state first = begin()\n  func begin() -> int { print(\"begins\"); return 3 }",
+            ),
+        ),
     ]);
     let system = std::env::consts::OS;
     // Nothing may ask for a C compiler, not even whether there is one.
@@ -380,6 +436,9 @@ func main(args: List<string>) -> int needs { cli } {
     for (file, what) in [
         ("waits.mos", "that waits"),
         ("page.mos", "which show views"),
+        // Machine code only calls its function, and would never print the first line.
+        ("opens.mos", "services with a state"),
+        ("begins.mos", "services with a state"),
     ] {
         let ran = build(file);
         assert_eq!(ran.code, Some(1), "{ran:#?}");

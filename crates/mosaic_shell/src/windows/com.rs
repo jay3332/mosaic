@@ -191,6 +191,9 @@ interfaces! {
     IToastNotification2: 0x9dfb9fd1_143a_490e_90bf_b9fba7132de7;
     IToastActivatedEventArgs: 0xe3bf92f3_c197_436f_8265_0625824f8dac;
     IToastDismissedEventArgs: 0x3f89d935_d9cb_4538_a0f0_ffe7659938f8;
+    IScheduledToastNotification: 0x79f577f8_0de7_48cd_9740_9b370490c838;
+    IScheduledToastNotification2: 0xa66ea09c_31b4_43b0_b5dd_7a40e85363b1;
+    IScheduledToastNotificationFactory: 0xe7bed191_0bb9_4189_8394_31761b476fd7;
     IXmlDocument: 0xf7f3a506_1e87_42d6_bcfb_b8c809fa5494;
     IXmlDocumentIO: 0x6cd0e74e_ee65_4489_9ebf_ca43e87ba637;
 }
@@ -232,6 +235,49 @@ pub(super) struct IToastNotifier {
     pub Show: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
     Hide: Unused,
     pub Setting: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
+    pub AddToSchedule: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    pub RemoveFromSchedule: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    pub GetScheduledToastNotifications:
+        unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+/// `IVectorView`. Its id depends on what is in it, and nobody asks for it.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IVectorView {
+    base: IInspectable,
+    pub GetAt: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT,
+    pub Size: unsafe extern "system" fn(*mut c_void, *mut u32) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IScheduledToastNotification {
+    base: IInspectable,
+    Content: Unused,
+    DeliveryTime: Unused,
+    SnoozeInterval: Unused,
+    MaximumSnoozeCount: Unused,
+    pub SetId: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    pub Id: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IScheduledToastNotification2 {
+    base: IInspectable,
+    pub SetTag: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    Tag: Unused,
+    pub SetGroup: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IScheduledToastNotificationFactory {
+    base: IInspectable,
+    /// The time is a `DateTime`: a structure of one number, which goes where the number alone would.
+    pub CreateScheduledToastNotification:
+        unsafe extern "system" fn(*mut c_void, *mut c_void, i64, *mut *mut c_void) -> HRESULT,
 }
 
 #[repr(C)]

@@ -1,7 +1,7 @@
 //! The rules of section 10 of the language reference, one small tree at a time, with boxes worked out by hand.
 
 use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind};
-use mosaic_layout::{Edges, Layout, LayoutStyle, Rect, Size, TEXT_INPUT_WIDTH, Tracks};
+use mosaic_layout::{Edges, Layout, LayoutStyle, Limit, Rect, Size, TEXT_INPUT_WIDTH, Tracks};
 
 mod common;
 use common::{Arena, Program};
@@ -126,9 +126,9 @@ fn row_shares_free_space_by_weight() {
 fn fill_freezes_at_limits_and_shares_again() {
     let mut row = Scene::new(Row, 300.0, 10.0, plain());
     let first = row.add(Canvas, sized(FILL, AUTO));
-    row.arena.style_mut(first).max_width = 20.0;
+    row.arena.style_mut(first).max_width = Limit::px(20.0);
     let second = row.add(Canvas, sized(FILL, AUTO));
-    row.arena.style_mut(second).min_width = 200.0;
+    row.arena.style_mut(second).min_width = Limit::px(200.0);
     row.add(Canvas, sized(FILL, AUTO));
     row.add(Canvas, sized(FILL, AUTO));
     let widths: Vec<f32> = along_x(&row.run()).iter().map(|b| b[1]).collect();
@@ -189,12 +189,131 @@ fn min_width_replaces_the_longest_word() {
     row.block(80.0, 10.0);
     let text = row.text(&[50.0, 50.0]);
     assert_eq!(along_x(&row.run())[1], [80.0, 50.0]);
-    row.arena.style_mut(text).min_width = 0.0;
+    row.arena.style_mut(text).min_width = Limit::px(0.0);
     assert_eq!(along_x(&row.run())[1], [80.0, 20.0]);
-    row.arena.style_mut(text).min_width = 70.0;
-    row.arena.style_mut(text).max_width = 60.0;
+    row.arena.style_mut(text).min_width = Limit::px(70.0);
+    row.arena.style_mut(text).max_width = Limit::px(60.0);
     // A minimum beats a maximum.
     assert_eq!(along_x(&row.run())[1], [80.0, 70.0]);
+}
+
+#[test]
+fn a_limit_in_percent_is_a_part_of_the_space() {
+    let mut row = Scene::new(Row, 400.0, 10.0, plain());
+    let first = row.add(Canvas, sized(FILL, AUTO));
+    row.arena.style_mut(first).max_width = Limit::part(0.25);
+    row.add(Canvas, sized(FILL, AUTO));
+    assert_eq!(along_x(&row.run()), [[0.0, 100.0], [100.0, 300.0]]);
+
+    let mut column = Scene::new(Column, 200.0, 200.0, plain());
+    for part in [1.0, 0.5, 2.0] {
+        let wide = column.block(300.0, 10.0);
+        column.arena.style_mut(wide).max_width = Limit::part(part);
+    }
+    let widths: Vec<f32> = along_x(&column.run()).iter().map(|b| b[1]).collect();
+    assert_eq!(widths, [200.0, 100.0, 300.0]);
+}
+
+#[test]
+fn a_limit_in_percent_has_no_say_in_how_wide_the_parent_is() {
+    let mut column = Scene::new(Column, 500.0, 100.0, plain());
+    let row = column.add(Row, sized(HUG, AUTO));
+    let limited = LayoutStyle {
+        max_width: Limit::part(0.5),
+        ..sized(px(80.0), px(10.0))
+    };
+    column.arena.add(Some(row), Canvas, limited);
+    let boxes = column.run();
+    assert_eq!((boxes[1][2], boxes[2][2]), (80.0, 40.0));
+}
+
+#[test]
+fn a_limit_in_percent_needs_a_height_that_is_given() {
+    let limited = LayoutStyle {
+        max_height: Limit::part(0.5),
+        ..sized(AUTO, px(300.0))
+    };
+    for kind in [Column, Row] {
+        let mut given = Scene::new(kind, 100.0, 200.0, plain());
+        given.add(Canvas, limited.clone());
+        assert_eq!(given.run()[1][3], 100.0, "{kind:?}");
+        // Whatever stands in a column of a given height has one too. In a row that is only what is stretched.
+        let mut hugs = Scene::new(Row, 100.0, 200.0, plain());
+        let at_start = LayoutStyle {
+            align_self: Some(Align::Start),
+            ..sized(px(50.0), AUTO)
+        };
+        let inner = hugs.add(kind, at_start);
+        hugs.arena.add(Some(inner), Canvas, limited.clone());
+        assert_eq!(hugs.run()[2][3], 300.0, "{kind:?}");
+    }
+    // A cell always has a height.
+    let mut cell = Scene::hugging(Box, 100.0, plain());
+    cell.block(10.0, 60.0);
+    let low = cell.block(10.0, 10.0);
+    cell.arena.style_mut(low).min_height = Limit::part(0.5);
+    assert_eq!(cell.run()[2][3], 30.0);
+}
+
+/// The lines of a flow count such a limit as they count a height in percent, whatever places the views in them.
+#[test]
+fn a_limit_in_percent_makes_a_line_of_a_flow_higher() {
+    for align in [Align::Start, Align::Baseline] {
+        let style = LayoutStyle {
+            align: Some(align),
+            ..plain()
+        };
+        let mut flow = Scene::new(Flow, 100.0, 200.0, style);
+        flow.text(&[60.0]);
+        let high = flow.text(&[40.0]);
+        flow.arena.style_mut(high).min_height = Limit::part(0.5);
+        flow.text(&[60.0]);
+        let boxes = flow.run();
+        assert_eq!((boxes[2][3], boxes[3][1]), (100.0, 100.0), "{align:?}");
+    }
+}
+
+#[test]
+fn what_is_at_least_as_wide_as_its_content_stays_whole() {
+    let widths = |space: f32, stays_whole: bool| {
+        let mut row = Scene::new(Row, space, 100.0, plain());
+        row.text(&[40.0; 10]);
+        let label = row.text(&[60.0, 60.0]);
+        if stays_whole {
+            row.arena.style_mut(label).min_width = Limit::HUG;
+        }
+        let boxes = row.run();
+        (boxes[1][2], boxes[2][2])
+    };
+    assert_eq!(widths(200.0, false), (140.0, 60.0));
+    assert_eq!(widths(200.0, true), (76.0, 124.0));
+    // But it isn't wider than the whole row, as long as its words fit.
+    assert_eq!(widths(100.0, true).1, 100.0);
+    assert_eq!(widths(50.0, true).1, 60.0);
+}
+
+#[test]
+fn a_size_that_grows_with_its_content() {
+    let mut column = Scene::new(Column, 200.0, 200.0, plain());
+    for (words, least, most) in [
+        (1, Limit::HUG, Limit::NONE),
+        (3, Limit::HUG, Limit::NONE),
+        (1, Limit::NONE, Limit::HUG),
+        (3, Limit::NONE, Limit::HUG),
+    ] {
+        let text = column.text(&vec![40.0; words]);
+        let style = column.arena.style_mut(text);
+        style.width = px(60.0);
+        style.height = px(20.0);
+        (style.min_width, style.max_width) = (least, most);
+        (style.min_height, style.max_height) = (least, most);
+    }
+    let sizes: Vec<[f32; 2]> = column.run()[1..].iter().map(|b| [b[2], b[3]]).collect();
+    // Three words are 128 wide, and a line is 16 high.
+    assert_eq!(
+        sizes,
+        [[60.0, 20.0], [128.0, 20.0], [40.0, 16.0], [60.0, 20.0]]
+    );
 }
 
 #[test]
@@ -598,7 +717,7 @@ fn grid_spans_and_rows() {
         Canvas,
         LayoutStyle {
             row_span: 2,
-            min_height: 50.0,
+            min_height: Limit::px(50.0),
             ..plain()
         },
     );
@@ -606,7 +725,7 @@ fn grid_spans_and_rows() {
         Canvas,
         LayoutStyle {
             column_span: 2,
-            min_height: 10.0,
+            min_height: Limit::px(10.0),
             ..plain()
         },
     );
@@ -616,7 +735,7 @@ fn grid_spans_and_rows() {
         Canvas,
         LayoutStyle {
             column_span: 9,
-            min_height: 7.0,
+            min_height: Limit::px(7.0),
             ..plain()
         },
     );
@@ -708,7 +827,7 @@ fn aspect_decides_one_side() {
     // Both are given, so there is nothing to decide.
     column.add(Box, ratio(px(50.0), px(50.0)));
     let limited = column.add(Box, ratio(FILL, AUTO));
-    column.arena.style_mut(limited).max_height = 20.0;
+    column.arena.style_mut(limited).max_height = Limit::px(20.0);
     // Content doesn't make it higher.
     let holds = column.add(Column, ratio(px(20.0), AUTO));
     column.arena.text(holds, &[10.0]);

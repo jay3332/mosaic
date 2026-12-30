@@ -59,15 +59,15 @@ test "a request says what it wants" {
 test "a new article is sent as the server expects it" {
   let cred = Cred(Username("ana"), token: Token("abc"))
   let draft = Draft(title: "A", body: "say \"tag_list\"", tags: "sea  moon\nsky")
-  expect create(Checked(draft), cred).request.body
+  expect create(Checked(draft), cred).request.text
     == "{\"article\":{\"title\":\"A\",\"description\":\"\",\"body\":\"say \\\"tag_list\\\"\",\"tagList\":[\"sea\",\"moon\",\"sky\"]}}"
   // The tags of an article can't be changed any more
-  expect !edit(tides, checked: Checked(draft), cred: cred).request.body.contains("tagList")
+  expect !edit(tides, checked: Checked(draft), cred: cred).request.text.contains("tagList")
 }
 
 test "a picture that is taken away is sent as null" {
   let cred = Cred(Username("ana"), token: Token("abc"))
-  let sent = save_settings(Checked(SettingsForm(username: "ana", email: "a@b.c")), cred).request.body
+  let sent = save_settings(Checked(SettingsForm(username: "ana", email: "a@b.c")), cred).request.text
   expect sent == "{\"user\":{\"username\":\"ana\",\"email\":\"a@b.c\",\"bio\":\"\",\"image\":null}}"
 }
 

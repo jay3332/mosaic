@@ -20,6 +20,7 @@ use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId};
 use crate::hash::{Map, Set};
 use crate::names::is_view_elsewhere;
+use crate::shared::added;
 use crate::types::Wanted;
 
 /// What can be seen at one place.
@@ -45,7 +46,7 @@ impl<'a> Checker<'a> {
     /// Finds out which components are things in space, and gives their calls the type of things.
     pub fn kinds_of_components(&mut self) {
         let mut roots = Vec::new();
-        for id in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+        for id in added!(self.others) {
             let ItemKind::Component(ast) = &self.others[id].item.kind else {
                 continue;
             };
@@ -66,14 +67,16 @@ impl<'a> Checker<'a> {
         }
         let those_with = |comp: CompId| shown_by.get(&comp).into_iter().flatten().copied();
         // Those that only show each other stay unknown, and are flat.
-        let mut kinds: Map<CompId, ViewKind> = Map::default();
-        let mut open: VecDeque<(CompId, ViewKind)> = roots
-            .iter()
-            .filter_map(|root| {
-                let kind = root.shown.iter().find_map(|one| kind_of(&kinds, one.0));
-                Some((root.comp, kind?))
-            })
-            .collect();
+        let mut kinds = std::mem::take(&mut self.view_kinds);
+        let first = |root: &Root, is_like: bool| {
+            let shown = root.shown.iter().map(|one| one.0);
+            let mut shown = shown.filter(|one| matches!(one, Shown::Like(_)) == is_like);
+            Some((root.comp, shown.find_map(|one| kind_of(&kinds, one))?))
+        };
+        // What is shown itself counts before what the components of the library are, which is known by now.
+        let itself = roots.iter().filter_map(|root| first(root, false));
+        let like = roots.iter().filter_map(|root| first(root, true));
+        let mut open: VecDeque<(CompId, ViewKind)> = itself.chain(like).collect();
         while let Some((comp, kind)) = open.pop_front() {
             if let Entry::Vacant(place) = kinds.entry(comp) {
                 place.insert(kind);
@@ -108,6 +111,7 @@ impl<'a> Checker<'a> {
                 self.is_kind(root.id, kind);
             }
         }
+        self.view_kinds = kinds;
     }
 
     fn root_of(&mut self, id: OtherId, comp: CompId, ast: &'a ast::Component) -> Root {

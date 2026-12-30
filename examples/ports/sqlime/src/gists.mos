@@ -94,8 +94,8 @@ export service github {
   async func request(method: Method, url: string, body: string = "") -> Result<string, string> {
     var headers = ["Accept": "application/json", "Content-Type": "application/json"]
     if let token = storage.get("github.token"), token != "" { headers["Authorization"] = "Token $token" }
-    return match await http.send(Request(url, method: method, headers: headers, body: body)) {
-      case ok(response) => .ok(response.body)
+    return match await http.send(Request(url, method: method, headers: headers, body: .text(body))) {
+      case ok(response) => .ok(response.text)
       case error(.status(code, _)) => .error("got $code status code")
       case error(e) => .error(e.message)
     }

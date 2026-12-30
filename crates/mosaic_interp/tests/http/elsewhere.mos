@@ -1,0 +1,38 @@
+//! Answers that lead to other addresses. Browsers follow them by themselves, so this is for programs that are none. `elsewhere.txt` is what it prints.
+
+import std.http.{Request}
+
+const server = "http://server.example"
+
+/// What the server has seen in the end.
+async func ask(path: string, redirects: bool = true, timeout: Duration = 30s) needs { http } {
+  let secrets = ["Authorization": "a", "cookie": "b", "X-Key": "c"]
+  let request = Request("$server/$path", headers: secrets, timeout: timeout, redirects: redirects)
+  print(match await http.send(request) {
+    case ok(answer) => "$path: ${answer.status}, to ${answer.headers["location"] ?? "nowhere"}, secrets: ${answer.headers["x-secrets"] ?? ""}"
+    case error(e) => "$path: ${e.message}"
+  })
+}
+
+component Main {
+  consume http
+  mount {
+    await ask("seen")
+    await ask("lead/302")
+    await ask("far")
+    await ask("far-and-back")
+    await ask("round")
+    await ask("file")
+    // The whole way has one limit, and each answer of these takes a while.
+    await ask("slowly-round", timeout: 300ms)
+    // Not every status that begins with a 3 leads elsewhere, and not without an address.
+    for path in ["lead/302", "lead/304", "nowhere", "missing", "seen"] { await ask(path, redirects: false) }
+    for path in ["lead/304", "nowhere"] { await ask(path) }
+    print("end")
+  }
+  Text("Elsewhere")
+}
+
+app Elsewhere {
+  window First { Main() }
+}

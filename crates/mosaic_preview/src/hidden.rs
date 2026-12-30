@@ -64,7 +64,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
     let language = show.language("en-US");
     let locale = language.clone();
     let around = Around {
-        look: show.look(false, false, true),
+        look: show.look(false, false, true, 1.0),
         fonts: Rc::new(move || {
             let mut fonts = FontDb::system();
             fonts.set_loader(fonts::load);
@@ -219,7 +219,7 @@ impl Hidden {
             for (number, ask) in asks {
                 match ask {
                     Ask::Copy(text) => self.clipboard = Some(text),
-                    Ask::Paste => {
+                    Ask::Paste { .. } => {
                         if let Some(text) = self.clipboard.clone()
                             && self.shown.use_window(number)
                         {
@@ -238,7 +238,7 @@ impl Hidden {
                         }
                     }
                     // Tools hear of them.
-                    Wish::Title(..) | Wish::Open(_) => {}
+                    Wish::Title(..) | Wish::Open(_) | Wish::Sleep(_) => {}
                     Wish::Copy(text) => self.clipboard = Some(Str::new(&text)),
                     Wish::Paste(id) => {
                         self.shown

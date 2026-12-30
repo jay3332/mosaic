@@ -2,8 +2,8 @@
 
 use mosaic_abi::{Align, Anchor, Axis, Extent, NodeKind, Sticky};
 use mosaic_layout::{
-    Cell, Edges, LayoutStyle, Placement, Point, Rect, Size, Tracks, content_size, place_layer,
-    stick, sticky_shift,
+    Cell, Edges, LayoutStyle, Limit, Placement, Point, Rect, Size, Tracks, content_size,
+    place_layer, stick, sticky_shift,
 };
 
 mod common;
@@ -406,7 +406,7 @@ fn terminals_round_to_cells() {
     let style = LayoutStyle {
         width: Extent::Px(83.0),
         height: Extent::Px(3.0),
-        min_width: 4.0,
+        min_width: Limit::px(4.0),
         pad: Edges::all(8.0),
         border: Edges::all(1.0),
         gap: 11.0,
@@ -419,8 +419,8 @@ fn terminals_round_to_cells() {
         (cells.width, cells.height),
         (Extent::Px(80.0), Extent::Px(16.0))
     );
-    assert_eq!(cells.min_width, 8.0);
-    assert!(cells.max_width.is_nan());
+    assert_eq!(cells.min_width, Limit::px(8.0));
+    assert!(!cells.max_width.is_set());
     assert_eq!(cells.pad, Edges::xy(8.0, 16.0));
     assert_eq!(cells.border, Edges::xy(8.0, 16.0));
     assert_eq!(cells.gap, 8.0);

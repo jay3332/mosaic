@@ -37,11 +37,19 @@ name = "blocks"
 required-features = ["check"]
 
 [[test]]
+name = "bodies"
+required-features = ["check"]
+
+[[test]]
 name = "library"
 required-features = ["check"]
 
 [[test]]
 name = "pages"
+required-features = ["check"]
+
+[[test]]
+name = "people"
 required-features = ["check"]
 
 [[test]]
@@ -54,6 +62,10 @@ required-features = ["check"]
 
 [[test]]
 name = "themes"
+required-features = ["check"]
+
+[[test]]
+name = "under_way"
 required-features = ["check"]
 
 [[test]]

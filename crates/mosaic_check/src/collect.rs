@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use mosaic_base::source::without_ending;
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, FileId, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable, ViewKind,
 };
@@ -19,6 +19,7 @@ use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
 use crate::library::{EVERYTHING, Home, LIBRARY, MODULES, Reach, home_of, name_in, reach};
 use crate::project::{PackageId, STD_PACKAGE};
+use crate::shared::added;
 use crate::syms::sym;
 
 /// Names of types that can't be given to anything else.
@@ -39,7 +40,7 @@ pub(crate) const RESERVED: &[(&str, TyId)] = &[
 ];
 
 /// Modules by package and path, to find imports.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ModuleTree {
     pub paths: Map<(PackageId, Symbol), ModuleId>,
     /// First parts of paths.
@@ -48,33 +49,37 @@ pub(crate) struct ModuleTree {
 
 impl<'a> Checker<'a> {
     /// Fills the tables of modules and items, then resolves imports.
-    pub fn collect(&mut self) {
-        self.built_in();
-        let mut tree = ModuleTree::default();
-        let files = self.look.files;
-        let needed = files.map(|files| crate::needed::needed(self.project, files));
-        for file in self.project.files() {
-            if needed.as_ref().is_none_or(|n| n.contains(&file)) {
-                self.module(file, &mut tree);
-            }
+    pub fn collect(&mut self, files: &[FileId]) {
+        let is_library = self.known.is_nothing();
+        if is_library {
+            self.built_in();
         }
-        for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
+        for file in files {
+            self.module(*file);
+        }
+        for id in added!(self.modules) {
             let ast = self.modules[id].ast;
             for item in &ast.items {
                 self.item(id, item);
             }
         }
-        self.fill_prelude();
-        for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
+        if is_library {
+            self.fill_prelude();
+        }
+        let tree = std::mem::take(&mut self.tree);
+        for id in added!(self.modules) {
             self.imports(id, &tree);
         }
-        self.well_known();
+        self.tree = tree;
+        if is_library {
+            self.well_known();
+        }
     }
 
     /// Types and traits that no file declares.
     fn built_in(&mut self) {
         use mosaic_ir::IntTy as I;
-        let nowhere = Span::new(mosaic_base::FileId(0), 0, 0);
+        let nowhere = Span::new(FileId(0), 0, 0);
         let mut add = |name: &str, def: TypeDef| {
             let entry = Entry {
                 def: Def::Type(def),
@@ -127,7 +132,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn module(&mut self, file: mosaic_base::FileId, tree: &mut ModuleTree) {
+    fn module(&mut self, file: FileId) {
         let entry = &self.project.files[crate::project::FileIx(file.0)];
         let ast = &self.parsed(file).module;
         let path = without_ending(&entry.path).unwrap_or(&entry.path);
@@ -185,7 +190,7 @@ impl<'a> Checker<'a> {
             imports: Vec::new(),
             def,
         });
-        if let Some(other) = tree.paths.insert((entry.package, lower), id) {
+        if let Some(other) = self.tree.paths.insert((entry.package, lower), id) {
             let (path, other) = (&self.modules[id].path, &self.modules[other]);
             let message = if *path == other.path {
                 let other = &self.project.files[crate::project::FileIx(other.file.0)].path;
@@ -202,7 +207,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::error("module.name", start, message));
         }
         let top = path.split('/').next().unwrap_or(path);
-        tree.tops.insert((entry.package, Symbol::new(top)));
+        self.tree.tops.insert((entry.package, Symbol::new(top)));
     }
 
     fn define(&mut self, item: &Item, name: Ident, kind: DefinitionKind) -> DefinitionId {
