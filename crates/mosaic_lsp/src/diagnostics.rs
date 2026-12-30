@@ -127,7 +127,7 @@ fn said(package: &Package) -> Vec<(&Diagnostic, Option<&Project>)> {
     let of_all = last.into_iter().flat_map(|last| &last.checked.diagnostics);
     said.extend(
         of_all
-            .filter(|d| !is_replaced(package, then, d))
+            .filter(|d| !is_replaced(package, d))
             .map(|d| (d, then)),
     );
     for early in package.early() {
@@ -138,7 +138,7 @@ fn said(package: &Package) -> Vec<(&Diagnostic, Option<&Project>)> {
 
 /// Whether something that the last check of everything has said is known better by now, because somebody has looked at its file since then: what
 /// can be found early is gone, or is said again. The rest stays until everything is checked.
-fn is_replaced(package: &Package, then: Option<&Project>, d: &Diagnostic) -> bool {
+fn is_replaced(package: &Package, d: &Diagnostic) -> bool {
     let file = d.span.file;
     let Some(early) = package.early().iter().find(|early| early.file == file) else {
         return false;
@@ -149,9 +149,8 @@ fn is_replaced(package: &Package, then: Option<&Project>, d: &Diagnostic) -> boo
     {
         return true;
     }
-    let at = now(package, then, d.span);
-    let mut again = early.found.iter();
-    again.any(|e| is_like(e) && now(package, Some(&early.project), e.span) == at)
+    // Something with the same message was found early, so this would be found again if it was still there.
+    early.found.iter().any(is_like)
 }
 
 /// Where a place is now that was found in these files, if they have changed since then.
