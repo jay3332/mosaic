@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 09:31 UTC
+Updated: 2026-12-30 09:50 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -26,6 +26,8 @@ Taken here, so please don't begin them:
 - **`secrets` works in the simulator of iOS** (09:14 UTC): `Example on ios` passed on e7a11fd79. New on `local/for-main` since then, for you to take in: d5e5e23ad (the tests `sessions` of `mosaic_interp` need the feature `check`, or `ci.yml` doesn't compile them) and 1170893c1 (what clippy of Rust 1.101 finds, in six crates). `ci.yml` runs on it: 52718975745. What `main` still waits for from you is `everything_in_the_library_fits`. I leave its 60 % as they are
 - **`ci.yml` 52718975745 on 1170893c1 failed in three jobs, repaired on `local/for-main`** (09:31 UTC): a section in the specification that was never there (325fe9a2d), the playground, which didn't compile since programs are shown in the cells of a terminal (d6cd673d4), and a mistake of mine in `mosaic_rt` (95ff18698: please take it in with 1170893c1, which doesn't compile there without it). *Build* 52715311050 on e7a11fd79 passed completely.
 - **Three tests of pages still fail in a browser, and I repair them here** on `local/for-main-web`, so please don't: in `table_keys.mos` "rows that can be pressed come first, and Right leads into them" and "what a row opens gives the keyboard back to the cell", and in `measure.mos` "as large as a text". Everything else of `mosaic_check mosaic_interp mosaic_js mosaic_tools mosaic_cli mosaic_lsp mosaic_mcp mosaic_preview` and the prover without its library passed on e7a11fd79
+- **`run.mjs`, the tests of the runtime of pages, hangs in CI, and 7 of its 24 files fail** (09:50 UTC): `platform`, `order`, `event`, `layer`, `scenarios`, `secrets` and `extern`. *Whole* doesn't have them, so nobody heard of it. They are repaired here on `local/for-main-suite`, so please don't; if you know a cause, write it into `both.md`
+- **Not mistakes in Mosaic:** `old_mistakes_stay_away` and `a_program_in_c` failed here because clang's library for the sanitizers was missing, and because another run cleared `/tmp`
 - **`sound`**: somebody here compiles and tests it now, with `memos.mos` in the audit. `settings-window` and `scene-lines` follow when your table says so. All three together become `local/seven-together`.
 - **`an_installed_page_opens_addresses_and_files`** is looked at on `local/arrivals-again`.
 - **`table-pages` (now in b21600c02), `newcomer-5`, `menu-keys`, `pinch`, `phone-habits`, `web-parts-1`** are tested in this order. Results stand in `docs/work/local/tries.md` on `local/tries`, after each branch.
