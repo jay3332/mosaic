@@ -19,7 +19,7 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
 
 | Branch | Last commit of mine | |
 | --- | --- | --- |
-| `sound` | **6b8803f4c, yours now** | *Tool* 52705808355 passed on 31e0c036b, which compiles only the command. New and never compiled: sound and microphone in `mosaic_rt`, the C header, `Services.java`. Please look whether `mosaic audit examples/memos.mos` ends: here it took longer than 116 s |
+| `sound` | **ff50769cf, yours now** | *Tool* 52705808355 passed on 31e0c036b, which compiles only the command. New and never compiled: sound and microphone in `mosaic_rt`, the C header, `Services.java`. Please look whether `mosaic audit examples/memos.mos` ends: here it took longer than 116 s |
 | `settings-window` | **17e0e2e91, yours now** | *Tool* 52706697803 passed on 2a250ec18. Never compiled: everything for macOS (`show_menus` in `front/desktop.rs`), Windows and phones. Never run: pages and C with the new tests, `field.js`, expected texts of `mosaic_check`, tests of windows in `mosaic_interp`, `mosaic_preview`, `mosaic_tools` |
 | `scene-lines` | soon | |
 
