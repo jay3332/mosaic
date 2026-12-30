@@ -57,6 +57,7 @@ jobs:
           npx playwright install --with-deps chromium firefox webkit
           npm test
       - name: Ask axe about the pages of all examples
+        if: ${{ !cancelled() }}
         env:
           NODE_PATH: ${{ github.workspace }}/site/node_modules
           AXE: ${{ github.workspace }}/site/node_modules/axe-core/axe.min.js
