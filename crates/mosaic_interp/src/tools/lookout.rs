@@ -24,6 +24,7 @@ use mosaic_base::Span;
 use mosaic_scene::NodeId;
 
 use super::action::quoted;
+use super::credentials::without_secrets;
 use super::session::Session;
 use crate::Trap;
 use crate::runtime::{Awaits, Open};
@@ -218,7 +219,9 @@ impl Lookout {
         // Nobody finds out what a password is by waiting for it.
         let secrets = session.secrets();
         let mut find = |text: &str| {
-            let said = testing::says(session.scene(), text, &|said| secrets.hide(said));
+            let said = testing::says(session.scene(), text, &|said| {
+                without_secrets(&secrets, said)
+            });
             self.look_at += said.looked_at as f64 * FOR_AN_ITEM;
             said
         };
