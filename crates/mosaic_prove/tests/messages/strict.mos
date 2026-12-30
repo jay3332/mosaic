@@ -67,3 +67,21 @@ component Silent {
   property there: bool
   if there {}
 }
+
+// The rows are as high as the `layout` was told, so nothing is said.
+layout Under() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: 0px, y: 0px, width: limits.width)
+    return Size(limits.width, children[0].height)
+  }
+}
+
+component Listed {
+  property names: List<string>
+  property row: (string) -> View
+  Under {
+    Column {
+      for name in names { Column { row(name) } }
+    }
+  }
+}

@@ -28,11 +28,45 @@ pub(crate) enum What {
     Floor(bool),
 }
 
+impl What {
+    /// Whether it is the same at every width.
+    fn goes_without_width(self) -> bool {
+        matches!(self, Self::One | Self::Natural | Self::Least)
+    }
+}
+
 /// Sums and maxima over the items of a group.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Loose {
     sums: Vec<Known>,
     most: Vec<Known>,
+}
+
+impl Loose {
+    /// Forgets everything that follows from widths, and returns it.
+    pub(super) fn take_part(&mut self) -> Self {
+        let by_width = |list: &mut Vec<Known>| {
+            let all = std::mem::take(list).into_iter();
+            let (stays, goes) = all.partition(|known| known.what.goes_without_width());
+            *list = stays;
+            goes
+        };
+        Self {
+            sums: by_width(&mut self.sums),
+            most: by_width(&mut self.most),
+        }
+    }
+
+    /// The opposite. What is known already stays.
+    pub(super) fn put_back(&mut self, part: &Self) {
+        for (list, more) in [(&mut self.sums, &part.sums), (&mut self.most, &part.most)] {
+            for known in more {
+                if list.iter().all(|own| own.what != known.what) {
+                    list.push(known.clone());
+                }
+            }
+        }
+    }
 }
 
 /// A sum or maximum.
