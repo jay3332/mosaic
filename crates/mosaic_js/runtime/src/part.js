@@ -89,6 +89,23 @@ export const voiceHome = words => {
   return (all.find(p => p._root.contains(about)) ?? all.find(p => p._el.checkVisibility()) ?? all[0])._body;
 };
 
+/** `parentElement`, on through the edge of a root: what an element is laid out in. */
+export const outerOf = el => el.assignedSlot ?? el.parentElement ?? el.getRootNode().host;
+/**
+ * `scrollerOf` for a lazy list, also out in the page. There, many a view could scroll and never does, because it is as high as what is in it. So the list is very high for a moment.
+ * shortcut: it is looked for once, look again in `vanish` when an element is moved into another view that scrolls.
+ */
+export const scrollerAround = el => {
+  const { style } = el, old = style.paddingBottom;
+  // The window has what `<body>` says of scrolling, unless `<html>` says something itself.
+  const isPage = n => n === document.documentElement || n === document.body && getComputedStyle(document.documentElement).overflowY === 'visible';
+  style.paddingBottom = '1000000px';
+  let at = outerOf(el);
+  while (at && !isPage(at) && !(/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight + 1)) at = outerOf(at);
+  style.paddingBottom = old;
+  return at && !isPage(at) ? at : document.scrollingElement ?? document.documentElement;
+};
+
 // Layers. The browser shows those of a root above all of the page, whatever is around the element.
 /** What has the focus, also in an element of somebody else that hides what is in it. */
 export const focusOfPage = () => {

@@ -101,3 +101,23 @@ export component Name {
     error: if text.count == 1 { "Two letters at least" } else { "" },
   )
 }
+
+/// Only what is near is there, whatever scrolls around it.
+export component Long {
+  property count: int = 1000
+  Column(id: "lines", lazy: true) {
+    for i in 1..count { Text("line $i", height: 20px) }
+  }
+}
+
+/// Where it is pressed, as if the page weren't scaled.
+export component Spot {
+  state is_there = false
+  Box(
+    width: 100px,
+    height: 100px,
+    on pointer_down(p) => is_there = p.x > 24px && p.x < 26px && p.y > 74px && p.y < 76px,
+  ) {
+    Text(if is_there { "there" } else { "not there" }, id: "said")
+  }
+}

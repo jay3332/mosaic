@@ -11,7 +11,7 @@ html { font: italic 40px/3 serif; letter-spacing: 9px; word-spacing: 9px; color:
 m-body, .m, .root, .a, .C { display: none !important }`;
 const page = (style, body) => `${style.includes('no doctype') ? '' : '<!doctype html>'}<meta charset=utf-8><style>body { margin: 0; background: white; height: 600px } ${style}
 books-review, book-list { display: block; position: absolute; left: 20px; top: 20px; width: 500px } #field { position: absolute; left: 20px; top: 500px }</style><body>${body}<input id=field>
-<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>${[[/<books-radio/, 'radio'], [/<books-(actions|ask|confirm|info|name|search|tools)/, 'layers']].map(([tag, name]) => tag.test(body) ? `<script type=module src=/${name}.js></script>` : '').join('')}`;
+<script>globalThis.heard = []; for (const how of ['error', 'warn']) { const say = console[how]; console[how] = e => say(e?.message ?? e) } addEventListener('error', e => heard.push('page ' + e.message))</script><script type=module src=/index.js></script>${[[/<books-radio/, 'radio'], [/<books-(actions|ask|confirm|info|long|name|search|spot|tools)/, 'layers']].map(([tag, name]) => tag.test(body) ? `<script type=module src=/${name}.js></script>` : '').join('')}`;
 const review = '<books-review id=one title=Emma stars=4></books-review>';
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://x'), name = url.pathname.slice(1);
@@ -270,6 +270,31 @@ const checks = {
     const p = await open('<books-name id=one></books-name>'), said = () => p.waitForFunction(() => [...one.shadowRoot.querySelectorAll('m-body > [aria-live]')].some(el => /Two letters/.test(el.textContent)));
     const around = await p.evaluate(() => document.body.children.length);
     await p.locator('#one input').focus(), await p.keyboard.type('a'), await said(), same(await p.evaluate(() => [document.body.children.length, document.querySelector('[aria-live]')]), [around, null]);
+  },
+  /** A list makes what is near in the window, or in what scrolls around the element. A page that scrolls smoothly doesn't see how it is put right. */
+  async long(open) {
+    for (const [body, inner] of [['LIST', false], ['<div style="overflow-x: auto">LIST</div>', false], ['<div id=box style="height: 300px; overflow: auto"><div style="overflow-x: auto"><p>Before</p>LIST</div></div>', true]]) {
+      const p = await open(body.replace('LIST', '<books-long id=list count=5000></books-long>'), 'html, #box { scroll-behavior: smooth }');
+      const shown = (inner, top) => {
+        const lines = [...list.shadowRoot.querySelectorAll('#lines > *')], view = inner ? box.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+        const seen = lines.filter(el => { const r = el.getBoundingClientRect(); return r.bottom > view.top + 1 && r.top < view.bottom - 1 }).map(el => +el.textContent.slice(5));
+        // All that fits is there, without a gap, and in its place.
+        const isRight = seen.length >= Math.floor((view.bottom - view.top) / 20) - 3 && seen.every((n, i) => n === seen[0] + i) && Math.abs(seen[0] * 20 - top) < 100;
+        return isRight && lines.length < 200 ? lines.length : 0;
+      };
+      await p.waitForFunction(`(${shown})(${inner}, 0)`);
+      for (const top of [50000, 20000, 90000]) {
+        await p.evaluate(([inner, top]) => { (inner ? box : document.documentElement).scrollTo({ top, behavior: 'instant' }) }, [inner, top]);
+        await p.waitForFunction(`(${shown})(${inner}, ${top})`);
+      }
+      same(await p.evaluate(() => getComputedStyle(document.documentElement).overflowAnchor), 'auto');
+    }
+  },
+  /** A page that scales an element doesn't move the positions in it. */
+  async scaled(open) {
+    const p = await open('<div style="position: absolute; left: 400px; top: 100px; transform: scale(2) rotate(90deg); transform-origin: 0 0"><books-spot id=spot style="display: block; width: 100px"></books-spot></div>');
+    // The page has turned it, so its start is at the top, and its top on the right.
+    await p.mouse.click(400 - 150, 150), same(await p.locator('#spot #said').textContent(), 'there');
   },
   /** An index that comes from outside is looked at. Then the program has stopped, and the page goes on. */
   async stops(open) {

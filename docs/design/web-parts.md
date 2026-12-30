@@ -179,7 +179,7 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | Language | `localeHere`, `startPage` sets `lang` and `dir` of `<html>` | The nearest `lang` around the element, or else that of the browser. `lang` and `dir` are set on `m-body` |
 | Title, `page(…)` | `sayTitle`, `titles` | **Off.** The build notes it |
 | Router, history, links | `router.js` | **Off**: a link is a link of the page. See [section 7](#7-services) |
-| Scrolling | `scrollerOf`, `scrollingElement`, `turned` | Go on through the edge of the root, so that a lazy list finds the box of the page that scrolls |
+| Scrolling | `scrollerOf`, `scrollingElement`, `turned` | A lazy list looks through the edge of the root for what scrolls it. In a page, many a view has `overflow: auto` and never scrolls, so the list is very high for a moment, and the first view that scrolls then is the one. The page keeps its `overflow-anchor`, and `scroll-behavior: smooth` has no say when the list is put right. `turned` goes on through the edge as well, so a position in a view is right where the page scales the element |
 | Shortcuts and keys | `onKeyDown`, `onScrollKey` | **Per instance**, only while the focus is inside. A key that types into a field doesn't leave the root: shortcuts of pages look at `e.target`, and would run while somebody writes. The keys of a `command`, and what is pasted, are heard there too, and only the commands of the instance with the focus are asked |
 | `selectionchange` of a field | `onSelect` | **Shared**: heard on each root, and on the document, which older browsers tell instead |
 | Full screen | `fillScreen`, `window.full_screen` | **Refused**: it would be the page around that fills the screen |
@@ -283,7 +283,7 @@ Lines are estimates from the size of similar code, with tests apart.
 |---|---|---:|---:|
 | 1, built | An element with values and events in any page, also in React 19, Vue and Svelte | 1,250 lines Rust, 225 JavaScript | 900 |
 | 2 | `books/react` with types, children and slots | 450 Rust, 60 JavaScript | 300 |
-| 3 | Dialogs, menus, tooltips, `focus.back`, messages, `Font.measure`, lazy lists | 100 Rust, 150 JavaScript | 400 |
+| 3, built | Dialogs, menus, tooltips, `focus.back`, messages, `Font.measure`, lazy lists | 100 Rust, 150 JavaScript | 400 |
 | 4 | Dark and light, themes, direction and language of each part; pictures and fonts | 350 Rust, 120 JavaScript | 300 |
 | 5 | Fields in forms of the page, and text that belongs to React | 100 Rust, 90 JavaScript | 200 |
 | 6 | `provide` for `http`, `storage` and `router` | 250 Rust, 80 JavaScript | 200 |
@@ -301,7 +301,7 @@ Lines are estimates from the size of similar code, with tests apart.
 
 **Step 2, React.** `react.js` and both `.d.ts` files are texts from one list of properties and events. `<slot>` is a new form of the view `children` of an outermost component in `code/view/plan`. If the program shows `children` in a `for`, the build refuses it, because a slot shows its nodes only once. Exported functions become typed exports of `index.js` through `Entry::Functions`, nearly for free. *Tests:* `embedded.py react` builds the guide with Vite today; it gets the same component as a part, in strict mode, with children that change, a list in a new order and `tsc --noEmit` over a file with right and wrong uses. The guide then begins with the part and keeps the frame as the second way.
 
-**Step 3, what leaves the root.** The rows about layers, focus, live regions, ruler and scrolling in section 4. *Tests:* `layer.page.js` and `ruler.page.js` run a second time inside of a root, by a switch in `run.mjs`; so do the tests of the library that open layers. A dialog of the page with a part in it, and a part with a dialog over a page that scrolls.
+**Step 3, what leaves the root.** The rows about layers, focus, live regions, ruler and scrolling in section 4. *Tests:* I had planned to run `layer.page.js` and `ruler.page.js` a second time inside of a root. But they ask `document` for everything, and what differs in a part is the page around it, which they don't have. So `part.page.js` has tests of its own for that, and `tests/parts/layers.mos` is a package with the dialogs, menus and tooltips of the library, in a page that cuts off, that has styles for everything, that has no `<!doctype>`, and that shows dialogs of its own.
 
 **Step 4, surroundings.** `dark`, `direction` and the theme in the scope of the instance, `theme=` on the element. Addresses of pictures are `new URL("assets/…", import.meta.url)` with the text written out: bundlers only [take files along that they find so](https://vite.dev/guide/assets). In the sheet they are put in when it is made, because Chrome doesn't know `baseURL` for such sheets. *Tests:* pictures of the same component in a page that is light, dark, from right to left and both at once, compared with the page of today.
 

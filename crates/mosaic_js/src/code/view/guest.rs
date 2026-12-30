@@ -23,7 +23,6 @@ pub(crate) const LATER: &[(&str, &[&str])] = &[
     // It would be the page of somebody else that fills the screen.
     ("`window.set_full_screen`", &["fillScreen"]),
     ("`window.full_screen`", &["FULL"]),
-    ("`lazy`", &["eachLazy"]),
     ("`shared`", &["SHARED", "shareView"]),
     (
         "a view that is carried",

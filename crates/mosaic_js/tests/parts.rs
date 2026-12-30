@@ -293,11 +293,6 @@ fn what_parts_cant_have_yet() {
             "`notifications.ask`",
         ),
         (
-            "  Scroll { Column(lazy: true) { for i in 1..900 { Text(\"$i\") } } }",
-            3,
-            "`lazy`",
-        ),
-        (
             "  consume router\n  Button(on click => router.push(\"/\")) { \"a\" }",
             1,
             "export.service",
