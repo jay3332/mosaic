@@ -1,7 +1,7 @@
 //! A chat in which one can name somebody: after `@`, a list of people opens at the caret.
 
 import std.input.{Modifiers, TextRange}
-import std.ui.{Base, TextArea}
+import std.ui.{TextArea}
 
 export struct Person { id: string, name: string }
 
