@@ -272,6 +272,18 @@ test('layout: a child that is not placed is hidden, and one without a place is a
   const stage = page(`<div style="${placed}"><p style="${inside}">a</p><p style="${inside}">b</p></div>`, o => m.arranging(o._n, 1, ([a]) => { a.$place(NaN, 3, 50); return { $width: 0, $height: a.$height + 3 } })), [a, b] = stage.firstChild.children;
   same([placeOf(a).slice(0, 3), getComputedStyle(a).visibility, getComputedStyle(b).visibility], [[0, 3, 50], 'visible', 'hidden']);
 });
+test('layout: what scrolls in a child stays where it is, also while the child is not placed', () => {
+  let again, shown = 0, o;
+  const stage = page(`<div style="width:200px"><div style="${placed}"><div class="Sy" style="${inside};overflow:hidden auto"><p style="height:1000px"></p></div><p style="${inside}">b</p></div></div>`, p => {
+    o = p;
+    again = m.arranging(o._n.firstChild, 1, all => { all[shown].$place(0, 0, 200, 100); return { $width: 200, $height: 100 } }), o._u = again;
+  }), el = stage.firstChild.firstChild.firstChild, show = i => turn(() => { shown = i, mark(o, 1) });
+  el.scrollTop = 300, show(0), same(el.scrollTop, 300);
+  show(1), same([el.scrollTop, getComputedStyle(el).visibility], [300, 'hidden']);
+  show(0), same(el.scrollTop, 300);
+  // It is at its end if there is less in it by then.
+  show(1), el.firstChild.style.height = '250px', show(0), same(el.scrollTop, 150);
+});
 test('layout: natural sizes', () => {
   let found;
   page(`<div style="width:300px"><div style="${placed}"><p style="${inside}">some words that are longer</p></div></div>`, o => m.arranging(o._n.firstChild, 1, ([c]) => { const w = c.$natural_width; found = [w > 100, c.$measure(w / 2).$height / c.$measure().$height, (c.$place(0, 0), c.$width) - w]; return { $width: 1, $height: 1 } }));

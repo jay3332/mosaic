@@ -592,7 +592,7 @@ pub(crate) fn text_field(scene: &Scene, node: NodeId) -> Result<NodeId, Trap> {
         _ => Err(Trap::new(
             Code::TestNotFound,
             format!(
-                "typing needs a text field, but {} has {}",
+                "this needs one text field, but {} has {}",
                 name(scene, node),
                 found.len()
             ),

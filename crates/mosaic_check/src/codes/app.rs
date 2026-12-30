@@ -408,16 +408,18 @@ explore Hello {
 component Reminders {
   consume notifications
   state is_on = false
-  Button("Remind me", on click => is_on = await notifications.ask())
-  Text(if is_on { "On" } else { "Off" })
+  Button(on click => is_on = await notifications.ask()) {
+    if is_on { "Messages are on" } else { "Remind me" }
+  }
 }
 "#,
         r#"
 component Reminders {
   consume notifications
   state is_on = false
-  Button("Remind me", on click => is_on = await notifications.request())
-  Text(if is_on { "On" } else { "Off" })
+  Button(on click => is_on = await notifications.request()) {
+    if is_on { "Messages are on" } else { "Remind me" }
+  }
 }
 "#,
     ),

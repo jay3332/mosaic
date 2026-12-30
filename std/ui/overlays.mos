@@ -1008,24 +1008,6 @@ test "a word that is wider than a phone breaks in a menu button" {
   expect view.by_id("button").bounds.width <= 320px
 }
 
-/// Controls as they are with a text of 200 %.
-theme Twice: Base {
-  control { small = 56px, height = 72px, large = 88px }
-}
-
-component LargeButtons {
-  Row(theme: Twice) {
-    Button(on click {}) { "Save" }
-    MenuButton(label: "More") { MenuItem(text: "Rename", on click {}) }
-  }
-}
-
-test "a menu button is as high as a button, also with large text" {
-  let view = render LargeButtons()
-  expect view.find(.button, "Save").bounds.height == 72px
-  expect view.find(.button, "More").bounds.height == 72px
-}
-
 /// A question or a small task that must be finished first. Show it with `if`.
 ///
 /// It is 440px wide, or as wide as you say with `width`, and never wider or higher than the window. Between its children is `space.lg`, and

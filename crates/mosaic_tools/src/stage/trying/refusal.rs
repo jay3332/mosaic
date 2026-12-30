@@ -57,9 +57,11 @@ pub(super) fn before(action: &Action, found: &Found, seen: &Seen) -> Option<Stri
     let items = items(&seen.moment.views);
     if let Some(view) = found.the_one() {
         let uses = !matches!(action, Action::Hover(_) | Action::Scroll(..));
-        let one = items.iter().find(|one| one.view == view)?;
-        if uses && one.item.is_disabled {
-            return Some(format!("{} is disabled", named(one.item)));
+        // An id also finds what has no name for people, such as a box.
+        let one = items.iter().find(|one| one.view == view);
+        let name = one.map_or_else(|| target.to_string(), |one| named(one.item));
+        if uses && one.is_some_and(|one| one.item.is_disabled) {
+            return Some(format!("{name} is disabled"));
         }
         let types = matches!(action, Action::Type(..) | Action::Select(..));
         return (types && !takes_text(view, &seen.moment)).then(|| {
@@ -69,7 +71,7 @@ pub(super) fn before(action: &Action, found: &Found, seen: &Seen) -> Option<Stri
                 true => "There is none".to_owned(),
                 false => format!("There is {}", fields.join(", ")),
             };
-            format!("{} is no text field. {there_is}", named(one.item))
+            format!("{name} is no text field. {there_is}")
         });
     }
     Some(match &found.all[..] {

@@ -89,7 +89,14 @@ fn program(source: &str) -> Rc<Program> {
         .map(|d| mosaic_base::render::text(project.sources(), d, false))
         .collect();
     assert!(errors.is_empty(), "{errors}");
-    Rc::new(mono_with(checked.program, &MonoOptions::app()).expect("a program that ends"))
+    // All of its own components, so that a test can show any of them.
+    let comps = checked.program.comps.iter();
+    let own = comps.filter(|comp| !project.is_std(comp.span.file));
+    let options = MonoOptions {
+        roots: own.map(|comp| comp.path).collect(),
+        ..MonoOptions::app()
+    };
+    Rc::new(mono_with(checked.program, &options).expect("a program that ends"))
 }
 
 /// Shows the app, or a component of it.

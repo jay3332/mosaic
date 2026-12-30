@@ -1,7 +1,7 @@
 //! What is kept from one check for the next ones never shows: after each change of a project, everything that a look gives is what one from
 //! the beginning gives. And what is said early about a file is still there in the end.
 //!
-//! `ROUNDS=100000 SEED=7 cargo test --release -p mosaic_check --test kept -- --nocapture` makes more changes and says at once what it finds,
+//! `ROUNDS=100000 STEPS=50 SEED=7 cargo test --release -p mosaic_check --test kept -- --nocapture` makes more changes and says at once what it finds,
 //! `ONLY=sqlime` stays in one package, `ALSO=/a:/b` adds packages, and `RUN=12` repeats one run.
 
 mod common;
@@ -19,8 +19,9 @@ use mosaic_check::{Checked, Look, Looked, Project, first_look, get_ready, load, 
 use mosaic_ir::shape::{Source, Sources};
 use mosaic_ir::{Program, TyId, TypeTable};
 
-/// How many changes are made to a package, one after the other.
-const STEPS: u64 = 50;
+/// How many changes are made to a package, one after the other. Mistakes made on purpose were found in the first few, so more packages are
+/// worth more than more changes.
+const STEPS: u64 = 10;
 
 /// What panicked last, and where. That can be on another thread than the one that hears of it.
 static PANIC: Mutex<String> = Mutex::new(String::new());
@@ -454,9 +455,10 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
 
 #[test]
 fn nothing_shows_what_is_kept() {
-    let (rounds, seed) = (number("ROUNDS", 500), number("SEED", 1));
+    let (rounds, seed) = (number("ROUNDS", 200), number("SEED", 1));
+    let steps = number("STEPS", STEPS);
     let runs = match number("RUN", u64::MAX) {
-        u64::MAX => 0..rounds.div_ceil(STEPS),
+        u64::MAX => 0..rounds.div_ceil(steps),
         one => one..one + 1,
     };
     let next = AtomicU64::new(runs.start);
@@ -469,7 +471,7 @@ fn nothing_shows_what_is_kept() {
                 while let number = next.fetch_add(1, Ordering::Relaxed)
                     && number < runs.end
                 {
-                    if let Some(problem) = run(number, seed, STEPS) {
+                    if let Some(problem) = run(number, seed, steps) {
                         println!("{problem}");
                         failed.lock().unwrap().push(problem);
                     }

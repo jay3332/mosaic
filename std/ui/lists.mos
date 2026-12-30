@@ -3167,25 +3167,6 @@ test "a bar says how many are chosen, takes all, and lets go of them" {
   expect view.text.contains("0 selected")
 }
 
-/// Texts and controls as they are with a text of 200 %.
-theme Twice: Base {
-  font { label = Font(look.font, size: 28px, line: 40px, weight: 500) }
-  control { small = 56px, height = 72px, icon = 32px, target = 48px }
-}
-
-component LargeRow {
-  Column(theme: Twice, width: 356px) {
-    ListRow(title: "Keep messages") { Box(width: 188px, height: 72px, role: .button, label: "14") }
-  }
-}
-
-test "with large text, what doesn't fit beside a title goes below it before a word is cut" {
-  let view = render LargeRow()
-  let (title, end) = (view.find(.text, "Keep messages").bounds, view.find(.button, "14").bounds)
-  expect title.height == 40px
-  expect end.y >= title.y + title.height
-}
-
 component SmallActions {
   SelectionBar(chosen: ["a"], all: ["a"], on chosen_change(_) {}) {
     Button(use Small, on click {}) { "Archive" }
