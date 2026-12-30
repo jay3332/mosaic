@@ -58,15 +58,23 @@ fn people() -> Workspace {
 }
 
 fn seen(component: Option<&str>, test: &str, settings: &[(&str, &str)]) -> (String, crate::Exit) {
-    let workspace = people();
+    seen_in(&people(), component, test, settings)
+}
+
+fn seen_in(
+    workspace: &Workspace,
+    component: Option<&str>,
+    test: &str,
+    settings: &[(&str, &str)],
+) -> (String, crate::Exit) {
     let around = Surroundings::read(settings.iter().copied()).unwrap();
-    let subject = match Subject::of_test(&workspace, None, component, test) {
+    let subject = match Subject::of_test(workspace, None, component, test) {
         Ok(subject) => subject,
         Err(failure) => return text(&failure),
     };
-    match Seen::look(&workspace, &subject, &around) {
+    match Seen::look(workspace, &subject, &around) {
         Ok(seen) => text(&seen),
-        Err(refusal) => text(&*refusal.answer(&workspace)),
+        Err(refusal) => text(&*refusal.answer(workspace)),
     }
 }
 
@@ -110,6 +118,36 @@ fn a_test_that_fails_is_shown_where_it_does() {
         &["900"],
     );
     assert_eq!(exit, crate::Exit::Problem);
+}
+
+/// The test passes as it does with `mosaic test`, and what it leaves gets larger text, in code and on the screen.
+#[test]
+fn text_grows_after_the_end() {
+    let mut workspace = Workspace::in_memory("sizes");
+    let main = "\
+export component Sizes {
+  state began_large = font.body.size > 20px
+  Column(gap: 4px) {
+    Text(if font.body.size > 20px { \"Large\" } else { \"Small\" })
+    if began_large { \"Large from the start\" }
+    Box(id: \"high\", height: control.height, width: 20px)
+  }
+}
+test \"small\" {
+  let view = render Sizes() at (400px, 300px)
+  expect view.has(.text, \"Small\")
+}
+";
+    workspace.set_modules(&[("main.mos", main)]);
+    let (usual, _) = seen_in(&workspace, None, "small", &[]);
+    has(&usual, &["Small", "20x36"], &["Large"]);
+    let (large, exit) = seen_in(&workspace, None, "small", &[("text-scale", "2")]);
+    has(
+        &large,
+        &["\"Large\"", "20x72"],
+        &["Small", "start", "fails"],
+    );
+    assert_eq!(exit, crate::Exit::Fine);
 }
 
 #[test]

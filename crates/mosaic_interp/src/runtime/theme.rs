@@ -326,6 +326,39 @@ impl Runtime {
         Ok(())
     }
 
+    /// Gives tokens other values in all themes while the program runs.
+    pub(crate) fn set_tokens(&mut self, tokens: Vec<(TokenId, Value)>) {
+        self.usual.tokens = tokens;
+        let before = std::mem::take(&mut self.themes);
+        self.turn("a change in the settings of the system", |rt| {
+            for table in before {
+                let scenes = table.scenes.take();
+                if scenes.is_empty() {
+                    continue;
+                }
+                let next = rt.table(table.pile);
+                let tokens = rt.scene_tokens(&next);
+                let dark = rt.is_dark_table(&next)?;
+                for (window, id) in &scenes {
+                    rt.scene_of(*window).change_theme(*id, tokens.clone(), dark);
+                }
+                next.scenes.borrow_mut().extend(scenes);
+            }
+            for window in 0..rt.windows.len() as u32 {
+                rt.show_theme(window)?;
+                rt.theme_has_moved(window);
+                rt.environment_is_new(window);
+            }
+            Ok(())
+        });
+    }
+
+    /// Notes the code of a window that depends on the theme, and that of all services.
+    pub(super) fn theme_has_moved(&self, window: u32) {
+        let top = self.windows[window as usize].top.clone();
+        self.services.iter().chain(&top).for_each(scope_moved);
+    }
+
     /// When any theme changed last, which is at least as late as that of the code of a block.
     pub(super) fn theme_changed(&self, _: &Scope) -> u64 {
         self.themes_changed
