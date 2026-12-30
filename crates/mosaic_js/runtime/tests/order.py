@@ -196,7 +196,7 @@ class Model(Machine):
             frame.cells[name].changed = 0
 
     def unfinished(self):
-        return bool(self.ready) or any(
+        return bool(self.ending or self.ready) or any(
             any(map(self.watch_is_due, i.watches)) or any(self.load_is_due(i, name) for name in i.comp.loads) or self.out_of_date(i) for i in self.instances()
         )
 
