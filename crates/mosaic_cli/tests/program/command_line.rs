@@ -366,10 +366,34 @@ func main(args: List<string>) -> int needs { cli } {
   return options.times
 }
 "#;
+    const JOURNAL: &str = r#"
+service journal {
+  OWN
+  func note(text: string) { print(text) }
+}
+
+app Notes { run = main }
+
+func main(args: List<string>) -> int needs { journal } {
+  journal.note("a")
+  return 0
+}
+"#;
     let folder = Folder::new(&[
         ("tool.mos", TOOL),
         ("waits.mos", self::TOOL),
         ("page.mos", "app Page { window Main { Text(\"a\") } }"),
+        (
+            "opens.mos",
+            &JOURNAL.replace("OWN", "mount { print(\"opens\") }"),
+        ),
+        (
+            "begins.mos",
+            &JOURNAL.replace(
+                "OWN",
+                "state first = begin()\n  func begin() -> int { print(\"begins\"); return 3 }",
+            ),
+        ),
     ]);
     let system = std::env::consts::OS;
     // Nothing may ask for a C compiler, not even whether there is one.
@@ -412,6 +436,9 @@ func main(args: List<string>) -> int needs { cli } {
     for (file, what) in [
         ("waits.mos", "that waits"),
         ("page.mos", "which show views"),
+        // Machine code only calls its function, and would never print the first line.
+        ("opens.mos", "services with a state"),
+        ("begins.mos", "services with a state"),
     ] {
         let ran = build(file);
         assert_eq!(ran.code, Some(1), "{ran:#?}");

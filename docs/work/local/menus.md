@@ -12,7 +12,7 @@ It stands on `local/all-together` (44a420265) and `joined`, which had no conflic
 
 - **Everywhere but on macOS** a row of menus: with the pointer, which goes from one open menu to the next, with the arrow keys, and with lines between groups and menus in menus. The keys of all commands are heard while the menus are closed.
 - **On macOS** the bar of the system, in native programs and in `mosaic run`. `settings` is below *About*. The view of the window gets the keys of these menus before the bar does and gives them to the program, so a shortcut does the same as on other systems, also while a dialog is open.
-- `window.menu_choice(menus)` waits for a choice. `none` means that there is no bar, and then the row is shown: in tests, and in a program that is a part of another one. `MOS_INTERFACE` is 54.
+- `window.menu_choice(menus)` waits for a choice. `none` means that there is no bar, and then the row is shown: in tests, and in a program that is a part of another one. `MOS_INTERFACE` is 56.
 
 ## How it was tested
 
