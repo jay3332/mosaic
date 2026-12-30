@@ -325,6 +325,8 @@ component App {
     Text("Nothing", id: "other")
   }
 }
+import std.input.{DropItem}
+import std.ui.{TextField}
 "##;
 
 #[test]

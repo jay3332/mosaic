@@ -347,6 +347,7 @@ test "what is written without a connection arrives later" {
 ```mosaic
 import std.speech.{speech}
 import std.test.{TestSpeech}
+import std.ui.{Button}
 
 const steps = ["Peel the onions", "Heat the oil", "Wait until they are golden"]
 
@@ -403,6 +404,7 @@ The weather here, the way home, the shops near by: `location` knows where the de
 ```mosaic
 import std.location.{LocationError, Place, location}
 import std.test.{TestLocation}
+import std.ui.{Button}
 
 export component Shops {
   consume location

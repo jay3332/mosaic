@@ -150,6 +150,7 @@ Functions that the test calls itself get their services from the test, with `wit
 
 ```mosaic
 import std.test.{TestClock}
+import std.time.{Instant}
 
 func greeting() -> string needs { clock } =
   if clock.now() - Instant(0) < 12h { "Good morning" } else { "Hello" }

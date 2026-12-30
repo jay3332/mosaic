@@ -116,6 +116,10 @@ The library has this with its question: `UnsavedChanges(when: changed, on save =
 **Being built** on `local/answers`.
 
 ```mosaic
+import std.app.{Scheduled}
+import std.locale.{Words}
+import std.time.{Instant}
+
 /// What became of a message.
 export enum MessageAnswer {
   case opened
@@ -182,6 +186,8 @@ service notifications {
 **In tests**, `TestNotifications` answers in one line:
 
 ```mosaic
+import std.test.{TestNotifications}
+
 test "starts the timer again" {
   let notifications = TestNotifications()
   let view = render Timers() with { notifications }

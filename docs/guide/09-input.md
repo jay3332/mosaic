@@ -402,6 +402,7 @@ On a television, or on a computer beside it, somebody has a gamepad in the hands
 
 ```mosaic
 import std.gamepad.{gamepad}
+import std.ui.{Button}
 
 export component Films {
   consume gamepad
@@ -425,6 +426,7 @@ A game asks how the gamepad is held, once for each picture:
 
 ```mosaic
 import std.gamepad.{gamepad}
+import std.num.{float2}
 
 export component Ship {
   consume gamepad, clock

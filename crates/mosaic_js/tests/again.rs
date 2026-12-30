@@ -218,6 +218,7 @@ component Main {
 }
 
 app One { window Main(title: "One", width: 400px, height: 400px) { Main() } }
+import std.ui.{Button, TextField}
 "##;
 
 /// The storage of a page is no place for a password, not even until the page is there again.

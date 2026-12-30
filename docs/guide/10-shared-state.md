@@ -145,6 +145,7 @@ export component App {
 
 ```mosaic
 import std.secrets.{SecretError, secrets}
+import std.ui.{Button}
 
 service account {
   consume secrets

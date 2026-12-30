@@ -583,7 +583,7 @@ export component Shown {
   }
 }
 ";
-    let app = "app Small {\n  targets { terminal }\n  window Main { Shown() }\n}\n";
+    let app = "app Small {\n  targets { terminal }\n  window Main { Shown() }\n}\nimport std.test.{Shown}\n";
     let only_there = workspace(&[("main.mos", &format!("{app}{shown}"))]);
     let anywhere = workspace(&[("main.mos", shown)]);
     let texts = |stage: &mut Stage| -> Vec<(f32, f32, f32, f32)> {

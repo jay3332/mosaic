@@ -423,6 +423,7 @@ test "all of it" with { notes: Kept(), clock: TestClock() } {
 test "neither has it" with { clock: TestClock() } { clock.advanced(1s) }
 test "without one" { notes.last = "a"; print(notes.all) }
 test "another name" with { clock: TestClock() } { let clock = 3; print("$clock") }
+import std.test.{TestClock}
 >> type.unknown_member 18:59 `advanced`: the service `clock` has no member `advanced`
 >>   fix (likely): use `advance`: 18:59 `advanced` -> `advance`
 >> assign.target 19:22 `notes.last`: this is a value of a service, which only the service changes, so nothing can be assigned to it

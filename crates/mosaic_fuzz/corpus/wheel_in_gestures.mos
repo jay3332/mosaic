@@ -1,3 +1,5 @@
+import std.drawing.{Point}
+
 // Chapter 13, "Gestures": `on wheel` in a phase, before the handler of the view itself. Pages refused such a gesture.
 gesture Turn {
   event turned(by: px)

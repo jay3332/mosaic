@@ -5,6 +5,7 @@
 //!
 //! ```mosaic
 //! import std.speech.{speech}
+//! import std.ui.{Button}
 //!
 //! component Word {
 //!   consume speech

@@ -409,6 +409,8 @@ explore Hello {
         "This asks something without words",
         "`notifications.ask(…)` shows a message, and says which of its buttons somebody has pressed. Once it was the question for permission, which is `notifications.request()` now. Every message asks for permission by itself, but browsers allow that only right after a press: call `request` first in the handler of the button that turns messages on.",
         r#"
+import std.ui.{Button}
+
 component Reminders {
   consume notifications
   state is_on = false
@@ -417,6 +419,8 @@ component Reminders {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Reminders {
   consume notifications
   state is_on = false
@@ -430,6 +434,8 @@ component Reminders {
         "More buttons than a message can have",
         "Phones show at most three buttons on a message, and others not many more. Whoever presses a button wants one quick thing. With `to`, a click on the message opens a page of the program, which has room for everything else.",
         r#"
+import std.ui.{Button}
+
 component Tea {
   consume notifications
   Button(
@@ -439,6 +445,8 @@ component Tea {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Tea {
   consume notifications
   Button("Start", on click => await notifications.ask("Tea is ready", buttons: ["1 min", "5 min"]))

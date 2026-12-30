@@ -1,10 +1,13 @@
 //! Gamepads in a game. Only a game that imports this has the code for them.
 
 import std.gamepad.{PadButton, Reading}
+import std.num.{float2}
 
 /// What is held on a gamepad, for the `held` of a `Game`. The left stick counts as the cross, from the half on.
 ///
 /// ```mosaic
+/// import std.gamepad.{gamepad}
+///
 /// component Match {
 ///   consume gamepad
 ///   state world = World()

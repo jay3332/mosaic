@@ -400,6 +400,7 @@ component Main {
   }
   TextField(label: "Password", value: bind word, input: .password)
 }
+import std.ui.{TextField}
 "#;
 
 #[test]

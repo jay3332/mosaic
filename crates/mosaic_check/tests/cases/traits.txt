@@ -522,6 +522,9 @@ func now(at: Instant) -> string = "at $at"
 func place(at: Point) -> string = "at $at"
 func weekday(of: Weekday) -> string = "on $of"
 func longest(all: List<List<int>>) -> List<int>? = all.max()
+import std.drawing.{Point}
+import std.locale.{Locale}
+import std.time.{Instant, Weekday}
 >> generic.missing 1:49 `max`: `max` needs the trait `Comparable`, which `Locale` doesn't have
 >>   note: `tag` of a `Locale` has it
 >>   note: `max_by(x => x.tag)` works without it

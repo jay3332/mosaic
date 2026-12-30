@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// After a stop, nothing of the program runs any more: neither the `defer`s further out, nor those of other tasks, nor `disappear`.
 component App {
   state is_open = true

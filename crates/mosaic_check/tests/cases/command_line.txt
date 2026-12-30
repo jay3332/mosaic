@@ -173,5 +173,6 @@ async func b() needs { cli } { await cli.show(_ => Text("Hello")) }
 async func c() -> string? needs { cli } = await cli.show(answer => Button("Ada", on click => answer("Ada")))
 async func d() -> string? needs { cli } = await cli.show((answer: (string) -> void) => Button("Ada", on click => answer("Ada")))
 async func e() needs { cli } { await cli.show(answer => Button("Ada", on click => answer("Ada"))) }
+import std.ui.{Button}
 >> call.arguments 6:90 `"Ada"`: `answer` takes no arguments, and is given 1
 >>   note: an answer needs a type: `cli.show<string>(answer => …)`

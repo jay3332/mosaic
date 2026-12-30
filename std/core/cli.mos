@@ -277,6 +277,9 @@ func typed_at(path: List<string>, text: string) -> string? {
 /// Then the result says whether there was somebody to show it to:
 ///
 /// ```mosaic
+/// import std.cli.{cli}
+/// import std.ui.{Button}
+///
 /// component Report {
 ///   property lines: List<string>
 ///   event done()

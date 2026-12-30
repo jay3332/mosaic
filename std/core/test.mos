@@ -595,6 +595,8 @@ func end_of_line(data: Bytes, start: int, end: int) -> int {
 /// What `ask` shows waits for `answer`:
 ///
 /// ```mosaic
+/// import std.test.{TestNotifications}
+///
 /// test "starts the timer again" {
 ///   let notifications = TestNotifications()
 ///   let view = render Timer() with { notifications }
