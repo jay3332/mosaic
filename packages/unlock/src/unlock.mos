@@ -1,0 +1,88 @@
+//! Asks for the face or the finger of the person who has the device.
+
+extern swift "./unlock.swift" {
+  func ready() -> int
+  async func ask(reason: string) -> int
+}
+
+/// What came of it.
+export enum Unlocked {
+  /// It is the right person, or `ready` says that the device can ask.
+  case yes
+  /// Another person, or somebody who didn't want to.
+  case no
+  /// The device could, but nobody has shown it a face or a finger yet.
+  case not_set_up
+  /// This device can't.
+  case not_here
+}
+
+func unlocked(number: int) -> Unlocked = match number {
+  case 0 => .yes
+  case 1 => .no
+  case 2 => .not_set_up
+  case _ => .not_here
+}
+
+func is_apple() -> bool needs { system } = system.platform() == "ios" || system.platform() == "macos"
+
+export service unlock {
+  consume system
+
+  /// Whether the device can ask at the moment. It shows nothing.
+  func state() -> Unlocked = if is_apple() { unlocked(ready()) } else { .not_here }
+
+  /// Shows the question of the system, with the reason in it, and waits for the person.
+  async func asks(reason: string) -> Unlocked {
+    // The system would end the program.
+    if reason == "" {
+      panic("`unlock.asks` needs a reason, which the person reads")
+    }
+    return if is_apple() { unlocked(await ask(reason)) } else { .not_here }
+  }
+}
+
+/// Stands in for `unlock` in tests, and answers what it was given.
+export service FakeUnlock for unlock {
+  property answer: Unlocked
+  func state() -> Unlocked = if answer == .no { .yes } else { answer }
+  async func asks(reason: string) -> Unlocked = answer
+}
+
+component Diary {
+  consume unlock
+  state said = "Locked"
+  state can_ask = false
+
+  async func open() {
+    said = match await unlock.asks("To open your diary.") {
+      case yes => "Dear diary"
+      case no => "Locked"
+      case not_set_up => "Set up a face or a finger first"
+      case not_here => "Not on this device"
+    }
+  }
+
+  mount { can_ask = unlock.state() == .yes }
+  Column {
+    if can_ask { Button(on click => await open()) { "Open" } }
+    Text(said)
+  }
+}
+
+test "opens for the right person" {
+  let view = render Diary() with { unlock: FakeUnlock(answer: .yes) }
+  view.find(.button, "Open").click()
+  expect view.text.contains("Dear diary")
+}
+
+test "stays locked for another one" {
+  let view = render Diary() with { unlock: FakeUnlock(answer: .no) }
+  view.find(.button, "Open").click()
+  expect view.text.contains("Locked")
+}
+
+test "doesn't offer it where nothing is set up" {
+  let view = render Diary() with { unlock: FakeUnlock(answer: .not_set_up) }
+  expect !view.has(.button, "Open")
+}

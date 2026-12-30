@@ -1,0 +1,23 @@
+//! Asks for a face or a finger on a phone where none is set up, and stops if it gets another answer. `phone.py` starts it.
+
+import unlock.{Unlocked, unlock}
+
+component Main {
+  consume system, unlock
+  state said = "Waiting"
+
+  mount {
+    // Nothing of the package is for Android yet.
+    let right = if system.platform() == "ios" { Unlocked.not_set_up } else { Unlocked.not_here }
+    let state = unlock.state()
+    if state != right { panic("the state is ${state.name}") }
+    let answer = await unlock.asks("To see whether this works.")
+    if answer != right { panic("the answer is ${answer.name}") }
+    said = "Nothing is set up"
+  }
+  Column(pad: space.xl) { Text(said) }
+}
+
+app Unlocks {
+  window Main(title: "Unlock", width: 400px, height: 400px) { Main() }
+}

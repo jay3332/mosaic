@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds a program for phones with `mosaic build`, starts it on a simulated one, and looks at whether it is there.
 
-    python3 crates/mosaic_cli/tests/examples/phone.py ios|android [folder for the pictures]
+    python3 crates/mosaic_cli/tests/examples/phone.py ios|android [folder for the pictures] [name of one program]
 
 iOS needs a Mac with Xcode; the simulator has no window. Android needs $ANDROID_HOME with an NDK, a JDK, and a device or emulator that adb sees.
 """
@@ -20,6 +20,7 @@ PROGRAMS = [
     ("todo", ROOT / "examples/todo.mos", "New item"),
     ("album", ROOT / "examples/album.mos", None),
     ("secrets", Path(__file__).parent / "secrets.mos", "All secrets are fine"),
+    ("unlock", Path(__file__).parent / "unlock", "Nothing is set up"),
 ]
 
 
@@ -118,6 +119,8 @@ def main():
     pictures = Path(sys.argv[2] if len(sys.argv) > 2 else ROOT / "target/phones").resolve()
     pictures.mkdir(parents=True, exist_ok=True)
     for name, path, words in PROGRAMS:
+        if sys.argv[3:] and name not in sys.argv[3:]:
+            continue
         out = pictures / f"{system}-{name}"
         build(system, path, out)
         {"ios": on_ios, "android": on_android}[system](name, words, out, pictures)

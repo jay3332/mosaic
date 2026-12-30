@@ -234,7 +234,10 @@ jobs:
           cargo test -p mosaic_media --lib apple::tests
           cargo test -p mosaic_bundle --lib
           cargo test -p mosaic_tools --lib -- build::uses stage::trying
-          cargo test -p mosaic_cli --test program -- --ignored knows_its_stack_after_a_call_of_c
+          cargo test -p mosaic_cli --test program -- --ignored knows_its_stack_after_a_call_of_c calls_swift_in_a_package
+      - if: matrix.system == 'ios' && !cancelled()
+        name: A package with a file in Swift, in the simulator
+        run: python3 -u crates/mosaic_cli/tests/examples/phone.py ios phones unlock
       # Other linkers make programs for Windows here than there, and leave out less. No store asks about it, so this only says what is there.
       - if: matrix.system == 'linux' && !cancelled()
         run: |

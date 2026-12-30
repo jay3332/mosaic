@@ -1,6 +1,7 @@
 //! `mosaic build`.
 
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 use mosaic_base::json::Json;
@@ -525,6 +526,37 @@ func dots(n: int) -> string = if n == 0 { \"\" } else { \".${dots(n - 1)}\" }
     assert_eq!(ran.code, Some(70), "{}{}", ran.out, ran.err);
     assert_eq!(ran.out.trim_end(), "....", "{}", ran.err);
     assert!(ran.err.contains("program.too_deep"), "{}", ran.err);
+}
+
+/// `packages/unlock` on a Mac, which has no sensor or nothing set up when tests run.
+#[test]
+#[ignore = "takes some minutes the first time, and needs a Mac with Xcode"]
+fn calls_swift_in_a_package() {
+    let main = "import std.cli.{cli}
+import unlock.{unlock}
+
+app Small {
+  run = main
+}
+async func main(args: List<string>) -> int needs { cli, unlock } {
+  cli.print(unlock.state().name)
+  cli.print((await unlock.asks(\"To test it.\")).name)
+  return 0
+}
+";
+    let unlock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/unlock");
+    let manifest = format!("{MANIFEST}[dependencies]\nunlock = {{ path = {unlock:?} }}\n");
+    let folder = Folder::new(&[("mosaic.toml", &manifest), ("src/main.mos", main)]);
+    let ran = folder.run(&["build"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("macOS 12"), "{}{}", ran.out, ran.err);
+    let program = folder.path().join("dist/macos/small");
+    let ran = Ran::of(Command::new(program).output().expect("it starts"));
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let said: Vec<&str> = ran.out.lines().collect();
+    let is_right =
+        matches!(said[..], [state, answer] if state == answer && state.starts_with("not_"));
+    assert!(is_right, "{}", ran.out);
 }
 
 #[test]
