@@ -10,13 +10,16 @@ component Word {
   consume speech
   property word: string
   state note = ""
-  Button("Listen", on click {
+  async func listen() {
     note = match await speech.say(word, language: "fr") {
       case ok => ""
       case error(problem) => "${problem.message}"
     }
-  })
-  if note != "" { Text(note) }
+  }
+  Column {
+    Button("Listen", on click => listen())
+    if note != "" { Text(note) }
+  }
 }
 ```
 
