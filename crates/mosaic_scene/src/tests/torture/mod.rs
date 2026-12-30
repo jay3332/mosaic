@@ -199,6 +199,10 @@ impl Stage {
         let Some(known) = &mut self.access else {
             return Ok(());
         };
+        if !self.scene.is_settled() {
+            // As in `looks_right`.
+            return Ok(());
+        }
         if let Some(update) = self.scene.access_update() {
             for node in update.removed {
                 known.items.remove(&node);

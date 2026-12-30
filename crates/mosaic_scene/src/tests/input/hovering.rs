@@ -168,6 +168,40 @@ fn a_handler_that_never_settles() {
     }
 }
 
+/// While one never settles, a handler puts what has the focus into something disabled. It has no focus after that frame.
+#[test]
+fn what_is_disabled_at_the_end_has_no_focus() {
+    for last in 1..5 {
+        let runner = hears_hover(block(100.0, 100.0, RED)).slot(PropId::OffsetX, 0);
+        let field = view(NodeKind::TextInput).size(80.0, 20.0);
+        let off = column().p(PropId::Disabled, yes());
+        // a [b, c, d]
+        let mut stage = Stage::new(column().with([runner, field, off]));
+        let [field, off] = ["c", "d"].map(|name| stage.node(name));
+        stage.scene.focus(Some(field), false);
+        stage.check();
+        let mut count = 0;
+        stage.on_event(move |scene, node, _, data| {
+            count += 1;
+            if count == last {
+                scene.insert(off, field, None);
+            }
+            let away = matches!(data, EventData::Hover(true));
+            scene.set(node, 0, 0, Value::F32(if away { 200.0 } else { 0.0 }));
+        });
+        stage.moved(10.0, 10.0);
+        for _ in 0..5 {
+            stage.check();
+            let focused = stage.scene.focused();
+            assert!(
+                focused.is_none_or(|node| !stage.scene.is(node, Interaction::Disabled)),
+                "{last}"
+            );
+        }
+        assert_eq!(stage.focused(), "", "{last}");
+    }
+}
+
 /// `child` is in a layer in `anchor`: what happens in it has nothing to do with the anchor.
 #[test]
 fn layers_are_no_part_of_what_they_are_attached_to() {
