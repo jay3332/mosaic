@@ -455,8 +455,9 @@ fn the_work_grows_with_the_alternatives() {
         KNOWN.take();
         COMPARED.set(0);
         assert!(can_meet(&whens));
+        let compared = COMPARED.get();
         assert!(!can_meet(whens.iter().chain([&row])));
-        (count, COMPARED.get())
+        (count, compared)
     };
     let (few, first) = compared(8);
     let (many, second) = compared(16);
