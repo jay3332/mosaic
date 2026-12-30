@@ -303,6 +303,15 @@ impl<'a> V<'a> {
 
     /// A value for a light and one for a dark device, or the only one if they are the same.
     pub fn either(light: Self, dark: Self) -> Self {
+        // One that is in another would have twice as many values with each operator.
+        let light = match light.kind() {
+            Some(Kind::Either(light, _)) => light.clone(),
+            _ => light,
+        };
+        let dark = match dark.kind() {
+            Some(Kind::Either(_, dark)) => dark.clone(),
+            _ => dark,
+        };
         if light.is_same(&dark) {
             light
         } else {

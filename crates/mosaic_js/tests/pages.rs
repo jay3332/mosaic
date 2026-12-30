@@ -2,6 +2,7 @@
 
 mod common;
 
+use mosaic_base::Symbol;
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -27,7 +28,11 @@ fn build_with(source: &str, icon: Option<&str>) -> Output {
     if let Some(app) = &mut checked.program.app {
         app.icon = icon.map(str::to_owned);
     }
-    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let web = MonoOptions {
+        target: Some(Symbol::new("web")),
+        ..MonoOptions::app()
+    };
+    let program = mono_with(checked.program, &web).expect("a program that ends");
     let program = opt(program, &OptOptions::release(Default::default()));
     let options = Options::release(Entry::App);
     generate(&program, Some(project.sources()), &options)
