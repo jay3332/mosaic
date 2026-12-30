@@ -122,6 +122,7 @@ pub(crate) fn update(scene: &mut Scene, ix: u32) {
         && old.placeholder == new.placeholder
         && (old.multiline, old.secure) == (new.multiline, new.secure)
         && old.direction == new.direction;
+    let is_other = old.multiline != new.multiline;
     new.block = std::mem::take(&mut old.block);
     new.editor = old.editor.take();
     let value = std::mem::replace(&mut new.value, std::mem::take(&mut old.value));
@@ -137,6 +138,10 @@ pub(crate) fn update(scene: &mut Scene, ix: u32) {
         // At most a color changed.
         scene.mark_paint(ix, Flags::REPAINT);
     } else {
+        if is_other {
+            // One with several lines can be less high than its text, but shows a line of it.
+            scene.mark_layout(ix, true);
+        }
         scene.stale_text(ix);
         scene.edit.reveal |= scene.edit.active == Some(ix);
         field::caret_moved(scene);
