@@ -1,7 +1,7 @@
 # Smaller pages with tooltips
 
 Status: working
-Updated: 2026-12-30 15:37 UTC
+Updated: 2026-12-30 15:51 UTC
 Paths: std/ui/basics.mos, std/ui/fields.mos, std/ui/navigation.mos, std/ui/overlays.mos, crates/mosaic_js/src/css/look.rs, crates/mosaic_js/src/first/visitor.rs, crates/mosaic_js/tests/controls.rs, crates/mosaic_js/src/runtime.rs, crates/mosaic_js/src/explain.rs, crates/mosaic_js/src/code/view/, crates/mosaic_js/src/first/page.rs, crates/mosaic_js/runtime/, crates/mosaic_js/tests/left_out.rs
 
 An `IconButton` has a tooltip, so nearly every page has the code for one. That code brought along much that only dialogs and popups need. The generator leaves it out now, and a few other things that usual pages don't use.
@@ -22,14 +22,14 @@ One commit for each. Each has tests in `left_out.rs` that the code is away where
 
 ## Sizes
 
-The script of a page in bytes, packed with gzip. "Before" is the command built from `5921da79d`, which has nothing of this branch. "After" is the one that Tool 52740920107 built from `a90922527`, which has an older state of everything else.
+The script of a page in bytes, packed with gzip. "Before" is the command built from `5921da79d`, which has nothing of this branch. "After" is the one that Tool 52782926098 built from `af7450bd0`, which also has what came into the branch from others since then.
 
 | Page | Before | After | Less |
 | --- | --- | --- | --- |
 | A counter with a `Button` | 1706 | 1522 | 11 % |
 | A counter with an `IconButton` | 7092 | 4780 | 33 % |
-| A form: two `TextField`, `Checkbox`, `Button`, an `if` | 9826 | 7770 | 21 % |
-| A list with a search field, links and two routes | 9083 | 9063 | 0.2 % |
+| A form: two `TextField`, `Checkbox`, `Button`, an `if` | 9826 | 7765 | 21 % |
+| A list with a search field, links and two routes | 9083 | 9091 | nothing |
 | Something to zoom | 10626 | 8678 | 18 % |
 | Something that hears the wheel | 1595 | 1434 | 10 % |
 
@@ -44,21 +44,21 @@ The simulation that stood here before said 3 % for the list. It was wrong.
 - **A word of more than 240px in the title of a `Section`** can break now if something stands beside it. The docs of `Section` say so.
 - `mosaic tree` and the screen that a failed test prints leave the second copy out: a text that is hidden from screen readers, 0px high and has an opacity of 0. Any other hidden or faint view has its line as before.
 
-One page for each component, without anything else on it. Bytes are packed with gzip, before with the command of `4b90c9a60`, after with the library of this branch in the same command, so without the nine changes above.
+One page for each component, without anything else on it, with the same two commands.
 
 | Component | Why its page waited | Now | Script before | After |
 | --- | --- | --- | --- | --- |
-| `Checkbox` | measured text | there | 6224 | 5242 |
-| `RadioGroup` | measured text | there | 7959 | 6804 |
-| `Slider` | measured text | there | 7857 | 7069 |
+| `Checkbox` | measured text | there | 6268 | 4847 |
+| `RadioGroup` | measured text | there | 8467 | 7526 |
+| `Slider` | measured text | there | 7857 | 5717 |
 | `Stat` | measured text | there | 2834 | 0 |
 | `Section` | measured text | there | 3176 | 0 |
-| `MenuButton` with words | measured text | there | 13844 | 12859 |
-| `Submenu` | the `MenuButton` around it | there | 15929 | 14966 |
-| `Page` | the page was there, but **without its title and buttons**: they waited for `self.width` | there | 6967 | 4856 |
-| `Tree` | a color mixed from two of the theme, in any program | there, repaired in the compiler | 7699 | 7551 |
-| `Donut` | measured text, in a `layout` of its own that needs the number | waits | 10110 | 10110 |
-| `Calendar` | what day it is | waits | 18619 | 18619 |
+| `MenuButton` with words | measured text | there | 14389 | 12374 |
+| `Submenu` | the `MenuButton` around it | there | 16461 | 14531 |
+| `Page` | the page was there, but **without its title and buttons**: they waited for `self.width` | there | 6967 | 4686 |
+| `Tree` | a color mixed from two of the theme, in any program | there, repaired in the compiler | 8276 | 8125 |
+| `Donut` | measured text, in a `layout` of its own that needs the number | waits | 10109 | 10010 |
+| `Calendar` | what day it is | waits | 18619 | 17058 |
 | `Countdown` | the time | waits | 7950 | 7950 |
 | a text of the program with `longest_word` | measured text | waits | 2615 | 2615 |
 
@@ -81,13 +81,14 @@ They would do two years after the last of these versions came out. `popover="hin
 - Try 52776722784 on `8457c4b92`: everything in `mosaic_interp` and `mosaic_check` passed, with the new test for numbers of ten digits. One test of `mosaic_tools` failed because of this branch, `settings_are_the_same_on_a_device`. It is repaired in `406f67063`, and hasn't run again.
 - 11 controls beside a long sentence, in 7 widths, with usual and with twice as large text: everything is at the same place as before, but for numbers, a `Stat` wider than its row, and titles of a `Section` over 240px. The same for 84 titles of a `Page`.
 - `mosaic test`, `mosaic tree` and the stage say that they are a page, so they never take the branch for other programs. That one was compared with a copy of the library whose condition is turned round.
-- The first screens of the table, with the command of Tool 52740920107.
+- The first screens of the table and the sizes, with the command of Tool 52782926098.
+- The screen of a failed test, with a copy of that command that has the present library: only the lines of the unseen words are gone, also in the 11 controls and in the tests for numbers.
 
 ## Not confirmed
 
 - What `tests/controls.rs` tries in a browser: `words.mjs` compares measured views with those that the browser sizes, and `tips.mjs` looks at tooltips. The first run with them is Try 52776543406.
 - That a first screen in the page is taken over as before, with one node and with several.
-- That the text of a scene leaves out what only measures (`c657eab1f`), and the repair in `406f67063`: no run has compiled them.
+- The new test for the text of a scene (`c657eab1f`) and the repaired test `settings_are_the_same_on_a_device`. The repair in `406f67063` needs `cf8acba6e` too, because a box had stretched the unseen words to the height of the others.
 
 ## Questions
 
@@ -95,5 +96,5 @@ None.
 
 ## For others
 
-- **The sidebar of a `SidebarLayout` isn't in the first screen**, as nothing is that a component shows or leaves out by `self.width`. It comes when the script knows the width. The rest of the page is there. This needs rule 3 of `docs/design/websites.md`, in the compiler.
+- **The sidebar of a `SidebarLayout` is in the first screen if it is all that the window shows.** It is missing where something stands above or below it, as in the example `player`: then the compiler doesn't see that it is as wide as the window.
 - Left for later, each small: the table of sides in `placeLayer`, listeners for a pointer that moves where nobody hears it, and `show` for a place whose view never changes.
