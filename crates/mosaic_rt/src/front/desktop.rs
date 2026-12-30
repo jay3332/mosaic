@@ -138,6 +138,23 @@ pub(crate) fn may_share() {
     SHARER.set(services::tell::share);
 }
 
+/// What shows messages that are only read.
+struct Notifier {
+    ask: fn(Ticket),
+    show: fn(&mut Program, &mut Shell, Ticket, String, String),
+}
+
+/// Only programs that have messages have the code.
+static NOTIFIER: Hook<&'static Notifier> = Hook::new();
+
+/// The program has `notifications.request` or `notifications.show`.
+pub(crate) fn may_notify() {
+    NOTIFIER.set(&Notifier {
+        ask: super::ask_to_notify,
+        show: Program::notify,
+    });
+}
+
 /// What shows messages at a time.
 struct Planner {
     plan: fn(&mut Program, &mut Shell, Ticket, Planned),
@@ -477,6 +494,16 @@ impl Program {
         self.plans.wait(now).map(|ms| cx.now() + ms)
     }
 
+    fn notify(&mut self, cx: &mut Shell, ticket: Ticket, title: String, text: String) {
+        let request = cx.show_notification(mosaic_shell::Notification {
+            title,
+            text,
+            ..mosaic_shell::Notification::default()
+        });
+        self.waiting
+            .push((request, 0, Waiting::Notification(ticket)));
+    }
+
     fn show_message(&mut self, cx: &mut Shell, message: Message) {
         if !message.id.is_empty() {
             self.take_back(cx, &message.id);
@@ -717,19 +744,19 @@ impl Program {
                 );
                 self.waiting.push((request, 0, Waiting::Save(ticket, data)));
             }
-            Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
+            Wish::AskToNotify(ticket) => {
+                if let Some(notifier) = NOTIFIER.get() {
+                    (notifier.ask)(ticket);
+                }
+            }
             Wish::Notify {
                 ticket,
                 title,
                 text,
             } => {
-                let request = cx.show_notification(mosaic_shell::Notification {
-                    title,
-                    text,
-                    ..mosaic_shell::Notification::default()
-                });
-                self.waiting
-                    .push((request, 0, Waiting::Notification(ticket)));
+                if let Some(notifier) = NOTIFIER.get() {
+                    (notifier.show)(self, cx, ticket, title, text);
+                }
             }
             Wish::Plan(ticket, planned) => {
                 if let Some(planner) = PLANNER.get() {

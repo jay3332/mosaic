@@ -58,6 +58,7 @@ app Plain {
 
 # Texts that are in a package because of a service: of what the system has for it, and of what Mosaic has for it. Not `libcurl` on Linux, which is only
 # opened when it is needed, and which a picture may need, whose address nobody knows before.
+# Nor what a finger feels, which it does by itself where something comes loose.
 NAMES = {
     "linux": {
         "gamepad": ["/dev/input"],
@@ -74,7 +75,6 @@ NAMES = {
     },
     "macos": {
         "gamepad": ["GameController.framework", "GCController"],
-        "haptics": ["NSHapticFeedbackManager"],
         "http": ["NSURLSession"],
         "location": ["CoreLocation.framework", "CLLocationManager", "NSLocationUsageDescription"],
         "notifications": ["UserNotifications.framework", "UNUserNotificationCenter"],
@@ -84,7 +84,6 @@ NAMES = {
     },
     "ios": {
         "gamepad": ["GameController.framework", "GCController"],
-        "haptics": ["UIImpactFeedbackGenerator"],
         "http": ["NSURLSession"],
         "location": ["CoreLocation.framework", "CLLocationManager", "NSLocationWhenInUseUsageDescription"],
         "notifications": ["UserNotifications.framework", "UNUserNotificationCenter"],
