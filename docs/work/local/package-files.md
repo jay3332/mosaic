@@ -1,7 +1,7 @@
 # A list of packages as files
 
 Status: working
-Updated: 2026-12-30 08:40 UTC
+Updated: 2026-12-30 08:42 UTC
 Paths: crates/mosaic_package/src/{archive,web,site,publish,list,store}.rs, crates/mosaic_tools/src/publish.rs, crates/mosaic_cli/src/commands/dependencies.rs, docs/design/tools.md
 
 The first two steps of [For 1.0: a list and packages from a domain of Mosaic](../../design/tools.md#for-10-a-list-and-packages-from-a-domain-of-mosaic).
@@ -21,6 +21,8 @@ Tool 52711044797 built commit 11d4de4e9 without a warning. After it, only a file
 
 - A list with a package of two versions and one with a wrong name in its code: the two versions were taken, the third was refused with the file and the line. Python's `tarfile` and `tar` read the archives.
 - `search`, `add` and `check` from a server on 127.0.0.1 and from a folder, with the package's repository moved away. With an empty cache, `mosaic.lock` was enough.
+- A second run of the job, with nothing new: every file has the same bytes as before.
+- Half an archive, the archive of another version, and a changed `versions.json`: refused, with both reasons if the repository is gone too. With the repository there, the package came from it instead of the wrong archive.
 - A server that isn't there, and a repository that isn't `https`: a message that says so.
 - `curl` 7.88.1 with the same arguments against a server that leads elsewhere, stops after half a file, sends too much, or answers 404 and 500: refused each time.
 
