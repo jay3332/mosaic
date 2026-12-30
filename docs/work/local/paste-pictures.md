@@ -1,10 +1,10 @@
 # Pictures on the clipboard
 
 Status: working
-Updated: 2026-12-30 02:33 UTC
+Updated: 2026-12-30 03:35 UTC
 Paths: std/core/{services,input,test}.mos, std/ui/views.mos (`on paste`), crates/mosaic_scene/src/input/keys.rs, crates/mosaic_rt/src/front/desktop.rs, crates/mosaic_js/runtime/src/{focus,service}.js, crates/mosaic_bundle/src/android/mod.rs
 
-The design is [Pictures first](../../design/asks-the-system.md#pictures-first). `MOS_INTERFACE` is 45.
+The design is [Pictures first](../../design/asks-the-system.md#pictures-first). `MOS_INTERFACE` is 46, together with the other branches.
 
 ## Done
 
@@ -31,6 +31,7 @@ Nothing has run yet.
 
 - `crates/mosaic_interp/tests/library/pasting.mos` and `pictures.mos`: a picture with and without a field, text into a password field that nobody hears of, files, a clipboard that refuses, and bytes that begin as a PNG file and are none.
 - `mosaic_scene`: `what_is_pasted`, `pasting_where_nobody_wants_it`. `mosaic_shell`: `what_is_pasted_first`, and the limit for a `CF_DIB`.
+- A text that is pasted into a field with a `selection` tells `selection_change` and then `change`, in one turn: `pasting_tells_the_text_and_the_place_together` in `mosaic_scene`, `selection: pasting tells the place, and then the text` in browsers, and one in `pasting.mos`.
 - In browsers: `paste` and `a picture on the clipboard`. In C: the two functions in `services.c`.
 
 Nobody has tried it with another program, nor on a phone.

@@ -426,6 +426,12 @@ test('selection: typing tells the place, and then the text', async () => {
   await input('press', 'ArrowLeft'), await frames(), same([taken(), el.selectionStart], [[[1, 1]], 1]);
   await input('press', 'Shift+ArrowLeft'), await frames(), same([taken(), range()], [[[0, 1]], [0, 1, true]]);
 });
+test('selection: pasting tells the place, and then the text', async () => {
+  hearSelection();
+  const { el, set } = selecting();
+  set('abcd', 1, 3), el.focus(), await frames(), taken();
+  document.execCommand('insertText', false, 'x😀z'), await frames(), same([selected(el), taken()], [['ax😀zd', 5, 5], [[4, 4], 'ax😀zd']]);
+});
 test('selection: the program moves it, and hears nothing of that', async () => {
   hearSelection();
   const { el, set } = selecting();
