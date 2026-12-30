@@ -47,9 +47,15 @@ export component App {
   Scroll(width: .fill, height: .fill) {
     Box(width: .fill, min_height: self.height, align: .center, pad: space.md) {
       if is_low {
-        Row(gap: space.xxl, align: .center) { face(); controls() }
+        Row(gap: space.xxl, align: .center) {
+          face()
+          controls()
+        }
       } else {
-        Column(gap: space.xl, align: .center) { face(); controls() }
+        Column(gap: space.xl, align: .center) {
+          face()
+          controls()
+        }
       }
     }
   }
@@ -115,7 +121,5 @@ test "counts down and moves on to a break" {
 test "everything fits into a phone on its side" {
   let view = render App()
   view.resize(812px, 375px)
-  for name in ["Start", "Reset", "Skip"] {
-    expect view.find(.button, name).bounds.bottom <= 375px
-  }
+  for name in ["Start", "Reset", "Skip"] { expect view.find(.button, name).bounds.bottom <= 375px }
 }

@@ -152,9 +152,13 @@ export component TextField {
       // The cross ends as far from the outline as the magnifier begins, and not the ground around it.
       pad_end: if secret { space.xs } else if has_cross { space.md - space.xs } else { space.md },
       gap: space.sm,
-      on pointer_down(p) { if !(p.kind is .touch) { focus.to("input") } },
+      on pointer_down(p) {
+        if !(p.kind is .touch) { focus.to("input") }
+      },
       // A finger may be about to scroll, and then this isn't called.
-      on pointer_up(p) { if p.kind is .touch { focus.to("input") } },
+      on pointer_up(p) {
+        if p.kind is .touch { focus.to("input") }
+      },
     ) {
       if let mark = icon { Icon(mark, size: control.icon) }
       if let start = lead { start }
@@ -234,9 +238,13 @@ export component TextArea {
       pad_x: space.md,
       // Its first line is as far from the outline as the line of a `TextField`.
       pad_y: max((control.height - 20px) / 2 - 1px, 0px),
-      on pointer_down(p) { if !(p.kind is .touch) { focus.to("input") } },
+      on pointer_down(p) {
+        if !(p.kind is .touch) { focus.to("input") }
+      },
       // A finger may be about to scroll, and then this isn't called.
-      on pointer_up(p) { if p.kind is .touch { focus.to("input") } },
+      on pointer_up(p) {
+        if p.kind is .touch { focus.to("input") }
+      },
     ) {
       TextInput(
         id: "input",
@@ -997,9 +1005,13 @@ export component NumberField {
           height: 100%,
           pad_start: space.md,
           pad_end: space.xs,
-          on pointer_down(p) { if !(p.kind is .touch) { focus.to("input") } },
+          on pointer_down(p) {
+            if !(p.kind is .touch) { focus.to("input") }
+          },
           // A finger may be about to scroll, and then this isn't called.
-          on pointer_up(p) { if p.kind is .touch { focus.to("input") } },
+          on pointer_up(p) {
+            if p.kind is .touch { focus.to("input") }
+          },
         ) {
           TextInput(
             id: "input",
