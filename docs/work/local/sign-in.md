@@ -1,7 +1,7 @@
 # Signing in with OAuth: a package, `random.secret` and `arrivals.listen`
 
 Status: working
-Updated: 2026-12-30 18:00 UTC
+Updated: 2026-12-30 17:45 UTC
 Paths: packages/sign-in, std/core/services.mos, crates/mosaic_socket/src/door.rs, crates/mosaic_secrets/src/fresh.rs, crates/mosaic_rt/src/services, crates/mosaic_c/runtime, docs/design/sign-in.md
 
 ## Done
@@ -33,6 +33,14 @@ Paths: packages/sign-in, std/core/services.mos, crates/mosaic_socket/src/door.rs
 What is left on pages: while a page is developed, `mosaic run` puts its states into `sessionStorage` for a moment when a file has changed, and the tokens are in them. A page that was built has none of that.
 
 ## How it was tested
+
+With the command of run 52803292635, on 71a9646f7, before the merge of `local/all-next`:
+
+- The 15 tests of the package, the program in its README with its test, and the programs of the guide.
+- `arrivals.listen` in `mosaic run` with real connections: one that says nothing, `/favicon.ico`, a wrong `state` and then the right one, and a task that is cancelled. After both ends the port is closed. This is the test `listening::runs` in `mosaic_cli`, done by hand.
+- `random.secret` and `print` of two tokens that were kept as JSON: both are `•••`.
+
+Not run yet: the same in a program that was built, which `listening::builds` does in the workflow Build, and all of it on pages.
 
 ## For others
 
