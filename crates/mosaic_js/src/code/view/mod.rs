@@ -68,6 +68,8 @@ pub(super) struct Views<'p> {
     has_links: bool,
     /// Something in a list says whether it is chosen.
     has_choices: bool,
+    /// Some view has a handler for `key`.
+    has_keys: bool,
     /// Some addresses are written into the page by the script.
     sets_links: bool,
     /// Something is disabled, or can be.

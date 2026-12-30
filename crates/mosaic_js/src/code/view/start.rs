@@ -241,8 +241,12 @@ impl<'p> Gen<'p> {
     pub(in crate::code) fn listeners(&mut self) -> Vec<Stmt> {
         self.hear_links();
         let views = &self.views;
+        let hears_in_turn = views.has_keys && views.listeners.contains(&Listener::Focus);
         if views.listeners.contains(&Listener::Pointer) && (views.has_disabled || views.has_inert) {
             self.uses(Of::LOST);
+        }
+        if hears_in_turn {
+            self.uses(Of::ALONG);
         }
         if self.runtime.parts.has(Of::FIELD) {
             if self.views.listeners.contains(&Listener::Commands) {

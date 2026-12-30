@@ -231,6 +231,7 @@ export const now = {
   _time: -Infinity,     //?TIME
   _timed: false,        //?TIME
   _ends: undefined,     //?AGAIN
+  _along: false,        //?ALONG
 };
 export const endless = () => stop('turn.endless', 'changes cause each other without an end');
 /** Section 3 of runtime.md. When nothing but events changes cells, one look at the views is enough. */
@@ -271,7 +272,9 @@ export const turn = (cause, ...args) => {
   afterLayout();                                     //?AFTER
   sayTitle();                                        //?TITLE
   now._busy = 0;
-  if (now._later.length) turn(...now._later.shift());
+  if (now._later.length
+    && !now._along                                   //?ALONG
+  ) turn(...now._later.shift());
   return result;
 };
 /** A turn from inside of a `ResizeObserver`: what it shows is painted right after it. */
@@ -306,6 +309,8 @@ export const afterLayout = () => {
     settle();                                             //?MOUNT
   }
   if (layers.length) freshNodes();                        //?LAYER
+  // A key goes on to the views around this one first.
+  if (now._along) return;                                 //?ALONG
   if (now._focus || now._auto) {                          //?FOCUS
     const { _focus: f, _auto: auto } = now;               //?FOCUS
     now._focus = now._auto = undefined;                   //?FOCUS

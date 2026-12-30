@@ -144,21 +144,27 @@ export const onKeyDown = e => {
   }
   const nodes = reached(at);
   const cell = groupInCell(at, e);                                                                                    //?GROUP
+  now._along = true;                                                                                                  //?ALONG
   if (nodes.some(n =>
     cell && !cell.contains(n) && moveInCell(cell, e) ||                                                               //?GROUP
     n._key && isHere(n) && turn(n._key, e, n) === true
     && holdKey(e, n)                                                                                                  //?RELEASE
-  ) || defaultKey(e)) e.preventDefault();
+  )
+    | endAlong()                                                                                                      //?ALONG
+    || defaultKey(e)) e.preventDefault();
 };
 
+/** All views have had the key. What follows from it comes now, such as `blur` and `key_up`. */
+export const endAlong = () => {
+  now._along = false;
+  turn(() => {});
+};
 /** `_all`: the keys that are down and that views with `key_up` have used, `{ _n, _at, _k }`: the view, the place on the keyboard, and the `Key` for the handler. `_waits`: `blur` and `focus` come first. */
 export const heldKeys = { _all: [], _waits: false };
 /** Remembers a key for the view that has used it. One that repeats is there already. */
 export const holdKey = (e, n) => {
   const at = e.code || e.key;
   if (n._release && !heldKeys._all.some(h => h._n === n && h._at === at)) heldKeys._all.push({ _n: n, _at: at, _k: { ...keyData(e), $repeated: false } });
-  // The handler may have taken the focus away.
-  checkKeys();
   return true;
 };
 /** Tells the views of some of these keys that they are let go, except for a view that was removed. */
