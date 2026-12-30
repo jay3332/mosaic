@@ -582,6 +582,12 @@ impl Gen {
                 {
                     return Some(value.converted(ty));
                 }
+                // `float(if x { a / b } else { c })` expects a `float` in each branch, which is an error there.
+                let has_branches = matches!(value.kind, Kind::If(_) | Kind::Match(_));
+                let value = match has_branches && super::own::has_lost_rest(&value) {
+                    true => self.keep(value),
+                    false => value,
+                };
                 self.static_call(Some(ty.clone()), "", vec![value], ty)
             }
             2 => {

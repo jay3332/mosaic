@@ -374,8 +374,17 @@ pub fn has_lost_rest(e: &Expr) -> bool {
         Kind::Binary(Op::Div, ..) => true,
         Kind::Binary(Op::Add | Op::Sub | Op::Mul, a, b) => has_lost_rest(a) || has_lost_rest(b),
         Kind::Negate(a) | Kind::Convert(a) => has_lost_rest(a),
+        Kind::If(choice) => {
+            ends_without_rest(&choice.then) || choice.other.as_ref().is_some_and(ends_without_rest)
+        }
+        Kind::Match(choice) => choice.arms.iter().any(|arm| ends_without_rest(&arm.body)),
         _ => false,
     }
+}
+
+/// The same for the value of a block.
+fn ends_without_rest(block: &Block) -> bool {
+    matches!(block.last(), Some(Stmt::Expr(e)) if has_lost_rest(e))
 }
 
 /// Whether the type that its place expects can't change what an expression means.
