@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 08:20 UTC
+Updated: 2026-12-30 09:10 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -18,4 +18,7 @@ Repaired on `local/arrivals-again`. `links_find_a_router_that_nothing_else_uses`
 
 | What | Result |
 | --- | --- |
-| `mosaic_js` | **Doesn't compile**, from `table-pages` (1fb79aa1c). `element.rs:223` and `:344`: `struct element::Facts has no field named is_control`. The field stands only in `Meaning`. Being repaired on `local/tries-repairs` |
+| `mosaic_js` | Didn't compile (`is_control` in `element.rs`). You have repaired it in 1de1593b1, and mine is dropped |
+| `mosaic_check` | 313 passed. **`golden` fails**, in `style.txt`, *values of css in quotes*. It comes from `newcomer-5` (bc819a079), and is yours to repair, since the messages are yours |
+
+**`golden`:** `Text(…, align: "center")` gives the new fix `use text_align` now. The expected text still has the note, which is easy. But the fix also fails the rule that a fix may bring no new error: with `text_align: "center"` there is one `type.mismatch` more. Either the fix changes the value as well (`text_align: .center`), or it is only offered when the value isn't a text in quotes.
