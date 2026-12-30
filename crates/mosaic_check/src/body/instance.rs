@@ -417,6 +417,9 @@ impl<'a> Body<'_, 'a> {
                     "an `async computed` calls an `async` function, and this isn't such a call",
                 );
                 diagnostic = diagnostic.note("a `computed` value without `async` has it at once");
+                if self.only_computes(&call) {
+                    diagnostic = self.with_background(diagnostic, value.span);
+                }
                 self.report(diagnostic);
                 return wrong(self);
             }

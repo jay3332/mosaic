@@ -184,6 +184,7 @@ impl Scene {
             out,
             clip,
             opacity: 1.0,
+            at: self.root,
             work: Vec::new(),
             sorted: Vec::new(),
         };
@@ -224,6 +225,8 @@ pub(crate) struct CellWalk<'a> {
     /// What can be seen, in px.
     pub clip: IRect,
     pub opacity: f32,
+    /// The node that is painted.
+    at: u32,
     work: Vec<Step>,
     sorted: Vec<u32>,
 }
@@ -281,6 +284,7 @@ impl<'a> CellWalk<'a> {
             return;
         }
         let node = &self.geometry.nodes[ix];
+        self.at = ix;
         self.out.layer(ix.wrapping_add(1));
         if !node.look.scrim.is_clear() && node.layer().is_some_and(|l| l.modal) {
             let own = node.extra().map_or(1.0, |extra| extra.opacity);
@@ -345,7 +349,7 @@ impl<'a> CellWalk<'a> {
     }
 
     fn picture(&mut self, image: ImageRef, fit: Fit, radii: [f32; 4], area: IRect) {
-        if let Some(picture) = self.scene.pictures.get(image)
+        if let Some((image, picture)) = self.scene.pictures.shown(self.at, image)
             && !area.is_empty()
         {
             self.out.picture(&CellsPicture {
@@ -367,6 +371,7 @@ impl<'a> CellWalk<'a> {
         if !geometry.is_shown(ix, When::Now) || node.kind == NodeKind::Span {
             return;
         }
+        self.at = ix;
         let look: &Look = &node.look;
         let pose = geometry.pose(ix, When::Now);
         let rect = node.rect();
@@ -525,6 +530,7 @@ impl<'a> CellWalk<'a> {
                     at,
                     filler: Filler {
                         pictures: &self.scene.pictures,
+                        node: self.at,
                         scale: 1.0,
                         opacity: self.opacity,
                     },

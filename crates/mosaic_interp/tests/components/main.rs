@@ -137,6 +137,12 @@ fn show(project: &Project, is_wanted: &dyn Fn(&str) -> bool) -> (usize, Vec<Stri
                 Err(why) if comp.name.as_str().contains('<') && why.0.contains("needs a value") => {
                     break;
                 }
+                // The parts of a `Markdown` get a look with functions, or the view that they show.
+                Err(why)
+                    if path.starts_with("std/ui/markdown") && why.0.contains("needs a value") =>
+                {
+                    break;
+                }
                 Err(why) => {
                     wrong.push(format!("{name}: {why}"));
                     break;

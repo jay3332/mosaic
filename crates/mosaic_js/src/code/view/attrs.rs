@@ -11,6 +11,7 @@ use super::element::{self, bare, case};
 use super::html::{Element, NodeRef, Part};
 use super::meaning::camel;
 use super::plan::{NodeIx, UseIx, address};
+use super::special::Around;
 use super::values::End;
 use crate::code::{Gen, Want};
 use crate::css::{Leaf, Reading, Target, Test, ViewCss, What, each_result};
@@ -96,7 +97,7 @@ impl<'p> Gen<'p> {
         }
         let content = css.form.content();
         // `theme:` counts for the view itself too, but its own argument is one of what is around it.
-        let around = (self.frame().owner, self.frame().theme_bits);
+        let around: Around = (self.frame().owner, self.frame().theme_bits);
         self.look_of(css, &of.layer, &host.outer);
         self.meaning(&of.style, &of.layer, &host, Some(&mut elements[inner]));
         self.special(node, &of.style, &of.layer, &host, &mut elements);
@@ -128,7 +129,7 @@ impl<'p> Gen<'p> {
         self.gestures(&node.gestures, &host.outer);
         self.motions(css, &of.style, &of.layer, &host);
         self.after_children(node, &of.style, &of.layer, &host);
-        (self.frame().owner, self.frame().theme_bits) = around;
+        self.go_to(around);
 
         elements[content].children = children;
         if css.has_gradient {
@@ -150,20 +151,20 @@ impl<'p> Gen<'p> {
         Part::Element(whole)
     }
 
-    /// What a call adds to the root of a component that is always the same element.
-    pub(super) fn outer_of_fixed(&mut self, id: UseIx, c: Var) {
+    /// What a call adds to the root of a component that is always the same element. `around` is where the call is, without its own theme.
+    pub(super) fn outer_of_fixed(&mut self, id: UseIx, c: Var, around: Around) {
         let plan = self.plan();
         let is_loud = self.frame().is_loud();
         let outer = std::mem::replace(&mut self.frame().is_late, is_loud);
         for i in 0..plan.uses[id].views.len() {
             let root = js::Expr::from(c).member("_n");
-            self.outer(id, i, root);
+            self.outer(id, i, root, around);
         }
         self.frame().is_late = outer;
     }
 
     /// What a call adds to one of the elements that the root of its component can be.
-    pub(super) fn outer(&mut self, id: UseIx, i: usize, first: js::Expr) {
+    pub(super) fn outer(&mut self, id: UseIx, i: usize, first: js::Expr, around: Around) {
         let plan = self.plan();
         let usage = &plan.uses[id];
         let Some((layer, style)) = &usage.outer else {
@@ -245,7 +246,7 @@ impl<'p> Gen<'p> {
         );
         self.gestures(&usage.usage.outer_gestures, &outer);
         self.motions(css, style, layer, &host);
-        self.theme_attribute(&usage.usage.outer, &host, None);
+        self.theme_of_root(&usage.usage.outer, &host, around);
     }
 
     // Classes and values

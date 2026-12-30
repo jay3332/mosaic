@@ -160,6 +160,15 @@ pub enum ExprKind {
     /// A function value. The captures are evaluated now. If the function has type parameters, they are the first ones of
     /// the code around it.
     Closure(FuncId, Vec<Expr>),
+    /// `in_background(() => …)`: a task that ends with what the function gives. It has no parameters, and its captures are evaluated now, as in
+    /// [`ExprKind::Closure`]. The function runs later, in no instance and outside of all turns, and may run on another core. Its value, or
+    /// the reason why it stops, arrives in a later turn, also if it is there at once.
+    ///
+    /// After `mono` it reads no cell, service or token, not even in what it calls: all of that is captured (see [`crate::background`]).
+    Background(FuncId, Vec<Expr>),
+    /// The value of a cell that is computed, if it is known without working anything out: an optional. `none` is always right too, and
+    /// only slower. There after `mono`, among what an [`ExprKind::Background`] captures.
+    Known(CellId),
 
     /// `{ … }` with an optional value at the end.
     Block(Vec<Stmt>, Option<Box<Expr>>),

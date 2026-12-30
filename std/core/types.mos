@@ -213,5 +213,10 @@ export intrinsic func panic(message: string) -> never
 /// Writes a line to the console, for debugging. Not an effect as far as `needs` is concerned.
 export intrinsic func print(value: string)
 
+/// Runs `work` beside the window and gives its result in a later turn. It has the values of the moment of the call, whatever changes meanwhile.
+///
+/// `work` is a lambda that is written there, or the name of a function. It can only compute, and call functions of C, Rust and wasm.
+export async intrinsic func in_background<T>(work: () -> T) -> T
+
 /// Runs `work` and gives its result. Useful for a value that needs several statements.
 export func run<T>(work: () -> T) -> T = work()

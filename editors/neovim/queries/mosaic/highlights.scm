@@ -234,6 +234,7 @@
   "event"
   "let"
   "mount"
+  "page"
   "property"
   "semantics"
   "state"

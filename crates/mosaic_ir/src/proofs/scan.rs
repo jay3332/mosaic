@@ -352,7 +352,7 @@ impl Visitor for Scan<'_> {
                 let f = &self.program.funcs[*func];
                 self.calls[func.index()] += u32::from(args.len() + 1 >= f.params as usize);
             }
-            ExprKind::Closure(func, _) if self.is_outside => {
+            ExprKind::Closure(func, _) | ExprKind::Background(func, _) if self.is_outside => {
                 self.open_captures[func.index()] = true;
                 let f = &self.program.funcs[*func];
                 params(f).for_each(|ty| self.open_type(ty));

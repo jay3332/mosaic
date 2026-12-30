@@ -71,8 +71,8 @@ export struct Card {
   about: List<Words> = []
   /// The name of a picture of the program that the page is about.
   picture: string = ""
-  /// The number of its piece, which stands in the place of a picture.
-  piece: int = 0
+  /// Its first lines, where there is no picture.
+  peek: List<Words> = []
 }
 
 /// A file of a program, and where it begins on the page.
@@ -145,12 +145,16 @@ export enum Block {
   case text(words: List<Words>, is_lead: bool)
   /// Marks such as "1." or "a." for its items. Without them, each has a small square.
   case list(marks: List<string>, items: List<List<Block>>)
-  case program(name: string, code: List<Words>)
+  /// `goes_on` says that lines without enough room go on in the next one, and don't scroll.
+  case program(name: string, code: List<Words>, goes_on: bool)
   /// `is_long` says that it has sentences.
   case table(head: List<List<Words>>, at_end: List<bool>, is_long: bool, rows: List<List<List<Words>>>)
   case members(List<Member>)
   case note(kind: NoteKind, blocks: List<Block>)
-  case cards(title: string, id: string, cards: List<Card>, is_gallery: bool)
+  /// Where there are very many, `is_folded` says that each group opens when somebody presses it.
+  case cards(title: string, id: string, cards: List<Card>, is_gallery: bool, is_folded: bool)
+  /// Pages that are looked for most, close together.
+  case chips(title: string, cards: List<Card>)
   /// The files of the program that the page shows.
   case files(List<File>)
   /// What a component looks like, on a phone and where there is more room.
@@ -191,7 +195,7 @@ export struct Page {
   piece: int = 1
   blocks: List<Block>
 
-  /// What stands in the tiles below its title.
+  /// What it says below its title, each topic on a ground of its own.
   computed all: List<Part> =
     (if lead.is_empty { [] } else { [Part(blocks: [.text(words: lead, is_lead: true)])] }).concat(parts(
       blocks,
@@ -201,28 +205,32 @@ export struct Page {
 /// The words without their looks.
 export func plain(words: List<Words>) -> string = words.map(w => w.text).join("")
 
-/// What stands in one tile. Text shares one up to the next heading, and everything that has a look of its own is alone.
+/// A topic: a heading of the second level, and everything up to the next one.
 export struct Part {
-  /// The heading that it begins with, for the list of what is on the page.
   id: string = ""
   title: string = ""
   blocks: List<Block>
 
-  /// Whether it is text, which has space around it.
-  computed is_text: bool = blocks.is_empty || shares_tile(blocks[0])
+  /// Whether it is as wide as the page and has a ground of its own, such as a list of pages.
+  computed is_whole: bool = !blocks.is_empty && stands_alone(blocks[0])
 }
 
-/// Divides a page into what stands in its tiles. A heading of the second level begins a new one.
+/// Divides a page into its topics.
 export func parts(blocks: List<Block>) -> List<Part> {
   var all: List<Part> = []
-  // Whether the last tile takes more text.
+  // Whether what follows belongs to the last one.
   var is_open = false
   for block in blocks {
     if let .heading(level, id, words, _) = block, level == 2 {
       all.push(Part(id: id, title: plain(words), blocks: [block]))
       is_open = true
-    } else if !shares_tile(block) {
-      all.push(Part(blocks: [block]))
+    } else if stands_alone(block) {
+      // Groups that open lie close together.
+      if is_folded(block) && is_folded(all.last?.blocks.last) {
+        all[all.count - 1].blocks.push(block)
+      } else {
+        all.push(Part(blocks: [block]))
+      }
       is_open = false
     } else if is_open {
       all[all.count - 1].blocks.push(block)
@@ -234,7 +242,43 @@ export func parts(blocks: List<Block>) -> List<Part> {
   return all
 }
 
-func shares_tile(block: Block) -> bool = match block {
+func stands_alone(block: Block) -> bool = match block {
+  case shots | icons | cards | chips => true
+  case _ => false
+}
+func is_folded(block: Block?) -> bool = if let .cards(_, _, _, _, folded) = block { folded } else { false }
+
+/// Texts that stand below each other, or something that has a look of its own, such as a program.
+export struct Run {
+  blocks: List<Block>
+  computed is_text: bool = is_said(blocks[0])
+}
+
+/// Divides what stands in a topic or in a note.
+export func runs(blocks: List<Block>) -> List<Run> {
+  var all: List<Run> = []
+  for block in blocks {
+    if is_said(block) && (all.last?.is_text ?? false) {
+      all[all.count - 1].blocks.push(block)
+    } else {
+      all.push(Run(blocks: [block]))
+    }
+  }
+  return all
+}
+
+func is_said(block: Block) -> bool = match block {
   case heading | text | list | rules | judgment | line => true
   case _ => false
+}
+
+test "a page is divided at its headings" {
+  let title: Block = .heading(level: 2, id: "a", words: [Words("A")], number: none)
+  let text: Block = .text(words: [Words("words")], is_lead: false)
+  let code: Block = .program(name: "", code: [], goes_on: true)
+  let group: Block = .cards(title: "", id: "", cards: [], is_gallery: false, is_folded: true)
+  let all = parts([text, title, text, code, text, group, group, text])
+  expect all.map(p => p.blocks.count) == [1, 4, 2, 1]
+  expect all.map(p => p.title) == ["", "A", "", ""]
+  expect runs(all[1].blocks).map(r => r.is_text) == [true, false, true]
 }

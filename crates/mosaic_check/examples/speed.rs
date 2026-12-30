@@ -1,11 +1,12 @@
-//! How long checking takes: a whole package from scratch, and once more after a small change, as an editor asks for it.
+//! How long checking takes: a whole package from scratch, once more after a small change, and only the changed file, as an editor
+//! asks for it after each letter.
 //!
 //! `cargo run --release -p mosaic_check --example speed -- [components] [components per file] [rounds]`
 
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
-use mosaic_check::{Project, check};
+use mosaic_check::{Look, Project, check, look};
 
 /// A file with a few types, functions and components, which use those of other files too.
 fn file(number: usize, files: usize, components: usize) -> String {
@@ -170,4 +171,22 @@ fn main() {
         );
     }
     println!("after a small change: {best:?}");
+
+    let changed = [ids[count / 2]];
+    let only = Look {
+        files: Some(&changed),
+        at: None,
+        stop: None,
+    };
+    let mut best = Duration::MAX;
+    for round in 0..rounds * 10 {
+        let text = text.replacen("too many: ", &format!("too many {round}: "), 1);
+        let start = Instant::now();
+        project.set_file(changed[0], text);
+        let looked = look(&project, &only).expect("nothing stops it");
+        best = best.min(start.elapsed());
+        let mut found = looked.checked.diagnostics.iter();
+        assert!(!found.any(|d| d.is_error()));
+    }
+    println!("looking at the file after a small change: {best:?}");
 }

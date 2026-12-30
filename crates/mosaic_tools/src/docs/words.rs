@@ -115,6 +115,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Load", "loading pending async state failed"),
     ("Locale", "i18n l10n localization internationalization"),
     ("Map", "dictionary hash object table"),
+    ("Markdown", "commonmark md richtext formatted chat html"),
     ("Material", "meshstandardmaterial pbr shiny glossy"),
     ("Menu", "dropdown context right click actions"),
     ("MenuButton", "dropdown kebab more"),

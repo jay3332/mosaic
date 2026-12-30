@@ -1,64 +1,122 @@
 //! How the parts of a document look.
 
 import catalog.{part_of}
-import content.{Block, Card, File, Member, NoteKind, Part, Words, parts}
-import floor.{Tile, tablet}
+import content
+import content.{Block, Card, File, Member, NoteKind, Part, Words, runs}
+import floor.{laptop, tablet}
 import formal.{Judgment, Rules}
 import formula.{Equations}
 import icons.{Icons}
 import pictures.{LookTile, Preview, Shots, picture, wide}
-import pieces.{Pieces, cut_of}
 import place.{Place}
 import sizes.{sizes}
 import table.{Table}
+import theme.{ink, letters}
 import words.{Listing, Program, Sentence}
 
-/// What stands in one tile of a document, or in several that belong together.
+/// A topic of a document: texts, and between them programs, tables and pictures.
 export component PartView {
   property part: Part
-  /// How much of the space at its start is taken by the band of a note.
-  property band: px = 0px
   consume sizes
+  computed is_wide = window.width >= laptop
+  computed runs = content.runs(part.blocks)
 
-  if part.is_text {
-    // Below a heading alone comes a program or a table, to which it belongs.
-    Tile(
-      pad_top: raw 28px,
-      pad_bottom: raw if part.id != "" && part.blocks.count == 1 { 18px } else { 32px },
-    ) { Blocks(part.blocks) }
-  } else {
-    match part.blocks[0] {
-      case program(name, code) => Listing(name: name, code: code, band: band)
-      case table(head, at_end, is_long, rows) =>
-        Table(head: head, at_end: at_end, is_long: is_long, rows: rows)
-      case members(all) {
-        Column(background: color.line, gap: sizes.joint) {
-          for member in all key member.id { MemberView(member) }
-        }
-      }
-      case note(kind, blocks) => Note(kind: kind, blocks: blocks)
-      case cards(title, id, cards, is_gallery) =>
-        Cards(title: title, id: id, cards: cards, is_gallery: is_gallery)
-      case files(all) => Files(files: all)
-      case preview(label, is_window, narrow, wide) =>
-        Preview(label: label, is_window: is_window, narrow: narrow, wide: wide)
-      case looks(says, all) {
-        // Four of them in one row, two rows or four, so that none has a hole beside it.
-        Grid(
-          columns: if window.width >= 1600px { 4 } else if window.width >= tablet { 2 } else { 1 },
-          gap: sizes.joint,
-          background: color.line,
-        ) {
-          for look in all key look.theme { LookTile(look, says: says) }
-        }
-      }
-      case formula(lines) {
-        Tile(pad_y: raw 20px) { Equations(lines) }
-      }
-      case icons(all) => Icons(icons: all)
-      case shots(name, title) => Shots(name: name, title: title)
-      case _ {}
+  if part.is_whole {
+    Column(gap: sizes.joint, background: color.line) {
+      for (i, block) in part.blocks.enumerated() key i { Whole(block) }
     }
+  } else {
+    Column(background: color.surface) {
+      for (i, run) in runs.enumerated() key i {
+        if run.is_text {
+          Blocks(
+            run.blocks,
+            pad_x: sizes.tile,
+            pad_top: raw if i > 0 { 22px } else if is_wide { 30px } else { 26px },
+            pad_bottom: raw if is_wide { 30px } else { 26px },
+          )
+        } else {
+          Alone(run.blocks[0], is_first: i == 0, is_last: i == runs.count - 1)
+        }
+      }
+    }
+  }
+}
+
+/// Something with a ground of its own.
+component Whole {
+  property block: Block
+  match block {
+    case cards(title, id, cards, is_gallery, is_folded) {
+      if is_folded {
+        Folded(title: title, id: id, cards: cards)
+      } else {
+        Cards(title: title, id: id, cards: cards, is_gallery: is_gallery)
+      }
+    }
+    case chips(title, cards) => Chips(title: title, cards: cards)
+    case icons(all) => Icons(icons: all)
+    case shots(name, title) => Shots(name: name, title: title)
+    case _ {}
+  }
+}
+
+/// Something between the texts of a topic. With more room, a program and a table keep away from the edges.
+component Alone {
+  property block: Block
+  /// Whether it is the first or the last thing in its topic.
+  property is_first: bool = false
+  property is_last: bool = false
+  consume sizes
+  computed is_wide = window.width >= laptop
+  computed side = if is_wide { sizes.tile } else { 0px }
+
+  match block {
+    case program(name, code, goes_on) {
+      Listing(
+        name: name,
+        code: code,
+        goes_on: goes_on,
+        pad_x: side,
+        pad_top: if is_first { side } else { 0px },
+        pad_bottom: if is_last { side } else { 0px },
+      )
+    }
+    case table(head, at_end, is_long, rows) {
+      Table(
+        head: head,
+        at_end: at_end,
+        is_long: is_long,
+        rows: rows,
+        pad_x: if is_long { 0px } else { side },
+        pad_bottom: raw 10px,
+      )
+    }
+    case members(all) {
+      Column(background: color.line, gap: sizes.joint) {
+        for member in all key member.id { MemberView(member) }
+      }
+    }
+    case note(kind, blocks) {
+      Box(pad_x: sizes.tile, pad_bottom: raw 26px) { Note(kind: kind, blocks: blocks, width: .fill) }
+    }
+    case files(all) => Files(files: all)
+    case preview(label, is_window, narrow, wide) =>
+      Preview(label: label, is_window: is_window, narrow: narrow, wide: wide)
+    case looks(says, all) {
+      // Four of them in one row, two rows or four, so that none has a hole beside it.
+      Grid(
+        columns: if window.width >= 1600px { 4 } else if window.width >= tablet { 2 } else { 1 },
+        gap: sizes.joint,
+        background: color.line,
+      ) {
+        for look in all key look.theme { LookTile(look, says: says) }
+      }
+    }
+    case formula(lines) {
+      Box(align: .start, pad_x: sizes.tile, pad_y: raw 20px) { Equations(lines) }
+    }
+    case _ {}
   }
 }
 
@@ -84,9 +142,7 @@ component Blocks {
             for (i, item) in items.enumerated() key i { Item(mark: marks.get(i), blocks: item) }
           }
         }
-        case program(_, code) {
-          Program(code, background: color.surface_sunken, pad_x: sizes.tile, pad_y: raw 20px)
-        }
+        case program(name, code, goes_on) => Listing(name: name, code: code, goes_on: goes_on)
         case table(head, at_end, is_long, rows) =>
           Table(head: head, at_end: at_end, is_long: is_long, rows: rows)
         case note(kind, blocks) => Note(kind: kind, blocks: blocks)
@@ -187,14 +243,13 @@ component Swatches {
   }
 }
 
-/// Something beside the text, with a band whose color says what it is about.
+/// Something that isn't part of the text, with a band whose color says what it is about.
 component Note {
   property kind: NoteKind
   property blocks: List<Block>
-  consume sizes
   computed band: Color = match kind {
-    case plain => color.cyan
-    case example => color.indigo
+    case plain => color.indigo
+    case example => color.cyan
     case choice | limit => color.green
     case open | warning => color.orchid
     case algorithm | stop => color.violet
@@ -202,22 +257,19 @@ component Note {
   }
   // What can go wrong stands in lists, close together.
   computed is_brief = kind is .error || kind is .warning || kind is .stop || kind is .limit
-  computed all = parts(blocks)
 
-  Column(role: .region, border_start: Border(band, 6px), background: color.line, gap: sizes.joint) {
-    for (i, part) in all.enumerated() key i {
-      if part.is_text {
-        Box(
-          pad_x: sizes.tile,
-          pad_start: sizes.tile - 6px,
-          pad_top: raw if is_brief || i > 0 { 12px } else { 22px },
-          pad_bottom: raw if is_brief || i < all.count - 1 { 12px } else { 26px },
-          background: color.surface,
-        ) {
-          Blocks(part.blocks, gap: if is_brief { 0px } else { space.text }, width: .fill)
-        }
+  Column(
+    role: .region,
+    gap: if is_brief { 0px } else { space.text },
+    border_start: Border(band, 4px),
+    pad_start: raw 12px,
+    pad_y: raw 2px,
+  ) {
+    for (i, run) in runs(blocks).enumerated() key i {
+      if run.is_text {
+        Blocks(run.blocks, gap: if is_brief { 0px } else { space.text })
       } else {
-        PartView(part, band: 6px)
+        Alone(run.blocks[0])
       }
     }
   }
@@ -231,97 +283,163 @@ component Cards {
   property is_gallery: bool
   consume sizes
 
-  Column(background: color.line, gap: sizes.joint) {
+  Column(background: color.surface) {
     if title != "" {
       Heading(
         level: 2,
         id: id,
         words: [Words(title)],
-        background: color.surface,
         pad_x: sizes.tile,
-        pad_top: raw 28px,
-        pad_bottom: raw 16px,
+        pad_top: raw 26px,
+        pad_bottom: raw 12px,
       )
     }
     if is_gallery {
-      // The last row may have room left, so the joints belong to the cards here.
-      Grid(
-        columns: .fit(min: 270px),
-        gap: sizes.joint,
-        role: .list,
-        background: color.surface,
-        clip: true,
-        fill: true,
-      ) {
-        for card in cards key card.to { Framed(card) }
-      }
+      Gallery(cards, pad_top: raw if title == "" { 26px } else { 0px })
     } else {
-      Column(background: color.line, gap: sizes.joint, role: .list, fill: true) {
-        for card in cards key card.to { Line(card, fill: card.to == cards.last?.to) }
-      }
+      Lines(cards)
     }
   }
 }
 
-/// A page in a list: its name, and beside it what it is about.
+/// A group of many, which opens when somebody presses it.
+component Folded {
+  property title: string
+  property id: string
+  property cards: List<Card>
+  consume sizes
+  state is_open = false
+
+  Column(background: color.surface) {
+    Row(
+      role: .button,
+      label: title,
+      expanded: is_open,
+      gap: raw 12px,
+      min_height: 64px,
+      pad_x: sizes.tile,
+      pad_y: raw 12px,
+      cursor: .pointer,
+      when hovered { set background = color.line },
+      on click => is_open = !is_open,
+    ) {
+      Place(id: id, fill: true) {
+        Text(title, font: sizes.heading_font.with(size: sizes.text * 1.35), color: color.text)
+      }
+      Text("${cards.count}", font: sizes.body_font.with(tabular: true), color: color.text_muted)
+      Icon(if is_open { .chevron_up } else { .chevron_down }, size: 20px, color: color.text)
+    }
+    if is_open { Lines(cards) }
+  }
+}
+
+/// Pages below each other: the name, and beside it what it is about.
+component Lines {
+  property cards: List<Card>
+  Column(role: .list, pad_bottom: raw 10px) {
+    for card in cards key card.to { Line(card) }
+  }
+}
+
 component Line {
   property card: Card
   consume sizes
-  state inside = false
 
-  Grid(
-    columns: if window.width >= tablet { [3fr, 7fr] } else { 1 },
-    gap: raw 20px,
-    line_gap: raw 2px,
-    align: .baseline,
+  Row(
     href: card.to,
+    gap: raw 18px,
+    min_height: 48px,
     pad_x: sizes.tile,
-    pad_y: raw 13px,
-    background: if inside { color.accent } else { color.surface },
+    pad_y: raw 11px,
     animate: motion.quick,
-    on hover(now) => inside = now,
+    when hovered { set background = color.line },
   ) {
-    Name(card, color: if inside { color.on_accent } else { color.text })
-    if !card.about.is_empty {
-      let shade = if inside { color.on_accent } else { color.text_muted }
-      Sentence(card.about, color: shade, accent: shade)
+    Grid(
+      columns: if window.width >= tablet { [3fr, 7fr] } else { 1 },
+      gap: raw 20px,
+      line_gap: raw 2px,
+      align: .baseline,
+      fill: true,
+    ) {
+      Name(card)
+      if !card.about.is_empty { Sentence(card.about, color: color.text_muted) }
     }
+    Icon(.chevron_right, size: 20px, color: color.text_accent)
   }
 }
 
-/// A page with a picture of what it is about.
+/// Pages with a picture of what they are about.
+component Gallery {
+  property cards: List<Card>
+  consume sizes
+  computed is_wide = window.width >= tablet
+  Grid(
+    columns: if is_wide { .fit(min: 250px) } else { 2 },
+    gap: raw if is_wide { 20px } else { 12px },
+    line_gap: raw if is_wide { 28px } else { 18px },
+    align: .stretch,
+    role: .list,
+    pad_x: sizes.tile,
+    pad_bottom: raw 26px,
+  ) {
+    for card in cards key card.to { Framed(card, is_brief: !is_wide) }
+  }
+}
+
 component Framed {
   property card: Card
-  consume sizes
+  /// Whether there is only room for its name.
+  property is_brief: bool
+  // The color of the name depends on the pointer too, and `hovered` is only about the view itself.
   state inside = false
 
-  Column(
-    href: card.to,
-    gap: raw 2px,
-    pad_bottom: raw 18px,
-    shadow: Shadow([ShadowLayer(0px, 0px, 0px, sizes.joint, color.line)]),
-    background: if inside { color.accent } else { color.surface },
-    animate: motion.quick,
-    on hover(now) => inside = now,
-  ) {
-    Column(border_bottom: Border(color.line, sizes.joint)) {
+  Column(href: card.to, gap: raw 2px, on hover(now) => inside = now) {
+    Box(align: .stretch, clip: true, aspect: wide, border: Border(color.edge, 1px)) {
       if card.picture != "" {
         Image(picture("shots/${card.picture}-card"), label: .decorative, width: .fill, aspect: wide)
       } else {
-        Pieces(
-          picture: cut_of(card.piece),
-          joint: Stroke(sizes.joint, color.line),
-          width: .fill,
-          aspect: wide,
-          clip: true,
+        Box(
+          theme: ink(look.dark),
+          align: .top_start,
           hidden: true,
-        )
+          pad: raw 12px,
+          background: color.surface,
+        ) {
+          Program(code: card.peek, font: Font(look.code_font, size: 9px, line: 13.5px), overflow: .clip)
+        }
       }
     }
-    Column(gap: raw 2px, pad_x: sizes.tile, pad_top: raw 12px) {
-      Name(card, color: if inside { color.on_accent } else { color.text })
-      let shade = if inside { color.on_accent } else { color.text_muted }
-      Sentence(card.about, color: shade, accent: shade)
+    Name(card, color: if inside { color.text_accent } else { color.text }, pad_top: raw 6px)
+    if !is_brief { Sentence(card.about, color: color.text_muted) }
+  }
+}
+
+/// Pages that are looked for most.
+component Chips {
+  property title: string
+  property cards: List<Card>
+  consume sizes
+  Column(gap: space.text, pad_x: sizes.tile, pad_y: raw 26px, background: color.surface) {
+    Text(title, role: .heading, level: 2, font: sizes.heading_font, color: color.text)
+    Flow(gap: raw 8px, role: .list) {
+      for card in cards key card.to {
+        Text(
+          card.title,
+          href: card.to,
+          font: if card.is_code {
+            sizes.inline_code_font.with(weight: 600)
+          } else {
+            letters(16px, 1.2, weight: 600)
+          },
+          color: color.text,
+          min_height: 44px,
+          pad_x: raw 16px,
+          pad_y: raw 8px,
+          radius: radius.full,
+          border: Border(color.edge, 2px),
+          when hovered { set color = color.text_accent  set border = Border(color.text_accent, 2px) },
+        )
+      }
     }
   }
 }
@@ -329,15 +447,15 @@ component Framed {
 /// The name of a page in a list.
 component Name {
   property card: Card
-  property color: Color
+  property color: Color = color.text
   consume sizes
   Text(
     card.title,
     // A lower line for the letters of programs, which would push the text beside them down.
     font: if card.is_code {
-      sizes.inline_code_font.with(line: sizes.text * 1.3, weight: 500)
+      sizes.inline_code_font.with(line: sizes.text * 1.3, weight: 600)
     } else {
-      sizes.body_font.medium
+      sizes.body_font.with(weight: 600)
     },
     color: self.color,
   )
@@ -356,7 +474,6 @@ component Files {
     label: "Files",
     pad_x: sizes.tile,
     pad_y: raw 18px,
-    background: color.surface,
   ) {
     for file in files key file.to {
       Row(justify: .between, height: sizes.text * 1.9, href: file.to) {

@@ -706,6 +706,7 @@ pub(super) fn is_constant(e: &Expr) -> bool {
         | ExprKind::Try { .. }
         | ExprKind::Match(..)
         | ExprKind::Closure(..)
+        | ExprKind::Background(..)
         | ExprKind::Error => constant = false,
         _ => {}
     });

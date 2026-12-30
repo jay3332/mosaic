@@ -579,7 +579,7 @@ impl<'a> Checker<'a> {
             let id = *tree.paths.get(&(package, Symbol::new(&parts.join("."))))?;
             (self.modules[id].path == parts.join(".")).then_some(id)
         };
-        // What a module has itself, it can only want from somewhere else: `scene3d.mos` can import the `scene3d` of the library.
+        // What a module has itself, it can only want from somewhere else: `markdown.mos` can import the `markdown` of the library.
         let mut itself = None;
         if tree.tops.contains(&(package, first)) {
             let found = find(package, path);
@@ -595,15 +595,17 @@ impl<'a> Checker<'a> {
         {
             return find(*on, if path.len() == 1 { path } else { &path[1..] });
         }
-        if path.len() == 1 && first == sym().json {
+        if path.len() > 1 {
+            return itself;
+        }
+        if first == sym().json {
             return match self.prelude.get(&first)?.def {
                 Def::Module(id) => Some(id),
                 _ => itself,
             };
         }
-        // A part of the library with common names, such as `scene3d`.
-        let text: Vec<&str> = path.iter().map(|part| part.name.as_str()).collect();
-        let wanted = Reach::Import(&text.join("."));
+        // A part of the library with common names, such as `markdown`.
+        let wanted = Reach::Import(first.as_str());
         let mut modules = self.modules.iter_enumerated();
         let found = modules.find(|(_, m)| m.is_std && reach(&m.path) == wanted);
         found.map(|(id, _)| id).or(itself)
@@ -877,10 +879,13 @@ impl<'a> Checker<'a> {
         Span::new(span.file, span.start, span.end + end as u32)
     }
 
-    /// Reports imports that nothing uses. Everything has been checked by now.
+    /// Reports imports that nothing uses. Everything has been checked by now, except for what waits in the library.
     pub fn unused_imports(&mut self) {
         let mut found = Vec::new();
-        for module in self.modules.iter() {
+        for (id, module) in self.modules.iter_enumerated() {
+            if self.is_known_right(id) {
+                continue;
+            }
             for (i, import) in module.imports.iter().enumerate() {
                 if import.used {
                     continue;

@@ -101,7 +101,7 @@ Where a word could be read as a keyword and as a name, the productions in #sec("
   columns: (auto, 1fr),
   table.header[Where][Contextual keywords],
   [Items], words("component", "service", "context", "template", "theme", "layout", "draw", "gesture", "platform", "extern", "kernel", "test", "explore", "app", "type"),
-  [Members], words("property", "event", "state", "computed", "consume", "watch", "mount", "semantics", "spec", "given", "assert", "budget"),
+  [Members], words("property", "event", "state", "computed", "consume", "watch", "mount", "semantics", "page", "spec", "given", "assert", "budget"),
   [Members and functions], words("private", "static", "mutating", "pure", "intrinsic", "needs"),
   [Statements], words("provide", "expect", "go", "key"),
   [Expressions], words("forall", "exists", "where", "render", "with", "at"),

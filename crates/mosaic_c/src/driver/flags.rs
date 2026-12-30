@@ -173,6 +173,13 @@ impl Compiler {
         }
     }
 
+    /// Without it, GCC gives the parts of each object random names. If somebody else makes the same object and puts it into the cache while this program is
+    /// linked, the linker finds other names when it reads the object again, and ends with an internal error.
+    pub(super) fn always_the_same(&self, object: &Path) -> Option<String> {
+        let name = object.file_stem()?.to_string_lossy();
+        (self.kind == Kind::Gcc).then(|| format!("-frandom-seed={name}"))
+    }
+
     pub(super) fn object_suffix(&self) -> &'static str {
         if self.is_msvc() { "obj" } else { "o" }
     }

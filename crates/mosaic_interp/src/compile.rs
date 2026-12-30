@@ -259,8 +259,15 @@ impl<'p> Compiler<'p> {
         self.labels[label.0 as usize] = Some(self.fence);
     }
 
+    /// Going back takes a tick, so that a loop that never ends can be stopped, also when `continue` begins it again.
     fn jump(&mut self, to: Label) {
-        self.emit(Op::Jump { to: to.0 });
+        let is_back = self.labels[to.0 as usize].is_some();
+        let to = to.0;
+        self.emit(if is_back {
+            Op::Again { to }
+        } else {
+            Op::Jump { to }
+        });
     }
 
     /// Something that a checked program doesn't have.

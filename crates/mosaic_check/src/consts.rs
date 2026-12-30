@@ -13,6 +13,9 @@ use crate::hash::{Map, Set};
 /// always reported here.
 pub(crate) const STEPS: u64 = MOST_WORK;
 
+/// The same for people.
+pub(crate) const STEPS_SHOWN: &str = "2 million";
+
 /// Why a constant can't use a token.
 pub(crate) const CONSTANT: &str = "a constant has its value before there is a theme";
 

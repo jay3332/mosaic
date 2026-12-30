@@ -482,9 +482,10 @@ impl<'p> Walker<'p> {
             ExprKind::CallService(service, method, args) => {
                 self.call_service(e, *service, *method, args)
             }
-            ExprKind::ServiceCell(..) | ExprKind::Token(_) | ExprKind::ViewBlock(_) => {
-                self.unknown(e.ty)
-            }
+            ExprKind::ServiceCell(..)
+            | ExprKind::Token(_)
+            | ExprKind::Known(_)
+            | ExprKind::ViewBlock(_) => self.unknown(e.ty),
             ExprKind::Emit(_, args) => {
                 self.eval_all(args);
                 self.forget_cells();
@@ -496,7 +497,7 @@ impl<'p> Walker<'p> {
                 }
                 Val::Any
             }
-            ExprKind::Closure(func, captures) => {
+            ExprKind::Closure(func, captures) | ExprKind::Background(func, captures) => {
                 let values = self.eval_all(captures);
                 for (i, value) in values.iter().enumerate() {
                     self.write_slot(Slot::Local(*func, i as u32), value);

@@ -222,6 +222,9 @@ impl<'p> Reach<'p> {
         for func in &of.mounts {
             self.visit(Item::Func(*func), self.at);
         }
+        for (_, code) in &of.page {
+            self.code(code);
+        }
         match &of.kind {
             CompKind::View | CompKind::Service | CompKind::Platform(_) => {}
             CompKind::Gesture { phases, .. } => {

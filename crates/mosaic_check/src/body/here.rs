@@ -280,9 +280,25 @@ impl<'a> Body<'_, 'a> {
 
     /// Notes the tokens of a group.
     pub(super) fn tokens_here(&mut self, name: Span, group: Symbol) {
-        if !self.c.is_here(name) {
-            return;
+        if self.c.is_here(name) {
+            let tokens = self.choices_of(group);
+            self.found_members(tokens);
         }
+    }
+
+    /// Notes the tokens of a group too, if a member of the component has its name: `color.` can go on with `accent` and with what a color has.
+    pub(super) fn tokens_beside(&mut self, name: Span, group: Symbol) {
+        if self.c.is_here(name)
+            && self.c.knows_group(self.env.module, group)
+            && self.member_here(group).is_some()
+        {
+            let members = std::mem::take(&mut self.c.here.choices);
+            self.c.here.choices = self.choices_of(group);
+            self.c.here.choices.extend(members);
+        }
+    }
+
+    fn choices_of(&mut self, group: Symbol) -> Vec<Choice> {
         let tokens = self.c.tokens.groups[&group].iter();
         let mut tokens: Vec<_> = tokens.map(|(name, id)| (*name, *id)).collect();
         // As they are declared: scales go from small to large.
@@ -299,7 +315,7 @@ impl<'a> Body<'_, 'a> {
                 Origin::Member,
             ));
         }
-        self.found_members(out);
+        out
     }
 
     /// Notes the members of the component around the code, after `self.`.

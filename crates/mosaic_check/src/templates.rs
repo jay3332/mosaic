@@ -266,7 +266,7 @@ impl<'a> Checker<'a> {
         if name.name == Symbol::EMPTY {
             return;
         }
-        let missing = self.not_imported(name.name, module, Wanted::Value, None);
+        let missing = self.not_imported(name, module, Wanted::Value, None);
         if self.is_elsewhere(name.name, module) || missing.is_some() {
             self.unknown_name(name, module, Wanted::Value, &[], None);
             return;

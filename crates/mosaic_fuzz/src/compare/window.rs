@@ -189,6 +189,8 @@ impl Person<'_> {
     /// Makes frames until none is needed.
     fn rest(&mut self) -> Result<(), Ending> {
         for _ in 0..FRAMES {
+            // As in a test: works in the background arrive before the next frame. How much time they get in a window depends on the machine.
+            while self.rt.finish_work() {}
             let frame = self.rt.frame(self.window, self.now);
             match ending(&self.rt) {
                 Ending::Fine => {}

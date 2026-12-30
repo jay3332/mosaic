@@ -163,7 +163,7 @@ n is 3
 n is 4
 # 16
 watch_never_settles
-stopped: turn.endless: what the program does in this turn leads to more of the same, without an end in turn 2
+stopped: turn.endless: this `watch` starts again and again, because what it changes leads back to what it watches in turn 2
 # 17
 watch_nan
 changed

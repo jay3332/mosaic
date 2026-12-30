@@ -349,7 +349,21 @@ impl<'a> Docs<'a> {
             };
             let more = style.name(&format!("mosaic docs {name}"));
             out.push_str(&format!("  and everything that all {of} take: {more}\n"));
+            if page.package.is_some() && self.may_have_things() {
+                let more = style.name(&format!("mosaic docs {THINGS}"));
+                out.push_str(&format!("  or, if it is a thing in space: {more}\n"));
+            }
         }
+    }
+
+    /// Whether components of packages can be things in space. Which ones are, their root views say, and nothing here follows those.
+    fn may_have_things(&self) -> bool {
+        let pages = self.library.pages.iter();
+        let own = pages.filter(|page| page.package.is_some());
+        own.flat_map(|page| &page.declarations).any(|d| {
+            let file = self.library.sources().file(d.file);
+            file.text.contains("import scene3d")
+        })
     }
 
     /// What can be written after `use` in a component.

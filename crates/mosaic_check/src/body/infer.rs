@@ -535,6 +535,7 @@ impl<'a> Body<'_, 'a> {
             }
             self.passing = Some(Passing {
                 must_be_pure: must_be_pure(self.c, sig, param),
+                is_work: std::mem::take(&mut self.starts_work),
             });
             if !is_open {
                 arg.found = Some(self.check_argument(sig, param, arg.value, ty));
@@ -738,6 +739,7 @@ impl<'a> Body<'_, 'a> {
             let ty = self.c.fill(types[param], known);
             self.passing = Some(Passing {
                 must_be_pure: must_be_pure(self.c, sig, param),
+                is_work: std::mem::take(&mut self.starts_work),
             });
             let found = self.value(arg.value, Some(ty));
             if !self.c.is_open(ty) {

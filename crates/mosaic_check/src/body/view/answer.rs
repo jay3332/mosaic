@@ -173,7 +173,13 @@ impl Body<'_, '_> {
             let message = "this never says whether it has used the key, so the key also goes to the views around";
             let note =
                 "write `return true` where the key is used, and `return false` where it isn't";
-            self.report(Diagnostic::error(code, ast.event.span, message).note(note));
+            let mut diagnostic = Diagnostic::error(code, ast.event.span, message).note(note);
+            let mut edits = Vec::new();
+            if self.where_key_is_used(&ast.body, &mut edits) && !edits.is_empty() {
+                let title = "say that the key is used where something is done";
+                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
+            }
+            self.report(diagnostic);
         }
     }
 }

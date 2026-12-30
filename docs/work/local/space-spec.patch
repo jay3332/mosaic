@@ -1,5 +1,5 @@
 diff --git a/docs/design/language.md b/docs/design/language.md
-index 0524661..142dc7d 100644
+index 80d170a..1690890 100644
 --- a/docs/design/language.md
 +++ b/docs/design/language.md
 @@ -92,6 +92,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
@@ -11,7 +11,7 @@ index 0524661..142dc7d 100644
  
  **Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a
 diff --git a/spec/src/chapters/09-views.typ b/spec/src/chapters/09-views.typ
-index 3ca9068..8e40675 100644
+index d3ce28a..91376ac 100644
 --- a/spec/src/chapters/09-views.typ
 +++ b/spec/src/chapters/09-views.typ
 @@ -156,7 +156,7 @@ These are implemented by each target. Everything else in the standard library is
@@ -32,10 +32,10 @@ index 3ca9068..8e40675 100644
  === Progress <views-motion-progress>
  
 diff --git a/spec/src/chapters/10-style.typ b/spec/src/chapters/10-style.typ
-index e2bfb90..eba3602 100644
+index a6e3cf3..2389716 100644
 --- a/spec/src/chapters/10-style.typ
 +++ b/spec/src/chapters/10-style.typ
-@@ -254,7 +254,7 @@ Colors, distances, corners, fonts, shadows and motions belong into tokens, so th
+@@ -270,7 +270,7 @@ Colors, distances, corners, fonts, shadows and motions belong into tokens, so th
  
  #error-rule("style.literal", severity: "warning")[A literal value is given to a property with a token, and has no `raw` in front.]
  
@@ -45,10 +45,10 @@ index e2bfb90..eba3602 100644
  - An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
  - For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
 diff --git a/spec/src/chapters/11-layout.typ b/spec/src/chapters/11-layout.typ
-index 8f47236..517f362 100644
+index 0bd7e7a..abb558b 100644
 --- a/spec/src/chapters/11-layout.typ
 +++ b/spec/src/chapters/11-layout.typ
-@@ -394,7 +394,7 @@ In words: it stops at the edge of what is visible, but never leaves its parent.
+@@ -405,7 +405,7 @@ In words: it stops at the edge of what is visible, but never leaves its parent.
  
  A `Layer` takes no part in the layout of its parent. It doesn't count as a child there, also not for gaps. Its own children are laid out like those of a `Column` without a gap and `justify`, with its `align`.
  
@@ -57,7 +57,7 @@ index 8f47236..517f362 100644
  A layer _belongs to a view_ if its anchor doesn't refer to the window, so also with `.pointer`. What fills in such a layer doesn't make the layer fill (#sec("layout-extents")): it is as wide as its content asks, at most the room, unless its own `width` is a weight.
  
  *Room.* The room for a layer is the size of the window. For `.window`, twice the `gap` is taken off its width and height. For the anchors that name an edge of the window, one `gap` is taken off along the axis of each edge that is named.
-@@ -543,7 +543,7 @@ A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives
+@@ -559,7 +559,7 @@ A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives
  
  `pixel` runs on the graphics card if there is one, for many pixels at the same time. So neither it nor anything that it calls can do everything:
  
@@ -67,7 +67,7 @@ index 8f47236..517f362 100644
  A function in a module, in an `extend` or in the `draw` can have a parameter of the type `Layer`, and so help an effect. It can't be `async` or give the parameter a default. Nothing else can have the type `Layer`.
  
 diff --git a/spec/src/chapters/13-input.typ b/spec/src/chapters/13-input.typ
-index 879870e..84b443a 100644
+index f44c822..0d8d132 100644
 --- a/spec/src/chapters/13-input.typ
 +++ b/spec/src/chapters/13-input.typ
 @@ -40,6 +40,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
@@ -106,9 +106,9 @@ index 879870e..84b443a 100644
  `delta` is in `px`. A wheel that counts lines or pages is converted with 20px and the height of the window.
  
  A `Scroll` that has moved calls `scroll` with its new position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus`.
-@@ -272,7 +274,7 @@ When it goes away, and the focus is in it or nowhere, the focus returns to the v
+@@ -276,7 +278,7 @@ When it goes away, and the focus is in it or nowhere, the focus returns to the v
  
- *Before the next key.* What a turn does to the focus, by `focus.to`, `autofocus`, or a layer that comes or goes, is done before the next key, typed text or paste reaches a view, also if the window wasn't painted in between. So if a key opens a field, what is typed after it goes into the field, however fast it comes.
+ *When it is shown.* A view with the focus is `focus_visible` if the last thing that somebody did when it got the focus was not a press with a pointer. So a window that begins with a focused view shows its ring, and a button that somebody clicks doesn't.
  
 -*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
 +*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, or from that of its picture for a thing in space, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
@@ -116,10 +116,10 @@ index 879870e..84b443a 100644
  
  When a view gets the focus by a key or from code, every `Scroll` around it moves as little as needed to show all of it, or its top start corner if it is too large.
 diff --git a/spec/src/chapters/19-tests.typ b/spec/src/chapters/19-tests.typ
-index db64d26..4641099 100644
+index 24cb2e9..0f09a95 100644
 --- a/spec/src/chapters/19-tests.typ
 +++ b/spec/src/chapters/19-tests.typ
-@@ -191,11 +191,13 @@ Each other node becomes an _item_ if it has a role by this table. If not, the it
+@@ -193,11 +193,13 @@ Each other node becomes an _item_ if it has a role by this table. If not, the it
    [has a handler for `click`], [`.button`],
    [`Text` with a `level`], [`.heading`],
    [other `Text` that isn't empty], [`.text`],
@@ -135,7 +135,7 @@ index db64d26..4641099 100644
  - _Label:_ the argument `label`. Without it, for `.text`, `.heading`, `.link`, `.button`, `.checkbox`, `.switch`, `.radio`, `.option`, `.tab`, `.menu_item`, `.tree_item`, `.cell` and `.column_header`, the texts and the labels of pictures inside, in tree order, with a space in between. For others it is `""`.
  - _Value:_ for a text field its text, or as many `•` as a `secure` one shows. For others `value_text`, or else `value_now` as text, unless it is 0 and `value_min` equals `value_max`: then nothing was given.
  - _Inside_ an item whose label comes from its texts, only controls are items. So a clickable row with a button has the button inside, and not its texts.
-@@ -232,6 +234,7 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
+@@ -234,6 +236,7 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
  
  Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
  Clicking a disabled control is possible, and nothing happens, as in reality.
@@ -144,7 +144,7 @@ index db64d26..4641099 100644
  *Text.* `text` has the texts of all `Text` nodes in tree order, and for each text field what it shows: its text, one `•` for each character of a `secure` one, or its placeholder. Nodes that are left out of the accessibility tree are left out here too.
  Between two texts there is a space if they are next to each other, that is, if the heights at which their boxes are have more than half of the lower box in common. Otherwise there is a line break. Texts are given in full, also where they are cut.
 diff --git a/spec/src/chapters/21-space.typ b/spec/src/chapters/21-space.typ
-index 04273c2..0a1a48f 100644
+index a1594ca..934c494 100644
 --- a/spec/src/chapters/21-space.typ
 +++ b/spec/src/chapters/21-space.typ
 @@ -2,28 +2,28 @@

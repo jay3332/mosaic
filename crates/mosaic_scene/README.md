@@ -16,7 +16,7 @@ What it has to do is written in `docs/design/runtime.md` (sections 3 to 7) and, 
 | `look.rs`, `restyle.rs` | Computed values, and computing only those that changed |
 | `frame.rs` | `Scene::frame`: the order of everything, and calls to the host |
 | `tree.rs`, `text.rs`, `picture.rs`, `canvas.rs` | What `mosaic_layout` sees; paragraphs; images and icons; `draw` |
-| `space.rs` | [Scenes in space](#scenes-in-space): their things, their pictures and what a program knows about them. Only with the feature `space` |
+| `space/` | [Scenes in space](#scenes-in-space): their things, their pictures and what a program knows about them |
 | `scroll.rs`, `lazy.rs`, `layer.rs` | Offsets and sticky views; items made on demand; what lies above the window |
 | `geometry.rs`, `place.rs` | Where nodes are on the screen, now and when last painted; rounding to device pixels |
 | `present.rs`, `damage.rs` | What has to be painted again, and which pixels can be moved instead |
@@ -212,8 +212,12 @@ are nodes too, so a program makes, changes and removes them as it does with view
 them yet, and whoever asks for their box finds them hidden.
 
 They are kept by a `mosaic_abi::Space`, which also paints. `mosaic_space` is one, and this crate doesn't know it: whoever runs a
-program that shows scenes says how to make one with `Scene::use_space`. Everything goes through `Scene::in_space` with a `Step`,
-which does nothing before that. So a program without a scene has one pointer that is empty.
+program that shows scenes says how to make one with `Scene::use_space`. The rest of this crate goes through `Scene::in_space`
+with a `Step`, which does nothing before that.
+
+What does it is `space/things.rs`, which is there only with the feature `space`. Native programs and terminals leave that out.
+Then `space/nothing.rs` stands in its place, with types that nobody can have a value of, and the compiler leaves out whatever is
+about one. So a program without a scene has neither the code nor the memory.
 
 A scene gets a new picture in the frame in which its size, its values, or something in it changed. The picture stays with the
 node, so what else moves in the window doesn't paint the scene again.

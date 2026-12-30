@@ -1,6 +1,7 @@
 //! What `mosaic docs` shows as the example of a component. Each one stands under a line with its name, or several names, and
 //! ends at the next empty line.
 
+import markdown.{Markdown}
 import scene3d.{Camera, Group, Mesh, Scene3D}
 
 struct Person {
@@ -80,6 +81,9 @@ component Gallery {
 
     // Code
     Code("mosaic check")
+
+    // Markdown
+    Markdown("Wash the rice **three** times, and see [the long version](/rice).")
 
     // CardButton
     CardButton(href: "/trips/1") {

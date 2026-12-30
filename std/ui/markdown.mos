@@ -1,0 +1,626 @@
+//! Shows and reads Markdown: the answer in a chat, a page of documentation, a text that somebody typed.
+//!
+//! ```mosaic
+//! import markdown.{Markdown}
+//!
+//! Markdown("Wash the rice **three** times, and see [the long version](/rice).")
+//! ```
+//!
+//! It reads CommonMark with what GitHub adds to it: tables, boxes for things to do, `~~`, addresses without brackets, and notes such as `> [!TIP]`.
+//! `::name{a="1"}` in a line of its own, or `:::name` up to `:::`, is a tag, which can be any component. HTML is shown as the text that it is, and a link
+//! leads only to where any `href` can, so a text from a stranger runs nothing. Its pictures are loaded from wherever it says, and that place learns that
+//! somebody reads it: give it `pictures: .own` or `pictures: .off`.
+
+import ui.markdown_blocks.{draft}
+import ui.markdown_inline.{address_places, read_paragraph, read_pieces}
+import ui.markdown_look.{Blocks, MarkdownStyle, Note}
+import ui.markdown_signs.{entity_name, slug, unescaped}
+
+/// Shows Markdown: headings, texts, lists, tables, pictures, quotes and code in colors.
+///
+/// In a column it fills the width, and in a bubble of a chat it is only as wide as its words. Lines of more than about 70 letters are hard to read, so give
+/// it a `max_width` in a wide window. The text of a stranger runs nothing, but its pictures are loaded from wherever it says, unless `pictures` is `.own`.
+///
+/// ```mosaic
+/// import markdown.{Markdown}
+///
+/// Markdown(answer, font: font.small)
+/// Markdown(question, color: color.on_accent)
+/// Markdown(guide, link: to => "/guide/$to", max_width: 680px)
+/// ```
+export component Markdown {
+  property text: string
+  /// Where a link leads. It gets the address as it stands in the text. With `""` the words are no link.
+  property link: (string) -> string = to => to
+  /// Gets each block and its usual view, and gives the one that is shown. The usual view of a tag is what stands in it. One's own ends with
+  /// `case _ => markdown.notes(block, usual)`, so that the notes of GitHub stay what they are.
+  property show: (Block, View) -> View = notes
+  /// Which pictures are loaded. One that isn't is a link with its label.
+  property pictures: Pictures = .all
+  /// Of the paragraphs. Headings, tables and all else are as much larger or smaller as it is.
+  property font: Font = font.body
+  /// Of all words and links, for a ground with a color, such as a bubble of a chat. Without it, words have the color of what is around, and links the accent.
+  property color: Color? = none
+  Blocks(
+    parse(text, pictures: pictures),
+    style: MarkdownStyle(self.font, ink: self.color, link: link, show: show),
+    when self.color != none { set color = self.color ?? color.text },
+  )
+}
+
+/// Which pictures of a text are loaded. The place that a picture comes from learns that somebody reads the text, and when.
+export enum Pictures {
+  /// All, from wherever the text says.
+  case all
+  /// Those that come with the program: `/rice.jpg` and `rice.jpg`, but not `https://example.com/rice.jpg`. This is for the text of a stranger.
+  case own
+  /// None at all.
+  case off
+}
+
+/// Shows the notes of GitHub, such as `> [!TIP]`, as a `Callout`, and all else as usual. This is what a `Markdown` without a `show` does.
+///
+/// ```mosaic
+/// func own(block: Block, usual: View) -> View = match block {
+///   case tag("forecast", values, _) => Forecast(city: values["city"] ?? "")
+///   case _ => markdown.notes(block, usual)
+/// }
+/// ```
+export func notes(block: Block, usual: View) -> View {
+  if let .tag(name, values, _) = block, let tone = tone_of(name) {
+    Note(values["title"] ?? name.capitalized(), tone: tone) { usual }
+  } else {
+    usual
+  }
+}
+
+func tone_of(note: string) -> Tone? = match note {
+  case "note" | "important" => .accent
+  case "tip" => .success
+  case "warning" => .warning
+  case "caution" => .danger
+  case _ => none
+}
+
+/// A part of a text in Markdown.
+export enum Block {
+  /// `id` is the one that GitHub gives to it, for links such as `#cooking-the-rice`.
+  case heading(level: int, id: string, text: List<Piece>)
+  /// A sentence, or several, without an empty line between them.
+  case paragraph(text: List<Piece>)
+  /// `first` is the number of the first item. It is `none` if the list has points and no numbers.
+  case list(items: List<Item>, first: int?)
+  /// Blocks after `>`.
+  case quote(blocks: List<Block>)
+  /// A program between fences, or one that is indented. `language` is the first word behind the fence, or empty.
+  case code(language: string, text: string)
+  /// Each row has as many cells as there are columns.
+  case table(columns: List<Align>, head: List<List<Piece>>, rows: List<List<List<Piece>>>)
+  /// A picture that stands alone. One in a sentence is only its label there.
+  case picture(picture: image, label: string)
+  /// A line between two parts, `---`.
+  case line
+  /// `::name{a="1"}`, or `:::name{a="1"}` with blocks up to the next `:::`. A note of GitHub, `> [!TIP]`, is one, too.
+  case tag(name: string, values: Map<string, string>, blocks: List<Block>)
+}
+
+/// One of the things in a list.
+export struct Item {
+  blocks: List<Block>
+  /// For an item with a box, `[x]`, whether it is done.
+  done: bool? = none
+  /// Whether empty lines stand between the items, or between the blocks in one of them. Such a list needs more room.
+  loose: bool = false
+}
+
+/// A part of a sentence that looks the same from its start to its end. A link with bold words in it is several pieces with the same `href`.
+export struct Piece {
+  text: string
+  bold: bool = false
+  italic: bool = false
+  code: bool = false
+  struck: bool = false
+  /// Where it leads, as it stands in the text.
+  href: string? = none
+}
+
+/// The blocks of a text, for a program that draws all of it itself. It takes any text, also half of one, and the time grows with its length alone. A picture
+/// that isn't one of `pictures` is a paragraph with a link.
+export func parse(text: string, pictures: Pictures = .all) -> List<Block> {
+  let found = draft(lines_of(text))
+  var reader = Finisher(found.references, pictures)
+  return reader.all(found.blocks)
+}
+
+/// The end of the last line doesn't begin another one.
+func lines_of(text: string) -> List<string> {
+  let lines = text.split("\n")
+  return if lines.last == "" { lines.take(lines.count - 1) } else { lines }
+}
+
+/// Reads the pieces, once all addresses are known.
+struct Finisher {
+  references: Map<string, string>
+  pictures: Pictures
+  /// How often each `id` was there.
+  ids: Map<string, int> = [:]
+
+  mutating func all(blocks: List<Block>) -> List<Block> {
+    var done: List<Block> = []
+    for block in blocks {
+      match block {
+        case heading(level, _, text) {
+          let text = pieces(text)
+          done.push(.heading(level: level, id: id_of(plain(text)), text: text))
+        }
+        case paragraph(text) => done.append(read_paragraph(text[0].text, references, pictures))
+        case list(items, first) {
+          var all: List<Item> = []
+          for item in items { all.push(item.with(blocks: self.all(item.blocks))) }
+          done.push(.list(items: all, first: first))
+        }
+        case quote(blocks) => done.push(.quote(all(blocks)))
+        case tag(name, values, blocks) => done.push(.tag(name, values: values, blocks: all(blocks)))
+        case table(columns, head, rows) => done.push(.table(
+          columns,
+          head: head.map(cell => pieces(cell)),
+          rows: rows.map(row => row.map(cell => pieces(cell))),
+        ))
+        case _ => done.push(block)
+      }
+    }
+    return done
+  }
+
+  func pieces(text: List<Piece>) -> List<Piece> =
+    if text.is_empty { [] } else { read_pieces(text[0].text, references) }
+
+  mutating func id_of(title: string) -> string {
+    let name = slug(title)
+    var id = name
+    var count = ids[name] ?? 0
+    while ids.contains(id) {
+      count += 1
+      id = "$name-$count"
+    }
+    ids[id] = 0
+    ids[name] = count
+    return id
+  }
+}
+
+/// The words of pieces without any look.
+func plain(pieces: List<Piece>) -> string = pieces.map(piece => piece.text).join("")
+
+// What others need of a text
+
+/// What stands from a heading to the next one, for a search or a list of what is on a page.
+export struct Part {
+  /// Empty for what stands before the first heading.
+  id: string
+  title: string
+  /// All words without any look, with each block in a line of its own.
+  text: string
+}
+
+/// The parts of a text. The first one has no title: it is what stands before the first heading.
+///
+/// ```mosaic
+/// let titles = markdown.parts(text).map(part => part.title).filter(title => title != "")
+/// ```
+export func parts(text: string) -> List<Part> {
+  var all: List<Part> = []
+  var id = ""
+  var title = ""
+  var lines: List<string> = []
+  for block in parse(text) {
+    if let .heading(_, next, words) = block {
+      all.push(Part(id, title, text: lines.join("\n")))
+      id = next
+      title = plain(words)
+      lines = []
+    } else {
+      lines.append(words_of(block))
+    }
+  }
+  all.push(Part(id, title, text: lines.join("\n")))
+  return all
+}
+
+/// The lines of words in a block.
+func words_of(block: Block) -> List<string> = match block {
+  case heading(_, _, text) => [plain(text)]
+  case paragraph(text) => [plain(text)]
+  case list(items, _) => items.flat_map(item => item.blocks.flat_map(words_of))
+  case quote(blocks) => blocks.flat_map(words_of)
+  case code(_, text) => [text]
+  case table(_, head, rows) => [head].concat(rows).map(row => row.map(plain).join(" "))
+  case picture(_, label) => if label == "" { [] } else { [label] }
+  case line => []
+  case tag(_, _, blocks) => blocks.flat_map(words_of)
+}
+
+/// The first paragraph as plain text, for the description of a page or a card that leads to it. It has at most 160 characters, and only whole words.
+export func summary(text: string) -> string {
+  for block in parse(text) {
+    if let .paragraph(pieces) = block { return shortened(plain(pieces), to: 160) }
+  }
+  return ""
+}
+
+func shortened(text: string, to: int) -> string {
+  let chars = text.words().join(" ").chars()
+  if chars.count <= to { return string.from_chars(chars) }
+  var end = to
+  while end > 0 && chars[end] != ' ' && !can_end_line(chars[end - 1]) { end -= 1 }
+  return string.from_chars(chars.slice(0, if end == 0 { to } else { end })).trim()
+}
+
+/// Whether a letter can be the last one of a line without a space behind it, as in Chinese and Japanese, but not in Korean.
+func can_end_line(letter: char) -> bool =
+  letter.code >= 0x2e80 && letter.code < 0xac00 || letter.code >= 0x20000 && letter.code < 0x40000
+
+/// The same text, with other addresses of links and pictures. All else stays as it is, so this is for Markdown that somebody else reads.
+///
+/// An address that is shown itself, as in `<https://example.com>`, doesn't change.
+///
+/// ```mosaic
+/// let whole = markdown.with_links(text, link: to => if to.starts_with("/") { "https://example.com$to" } else { to })
+/// ```
+export func with_links(text: string, link: (string) -> string) -> string {
+  let lines = lines_of(text)
+  var starts: List<int> = []
+  var start = 0
+  for line in lines {
+    starts.push(start)
+    start += line.count + 1
+  }
+  let found = draft(lines, starts)
+  var places = found.addresses
+  for source in found.sources {
+    var source = source
+    for (from, to) in address_places(source.text.slice(source.from), found.references) {
+      places.push((source.place(source.from + from), source.place(source.from + to)))
+    }
+  }
+  let chars = text.chars()
+  var parts: List<string> = []
+  var at = 0
+  for (from, to) in places.sorted(by: place => place.0) {
+    let old = unescaped(string.from_chars(chars.slice(from, to)))
+    let new = link(old)
+    if new == old { continue }
+    parts.push(string.from_chars(chars.slice(at, from)))
+    parts.push(escaped(new, is_in_angles: from > 0 && chars[from - 1] == '<'))
+    at = to
+  }
+  parts.push(string.from_chars(chars.slice(at)))
+  return parts.join("")
+}
+
+/// An address as it has to be written, so that it is read as the same one.
+func escaped(address: string, is_in_angles: bool) -> string {
+  let chars = address.chars()
+  let needs_angles =
+    !is_in_angles
+    && (address == "" || address.starts_with("<") || chars.any(c => c <= ' ' || c == '(' || c == ')'))
+  var parts: List<string> = []
+  for (i, c) in chars.enumerated() {
+    let is_special =
+      c == '\\' || c == '|' || c == '<' || c == '>' || c == '&' && entity_name(chars, i) != none
+    parts.push(if c == '\n' { "%0A" } else if is_special { "\\$c" } else { "$c" })
+  }
+  let text = parts.join("")
+  return if needs_angles { "<$text>" } else { text }
+}
+
+// Tests
+
+/// Blocks as a short text, so that a test shows what it expects.
+func drawn(text: string, pictures: Pictures = .all) -> string =
+  parse(text, pictures: pictures).map(drawn_block).join(" ")
+
+func drawn_block(block: Block) -> string = match block {
+  case heading(level, id, text) => "h$level#$id(${drawn_pieces(text)})"
+  case paragraph(text) => "p(${drawn_pieces(text)})"
+  case list(items, first) =>
+    "${if let n = first { "ol$n" } else { "ul" }}(${items.map(drawn_item).join(" ")})"
+  case quote(blocks) => "quote(${blocks.map(drawn_block).join(" ")})"
+  case code(language, text) => "code[$language](${text.replace("\n", with: "/")})"
+  case table(columns, head, rows) => run(() => {
+    let sides =
+      columns.map(side => match side { case end => ">"  case center => "="  case _ => "<" }).join("")
+    let lines = [head].concat(rows).map(row => row.map(drawn_pieces).join("|"))
+    return "table$sides(${lines.join(" / ")})"
+  })
+  case picture(_, label) => "picture($label)"
+  case line => "line"
+  case tag(name, values, blocks) => run(() => {
+    let values = values.entries.map(value => "${value.0}=${value.1}").join(",")
+    return "$name{$values}(${blocks.map(drawn_block).join(" ")})"
+  })
+}
+
+func drawn_item(item: Item) -> string {
+  let sign = match item.done { case true => "+"  case false => "-"  case none => "" }
+  return "$sign${if item.loose { "loose" } else { "item" }}(${item.blocks.map(drawn_block).join(" ")})"
+}
+
+func drawn_pieces(pieces: List<Piece>) -> string = pieces
+  .map(
+    piece => run(() => {
+      var text = piece.text.replace("\n", with: "/")
+      if piece.code { text = "`$text`" }
+      if piece.bold { text = "*$text*" }
+      if piece.italic { text = "_${text}_" }
+      if piece.struck { text = "~$text~" }
+      return if let to = piece.href { "[$text]($to)" } else { text }
+    }),
+  )
+  .join("")
+
+test "headings have the ids of GitHub" {
+  expect drawn("# Cooking the *rice*\n## What's next?")
+    == "h1#cooking-the-rice(Cooking the _rice_) h2#whats-next(What's next?)"
+  expect drawn("# A\n# A\n# A-1\n# A") == "h1#a(A) h1#a-1(A) h1#a-1-1(A-1) h1#a-2(A)"
+  expect drawn("# A-1\n# A\n# A\n# A") == "h1#a-1(A-1) h1#a(A) h1#a-2(A) h1#a-3(A)"
+  expect drawn("Title\n===\n\nSmaller\n---") == "h1#title(Title) h2#smaller(Smaller)"
+  expect drawn("# C#\n#5 is no heading\n### Closed ###") == "h1#c(C#) p(#5 is no heading) h3#closed(Closed)"
+}
+
+test "looks of words" {
+  expect drawn("*a* __b__ `c` ~~d~~ ~e~ ***f***") == "p(_a_ *b* `c` ~d~ ~e~ _*f*_)"
+  expect drawn("*a **b** c*") == "p(_a __*b*__ c_)"
+  expect drawn("2 * 3 * 4, snake_case_name, 5*") == "p(2 * 3 * 4, snake_case_name, 5*)"
+  expect drawn("\\*a\\* &amp; &copy;") == "p(*a* & ©)"
+  expect drawn("`` a`b `` and `*c*`") == "p(`a`b` and `*c*`)"
+}
+
+test "lines of a paragraph" {
+  expect drawn("a\nb") == "p(a b)"
+  expect drawn("a  \nb\\\nc") == "p(a/b/c)"
+  expect drawn("a\r\n\r\nb\r\n") == "p(a) p(b)"
+  expect drawn("") == ""
+  expect drawn("\n \n") == ""
+}
+
+test "links" {
+  expect drawn("[a](/b) and [**c** d](/e \"Title\")") == "p([a](/b) and [*c*](/e)[ d](/e))"
+  expect drawn("[a][b], [B] and [c]\n\n[b]: https://b.example")
+    == "p([a](https://b.example), [B](https://b.example) and [c])"
+  expect drawn("[b]: c\n--") == "p(--)"
+  expect drawn("[a](<b c>) [a](b(c)) [a](b c)") == "p([a](b c) [a](b(c)) [a](b c))"
+  expect drawn("[a [b](/c) d](/e)") == "p([a [b](/c) d](/e))"
+  // Where it leads is a question for the program: this one leads nowhere.
+  expect drawn("[a](javascript:alert(1))") == "p([a](javascript:alert(1)))"
+}
+
+test "addresses without brackets" {
+  expect drawn("See https://a.example/b_c_d, or www.b.example.")
+    == "p(See [https://a.example/b_c_d](https://a.example/b_c_d), or [www.b.example](https://www.b.example).)"
+  expect drawn("<https://a.example> me@a.example")
+    == "p([https://a.example](https://a.example) [me@a.example](mailto:me@a.example))"
+  expect drawn("'a.b+c@d.example' or a/b@c.example")
+    == "p('[a.b+c@d.example](mailto:a.b+c@d.example)' or a/[b@c.example](mailto:b@c.example))"
+  expect drawn("(https://a.example/b_(c))") == "p(([https://a.example/b_(c)](https://a.example/b_(c))))"
+  expect drawn("[https://a.example](/b)") == "p([https://a.example](/b))"
+  expect drawn("`https://a.example` 10:30 a@b") == "p(`https://a.example` 10:30 a@b)"
+}
+
+test "pictures" {
+  expect parse("![A pot](/rice.jpg)") == [.picture(picture: image.url("/rice.jpg"), label: "A pot")]
+  expect drawn("![a](/a.png) ![*b*](/b.png)") == "picture(a) picture(b)"
+  expect drawn("Look: ![a pot](/a.png)!") == "p(Look: a pot!)"
+  expect drawn("[![a](/a.png)](/b)") == "p([a](/b))"
+}
+
+test "pictures that aren't loaded" {
+  let text = "![a](https://a.example/a.png)\n![](/b.png) ![c](//c.example/c.png) ![]()"
+  expect drawn(text) == "picture(a) picture() picture(c) picture()"
+  expect drawn(text, pictures: .own)
+    == "p([a](https://a.example/a.png)) picture() p([c](//c.example/c.png)) picture()"
+  expect drawn(text, pictures: .off)
+    == "p([a](https://a.example/a.png) [/b.png](/b.png) [c](//c.example/c.png))"
+  for own in ["b.png", "/b.png", "../b.png?a=x:y", "a/b:c.png", "#b", "%68ttps%3A//a.example/b.png"] {
+    expect parse("![a]($own)", pictures: .own) == [.picture(picture: image.url(own), label: "a")]
+  }
+  // What a browser would load from somewhere else, however it is written.
+  for foreign in [
+    "HTTP://a.example/b.png",
+    "//a.example/b.png",
+    "/\\\\a.example/b.png",
+    "\\\\\\\\a.example/b.png",
+    "&#9;//a.example/b.png",
+    "/&#10;/a.example/b.png",
+    "ht&#13;tps://a.example/b.png",
+    "&#1;https:a.example/b.png",
+    "data:image/png,a",
+    "blob:a",
+    "file:///b.png",
+  ] {
+    for block in parse("![a]($foreign)", pictures: .own) {
+      expect if let .paragraph(text) = block { text[0].text == "a" && text[0].href != none } else { false }
+    }
+  }
+}
+
+test "lists" {
+  expect drawn("- a\n- b\n  - c") == "ul(item(p(a)) item(p(b) ul(item(p(c)))))"
+  expect drawn("3. a\n4. b") == "ol3(item(p(a)) item(p(b)))"
+  expect drawn("- a\n\n- b") == "ul(loose(p(a)) loose(p(b)))"
+  expect drawn("- a\n* b") == "ul(item(p(a))) ul(item(p(b)))"
+  expect drawn("a\n2. b") == "p(a 2. b)"
+  expect drawn("a\n- b") == "p(a) ul(item(p(b)))"
+  expect drawn("- a\nb") == "ul(item(p(a b)))"
+  expect drawn("- [ ] a\n- [x] b\n- [c] d") == "ul(-item(p(a)) +item(p(b)) item(p([c] d)))"
+  expect drawn("- [ ]\n- [x] \n- [x]y") == "ul(-item() +item() item(p([x]y)))"
+}
+
+test "quotes and notes" {
+  expect drawn("> a\nb\n>\n> - c") == "quote(p(a b) ul(item(p(c))))"
+  expect drawn("> [!TIP]\n> a\n>\n> b") == "tip{title=Tip}(p(a) p(b))"
+  expect drawn("> [!warning] Hot pot\n> a") == "warning{title=Hot pot}(p(a))"
+  expect drawn("> [!OTHER]\n> a") == "quote(p([!OTHER] a))"
+}
+
+test "code" {
+  expect drawn("```mosaic title\nlet a = 1\n\n  b\n```") == "code[mosaic](let a = 1//  b)"
+  expect drawn("~~~\n```\n~~~") == "code[](```)"
+  expect drawn("    a\n\n      b\n\nc") == "code[](a//  b) p(c)"
+  expect drawn("```\na") == "code[](a)"
+  // An empty line in an item keeps the spaces that are more than the item needs.
+  expect drawn("- ```\n  a\n     \n  b\n  ```") == "ul(item(code[](a/   /b)))"
+}
+
+test "tables" {
+  expect drawn("| a | b | c | d |\n|---|:--|:-:|--:|\n| 1 | `2\\|3` | *4* | |\n| 5 |")
+    == "table<<=>(a|b|c|d / 1|`2|3`|_4_| / 5|||)"
+  expect drawn("a\nb | c\n--|--\nd\n\ne") == "p(a) table<<(b|c / d|) p(e)"
+  expect drawn("a | b\n--- | --- | ---") == "p(a | b --- | --- | ---)"
+}
+
+test "tags" {
+  expect drawn("::forecast{city=\"New York\" days=3 wide}") == "forecast{city=New York,days=3,wide=}()"
+  expect drawn("::a{b=(c) d=\"\"}") == "a{b=(c),d=}()"
+  expect drawn(":::note{title='Not at noon'}\na\n\n- b\n:::\nc")
+    == "note{title=Not at noon}(p(a) ul(item(p(b)))) p(c)"
+  expect drawn("::::a\n:::b\nc\n:::\nd\n::::") == "a{}(b{}(p(c)) p(d))"
+  expect drawn(":::a\n```\n:::\n```") == "a{}(code[](:::))"
+  expect drawn("::a and ::b{ or :c:") == "p(::a and ::b{ or :c:)"
+}
+
+test "HTML is text" {
+  expect drawn("<b>a</b> *b* <!-- *c* -->") == "p(<b>a</b> _b_ <!-- *c* -->)"
+  expect drawn("<script>\nalert(1)\n</script>") == "p(<script> alert(1) </script>)"
+  expect drawn("---\n<br>") == "line p(<br>)"
+}
+
+test "a text can end anywhere" {
+  let text =
+    "# a\n> - [x] *b **c** [d](<e> \"f\") `g` ![h][i] <j k=\"l\"> &amp; https://m.n/(o) \\\n>   1. p\n\n|q|r|\n|-|:-:|\n|s\\||\n:::t{u=\"v\"}\n```w\nx\n[i]: <y> 'z'"
+  let chars = text.chars()
+  for i in 0..chars.count {
+    let begin = string.from_chars(chars.slice(0, i))
+    let end = string.from_chars(chars.slice(i))
+    expect with_links(begin, link: to => to) == begin
+    expect parse(begin).count + parse(end).count > 0
+  }
+}
+
+test "parts of a text" {
+  let found = parts("Before\n\n# Rice\nWash *it*.\n\n- a\n- b\n\n## Rice\n```\ncode\n```")
+  expect found
+    == [
+      Part("", title: "", text: "Before"),
+      Part("rice", title: "Rice", text: "Wash it.\na\nb"),
+      Part("rice-1", title: "Rice", text: "code"),
+    ]
+}
+
+test "a summary has whole words" {
+  expect summary("# Rice\n\n![a](/b)\n\nWash\n**it**.\n\nMore") == "Wash it."
+  expect summary("# Rice") == ""
+  let long = summary("word, ".repeated(100))
+  expect long.count <= 160 && long.count > 150 && long.ends_with("word,")
+  expect summary("a".repeated(200)).count == 160
+  expect summary("米".repeated(200)).count == 160
+  expect summary("使用 Mosaic " + "米".repeated(200)).count == 160
+  expect summary("쌀밥 ".repeated(100)).ends_with("쌀밥")
+}
+
+test "only addresses change" {
+  let text =
+    "# [a](b.md)\r\n> 🍚 ![c]( <d e.png> \"b.md\")\r\n> `[a](b.md)` [x][y] <https://b.md>\n\n|a|\n|-|\n|\\| [f](b.md#g)|\n\n[y]: b.md 'b.md'\n"
+  expect with_links(text, link: to => to) == text
+  expect with_links(text, link: to => "/$to")
+    == "# [a](/b.md)\r\n> 🍚 ![c]( </d e.png> \"b.md\")\r\n> `[a](b.md)` [x][y] <https://b.md>\n\n|a|\n|-|\n|\\| [f](/b.md#g)|\n\n[y]: /b.md 'b.md'\n"
+}
+
+test "the time grows with the length alone" {
+  // Each of these takes minutes if every place in it makes somebody read the rest of the text once more.
+  let n = 5000
+  expect parse("/www.".repeated(n)).count == 1
+  expect with_links("[a](b)\n".repeated(n), link: _ => "c") == "[a](c)\n".repeated(n)
+  expect with_links("[a]: b\n".repeated(n), link: _ => "c") == "[a]: c\n".repeated(n)
+}
+
+test "a new address is read as what it is" {
+  for address in ["a b", "a(b", "a\\b", "<a>", "a&amp;b", "a|b", "ä\"'*_", "a>b"] {
+    for text in ["[x](y)", "[x](<y>)", "[x]\n\n[x]: y", "|a|\n|-|\n|[x](y)|"] {
+      expect drawn(with_links(text, link: _ => address)).contains("[x]($address)")
+    }
+  }
+  expect with_links("[x](y)", link: _ => "") == "[x](<>)"
+}
+
+func own(block: Block, usual: View) -> View = match block {
+  case tag("box", values, _) => Column(role: .group, label: values["title"] ?? "") { usual }
+  case _ => notes(block, usual)
+}
+
+test "what a screen reader gets" {
+  let view = render Markdown(
+    "# Rice\n- [x] *Wash* it\n- Eat\n\n|a|b|\n|-|-|\n|c|d|\n\n[more](long.md)",
+    link: to => "/guide/$to",
+  ) at (600px, 800px)
+  expect view.find(.heading).label == "Rice"
+  expect view.by_id("rice").text == "Rice"
+  expect view.find(.list).find_all(.list_item).map(item => item.text.replace("\n", with: " "))
+    == ["Wash it", "Eat"]
+  expect view.find(.checkbox).checked
+  expect view.find(.table).find_all(.table_row).count == 2
+  expect view.find(.table).find_all(.cell).map(cell => cell.text) == ["c", "d"]
+  expect view.has(.link, "more")
+}
+
+test "a link can be left out" {
+  let view =
+    render Markdown("[a](/b) and [c](d)", link: to => if to == "d" { "" } else { to }) at (600px, 800px)
+  expect view.has(.link, "a") && !view.has(.link, "c")
+  expect view.text.contains("c")
+}
+
+test "notes and tags are views" {
+  let text = "> [!TIP]\n> Salt\n\n:::box{title=\"Mine\"}\nInside\n:::\n\n:::other\nStays\n:::"
+  let view = render Markdown(text, show: own) at (600px, 800px)
+  expect view.find(.group, "Tip").text.contains("Salt")
+  expect view.find(.group, "Mine").text == "Inside"
+  expect view.text.contains("Stays")
+  expect !view.text.contains("other")
+}
+
+/// How wide a `Markdown` is that has as much room as it wants.
+component Wide {
+  property text: string
+  state width = 0px
+  Column {
+    Row {
+      Column(max_width: 280px, on resize(size) => width = size.width) { Markdown(text) }
+    }
+    if width > 0px && width < 100px { Text("narrow") }
+  }
+}
+
+test "a bubble is as wide as its words" {
+  for text in ["Hi", "- a\n- b\n  1. c"] {
+    expect (render Wide(text) at (600px, 800px)).text.contains("narrow")
+  }
+  expect !(render Wide("Hi, how are you, and what is there to eat?") at (600px, 800px)).text.contains(
+    "narrow",
+  )
+}
+
+test "a text that is still being written can be shown" {
+  let text = "# a\n- b\n  ```c\n  d\n\n|e|f|\n|-|-|\n|g|\n\n> [!NOTE]\n> [h](/i) **j"
+  for i in 3..text.count {
+    let view = render Markdown(text.slice(0, i)) at (300px, 600px)
+    expect view.text != ""
+  }
+}
+
+test "a text with far too many levels can be shown" {
+  let notes = (1..80).map(i => "> ".repeated(i) + "[!TIP]\n" + ">".repeated(i)).join("\n") + "\nb"
+  for text in [notes, "- ".repeated(80) + "b", "> - ".repeated(80) + "b"] {
+    expect (render Markdown(text) at (300px, 600px)).text.contains("b")
+  }
+}

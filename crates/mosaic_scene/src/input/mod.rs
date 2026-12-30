@@ -59,8 +59,8 @@ pub(crate) struct InputState {
     last: Option<press::Last>,
     focus: focus::Focus,
     bars: bars::Shown,
-    /// Keys were used after the last press, so what gets the focus shows it.
-    by_key: bool,
+    /// A press was the last thing that somebody did, and no key came after it: what gets the focus doesn't show it then.
+    by_press: bool,
 }
 
 /// A pointer at a time.

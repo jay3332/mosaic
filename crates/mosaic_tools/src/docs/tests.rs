@@ -650,6 +650,31 @@ fn things_in_space_say_what_to_import_and_what_all_of_them_take() {
     assert!(scene.contains("mosaic docs View"), "{scene}");
 }
 
+/// What a component of a package is, only its root view says. So both are named, but only where there can be things.
+#[test]
+fn components_of_a_package_can_be_things() {
+    for (import, can_be) in [("import scene3d.{Mesh}\n\n", true), ("", false)] {
+        let folder = TestFolder::new(&[
+            ("mosaic.toml", "name = \"small\"\nversion = \"1.0.0\"\n"),
+            (
+                "src/pillars.mos",
+                &format!("{import}export component Pillar {{ Mesh(.sphere(1)) }}\n"),
+            ),
+            (
+                "src/main.mos",
+                "import pillars.{Pillar}\n\ncomponent Colonnade { Pillar() }\n",
+            ),
+        ]);
+        let workspace = Workspace::open(folder.path()).unwrap();
+        let library = Library::of(&workspace);
+        for name in ["Pillar", "Colonnade"] {
+            let page = text(&library, name);
+            assert!(page.contains("mosaic docs View\n"), "{page}");
+            assert_eq!(page.contains("mosaic docs ScenePart\n"), can_be, "{page}");
+        }
+    }
+}
+
 #[test]
 fn a_word_of_the_language_has_an_explanation_and_an_example() {
     let project = Project::new();

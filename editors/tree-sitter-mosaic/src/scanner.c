@@ -366,6 +366,10 @@ static bool is_followed(TSLexer *lexer, enum Follower follower, bool is_expect) 
         if (is_infix_word(next) || IS_ANY_OF(next, AFTER_NAMES)) {
             return false;
         }
+        // `case template if x > 0`, but `raw if small { 1px } else { 2px }`
+        if (follower == NAME_FOLLOWS && strcmp(next, "if") == 0) {
+            return false;
+        }
         // `for x in state key x.id`, but `property key: string`
         if (strcmp(next, "key") == 0 || strcmp(next, "where") == 0) {
             while (lexer->lookahead == ' ') {

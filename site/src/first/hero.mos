@@ -1,9 +1,10 @@
 //! What Mosaic is, in letters that are as wide as the window.
 
-import first.parts.{Lead, Paragraph, Poster, Say}
-import floor.{Cells, Floor, Tile, desk, tablet}
-import pieces.{Picture, Piece, Pieces}
+import floor.{tablet}
+import go.{Go}
+import pieces.{Picture, Piece, Pieces, logo}
 import sizes.{sizes}
+import theme.{letters}
 
 /// The upper end of the logo's middle, where its bands meet. It goes on in all directions.
 const chevron: Picture = Picture(
@@ -25,54 +26,65 @@ const chevron: Picture = Picture(
   ],
 )
 
+/// The logo cut to a strip, as wide as a phone.
+const strip: Picture = logo.with(rows: 1.15, start: (0, 0.72))
+
 export component Hero {
   consume sizes
   computed is_wide = window.width >= tablet
-  computed word = window.width * if is_wide { 15.3% } else { 19.4% }
+  computed word = window.width * if window.width >= 1024px { 15% } else if is_wide { 15.3% } else { 19.4% }
 
-  Floor {
-    // The three tiles are one heading, which is read from the first of them.
-    Poster(
-      "A language",
-      size: word,
-      back: -0.01,
-      role: .heading,
-      level: 1,
-      label: "A language for user interfaces",
-      use Cells(12, 9, 9),
-    )
-    if is_wide { Chevron(column_span: 3, row_span: 2) }
-    Box(background: color.violet, use Cells(3, 2, 2))
-    Poster("for user", size: word, back: 0.007, hidden: true, use Cells(9, 7, 7))
-    Poster("interfaces", size: word, hidden: true, use Cells(12, 8, 8))
-    if !is_wide {
-      Chevron(column_span: 5)
-    } else if window.width < desk {
-      Box(background: color.orchid, column_span: 4)
-    }
-    Tile(use Cells(7, 12, 4)) {
-      Grid(
-        columns: if is_wide && window.width < desk { 2 } else { 1 },
-        gap: sizes.tile,
-        line_gap: space.text,
-      ) {
-        Say("One program for the web, desktop, phones and terminals.", level: 0)
-        Text(use Paragraph(sizes)) {
-          "Today it can be checked and corrected, not yet run. "
-          Span("Where it stands", href: "/#today", use Lead)
+  Grid(columns: if is_wide { [1fr, 3.4fr] } else { 1 }, background: color.surface) {
+    if is_wide { Cut(picture: chevron) }
+    Column(pad_top: raw 12px) {
+      Column(role: .heading, level: 1, label: "A language for user interfaces") {
+        Word("A language", size: word, back: -0.01)
+        Word("for user", size: word, back: 0.007)
+        Word("interfaces", size: word, back: 0.04)
+      }
+      Column(gap: raw 20px, align: .start, pad_x: sizes.tile, pad_top: raw 22px, pad_bottom: raw 28px) {
+        Text(
+          "One program for the web, desktop, phones and terminals.",
+          font: sizes.say_font,
+          color: color.text,
+          max_width: sizes.say * 14,
+        )
+        if window.width >= 480px {
+          Row(gap: raw 10px) {
+            Go("Read the guide", to: "/guide")
+            Go("Build something small", to: "/tutorials", quiet: true)
+          }
+        } else {
+          Column(gap: raw 10px, width: .fill) {
+            Go("Read the guide", to: "/guide", size: .wide)
+            Go("Build something small", to: "/tutorials", quiet: true, size: .wide)
+          }
         }
       }
     }
+    if !is_wide { Cut(picture: strip, height: 112px) }
   }
 }
 
-component Chevron {
+/// A word of the title. Letters have some space at their left. In this size one sees it, so they move back by a part of their size.
+component Word {
+  property text: string
+  property size: px
+  property back: float
   consume sizes
-  Pieces(
-    picture: chevron,
-    joint: Stroke(sizes.joint, color.line),
-    background: color.surface,
-    clip: true,
+  Text(
+    text,
+    font: letters(size, 0.96, -0.037, 600),
+    color: color.text,
+    wrap: .off,
     hidden: true,
+    pad_start: sizes.tile - size * back,
+    pad_bottom: size * 0.06,
   )
+}
+
+component Cut {
+  property picture: Picture
+  consume sizes
+  Pieces(picture: picture, joint: Stroke(sizes.joint, color.line), clip: true, hidden: true)
 }

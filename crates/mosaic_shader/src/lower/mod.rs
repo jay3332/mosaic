@@ -94,8 +94,8 @@ pub(crate) struct Lower<'a> {
     has_sight: bool,
     /// Whether parameters of what is called from outside can be lists of any length.
     pub(crate) has_buffers: bool,
-    /// Whether more functions can be those of the card.
-    pub(crate) is_cuda: bool,
+    /// Whether helpers can be CUDA's own, and more functions those of the card.
+    pub(crate) has_own: bool,
 }
 
 impl<'a> Lower<'a> {
@@ -103,7 +103,7 @@ impl<'a> Lower<'a> {
         Self {
             has_sight,
             has_buffers: false,
-            is_cuda: false,
+            has_own: false,
             program,
             shapes: Shapes::default(),
             problems: Vec::new(),
@@ -452,7 +452,7 @@ impl<'a> Lower<'a> {
         for number in 0..self.shapes.buffers.len() {
             types += &format!("uint mo_n{number};\n");
         }
-        let rest = library::needed(&functions, language, rounds) + &functions;
+        let rest = library::needed(&functions, language, rounds, self.has_own) + &functions;
         let spell = |text: &str| language.spell(&indented(text));
         let sight = match sight {
             Some(sight) => sight(&rest, &self.inputs()),
@@ -471,6 +471,11 @@ impl<'a> Lower<'a> {
                 .collect(),
             _ => String::new(),
         };
+        let own = if self.has_own {
+            library::own(&rest)
+        } else {
+            String::new()
+        };
         [
             language.head(),
             types,
@@ -478,7 +483,7 @@ impl<'a> Lower<'a> {
             &buffers,
             end,
             language.run(),
-            &library::own(&rest, language),
+            &own,
             &sight[1],
             &spell(&rest),
         ]

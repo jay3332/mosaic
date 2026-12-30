@@ -1,50 +1,25 @@
-//! Scenes in space.
-//!
-//! What is in them are nodes like all others, so a program makes, changes and removes them in the same way. But layout
-//! doesn't know them, and whoever asks for their box finds them hidden. They are kept as things with a place by a
-//! [`Space`], which also gives the pictures.
-//!
-//! All of this is behind [`Scene::in_space`], so that a program that shows no scene has neither the code nor the memory.
-//! Without the feature `space` it does nothing, and there is no `Scene::use_space`.
-#![cfg_attr(not(feature = "space"), allow(dead_code))]
+//! What a window with scenes in space has, and what it does for them.
 
 use std::rc::Rc;
 
 use mosaic_abi::{EventId, NodeKind, PropId, Shot, Space};
 use mosaic_paint::{Image, Pixmap};
 
+use super::Step;
 use crate::node::{Content, Flags, Node};
 use crate::sheet::Group;
-use crate::{EventData, NodeId, Picture, Scene, Seen, Size, Value};
+use crate::{EventData, NodeId, Picture, Scene, Seen, Value};
 
 /// The most pixels of a picture. That of a larger scene has these and is painted larger.
 const MOST_PIXELS: f32 = 16_000_000.0;
 
 /// What a window has once it shows a scene in space.
-pub(crate) struct Spaces {
+pub(crate) type Spaces = Box<Kept>;
+
+pub(crate) struct Kept {
     keeper: Box<dyn Space>,
     /// Scenes and things that have other things in them than the keeper knows, or in another order.
     arranged: Vec<NodeId>,
-    run: fn(&mut Scene, Step) -> bool,
-}
-
-/// What there is to do for scenes. Most of it is about one node.
-#[derive(Clone, Copy)]
-pub(crate) enum Step {
-    /// It is new.
-    Made(u32),
-    /// Something came into it, went, or is in another place among the others.
-    Arranged(u32),
-    /// Its values are new.
-    Describe(u32),
-    /// It may have another size.
-    Resized(u32),
-    /// It is about to be forgotten.
-    Gone(u32),
-    /// The program wants to know how much room there is, and how much the things take.
-    Tell,
-    /// Its picture isn't right anymore.
-    Paint(u32),
 }
 
 /// What a scene or a thing in it has as a node.
@@ -52,7 +27,7 @@ pub(crate) enum Step {
 pub(crate) struct ThingNode {
     /// What the keeper calls it.
     number: u32,
-    /// It is in [`Spaces::arranged`].
+    /// It is in [`Kept::arranged`].
     is_listed: bool,
 }
 
@@ -69,14 +44,14 @@ pub(crate) struct SpaceNode {
 impl SpaceNode {
     /// What it shows, once it was painted.
     pub fn picture(&self) -> Option<&Picture> {
-        self.picture.as_ref().filter(|_| cfg!(feature = "space"))
+        self.picture.as_ref()
     }
 }
 
 impl Node {
     /// Whether it is a thing in a scene. Those have a place in space, and none in the window.
     pub fn is_thing(&self) -> bool {
-        cfg!(feature = "space") && self.kind.is_thing()
+        self.kind.is_thing()
     }
 
     fn thing(&mut self) -> Option<&mut ThingNode> {
@@ -98,23 +73,18 @@ impl Node {
 impl Scene {
     /// Says who keeps the things in space of this window. Call it before each node for a scene is made: only the first
     /// call does something. Without one, scenes stay empty.
-    #[cfg(feature = "space")]
     pub fn use_space(&mut self, new: fn() -> Box<dyn Space>) {
         self.spaces.get_or_insert_with(|| {
-            Box::new(Spaces {
+            Box::new(Kept {
                 keeper: new(),
                 arranged: Vec::new(),
-                run,
             })
         });
     }
 
     /// Does something for scenes in space. False if there are none, or if it isn't about one.
     pub(crate) fn in_space(&mut self, step: Step) -> bool {
-        match &self.spaces {
-            Some(spaces) if cfg!(feature = "space") => (spaces.run)(self, step),
-            _ => false,
-        }
+        self.spaces.is_some() && run(self, step)
     }
 }
 
@@ -305,11 +275,7 @@ fn paint(scene: &mut Scene, ix: u32) -> bool {
         let mut pixels = Pixmap::new(shot.width, shot.height);
         let number = space.thing.number;
         spaces.keeper.paint(number, &shot, pixels.pixels_mut());
-        Picture {
-            image: Rc::new(Image::new(pixels)),
-            size: Size::new(shot.width as f32, shot.height as f32),
-            numbers: None,
-        }
+        Picture::new(Image::new(pixels))
     });
     scene.mark_paint(ix, Flags::REPAINT);
     true

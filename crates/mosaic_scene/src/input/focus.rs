@@ -13,7 +13,7 @@ use crate::{EventData, NodeId, Scene, edit};
 pub(super) struct Focus {
     /// The view with the focus and those around it in its chain, from the inside out.
     pub chain: Vec<NodeId>,
-    /// It is `focus_visible`: the last input that moved the focus was a key.
+    /// It is `focus_visible`: no press was the last thing that somebody did when it moved.
     pub visible: bool,
     /// The program has moved the focus since somebody set this to false.
     pub asked: bool,
@@ -50,7 +50,7 @@ impl Scene {
     /// Gives a view the keyboard focus, or the first view inside it that can have it. If there is none, nothing happens.
     /// `None` takes the focus away from the view that has it.
     ///
-    /// `visible` shows it even if the last thing that happened wasn't a key. Call this at the end of a turn, when the
+    /// `visible` shows it even if the last thing that somebody did was a press. Call this at the end of a turn, when the
     /// tree is up to date: it counts more than `autofocus` of the views that are there by then.
     pub fn focus(&mut self, node: Option<NodeId>, visible: bool) {
         let to = match node {
@@ -67,7 +67,7 @@ impl Scene {
             let ix = self.restyle[at];
             self.nodes[ix].set(Flags::MET);
         }
-        self.give_focus(to, visible || self.input.by_key);
+        self.give_focus(to, visible || !self.input.by_press);
         self.input.focus.reveal = self.input.focus.first();
     }
 
@@ -370,7 +370,7 @@ impl Scene {
                 && self.is_reachable(ix, self.front_modal())
             {
                 let first = self.first_stop_in(ix).unwrap_or(ix);
-                self.give_focus(Some(first), self.input.by_key);
+                self.give_focus(Some(first), !self.input.by_press);
                 self.reveal_later(first);
             }
         }
@@ -392,7 +392,7 @@ impl Scene {
             _ => self.in_tree_order(around, &candidates).first().copied(),
         };
         let Some(ix) = first else { return false };
-        self.give_focus(Some(ix), self.input.by_key);
+        self.give_focus(Some(ix), !self.input.by_press);
         self.reveal_later(ix);
         true
     }
@@ -409,7 +409,7 @@ impl Scene {
             return;
         };
         if self.can_focus(ix) {
-            self.give_focus(Some(ix), self.input.by_key);
+            self.give_focus(Some(ix), !self.input.by_press);
             self.reveal_later(ix);
         } else {
             self.note_modals_over(ix);

@@ -53,7 +53,7 @@ const LEADING_WORDS = [
 ];
 
 /** Contextual keywords that start a member of a component, and are names in every expression. */
-const MEMBER_WORDS = ['mount', 'semantics', 'spec'];
+const MEMBER_WORDS = ['mount', 'page', 'semantics', 'spec'];
 
 /** @param {string[]} words */
 const names = ($, ...words) => words.map(w => prec.left(PREC.word, alias(w, $.identifier)));
@@ -308,6 +308,7 @@ export default grammar({
       $.watch_declaration,
       $.mount_declaration,
       $.semantics_declaration,
+      $.page_declaration,
       $.spec_block,
       $.gesture_state,
       $.platform_impl,
@@ -349,6 +350,7 @@ export default grammar({
     )),
     mount_declaration: $ => seq('mount', optional($.needs_clause), field('body', $.block)),
     semantics_declaration: $ => seq('semantics', field('arguments', $.arguments)),
+    page_declaration: $ => seq('page', field('arguments', $.arguments)),
 
     spec_block: $ => seq('spec', '{', repeat(seq($._spec_clause, optional($._end))), '}'),
     _spec_clause: $ => choice($.given_clause, $.assert_clause, $.budget_clause),

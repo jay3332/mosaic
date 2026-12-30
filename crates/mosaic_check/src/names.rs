@@ -106,18 +106,14 @@ impl<'a> Checker<'a> {
             return;
         }
 
-        if let Some((path, _)) = self.not_imported(name.name, module, wanted, holds) {
+        if let Some((path, _, status)) = self.not_imported(name, module, wanted, holds) {
             if !self.reports_import(module, name) {
                 return;
             }
             let edit = self.add_import(module, path, text);
             let note = format!("the module `{path}` of the library exports it");
             let title = format!("import it from `{path}`");
-            self.report(
-                diagnostic
-                    .note(note)
-                    .fix_edits(FixStatus::Certain, title, vec![edit]),
-            );
+            self.report(diagnostic.note(note).fix_edits(status, title, vec![edit]));
             return;
         }
 
@@ -404,17 +400,23 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// What a name means that lacks nothing but an import from the library, and how that is imported. Who forgets it means
-    /// it, and is told so. Only among flat views, a name that other toolkits have for one of them isn't ours.
+    /// What a name means that lacks nothing but an import from the library, how that is imported, and whether it is certainly meant.
+    /// Who forgets the import of something certain means it, and is told so. Only among flat views, a name that other toolkits have
+    /// for one of them isn't ours.
     pub fn not_imported(
         &self,
-        name: Symbol,
+        name: Ident,
         from: ModuleId,
         wanted: Wanted,
         holds: Option<ViewKind>,
-    ) -> Option<(&'static str, Def)> {
-        let (own, hidden) = self.elsewhere(name, from, wanted);
-        let is_flat = holds == Some(ViewKind::Flat) && is_view_elsewhere(name);
+    ) -> Option<(&'static str, Def, FixStatus)> {
+        let after = &self.project.sources.file(name.span.file).text[name.span.end as usize..];
+        let is_called = after.starts_with(['(', '{']) || after.starts_with(" {");
+        if !is_called && !name.name.as_str().starts_with(char::is_uppercase) {
+            return None;
+        }
+        let (own, hidden) = self.elsewhere(name.name, from, wanted);
+        let is_flat = holds == Some(ViewKind::Flat) && is_view_elsewhere(name.name);
         if is_flat || !own.is_empty() || hidden.is_some() {
             return None;
         }
@@ -422,12 +424,18 @@ impl<'a> Checker<'a> {
             let Reach::Import(path) = reach(&module.path) else {
                 return None;
             };
-            let entry = module.names.get(&name).filter(|_| module.is_std)?;
+            let entry = module.names.get(&name.name).filter(|_| module.is_std)?;
             let is_meant = entry.exported
                 && entry.import.is_none()
                 && wanted.accepts(entry.def)
                 && !self.has_own(path, from);
-            is_meant.then_some((path, entry.def))
+            // Many programs have an `Item` of their own. Nobody calls something else `Markdown`, and a `Material` belongs to things in space.
+            let status = match entry.def {
+                Def::Other(_) => FixStatus::Certain,
+                _ if path == "scene3d" => FixStatus::Certain,
+                _ => FixStatus::Likely,
+            };
+            is_meant.then_some((path, entry.def, status))
         })
     }
 

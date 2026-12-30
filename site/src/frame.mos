@@ -4,7 +4,7 @@ import address.{repository, site}
 import brightness.{brightness}
 import catalog.{hubs, is_below}
 import finder.{finder}
-import floor.{Cells, Floor, desk, laptop, tablet}
+import go.{Go}
 import pieces.{Mark}
 import sizes.{sizes}
 import theme.{letters}
@@ -21,90 +21,145 @@ export component Frame {
 
   Scroll(on scroll(position) => scroll(position)) {
     // The page fills the window and is as high as its text. Without `.hug` it would be as high as the window, whatever is in it.
-    Column(gap: sizes.joint, height: .hug, min_height: window.height) {
-      TopBar(path: path)
+    Column(gap: sizes.joint, width: .fill, height: .hug, min_height: window.height) {
+      if window.width >= 960px { WideBar(path: path) } else { NarrowBar(path: path) }
       children
       BottomBar(path: path, source: source)
     }
   }
 }
 
-component TopBar {
+/// The logo, the parts of the site, and the search.
+component WideBar {
   property path: string
   consume brightness, finder, sizes
 
-  Floor(role: .banner) {
-    Row(
-      pad_start: sizes.tile,
-      pad_end: raw 14px,
-      gap: space.xs,
-      min_height: sizes.bar,
-      background: color.surface,
-      use Cells(12, 5, 6),
-    ) {
-      Row(gap: space.md, href: "/", when hovered { set color = color.text_accent }) {
-        Mark()
-        Text("Mosaic", font: letters(22px, 1.5, -0.03, 600))
-      }
-      Spacer()
-      if window.width >= desk {
-        Box(align: .center, href: repository, use Tool, pad_x: raw 10px) { "GitHub" }
-      }
-      Row(role: .button, on click => finder.open(), gap: space.sm, use Tool, pad_x: raw 10px) {
-        Icon(.search, size: 20px)
-        "Search"
-      }
-      Box(
-        align: .center,
-        width: 40px,
-        label: if look.dark { "Light" } else { "Dark" },
-        on click => brightness.turn(dark),
-        use Tool,
-      ) { Icon(.contrast, size: 20px) }
-    }
-
-    Grid(columns: hubs.count, gap: sizes.joint, role: .navigation, label: "Mosaic", use Cells(12, 7, 6)) {
-      for (name, roots) in hubs {
-        Hub(name: name, to: roots[0], is_open: is_below(path, roots))
-      }
-    }
-  }
-}
-
-/// A part of the site.
-component Hub {
-  property name: string
-  property to: string
-  property is_open: bool
-  consume sizes
-  computed is_wide = window.width >= desk
-
-  Box(
-    href: to,
-    align: if is_wide { .start } else { .center },
-    pad_x: raw if is_wide { sizes.tile } else { 2px },
-    min_height: if window.width >= tablet { sizes.bar } else { 48px },
-    background: color.surface,
-    color: color.text,
-    animate: motion.quick,
-    when hovered { set background = color.accent  set color = color.on_accent },
+  Row(
+    role: .banner,
+    gap: space.xs,
+    min_height: 60px,
+    pad_start: sizes.tile,
+    pad_end: sizes.tile - 10px,
+    background: color.surface_bar,
   ) {
-    Text(
-      name,
-      font: letters(
-        if is_wide { 17px } else if window.width >= 360px { 15px } else { 13px },
-        1.5,
-        weight: if is_open { 700 } else { 500 },
-      ),
-    )
+    Home(pad_end: raw 20px)
+    Row(role: .navigation, label: "Mosaic", gap: space.xs) {
+      for (name, roots) in hubs {
+        let is_open = is_below(path, roots)
+        Box(
+          align: .center,
+          href: roots[0],
+          selected: is_open,
+          use Tool,
+          border_top: Border(.clear, 3px),
+          border_bottom: Border(if is_open { color.text_accent } else { .clear }, 3px),
+        ) { name }
+      }
+    }
+    Spacer()
+    Box(align: .center, href: repository, use Tool) { "GitHub" }
+    Box(
+      align: .center,
+      role: .button,
+      label: if look.dark { "Light" } else { "Dark" },
+      on click => brightness.turn(dark),
+      use Tool,
+    ) { Icon(.contrast, size: 20px) }
+    Row(role: .button, gap: space.sm, on click => finder.open(), use Tool) {
+      Icon(.search, size: 20px)
+      "Search"
+    }
   }
 }
 
-/// Something small that one can press.
+/// The same on a phone, where the parts of the site are in a menu.
+component NarrowBar {
+  property path: string
+  consume finder, sizes
+  state is_open = false
+
+  Row(role: .banner, gap: raw 8px, min_height: 56px, pad_x: sizes.tile, background: color.surface_bar) {
+    Home()
+    Spacer()
+    Box(align: .center, role: .button, label: "Search", on click => finder.open(), use Tool) {
+      Icon(.search, size: 20px)
+    }
+    Go("Menu", quiet: true, size: .small, expanded: is_open, on click => is_open = true)
+    if is_open { Menu(path: path, on close => is_open = false) }
+  }
+}
+
+component Home {
+  Row(gap: raw 12px, min_height: 44px, href: "/", when hovered { set color = color.text_accent }) {
+    Mark()
+    Text("Mosaic", font: letters(22px, 1.5, -0.03, 600))
+  }
+}
+
+/// All parts of the site, over the page.
+component Menu {
+  property path: string
+  event close()
+  consume brightness, router, sizes
+
+  Layer(
+    role: .dialog,
+    label: "Mosaic",
+    anchor: .window_top,
+    modal: true,
+    scrim: color.scrim,
+    width: window.width,
+    on dismiss => close(),
+    exit: Transition(opacity: 0%, motion: motion.quick),
+  ) {
+    Scroll(max_height: window.height) {
+      Column(background: color.surface_bar, pad_x: sizes.tile, pad_top: raw 6px, pad_bottom: raw 28px) {
+        Go("Close", quiet: true, size: .small, align_self: .end, on click => close())
+        Column(role: .navigation, label: "Mosaic") {
+          for (name, roots) in hubs {
+            Text(
+              name,
+              use Line,
+              href: roots[0],
+              selected: is_below(path, roots),
+              when is_below(path, roots) { set color = color.text_accent },
+            )
+          }
+          Text("What works", href: "/status", use Line)
+          Text("GitHub", href: repository, use Line)
+        }
+        Row(
+          role: .button,
+          gap: raw 12px,
+          min_height: 52px,
+          cursor: .pointer,
+          on click => brightness.turn(dark),
+        ) {
+          Icon(.contrast, size: 24px)
+          Text(if look.dark { "Light" } else { "Dark" }, font: letters(24px, 1.5, -0.02, 600))
+        }
+      }
+    }
+  }
+
+  // Whoever has chosen a page wants to see it.
+  watch router.path { close() }
+}
+
+/// A place in the menu.
+template Line for Text {
+  set font = letters(24px, 1.5, -0.02, 600)
+  set color = color.text
+  set pad_y = raw 8px
+  when hovered { set color = color.text_accent }
+}
+
+/// Something small in the bar that one can press.
 template Tool for View {
-  set font = font.label
-  set color = color.text_muted
-  set height = 40px
+  set font = letters(17px, 1.35, weight: 500)
+  set height = 44px
+  set min_width = 44px
+  set pad_x = raw 12px
   set cursor = .pointer
   when hovered { set color = color.text_accent }
 }
@@ -114,31 +169,37 @@ component BottomBar {
   property path: string
   /// The source of the page in the repository.
   property source: string = ""
+  consume sizes
 
-  Floor(role: .footer) {
+  Flow(
+    role: .footer,
+    gap: raw 24px,
+    line_gap: raw 1px,
+    pad_x: sizes.tile,
+    pad_top: raw 14px,
+    pad_bottom: raw 22px,
+    background: color.surface_bar,
+  ) {
     if source == "" {
-      Remark("This page is a Mosaic program.")
+      Remark("The source of this site", href: "$repository/tree/main/site/src")
       Remark("GitHub", href: repository)
     } else {
       Remark("This page as Markdown", href: "$site$path.md")
       Remark("Its source on GitHub", href: "$repository/blob/main/$source")
     }
-    Remark("Where things stand", href: "/status")
+    Remark("What works", href: "/status")
     Remark("MIT license", href: "$repository/blob/main/LICENSE")
   }
 }
 
 component Remark {
   property text: string
-  consume sizes
   Text(
     text,
     font: font.small,
     color: color.text_muted,
-    background: color.surface,
-    pad_x: sizes.tile,
-    pad_y: raw 16px,
-    column_span: if window.width >= laptop { 3 } else if window.width >= tablet { 6 } else { 12 },
+    underline: true,
+    pad_y: raw 11px,
     when hovered { set color = color.text_accent },
   )
 }

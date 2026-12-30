@@ -26,7 +26,7 @@ const MOST_OFFERED: usize = 2;
 const MOST_TRIED: usize = 16;
 
 /// Steps that the solver may take for one question about a change. A fix that is hard to prove isn't worth the wait.
-const STEPS: u64 = 200_000;
+const STEPS: u64 = 400_000;
 
 /// The most texts for which it is tried to change only one.
 const MOST_ALONE: usize = 4;

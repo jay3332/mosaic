@@ -10,6 +10,8 @@ export struct Sizes {
   tile: px
   /// Between two tiles.
   joint: px = 2px
+  /// Between two topics of a document.
+  gap: px = 10px
   /// How high the bar at the top is.
   bar: px = 60px
   title: px
@@ -17,6 +19,10 @@ export struct Sizes {
   code: px
   /// The sentences beside programs, and where one can go next.
   say: px = 26px
+  /// The titles on the first page, and how far a part of it keeps from its edges.
+  head: px = 40px
+  edge: px = 28px
+  above: px = 40px
 
   computed title_font: Font = letters(title, 1.02, -0.04, 600)
   /// For titles of more than a few words.
@@ -25,6 +31,7 @@ export struct Sizes {
   computed heading_font: Font = letters(text * 1.6, 1.15, -0.025, 500)
   computed subheading_font: Font = letters(text * 1.2, 1.25, -0.015, 500)
   computed body_font: Font = letters(text, 1.5)
+  computed head_font: Font = letters(head, 1.06, -0.032, 600)
   computed say_font: Font = letters(say, 1.12, -0.022, 500)
   computed code_font: Font = Font(look.code_font, size: code, line: code * 1.62)
   /// Code inside a sentence. It leaves the height of the line as it is.
@@ -49,17 +56,24 @@ export func page_sizes(width: px) -> Sizes = if width >= 1920px {
 /// The first page has wider joints, and grows further.
 export func first_sizes(width: px) -> Sizes {
   let usual = page_sizes(width)
+  if width >= 1024px {
+    return usual.with(
+      joint: 6px,
+      text: max(18px, width * 1.36%),
+      say: max(28px, width * 2.5%),
+      code: max(14px, width * 1.12%),
+      head: max(40px, width * 3.45%),
+      edge: max(28px, width * 2.6%),
+      above: max(40px, width * 3.6%),
+    )
+  }
+  let is_wide = width >= 600px
   return usual.with(
-    joint: if width >= 768px { 6px } else if width >= 600px { 5px } else { 4px },
-    text: if width >= 1600px { width * 1.2% } else { usual.text },
-    say: if width >= 768px { max(26px, width * 2.65%) } else { 26px },
-    code: if width >= 1200px {
-      width * 1.27%
-    } else if width >= 768px {
-      max(13.5px, width * 1.14%)
-    } else {
-      13px
-    },
+    joint: if is_wide { 6px } else { 5px },
+    say: 27px,
+    head: if is_wide { 40px } else { 33px },
+    edge: if is_wide { usual.tile * 1.5 } else { usual.tile },
+    above: if is_wide { 44px } else { 36px },
   )
 }
 

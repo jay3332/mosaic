@@ -154,6 +154,7 @@ match a {
   case x if x > 3 => b
   case .c(y) if y => d
   case z if z is .e { f }
+  case template if x => b
 }
 
 --------------------------------------------------------------------------------
@@ -182,7 +183,11 @@ match a {
           (case_pattern
             (identifier)))
         (block
-          (identifier))))))
+          (identifier)))
+      (match_arm
+        (identifier)
+        (identifier)
+        (identifier)))))
 
 ================================================================================
 Bodies

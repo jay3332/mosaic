@@ -154,6 +154,8 @@ pub trait Host {
     fn wake_at(&self) -> Option<f64>;
     /// A picture is needed soon. Answer with `Scene::set_image`, now or later.
     fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef);
+    /// An SVG is shown larger than it is, and needs so many pixels. Answer with `Scene::set_image`, now or later.
+    fn larger_image_wanted(&mut self, scene: &mut Scene, image: ImageRef, width: u32, height: u32);
 }
 ```
 

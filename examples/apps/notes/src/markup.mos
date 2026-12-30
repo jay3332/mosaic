@@ -8,7 +8,8 @@ export enum Block {
   /// `line` is the line of the note, so that it can be checked off.
   case task(text: string, done: bool, line: int)
   case quote(string)
-  case code(string)
+  /// `language` is the first word behind the marks in front of it, or empty.
+  case code(string, language: string)
   case rule
 }
 
@@ -30,11 +31,12 @@ export func blocks(text: string) -> List<Block> {
   var out: List<Block> = []
   var words: List<string> = []
   var code: List<string>? = none
+  var language = ""
   for (i, line) in text.lines().enumerated() {
     let trimmed = line.trim()
     if let inside = code {
       if trimmed.starts_with("```") {
-        out.push(.code(inside.join("\n")))
+        out.push(.code(inside.join("\n"), language: language))
         code = none
       } else {
         code = inside.concat([line])
@@ -49,6 +51,7 @@ export func blocks(text: string) -> List<Block> {
       if !words.is_empty { out.push(.paragraph(words.join(" "))) }
       words = []
       code = []
+      language = trimmed.trim_prefix("```").words().first ?? ""
     } else if trimmed.is_empty {
       if !words.is_empty { out.push(.paragraph(words.join(" "))) }
       words = []
@@ -56,7 +59,7 @@ export func blocks(text: string) -> List<Block> {
       words.push(trimmed)
     }
   }
-  if let inside = code { out.push(.code(inside.join("\n"))) }
+  if let inside = code { out.push(.code(inside.join("\n"), language: language)) }
   if !words.is_empty { out.push(.paragraph(words.join(" "))) }
   return out
 }
@@ -124,7 +127,7 @@ func marked(text: string) -> (Piece, int)? {
 }
 
 test "reads blocks" {
-  let text = "# Bread\n\nMix and\nwait.\n- flour\n- [x] water\n---\n```\na\n\nb\n```"
+  let text = "# Bread\n\nMix and\nwait.\n- flour\n- [x] water\n---\n```js title\na\n\nb\n```"
   expect blocks(text)
     == [
       .heading(level: 1, text: "Bread"),
@@ -132,7 +135,7 @@ test "reads blocks" {
       .bullet("flour"),
       .task(text: "water", done: true, line: 5),
       .rule,
-      .code("a\n\nb"),
+      .code("a\n\nb", language: "js"),
     ]
 }
 

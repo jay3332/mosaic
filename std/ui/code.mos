@@ -1,0 +1,1740 @@
+//! Colors for programs: which parts of a text are words of the language, names, texts, numbers and comments.
+//!
+//! `Code("let n = 1", block: true, language: "swift")` shows a program in colors, and needs no import. This module is for a program that shows
+//! code in its own way:
+//!
+//! ```mosaic
+//! import code
+//! import code.{CodePart}
+//!
+//! func comments(text: string) -> List<CodePart> = code.parts(text, "swift").filter(p => p.kind is .comment)
+//! ```
+//!
+//! It finds words and not meaning: it knows how texts and comments begin and end, and what the words of each language are. That is enough for
+//! what people read, and a table of a few lines for each language.
+
+/// What a part of a program is. The group `code` of the theme has a color for each.
+export enum CodeKind {
+  /// A word of the language: `if`, `func`, `true`.
+  case word
+  /// What is called, declared or set: a function, a key of JSON, an attribute, a command.
+  case name
+  /// A type, or a name that is written like one: `string`, `TextField`.
+  case type
+  /// A text with its quotes. In a `diff`, a line that came.
+  case text
+  /// A number with its unit, and other fixed values: `12px`, `#ff8800`, `.center`. In a `diff`, a line that went.
+  case number
+  /// A comment, up to the end of its line or of its block.
+  case comment
+  /// Brackets, commas and operators.
+  case sign
+  /// All other names, and the spaces.
+  case plain
+}
+
+/// A part of a program: a word, a sign, a whole comment.
+export struct CodePart {
+  text: string
+  kind: CodeKind
+}
+
+/// The parts of a program from its start to its end. Together they are the text, letter for letter.
+///
+/// `language` is a name as it stands behind the fence of Markdown: `mosaic`, `sh`, `toml`, `json`, `yaml`, `js`, `ts`, `swift`, `kotlin`, `c`,
+/// `rust`, `go`, `python`, `html`, `css`, `sql` or `diff`. Other names of theirs are known too, such as `py` and `bash`. With a name that it
+/// doesn't know, all is one part.
+///
+/// It takes any text, also half of a program, and the time grows with its length alone.
+export func parts(text: string, language: string) -> List<CodePart> =
+  parts_of(text, language_called(language))
+
+/// The name of a language as people write it: `code.language_name("js")` is `"JavaScript"`. Of one that isn't known, it is the name itself, and of
+/// `text`, which is none, it is empty.
+export func language_name(language: string) -> string = match short_name(language) {
+  case "mosaic" => "Mosaic"
+  case "sh" => "Shell"
+  case "toml" => "TOML"
+  case "json" => "JSON"
+  case "yaml" => "YAML"
+  case "js" => "JavaScript"
+  case "ts" => "TypeScript"
+  case "swift" => "Swift"
+  case "kotlin" => "Kotlin"
+  case "c" => "C"
+  case "rust" => "Rust"
+  case "go" => "Go"
+  case "python" => "Python"
+  case "html" => "HTML"
+  case "css" => "CSS"
+  case "sql" => "SQL"
+  case "diff" => "Diff"
+  case "text" | "txt" | "plain" => ""
+  case _ => language
+}
+
+// What is known about the languages
+
+/// How a language is read.
+enum Shape {
+  /// Words, signs, numbers, and texts in quotes.
+  case program
+  /// Commands with options.
+  case shell
+  /// Tags with attributes.
+  case markup
+  /// Selectors, and properties with values.
+  case styles
+  /// A name in front of each value, as in TOML.
+  case settings
+  /// The same by lines and spaces in front of them, as in YAML.
+  case outline
+  /// Lines that came and lines that went.
+  case changes
+}
+
+/// How code stands in a text.
+enum Hole {
+  /// `$name` and `${…}`
+  case dollar
+  /// `${…}` alone.
+  case template
+  /// `$name`, `${name}` and `$(…)`
+  case command
+  /// `\(…)`
+  case slash
+  /// `{…}`, while `{{` is a sign.
+  case brace
+}
+
+/// Signs around a text.
+struct Quote {
+  sign: char
+  /// `"""` is 3 of them.
+  count: int = 1
+  hole: Hole? = none
+  /// Whether the sign behind a backslash can't end the text.
+  escapes: bool = true
+  /// Whether it goes on in the next line.
+  lines: bool = false
+}
+
+struct Language {
+  shape: Shape = .program
+  /// Words of the language, wherever they stand.
+  words: string = ""
+  /// Words that are names elsewhere, as `state` in `state = 3`. They count in front of another name or a value.
+  soft: string = ""
+  /// Words that count only in front of a `{`.
+  openers: string = ""
+  types: string = ""
+  /// How a comment begins that ends with its line.
+  line_comment: string = "//"
+  /// `/* … */`
+  has_block_comments: bool = true
+  has_nested_comments: bool = false
+  quotes: List<Quote> = []
+  /// Letters that can stand directly in front of a text and belong to it.
+  prefixes: string = ""
+  /// `#"…"#`, with any number of `#`.
+  has_raw_texts: bool = false
+  /// `#ff8800`
+  has_colors: bool = false
+  /// `#include`
+  has_directives: bool = false
+  /// `/a+/g`
+  has_patterns: bool = false
+  /// `'a` for how long something lives.
+  has_lifetimes: bool = false
+  /// `name:` in front of a value, where the words of the language mean nothing.
+  has_labels: bool = false
+  /// `.center` for a value.
+  has_cases: bool = false
+  /// A name in front of a `{` is called, as in `items.map { it.name }`.
+  has_block_calls: bool = false
+  /// Fields begin with an upper-case letter if others can see them, as in Go.
+  has_upper_fields: bool = false
+  /// Texts are names if a `:` follows, as in JSON.
+  has_keys: bool = false
+  /// Upper-case and lower-case letters are the same, and `"…"` is a name, as in SQL.
+  ignores_case: bool = false
+  /// The languages between tags.
+  inside: List<(string, Language)> = []
+}
+
+/// The name of a language in the lists here, for each name that people use for it.
+func short_name(name: string) -> string = match name.lower() {
+  case "mos" => "mosaic"
+  case "bash" | "shell" | "zsh" | "console" => "sh"
+  case "jsonc" | "json5" => "json"
+  case "yml" => "yaml"
+  case "javascript" | "mjs" | "cjs" | "jsx" => "js"
+  case "typescript" | "mts" | "cts" | "tsx" => "ts"
+  case "kt" | "kts" => "kotlin"
+  case "h" => "c"
+  case "rs" => "rust"
+  case "golang" => "go"
+  case "py" | "python3" => "python"
+  case "htm" | "xml" | "svg" => "html"
+  case "patch" => "diff"
+  case other => other
+}
+
+/// The only way to the tables. A call with a constant name becomes the table of that language while the program is built, and the others are
+/// left out. That needs one function for each table, and only one place that calls this one.
+func language_called(name: string) -> Language? = match short_name(name) {
+  case "mosaic" => mosaic()
+  case "sh" => shell()
+  case "toml" => toml()
+  case "json" => json_language()
+  case "yaml" => yaml()
+  case "js" => javascript()
+  case "ts" => typescript()
+  case "swift" => swift()
+  case "kotlin" => kotlin()
+  case "c" => c()
+  case "rust" => rust()
+  case "go" => go()
+  case "python" => python()
+  case "html" => html()
+  case "css" => css()
+  case "sql" => sql()
+  case "diff" => Language(.changes)
+  case _ => none
+}
+
+func mosaic() -> Language = Language(
+  words: """
+    as async await break case const continue defer else enum export extend false for func if import in is let match none return self Self
+    spawn struct trait true var while
+    """,
+  soft: """
+    across app assert at bind budget close component computed consume context draw event exists expect explore extern forall gesture given go
+    impl intrinsic judge keep kernel key layout mutating on out platform private property provide pure raw render route service set state static
+    template test theme type use vary verify watch when where window
+    """,
+  openers: "mount needs semantics spec targets with",
+  types: """
+    bool char deg float float2 float3 float4 float32 fr image int int8 int16 int64 never px string uint8 uint16 uint32 uint64 void
+    """,
+  has_nested_comments: true,
+  quotes: [Quote('"', 3, .dollar, lines: true), Quote('"', hole: .dollar), Quote('\'')],
+  has_raw_texts: true,
+  has_colors: true,
+  has_labels: true,
+  has_cases: true,
+)
+
+func shell() -> Language = Language(
+  .shell,
+  words: "case declare do done elif else esac export fi for function if local readonly return select then until while",
+  quotes: [Quote('"', hole: .command, lines: true), Quote('\'', escapes: false, lines: true)],
+)
+
+func toml() -> Language = Language(
+  .settings,
+  line_comment: "#",
+  has_block_comments: false,
+  quotes: [
+    Quote('"', 3, lines: true),
+    Quote('\'', 3, escapes: false, lines: true),
+    Quote('"'),
+    Quote('\'', escapes: false),
+  ],
+)
+
+func json_language() -> Language =
+  Language(words: "false null true", quotes: [Quote('"'), Quote('\'')], has_keys: true)
+
+func yaml() -> Language = Language(
+  .outline,
+  line_comment: "#",
+  has_block_comments: false,
+  quotes: [Quote('"', lines: true), Quote('\'', escapes: false, lines: true)],
+)
+
+const javascript_words: string = """
+  async await break case catch class const continue debugger default delete do else export extends false finally for function if import in
+  instanceof let new null return static super switch this throw true try typeof undefined var void while yield
+  """
+
+const javascript_quotes: List<Quote> = [Quote('`', hole: .template, lines: true), Quote('"'), Quote('\'')]
+
+func javascript() -> Language = Language(
+  words: javascript_words,
+  soft: "as from get of set",
+  types: "JSON URL",
+  quotes: javascript_quotes,
+  has_patterns: true,
+  has_labels: true,
+)
+
+func typescript() -> Language = Language(
+  words: javascript_words + " enum implements interface keyof private protected public readonly satisfies",
+  soft: "abstract as asserts declare from get infer is module namespace of override set type unique",
+  types: "JSON URL any bigint boolean never number object string symbol unknown void",
+  quotes: javascript_quotes,
+  has_patterns: true,
+  has_labels: true,
+)
+
+func swift() -> Language = Language(
+  words: """
+    actor any as associatedtype async await break case catch class continue default defer deinit do else enum extension fallthrough false
+    fileprivate final for func guard if import in init inout internal is let nil operator private protocol public repeat rethrows return
+    self Self some static struct subscript super switch throw throws true try typealias var where while
+    """,
+  soft: """
+    borrowing consuming convenience dynamic indirect isolated lazy macro mutating nonisolated nonmutating open optional override package
+    required sending unowned weak
+    """,
+  openers: "didSet get set willSet",
+  types: "URL UUID",
+  has_nested_comments: true,
+  quotes: [Quote('"', 3, .slash, lines: true), Quote('"', hole: .slash)],
+  has_raw_texts: true,
+  has_directives: true,
+  has_labels: true,
+  has_cases: true,
+)
+
+func kotlin() -> Language = Language(
+  words: """
+    as break catch class const continue do else enum false finally for fun if import in interface internal is lateinit null object override
+    package private protected public return sealed super suspend this throw true try typealias val var when while
+    """,
+  soft: """
+    abstract actual annotation by companion crossinline data expect external final infix inline inner noinline open operator out reified
+    tailrec value vararg where
+    """,
+  openers: "init",
+  has_nested_comments: true,
+  quotes: [Quote('"', 3, .dollar, escapes: false, lines: true), Quote('"', hole: .dollar), Quote('\'')],
+  has_block_calls: true,
+)
+
+func c() -> Language = Language(
+  words: """
+    NULL alignas alignof auto break case const constexpr continue default do else enum extern false for goto if inline nullptr register
+    restrict return sizeof static static_assert struct switch thread_local true typedef typeof union volatile while
+    """,
+  types: "FILE bool char double float int long short signed unsigned void",
+  quotes: [Quote('"'), Quote('\'')],
+  prefixes: "Lu8U",
+  has_directives: true,
+)
+
+func rust() -> Language = Language(
+  words: """
+    as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self
+    Self static struct super trait true type unsafe use where while
+    """,
+  soft: "union",
+  types: "bool char f32 f64 i8 i16 i32 i64 i128 isize str u8 u16 u32 u64 u128 usize",
+  has_nested_comments: true,
+  quotes: [Quote('"', lines: true)],
+  prefixes: "brc",
+  has_raw_texts: true,
+  has_lifetimes: true,
+)
+
+func go() -> Language = Language(
+  words: """
+    break case chan const continue default defer else fallthrough false for func go goto if import interface iota map nil package range
+    return select struct switch true type var
+    """,
+  types: """
+    any bool byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32
+    uint64 uintptr
+    """,
+  quotes: [Quote('`', escapes: false, lines: true), Quote('"'), Quote('\'')],
+  has_upper_fields: true,
+)
+
+func python() -> Language = Language(
+  words: """
+    False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda
+    nonlocal not or pass raise return self try while with yield
+    """,
+  soft: "case match type",
+  types: "bool bytes dict float int list object set str tuple",
+  line_comment: "#",
+  has_block_comments: false,
+  quotes: [Quote('"', 3, lines: true), Quote('\'', 3, lines: true), Quote('"'), Quote('\'')],
+  prefixes: "rbfuRBFU",
+)
+
+func html() -> Language = Language(
+  .markup,
+  quotes: [Quote('"', escapes: false, lines: true), Quote('\'', escapes: false, lines: true)],
+  inside: [("style", css()), ("script", javascript())],
+)
+
+func css() -> Language = Language(.styles, line_comment: "", quotes: [Quote('"'), Quote('\'')])
+
+func sql() -> Language = Language(
+  words: """
+    add all alter and any as asc begin between by cascade case check column commit conflict constraint create cross default delete desc
+    distinct do drop else end except exists explain extension false filter first for foreign from full function grant group having if
+    ilike in index inner insert intersect into is join key last lateral left like limit materialized natural not nothing null nulls
+    offset on or order outer over partition primary recursive references rename replace returning returns revoke right rollback row rows
+    schema select set table temporary then to transaction trigger true union unique update using values view when where window with
+    """,
+  types: """
+    bigint bigserial blob bool boolean bytea char date decimal double float int integer interval json jsonb numeric real serial smallint text time
+    timestamp timestamptz uuid varchar
+    """,
+  line_comment: "--",
+  quotes: [Quote('\'', escapes: false, lines: true), Quote('"', escapes: false)],
+  ignores_case: true,
+)
+
+// Reading
+
+/// What a known word is.
+enum Known {
+  case word
+  case soft
+  case opener
+  case type
+}
+
+/// A text whose code is being read.
+struct Open {
+  quote: Quote
+  /// How many `#` stand around it.
+  marks: int
+  /// The brackets of the code, and how many pairs are open in it.
+  begin: char = '{'
+  end: char = '}'
+  depth: int = 0
+}
+
+/// What the reader of a shell knows about the place where it is.
+struct ShellPlace {
+  /// Whether the next word is a command.
+  is_command: bool = true
+  /// Whether it is one behind the next space, as in `LANG=C sort`.
+  is_setting: bool = false
+  /// The last word of the language.
+  word: string = ""
+  /// Open brackets, except for those of code in a text.
+  depth: int = 0
+  /// From which of them on nothing is a command, as in `((1 + 2))` and `names=(a b)`. 0 if there is none.
+  quiet: int = 0
+  /// Up to here, it has looked for the patterns of a `case`, and there ends the last one that it found.
+  looked_until: int = 0
+  pattern_end: int = 0
+  /// Texts that begin in the next line.
+  here: List<HereText> = []
+}
+
+/// A text of the shell that begins in the next line.
+struct HereText {
+  /// The line that ends it.
+  word: string
+  /// Whether tabs can stand in front of that.
+  is_indented: bool
+  has_names: bool
+}
+
+func parts_of(text: string, language: Language?) -> List<CodePart> {
+  if text == "" { return [] }
+  let known = language else { return [CodePart(text, .plain)] }
+  return read(text.chars(), known)
+}
+
+func read(chars: List<char>, language: Language) -> List<CodePart> {
+  var reader = Reader(language, chars)
+  match language.shape {
+    case program => reader.read_program()
+    case shell => reader.read_shell()
+    case markup => reader.read_markup()
+    case styles => reader.read_styles()
+    case settings => reader.read_settings()
+    case outline => reader.read_outline()
+    case changes => reader.read_changes()
+  }
+  reader.end_part()
+  return reader.parts
+}
+
+struct Reader {
+  language: Language
+  chars: List<char>
+  known: Map<string, Known> = [:]
+  at: int = 0
+  parts: List<CodePart> = []
+  /// Where the part begins that is being read, and what it is.
+  start: int = 0
+  kind: CodeKind = .plain
+  /// The texts around the code that is being read, from the outside in.
+  open: List<Open> = []
+  /// The word of the language in front, if there is no sign between.
+  last_word: string = ""
+  /// Whether a name or a value stands in front, so that `/` divides it.
+  is_after_value: bool = false
+  /// Where the first word of the line is.
+  first: int = 0
+  /// Whether a type belongs where the last name stands that isn't a part of another.
+  is_place_of_type: bool = false
+  /// Up to here, no pattern ends.
+  no_pattern_until: int = 0
+  shell: ShellPlace = ShellPlace()
+
+  mutating func learn() {
+    for word in language.types.words() { known[word] = .type }
+    for word in language.openers.words() { known[word] = .opener }
+    for word in language.soft.words() { known[word] = .soft }
+    for word in language.words.words() { known[word] = .word }
+  }
+
+  /// The character at a place, or a line break in front of the start and behind the end.
+  func char_at(i: int) -> char = chars.get(i) ?? '\n'
+
+  func text(from: int, to: int) -> string = string.from_chars(chars.slice(from, to))
+
+  /// Whether these characters stand at a place.
+  func has(part: string, i: int) -> bool {
+    var i = i
+    for c in part {
+      if i >= chars.count || chars[i] != c { return false }
+      i += 1
+    }
+    return part != ""
+  }
+
+  /// Everything up to `end` is of this kind.
+  mutating func take(end: int, kind: CodeKind) {
+    if end <= at { return }
+    if kind != self.kind {
+      end_part()
+      self.kind = kind
+    }
+    at = min(end, chars.count)
+  }
+
+  mutating func end_part() {
+    if at > start { parts.push(CodePart(text(start, at), kind)) }
+    start = at
+  }
+
+  func end_while(test: (char) -> bool, from: int) -> int {
+    var i = from
+    while i < chars.count && test(chars[i]) { i += 1 }
+    return i
+  }
+
+  func end_of_line() -> int = end_while(c => c != '\n', from: at)
+
+  /// The next sign that isn't a space, from a place on, or the end of the line.
+  func next_sign(from: int) -> int = end_while(is_blank, from: from)
+
+  /// Up to these characters and with them, or up to the end.
+  func end_with(part: string, from: int) -> int {
+    let first = part.chars()[0]
+    for i in from..<chars.count {
+      if chars[i] == first && has(part, i) { return i + part.count }
+    }
+    return chars.count
+  }
+
+  /// Spaces up to the next sign or line. False if there are none.
+  mutating func take_blanks() -> bool {
+    let end = next_sign(at)
+    if end == at { return false }
+    take(end, .plain)
+    return true
+  }
+
+  // Comments
+
+  mutating func take_comment() -> bool {
+    if has(language.line_comment, at) {
+      take(end_of_line(), .comment)
+      return true
+    }
+    if !language.has_block_comments || !has("/*", at) { return false }
+    var depth = 1
+    var i = at + 2
+    while i < chars.count && depth > 0 {
+      if chars[i] == '*' && char_at(i + 1) == '/' {
+        depth -= 1
+        i += 2
+      } else if chars[i] == '/' && char_at(i + 1) == '*' && language.has_nested_comments {
+        depth += 1
+        i += 2
+      } else {
+        i += 1
+      }
+    }
+    take(i, .comment)
+    return true
+  }
+
+  // Texts
+
+  /// The signs of a text that begins at a place.
+  func quote_at(i: int) -> Quote? {
+    let sign = char_at(i)
+    if !(sign == '"' || sign == '\'' || sign == '`') { return none }
+    let is_long = char_at(i + 1) == sign && char_at(i + 2) == sign
+    return language.quotes.find(q => q.sign == sign && (q.count == 1 || is_long))
+  }
+
+  mutating func take_text() -> bool {
+    let quote = quote_at(at) else { return false }
+    take(at + quote.count, .text)
+    go_on(Open(quote, marks: 0))
+    return true
+  }
+
+  /// `#"…"#`, from its first `#` on.
+  mutating func take_raw() -> bool {
+    if !language.has_raw_texts || chars[at] != '#' { return false }
+    let end = end_while(c => c == '#', from: at)
+    if let quote = quote_at(end) {
+      let marks = end - at
+      take(end + quote.count, .text)
+      go_on(Open(quote, marks))
+    } else if end > at + 1 {
+      take(end, .sign)
+    } else {
+      return false
+    }
+    return true
+  }
+
+  /// The rest of a text, up to its end or to the code in it.
+  mutating func go_on(text: Open) {
+    let quote = text.quote
+    var i = at
+    while i < chars.count {
+      let c = chars[i]
+      if c == quote.sign && ends(text, i) {
+        i += quote.count + text.marks
+        break
+      }
+      if c == '\n' && !quote.lines { break }
+      if let end = hole_at(i, text) {
+        take(i, .text)
+        if read_hole(end, text) { return }
+        i = at
+      } else {
+        // The sign behind a backslash can't end the text, and `{{` doesn't begin code.
+        let is_pair =
+          c == '\\' && quote.escapes && text.marks == 0
+          || c == '{' && quote.hole is .brace && char_at(i + 1) == '{'
+        i += if is_pair { 2 } else { 1 }
+      }
+    }
+    take(i, .text)
+    last_word = ""
+    is_after_value = true
+  }
+
+  func ends(text: Open, i: int) -> bool {
+    let quote = text.quote
+    for k in 1..<quote.count {
+      if char_at(i + k) != quote.sign { return false }
+    }
+    for k in 0..<text.marks {
+      if char_at(i + quote.count + k) != '#' { return false }
+    }
+    return true
+  }
+
+  /// Where the signs end that begin code in a text: `$`, `${`, `$(`, `\(` or `{`.
+  func hole_at(i: int, text: Open) -> int? {
+    let c = chars[i]
+    if !(c == '$' || c == '\\' || c == '{') { return none }
+    let next = char_at(i + 1)
+    match text.quote.hole {
+      case dollar if c == '$' && text.marks == 0 {
+        if next == '{' { return i + 2 }
+        return if next.is_letter() || next == '_' { i + 1 } else { none }
+      }
+      case template if c == '$' && next == '{' => return i + 2
+      case command if c == '$' =>
+        return if next == '(' { i + 2 } else if is_variable(i) { i + 1 } else { none }
+      case brace if c == '{' && next != '{' => return i + 1
+      case slash if c == '\\' {
+        for k in 1..text.marks {
+          if char_at(i + k) != '#' { return none }
+        }
+        return if char_at(i + text.marks + 1) == '(' { i + text.marks + 2 } else { none }
+      }
+      case _ => return none
+    }
+  }
+
+  /// Code in a text. True if it goes on up to a bracket, and false if it was only a name.
+  mutating func read_hole(end: int, text: Open) -> bool {
+    let bracket = chars[end - 1]
+    if bracket == '(' || bracket == '{' {
+      take(end, .sign)
+      open.push(if bracket == '(' { text.with(begin: '(', end: ')') } else { text })
+      after_sign()
+      return true
+    }
+    if text.quote.hole is .command {
+      take(end_of_variable(at), variable)
+    } else {
+      take(end, .sign)
+      take(end_while(is_in_word, from: end), .plain)
+    }
+    return false
+  }
+
+  // Programs
+
+  mutating func read_program() {
+    learn()
+    if has("#!/", 0) { take(end_of_line(), .comment) }
+    first = next_sign(at)
+    while at < chars.count {
+      let c = chars[at]
+      if c == '\n' {
+        read_line_break()
+      } else if take_blanks()
+          || take_comment()
+          || take_number()
+          || take_raw()
+          || take_lifetime()
+          || take_pattern() {
+        continue
+      } else if is_in_word(c) {
+        read_word()
+      } else if take_text() {
+        // The part isn't over yet, so it can still be something else.
+        if language.has_keys && char_at(next_sign(at)) == ':' || language.ignores_case && c == '"' {
+          kind = .name
+        }
+      } else if c == '#' {
+        read_mark()
+      } else {
+        read_sign(c)
+      }
+    }
+  }
+
+  mutating func read_line_break() {
+    // Code in a text of one line ends with the line, if nothing else ends it.
+    while let text = open.last, !text.quote.lines { open.pop() }
+    after_sign()
+    take(at + 1, .plain)
+    first = next_sign(at)
+  }
+
+  mutating func after_sign() {
+    last_word = ""
+    is_after_value = false
+  }
+
+  mutating func take_number() -> bool {
+    let c = chars[at]
+    // Neither in `1..3` nor in `pair.0`.
+    let is_fraction = c == '.' && char_at(at + 1).is_digit() && !is_after_value && char_at(at - 1) != '.'
+    if !c.is_digit() && !is_fraction { return false }
+    take(end_of_number(), .number)
+    last_word = ""
+    is_after_value = true
+    return true
+  }
+
+  /// The digits with a fraction, an exponent and a unit.
+  func end_of_number() -> int {
+    let is_hex = char_at(at + 1) == 'x'
+    var has_dot = false
+    var i = at
+    while i < chars.count {
+      let c = chars[i]
+      if c == '.' && !has_dot && char_at(i + 1).is_digit() {
+        has_dot = true
+      } else if c == '-' || c == '+' {
+        let before = char_at(i - 1)
+        if is_hex || before != 'e' && before != 'E' || !char_at(i + 1).is_digit() { break }
+      } else if !is_in_word(c) {
+        break
+      }
+      i += 1
+    }
+    return if char_at(i) == '%' && !is_in_word(char_at(i + 1)) { i + 1 } else { i }
+  }
+
+  /// `'a`, or a single character: `'a'` and `'\n'`.
+  mutating func take_lifetime() -> bool {
+    if !language.has_lifetimes || chars[at] != '\'' { return false }
+    let is_escaped = char_at(at + 1) == '\\'
+    if !is_escaped && char_at(at + 2) != '\'' {
+      take(end_while(is_in_word, from: at + 1), .type)
+      return true
+    }
+    take(end_while(c => c != '\'' && c != '\n', from: at + if is_escaped { 3 } else { 2 }) + 1, .text)
+    is_after_value = true
+    return true
+  }
+
+  /// `/a+/g`, where nothing is that could be divided.
+  mutating func take_pattern() -> bool {
+    if !language.has_patterns || chars[at] != '/' || is_after_value || at < no_pattern_until { return false }
+    // `</p>`
+    if char_at(at - 1) == '<' { return false }
+    var is_in_set = false
+    var i = at + 1
+    while i < chars.count && chars[i] != '\n' {
+      let c = chars[i]
+      if c == '/' && !is_in_set {
+        take(end_while(is_in_word, from: i + 1), .text)
+        is_after_value = true
+        return true
+      }
+      if c == '[' { is_in_set = true }
+      if c == ']' { is_in_set = false }
+      i += if c == '\\' { 2 } else { 1 }
+    }
+    no_pattern_until = i
+    return false
+  }
+
+  /// `#ff8800`, `#include <a.h>`, or only the sign.
+  mutating func read_mark() {
+    // `#  define` is the same as `#define`.
+    let from = if language.has_directives && at == first { next_sign(at + 1) } else { at + 1 }
+    let end = end_while(is_in_word, from: from)
+    if end == from || !language.has_colors && !language.has_directives {
+      read_sign('#')
+      return
+    }
+    let name = text(from, end)
+    take(end, if language.has_colors { .number } else { .word })
+    is_after_value = true
+    let next = next_sign(at)
+    if name == "include" && char_at(next) == '<' {
+      take(next, .plain)
+      take(end_while(c => c != '>' && c != '\n', from: next) + 1, .text)
+    }
+  }
+
+  mutating func read_word() {
+    let end = end_while(is_in_word, from: at)
+    let word = text(at, end)
+    if word.count <= 2
+        && word.chars().all(c => language.prefixes.contains("$c"))
+        && take_prefixed(word, end) {
+      return
+    }
+    if char_at(at - 1) != '.' {
+      let before = char_at(at - 1)
+      is_place_of_type = is_after_value || before == '*' || before == '&' || before == ']'
+    }
+    let kind = kind_of(word, end)
+    take(end, kind)
+    last_word = if kind is .word { word } else { "" }
+    is_after_value = !(kind is .word) || is_value(word)
+  }
+
+  /// A text with letters in front: `r"\d"`, `f"{n}"`.
+  mutating func take_prefixed(word: string, end: int) -> bool {
+    if language.has_raw_texts && char_at(end) == '#' {
+      if quote_at(end_while(c => c == '#', from: end)) == none { return false }
+      take(end, .text)
+      return take_raw()
+    }
+    let quote = quote_at(end) else { return false }
+    take(end + quote.count, .text)
+    let word = word.lower()
+    go_on(Open(
+      quote.with(
+        hole: if word.contains("f") { .brace } else { none },
+        escapes: !(language.has_raw_texts && word.contains("r")),
+      ),
+      marks: 0,
+    ))
+    return true
+  }
+
+  func kind_of(word: string, end: int) -> CodeKind {
+    let next = char_at(end)
+    let is_member = char_at(at - 1) == '.' && char_at(at - 2) != '.'
+    let is_upper = starts_upper(word)
+    if is_member && language.has_cases && !is_upper && !is_behind_value() { return .number }
+    let is_opened = char_at(next_sign(end)) == '{'
+    // The first name in `[string: int]` is a type.
+    let is_label = language.has_labels && next == ':' && word != "default" && char_at(at - 1) != '['
+    if (!is_member || word == "await") && !is_label {
+      match known[if language.ignores_case { word.lower() } else { word }] {
+        case word => return .word
+        case soft {
+          // A `{` begins a block, except behind `import`, and in Python, where it is a value.
+          let is_value_opened =
+            is_opened && (last_word == "import" || last_word == "export" || language.line_comment == "#")
+          if is_value_opened || is_in_front_of_name(end) { return .word }
+        }
+        case opener => if is_opened { return .word }
+        case type => return .type
+        case none {}
+      }
+    }
+    match last_word {
+      case "struct" | "enum" | "union" | "class" | "interface" | "type" => return .type
+      case "func" | "fun" | "fn" | "def" | "function" => return .name
+      case _ {}
+    }
+    if next == '(' && (!is_upper || is_constant(word) || language.has_upper_fields) { return .name }
+    if is_opened && language.has_block_calls && !is_upper { return .name }
+    if next == '!' && language.has_lifetimes && "([{ ".contains("${char_at(end + 1)}") { return .name }
+    if !is_upper {
+      return if word.ends_with("_t") && language.has_directives { .type } else { .plain }
+    }
+    if is_constant(word) || language.has_upper_fields && is_field(end, is_member) { return .plain }
+    return .type
+  }
+
+  /// Whether a value ends in front of the point of a name. At the start of a line, the one above goes on.
+  func is_behind_value() -> bool {
+    var i = at - 2
+    if at - 1 == first {
+      while i >= 0 && chars[i].is_space() { i -= 1 }
+      if i < 0 { return true }
+    }
+    return is_in_value(char_at(i))
+  }
+
+  /// `Name` in `person.Name`, `Name: "Ana"` and, at the start of a line, `Name string`. Neither in `http.Handler` where a type belongs.
+  func is_field(end: int, is_member: bool) -> bool {
+    if is_member { return !is_place_of_type }
+    let next = char_at(next_sign(end))
+    return char_at(end) == ':' || at == first && (is_in_word(next) || next == '*' || next == '[')
+  }
+
+  /// Whether another name or a value begins behind a space: in `state n`, and neither in `state = 1` nor in `state in all`.
+  func is_in_front_of_name(end: int) -> bool {
+    let i = next_sign(end)
+    if i == end { return false }
+    let c = char_at(i)
+    if c == '!' || c == '-' {
+      // `when !open` and `raw -6px`, but neither `state != 3` nor `raw - 1`.
+      let next = char_at(i + 1)
+      return !(next.is_space() || next == '=' || next == '>')
+    }
+    if !is_in_word(c) { return "\"'`([#.@".contains("$c") }
+    return match text(i, end_while(is_in_word, from: i)) {
+      case "in" | "is" | "as" | "else" | "for" | "case" => false
+      case _ => true
+    }
+  }
+
+  mutating func read_sign(c: char) {
+    if let text = open.last {
+      if c == text.end && text.depth == 0 {
+        open.pop()
+        take(at + 1, .sign)
+        go_on(text)
+        return
+      }
+      if c == text.end { open[open.count - 1].depth -= 1 }
+      if c == text.begin { open[open.count - 1].depth += 1 }
+    }
+    take(at + 1, .sign)
+    last_word = ""
+    is_after_value = c == ')' || c == ']'
+  }
+
+  // Shells
+
+  mutating func read_shell() {
+    learn()
+    while at < chars.count {
+      let c = chars[at]
+      if c == '\n' {
+        read_end_of_command_line()
+      } else if take_blanks() {
+        if shell.is_setting { shell.is_command = true }
+        shell.is_setting = false
+      } else if c == '#' && !is_in_command(char_at(at - 1)) {
+        take(end_of_line(), .comment)
+      } else if c == '\\' {
+        take(at + 2, .plain)
+      } else if c == '$' {
+        read_dollar()
+      } else if is_in_command(c) {
+        read_command_word()
+      } else if take_text() {
+        // It can have stopped at a `$(`.
+        shell.is_command = chars[at - 1] == '('
+      } else if is_here_text() {
+        shell.here.push(read_here_sign())
+      } else {
+        read_sign_of_command(c)
+      }
+    }
+  }
+
+  mutating func read_end_of_command_line() {
+    take(at + 1, .plain)
+    for text in shell.here { read_here_text(text) }
+    shell.here = []
+    shell.is_command = shell.quiet == 0
+    shell.is_setting = false
+  }
+
+  mutating func read_dollar() {
+    if char_at(at + 1) == ' ' && shell.is_command {
+      // In front of what somebody types.
+      take(at + 1, .sign)
+    } else if char_at(at + 1) == '(' {
+      take(at + 2, .sign)
+      shell.depth += 1
+      shell.is_command = true
+      shell.is_setting = false
+    } else {
+      take(max(end_of_variable(at), at + 1), variable)
+      shell.is_command = false
+    }
+  }
+
+  mutating func read_command_word() {
+    let end = end_while(is_in_command, from: at)
+    let word = text(at, end)
+    if !shell.is_command {
+      let is_in = word == "in" && (shell.word == "for" || shell.word == "case" || shell.word == "select")
+      let is_number = word.starts_with("-") || word.chars().all(c => c.is_digit())
+      take(end, if is_in { .word } else if is_number { .number } else { .plain })
+    } else if char_at(end) == '=' {
+      take(end, .plain)
+      shell.is_command = false
+      shell.is_setting = true
+    } else if at < end_of_pattern(end) {
+      take(end, .plain)
+    } else {
+      take(end, if known[word] != none { .word } else if word.starts_with("-") { .number } else { .name })
+      if kind is .word { shell.word = word }
+      shell.is_command = goes_on_with_command(word)
+    }
+  }
+
+  /// Where the patterns of a `case` end that stand here, as in `start | stop)`. Each place is looked at once.
+  mutating func end_of_pattern(end: int) -> int {
+    if shell.depth > 0 || !open.is_empty { return 0 }
+    if at >= shell.looked_until {
+      let last = end_while(c => is_in_command(c) || c == '|' || c == ' ', from: end)
+      shell.looked_until = last
+      if char_at(last) == ')' { shell.pattern_end = last }
+    }
+    return shell.pattern_end
+  }
+
+  mutating func read_sign_of_command(c: char) {
+    let before = char_at(at - 1)
+    let is_joined = before == '>' || char_at(at + 1) == '>'
+    read_sign(c)
+    if c == '(' {
+      shell.is_setting = false
+      shell.depth += 1
+      // In `((` are numbers, and in `=(` is a list.
+      if shell.quiet == 0 && (before == '(' || before == '=') { shell.quiet = shell.depth }
+      shell.is_command = shell.quiet == 0 && char_at(at) != '('
+    } else if c == ')' {
+      // Behind a pattern of a `case` is a command.
+      shell.is_command = shell.depth == 0 && open.is_empty
+      shell.depth = max(shell.depth - 1, 0)
+      if shell.depth < shell.quiet { shell.quiet = 0 }
+    } else {
+      let is_next =
+        c == '|' || c == '&' && !is_joined || c == ';' || c == '`' || c == '{' && char_at(at).is_space()
+      shell.is_command = is_next && shell.quiet == 0
+    }
+  }
+
+  /// Whether `$` begins a variable: `$name`, `${name}`, `$1` and `$?`.
+  func is_variable(i: int) -> bool = end_of_variable(i) > i + 1
+
+  func end_of_variable(from: int) -> int {
+    let next = char_at(from + 1)
+    if next == '{' {
+      // With brackets in it, as in `${a:-${b}}`. One that isn't closed ends with the line.
+      var depth = 0
+      for i in (from + 1)..<chars.count {
+        if chars[i] == '\n' { return i }
+        if chars[i] == '{' { depth += 1 }
+        if chars[i] == '}' {
+          depth -= 1
+          if depth == 0 { return i + 1 }
+        }
+      }
+      return chars.count
+    }
+    if next.is_digit() || "?#@*!$-".contains("$next") { return from + 2 }
+    return end_while(is_in_word, from: from + 1)
+  }
+
+  /// Whether `<<END` stands here, and neither `<<<` nor `1 << 2`.
+  func is_here_text() -> bool {
+    if !has("<<", at) || shell.quiet > 0 { return false }
+    let from = next_sign(at + if char_at(at + 2) == '-' { 3 } else { 2 })
+    return char_at(from).is_letter() || char_at(from) == '_' || quote_at(from) != none
+  }
+
+  /// `<<END`, `<<-"END"`
+  mutating func read_here_sign() -> HereText {
+    let is_indented = char_at(at + 2) == '-'
+    take(at + if is_indented { 3 } else { 2 }, .sign)
+    take_blanks()
+    let start = at
+    let is_quoted = quote_at(at) != none
+    if !take_text() { take(end_while(is_in_word, from: at), .text) }
+    let word = text(start, at)
+    return HereText(
+      if is_quoted { word.slice(1, word.count - 1) } else { word },
+      is_indented,
+      has_names: !is_quoted,
+    )
+  }
+
+  mutating func read_here_text(here: HereText) {
+    while at < chars.count {
+      let end = end_of_line()
+      let from = if here.is_indented { end_while(c => c == '\t', from: at) } else { at }
+      if end - from == here.word.count && has(here.word, from) || here.word == "" {
+        take(end, .text)
+        return
+      }
+      while at < end {
+        if here.has_names && chars[at] == '$' && is_variable(at) {
+          take(end_of_variable(at), variable)
+        } else {
+          take(end_while(c => c != '$' && c != '\n', from: at + 1), .text)
+        }
+      }
+      take(end + 1, .text)
+    }
+  }
+
+  // Tags
+
+  mutating func read_markup() {
+    while at < chars.count {
+      if has("<!--", at) {
+        take(end_with("-->", from: at + 4), .comment)
+      } else if has("<!", at) || has("<?", at) {
+        take(end_with(">", from: at), .comment)
+      } else if chars[at] == '<' && (char_at(at + 1) == '/' || is_in_word(char_at(at + 1))) {
+        read_tag()
+      } else if chars[at] == '&' {
+        let end = end_while(c => is_in_word(c) || c == '#', from: at + 1)
+        take(
+          if char_at(end) == ';' { end + 1 } else { end },
+          if char_at(end) == ';' { .number } else { .plain },
+        )
+      } else {
+        take(end_while(c => c != '<' && c != '&', from: at + 1), .plain)
+      }
+    }
+  }
+
+  mutating func read_tag() {
+    let is_end = char_at(at + 1) == '/'
+    take(at + if is_end { 2 } else { 1 }, .sign)
+    let name = at
+    take(end_while(is_in_tag, from: at), .word)
+    let tag = text(name, at).lower()
+    while at < chars.count && chars[at] != '>' && chars[at] != '<' {
+      if chars[at].is_space() {
+        take(end_while(c => c.is_space(), from: at), .plain)
+      } else if is_in_tag(chars[at]) {
+        let is_value = char_at(at - 1) == '='
+        take(end_while(is_in_tag, from: at), if is_value { .text } else { .name })
+      } else if !take_text() {
+        take(at + 1, .sign)
+      }
+    }
+    if char_at(at) != '>' { return }
+    let is_empty = chars[at - 1] == '/'
+    take(at + 1, .sign)
+    if is_end || is_empty { return }
+    if let (_, inner) = language.inside.find(of => of.0 == tag) {
+      // Up to `</style`.
+      var end = at
+      while end < chars.count
+          && !(chars[end] == '<'
+            && char_at(end + 1) == '/'
+            && text(end + 2, end + 2 + tag.count).lower() == tag) {
+        end += 1
+      }
+      if end == at { return }
+      end_part()
+      // Not with `read`: a function that calls itself keeps all that it can do in every program.
+      var inside = Reader(inner, chars.slice(at, end))
+      if inner.shape is .styles {
+        inside.read_styles()
+      } else {
+        inside.read_program()
+      }
+      inside.end_part()
+      for part in inside.parts { parts.push(part) }
+      at = end
+      start = end
+    }
+  }
+
+  // Styles
+
+  mutating func read_styles() {
+    // Whether a property stands here or a selector is decided at the start of each: by what ends it.
+    var is_start = true
+    var is_property = false
+    // `@media (…)`
+    var is_rule = false
+    // Behind the `:` of a property.
+    var is_value = false
+    while at < chars.count {
+      let c = chars[at]
+      if c.is_space() {
+        take(end_while(c => c.is_space(), from: at), .plain)
+        continue
+      }
+      if take_comment() { continue }
+      if is_start {
+        is_rule = c == '@'
+        is_property = !is_rule && is_property_here()
+        is_start = false
+        is_value = false
+      }
+      let end = end_while(is_in_style, from: at)
+      if c == '{' || c == '}' || c == ';' {
+        take(at + 1, .sign)
+        is_start = true
+      } else if c == '@' || c == '!' {
+        take(max(end_while(is_in_style, from: at + 1), at + 1), .word)
+      } else if c == '#' && is_value {
+        take(end_while(is_in_word, from: at + 1), .number)
+      } else if c.is_digit()
+          || (c == '.' || c == '-' || c == '+')
+            && (char_at(at + 1).is_digit() || char_at(at + 1) == '.' && char_at(at + 2).is_digit()) {
+        take(end_of_length(), .number)
+      } else if has("url(", at) {
+        take(at + 3, .name)
+        take(at + 1, .sign)
+        if quote_at(at) == none {
+          take(end_while(c => c != ')' && !c.is_space(), from: at), .text)
+        }
+      } else if end > at {
+        let is_selector = !is_property && !is_rule
+        let is_name =
+          has("--", at)
+          || char_at(end) == '('
+          || char_at(at - 1) == '['
+          || (is_rule || is_property && !is_value) && char_at(next_sign(end)) == ':'
+        take(
+          end,
+          if !is_property && is_joining(text(at, end)) {
+            .word
+          } else if is_name {
+            .name
+          } else if is_selector {
+            .type
+          } else {
+            .plain
+          },
+        )
+      } else if !is_property && (c == '.' || c == '#') {
+        take(end_while(is_in_style, from: at + 1), .type)
+      } else if !is_property && !is_rule && c == ':' {
+        let from = end_while(c => c == ':', from: at)
+        take(end_while(is_in_style, from: from), .name)
+      } else if !take_text() {
+        if c == ':' { is_value = true }
+        take(at + 1, .sign)
+      }
+    }
+  }
+
+  /// Whether what begins here ends with `;` or `}`, and not with `{`.
+  func is_property_here() -> bool {
+    var i = at
+    while i < chars.count {
+      let c = chars[i]
+      if c == '{' { return false }
+      if c == ';' || c == '}' { return true }
+      if c == '"' || c == '\'' { i = end_while(d => d != c && d != '\n', from: i + 1) }
+      i += 1
+    }
+    return true
+  }
+
+  func end_of_length() -> int {
+    let end = end_while(c => is_in_word(c) || c == '.', from: at + 1)
+    return if char_at(end) == '%' { end + 1 } else { end }
+  }
+
+  // Settings
+
+  mutating func read_settings() {
+    var depth = 0
+    var is_first = true
+    while at < chars.count {
+      let c = chars[at]
+      if c == '\n' {
+        take(at + 1, .plain)
+        is_first = true
+        continue
+      }
+      if take_blanks() || take_comment() { continue }
+      if c == '[' && is_first && depth == 0 {
+        // `[package]` and `[[bin]]`
+        take(end_while(c => c != ']' && c != '\n', from: at), .type)
+        take(end_while(c => c == ']', from: at), .type)
+      } else if take_text() {
+        if char_at(next_sign(at)) == '=' || char_at(at) == '.' { kind = .name }
+      } else {
+        let end = end_while(is_in_setting, from: at)
+        if end > at {
+          take(end, if char_at(next_sign(end)) == '=' { .name } else { kind_of_value(text(at, end), .plain) })
+        } else {
+          if c == '[' || c == '{' { depth += 1 }
+          if c == ']' || c == '}' { depth -= 1 }
+          take(at + 1, .sign)
+        }
+      }
+      is_first = false
+    }
+  }
+
+  // Outlines
+
+  mutating func read_outline() {
+    // How many `[` and `{` are open.
+    var depth = 0
+    while at < chars.count {
+      let line = at
+      take_blanks()
+      if has("---", at) || has("...", at) { take(at + 3, .sign) }
+      // Where the name stands to which a text on the next lines belongs. These are further in.
+      var column = at - line
+      while depth == 0 && (char_at(at) == '-' || char_at(at) == '?') && char_at(at + 1).is_space() {
+        column = at - line
+        take(at + 1, .sign)
+        take_blanks()
+      }
+      // There is one name in a line, except in brackets.
+      var is_named = false
+      if depth == 0 && end_of_key(false) != none { column = at - line }
+      while at < chars.count && chars[at] != '\n' {
+        let c = chars[at]
+        if take_blanks() {
+          continue
+        } else if c == '#' && (at == line || chars[at - 1].is_space()) {
+          take(end_of_line(), .comment)
+        } else if (depth > 0 || !is_named), let end = end_of_key(depth > 0) {
+          is_named = true
+          take(end, .name)
+          take(at + 1, .sign)
+        } else if depth == 0 && (c == '|' || c == '>') {
+          take(end_while(c => c != '\n' && c != '#', from: at), .sign)
+          take_comment()
+          take(at + 1, .plain)
+          read_block(column)
+          break
+        } else if c == '&' || c == '*' || c == '!' {
+          take(end_while(c => !c.is_space() && c != ',' && c != ']', from: at), .type)
+        } else if "[]{},".contains("$c") && (depth > 0 || c == '[' || c == '{') {
+          if c == '[' || c == '{' { depth += 1 }
+          if c == ']' || c == '}' { depth -= 1 }
+          take(at + 1, .sign)
+        } else if !take_text() {
+          let end = end_of_scalar(depth > 0)
+          take(end, kind_of_value(text(at, end).trim(), .text))
+        }
+      }
+      // Behind a block, the next line begins here already.
+      if char_at(at) == '\n' { take(at + 1, .plain) }
+    }
+  }
+
+  /// Where the name ends that begins here, if there is one: a `:` with a space behind it follows.
+  func end_of_key(is_in_brackets: bool) -> int? {
+    let c = char_at(at)
+    var end = at
+    if let quote = quote_at(at) {
+      end = end_while(d => d != quote.sign && d != '\n', from: at + 1) + 1
+    } else {
+      if !is_in_word(c) && !"./$<".contains("$c") { return none }
+      while end < chars.count && !(chars[end] == ':' && char_at(end + 1).is_space()) {
+        let d = chars[end]
+        if d == '\n' || d == '#' && chars[end - 1].is_space() || is_in_brackets && "[]{},".contains("$d") {
+          return none
+        }
+        end += 1
+      }
+    }
+    return if char_at(end) == ':' && char_at(end + 1).is_space() { end } else { none }
+  }
+
+  func end_of_scalar(is_in_brackets: bool) -> int {
+    var end = at + 1
+    while end < chars.count && chars[end] != '\n' {
+      let c = chars[end]
+      if c == '#' && chars[end - 1].is_space() || is_in_brackets && (c == ',' || c == ']' || c == '}') {
+        break
+      }
+      end += 1
+    }
+    return end
+  }
+
+  /// The lines of a text that are further in than its name.
+  mutating func read_block(column: int) {
+    while at < chars.count {
+      let from = next_sign(at)
+      if char_at(from) != '\n' && from - at <= column { return }
+      take(end_of_line(), .text)
+      take(at + 1, .text)
+    }
+  }
+
+  /// `true`, a number, or another value.
+  func kind_of_value(word: string, other: CodeKind) -> CodeKind = match word {
+    case "true" | "false" | "null" | "yes" | "no" | "on" | "off" | "~" | "inf" | "nan" => .word
+    case _ {
+      let digits = word.trim_prefix("-").trim_prefix("+")
+      let is_number =
+        digits != ""
+        && digits.chars()[0].is_digit()
+        && digits.chars().all(c => is_in_word(c) || ".:+-".contains("$c"))
+      if is_number { .number } else { other }
+    }
+  }
+
+  // Changes
+
+  mutating func read_changes() {
+    // Up to the first `@@`, the lines say what is compared.
+    var is_head = false
+    while at < chars.count {
+      let end = end_of_line()
+      if has("diff ", at) || is_head_of_file(end) { is_head = true }
+      if has("@@", at) {
+        is_head = false
+        take(min(end_with("@@", from: at + 2), end), .name)
+        take(end, .plain)
+      } else {
+        take(end, if is_head { .comment } else { kind_of_change() })
+      }
+      take(at + 1, .plain)
+    }
+  }
+
+  /// `--- a.js`, `+++ b.js` and `@@` below each other. Alone, the first two can be lines that went and came.
+  func is_head_of_file(end: int) -> bool {
+    if !has("--- ", at) || !has("+++ ", end + 1) { return false }
+    return has("@@", end_while(c => c != '\n', from: end + 1) + 1)
+  }
+
+  func kind_of_change() -> CodeKind = match chars[at] {
+    case '+' => .text
+    case '-' => .number
+    case '\\' => .comment
+    case _ => .plain
+  }
+}
+
+/// What a variable of a shell is.
+const variable: CodeKind = .type
+
+/// Whether another command follows a word at the start of one, as in `if grep …`, or the name of a new one.
+func goes_on_with_command(word: string) -> bool = match word {
+  case "do"
+      | "elif"
+      | "else"
+      | "exec"
+      | "function"
+      | "if"
+      | "sudo"
+      | "then"
+      | "time"
+      | "until"
+      | "while"
+      | "!" => true
+  case _ => false
+}
+
+func is_in_word(c: char) -> bool = c.is_letter() || c.is_digit() || c == '_'
+
+func is_in_command(c: char) -> bool = is_in_word(c) || "/.-+:@~%,*?!^#".contains("$c")
+
+func is_in_tag(c: char) -> bool = is_in_word(c) || c == '-' || c == ':' || c == '@' || c == '.'
+
+func is_in_style(c: char) -> bool = is_in_word(c) || c == '-'
+
+func is_in_setting(c: char) -> bool = is_in_word(c) || c == '-' || c == '.' || c == ':' || c == '+'
+
+/// Whether a value ends with this sign, so that a `.` behind it belongs to it.
+func is_in_value(c: char) -> bool =
+  is_in_word(c)
+  || c == ')'
+  || c == ']'
+  || c == '}'
+  || c == '?'
+  || c == '!'
+  || c == '"'
+  || c == '\''
+  || c == '#'
+  || c == '.'
+
+/// A space or a tab.
+func is_blank(c: char) -> bool = c != '\n' && c.is_space()
+
+func starts_upper(word: string) -> bool {
+  let first = word.chars()[0]
+  return first != first.lower()
+}
+
+/// `MAX_SIZE`, but not `T`.
+func is_constant(word: string) -> bool = word.count > 1 && word == word.upper()
+
+/// Words between the conditions of a rule in CSS, and the ends of a motion.
+func is_joining(word: string) -> bool = match word {
+  case "and" | "from" | "in" | "not" | "only" | "or" | "to" => true
+  case _ => false
+}
+
+/// Words that stand for a value.
+func is_value(word: string) -> bool = match word {
+  case "this" | "super" | "self" | "true" | "false" | "null" | "undefined" => true
+  case _ => false
+}
+
+/// `word:let plain:x`, without spaces.
+func in_short(text: string, language: string) -> string =
+  parts(text, language).filter(p => p.text.trim() != "").map(p => "${p.kind.name}:${p.text.trim()}").join(" ")
+
+test "Mosaic" {
+  expect in_short("state open: float = 12.5px + #ff8800 // a", "mosaic")
+    == "word:state plain:open sign:: type:float sign:= number:12.5px sign:+ number:#ff8800 comment:// a"
+  expect in_short("open.state = 3 % 50%", "mosaic")
+    == "plain:open sign:. plain:state sign:= number:3 sign:% number:50%"
+  expect in_short(##""a $b ${c(1, "d")} e" 'f' #"\g "$h""#"##, "mosaic")
+    == ##"text:"a sign:$ plain:b sign:${ name:c sign:( number:1 sign:, text:"d" sign:)} text:e" text:'f' text:#"\g "$h""#"##
+  expect in_short(#"Text("a", align: .center, width: raw 5px).count"#, "mosaic")
+    == #"type:Text sign:( text:"a" sign:, plain:align sign:: sign:. number:center sign:, plain:width sign:: word:raw number:5px sign:). plain:count"#
+  expect in_short("when hovered { set color = color.accent }", "mosaic")
+    == "word:when plain:hovered sign:{ word:set plain:color sign:= plain:color sign:. plain:accent sign:}"
+  expect in_short("/* a /* b */ c */ extern func f<T: Equatable>(x: T?) -> [string: int]", "mosaic")
+    == "comment:/* a /* b */ c */ word:extern word:func name:f sign:< type:T sign:: type:Equatable sign:>( plain:x sign:: type:T sign:?) sign:-> sign:[ type:string sign:: type:int sign:]"
+  expect in_short("when !a && b != -1 { expect -c == d - 1 }", "mosaic")
+    == "word:when sign:! plain:a sign:&& plain:b sign:!= sign:- number:1 sign:{ word:expect sign:- plain:c sign:== plain:d sign:- number:1 sign:}"
+  expect in_short("a(\n  .b,\n  1..3 + .5,\n)\n  .c().0", "mosaic")
+    == "name:a sign:( sign:. number:b sign:, number:1 sign:.. number:3 sign:+ number:.5 sign:, sign:) sign:. name:c sign:(). number:0"
+  expect in_short("component Card { needs { \"\"\"\n  a\n  \"\"\" } }", "mosaic")
+    == "word:component type:Card sign:{ word:needs sign:{ text:\"\"\"\n  a\n  \"\"\" sign:} sign:}"
+}
+
+test "Shell" {
+  expect in_short(#"FOO=1 sudo npm run build --watch -p 80 | tee "$HOME/a ${B:-c}" # d"#, "sh")
+    == #"plain:FOO sign:= number:1 name:sudo name:npm plain:run build number:--watch number:-p number:80 sign:| name:tee text:" type:$HOME text:/a type:${B:-c} text:" comment:# d"#
+  expect in_short(#"if [ -f a ]; then echo $(ls | wc -l); fi"#, "sh")
+    == #"word:if sign:[ number:-f plain:a sign:]; word:then name:echo sign:$( name:ls sign:| name:wc number:-l sign:); word:fi"#
+  expect in_short(#"$ mosaic build --target web"#, "sh")
+    == #"sign:$ name:mosaic plain:build number:--target plain:web"#
+  expect in_short("cat <<EOF > a\nx \$y\nEOF\nls 2>&1", "sh")
+    == #"name:cat sign:<< text:EOF sign:> plain:a text:x type:$y text:EOF name:ls number:2 sign:>& number:1"#
+  expect in_short(#"a) ls ;; b | c) rm -rf "$(d "e")" ;;"#, "sh")
+    == #"plain:a sign:) name:ls sign:;; plain:b sign:| plain:c sign:) name:rm number:-rf text:" sign:$( name:d text:"e" sign:) text:" sign:;;"#
+  expect in_short("function f { ls; }", "sh") == "word:function name:f sign:{ name:ls sign:; sign:}"
+  expect in_short("x=\$((a << b)); y=(a\n b); z a#b '\$c'", "sh")
+    == "plain:x sign:=\$(( plain:a sign:<< plain:b sign:)); plain:y sign:=( plain:a\n b sign:); name:z plain:a#b text:'\$c'"
+}
+
+test "TOML" {
+  expect in_short("[a.b]\nc = \"d\" # e\n\"f g\".h = 1979-05-27\ni = [true, 0xff]", "toml")
+    == #"type:[a.b] name:c sign:= text:"d" comment:# e name:"f g".h sign:= number:1979-05-27 name:i sign:= sign:[ word:true sign:, number:0xff sign:]"#
+}
+
+test "JSON" {
+  expect in_short(#"{"a": "b", "c": [1, -2.5e3, true, null]}"#, "json")
+    == #"sign:{ name:"a" sign:: text:"b" sign:, name:"c" sign:: sign:[ number:1 sign:, sign:- number:2.5e3 sign:, word:true sign:, word:null sign:]}"#
+}
+
+test "YAML" {
+  expect in_short("- a-b: 'c' # d\n  e: |\n    f: g\n  h: 12", "yaml")
+    == "sign:- name:a-b sign:: text:'c' comment:# d name:e sign:: sign:| text:f: g name:h sign:: number:12"
+  expect in_short("a: {b: c, d: [1, true]}", "yaml")
+    == "name:a sign:: sign:{ name:b sign:: text:c sign:, name:d sign:: sign:[ number:1 sign:, word:true sign:]}"
+  expect in_short("a: http://b.c:80/d#e", "yaml") == "name:a sign:: text:http://b.c:80/d#e"
+  expect in_short("a: |\n  b\ncd: e", "yaml") == "name:a sign:: sign:| text:b name:cd sign:: text:e"
+  expect in_short("a: &b !!str *c", "yaml") == "name:a sign:: type:&b type:!!str type:*c"
+}
+
+test "JavaScript" {
+  expect in_short(#"const a = /[/"]+/g.test(b) ? a / b / c : `d ${e + `f`} g`"#, "js")
+    == #"word:const plain:a sign:= text:/[/"]+/g sign:. name:test sign:( plain:b sign:) sign:? plain:a sign:/ plain:b sign:/ plain:c sign:: text:`d sign:${ plain:e sign:+ text:`f` sign:} text:g`"#
+  expect in_short("async function* f({ a = 1 }) { return a.default ?? null }", "js")
+    == "word:async word:function sign:* name:f sign:({ plain:a sign:= number:1 sign:}) sign:{ word:return plain:a sign:. plain:default sign:?? word:null sign:}"
+  expect in_short("#!/usr/bin/env node\nf()", "js") == "comment:#!/usr/bin/env node name:f sign:()"
+  expect in_short("for (const x of xs) x.of = from; /* a", "js")
+    == "word:for sign:( word:const plain:x word:of plain:xs sign:) plain:x sign:. plain:of sign:= plain:from sign:; comment:/* a"
+}
+
+test "TypeScript" {
+  expect in_short("type A<T> = { b?: string; readonly c: T[] } | 'd'", "ts")
+    == "word:type type:A sign:< type:T sign:> sign:= sign:{ plain:b sign:?: type:string sign:; word:readonly plain:c sign:: type:T sign:[] sign:} sign:| text:'d'"
+  expect in_short("[K in A as `b`]", "ts") == "sign:[ type:K word:in type:A word:as text:`b` sign:]"
+  expect in_short("export interface A extends B<C> { type: number }", "ts")
+    == "word:export word:interface type:A word:extends type:B sign:< type:C sign:> sign:{ plain:type sign:: type:number sign:}"
+}
+
+test "Swift" {
+  expect in_short("@State private var a: Int? = nil", "swift")
+    == "sign:@ type:State word:private word:var plain:a sign:: type:Int sign:? sign:= word:nil"
+  expect in_short("Text(\"a \\(b.c(1)) d\")\n  .font(.title)", "swift")
+    == #"type:Text sign:( text:"a sign:\( plain:b sign:. name:c sign:( number:1 sign:)) text:d" sign:) sign:. name:font sign:(. number:title sign:)"#
+  expect in_short(##"let a = #"b\#(c) \d"#"##, "swift")
+    == ##"word:let plain:a sign:= text:#"b sign:\#( plain:c sign:) text:\d"#"##
+}
+
+test "Kotlin" {
+  expect in_short("val a: List<Int> = listOf(1, 2).map { it + 1 }", "kotlin")
+    == "word:val plain:a sign:: type:List sign:< type:Int sign:> sign:= name:listOf sign:( number:1 sign:, number:2 sign:). name:map sign:{ plain:it sign:+ number:1 sign:}"
+  expect in_short("\"a \$b \${c.d()}\" 'e' \"\"\"f\n\$g\"\"\"", "kotlin")
+    == #"text:"a sign:$ plain:b sign:${ plain:c sign:. name:d sign:()} text:" text:'e' text:"""f sign:$ plain:g text:""""#
+}
+
+test "C" {
+  expect in_short("#include <a.h>\n# define B 1", "c")
+    == "word:#include text:<a.h> word:# define type:B number:1"
+  expect in_short("size_t n = sizeof(struct a) - 'b'; /* c", "c")
+    == "type:size_t plain:n sign:= word:sizeof sign:( word:struct type:a sign:) sign:- text:'b' sign:; comment:/* c"
+}
+
+test "Rust" {
+  expect in_short("macro_rules! a { }", "rust") == "name:macro_rules sign:! plain:a sign:{ sign:}"
+  expect in_short(#"fn f<'a>(x: &'a str) -> Vec<u8> { println!("{}", 'b', '\''); }"#, "rust")
+    == #"word:fn name:f sign:< type:'a sign:>( plain:x sign:: sign:& type:'a type:str sign:) sign:-> type:Vec sign:< type:u8 sign:> sign:{ name:println sign:!( text:"{}" sign:, text:'b' sign:, text:'\'' sign:); sign:}"#
+  expect in_short(##"r#"a "b" c"# b"d" #[derive(Debug)] x != y"##, "rust")
+    == ##"text:r#"a "b" c"# text:b"d" sign:#[ name:derive sign:( type:Debug sign:)] plain:x sign:!= plain:y"##
+}
+
+test "Go" {
+  expect in_short("func (s *A) B(c http.D) error { return s.E.F(nil) }", "go")
+    == "word:func sign:( plain:s sign:* type:A sign:) name:B sign:( plain:c http sign:. type:D sign:) type:error sign:{ word:return plain:s sign:. plain:E sign:. name:F sign:( word:nil sign:) sign:}"
+  expect in_short(#"x := map[string]A{"a": {B: 1}}"#, "go")
+    == #"plain:x sign::= word:map sign:[ type:string sign:] type:A sign:{ text:"a" sign:: sign:{ plain:B sign:: number:1 sign:}}"#
+}
+
+test "Python" {
+  expect in_short("@a.b\ndef c(d: int = 1) -> str: return f\"e {g!r} {{ }}\" # j", "python")
+    == #"sign:@ plain:a sign:. plain:b word:def name:c sign:( plain:d sign:: type:int sign:= number:1 sign:) sign:-> type:str sign:: word:return text:f"e sign:{ plain:g sign:! plain:r sign:} text:{{ }}" comment:# j"#
+  expect in_short("match a:\n  case {'b': c}: match = {}", "python")
+    == "word:match plain:a sign:: word:case sign:{ text:'b' sign:: plain:c sign:}: plain:match sign:= sign:{}"
+  expect in_short("print(rb'a\\'b', \"\"\"c\n\"d\" \"\"\", None)", "python")
+    == "name:print sign:( text:rb'a\\'b' sign:, text:\"\"\"c\n\"d\" \"\"\" sign:, word:None sign:)"
+}
+
+test "HTML" {
+  expect in_short(#"<a href="b" c=d e>f &amp; g</a><!-- h --><br/>"#, "html")
+    == #"sign:< word:a name:href sign:= text:"b" name:c sign:= text:d name:e sign:> plain:f number:&amp; plain:g sign:</ word:a sign:> comment:<!-- h --> sign:< word:br sign:/>"#
+  expect in_short("<style>a { b: 1px }</style><script>let x</script>", "html")
+    == "sign:< word:style sign:> type:a sign:{ name:b sign:: number:1px sign:} sign:</ word:style sign:>< word:script sign:> word:let plain:x sign:</ word:script sign:>"
+}
+
+test "CSS" {
+  expect in_short("a:hover, .b > #c[d] { color: #fff; margin: -1.5em auto }", "css")
+    == "type:a name::hover sign:, type:.b sign:> type:#c sign:[ name:d sign:] sign:{ name:color sign:: number:#fff sign:; name:margin sign:: number:-1.5em plain:auto sign:}"
+  expect in_short(#"@media (min-width: 1px) and (a) { b::before { content: "c" !important } }"#, "css")
+    == #"word:@media sign:( name:min-width sign:: number:1px sign:) word:and sign:( plain:a sign:) sign:{ type:b name:::before sign:{ name:content sign:: text:"c" word:!important sign:} sign:}"#
+}
+
+test "SQL" {
+  expect in_short(#"SELECT "a", count(*) FROM b WHERE c = 'd''e' -- f"#, "sql")
+    == #"word:SELECT name:"a" sign:, name:count sign:(*) word:FROM plain:b word:WHERE plain:c sign:= text:'d''e' comment:-- f"#
+  expect in_short("create table a (b varchar(20) not null)", "sql")
+    == "word:create word:table plain:a sign:( plain:b type:varchar sign:( number:20 sign:) word:not word:null sign:)"
+}
+
+test "Diff" {
+  expect in_short("--- a\n+++ b\n@@ -1 +1 @@ c\n d\n-e\n+f\n--- g", "diff")
+    == "comment:--- a comment:+++ b name:@@ -1 +1 @@ plain:c\n d number:-e text:+f number:--- g"
+}
+
+test "names of languages" {
+  expect language_name("js") == "JavaScript"
+    && language_name("kt") == "Kotlin"
+    && language_name("cobol") == "cobol"
+    && language_name("text") == ""
+  expect in_short("let a = 1", "") == "plain:let a = 1"
+    && in_short("let a = 1", "fortran") == "plain:let a = 1"
+  expect in_short("if", "BASH") == "word:if" && parts("", "js").is_empty
+}
+
+test "the time grows with the length" {
+  // Each of these takes minutes if the reader looks for an end from every place again.
+  let texts = [
+    ("mosaic", "let a = f(1) "),
+    ("mosaic", "/* a "),
+    ("mosaic", "\"\${"),
+    ("js", "([/"),
+    ("js", "`\${"),
+    ("rust", "r#'"),
+    ("python", "f\"{"),
+    ("sh", "\"\$("),
+    ("sh", "a b "),
+    ("yaml", "{a: "),
+    ("css", "a:(;"),
+    ("c", "#"),
+    ("css", "\"'"),
+    ("html", "<a "),
+    ("html", "<!"),
+    ("diff", "--- a\n"),
+  ]
+  for (language, start) in texts {
+    let text = start.repeated(20000 / start.count)
+    expect together(text, language) == text
+  }
+}
+
+const languages: List<string> = [
+  "mosaic", "sh", "toml", "json", "yaml", "js", "ts", "swift", "kotlin", "c", "rust", "go", "python", "html",
+  "css", "sql", "diff", "",
+]
+
+func together(text: string, language: string) -> string = parts(text, language).map(p => p.text).join("")
+
+test "nothing gets lost, wherever a text begins and ends" {
+  let chars = #"""
+    a: "b ${c("d", `e${f}`)} \(g) {h} $(i) $j \" k" 'l' #"m"# r#"n"# '''o''' // p
+    /* q /* r */ <s t="u" v=w>x &amp; y</s> <style>z{a:b}</style><script>`c`</script>
+    --- a
+    +++ b
+    @@ -1 +1 @@
+    # c
+    [d] = 1.5e-3px | <<E 'f' 0x1F %g
+    E
+    """#.chars()
+  for language in languages {
+    for half in 0..<chars.count / 2 {
+      let i = 2 * half
+      let start = string.from_chars(chars.slice(0, i))
+      let rest = string.from_chars(chars.slice(i, chars.count))
+      expect together(start, language) == start
+      expect together(rest, language) == rest
+    }
+  }
+}
+
+test "nothing gets lost in random signs" {
+  let signs = [
+    "\"", "'", "`", "\"\"\"", "#", "$", "{", "}", "(", ")", "[", "]", "\\", "/", "*", "//", "/*", "*/", "<",
+    ">", "</", "<style>", "</style", "<!--", "-", "--", "+", "@@", ":", ": ", ";", "=", "|", "&", "<<", "a",
+    "if", "r", "f", "1", ".", "e", "é", " ", "  ", "\n", "\t", "😀",
+  ]
+  var seed = 7
+  for _ in 0..<30 {
+    var text = ""
+    for _ in 0..<40 {
+      seed = seed * 75 % 65537
+      text += signs[seed % signs.count]
+    }
+    for language in languages { expect together(text, language) == text }
+  }
+}

@@ -31,12 +31,13 @@ func blocks(lines: List<string>, depth: int) -> List<Block> {
     if let fence = fence_of(line) {
       while at < lines.count && !closes(lines[at], fence) { at += 1 }
       let indent = indent_of(line)
-      out.push(.code(lines.slice(from + 1, at).map(l => l.slice(min(indent, indent_of(l)))).join("\n")))
+      let inside = lines.slice(from + 1, at).map(l => l.slice(min(indent, indent_of(l))))
+      out.push(.code(inside.join("\n"), language: words.slice(same_marks(words)).words().first ?? ""))
       at += 1
     } else if indent_of(line) >= 4 {
       while at < lines.count && (indent_of(lines[at]) >= 4 || lines[at].trim() == "") { at += 1 }
       while lines[at - 1].trim() == "" { at -= 1 }
-      out.push(.code(lines.slice(from, at).map(l => l.slice(4)).join("\n")))
+      out.push(.code(lines.slice(from, at).map(l => l.slice(4)).join("\n"), language: ""))
     } else if is_rule(words) {
       out.push(.rule)
     } else if let level = heading_level(words) {

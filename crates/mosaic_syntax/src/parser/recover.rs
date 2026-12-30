@@ -69,6 +69,8 @@ pub(super) struct State {
     pub(super) crowded: Option<(usize, usize)>,
     /// The last `,` after which a line ended that was read as a statement.
     pub(super) comma: Option<usize>,
+    /// What follows at the top level is the rest of a list or map whose `[` is missing, which was said at its first entry.
+    pub(super) is_in_list: bool,
     /// The last `e ?? return`.
     pub(super) leaving: Option<super::foreign::Leaving>,
     /// The second `|` of the last `|x: T| e`, which doesn't go on with the type.

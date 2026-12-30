@@ -96,6 +96,11 @@ impl<'a> Printer<'a> {
             self.out.push_str("mount ");
             self.func_name(*f);
         }
+        for (fact, code) in &c.page {
+            self.line();
+            put!(self, "page {} = ", fact.name());
+            self.code(code);
+        }
         if let CompKind::Gesture { phases, .. } = &c.kind {
             for (i, handlers) in phases.iter().enumerate() {
                 self.line();

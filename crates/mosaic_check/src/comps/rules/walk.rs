@@ -87,6 +87,16 @@ impl<'c> Look<'c> {
         }
     }
 
+    /// What an expression of the type `View` shows. It goes into no function that is in `followed`, and adds those that it
+    /// goes into: a function can show itself, so whoever looks into what was found asks with the same set again.
+    pub fn onward(program: &'c Program, e: &Expr, followed: &mut Set<FuncId>) -> Self {
+        let mut look = Self::new(program);
+        std::mem::swap(&mut look.seen, followed);
+        look.view(e);
+        std::mem::swap(&mut look.seen, followed);
+        look
+    }
+
     /// Follows an expression of the type `View`.
     pub fn view(&mut self, e: &Expr) {
         match &e.kind {

@@ -449,7 +449,15 @@ impl<'v, 'a> Body<'v, 'a> {
             | ExprKind::CallValue(..)
             | ExprKind::CallTrait { .. }
             | ExprKind::CallService(..)
-            | ExprKind::Closure(..) => self.any_call(e),
+            | ExprKind::Closure(..)
+            | ExprKind::Background(..) => self.any_call(e),
+            ExprKind::Known(cell) => {
+                let cell = self.at.comp.map(|c| program.comps[c].cells[*cell].ty);
+                let fine = matches!((self.ty(e.ty), cell), (Ty::Optional(a), Some(b)) if *a == b);
+                if !fine {
+                    self.error(e, "what is known of a cell is an optional of its type");
+                }
+            }
             ExprKind::ServiceCell(service, i) => {
                 match program.services[*service].cells.get(*i as usize) {
                     Some((_, ty)) => self.result(e, *ty),

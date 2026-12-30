@@ -16,7 +16,8 @@
 
   // Most words are keywords only before what they belong to: `state n = 0`, but `state.count`.
   var NOT_INFIX = '(?!(?:as|case|else|for|in|is)' + END + ')';
-  var NAME_AHEAD = '(?=[ \\t]+' + NOT_INFIX + '(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])';
+  // `case theme if x` has a name.
+  var NAME_AHEAD = '(?=[ \\t]+' + NOT_INFIX + '(?!if' + END + '|(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])';
   var VALUE_AHEAD = '(?=[ \\t]+(?:' + NOT_INFIX + '[\\p{L}_\\d"\'#(\\[]|\\.(?!\\.)|-(?![\\s=>])|!(?!=)))';
 
   function anyOf(words) {
@@ -39,7 +40,7 @@
     'expect(?=\\()',
     'set(?=[ \\t]+' + NAME + '[ \\t]*=)',
     'watch(?=[ \\t]+(?:\\(|' + NOT_INFIX + '[\\p{L}_]))',
-    'semantics(?=\\([\\p{L}_]+:)',
+    '(?:page|semantics)(?=\\([\\p{L}_]+:)',
     '(?<=(?:^|[\\n{;])[ \\t]*)reference(?=[ \\t]*(?:\\{|=[ \\t]))',
     'keep(?=[ \\t]+if' + END + ')',
     'at(?=[ \\t]+\\()',
@@ -62,7 +63,8 @@
   var line = code.replace(/\[\^"\{\}\]/g, '[^"{}\\n]');
 
   var interpolation = {
-    pattern: new RegExp('(^|[^\\\\])(?:\\$\\{' + code + '\\}|\\$' + NAME + ')', 'u'),
+    // `\\$name` is a backslash and a name.
+    pattern: new RegExp('((?:^|[^\\\\])(?:\\\\\\\\)*)(?:\\$\\{' + code + '\\}|\\$' + NAME + ')', 'u'),
     lookbehind: true,
     inside: {
       'interpolation-punctuation': { pattern: /^\$\{?|\}$/, alias: 'punctuation' },
@@ -109,6 +111,8 @@
       '(' + START + '(?:func|kernel|(?:event|on)(?=[ \\t]+' + NOT_INFIX + '[\\p{L}_]))[ \\t]+)' + NAME,
       { lookbehind: true, alias: 'function' }
     ),
+    // Two words that are keywords before the same brackets elsewhere.
+    'case-name': pattern('(' + START + 'case[ \\t]+)(?:page|semantics)(?=\\()', { lookbehind: true, alias: 'function' }),
     keyword: pattern(START + '(?:' + keywords.join('|') + ')'),
     boolean: pattern(START + '(?:false|true)' + END + '(?!\\s*:)'),
     constant: pattern(START + 'none' + END + '(?!\\s*:)'),

@@ -441,6 +441,8 @@ pub enum Kind {
     Spawn(Box<Expr>),
     /// `clock.sleep(e)`.
     Sleep(Box<Expr>),
+    /// `in_background(e)`, for a lambda. The type is that of its value.
+    Background(Box<Expr>),
     /// Any text. Nothing is known about its value.
     Raw(Rc<str>),
 }

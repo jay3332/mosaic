@@ -42,26 +42,26 @@ Colors, line numbers, undo, and proposals at the caret, also without a mouse.
 ```mosaic
 component CodeEditor {
   property name: string
-  state code = History(EditedText())
+  state history = History(EditedText())
   /// Which proposal Enter takes.
   state at = 0
   /// Escape was pressed: no proposals, and Tab leaves the editor. Until something is written.
   state is_quiet = false
 
-  computed lines = lines_of(code.value.text)
-  computed proposals = if is_quiet { [] } else { proposals_for(code.value) }
-  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !code.can_undo, run: () => code.undo())
+  computed lines = lines_of(history.value.text)
+  computed proposals = if is_quiet { [] } else { proposals_for(history.value) }
+  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !history.can_undo, run: () => history.undo())
   computed redo = Command(
     "Redo",
     keys: Shortcut("z", shift: true),
     more_keys: [Shortcut("y")],
-    disabled: !code.can_redo,
-    run: () => code.redo(),
+    disabled: !history.can_redo,
+    run: () => history.redo(),
   )
 
   func write(more: string, over: TextRange) {
-    code.step(more, over)
-    code.value.write(more, over)
+    history.step(more, over)
+    history.value.write(more, over)
     at = 0
     is_quiet = false
   }
@@ -73,14 +73,14 @@ component CodeEditor {
       input: .code,
       autofocus: true,
       commands: [undo, redo],
-      selection: bind code.value.selection,
-      copy: code.value.selected,
+      selection: bind history.value.selection,
+      copy: history.value.selected,
       on text(more, over) => write(more, over),
       on key(k) if k.is(.up) && !proposals.is_empty => at = max(at - 1, 0),
       on key(k) if k.is(.down) && !proposals.is_empty => at = min(at + 1, proposals.count - 1),
       on key(k) if k.is(.enter), let one = proposals.get(at) => write(one.word, over: one.over),
       on key(k) if k.is(.escape) && !is_quiet => is_quiet = true,
-      on key(k) if k.is(.tab) && !k.modifiers.shift && !is_quiet => write("  ", over: code.value.selection),
+      on key(k) if k.is(.tab) && !k.modifiers.shift && !is_quiet => write("  ", over: history.value.selection),
     ) {
       for line in lines key line.number {
         Row {
@@ -412,16 +412,16 @@ Column(label: "Letter", selection: bind letter.selection, on text(more, over) =>
 ```mosaic
 /// Goes through what is found, while the focus stays where it is.
 component Finder {
-  state code = EditedText("one\ntwo")
+  state content = EditedText("one\ntwo")
   state query = ""
   state position: ScrollPosition = .start
-  computed places = places_of(query, code.text)
+  computed places = places_of(query, content.text)
   computed next = Command("Next", keys: Shortcut.key(.f3), disabled: places.is_empty, run: () => go())
 
   func go() {
-    let place = places.find(p => p.start >= code.selection.end) ?? places.first else { return }
-    code.selection = place
-    position = .item(code.text.slice(0, place.start).split("\n").count)
+    let place = places.find(p => p.start >= content.selection.end) ?? places.first else { return }
+    content.selection = place
+    position = .item(content.text.slice(0, place.start).split("\n").count)
   }
 
   Column {
@@ -430,8 +430,8 @@ component Finder {
       Button(command: next)
     }
     Scroll(position: bind position, fill: true) {
-      Column(lazy: true, label: "Text", selection: bind code.selection, copy: code.selected) {
-        for line in lines_of(code.text) key line.number {
+      Column(lazy: true, label: "Text", selection: bind content.selection, copy: content.selected) {
+        for line in lines_of(content.text) key line.number {
           Text(line.text, selectable: true, from: line.start)
         }
       }

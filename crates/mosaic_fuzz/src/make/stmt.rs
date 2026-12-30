@@ -120,6 +120,9 @@ impl Gen {
                 let around = self.around.clone();
                 if let Some(around) = &mut self.around {
                     (around.is_async, around.may_spawn) = (false, false);
+                    if around.mount == Some(self.scopes.len()) {
+                        around.events.clear();
+                    }
                 }
                 let count = self.rng.below(2) + 1;
                 let block = self.stmts(count, inner);

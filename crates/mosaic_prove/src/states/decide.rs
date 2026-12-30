@@ -552,6 +552,8 @@ impl<'a, 'p> Decider<'a, 'p> {
 
     fn why_unknown(&self, about: &About<'_>, class: usize, next: Option<usize>) -> Vec<Reason> {
         let mut all = Vec::new();
+        // Loops and functions of works that may never arrive.
+        let mut endless: Vec<Span> = Vec::new();
         for known in about.known {
             let class = if known.atom.at == BEFORE {
                 Some(class)
@@ -565,6 +567,9 @@ impl<'a, 'p> Decider<'a, 'p> {
                     _ => "what a later state is like",
                 };
                 all.push(Why::Loose(what.into()));
+                let follow = self.explored.turns.follow.clone();
+                let log = follow.0.borrow();
+                endless.extend(log.points.iter().filter_map(|point| point.endless));
             }
         }
         if !is_false(about.outside) {
@@ -573,8 +578,14 @@ impl<'a, 'p> Decider<'a, 'p> {
         if all.is_empty() {
             all.push(Why::Loose("a state that may not be possible".into()));
         }
+        endless.dedup();
+        let loops = endless.into_iter().map(|span| Reason {
+            span,
+            why: Why::Loose("whether this ever ends in the background".into()),
+        });
         let span = about.span;
-        all.into_iter().map(|why| Reason { span, why }).collect()
+        let others = all.into_iter().map(|why| Reason { span, why });
+        loops.chain(others).collect()
     }
 
     /// Finds out in which classes an atom holds.

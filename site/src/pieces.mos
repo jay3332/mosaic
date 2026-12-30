@@ -64,7 +64,7 @@ export draw Pieces(picture: Picture, joint: Stroke, faint: List<int> = []) {
   }
 }
 
-/// The logo: four columns and three and a half rows, thirteen pieces. They are in the order of `site/pages/pieces.json`.
+/// The logo: four columns and three and a half rows, thirteen pieces.
 export const logo: Picture = Picture(
   columns: 4,
   rows: 3.5,
@@ -100,21 +100,6 @@ export const logo: Picture = Picture(
   ],
 )
 
-/// One piece of a picture alone, in the middle of a square that is just large enough for it.
-export func alone(piece: Piece) -> Picture {
-  let across = piece.corners.map(c => c.0)
-  let down = piece.corners.map(c => c.1)
-  let width = across.max() - across.min()
-  let height = down.max() - down.min()
-  let side = max(width, height)
-  return Picture(
-    columns: side,
-    rows: side,
-    start: (across.min() - (side - width) / 2, down.min() - (side - height) / 2),
-    pieces: [piece],
-  )
-}
-
 /// The cut beside the title of a page. The same number always gives the same one, and neighbors differ in form and color.
 export func cut_of(number: int) -> Picture {
   let tints = Tint.cases
@@ -147,13 +132,11 @@ export func cut_of(number: int) -> Picture {
 /// The piece of a page, as a tile.
 export component PagePiece {
   property number: int
-  /// A band above the title, where there is no room beside it.
-  property is_flat: bool = false
   consume sizes
   Pieces(
     picture: cut_of(number),
     width: .fill,
-    min_height: if is_flat { 72px } else { self.width / 1.5 },
+    min_height: self.width / 1.5,
     joint: Stroke(sizes.joint, color.line),
     background: color.surface,
     clip: true,

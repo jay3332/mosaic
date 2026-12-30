@@ -672,6 +672,9 @@ contexts:
     - match: '(?:^|(?<=[{};]))\s*(semantics(?=\())'
       captures:
         1: storage.type.semantics.mosaic
+    - match: '(?:^|(?<=[{};]))\s*(page(?=\([ \t]*(?:$|[\p{L}_]+:)))'
+      captures:
+        1: storage.type.page.mosaic
     - match: '(?:^|(?<=[{};]))\s*(spec(?=[ \t]*\{))'
       captures:
         1: storage.type.spec.mosaic

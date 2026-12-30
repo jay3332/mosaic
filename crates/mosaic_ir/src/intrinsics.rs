@@ -6,11 +6,13 @@
 //! `wrapping_add` and the others like it are functions of `int`, and members of every type of whole numbers: `int64.wrapping_add`. For
 //! [`normalized`] they are the same, and the type of the result tells them apart.
 //!
-//! [`crate::locale::CURRENT`] is gone after [`crate::mono`], so nobody implements it. Two aren't in the standard library:
+//! [`crate::locale::CURRENT`] is gone after [`crate::mono`], so nobody implements it. Three aren't in the standard library:
 //! - `router.view(path: string) -> View` is what the app's `route` for a path shows, or nothing. The component `Router` is a slot with
 //!   `router.view(router.path)`.
 //! - `kernel.over` is `fade.over(old, new, 128)`: a function for each signature, whose first parameter is the kernel as a function value.
 //!   The others are its arguments, a list or a single value each.
+//! - `func.once(work: () -> T) -> () -> T` gives a function with the same result that works it out at the first call and remembers it. To give
+//!   back `work` itself is right too, and only slower. [`crate::background`] makes calls of it.
 //!
 //! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
 
@@ -76,6 +78,7 @@ const TOTAL: &[&str] = &[
     "float.parse",
     "float.sqrt",
     "float.to_float32",
+    "func.once",
     "image.at",
     "image.bytes",
     "image.pixels",
@@ -318,6 +321,7 @@ mod tests {
                     "router.",
                     // Runs a function that waits.
                     "List.map_async",
+                    "in_background",
                     "claim",
                 ]
                 .iter()

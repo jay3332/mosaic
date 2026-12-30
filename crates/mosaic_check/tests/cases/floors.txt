@@ -94,6 +94,22 @@ component Wide {
 >>   24:23 `Outer`: this shares a line with others, and gets at least the space that its content takes
 >>   fix (likely): let it be narrower than its content: 29:34 `` -> `, min_width: 0px`
 
+## content of a function that shows itself
+component Card { property content: View; Row { content } }
+component Tree {
+  func branch(n: int) -> View { if n > 0 { Card(content: branch(n - 1)) } else { Text("a") } }
+  Box(fill: true, height: self.width / 2) { Card(content: branch(3)) }
+}
+component Wide {
+  func branch(n: int) -> View { if n > 0 { Card(content: branch(n - 1)) } else { Box(width: self.width / 2, height: 20px) } }
+  Box(fill: true) { Card(content: branch(3)) }
+}
+component Page { Row { Tree(); Wide(); "a" } }
+>> layout.cyclic 7:93 `self.width`: `self.width` is only known if the width of `Wide` doesn't depend on what it shows
+>>   7:93 `self.width / 2`: this needs `self.width`, and decides how much space the content takes
+>>   10:32 `Wide`: this shares a line with others, and gets at least the space that its content takes
+>>   fix (likely): let it be narrower than its content: 8:17 `` -> `, min_width: 0px`
+
 ## one of two views at the root, both correct with one change
 component Either {
   property is_wide: bool

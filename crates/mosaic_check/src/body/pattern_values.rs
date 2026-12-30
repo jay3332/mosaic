@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, Ident, PatternKind};
 
 use super::Body;
 use super::pattern::Names;
+use super::shortcuts::named_key;
 use crate::patterns::{Pat, PatKind};
 use crate::text::{count_of, similar};
 
@@ -97,7 +98,12 @@ impl<'a> Body<'_, 'a> {
                 ),
             };
             let mut diagnostic = Diagnostic::error("match.pattern_type", p.span, message);
-            if let Ty::Struct(..) = self.c.kind(ty) {
+            if self.c.is_key(ty) && named_key(&name.name.as_str().replace('_', " ")).is_some() {
+                diagnostic = diagnostic.note(format!(
+                    "`k.is(.{0})` asks for this key alone, and `match k.named {{ case .{0} => … }}` whatever is held with it",
+                    name.name
+                ));
+            } else if let Ty::Struct(..) = self.c.kind(ty) {
                 diagnostic = diagnostic.note("a name takes the whole value, and conditions look at its fields: `case x if x.done => …`");
             }
             if let ("some" | "Some", Some([inner])) = (name.name.as_str(), args) {

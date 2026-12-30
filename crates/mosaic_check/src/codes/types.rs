@@ -397,6 +397,30 @@ func steps() -> List<float> = (0..10).map(i => float(i) / 10.0)
 "#,
     ),
     error(
+        "type.too_large",
+        "The type has too many parts",
+        "A tuple of two tuples has the parts of both. So a few steps that each put the last value into a tuple twice lead to types of enormous size. A `struct` without type parameters counts as one part, whatever it holds.",
+        r#"
+func f() -> int {
+  let a = (1, 2, 3, 4, 5, 6, 7, 8)
+  let b = (a, a, a, a, a, a, a, a)
+  let c = (b, b, b, b, b, b, b, b)
+  let d = (c, c, c, c, c, c, c, c)
+  return d.0.0.0.0
+}
+"#,
+        r#"
+struct Row { a: int; b: int; c: int; d: int }
+func f() -> int {
+  let a = Row(a: 1, b: 2, c: 3, d: 4)
+  let b = [a, a, a, a, a, a, a, a]
+  let c = [b, b, b, b, b, b, b, b]
+  let d = [c, c, c, c, c, c, c, c]
+  return d[0][0][0].a
+}
+"#,
+    ),
+    error(
         "type.tuple_index",
         "The tuple has no such part",
         "The parts of a tuple are counted from 0, so a pair has `.0` and `.1`.",

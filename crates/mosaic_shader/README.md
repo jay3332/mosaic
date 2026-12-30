@@ -19,7 +19,8 @@ kernel whose floating-point numbers are all `float32` gives the same bits as the
 
 `lower` writes one text in a dialect that looks like C, and `dialect.rs` spells it in each language. `library.txt` has the functions that a shader may need,
 such as `a + b` that notices an overflow, and only those that it uses become part of it. `cuda.txt` has those that CUDA gets in its own words: they are
-faster there, or give the same bits as the processor. Compile what is made for CUDA with `CUDA_OPTIONS`.
+faster there, or give the same bits as the processor. Compile what is made for CUDA with `CUDA_OPTIONS`. The text of `translate_pixel` has none of them:
+`mosaic_c` makes C of it, for processors.
 
 A graphics card can't stop in the middle. The first stop is noted in `run.stop`, and what is computed afterwards doesn't count. Loops look at it and end, and
 they count their rounds together, so that none hangs the screen. Loops whose number of rounds is small and known when translating do neither, if that is so

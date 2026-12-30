@@ -1,7 +1,7 @@
 //! Calls that are computed while the program is checked: those of a `const func` whose arguments are constant.
 //!
 //! Such a call becomes a constant without a name, so everything that comes after this treats it like one that is written. If it would stop, that
-//! is an error where the call stands. Everything else stays a call.
+//! is an error where the call stands. Everything else stays a call, and one that is too much work gets a warning.
 
 use mosaic_base::{BitSet, Diagnostic, Idx, IndexVec, Span};
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -13,7 +13,7 @@ use mosaic_ir::{
 };
 
 use crate::checker::Checker;
-use crate::consts::STEPS;
+use crate::consts::{STEPS, STEPS_SHOWN};
 use crate::decl::Owner;
 use crate::hash::{Map, Set};
 
@@ -115,6 +115,8 @@ impl Checker<'_> {
         let mut reported: Set<Span> = Set::default();
         let mut wrong = Vec::new();
         let mut later = Vec::new();
+        // Functions with a call that is too much work. One warning says enough about each.
+        let mut slow: Set<FuncId> = Set::default();
         let mut evaluator = Evaluator::new(&self.program, STEPS);
         for call in found {
             let mut key = String::new();
@@ -132,6 +134,10 @@ impl Checker<'_> {
                         match outcome {
                             Outcome::Done if fits => Fate::Known,
                             Outcome::Done | Outcome::Unknown => Fate::Stays,
+                            Outcome::TooMuch => {
+                                wrong.extend(self.too_much(code, &mut slow));
+                                Fate::Stays
+                            }
                             Outcome::Generic => Fate::Generic,
                             Outcome::Stops(places, why) => {
                                 let at = code.expr.span;
@@ -157,13 +163,19 @@ impl Checker<'_> {
         drop(evaluator);
         self.diagnostics.extend(wrong);
         if !later.is_empty() {
-            self.generic_fates(found, &later, &mut fates);
+            self.generic_fates(found, &later, &mut fates, &mut slow);
         }
         (fates, keys)
     }
 
     /// The same for calls that need functions of traits, in the program without type parameters.
-    fn generic_fates(&mut self, found: &[Found], later: &[usize], fates: &mut [Fate]) {
+    fn generic_fates(
+        &mut self,
+        found: &[Found],
+        later: &[usize],
+        fates: &mut [Fate],
+        slow: &mut Set<FuncId>,
+    ) {
         for at in later {
             fates[*at] = Fate::Stays;
         }
@@ -195,13 +207,17 @@ impl Checker<'_> {
                 continue;
             };
             let code = &program.globals[*id].value;
+            // The copy is of a function that has another place in this program.
+            let written = found[*at].code.as_ref().unwrap_or(code);
             fates[*at] = match evaluator.ahead(code) {
                 (Outcome::Done, true) => Fate::Known,
+                (Outcome::TooMuch, _) => {
+                    wrong.extend(self.too_much(written, slow));
+                    Fate::Stays
+                }
                 (Outcome::Stops(places, why), _) => {
                     let span = code.expr.span;
                     if !self.project.is_std(span.file) {
-                        // The copy is of a function that has another place in this program.
-                        let written = found[*at].code.as_ref().unwrap_or(code);
                         wrong.push(self.cannot_call(written, &places, &why));
                     }
                     Fate::Stops
@@ -210,6 +226,31 @@ impl Checker<'_> {
             };
         }
         self.diagnostics.extend(wrong);
+    }
+
+    /// The warning for a call that takes too long, if its function has none yet.
+    fn too_much(&self, code: &Code, slow: &mut Set<FuncId>) -> Option<Diagnostic> {
+        let ExprKind::Call(func, ..) = &code.expr.kind else {
+            return None;
+        };
+        if self.project.is_std(code.expr.span.file) || !slow.insert(*func) {
+            return None;
+        }
+        let name = self.func_name(*func);
+        let diagnostic = Diagnostic::warning(
+            "const.too_much",
+            code.expr.span,
+            "this is too much work to compute before the program runs, so it is called when the program gets here",
+        );
+        let is_own = !self.project.is_std(self.program.funcs[*func].span.file);
+        let instead = if is_own {
+            ". If it is only for the running program, leave out `const`"
+        } else {
+            ""
+        };
+        Some(diagnostic.note(format!(
+            "`{name}` is a `const` function: with constant arguments, up to {STEPS_SHOWN} calls and rounds of loops are tried at every check{instead}"
+        )))
     }
 
     /// A call that would stop.
