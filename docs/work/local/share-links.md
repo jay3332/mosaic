@@ -1,7 +1,7 @@
 # Links to what somebody wrote in the playground
 
-Status: working
-Updated:
+Status: ready
+Updated: 2026-12-30 16:06 UTC
 Paths: `crates/mosaic_tools/src/{share.rs,lib.rs}`, `crates/mosaic_cli/src/commands.rs`, `crates/mosaic_cli/src/commands/about.rs`, `crates/mosaic_cli/tests/program/{check,find,usage}.rs`, `playground/README.md`, `playground/test/{address,module}.test.mjs`, `docs/design/{reach,tools}.md`, `docs/guide/01-first-program.md`
 
 ## Done
@@ -12,6 +12,8 @@ Paths: `crates/mosaic_tools/src/{share.rs,lib.rs}`, `crates/mosaic_cli/src/comma
 - The guide has no examples that open in the playground, so there was nothing to change.
 
 ## How long the links are
+
+Made by the page. Those of the command are about 1 % longer or shorter at most, because they are packed by another library.
 
 | Program | Lines | Bytes | Link, in characters |
 | --- | --- | --- | --- |
@@ -43,12 +45,16 @@ So **a program can't send anything by itself**. What it knows could only leave w
 
 ## How it was tested
 
+- Tool 52786662785 passed for eea3a0395, the newest commit with code. It has tests for the form of the link, a folder, a missing file, a file that imports others, and one that is too long.
+- By hand, with the command of that run and `unpack` of the page in Node: the links of all 16 examples, an empty file, one with emoji, `é`, `ß` and Japanese, one with 100,000 characters and one with 300 lines give the same program again. Only the ends of lines from Windows become plain ones. A link that is cut off, and one with version 7, get their sentences.
 - `node --test playground/test/address.test.mjs`: 6 tests pass, among them the new one with 100 kB and letters outside of ASCII.
+- **Not run yet**: the page in a browser, and the new test in `module.test.mjs`, which needs `show.wasm`. Both are for the next run of Site.
 
 ## Questions
 
-1. **Should a program out of a link run at once?** The task says that whoever opens the link sees it running. I left the press, for the reason above. It would be one condition in `playground/page/main.js`.
+None. A program out of a link waits for *Run*: that was asked again and stays.
 
 ## For others
 
 - `mosaic share` and the page have the address and the two limits twice, in `share.rs` and `address.js`. When the site gets a domain, `share.rs` needs the new address.
+- If a mistake in the syntax hides an import from the checker, `mosaic share` still prints the link, and the page shows the mistakes.
