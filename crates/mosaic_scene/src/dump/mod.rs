@@ -41,7 +41,7 @@ pub struct Called {
 }
 
 /// Events that a dump doesn't mention, because people don't cause them directly.
-const QUIET: [EventId; 6] = [
+const QUIET: [EventId; 7] = [
     EventId::Appear,
     EventId::Disappear,
     EventId::Resize,
