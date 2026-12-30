@@ -351,7 +351,7 @@ impl<'a> State<'a> {
             }
         }
         let mut common = common.unwrap_or_else(|| self.line.wait(self.number));
-        for (around, look) in done {
+        for (around, look) in &mut *done {
             if self.has_colors(*around, look) {
                 self.point(*around, look, &mut common.pointed);
             }
