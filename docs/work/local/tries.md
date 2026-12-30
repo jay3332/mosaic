@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 11:56 UTC
+Updated: 2026-12-30 11:57 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -57,3 +57,17 @@ Repaired on `local/for-main-web`, which is in 2c3cf397e. The browser tests of `l
 
 - **Enter at a cell of a `Table` without controls didn't press its row.** Chromium takes the focus from an element in the moment in which its `tabindex` goes, and since 1fb79aa1c it goes. So the cell heard `blur` and `focus` again, although the focus only went on to something in it, and `Table` forgot what the key had asked for.
 - **A test window of 41.5px was 42px wide on a page**, because what is in a frame has whole pixels. That failed in `measure.mos`.
+
+## `local/web-parts-1` 97a4229e7, with `local/six-together` 2c3cf397e
+
+The two merge with one conflict, the list of parts in `mosaic_js/src/runtime.rs`. The run was stopped for the table above, before `mosaic_check`, Clippy and `cargo fmt` were through. The newer state 986b2b2e7 isn't tested yet.
+
+| Test | Result | In a newer state |
+| --- | --- | --- |
+| `mosaic_js --test parts` | 2 passed, 3 failed | |
+| `what_is_in_the_package` | `books.js` and `books.d.ts` weren't there | Both are there since aec67dbe7 |
+| `what_parts_cant_have_yet` | `gamepad.as_keys` was refused at line 0, because of `router` | Changed in aec67dbe7 |
+| `works_in_a_page_of_somebody_else` | Waits for `[role=button]`, but a `Button` is a `<button>` and has no such attribute | The test takes both now |
+| `mosaic_js --test left_out` | 13 passed. `fields_of_events_that_nobody_reads` fails, since its program has two root views | In a `Column` on `local/six-together` f6997b941, but not on `local/web-parts-1` |
+| `mosaic_tools --lib` | 438 passed. `a_test_that_only_fits_a_wide_window` fails: nothing is told of the test that stops | The test expects something else since f6997b941: that it passes in a narrow window |
+
