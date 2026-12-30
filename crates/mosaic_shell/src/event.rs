@@ -265,7 +265,7 @@ pub enum Drop {
 }
 
 /// Something that happened to the program rather than to one window.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Notice {
     /// [`Shell::appearance`](crate::Shell::appearance) changed.
     Appearance,

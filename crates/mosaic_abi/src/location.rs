@@ -25,7 +25,7 @@ impl Place {
     /// None for numbers that aren't a place. What isn't known about it is the worst that can be.
     pub fn checked(latitude: f64, longitude: f64, accuracy: f64, at: f64) -> Option<Self> {
         let is_place = latitude.abs() <= 90.0 && longitude.abs() <= 180.0 && at.is_finite();
-        let is_known = accuracy >= 0.0 && accuracy < HALF_WAY_AROUND;
+        let is_known = (0.0..HALF_WAY_AROUND).contains(&accuracy);
         is_place.then_some(Self {
             latitude,
             longitude,
