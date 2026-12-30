@@ -689,6 +689,7 @@ component Amount {
   }
 }
 import std.ui.{RadioGroup}
+import std.ui.{Checkbox}
 ",
     );
     let seen = (program.run(320, 240, &[Step::Look]))
