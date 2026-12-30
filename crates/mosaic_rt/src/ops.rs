@@ -339,6 +339,12 @@ impl Ops {
         ticket
     }
 
+    /// What the program waits for there perhaps never comes.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn only_listens(&mut self, ticket: Ticket) {
+        self.listening.push(ticket);
+    }
+
     /// The program waits until somebody wants to close this window.
     pub fn add_closing(&mut self, op: *mut Op, window: usize) {
         let ticket = self.add(op);

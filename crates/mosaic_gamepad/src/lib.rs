@@ -20,7 +20,16 @@ mod system;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 #[path = "system/apple.rs"]
 mod system;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos", target_os = "ios")))]
+#[cfg(target_os = "android")]
+#[path = "system/android.rs"]
+mod system;
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios"
+)))]
 #[path = "system/none.rs"]
 mod system;
 

@@ -9,6 +9,7 @@ pub(crate) mod disk;
 mod disk_tests;
 pub(crate) mod files;
 pub(crate) mod folder;
+pub(crate) mod gamepad;
 pub(crate) mod http;
 pub(crate) mod later;
 pub(crate) mod pictures;

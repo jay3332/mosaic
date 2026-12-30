@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// What Mosaic's activity is made of, and what the runtime and sound have in Java.
-pub(super) const SOURCES: [(&str, &str); 8] = [
+pub(super) const SOURCES: [(&str, &str); 9] = [
     (
         "Clipboard.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/Clipboard.java"),
@@ -14,6 +14,10 @@ pub(super) const SOURCES: [(&str, &str); 8] = [
     (
         "Files.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/Files.java"),
+    ),
+    (
+        "Gamepads.java",
+        include_str!("../../../mosaic_gamepad/android/java/dev/mosaic/Gamepads.java"),
     ),
     (
         "Media.java",

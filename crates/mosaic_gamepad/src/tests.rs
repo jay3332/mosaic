@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::kinds::kind_of;
 use crate::shared::{Desk, Pad, points_to, with_triggers};
-use crate::tables::{held_of, table_of};
+use crate::tables::{Hand, held_of, place_of_key, table_of};
 use crate::{Axes, Kind, News};
 
 fn desk() -> (Desk, Receiver<(u64, News)>) {
@@ -200,6 +200,31 @@ fn tables_of_windows() {
     assert_eq!(held_of(1), 1 << 9);
     assert_eq!(held_of(4 | 64), 1 | 1 << 12);
     assert_eq!(held_of(8192 | 16384), 1 << 11);
+}
+
+#[test]
+fn keys_of_android() {
+    let places = [96, 97, 99, 100, 104, 107, 108, 109, 110, 19, 22].map(place_of_key);
+    let wanted = [0, 1, 2, 3, 6, 11, 9, 8, 16, 12, 15].map(Some);
+    assert_eq!(places, wanted);
+    // Back, and the C of old ones.
+    assert_eq!([4, 98].map(place_of_key), [None, None]);
+
+    let mut hand = Hand::new(true);
+    // Some say that a trigger is pressed when it is only touched.
+    hand.press(6, true);
+    hand.press(0, true);
+    hand.pulled = [0.1, 0.9];
+    hand.cross = [-1.0, 1.0];
+    let axes = hand.axes();
+    assert_eq!(axes.triggers, [0.1, 0.9]);
+    assert_eq!(axes.held, 1 | 1 << 7 | 1 << 13 | 1 << 14);
+    let mut hand = Hand::new(false);
+    hand.press(6, true);
+    assert_eq!(
+        (hand.axes().triggers, hand.axes().held),
+        ([1.0, 0.0], 1 << 6)
+    );
 }
 
 #[cfg(target_os = "linux")]

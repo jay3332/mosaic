@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 47 // changes whenever something here changes
+#define MOS_INTERFACE 53 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -525,6 +525,20 @@ void mos_socket_send(mos_op *op, int32_t line, mos_str text);                   
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data);            // nothing, when it has left
 void mos_socket_close(int32_t line);
 void mos_socket_online(mos_op *op); // nothing, when the network is back
+
+// Gamepads, each with a number that stays the same while it is connected.
+typedef struct MOS_ALIASES mos_pad_news {
+  uint8_t what; // came, gone, down, up, unsupported, refused
+  int32_t pad;
+  int32_t code; // the button, or the kind
+  mos_str name;
+  bool can_rumble;
+} mos_pad_news;
+typedef struct MOS_ALIASES mos_pad_state { double left_x, left_y, right_x, right_y, left_trigger, right_trigger; int32_t held; } mos_pad_state;
+void mos_pad_next(mos_op *op); // mos_pad_news. One call at a time, and nothing looks at gamepads before the first one
+void mos_pad_axes(int32_t pad, mos_pad_state *state);
+void mos_pad_rumble(int32_t pad, double strong, double weak, double time);
+void mos_pad_type(mos_op *op, int32_t key, bool repeated); // bool: whether something has used it. 0 to 5: up, down, left, right, enter, escape
 
 // Pictures as files and as pixels: four bytes each, red, green, blue and alpha, not multiplied.
 typedef struct MOS_ALIASES mos_converted {

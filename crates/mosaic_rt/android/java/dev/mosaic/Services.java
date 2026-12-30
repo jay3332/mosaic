@@ -54,6 +54,11 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         }
     }
 
+    /** What the user sees of the program, or null. */
+    static Activity activity() {
+        return activity;
+    }
+
     /** The folder for the files of the program, which other programs can't read. */
     static String files() {
         return app.getFilesDir().getPath();

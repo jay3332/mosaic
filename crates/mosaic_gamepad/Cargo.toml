@@ -12,6 +12,9 @@ repository.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.22", default-features = false }
+
 [target.'cfg(windows)'.dependencies]
 # What windows-sys is made with. It has nothing of the Windows Runtime.
 windows-link = "0.2"
