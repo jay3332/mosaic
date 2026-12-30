@@ -168,6 +168,9 @@ fn a_selection_in_a_password() {
     let steps = Steps::read(actions).unwrap();
     let answer = tried(&program, actions);
     let text = answer.text(Default::default());
+    // That it has changed is told, also when the keyboard only selects.
+    let changed = "App.chosen: ••• -> •••\n";
+    assert_eq!(text.matches(changed).count(), 2, "{text}");
     // One line, and not one for each key.
     let sent = "Secret sent selection_change(•••)\n";
     let first = text.split("> press").next().unwrap();

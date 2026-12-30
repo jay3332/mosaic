@@ -1208,6 +1208,7 @@ impl App {
     }
 
     /// The place that an address with one of the schemes of the program leads to, without the `/` that it begins with.
+    #[cfg(feature = "runtime")]
     pub fn place_of<'a>(&self, address: &'a str) -> Option<&'a str> {
         mosaic_abi::Address::of_program(address, self.all_schemes())
     }

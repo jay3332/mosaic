@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use mosaic_interp::Code;
 use mosaic_interp::platform::{
     Answer, FileFailure, Located, NoLocation, NotAwake, Request, Sharing,
 };
-use mosaic_interp::{Code, Str};
 use mosaic_ir::Program;
 use mosaic_tools::run::system::{Around, Desk, System};
 

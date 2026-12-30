@@ -242,7 +242,7 @@ impl Runtime {
     pub(super) fn told_by(&self, instance: &Rc<Scope>, ty: TyId, value: &Value) -> Value {
         // Only the range itself, as fields and components around them tell it.
         match self.has_range(ty, 1) && self.has_secret_field(instance) {
-            true if !matches!(value, Value::None) => Value::Str(HIDDEN.into()),
+            true if !matches!(value, Value::None) => Value::hidden(value),
             _ => value.clone(),
         }
     }
