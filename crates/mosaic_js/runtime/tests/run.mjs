@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { parts } from '../names.js';
 import { bundle } from '../build.mjs';
 import { runTests, tests } from './check.js';
@@ -11,6 +12,15 @@ import { sockets } from './sockets.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), [file = '', name = ''] = process.argv.slice(2), files = readdirSync(here).filter(f => f.includes(file));
 let failures = 0;
+// A file that takes longer than two minutes hangs, maybe in a loop that leaves nothing else a turn. So another thread looks at the time, and ends everything.
+const watch = new Worker(`let test, timer;
+  require('node:worker_threads').parentPort.on('message', ([file, name]) => {
+    if (test = name) return;
+    clearTimeout(timer), timer = setTimeout(() => {
+      require('node:fs').writeSync(1, 'FAILED  ' + file + ': hangs in ' + (test || 'no test') + '\\n'), process.kill(process.pid, 'SIGKILL');
+    }, 120000);
+  });`, { eval: true });
+watch.unref();
 const report = (where, { n, failed, passed = [] }) => {
   console.log(`${failed.length ? 'FAILED' : 'ok'}  ${where}: ${n - failed.length} of ${n}`);
   failed.forEach(f => console.log('  ' + f));
@@ -19,9 +29,9 @@ const report = (where, { n, failed, passed = [] }) => {
 };
 
 for (const f of files.filter(f => f.endsWith('.node.mjs'))) {
-  tests.length = 0;
+  tests.length = 0, watch.postMessage([f]);
   await import(join(here, f));
-  report(f, await runTests(name));
+  report(f, await runTests(name, test => watch.postMessage([f, test])));
 }
 
 // Browser tests start with a line that says how to build them: without which parts, or with DEV, which the others don't have, and whether with the style sheet of programs.
@@ -60,6 +70,7 @@ if (inBrowser.length) {
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const browser = await chromium.launch();
   for (const f of inBrowser) for (const small of [false, true]) {
+    watch.postMessage([f]);
     const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || (first.includes('with DEV') ? [] : ['DEV']);
     const sheet = first.includes('with the real sheet') ? `@layer { ${css} ${layout} }`
       : css + ' #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset: 0 auto auto 0; max-width: 100%; max-height: 100% }';
@@ -70,6 +81,7 @@ if (inBrowser.length) {
     pages.set(id, `<!doctype html><meta charset=utf-8><style>${sheet}</style><body><script>scenarios = ${JSON.stringify(scenarios)}</script><script type=module>${code.replaceAll('</script', '<\\/script')}</script>`);
     const context = await browser.newContext({ viewport: { width: 800, height: 600 }, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(`${e.name}: ${e.message}\n${e.stack}`));
+    page.on('console', line => { if (line.type() === 'debug') watch.postMessage([f, line.text()]) });
     let touching, memory;
     // Real input: `await input('press', 'Tab')`.
     const input = async (kind, ...values) => {
@@ -99,7 +111,7 @@ if (inBrowser.length) {
     };
     await page.exposeFunction('input', input);
     await page.goto(`http://127.0.0.1:${server.address().port}/${id}/`);
-    const result = await page.evaluate(name => globalThis.runTests ? runTests(name) : { n: 1, failed: ['the script did not start'] }, name).catch(e => ({ n: 1, failed: [String(e)] }));
+    const result = await page.evaluate(name => globalThis.runTests ? runTests(name, test => console.debug(test)) : { n: 1, failed: ['the script did not start'] }, name).catch(e => ({ n: 1, failed: [String(e)] }));
     const expected = await page.evaluate(() => globalThis.expectedErrors || 0).catch(() => 0);
     if (errors.length !== expected) result.failed.push(`${errors.length} errors, ${expected} expected: ${errors.join('\n')}`);
     report(f + (small ? ', small' : ''), result);
