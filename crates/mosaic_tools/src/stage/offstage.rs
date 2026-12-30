@@ -182,6 +182,10 @@ impl Platform for Offstage {
         self.memory.set_title(window, title);
     }
 
+    fn open_window(&mut self, window: u32) -> bool {
+        self.memory.open_window(window)
+    }
+
     fn close_window(&mut self, window: u32) {
         self.memory.close_window(window);
     }

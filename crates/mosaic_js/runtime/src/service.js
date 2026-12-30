@@ -433,6 +433,9 @@ export function* keepAwake() {
     return stop;
   });
 }
+/** `open_window`: a page is one window, and shows what is in the others itself. */
+export const noWindows = () => false;
+
 /** `window.menu_choice`: the bar of the system belongs to the browser. */
 export function* noMenus() {}
 /** `window.set_full_screen`. Browsers only do it right after a press. */

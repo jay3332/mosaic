@@ -283,6 +283,8 @@ impl Headless {
             let mut done = |text: String| self.done.push(text);
             match wish {
                 Wish::Title(_, title) => done(format!("title: {title}")),
+                // There is only one here.
+                Wish::Window(_) => {}
                 Wish::Close(_) => {
                     done("the window closes".to_owned());
                     self.is_closed = true;

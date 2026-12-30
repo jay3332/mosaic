@@ -252,6 +252,10 @@ impl<P: Platform> Platform for Watched<P> {
         self.inner.http_left(line)
     }
 
+    fn open_window(&mut self, window: u32) -> bool {
+        self.inner.open_window(window)
+    }
+
     fn close_window(&mut self, window: u32) {
         self.trace.note("closed", || "the window".to_owned());
         self.inner.close_window(window);

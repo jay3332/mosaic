@@ -657,6 +657,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "char.is_letter" => "isLetter",
         "char.is_space" => "isSpace",
         "instant_iso" => "isoInstant",
+        "open_window" => "noWindows",
         "page_is_on_apple" => "isApple",
         "instant_parse" => "parseInstant",
         "date_iso" => "isoDate",

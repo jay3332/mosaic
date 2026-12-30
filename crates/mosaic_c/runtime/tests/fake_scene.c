@@ -882,6 +882,11 @@ void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
 bool mos_page_is_on_apple(void) { return false; }
+
+bool mos_window_of_app(int32_t number) {
+  (void)number;
+  return false;
+}
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
 mos_strs mos_cli_given(void) { return (mos_strs)mos_list_new(0, sizeof(mos_str)); }
 bool mos_cli_fact(uint8_t about) { return MOS_UNUSED(about), false; }

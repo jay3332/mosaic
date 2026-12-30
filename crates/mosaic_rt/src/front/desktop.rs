@@ -250,6 +250,27 @@ impl Program {
         super::places::show();
     }
 
+    /// Opens a window of the app with its content, or brings it to the front if it is open.
+    fn show_window(&mut self, cx: &mut Shell, number: u16) {
+        if let Some(view) = self.views.iter().find(|view| view.number == number) {
+            return cx.focus_window(view.window);
+        }
+        let Some(window) = turns::app_windows(self.app).get(usize::from(number)) else {
+            return;
+        };
+        let options = window_options(self.app, window);
+        let window = match self.open_window(cx, options, number) {
+            Ok(view) => view.window,
+            Err(error) => return crate::stop::warn("platform.window", &error),
+        };
+        let size = keys::resize(&cx.metrics(window));
+        let places = turns::open_all([(number, super::new_scene(), size)], appearance_of(cx));
+        if let Some(view) = self.view(window) {
+            view.place = places.first().copied();
+        }
+        cx.request_frame(window);
+    }
+
     /// Opens a window, which has no content yet.
     fn open_window(
         &mut self,
@@ -479,6 +500,7 @@ impl Program {
                     self.rename(cx, window, title);
                 }
             }
+            Wish::Window(number) => self.show_window(cx, number),
             Wish::Close(place) => {
                 if let Some(window) = self.window_at(place) {
                     self.ask_to_close(cx, window, true);
@@ -864,18 +886,15 @@ impl App for Program {
         if self.is_library {
             return self.start_library(cx);
         }
-        for (number, window) in (0..).zip(turns::app_windows(self.app)) {
-            if number > 0 && cfg!(any(target_os = "android", target_os = "ios")) {
-                break; // there is only one
-            }
+        // Phones show one window at a time.
+        let has_windows = !cfg!(any(target_os = "android", target_os = "ios"));
+        with(|rt| rt.has_windows = has_windows);
+        // The others open when the program asks for them.
+        if let Some(window) = turns::app_windows(self.app).first() {
             let options = window_options(self.app, window);
-            match self.open_window(cx, options, number) {
-                Ok(_) => {}
-                Err(error) if number == 0 => {
-                    *self.failed.borrow_mut() = Some(error);
-                    return cx.quit();
-                }
-                Err(error) => crate::stop::warn("platform.window", &error),
+            if let Err(error) = self.open_window(cx, options, 0) {
+                *self.failed.borrow_mut() = Some(error);
+                return cx.quit();
             }
         }
         super::begin(self.app, cx.appearance().language);

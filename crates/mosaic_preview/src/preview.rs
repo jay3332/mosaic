@@ -72,8 +72,6 @@ pub struct Preview {
     is_told: bool,
     /// How many warnings were told.
     warned: usize,
-    /// It was told that a terminal has only the first window.
-    has_more: bool,
     /// What is behind shows through: this lies over another one.
     is_clear: bool,
     /// What it wants from the system, and nobody has done yet.
@@ -184,7 +182,6 @@ impl Preview {
             stop: None,
             is_told: false,
             warned: 0,
-            has_more: false,
             is_clear: false,
             wishes: Vec::new(),
             clocks: None,
@@ -211,31 +208,40 @@ impl Preview {
         let mut before = std::mem::take(&mut self.views);
         self.views.push(View::new());
         for (number, name) in self.windows() {
-            let most = self.views.len().max(number as usize + 1);
-            self.views.resize_with(most, View::new);
-            self.use_window(number);
-            let options = self.window();
-            let name = Some(name);
-            let known = before.iter().position(|view| view.name == name);
-            let known = known.map(|at| before.swap_remove(at));
-            let is_given = number == 0 && self.around.size.is_some();
-            if known.is_none() && !is_given {
-                let scale = self.session.setup().scale;
-                self.run(|session| {
-                    session.input(Input::Resize {
-                        size: Size::new(options.size.width, options.size.height),
-                        scale,
-                        insets: [0.0; 4],
-                    })
-                });
-            }
-            // What the program has called it stays until the source gives it another title.
-            let known = known.filter(|view| view.declared == options.title);
-            let title = known.and_then(|view| view.title);
-            let view = self.view();
-            (view.name, view.declared, view.title) = (name, options.title, title);
+            let known = before
+                .iter()
+                .position(|view| view.name.as_ref() == Some(&name));
+            self.begin_view(number, known.map(|at| before.swap_remove(at)));
         }
         self.use_window(0);
+    }
+
+    /// Makes what there is for an open window. One that is new gets the size that the program says.
+    fn begin_view(&mut self, number: u32, known: Option<View>) {
+        let most = self.views.len().max(number as usize + 1);
+        self.views.resize_with(most, View::new);
+        self.use_window(number);
+        let options = self.window();
+        let is_given = number == 0 && self.around.size.is_some();
+        if known.is_none() && !is_given {
+            let scale = self.session.setup().scale;
+            self.run(|session| {
+                session.input(Input::Resize {
+                    size: Size::new(options.size.width, options.size.height),
+                    scale,
+                    insets: [0.0; 4],
+                })
+            });
+        }
+        let name = self.windows().into_iter().find(|(of, _)| *of == number);
+        // What the program has called it stays until the source gives it another title.
+        let known = known.filter(|view| view.declared == options.title);
+        self.views[number as usize] = View {
+            name: name.map(|(_, name)| name),
+            declared: options.title,
+            title: known.and_then(|view| view.title),
+            ..View::new()
+        };
     }
 
     /// Goes on with a changed program, with the state that still has a place. If that state is what stops the program again, it starts anew.
@@ -497,15 +503,6 @@ impl Preview {
             tell::note(&format!("{at}: {}", warning.message));
         }
         self.warned = warnings.len();
-        let app = self.session.program().app.as_ref();
-        let has_more =
-            self.around.place.name == "terminal" && app.is_some_and(|app| app.windows.len() > 1);
-        if has_more && !self.has_more {
-            self.has_more = true;
-            tell::note(
-                "In a terminal, an app has only its first window. What is in another one shows with `mosaic run <file>:<Component>`.",
-            );
-        }
         if let Some(trap) = self.session.stopped()
             && !self.is_told
         {
@@ -539,15 +536,35 @@ impl Preview {
 
     /// Notes what the program wants now, and what it calls its windows.
     fn hear_wishes(&mut self) {
-        let wishes = self.desk.wishes();
-        for wish in &wishes {
-            if let Wish::Title(number, title) = wish
-                && let Some(view) = self.views.get_mut(*number as usize)
-            {
-                view.title = Some(title.clone());
+        // A window that opens can have wishes, too.
+        loop {
+            let wishes = self.desk.wishes();
+            if wishes.is_empty() {
+                return;
             }
+            for wish in &wishes {
+                match wish {
+                    Wish::Title(number, title) => {
+                        if let Some(view) = self.views.get_mut(*number as usize) {
+                            view.title = Some(title.clone());
+                        }
+                    }
+                    Wish::Window(number) => self.open(*number),
+                    _ => {}
+                }
+            }
+            self.wishes.extend(wishes);
         }
-        self.wishes.extend(wishes);
+    }
+
+    /// Opens a window of the app, unless it is open.
+    fn open(&mut self, number: u32) {
+        if self.run(|session| session.runtime().open_window(number)) {
+            let shown = self.session.window();
+            self.begin_view(number, None);
+            self.use_window(shown);
+            self.settle();
+        }
     }
 
     /// Writes down what has happened.

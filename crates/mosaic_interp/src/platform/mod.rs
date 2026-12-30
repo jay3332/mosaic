@@ -100,6 +100,13 @@ pub trait Platform: Any {
         let _ = (window, title);
     }
 
+    /// Asks for a window of the app to be opened with [`Runtime::open_window`](crate::Runtime::open_window), or brought to the front if it is open.
+    /// False where there is only one window. The first one then shows what is in the other.
+    fn open_window(&mut self, window: u32) -> bool {
+        let _ = window;
+        false
+    }
+
     /// Asks for a window to be closed.
     fn close_window(&mut self, window: u32) {
         let _ = window;

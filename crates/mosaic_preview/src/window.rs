@@ -461,6 +461,12 @@ impl Windows {
                     view.says = title.to_string();
                 }
             }
+            // One that is new has opened in front.
+            Wish::Window(number) => {
+                if let Some(view) = self.views.iter().find(|view| view.number == number) {
+                    cx.focus_window(view.window);
+                }
+            }
             Wish::Close(number) => self.ask_to_close(cx, number, true),
             Wish::Open(url) => drop(cx.open_url(&url)),
             Wish::Copy(text) => cx.write_clipboard(&text),

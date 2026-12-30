@@ -42,6 +42,10 @@ pub struct Memory {
     pub opened: Vec<String>,
     /// Titles that the program gave to windows, in order.
     pub titles: Vec<(u32, String)>,
+    /// The program can have more than one window.
+    pub has_windows: bool,
+    /// What it wanted to open.
+    pub windows_opened: Vec<u32>,
     /// Windows that the program wanted to close.
     pub closed: Vec<u32>,
     /// What stands in for foreign functions.
@@ -105,6 +109,8 @@ impl Default for Memory {
             requests: Vec::new(),
             opened: Vec::new(),
             titles: Vec::new(),
+            has_windows: false,
+            windows_opened: Vec::new(),
             closed: Vec::new(),
             assets: HashMap::new(),
             foreign: Table::default(),
@@ -485,6 +491,13 @@ impl Platform for Memory {
 
     fn set_title(&mut self, window: u32, title: &str) {
         self.titles.push((window, title.to_owned()));
+    }
+
+    fn open_window(&mut self, window: u32) -> bool {
+        if self.has_windows {
+            self.windows_opened.push(window);
+        }
+        self.has_windows
     }
 
     fn close_window(&mut self, window: u32) {

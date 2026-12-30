@@ -137,7 +137,11 @@ impl<'a> Checker<'a> {
             let title = self.title_in_cover(module, app, window, covers);
             let content = plain_use(comp, Vec::new(), span);
             let content = Expr::new(ExprKind::MakeView(Box::new(content)), TypeTable::VIEW, span);
-            let number = Expr::new(ExprKind::Const(Const::Int(at as i128)), TypeTable::INT, span);
+            let number = Expr::new(
+                ExprKind::Const(Const::Int(at as i128)),
+                TypeTable::INT,
+                span,
+            );
             let mut given = vec![("at", Code::constant(number)), ("title", title)];
             given.push(("children", Code::constant(content)));
             let of = &self.program.comps[cover];

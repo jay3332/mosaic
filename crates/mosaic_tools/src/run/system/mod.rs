@@ -47,6 +47,8 @@ use self::storage::Storage;
 pub enum Wish {
     /// Another title for a window.
     Title(u32, String),
+    /// A window of the app opens, or comes to the front if it is open.
+    Window(u32),
     /// A window closes.
     Close(u32),
     /// An address in the browser.
@@ -689,6 +691,15 @@ impl Platform for System {
 
     fn set_title(&mut self, window: u32, title: &str) {
         self.desk.wish(Wish::Title(window, title.to_owned()));
+    }
+
+    fn open_window(&mut self, window: u32) -> bool {
+        // A terminal has only the first one.
+        let has_windows = self.name != "terminal";
+        if has_windows {
+            self.desk.wish(Wish::Window(window));
+        }
+        has_windows
     }
 
     fn close_window(&mut self, window: u32) {

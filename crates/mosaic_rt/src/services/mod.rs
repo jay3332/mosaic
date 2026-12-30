@@ -52,6 +52,8 @@ use crate::runtime::{Focus, Window, with};
 pub(crate) enum Wish {
     /// The title of the window at this place.
     Title(usize, String),
+    /// The window with this number in the app opens, or comes to the front.
+    Window(u16),
     /// The window at this place closes.
     Close(usize),
     OpenUrl(String),
@@ -153,7 +155,11 @@ pub(crate) fn refuse(wish: &Wish) {
         }
         Wish::Plan(ticket, _) => finish(*ticket, Answer::Scheduled(Scheduled::Refused)),
         Wish::Share { ticket, .. } => finish(*ticket, Answer::Shared(Sharing::Cancelled)),
-        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Withdraw(_) => {}
+        Wish::Title(..)
+        | Wish::Window(_)
+        | Wish::Close(_)
+        | Wish::OpenUrl(_)
+        | Wish::Withdraw(_) => {}
     }
 }
 
@@ -335,6 +341,18 @@ pub unsafe extern "C" fn mos_window_announce(inside: Number, text: TextRef, urge
     });
     // A page has only a picture of this program, and a terminal only its letters.
     !crate::front::has_cells() && !cfg!(target_family = "wasm")
+}
+
+/// `window.open`, which shows the window inside of the first one where this is false.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_window_of_app(number: i32) -> bool {
+    let has_windows = with(|rt| rt.has_windows);
+    if let Ok(number) = u16::try_from(number)
+        && has_windows
+    {
+        wish(Wish::Window(number));
+    }
+    has_windows
 }
 
 /// `window.close`

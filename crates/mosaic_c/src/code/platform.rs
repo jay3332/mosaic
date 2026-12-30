@@ -39,6 +39,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("http.left", "mos_http_left", ACTS),
     ("http.new_line", "mos_http_line", ACTS),
     ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
+    ("open_window", "mos_window_of_app", ACTS),
     ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
     ("random.float", "mos_random_float", ACTS),
     ("storage.get", "mos_storage_get", SEES),
