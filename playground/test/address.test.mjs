@@ -19,6 +19,13 @@ test('there and back', async () => {
   assert.ok(packed.length < read('todo').length * 0.6, String(packed.length));
 });
 
+test('100 kB', async () => {
+  const names = ['darkroom', 'glass', 'sketch', 'settings', 'todo', 'chat', 'album'];
+  const text = names.map(read).join('// 😀 é 日本\n').repeat(3).slice(0, 100_000);
+  assert.equal(text.length, 100_000);
+  assert.equal(await unpack(await pack(text)), text);
+});
+
 test('without compression', async () => {
   const { CompressionStream, DecompressionStream } = globalThis;
   delete globalThis.CompressionStream;
