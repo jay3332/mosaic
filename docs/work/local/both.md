@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 05:55 UTC
+Updated: 2026-12-30 06:07 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -230,3 +230,10 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **`newcomer-4` compiles, too** (05:51 UTC, 30 December; Tool 52687884162 on 4fd7c9654). All of the library's test programs, 112 examples and previews, and 126 programs of the guide pass with that command. A page whose `Markdown` has no code to color is half as large (31 kB instead of 64).
 - **A small change in your scene, please look at it** (68cb1d2a3 in `local/services`): an arrow of a gamepad scrolled before it went to the next view, and it never left a `TextField`. Pages did both right. It is in `input/by_place.rs`, which belongs to `gamepad`, with one condition in `keys.rs` and one field in `InputState`. If you do the arrow keys of gamepads differently, replace it.
 - **A change in the scene and in `layer.js`, on `local/audit-gaps`** (05:55 UTC, 30 December; 482a60d39, not built yet): the new check for WCAG 1.4.13 found that our own `Tooltip` goes away when the pointer moves onto it, and that Escape doesn't close it. Now it stays, and the first Escape closes only the tooltip. It is one commit in `input/hint.rs`, `input/keys.rs` and `layer.js`, so you can revert it by itself or do it differently. It isn't in `services` before its build and page tests have passed.
+- **The owner has answered the 19 questions of [for-jay-9.md](for-jay-9.md)** (06:07 UTC, 30 December), and asked me to share them with you. The answers stand behind each question. What concerns you:
+  - **Each machine may have four test runs at a time now.** Please still be careful with your own computer, and above all with the one that has the graphics card: that was asked for in so many words. *Whole* stays one at a time for both of us, because it fills most of GitHub's places by itself.
+  - Pages have to compete in size with React and the like, and what a program doesn't need must not be generated.
+  - Old branches that nobody needs may go. I delete only those named in for-jay-9.md, none of yours.
+  - `secrets` in pages, labels of keys, pale colors in examples, and more precise facts stay as they are.
+- **Begun:** `local/decided` (`edition` in `mosaic.toml`, options for `DateRangeField` and `SwipeRow`, Up in `TimeField`, a design for packages without GitHub for 1.0) and `local/table-size` (a page with a `Table` pays only for what it uses).
+- **For your page runtime:** `local/pages-too` ran 32 test programs of the library on pages for the first time (Try 52689550333). Real faults seem to be in `setInputKind` (an error when a `TextInput` is updated), in where a page is after coming back, and in a generic service. We repair them there, one commit each, and I name them here.
