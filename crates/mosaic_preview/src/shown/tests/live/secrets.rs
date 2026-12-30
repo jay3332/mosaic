@@ -118,6 +118,33 @@ fn a_password_with_a_selection() {
     assert!(selected.all(|line| line.data == "•••"));
 }
 
+/// What is around the field hears each key before the field does.
+#[test]
+fn a_view_around_a_password_hears_its_keys() {
+    let program = PROGRAM
+        .replace("  state copy = ", "  state keys = 0\n  state copy = ")
+        .replace(
+            "  Column {\n    TextField(label: \"Name\"",
+            "  Column(on key(_) { keys += 1; return false }) {\n    TextField(label: \"Name\"",
+        );
+    assert_eq!(program.matches("keys").count(), 2);
+    let folder = Folder::new("secret-keys", &program);
+    let mut open = Open::new(&folder);
+    open.tree();
+    type_it(&mut open);
+    let moment = everything(&mut open);
+    is_clean(&moment);
+    let mut keys = (moment.log.iter()).filter(|line| line.what.starts_with("key "));
+    assert_eq!(keys.next().expect("it is noted").data, "•••");
+    assert!(keys.all(|line| line.data == "•••"));
+    // Those for another field are told.
+    open.screen.click(Role::TextField, "Name");
+    open.screen.key(NamedKey::Character, "q");
+    let moment = everything(&mut open);
+    let mut keys = (moment.log.iter()).filter(|line| line.what.starts_with("key "));
+    assert_eq!(keys.next_back().expect("it is noted").data, "\"q\"");
+}
+
 /// The person looks at it, selects it, copies it, and pastes it where everybody can read it.
 #[test]
 fn a_person_selects_and_copies_a_password() {
