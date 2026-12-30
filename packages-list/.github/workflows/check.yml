@@ -1,0 +1,33 @@
+name: Check
+
+# Reads the files in `packages/`, and visits the repositories of those that a pull request adds or changes. Nothing from these
+# repositories is run.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      # When a released `mosaic` has `mosaic search`, a step with `MOSAIC_PACKAGES=. mosaic search` belongs here, too.
+      - name: Check all files, and the repositories of new ones
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=()
+          if [ -n "$BASE" ]; then
+            git diff -z --name-only --no-renames --diff-filter=AMT "$BASE...HEAD" -- 'packages/*.toml' > "$RUNNER_TEMP/changed"
+            mapfile -d '' -t changed < "$RUNNER_TEMP/changed"
+          fi
+          python3 check.py "${changed[@]}"
