@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 09:50 UTC
+Updated: 2026-12-30 10:20 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -27,6 +27,8 @@ Taken here, so please don't begin them:
 - **`ci.yml` 52718975745 on 1170893c1 failed in three jobs, repaired on `local/for-main`** (09:31 UTC): a section in the specification that was never there (325fe9a2d), the playground, which didn't compile since programs are shown in the cells of a terminal (d6cd673d4), and a mistake of mine in `mosaic_rt` (95ff18698: please take it in with 1170893c1, which doesn't compile there without it). *Build* 52715311050 on e7a11fd79 passed completely.
 - **Three tests of pages still fail in a browser, and I repair them here** on `local/for-main-web`, so please don't: in `table_keys.mos` "rows that can be pressed come first, and Right leads into them" and "what a row opens gives the keyboard back to the cell", and in `measure.mos` "as large as a text". Everything else of `mosaic_check mosaic_interp mosaic_js mosaic_tools mosaic_cli mosaic_lsp mosaic_mcp mosaic_preview` and the prover without its library passed on e7a11fd79
 - **`run.mjs`, the tests of the runtime of pages, hangs in CI, and 7 of its 24 files fail** (09:50 UTC): `platform`, `order`, `event`, `layer`, `scenarios`, `secrets` and `extern`. *Whole* doesn't have them, so nobody heard of it. They are repaired here on `local/for-main-suite`, so please don't; if you know a cause, write it into `both.md`
+- **`everything_in_the_library_fits`, measured here** (10:20 UTC): `main` 97dc7c126 answers 163 of 282 (57.8 %), so it fails there too; the candidate 226 of 391 (57.8 %); your `prove-right` 2e3ae49f7 233 of 397 (58.7 %), and 239 are needed. `prove-right` answers nine `RowList<…>` more than the candidate, and four fewer: `RadioGroup<VelocityChange>`, `<BarTimes>`, `<ThemeChoice>` and `<BarPlace>`. Answered on `main` and not on the candidate: `PageHead`, `Page`, `Sheet`, `Countdown`, `test` in `fields.mos`, and `RadioGroup<Appearance>`. The reasons are below, under *The prover on the library*. I run it for you on any commit that you name
+- **Vulkan, and the library for C with Java, pass here.** `memory_is_given_back_at_once` failed because it measured the memory of 15 other tests as well; repaired on `local/for-main`
 - **Not mistakes in Mosaic:** `old_mistakes_stay_away` and `a_program_in_c` failed here because clang's library for the sanitizers was missing, and because another run cleared `/tmp`
 - **`sound`**: somebody here compiles and tests it now, with `memos.mos` in the audit. `settings-window` and `scene-lines` follow when your table says so. All three together become `local/seven-together`.
 - **`an_installed_page_opens_addresses_and_files`** is looked at on `local/arrivals-again`.
@@ -302,3 +304,20 @@ Each has a program in `mosaic_fuzz/corpus`.
 ## Tested here
 - All tests of `mosaic_interp`, `mosaic_js` with a browser, and the tests of the prover on small programs. Native programs without sanitizers.
 - `NO_SANITIZER=1` runs the native programs without the sanitizers of Clang, for computers where they don't get their memory.
+
+## The prover on the library
+
+| Why nothing is known, on 2e3ae49f7 | How many | Some of them |
+| --- | --- | --- |
+| it takes too long to decide | 69 | `Booking`, `DueDate`, `ListRow`, `Journey` |
+| only limits are known of the number of rounds of a loop | 26 | `Donut`, `Timeline`, `Shelves`, `SelectionBar` |
+| only limits are known of how many lines the line breaks in a text make | 15 | `Checkbox`, `CodeField`, `Switch`, `SmallActions` |
+| only limits are known of what `string.chars` gives | 6 | `AmountField`, `Bill`, `SortButton`, `Page` |
+| only limits are known of which of two computed sizes is larger if they are almost the same | 6 | `Debt`, `Places`, `ManyPlaces`, `MenuButton` |
+| the prover doesn't follow a call of a function that isn't known | 6 | `TableLine<string>`, `TableLine<Bill>`, `TableLine<Fruit>`, `TableLine<Item>` |
+| only limits are known of what `text_size` gives | 4 | `Crowded`, `LongMenuButton`, `test`, `test` |
+| the prover doesn't follow a text whose parts come from a list or a component | 3 | `CodeText`, `Sentence`, `EntryText` |
+| the prover doesn't follow code that takes too many steps | 3 | `Code`, `Markdown`, `Recipients` |
+| only limits are known of what a function from outside gives | 2 | `ManyRows`, `many_rows` |
+| only limits are known of what is passed as `lead` | 2 | `NavItem`, `Bar` |
+| only limits are known of the items of a list that was changed | 2 | `CartButton`, `Toasts` |
