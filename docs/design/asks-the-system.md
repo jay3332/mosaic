@@ -255,6 +255,57 @@ fix: add `location_reason = ""`, and say in it what the person gets from it, suc
 
 Each has the code `app.reason`. A service is used if something reaches an `intrinsic` function whose name begins with `location.`, so whoever builds `microphone` or `camera` calls them `microphone.…` and `camera.…`, and has nothing else to do for this.
 
+## Where the device is
+
+**Being built** on `local/location`, after the reason.
+
+```mosaic
+import std.location.{LocationError, Place, location}
+
+component Here {
+  consume location
+  state place: Place? = none
+  state problem: LocationError? = none
+  mount { problem = await location.follow(.exact, new => place = new) }
+  if let place {
+    Text("${place.latitude}, ${place.longitude}, within ${place.accuracy.round()} m")
+  } else if let problem {
+    Text(problem.message)
+  }
+}
+```
+
+| | |
+| --- | --- |
+| `await location.now(precision = .rough) -> Result<Place, LocationError>` | Once. A place from the last 10 seconds counts. It asks the person if nobody has yet, and gives up 30 seconds after they have said yes |
+| `await location.follow(precision = .rough, moved) -> LocationError` | Calls `moved` with the place and with each new one, as long as it waits, so it ends with its component. That it ends by itself means that nothing more comes |
+| `Place` | `latitude` and `longitude` in degrees (WGS 84), `accuracy` in meters, and `at`, the moment when it was measured |
+| `Precision` | `.rough` for the weather or the next shop, about 1 to 5 km, and `.exact` for a map. It says what is enough: the system can give more or less, and the person can have allowed only a rough place |
+| `LocationError` | `.refused`: the person or the system has said no. `.unsupported`: there is nothing here that knows. `.unavailable`: nothing was found, such as indoors, or it is switched off. Each has a `message` |
+| `TestLocation()` in tests | `move(latitude, longitude, accuracy: 10)`, `fail(.refused)`, and `is_followed`, whether the program wants to know now |
+
+**Only while somebody looks.** While no window of the program can be seen, nothing is measured, and calls go on waiting. Nothing goes on in the background, and there is no way to ask for that. When the last call ends, the device stops measuring.
+
+**The position of a person is private**
+
+- It stands in no line of the log, no message about an error, and no recording. Tools that show the states of a running program write `Place(•••)`. A recording keeps that there was an answer, and gives another place when it is played.
+- What the program does with it is up to the program. So the documentation says: ask when somebody presses something that needs it, take `.rough` if that is enough, don't keep a list of places, and send it to a server only if the person expects that.
+
+**On each system**
+
+| | What answers | What to know |
+| --- | --- | --- |
+| iOS, macOS | Core Location, with "while using the app" and `reducedAccuracy` for `.rough` | A program on macOS outside of a bundle, as with `mosaic run`, gets `.unsupported` |
+| Android | `LocationManager`, without Google's services: the network and the satellites, whichever is there | `.rough` asks only for the approximate place |
+| Windows | `Geolocator` | The person switches it on in the settings, for all programs of the desktop at once |
+| Linux | [GeoClue](https://gitlab.freedesktop.org/geoclue/geoclue) over the bus of the system | `.unsupported` without the service. Some desktops ask, others have a list |
+| Pages | `navigator.geolocation` | Only with `https` or on the own computer, otherwise `.unsupported`. A page in another one needs `allow="geolocation"` |
+| Terminal | Nothing | `.unsupported` |
+
+**What crosses into the runtimes** is two calls of an internal service: `location.allowed(exact, reason)`, which asks, and `location.next(exact, after)`, which waits for a place that was measured later than that moment. All rules above are Mosaic code in `std/core/location.mos`, the same everywhere. `MOS_INTERFACE` is 52.
+
+**Left out.** Distances: on a sphere they are wrong by up to 0.5 %, and the exact way takes a hundred lines. Height, speed and direction: many devices don't have them. Places in the background and "tell me when somebody comes near": they need other permissions and another review by the stores.
+
 ## Several forms on the clipboard
 
 ```mosaic
