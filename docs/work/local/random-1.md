@@ -1,7 +1,7 @@
 # Random programs on the common state
 
 Status: working
-Updated: 2026-12-30 11:56 UTC
+Updated: 2026-12-30 12:49 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was found needs
 
 ## Done
@@ -19,6 +19,10 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 - **A `layout` in a `layout`, in tests in a browser.** The inner one stayed as it was arranged for the narrow width at which it had been measured, so a button in a row of a `RowList` with `chosen` was gone. In Node, the stand-in didn't know either how wide a `layout` wants to be.
 - **`focus.to`, arrows and gamepads on pages.** Chromium puts what gets the focus in the middle if it couldn't be seen. The specification says that each `Scroll` moves as little as needed, and now it does. Tab in a browser is still the browser's own.
 - **Tab into a field.** In tests on pages, the text wasn't selected as in a browser and in the scene, so `selection_change` didn't come. With a real keyboard this was only missing where Tab starts again at the first view of a modal layer, and with a gamepad.
+- **Something dropped on what is disabled.** A page gave files and texts to a view around it. By the specification nobody gets them.
+- **Carrying something in a list that is scrolled.** Chromium moves what is scrolled when a room opens above it, and a list that was a row shorter for a moment came back scrolled less far. So a row went to another place than the one that was shown. Both are gone.
+- **Around a `layout`.** While it was arranged again, what is around it was less high for a moment. Near its end, that scrolled a page back a little.
+- **A view with an empty `href`** and something in it that can have the focus was a stop for Tab on a page, though it leads nowhere. So Tab in a `RowList` stopped at each `ListRow` once more.
 - **The interpreter in comparisons** had only `print` and `storage`, so each program stopped there that asks for the full screen or anything else of the system. Now it has what `mosaic test` has.
 - **Page tests of the runtime.** `event`, `layer`, `extern`, `order` and `platform` failed before any of this. All were mistakes of the tests: expected answers from before a change, a stage that kept what a stopped program had put off, and a second program that ended the task of the first. `scenarios` lacked two scenarios of the specification, `secrets` wanted a warning that only programs in development give, and `event` forgot that Safari's gestures are left alone where fingers touch the screen.
 
@@ -35,6 +39,21 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 
 ## For others
 
+- **Checker, crash: two components that show each other.** The stack overflows and the process ends, also in `mosaic check` and in the editor's server. It needs no unfinished program, only that each is the outermost view of the other. One that shows itself is told of (`component.endless`). `unfinished` 97998, 139237, 161231 with the files of 169ccd485, and 323490 with those of 21ef29792.
+
+  ```mosaic
+  component A { B() }
+  component B { A() }
+  ```
+- **Checker, panic in `mosaic_ir/src/mono/rewrite.rs:282`** (the index is 4294967295, which stands for a `draw` whose code is missing). `unfinished` 298789 with the files of 169ccd485. In both cases the brackets are never closed.
+
+  ```mosaic
+  draw A() {
+    func pixel(at: Point, size: Size, behind: Layer) -> Color {
+  draw B() {
+  component App {
+    B()
+  ```
 - **Checker, `refine.unproved` for a right program.** The number of items is known, but isn't seen if an item is a call with a lambda that calls a function with `needs { }`. Without `needs { }` it is seen.
 
   ```mosaic
