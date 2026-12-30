@@ -27,17 +27,16 @@ pub(crate) enum Matrix {
     /// Small videos, and nearly all cameras.
     #[default]
     Bt601,
-    /// Videos from 720 rows on.
+    /// Videos with more than 576 rows.
     Bt709,
     /// Those with more colors, which are shown without them.
     Bt2020,
 }
 
 impl Colors {
-    /// What a video has that doesn't say it.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    /// What a video has that doesn't say it: larger ones than those of old televisions have the newer standard.
     pub fn usual(height: usize) -> Self {
-        let matrix = if height >= 720 {
+        let matrix = if height > 576 {
             Matrix::Bt709
         } else {
             Matrix::Bt601

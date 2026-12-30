@@ -111,7 +111,7 @@ impl Film {
             let (width, height) = (number(c"width")?, number(c"height")?);
             let colors = (core.gst_structure_get_string)(structure, c"colorimetry".as_ptr());
             let colors = if colors.is_null() {
-                Colors::default()
+                Colors::usual(height)
             } else {
                 colors_of(&CStr::from_ptr(colors).to_string_lossy())
             };

@@ -420,6 +420,8 @@ mod tests {
                 ]
                 .iter()
                 .any(|p| name.starts_with(p));
+                // What is shown of a video and of the camera is the same value for as long as it is there.
+                let effects = effects && !["camera.sight", "tape.picture"].contains(&&*name);
                 assert_eq!(info(&name).pure, !effects, "`{name}` is not classified");
                 found += 1;
             }

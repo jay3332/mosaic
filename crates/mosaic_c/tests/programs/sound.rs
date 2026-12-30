@@ -49,6 +49,8 @@ fn a_program_is_heard() {
     let source = case.read().expect("it is right");
     let made = Native::new(&root()).build_with(&source, Kind::Checked);
     let made = made.expect("it can be built");
+    // Nothing shows a picture, so what makes them isn't in the program.
+    assert!(!made.has_code("mos_tape_films"));
 
     let (text, frames) = made.hear(
         "click Start

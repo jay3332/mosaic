@@ -166,6 +166,16 @@ impl Made {
         &self.folder
     }
 
+    /// Whether the C of the program has this somewhere.
+    pub fn has_code(&self, of: &str) -> bool {
+        let files = std::fs::read_dir(&self.folder).expect("a folder");
+        let mut files = files.map(|file| file.expect("a file").path());
+        files.any(|file| {
+            file.extension().is_some_and(|name| name == "c")
+                && std::fs::read_to_string(&file).is_ok_and(|text| text.contains(of))
+        })
+    }
+
     /// Starts the program where nobody can be reached.
     fn command(&self) -> Command {
         let mut command = Command::new(self.folder.join("app"));

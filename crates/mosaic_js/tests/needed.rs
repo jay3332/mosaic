@@ -255,7 +255,7 @@ fn only_what_is_seen_has_video() {
         let (_, script) = compile(&format!(
             "import std.media.{{CameraView, Media, Video, camera, player}}\n\
              export component App {{\n  {uses}\n  state n = 0\n  Column {{\n    Button(\"Press $n\", on click {{\n      n += 1\n      {press}\n    }})\n    \
-             Image(\"/photo$n.jpg\", label: \"A photo\")\n    {shows}\n  }}\n}}\n"
+             Image(image.url(\"/photo$n.jpg\"), label: \"A photo\")\n    {shows}\n  }}\n}}\n"
         ));
         let names = ["requestVideoFrameCallback", "getUserMedia", "mediaSession"];
         // An image that only has addresses stays an <img>.
