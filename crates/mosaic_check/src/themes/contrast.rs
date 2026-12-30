@@ -553,6 +553,10 @@ impl<'a> Contrasts<'_, 'a, '_> {
             true => String::new(),
             false => format!(" in {}", c.theme_shown(theme)),
         };
+        let where_ = match self.stacks.step(self.all[worst.of].pile) {
+            0 => where_,
+            _ => format!("{where_} where people want more contrast"),
+        };
         let (front, behind) = (
             c.token_name(worst.pair.front),
             c.token_name(worst.pair.behind),

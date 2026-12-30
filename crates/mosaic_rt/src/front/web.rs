@@ -46,7 +46,7 @@ unsafe extern "C" {
     fn offset(at: f64) -> f64;
     /// The same for the clocks of a place, or NaN.
     fn offset_in(zone: *const u8, length: usize, at: f64) -> f64;
-    /// Width, height, pixels per px, dark, less motion, and whether the pointer can hover.
+    /// Width, height, pixels per px, dark, less motion, whether the pointer can hover, and more contrast.
     fn surroundings(to: *mut f64);
     fn ask_frame();
     /// Infinity is never.
@@ -463,9 +463,17 @@ pub(crate) fn load_picture(number: u32, url: &str) {
 
 /// The page and the size of its canvas.
 fn around() -> (Input, Appearance) {
-    let mut all = [0.0; 6];
+    let mut all = [0.0; 7];
     page!(surroundings(all.as_mut_ptr()));
-    let [width, height, scale, dark, less_motion, can_hover] = all;
+    let [
+        width,
+        height,
+        scale,
+        dark,
+        less_motion,
+        can_hover,
+        high_contrast,
+    ] = all;
     let size = Input::Resize {
         size: Size::new(width as f32, height as f32),
         scale: scale as f32,
@@ -478,6 +486,7 @@ fn around() -> (Input, Appearance) {
         can_hover: can_hover != 0.0,
         // Browsers make a page larger as a whole.
         text_size: 0,
+        high_contrast: high_contrast != 0.0,
     };
     (size, appearance)
 }

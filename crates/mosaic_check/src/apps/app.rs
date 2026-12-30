@@ -126,6 +126,7 @@ impl<'a> Checker<'a> {
             terminal_dark_theme: base,
             follows_text_size: true,
             size_themes: 0,
+            contrast_themes: Some(0),
             fidelity: Fidelity::default(),
             optimize: Optimize::default(),
             windows: Vec::new(),

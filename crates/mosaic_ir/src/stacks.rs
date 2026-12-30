@@ -32,11 +32,12 @@
 //! - The form of a theme that a program makes while it runs, with `theme.dark` or `theme.light`, is this theme with another
 //!   `look.dark`, and with everything that is made from that.
 //! - A pile also has a size of text, a step of [`TEXT_SIZES`]: that of its window. Fonts and controls are larger in it, and with them what is made from them.
+//!   [`MORE_CONTRAST`] is added to the step where the person has asked the system for more contrast. There, `look.high_contrast` is true in every theme.
 //! - A layer has the pile of the place where it is written.
 
 mod places;
 
-use mosaic_abi::{TEXT_SIZES, follows_text, font_sized, sized};
+use mosaic_abi::{MORE_CONTRAST, TEXT_SIZES, follows_text, font_sized, sized};
 use mosaic_base::{Idx, Span, define_index};
 
 use crate::opt::evaluate::{Evaluator, TokenValues};
@@ -83,10 +84,14 @@ pub struct Stacks {
     windows: [PileId; 4],
     /// The token `look.dark`.
     dark: Option<TokenId>,
+    /// The token `look.high_contrast`.
+    contrast: Option<TokenId>,
     /// `false` and `true`, for the forms of a theme.
     said: [Expr; 2],
     /// How many themes the program has. One without any has the forms of one.
     themes: u32,
+    /// Where the optimizer has put them for more contrast, or 0.
+    more: u32,
 }
 
 /// The forms of a theme: as it is, light, and dark.
@@ -95,10 +100,20 @@ const FORMS: u32 = 3;
 impl Stacks {
     /// Finds the piles of a program.
     pub fn of(program: &Program) -> Self {
-        let mut tokens = program.tokens.iter_enumerated();
-        let dark = tokens
-            .find(|(_, token)| token.name == "look.dark")
-            .map(|(id, _)| id);
+        let called = |name: &str| {
+            let mut tokens = program.tokens.iter_enumerated();
+            tokens
+                .find(|(_, token)| token.name == name)
+                .map(|(id, _)| id)
+        };
+        let dark = called("look.dark");
+        let more = program.app.as_ref().and_then(|app| app.contrast_themes);
+        let more = more.unwrap_or(0);
+        let themes = if more > 0 {
+            more
+        } else {
+            program.themes.len() as u32
+        };
         let said = [false, true].map(|is_dark| {
             let kind = ExprKind::Const(Const::Bool(is_dark));
             Expr::new(kind, TypeTable::BOOL, Span::default())
@@ -106,8 +121,10 @@ impl Stacks {
         Self {
             windows: Window::ALL.map(|window| of_window(program, window, dark)),
             dark,
+            contrast: called("look.high_contrast"),
             said,
-            themes: (program.themes.len() as u32).max(1),
+            themes: themes.max(1),
+            more,
         }
     }
 
@@ -123,13 +140,14 @@ impl Stacks {
         self.sized(whole(theme, is_dark), self.step(pile))
     }
 
-    /// The same pile with this size of text, a step of [`TEXT_SIZES`]. Only a program whose app follows the size of text has others than 0.
+    /// The same pile with this size of text, a step of [`TEXT_SIZES`], and more contrast if [`MORE_CONTRAST`] is added to it. Only a program whose app
+    /// follows the size of text has other sizes than 0.
     pub fn sized(&self, pile: PileId, step: u8) -> PileId {
         let whole = self.themes * FORMS;
         PileId(pile.0 % whole + u32::from(step) * whole)
     }
 
-    /// The size of text of a pile.
+    /// The size of text of a pile, and whether it has more contrast, as [`Self::sized`] takes them.
     pub fn step(&self, pile: PileId) -> u8 {
         (pile.0 / (self.themes * FORMS)) as u8
     }
@@ -167,6 +185,20 @@ impl Stacks {
     ) -> Option<&'a Expr> {
         let written = || program.themes.get(self.top(pile))?.values.get(token);
         let derived = || program.tokens[token].derived.as_ref();
+        if self.step(pile) >= MORE_CONTRAST {
+            if self.contrast == Some(token) {
+                return Some(&self.said[1]);
+            }
+            let is_form = self.form(pile).is_some();
+            if self.more > 0 && !(is_form && self.dark == Some(token)) {
+                let theme = ThemeId(self.top(pile).0 + self.more);
+                let made = || program.themes.get(theme)?.values.get(token);
+                return match is_form {
+                    true => derived().or_else(made),
+                    false => made().or_else(derived),
+                };
+            }
+        }
         match self.form(pile) {
             Some(is_dark) if self.dark == Some(token) => Some(&self.said[usize::from(is_dark)]),
             // What has been worked out for the theme can be wrong for its other form.
@@ -184,7 +216,7 @@ impl Stacks {
     ) -> TokenValues {
         let step = self.step(pile);
         let usual = evaluator.tokens(|token| self.value(program, pile, token));
-        if step == 0 {
+        if step % MORE_CONTRAST == 0 {
             return usual;
         }
         // From the usual values: a size that is made from another one is larger once, and not twice.
@@ -214,9 +246,14 @@ impl Stacks {
             Some(false) => format!("{name}.light"),
             Some(true) => format!("{name}.dark"),
         };
-        match TEXT_SIZES.get(usize::from(self.step(pile))) {
-            Some(size) if self.step(pile) > 0 => format!("{name}, text {size}x"),
+        let step = self.step(pile);
+        let name = match TEXT_SIZES.get(usize::from(step % MORE_CONTRAST)) {
+            Some(size) if step % MORE_CONTRAST > 0 => format!("{name}, text {size}x"),
             _ => name,
+        };
+        match step >= MORE_CONTRAST {
+            true => format!("{name}, more contrast"),
+            false => name,
         }
     }
 }

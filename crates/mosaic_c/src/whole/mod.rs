@@ -281,6 +281,7 @@ fn usual_app(program: &Program) -> App {
         terminal_dark_theme: usual.terminal_dark,
         follows_text_size: false,
         size_themes: 0,
+        contrast_themes: None,
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: Vec::new(),

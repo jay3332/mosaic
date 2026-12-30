@@ -117,11 +117,27 @@ fn look(look: Look) -> Json {
     let rtl = look.rtl.map_or(Json::Null, Json::from);
     let (dark, reduced_motion) = (look.dark.into(), look.reduced_motion.into());
     let text_size = i64::from(look.text_size).into();
-    list([dark, reduced_motion, rtl, look.can_hover.into(), text_size])
+    let (can_hover, high_contrast) = (look.can_hover.into(), look.high_contrast.into());
+    list([
+        dark,
+        reduced_motion,
+        rtl,
+        can_hover,
+        text_size,
+        high_contrast,
+    ])
 }
 
 fn read_look(json: &Json) -> Option<Look> {
-    let [dark, reduced_motion, rtl, can_hover, text_size] = json.as_arr()? else {
+    let [
+        dark,
+        reduced_motion,
+        rtl,
+        can_hover,
+        text_size,
+        high_contrast,
+    ] = json.as_arr()?
+    else {
         return None;
     };
     Some(Look {
@@ -130,6 +146,7 @@ fn read_look(json: &Json) -> Option<Look> {
         rtl: rtl.as_bool(),
         can_hover: can_hover.as_bool()?,
         text_size: text_size.as_i64()?.try_into().ok()?,
+        high_contrast: high_contrast.as_bool()?,
     })
 }
 

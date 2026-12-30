@@ -3,7 +3,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-use mosaic_abi::{PropId, follows_text, font_sized, sized};
+use mosaic_abi::{MORE_CONTRAST, PropId, follows_text, font_sized, sized};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::stacks::{PileId, Window};
 use mosaic_ir::{CompId, Program, TokenId, Ty, TyId};
@@ -101,24 +101,32 @@ impl Runtime {
     fn window_pile(&self, window: u32) -> PileId {
         let around = self.around(window);
         let pile = (self.stacks).window(Window::new(self.is_terminal, around.dark));
-        let pile = self.stacks.sized(pile, self.text_size());
+        let pile = self.stacks.sized(pile, self.step());
         match around.theme {
             Some(theme) => self.stacks.on(pile, theme.id, theme.dark),
             None => pile,
         }
     }
 
-    /// The size of text in all windows, a step of [`mosaic_abi::TEXT_SIZES`]. In a terminal there is one.
-    fn text_size(&self) -> u8 {
+    /// The size of text in all windows, a step of [`mosaic_abi::TEXT_SIZES`], with [`MORE_CONTRAST`] if the person wants that. In a terminal there is one.
+    fn step(&self) -> u8 {
+        if self.is_terminal {
+            return 0;
+        }
         let app = self.program.app.as_ref();
-        let follows = app.is_some_and(|app| app.follows_text_size) && !self.is_terminal;
-        if follows { self.look.text_size } else { 0 }
+        let follows = app.is_some_and(|app| app.follows_text_size);
+        let size = if follows { self.look.text_size } else { 0 };
+        size + if self.look.high_contrast {
+            MORE_CONTRAST
+        } else {
+            0
+        }
     }
 
-    /// Gives the themes of the parts of a window the values that they have with the size of text that it has now.
+    /// Gives the themes of the parts of a window the values that they have with the size of text and the contrast that it has now.
     pub(super) fn show_parts(&mut self, window: u32) -> Result<(), Trap> {
         for table in self.themes.clone() {
-            let pile = self.stacks.sized(table.pile, self.text_size());
+            let pile = self.stacks.sized(table.pile, self.step());
             let mut scenes = table.scenes.borrow_mut();
             let Some(at) = scenes.iter().position(|(w, _)| *w == window) else {
                 continue;
@@ -251,11 +259,12 @@ impl Runtime {
         }
         let program = self.program.clone();
         let step = stacks.step(table.pile);
-        if step > 0 && follows_text(program.tokens[token].name.as_str()) {
+        let size = step % MORE_CONTRAST;
+        if size > 0 && follows_text(program.tokens[token].name.as_str()) {
             // From the usual value: one that is made from another one is larger once, and not twice.
-            let usual = self.table(stacks.sized(table.pile, 0));
+            let usual = self.table(stacks.sized(table.pile, step - size));
             let mut value = self.token_in(&usual, token)?;
-            make_larger(&program, program.tokens[token].ty, &mut value, step);
+            make_larger(&program, program.tokens[token].ty, &mut value, size);
             return Ok(table.values[token].get_or_init(|| value).clone());
         }
         // The optimizer has worked out what is made of tokens, but not with those that somebody has given values since, or that are larger.

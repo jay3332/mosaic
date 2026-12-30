@@ -15,13 +15,13 @@ use super::motion::Transition;
 use super::names::Names;
 use super::print::{self, Writer, sides_at_once};
 use super::rules::{self, Classes, Decl, Used};
-use super::selector::{GroupMeaning, Selectors};
+use super::selector::{GroupMeaning, MORE_CONTRAST, Selectors};
 use super::setting::{queries, settings, turns, usual_motion};
 use super::sheet::{Entries, SetBy, marked, symbol_of, with_unit};
 use super::slot::{Format, Part, Reading};
 use super::state::{Reader, Val};
 use super::symbol::{Owner, Symbol, Symbols};
-use super::theme::{Place, named_token};
+use super::theme::{Mode, Place, named_token};
 use super::value::{bare, token_in};
 use super::view::{Blocks, ViewId};
 use super::web::{AsksItself, Child, Count, Web};
@@ -730,7 +730,18 @@ impl Page<'_, '_, '_> {
             root.push(("interpolate-size".into(), "allow-keywords".into()));
         }
         out.rule(":root", &root);
-        for (i, mode) in themes.modes.iter().enumerate() {
+        // What the page says for more contrast comes before what is said in a part of it, which can be all of the page.
+        let mut order: Vec<usize> = (0..themes.modes.len()).collect();
+        order.sort_by_key(|i| {
+            let mode = &themes.modes[*i];
+            (mode.place == Place::Part, mode.has_contrast)
+        });
+        for i in order {
+            let mode = &themes.modes[i];
+            if let Some(usual) = themes.without_contrast(mode) {
+                self.write_contrast(out, mode, &tokens, [i, usual]);
+                continue;
+            }
             match mode.place {
                 Place::Page => {}
                 Place::Dark => {
@@ -814,6 +825,59 @@ impl Page<'_, '_, '_> {
             );
             out.inside(&[]);
         }
+    }
+
+    /// The tokens that are something else for people who want more contrast. `at` is the number of the mode, and that of the one in whose place it is.
+    fn write_contrast(
+        &self,
+        out: &mut Writer,
+        mode: &Mode,
+        tokens: &dyn Fn(usize) -> Vec<(String, String)>,
+        at: [usize; 2],
+    ) {
+        let themes = &self.css.read.themes;
+        let others = |[now, before]: [usize; 2]| -> Vec<(String, String)> {
+            let both = tokens(now).into_iter().zip(tokens(before));
+            let others = both.filter(|(now, before)| now != before);
+            others.map(|(now, _)| now).collect()
+        };
+        let mut decls = others(at);
+        if mode.place == Place::Dark {
+            // The light ones hold in the dark too, unless it says something itself.
+            let light = others([themes.modes.len() / 2, 0]);
+            for (name, text) in tokens(at[0]) {
+                let is_in = |all: &[(String, String)]| all.iter().any(|(n, _)| *n == name);
+                if is_in(&light) && !is_in(&decls) {
+                    decls.push((name, text));
+                }
+            }
+        }
+        if decls.is_empty() {
+            return;
+        }
+        let more = format!("@media{MORE_CONTRAST}");
+        match mode.place {
+            Place::Page => {
+                out.inside(&[more]);
+                out.rule(":root", &decls);
+            }
+            Place::Dark => {
+                let dark = format!("{more} and (prefers-color-scheme:dark)");
+                out.inside(&[dark]);
+                if themes.sets_dark() {
+                    out.rule(":root:where(:not([data-dark=\"0\"]))", &decls);
+                    out.inside(&[more]);
+                    out.rule("[data-dark=\"1\"]", &decls);
+                } else {
+                    out.rule(":root", &decls);
+                }
+            }
+            Place::Part => {
+                out.inside(&[more]);
+                out.rule(&themes.attribute(mode.theme), &decls);
+            }
+        }
+        out.inside(&[]);
     }
 
     /// Whether a size that isn't a number can move to one that is, or a view that comes makes room for itself.

@@ -16,7 +16,8 @@ pub use day::Day;
 pub use location::{NoLocation, Place};
 pub use space::{Around, Between, File, Kept, Met, Pixels, Shot, Space, Spot, Take};
 pub use text_size::{
-    TEXT_SIZES, follows_text, font_scale, font_sized, has_text_sizes, sized, text_step,
+    MORE_CONTRAST, TEXT_SIZES, follows_text, font_scale, font_sized, has_contrast, has_text_sizes,
+    sized, text_step,
 };
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.

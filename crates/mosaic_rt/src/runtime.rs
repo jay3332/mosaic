@@ -322,8 +322,8 @@ impl Runtime {
         Some((self.windows[window].scene()?, node))
     }
 
-    /// The theme that is right for a window, with text of this size.
-    pub fn theme_for(&self, dark: bool, text_size: u8) -> u8 {
+    /// The theme that is right for a window, with text of this size, and with more contrast or without.
+    pub fn theme_for(&self, dark: bool, text_size: u8, high_contrast: bool) -> u8 {
         let app = self.app;
         let theme = match (crate::front::has_cells(), dark) {
             (true, true) => return app.terminal_dark_theme,
@@ -331,7 +331,18 @@ impl Runtime {
             (false, true) => app.dark_theme,
             (false, false) => app.light_theme,
         };
-        theme + text_size * app.size_themes
+        let has_sizes = app.size_themes != app.contrast_themes;
+        let sized = if has_sizes {
+            text_size * app.size_themes
+        } else {
+            0
+        };
+        let more = if high_contrast {
+            app.contrast_themes
+        } else {
+            0
+        };
+        theme + sized + more
     }
 
     /// The theme that a node uses, as a place in `mos_app.themes`.

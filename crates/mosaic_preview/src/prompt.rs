@@ -3,6 +3,7 @@
 
 use std::io::{self, IsTerminal};
 
+use mosaic_interp::Look;
 use mosaic_interp::platform::{Answer, OperationId, Request};
 use mosaic_ir::CompId;
 use mosaic_scene::{Input, Str};
@@ -77,7 +78,12 @@ impl Prompt<'_> {
 
     fn look(&mut self, cx: &Shell) {
         let now = cx.appearance();
-        let look = self.how.look(now.dark, now.reduced_motion, false, 1.0);
+        let look = self.how.look(Look {
+            dark: now.dark,
+            reduced_motion: now.reduced_motion,
+            can_hover: false,
+            ..Look::default()
+        });
         self.program.session.set_look(look);
     }
 

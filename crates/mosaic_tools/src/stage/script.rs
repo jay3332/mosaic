@@ -321,6 +321,7 @@ impl Play {
                 rtl: around.rtl,
                 can_hover: !around.touch,
                 text_size: 0,
+                high_contrast: false,
             },
             // The app has it: see `use_theme`.
             theme: None,
@@ -569,6 +570,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         terminal_dark_theme,
         follows_text_size: false,
         size_themes: 0,
+        contrast_themes: Some(0),
         fidelity: Default::default(),
         optimize: Default::default(),
         provides: Vec::new(),

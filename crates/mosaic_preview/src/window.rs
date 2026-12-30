@@ -322,8 +322,14 @@ impl Windows {
     /// What the person prefers, or what was asked for.
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
-        self.show
-            .look(now.dark, now.reduced_motion, now.can_hover, now.text_scale)
+        self.show.look(Look {
+            dark: now.dark,
+            reduced_motion: now.reduced_motion,
+            high_contrast: now.high_contrast,
+            can_hover: now.can_hover,
+            text_size: mosaic_abi::text_step(now.text_scale),
+            rtl: None,
+        })
     }
 
     /// Does what the program and its scenes want from the system, and plans what comes next.

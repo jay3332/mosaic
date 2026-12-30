@@ -137,8 +137,9 @@ static STATE: Main<RefCell<State>> = Main::new(RefCell::new(State {
         reduced_motion: false,
         right_to_left: false,
         can_hover: !cfg!(any(target_os = "ios", target_os = "android")),
-        // The program around it says nothing about the size of text.
+        // The program around it says nothing about the size of text and the contrast.
         text_size: 0,
+        high_contrast: false,
     },
     language: None,
     clipboard: String::new(),
@@ -220,7 +221,11 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
         (shown.size, shown.scale, state)
     });
     let around = with(|rt| {
-        let theme = rt.theme_for(appearance.dark, appearance.text_size);
+        let theme = rt.theme_for(
+            appearance.dark,
+            appearance.text_size,
+            appearance.high_contrast,
+        );
         Surroundings {
             window_width: size.width.into(),
             window_height: size.height.into(),
