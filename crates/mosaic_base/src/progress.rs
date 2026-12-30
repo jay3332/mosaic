@@ -23,6 +23,7 @@
 //! assert_eq!((parts[0].name, parts[0].steps[0].done), ("linux", 2));
 //! ```
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -144,7 +145,7 @@ pub struct Taken {
     /// How many lines were read, if that says something.
     pub lines: usize,
     /// What exactly is done at the moment, such as `AppImage`.
-    pub detail: &'static str,
+    pub detail: Cow<'static, str>,
 }
 
 #[derive(Debug, Default)]
@@ -159,7 +160,7 @@ struct Counts {
 struct OneStep {
     what: What,
     time: Duration,
-    detail: &'static str,
+    detail: Cow<'static, str>,
     counts: Arc<Counts>,
 }
 
@@ -259,7 +260,7 @@ impl Progress {
                     total: count(&step.counts.total),
                     kept: count(&step.counts.kept),
                     lines: count(&step.counts.lines),
-                    detail: step.detail,
+                    detail: step.detail.clone(),
                 }
             });
             Part {
@@ -363,7 +364,7 @@ pub fn begin(what: What) -> Step {
                 steps.push(OneStep {
                     what,
                     time: Duration::ZERO,
-                    detail: "",
+                    detail: Cow::Borrowed(""),
                     counts: Arc::default(),
                 });
                 steps.len() - 1
@@ -416,8 +417,9 @@ impl Step {
     }
 
     /// What exactly is done now.
-    pub fn now(&self, detail: &'static str) {
+    pub fn now(&self, detail: impl Into<Cow<'static, str>>) {
         if let Some((progress, _)) = &self.0 {
+            let detail = detail.into();
             progress.change(|inner| {
                 if let Some((part, step)) = inner.open.last().copied() {
                     inner.parts[part].steps[step].detail = detail;
@@ -503,7 +505,7 @@ mod tests {
         let parts = progress.parts();
         assert_eq!(parts[0].steps.len(), 1);
         assert_eq!(
-            (parts[0].steps[0].done, parts[0].steps[0].detail),
+            (parts[0].steps[0].done, &*parts[0].steps[0].detail),
             (2, "AppImage")
         );
     }
