@@ -1,7 +1,7 @@
 # Review of the native side of `local/services`
 
 Status: ready
-Updated:
+Updated: 2026-12-30 05:11 UTC
 Paths: `crates/mosaic_c`, `crates/mosaic_rt`, `crates/mosaic_shell`, `crates/mosaic_speech`, `crates/mosaic_gamepad`, `crates/mosaic_secrets`, `crates/mosaic_bundle`
 
 ## Done
