@@ -141,9 +141,10 @@ fn can_be_installed_with_an_icon() {
 #[test]
 fn an_installed_page_can_open_addresses_and_files() {
     let main = |settings: &str| {
+        let types = if settings.contains("FileType") { "FileType, " } else { "" };
         format!(
             "app Tea {{\n{settings}  window Main {{ Teas() }}\n}}\n\
-             component Teas {{\n  consume arrivals\n  state count = 0\n  mount {{ while true {{ let files = await arrivals.opened(); count += files.count }} }}\n  Text(\"$count\")\n}}\n"
+             component Teas {{\n  consume arrivals\n  state count = 0\n  mount {{ while true {{ let files = await arrivals.opened(); count += files.count }} }}\n  Text(\"$count\")\n}}\nimport std.app.{{{types}arrivals}}\n"
         )
     };
     let build = |settings: &str| {
@@ -669,7 +670,7 @@ fn says_what_a_table_could_do_without() {
     let main = |more: &str| {
         format!(
             "app Small {{\n  window Main {{ Hello() }}\n}}\ncomponent Hello {{\n  state rows = [1]\n  Column {{\n    Button(on click => rows.push(rows.count + 1)) {{ \"More\" }}\n    \
-             Table(label: \"Numbers\", rows: rows, key: n => \"$n\", columns: [TableColumn(\"Number\", text: n => \"$n\")]{more})\n  }}\n}}\n"
+             Table(label: \"Numbers\", rows: rows, key: n => \"$n\", columns: [TableColumn(\"Number\", text: n => \"$n\")]{more})\n  }}\n}}\nimport std.ui.{{Button, Table, TableColumn}}\n"
         )
     };
     let ask = ["build", "-t", "web", "--explain-size"];

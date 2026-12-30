@@ -178,6 +178,7 @@ app Todo {
   route "/" => Home()
   route "/lists/:id" => One(id: route.id)
 }
+import std.app.{FileType, arrivals}
 "#;
 
 /// Makes the page of an app, and gives the folder in which it is.

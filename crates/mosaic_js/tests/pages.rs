@@ -43,7 +43,11 @@ fn page(output: &Output, path: &str) -> String {
 
 /// The page of a program with one window.
 fn only(source: &str) -> String {
-    page(&build(&format!("{source}\n{APP}\n")), "index.html")
+    let imports = mosaic_check::imports_for(source);
+    page(
+        &build(&format!("{source}\n{APP}\n{imports}")),
+        "index.html",
+    )
 }
 
 /// The start tags of the elements with a name.
@@ -703,7 +707,7 @@ fn a_page_hears_of_what_browsers_open_only_with_the_settings() {
     let app = |settings: &str| {
         format!(
             "component Home {{ Link(\"Tea\", href: \"/tea\") }}\ncomponent Tea {{ Text(\"Tea\") }}\n\
-             app Small {{\n  title = \"Small\"\n{settings}  route \"/\" => Home()\n  route \"/tea\" => Tea()\n}}\n"
+             app Small {{\n  title = \"Small\"\n{settings}  route \"/\" => Home()\n  route \"/tea\" => Tea()\n}}\nimport std.ui.{{Link}}\n"
         )
     };
     let icon = Some("icon.svg");

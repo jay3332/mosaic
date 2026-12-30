@@ -138,6 +138,7 @@ test \"small\" {
   let view = render Sizes() at (400px, 300px)
   expect view.has(.text, \"Small\")
 }
+import std.ui.{Base}
 ";
     workspace.set_modules(&[("main.mos", main)]);
     let (usual, _) = seen_in(&workspace, None, "small", &[]);

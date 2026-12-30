@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: has `six-together` at `a9bbbee71` with all imports. The state before it, with `services`, compiles (Tool 52697586365, `0889c1b1f`). Next a Tool build of this one, then all programs with its command, and the tests when the main agent says so
-Updated: 2026-12-30 06:58 UTC
+Status: has `six-together` at `66f6d1965` with all imports. The state with `a9bbbee71` compiles (Tool 52699247392, `4f3ae5cd9`), and the programs were checked with its command: see below. Next a Tool build of this one, and the tests when the main agent says so
+Updated: 2026-12-30 07:55 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -46,7 +46,7 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 | `Leaving` | `std.app` |
 | `DateRange` | `std.time` |
 | `Pull` | `std.input` |
-| `UnsavedChanges`, `AmountField`, `CodeField`, `PullToRefresh` | `std.ui` |
+| `UnsavedChanges`, `AmountField`, `CodeField`, `PullToRefresh`, `control_taps` | `std.ui` |
 | `arrivals`, `FileType`, `NotAwake`, `Scheduled` | `std.app` |
 | `Pixels`, `ImageError` | `std.style` |
 | `File` | `std.files`; that of `std.markdown` is called `Document` |
@@ -69,7 +69,9 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 
 None of them joins the prelude or the services behind words. `subscribe` and `upload` belong to the service `http` and need no import. `arrivals` is a service that comes after that list was closed, so `consume arrivals` needs its import, as `toasts` does. The same goes for `gamepad`, `haptics`, `location`, `secrets` and `speech`. `imports_for` knows a service by its place behind `consume` or in `needs { … }`, because `location` is often a variable.
 
-`six-together` brought no new name: `text_scale` is a setting of an app, `edition` one of the manifest, `closes_others` a property, and the menus and the keys of tables belong to views that are there already.
+`tap_for` gives the tap of a control and is only for the library. It stands in `core/haptics_controls.mos`, a part of `std.haptics` that no program can import, as `core/cli_options.mos` is one of `std.cli`.
+
+Apart from `control_taps`, `six-together` brought no new name: `text_scale` is a setting of an app, `edition` one of the manifest, `closes_others` a property, and the menus and the keys of tables belong to views that are there already.
 
 ## How it was tested
 
@@ -90,6 +92,12 @@ None of them joins the prelude or the services behind words. `subscribe` and `up
 - The six others are the tests' own: one expected `Base` around a program without an app, one looked for a word that is in an import now, one had an import of its own file, and three make their program by hand, where `Base` isn't there.
 
 The run wrote four expected texts, which were read: five fixes bring the import of `rgb` or `oklch`, and `lowered.txt` loses three lines with imports that stood among the expected ones.
+
+**With the command of this branch** (Tool 52699247392, `4f3ae5cd9`, without any variable):
+
+- `mosaic check` and `mosaic test` pass for the 34 packages, the 19 examples and the files in `crates/mosaic_interp/tests/library`, but `private_user.mos`, which needs its second file, and one test of `table_keys.mos`. The guide (128 programs) and the skills (38) have no problems, and the tutorials one. The test and the tutorial failed in `six-together` too, and are repaired there.
+- `mosaic fmt --check` and `spec/check_grammar.py` find nothing. A second run of the script finds no import that is missing.
+- A theme with a parent that doesn't exist got a second message about its tokens. Repaired, and not built yet.
 
 **Not run:** the tests of all other crates.
 

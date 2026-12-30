@@ -22,9 +22,10 @@ fn build_with(source: &str, options: &Options) -> Output {
         .unwrap_or_else(|missing| panic!("{missing:?}\n{source}"))
 }
 
-/// A program as the generator gets it for something to ship.
+/// A program as the generator gets it for something to ship, with the imports that its text lacks.
 fn ready(source: &str) -> (Project, Program) {
-    let project = Project::single("small.mos", source.to_owned());
+    let source = format!("{source}\n{}", imports_for(source));
+    let project = Project::single("small.mos", source);
     let mut checked = mosaic_check::check(&project);
     let shown: String = (checked.diagnostics.iter())
         .filter(|found| found.is_error())
@@ -270,7 +271,7 @@ fn springs_go_on() {
   Box(width: if on {{ 20px }} else {{ 10px }}, height: 10px, animate: {motion}, label: \"a\", on click => on = !on)
 }}"
         );
-        let output = build(&format!("{source}\n{}", imports_for(&source)));
+        let output = build(&source);
         assert_eq!(has(&output, "onTransition"), hears, "{motion}");
         assert!(!has(&output, "moves"), "{motion}");
     }
@@ -365,7 +366,7 @@ fn links() {
   }}
 }}"
         );
-        let output = build(&format!("{source}\n{}", imports_for(&source)));
+        let output = build(&source);
         let script = output.text("app.js").expect("a script");
         let found = (
             script.contains("closest?.('a[href],[role=link][href]')"),
@@ -767,7 +768,7 @@ fn only_commands_have_the_code_for_them() {
         let source = format!(
             "component Main {{\n state count = 0\n computed add = Command(\"Add\", keys: Shortcut(\"j\"), run: () => count += 1)\n {views}\n}}"
         );
-        let output = build(&format!("{source}\n{}", imports_for(&source)));
+        let output = build(&source);
         ["hearKeys", "askKeys", "onCommandKey", "onCommandPress"].map(|name| has(&output, name))
     };
     for (views, there) in [
@@ -795,7 +796,7 @@ fn views_that_every_use_gives_leave_no_styles_behind() {
         let source = format!(
             "component Main {{\n state count = 0\n let add = Command(\"Add\", run: () => print(\"add\"))\n {button}\n}}"
         );
-        let output = build(&format!("{source}\n{}", imports_for(&source)));
+        let output = build(&source);
         output.files.iter().any(|file| file.text.contains("200b"))
     };
     assert!(!cares_for_empty_texts(

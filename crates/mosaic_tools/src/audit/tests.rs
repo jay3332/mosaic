@@ -502,6 +502,7 @@ test \"opens\" {
   view.find(.button, \"More\").click()
   expect view.has(.text, \"Faint\")
 }
+import std.ui.{Button}
 ";
     let workspace = open(main);
     let audit = audit(&workspace, "", false).unwrap();
