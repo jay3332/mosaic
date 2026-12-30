@@ -98,6 +98,8 @@ export func tokens_in(sent: Result<Response, HttpError>, asked: Instant) -> Resu
   // Some services say it with the status 200.
   if let told = read, let code = told.error { return .error(.service(code, told.error_description ?? "")) }
   if let .error(why) = sent { return .error(.http(why)) }
+  // Only 200 is a yes. A redirect comes here too, and isn't followed.
+  if let .ok(answer) = sent, answer.status != 200 { return .error(no_answer) }
   let told = read else { return .error(no_answer) }
   if told.access_token == "" || told.token_type.lower() != "bearer" { return .error(no_answer) }
   let until = told.expires_in.map(seconds => (asked + 1s * seconds).ms)

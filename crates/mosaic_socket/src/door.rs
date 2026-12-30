@@ -231,6 +231,8 @@ fn page(language: &str, text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+
     use super::*;
 
     fn door(patience: Duration) -> Door {
@@ -284,6 +286,20 @@ mod tests {
         let (head, body) = page.split_once("\r\n\r\n").unwrap();
         assert!(head.contains(&format!("Content-Length: {}\r\n", body.len())));
         assert_eq!(door.ear().next().unwrap(), "/signed-in?code=geheim&state=s");
+    }
+
+    #[test]
+    fn nobody_else_is_there() {
+        let door = door(PATIENCE);
+        // No other program gets the port as well, and no other address of this computer has it.
+        let port = door.port();
+        assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_err());
+        let second = Ipv4Addr::new(127, 0, 0, 2);
+        for other in [IpAddr::from(second), Ipv6Addr::LOCALHOST.into()] {
+            let at = SocketAddr::from((other, port));
+            assert!(TcpStream::connect_timeout(&at, Duration::from_secs(1)).is_err());
+        }
+        assert!(ask(&door, "GET /signed-in HTTP/1.1\r\n\r\n").contains(" 200 "));
     }
 
     #[test]

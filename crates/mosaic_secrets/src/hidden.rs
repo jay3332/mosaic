@@ -8,6 +8,8 @@ use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::fmt;
 
+use mosaic_base::json::Json;
+
 /// Stands for all that is hidden. It is as long for a short secret as for a long one.
 pub const HIDDEN: &str = "•••";
 
@@ -37,8 +39,28 @@ impl fmt::Debug for Kept {
 }
 
 impl Kept {
-    /// Remembers a text, also without the spaces at both ends, which programs often take away.
+    /// Remembers a text. If it is JSON, the texts in it are secrets, too: a program that keeps two tokens in one text sends them one by one.
     pub fn add(&mut self, text: &str) {
+        self.add_text(text);
+        if text.trim_start().starts_with(['{', '['])
+            && let Ok(json) = Json::parse(text)
+        {
+            self.add_parts(&json);
+        }
+    }
+
+    fn add_parts(&mut self, json: &Json) {
+        match json {
+            // A shorter one is a kind or a number, and stands in many other texts.
+            Json::Str(text) if text.chars().nth(SURE - 1).is_some() => self.add_text(text),
+            Json::Arr(items) => items.iter().for_each(|item| self.add_parts(item)),
+            Json::Obj(fields) => fields.iter().for_each(|(_, field)| self.add_parts(field)),
+            _ => {}
+        }
+    }
+
+    /// Also without the spaces at both ends, which programs often take away.
+    fn add_text(&mut self, text: &str) {
         for text in [text, text.trim()] {
             if text.is_empty() || self.texts.iter().any(|other| other == text) {
                 continue;
@@ -201,7 +223,7 @@ impl Secrets {
 fn forms(secret: &str) -> Vec<String> {
     let mut forms = vec![secret.to_owned()];
     let quoted = format!("{secret:?}");
-    let json = mosaic_base::json::Json::from(secret).to_string();
+    let json = Json::from(secret).to_string();
     let inside = |text: &str| text[1..text.len() - 1].to_owned();
     let address = |space: &str, keeps: &str| {
         let bytes = secret.bytes().map(|byte| match byte {
@@ -292,6 +314,19 @@ mod tests {
         // From four letters on also in the middle of a text, and from eight on in the middle of a word.
         assert_eq!(secrets.hide("it is true, untrue"), "it is •••, untrue");
         assert!(kept(&[]).is_empty());
+    }
+
+    #[test]
+    fn what_is_in_json_is_hidden_by_itself() {
+        let secrets = kept(&[
+            r#"{"kind": "Bearer", "all": [{"access": "tok_\u00fc4f9a81"}], "until": 3600000}"#,
+        ]);
+        assert_eq!(
+            secrets.hide("Authorization: Bearer tok_ü4f9a81, 3600000"),
+            "Authorization: Bearer •••, 3600000"
+        );
+        // This only looks like it.
+        assert_eq!(kept(&["{tok_4f9a81"]).hide("tok_4f9a81"), "tok_4f9a81");
     }
 
     #[test]

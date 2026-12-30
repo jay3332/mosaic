@@ -237,6 +237,13 @@ test "reads what comes back for a code" {
   for odd in ["", "access_token=a&token_type=bearer", "{}", """{"access_token":"a","token_type":"mac"}"""] {
     expect read(odd) is .error(.http(_))
   }
+  // A redirect, whatever is in it.
+  let elsewhere = Response(
+    302,
+    headers: ["Location": "https://evil.example/token"],
+    body: .text("""{"access_token":"a","token_type":"bearer"}"""),
+  )
+  expect tokens_in(.ok(elsewhere), at) is .error(.http(_))
   expect tokens_in(.error(.status(500, "Oh no")), at) == .error(.http(.status(500, "Oh no")))
 }
 
